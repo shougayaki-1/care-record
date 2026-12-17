@@ -1,9 +1,10 @@
 import { readActionResult } from '@/utils/actionResult';
+import { ExpectedActionError } from '@/utils/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ role: 'owner', staffId: 'own-staff' as string | null, queries: [] as Array<{ table: string; filters: Record<string, unknown> }>, assertOrg: vi.fn() }));
+const state = vi.hoisted(() => ({ role: 'owner', staffId: 'own-staff' as string | null, queries: [] as Array<{ table: string; filters: Record<string, unknown> }>, assertOrg: vi.fn(), getUser: vi.fn() }));
 vi.mock('@/utils/supabase/auth', () => ({
   assertOrgRole: state.assertOrg,
-  getAuthedUser: vi.fn(async () => ({ id: 'user-1' })),
+  getAuthedUser: state.getUser,
   assertOrgPermission: vi.fn(),
   createSessionClient: vi.fn(async () => ({ from: (table: string) => {
     const filters: Record<string, unknown> = {}; state.queries.push({ table, filters });
@@ -13,8 +14,32 @@ vi.mock('@/utils/supabase/auth', () => ({
   } })),
 }));
 import { getMyInternalWorkHistory } from './internalWork';
-beforeEach(() => { state.queries.length = 0; state.role = 'owner'; state.staffId = 'own-staff'; state.assertOrg.mockReset(); state.assertOrg.mockResolvedValue({ userId: 'user-1' }); });
+beforeEach(() => {
+  state.queries.length = 0;
+  state.role = 'owner';
+  state.staffId = 'own-staff';
+  state.getUser.mockReset().mockResolvedValue({ id: 'user-1' });
+  state.assertOrg.mockReset().mockResolvedValue({ userId: 'user-1' });
+});
 describe('own internal history access', () => {
+  it('returns session expiry before checking membership or starting a query', async () => {
+    state.getUser.mockRejectedValueOnce(new ExpectedActionError('SESSION_EXPIRED', '再度ログインしてください'));
+
+    await expect(getMyInternalWorkHistory('org-1')).resolves.toMatchObject({
+      ok: false, error: { code: 'SESSION_EXPIRED' },
+    });
+    expect(state.assertOrg).not.toHaveBeenCalled();
+    expect(state.queries).toEqual([]);
+  });
+  it('does not load records when the organization guard denies access', async () => {
+    state.assertOrg.mockRejectedValueOnce(new ExpectedActionError('FORBIDDEN', 'この事業所へのアクセス権がありません'));
+
+    await expect(getMyInternalWorkHistory('org-1')).resolves.toMatchObject({
+      ok: false, error: { code: 'FORBIDDEN' },
+    });
+    expect(state.assertOrg).toHaveBeenCalledWith('org-1');
+    expect(state.queries).toEqual([]);
+  });
   it('keeps owners restricted to their own staff and organization in history', async () => {
     await readActionResult(getMyInternalWorkHistory('org-1', { startAt: 'from', endAt: 'until' }));
     expect(state.assertOrg).toHaveBeenCalledWith('org-1');
