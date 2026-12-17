@@ -132,7 +132,7 @@ export function aggregatePremiumMinutes(
     thresholdHours == null ? 0 : Math.min(slotMs, Math.max(0, beforeMs + slotMs - thresholdHours * hourMs));
 
   const result: Record<string, number> = {};
-  const overtimeMs = new Map<string, number>();
+  const overtimeByType = new Map<string, Map<string, number>>();
   for (const type of types) result[type.id] = 0;
 
   const dayElapsed = new Map<string, number>();
@@ -162,26 +162,39 @@ export function aggregatePremiumMinutes(
       }
 
       let newOvertimeMs: number;
+      let roundingBucket: string;
       if (type.variable_working_hours_enabled && type.variable_overtime_threshold_hours != null && type.variable_overtime_period) {
+        const useMonth = type.variable_overtime_period === 'month';
+        roundingBucket = useMonth ? `month:${mk}` : `week:${wk}`;
         newOvertimeMs = thresholdTail(
-          type.variable_overtime_period === 'month' ? monthBefore : weekBefore,
+          useMonth ? monthBefore : weekBefore,
           durationMs,
           type.variable_overtime_threshold_hours,
         );
       } else {
         // Both conditions describe suffixes of this slot; their union is the
         // longer suffix, not their sum. Excess in other slots is not re-added.
-        newOvertimeMs = Math.max(
-          thresholdTail(dayBefore, durationMs, type.overtime_daily_threshold_hours),
-          thresholdTail(weekBefore, durationMs, type.overtime_weekly_threshold_hours),
-        );
+        const dailyMs = thresholdTail(dayBefore, durationMs, type.overtime_daily_threshold_hours);
+        const weeklyMs = thresholdTail(weekBefore, durationMs, type.overtime_weekly_threshold_hours);
+        const useWeek = weeklyMs > dailyMs;
+        // Keep the suffix intact for rounding, using the period that accounts
+        // for all of it. An equal suffix stays in the daily bucket.
+        roundingBucket = useWeek ? `week:${wk}` : `day:${dk}`;
+        newOvertimeMs = useWeek ? weeklyMs : dailyMs;
       }
-      overtimeMs.set(type.id, (overtimeMs.get(type.id) ?? 0) + newOvertimeMs);
+      if (newOvertimeMs === 0) continue;
+      const periods = overtimeByType.get(type.id) ?? new Map<string, number>();
+      periods.set(roundingBucket, (periods.get(roundingBucket) ?? 0) + newOvertimeMs);
+      overtimeByType.set(type.id, periods);
     }
     dayElapsed.set(dk, dayBefore + durationMs);
     weekElapsed.set(wk, weekBefore + durationMs);
     monthElapsed.set(mk, monthBefore + durationMs);
   }
-  for (const [id, ms] of overtimeMs) result[id] = Math.round(ms / minuteMs);
+  // As before, independently evaluated periods round to the nearest minute.
+  // Do not pool seconds from unrelated dates/weeks/months before rounding.
+  for (const [id, periods] of overtimeByType) {
+    for (const ms of periods.values()) result[id] += Math.round(ms / minuteMs);
+  }
   return result;
 }

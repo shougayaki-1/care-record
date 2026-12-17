@@ -79,8 +79,8 @@ describe('aggregatePremiumMinutes', () => {
   });
 
   const slot = (date: string, start: string, end: string) => ({
-    start_at: `${date}T${start}:00Z`,
-    end_at: `${date}T${end}:00Z`,
+    start_at: `${date}T${start.length === 5 ? `${start}:00` : start}Z`,
+    end_at: `${date}T${end.length === 5 ? `${end}:00` : end}Z`,
   });
   const localSlot = (date: string, start: string, end: string) => ({
     start_at: new Date(`${date}T${start}:00`).toISOString(),
@@ -107,6 +107,27 @@ describe('aggregatePremiumMinutes', () => {
     ]).overtime).toBe(120);
   });
 
+  it('preserves rounding by independent days without repeating a fragmented day excess', () => {
+    expect(aggregatePremiumMinutes([overtime], [
+      slot('2026-01-07', '07:00', '15:00'),
+      slot('2026-01-07', '16:00', '16:00:15'),
+      slot('2026-01-07', '17:00', '17:00:15'),
+      slot('2026-01-08', '07:00', '15:00:30'),
+    ]).overtime).toBe(2);
+    expect(aggregatePremiumMinutes([overtime], [
+      slot('2026-01-07', '07:00', '15:00:30'),
+      slot('2026-01-08', '07:00', '15:00:30'),
+    ]).overtime).toBe(2);
+  });
+
+  it('does not pool sub-minute excess across separate ISO weeks', () => {
+    const weekly = { ...overtime, overtime_daily_threshold_hours: null, overtime_weekly_threshold_hours: 8 };
+    expect(aggregatePremiumMinutes([weekly], [
+      slot('2026-01-07', '07:00', '15:00:20'),
+      slot('2026-01-14', '07:00', '15:00:20'),
+    ]).overtime).toBe(0);
+  });
+
   it('counts the union of daily and weekly portions, including excess before the week limit', () => {
     const combined = { ...overtime, overtime_weekly_threshold_hours: 22 };
     expect(aggregatePremiumMinutes([combined], [
@@ -114,6 +135,13 @@ describe('aggregatePremiumMinutes', () => {
       localSlot('2026-01-06', '09:00', '17:00'),
       localSlot('2026-01-07', '09:00', '18:00'), // 5h weekly includes 1h daily
     ]).overtime).toBe(420);
+  });
+
+  it('keeps an overlapping daily/weekly suffix intact for rounding', () => {
+    const combined = { ...overtime, overtime_weekly_threshold_hours: 7.99 };
+    expect(aggregatePremiumMinutes([combined], [
+      slot('2026-01-07', '07:00', '15:00:36'), // 36s daily, 72s weekly, union is 72s
+    ]).overtime).toBe(1);
   });
 
   it('does not repeat the excess even when source slots overlap', () => {
@@ -132,13 +160,25 @@ describe('aggregatePremiumMinutes', () => {
       variable_overtime_threshold_hours: 8,
     };
     const shifts = [
-      localSlot('2026-01-29', '09:00', '15:00'),
-      localSlot('2026-01-30', '09:00', '15:00'),
-      localSlot('2026-02-02', '09:00', '14:00'),
-      localSlot('2026-02-03', '09:00', '14:00'),
+      localSlot('2026-01-29', '14:00', '20:00'),
+      localSlot('2026-01-30', '14:00', '20:00'),
+      localSlot('2026-02-01', '14:00', '19:00'), // Sunday belongs to the same week, but a new month.
+      localSlot('2026-02-02', '14:00', '19:00'),
     ];
-    for (const variable_overtime_period of ['week', 'month'] as const) {
-      expect(aggregatePremiumMinutes([{ ...variable, variable_overtime_period }], shifts).overtime).toBe(360);
-    }
+    expect(aggregatePremiumMinutes([{ ...variable, variable_overtime_period: 'week' }], shifts).overtime).toBe(540);
+    expect(aggregatePremiumMinutes([{ ...variable, variable_overtime_period: 'month' }], shifts).overtime).toBe(360);
+  });
+
+  it('rounds variable month excess within each month before summing', () => {
+    const variableMonth = {
+      ...overtime,
+      variable_working_hours_enabled: true,
+      variable_overtime_period: 'month' as const,
+      variable_overtime_threshold_hours: 8,
+    };
+    expect(aggregatePremiumMinutes([variableMonth], [
+      slot('2026-01-07', '07:00', '15:00:30'),
+      slot('2026-02-07', '07:00', '15:00:30'),
+    ]).overtime).toBe(2);
   });
 });
