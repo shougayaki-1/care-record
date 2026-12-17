@@ -12,7 +12,7 @@ import { decodeJwtSessionId } from '@/utils/jwt';
 import { SESSION_ABSOLUTE_HOURS, SESSION_IDLE_MINUTES } from '@/utils/authConstants';
 import {
   mergePermissions,
-  FULL_PERMISSIONS, requiresAllScopeForShiftWrite,
+  FULL_PERMISSIONS,
   type RolePermissions, type ManagementArea, type RecordAction, type ShiftAction,
 } from '@/utils/permissions';
 
@@ -498,7 +498,7 @@ export async function assertShiftPermission(
   const { clientIds, shiftIds, clientIdByShiftId } = await resolveShiftTargets(organizationId, target);
   const staffId = await getActorStaffId(organizationId, user.id);
   if (isOwner || permissions.shifts[action] === 'all') return { organizationId, userId: user.id, isOwner, clientIds, staffId };
-  if (requiresAllScopeForShiftWrite(action) || target.requireAllScope || permissions.shifts[action] !== 'assigned') {
+  if (target.requireAllScope || permissions.shifts[action] !== 'assigned') {
     throw new ExpectedActionError('FORBIDDEN', 'この操作を行う権限がありません');
   }
   if (clientIds.length === 0 && shiftIds.length === 0) {

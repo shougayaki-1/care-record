@@ -50,7 +50,7 @@ function ScopeToggle({
           disabled={disabled || (opt === 'assigned' && legacyAssigned)}
           sx={{ minWidth: 36, px: 1, py: 0.25, fontSize: '0.7rem' }}
         >
-          {opt === 'assigned' && legacyAssigned ? '担当（無効）' : SCOPE_LABELS[opt]}
+          {opt === 'assigned' && legacyAssigned ? '担当（対象外）' : SCOPE_LABELS[opt]}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
@@ -127,7 +127,7 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
           「全体」は担当に関係なく操作できます。「担当」はその利用者またはシフトの担当者に紐付いている場合だけ操作できます。「×」は許可しません。
         </Typography>
         <Typography variant="caption" color="text.secondary" display="block">
-          シフトの作成・編集は「全体」のみ許可されます。以前の「担当」設定は実際の権限を与えず、変更するまで「担当（無効）」と表示されます。
+          シフトの作成・編集は「全体」のみ許可されます。以前の「担当」設定では作成・編集できません。設定値は変更するまで「担当（対象外）」として保持されます。
         </Typography>
       </Box>
 

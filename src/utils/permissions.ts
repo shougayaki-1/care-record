@@ -176,7 +176,7 @@ export function checkRecordPermission(
 }
 
 // 作成・編集の RPC と RLS は全体権限のみ対応。
-// 旧ロールに残る assigned は保存値として維持し、実効権限としては扱わない。
+// 保存済み assigned は作成・編集の許可に使わない。単件同期などの個別判定とは区別する。
 export function requiresAllScopeForShiftWrite(action: ShiftAction): boolean {
   return action === 'create' || action === 'edit';
 }

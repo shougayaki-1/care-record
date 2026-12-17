@@ -63,7 +63,7 @@ export const LegacyAssignedShiftWrite: Story = {
     const create = within(canvas.getByRole('group', { name: 'シフトの作成' }));
     const edit = within(canvas.getByRole('group', { name: 'シフトの編集' }));
     for (const group of [create, edit]) {
-      const legacy = group.getByRole('button', { name: '担当（無効）' });
+      const legacy = group.getByRole('button', { name: '担当（対象外）' });
       await expect(legacy).toBeDisabled();
       await expect(legacy).toHaveAttribute('aria-pressed', 'true');
     }

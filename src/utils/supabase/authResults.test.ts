@@ -117,7 +117,7 @@ describe('shift write scope matches the existing database policy', () => {
   describe.each(['create', 'edit'] as const)('%s', action => {
     const target = action === 'create' ? { clientId: 'client-1' } : { shiftId: 'shift-1' };
     function writeResult() {
-      return withActionResult('shift-write', () => auth.assertShiftPermission('org-1', action, target));
+      return withActionResult('shift-write', () => auth.assertShiftPermission('org-1', action, { ...target, requireAllScope: true }));
     }
     function mockTarget() {
       if (action === 'edit') {
@@ -147,6 +147,16 @@ describe('shift write scope matches the existing database policy', () => {
       await expect(writeResult()).resolves.toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
       expect(mocks.from).not.toHaveBeenCalledWith('organization_member_roles');
     });
+  });
+
+  it.each([true, false])('keeps the assigned edit scope of the existing single-sync guard (assigned: %s)', async assigned => {
+    mockMember('assigned', 'edit');
+    mocks.from.mockReturnValueOnce(row([{ id: 'shift-1', client_id: 'client-1' }]))
+      .mockReturnValueOnce(row(null)).mockReturnValueOnce(row(null))
+      .mockReturnValueOnce(row(assigned ? [{ client_id: 'client-1' }] : []));
+    const result = await withActionResult('single-shift-sync', () => auth.assertShiftPermission('org-1', 'edit', { shiftId: 'shift-1' }));
+    expect(result.ok).toBe(assigned);
+    expect(mocks.from).toHaveBeenCalledWith('assignments');
   });
 
   it.each([true, false])('retains assigned read scope (assigned: %s)', async assigned => {
