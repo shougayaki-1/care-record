@@ -37,3 +37,11 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 3. **使い捨て環境の合成負荷測定**（`audit-snapshot-capacity-benchmark:1`）: 10万候補行以上、複数scope、検証中の追記、想定最大itemと同時distinct attemptを覆う全経路の測定が必要です。ページ内の件数とSQL/HTTPのbytes上限、SQL/API/全体の時間、lock待機、1件あたりの保持bytesと別枠の一時bytes上限を記録。処理時間は正のミリ秒値（1ms未満は切り上げ）で記録します。lock待機が発生しなければ0msとできます。既存のDB内だけの読み出し測定は代用しません。単体fixtureは計算の確認でありこの測定ではありません。
 
 試算ピーク = 共有状態の基準bytes ＋ 全distinct attemptの保持増分 ＋ 最大同時attemptの一時増分 ＋ 他の保全処理の増加見込み。余裕を予約した後の容量と比較し、保持済み分の回収は常に **0 bytes** とします。同じrequestの再利用はdistinct attempt間の保持を減らさず、期限切れは物理削除の許可になりません。現行のページ/worker/SQL上限と、運用者が決める容量・lock・保持時期は区別します。 `dry_estimate_only` は乾式試算であり、DB・全体負荷の実証や実環境の許可は別です。
+
+## 終了証跡の乾式分類（監視へ未接続）
+
+`scheduleFinishEvidence.ts` は既存のschedule観測（開始判定）とは別の純粋関数です。運用者が承認して別に固定した対象環境・切替ID・1回分の許容開始窓／終了期限と、独立して取得・固定した同じ窓の照会範囲・全件性・最新対象 attempt を照合します。workflowや監視を起動せず、receipt発行・GCS読出し・通知は行いません。証跡の作成者、全ページ性、運用者による許可はこの関数の外で確認します。
+
+対象stepの終了だけなら `finish_unresolved`。当該環境・run・attempt・開始時刻に紐づく既存の非成功receiptを、別固定済みの参照・世代・サイズ・SHA-256・終了後の読戻し時刻で確認できた場合だけ `finish_non_success_recorded` と固定分類を返します。手動実行、開始だけ、承認窓外（過去runの再実行を含む）、旧世代、receiptなし、候補receipt、成功を名乗るreceiptは検証成功になりません。
+
+窓の終了後、開始から終了までを全件照会した証跡がある場合だけ、不在と古い証跡を区別します。照会範囲・試行履歴が不完全なら `unresolved`。終了救済の期限値や週次スケジュールは本コードに設定しません。既存の8日超監視の変更、成功の証跡契約、実IAM、照会・運用・通知の検証は別途承認が必要です。
