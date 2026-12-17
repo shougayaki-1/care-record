@@ -31,4 +31,47 @@ export const Owner: Story = {
     await expect(within(canvasElement).getByRole('checkbox', { name: 'ロール管理' })).toBeEnabled();
   },
 };
-export const Disabled: Story = { args: { isOwner: true, disabled: true } };
+export const Disabled: Story = {
+  args: { isOwner: true, disabled: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(within(canvas.getByRole('group', { name: 'シフトの作成' })).getByRole('button', { name: '全体' })).toBeDisabled();
+  },
+};
+
+export const ShiftWriteOptions: Story = {
+  args: { isOwner: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const action of ['作成', '編集']) {
+      const group = within(canvas.getByRole('group', { name: `シフトの${action}` }));
+      await expect(group.getByRole('button', { name: '全体' })).toBeEnabled();
+      await expect(group.queryByRole('button', { name: /担当/ })).not.toBeInTheDocument();
+    }
+    await expect(within(canvas.getByRole('group', { name: 'シフトの閲覧' })).getByRole('button', { name: '担当' })).toBeEnabled();
+  },
+};
+
+export const LegacyAssignedShiftWrite: Story = {
+  args: {
+    isOwner: true,
+    onChange: fn(),
+    value: { ...EMPTY_PERMISSIONS, shifts: { ...EMPTY_PERMISSIONS.shifts, create: 'assigned', edit: 'assigned' } },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const create = within(canvas.getByRole('group', { name: 'シフトの作成' }));
+    const edit = within(canvas.getByRole('group', { name: 'シフトの編集' }));
+    for (const group of [create, edit]) {
+      const legacy = group.getByRole('button', { name: '担当（対象外）' });
+      await expect(legacy).toBeDisabled();
+      await expect(legacy).toHaveAttribute('aria-pressed', 'true');
+    }
+    await expect(args.onChange).not.toHaveBeenCalled();
+    await userEvent.click(create.getByRole('button', { name: '×' }));
+    await expect(args.onChange).toHaveBeenCalledWith({
+      ...args.value,
+      shifts: { ...args.value.shifts, create: 'none', edit: 'assigned' },
+    });
+  },
+};
