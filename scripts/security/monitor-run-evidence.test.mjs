@@ -40,3 +40,15 @@ test('rejects skipped, future, missing and out-of-order step evidence but accept
   const withOffset = { ...step, completed_at: '2026-10-26T18:06:44.000-08:00' };
   assert.equal(hasRecentCollection(run, [{ ...job, steps: [withOffset] }], 'production', now), true);
 });
+
+test('does not normalize a nonexistent date into recent evidence', () => {
+  const observed = Date.parse('2026-12-01T02:10:00Z');
+  const validRun = { ...run, created_at: '2026-12-01T02:06:10Z' };
+  const validStep = { ...step, started_at: '2026-12-01T02:06:33Z', completed_at: '2026-12-01T02:06:44Z' };
+  const validJob = { ...job, started_at: '2026-12-01T02:06:28Z', completed_at: '2026-12-01T02:06:47Z', steps: [validStep] };
+  assert.equal(hasRecentCollection(validRun, [validJob], 'production', observed), true);
+  assert.equal(isRecentCompletedMonitorRun({ ...validRun, created_at: '2026-11-31T02:06:10Z' }, observed), false);
+  assert.equal(hasRecentCollection(validRun, [{ ...validJob,
+    steps: [{ ...validStep, completed_at: '2026-11-31T02:06:44+00:00' }],
+  }], 'production', observed), false);
+});

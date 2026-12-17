@@ -5,7 +5,13 @@ const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-
 const collectionStep = 'Collect counts and deliver pending alerts';
 
 function timestamp(value) {
-  return typeof value === 'string' && isoTimestamp.test(value) ? Date.parse(value) : NaN;
+  if (typeof value !== 'string' || !isoTimestamp.test(value)) return NaN;
+  // Date.parse can roll a nonexistent calendar date into the next month.
+  // Validate the written wall-clock fields first, independently of the offset.
+  const written = value.slice(0, 19);
+  const calendar = Date.parse(`${written}Z`);
+  if (!Number.isFinite(calendar) || new Date(calendar).toISOString().slice(0, 19) !== written) return NaN;
+  return Date.parse(value);
 }
 
 export function isRecentCompletedMonitorRun(run, now) {
