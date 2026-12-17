@@ -43,12 +43,15 @@ describe('aggregateByTab', () => {
     const { byStaff } = aggregateByTab({
       rawShifts: periods.map((period, i) => ({
         ...period, id: `shift-${i}`, status: 'published', client_id: 'client',
+        clients: null,
         shift_staffs: [{ staff_id: 'staff', staffs: { name: 'Synthetic staff' } }],
       })),
       rawReports: periods.map((period, i) => ({
         ...period,
         end_at: i === 0 ? '2026-07-08T13:00:00+09:00' : period.end_at,
         id: `report-${i}`, status: 'pending', client_id: 'client',
+        clients: null,
+        report_values: null,
         report_actual_staffs: [{ staff: { name: 'Synthetic staff' } }],
       })),
       internalWorkRecords: [],
