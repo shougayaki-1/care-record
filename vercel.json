@@ -41,7 +41,8 @@
       "codex/issue-74-codex-worker-issue-reasoning-effort": false,
       "dots/issue-242-shift-scope": false,
       "dots/issue-241-overtime-overcount": false,
-      "dots/issue-154-report-image-action-contract": false
+      "dots/issue-154-report-image-action-contract": false,
+      "dots/issue-246-nextjs-disposition": false
     }
   }
 }
