@@ -19,7 +19,7 @@ function contract() {
     },
   }));
 }
-function fakeServer({ sse = false, mutate = tools => tools } = {}) {
+function fakeServer({ sse = false, mutate = tools => tools, page = {} } = {}) {
   const calls = [];
   const fetchImpl = async (url, options) => {
     assert.equal(url, endpoint);
@@ -29,7 +29,7 @@ function fakeServer({ sse = false, mutate = tools => tools } = {}) {
     if (call.method === 'notifications/initialized') return new Response(null, { status: 202 });
     const result = call.method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} } }
-      : { tools: mutate(contract()) };
+      : { tools: mutate(contract()), ...page };
     if (call.method === 'tools/list') {
       assert.equal(options.headers['Mcp-Session-Id'], 'synthetic-session');
       assert.equal(options.headers['MCP-Protocol-Version'], '2025-11-25');
@@ -48,6 +48,19 @@ test('checks JSON and SSE metadata contracts without calling business tools', as
     assert.deepEqual(await checkMcpContract({ token, fetchImpl: server.fetchImpl }), {
       status: 'passed', checked: 'initialize/tools/list', toolCount: 35,
     });
+    assert.deepEqual(server.calls.map(call => call.method), ['initialize', 'notifications/initialized', 'tools/list']);
+  }
+});
+
+test('mock staging requires an absent cursor for a terminal tools page', async () => {
+  for (const [nextCursor, code] of [
+    ['', 'invalid_next_cursor'],
+    [0, 'invalid_next_cursor'],
+    [null, 'invalid_next_cursor'],
+    ['synthetic-next-page', 'tools_pagination_changed'],
+  ]) {
+    const server = fakeServer({ page: { nextCursor } });
+    await assert.rejects(checkMcpContract({ token, fetchImpl: server.fetchImpl }), error => error.message === code);
     assert.deepEqual(server.calls.map(call => call.method), ['initialize', 'notifications/initialized', 'tools/list']);
   }
 });
@@ -125,6 +138,17 @@ test('offline CLI distinguishes incomplete, paginated and stale client metadata'
     assert.equal(run.status, 1);
     assert.equal(run.stdout, '');
     assert.equal(run.stderr, `MCP contract: ${code}\n`);
+  }
+});
+
+test('offline CLI rejects explicitly present empty and non-string cursors', () => {
+  for (const nextCursor of ['', 0, false, null, {}]) {
+    const message = metadataResponse(contract());
+    message.result.nextCursor = nextCursor;
+    const run = checkOffline(JSON.stringify(message));
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, '');
+    assert.equal(run.stderr, 'MCP contract: invalid_next_cursor\n');
   }
 });
 

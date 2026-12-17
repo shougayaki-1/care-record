@@ -136,6 +136,13 @@ export function validateToolContract(tools) {
     || submit.properties.source_file_name.maxLength !== 255) fail('source_file_input_changed');
 }
 
+function validateTerminalToolPage(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) fail('protocol_failure');
+  if (!Object.hasOwn(result, 'nextCursor')) return;
+  if (typeof result.nextCursor !== 'string' || result.nextCursor.length === 0) fail('invalid_next_cursor');
+  fail('tools_pagination_changed');
+}
+
 async function readResponse(response, id) {
   if (!response.ok) fail(response.status === 401 ? 'authentication_required' : 'http_failure');
   if (!response.body) fail('missing_response');
@@ -193,7 +200,7 @@ export async function checkMcpContract({ endpoint = stagingEndpoint, token, fetc
   protocol = initialized.protocolVersion;
   await request('notifications/initialized');
   const result = await request('tools/list', {}, 2);
-  if (result.nextCursor) fail('tools_pagination_changed');
+  validateTerminalToolPage(result);
   validateToolContract(result.tools);
   return { status: 'passed', checked: 'initialize/tools/list', toolCount: result.tools.length };
 }
@@ -218,7 +225,7 @@ async function checkMcpSnapshot(stream) {
   }
   if (message?.jsonrpc !== '2.0' || !['string', 'number'].includes(typeof message.id)
     || Object.hasOwn(message, 'error') || !message.result) fail('protocol_failure');
-  if (message.result.nextCursor) fail('tools_pagination_changed');
+  validateTerminalToolPage(message.result);
   try {
     validateToolContract(message.result.tools);
   } catch (error) {

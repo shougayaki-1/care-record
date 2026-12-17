@@ -5,7 +5,7 @@
 ## 現在の証跡と確認範囲（2026-11-23）
 
 - 認証済み Staging MCP で合成事業所の一覧と本人の通知設定を取得済み。本番の「テスト用」事業所では、記録参照・変更・承認差戻し等を合成データで試験した。実施内容と片付けは各 Issue を参照する。実運用事業所の提供条件を確認したことにはならない。
-- `mcp-contract.test.mjs` の6件は、確認器に対する合成 JSON/SSE 応答、契約差・エラー処理・秘匿などの回帰であり、業務ツールの正常系・認可拒否や配備後の実接続を証明しない。確認器本体は現行のツール名・入力と read/write 分類を検査する。
+- `mcp-contract.test.mjs` は、確認器に対する合成 JSON/SSE 応答、契約差・エラー処理・秘匿などの回帰であり、業務ツールの正常系・認可拒否や配備後の実接続を証明しない。確認器本体は現行のツール名・入力と read/write 分類を検査する。
 - 読取の正常・停止・認可境界は `mcp_shift_read.test.sql`（シフト・空き時間）、`mcp_person_search.test.sql`、`mcp_record_read.test.sql`、`mcp_billing_review.test.sql`、`mcp_kpi_source.test.sql` 等の合成 DB 試験で確認する。例として [PR #200](https://github.com/shougayaki-1/care-record/pull/200) と [PR #201](https://github.com/shougayaki-1/care-record/pull/201) は正常・別事業所・担当範囲・既定停止の結果、[PR #228](https://github.com/shougayaki-1/care-record/pull/228) は旧記録の承認キューと認可の結果を記録している。
 - 変更の確認前・権限・競合・再送・監査は、`mcp_shift_create.test.sql`、`mcp_shift_update_*`、`mcp_shift_cancel_*`、`mcp_record_edit_*`、`mcp_report_transition.test.sql`、`mcp_shift_batch.test.sql`、`mcp_master_edit.test.sql` 等と各 PR の結果を参照する。[PR #216](https://github.com/shougayaki-1/care-record/pull/216)、[#217](https://github.com/shougayaki-1/care-record/pull/217)、[#223](https://github.com/shougayaki-1/care-record/pull/223)、[#224](https://github.com/shougayaki-1/care-record/pull/224) は検証層と未実施事項を記録している。実 Google 同期などは合成 DB の試験と区別する。
 - 通知の配信・権限外や停止時の非配信・重複防止は `mcp_business_alerts.test.sql` と [PR #225](https://github.com/shougayaki-1/care-record/pull/225) を参照。[Actions 実行 44994142370](https://github.com/shougayaki-1/care-record/actions/runs/44994142370) の配信ステップは skipped で、実配信成功ではない。合成データ専用の接続先での Actions 実配信と運用開始は別途必要。
@@ -43,7 +43,7 @@
 
 ## クライアントと配備先の契約差を切り分ける（#166）
 
-承認済みの合成データ専用試験で、別途取得済みの JSON-RPC `tools/list` 成功応答がある場合だけ、配備先とクライアントを別々に比較できる。資格情報、業務記録、通信ログ全体は含めない。JSON-RPC 応答全体を標準入力へ渡し、ツール名・入力と read/write 分類を既存と同じ契約で確かめる。オフラインモードは通信せず、トークンは不要で、応答内容を出力しない。
+承認済みの合成データ専用試験で、別途取得済みの JSON-RPC `tools/list` 成功応答がある場合だけ、配備先とクライアントを別々に比較できる。資格情報、業務記録、通信ログ全体は含めない。JSON-RPC 応答全体を標準入力へ渡し、ツール名の集合、read/write の注釈、選定した主要入力項目を既存の契約で確かめる。各ツールの JSON Schema 全体や任意項目の差分を比較するものではない。末尾ページとして受理するのは `nextCursor` がない応答だけで、空や文字列以外のカーソルも不正として拒否する。オフラインモードは通信せず、トークンは不要で、応答内容を出力しない。
 
 ```sh
 node scripts/security/check-mcp-contract.mjs --offline < tools-list-snapshot.json
