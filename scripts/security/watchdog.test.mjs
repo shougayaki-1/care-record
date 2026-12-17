@@ -6,13 +6,17 @@ const run = { id: 123, created_at: '2026-10-26T00:55:00Z', status: 'completed', 
 async function check(runs, steps, conclusion = 'success') {
   return checkWatchdog({ environment: 'staging', token: 'synthetic', now, fetcher: async (url, init) => {
     assert.equal(init.redirect, 'error'); assert.equal(init.headers.authorization, 'Bearer synthetic');
-    return new Response(JSON.stringify(url.includes('/jobs?') ? { jobs: [{ name: 'monitor (staging)', conclusion, steps }] } : { workflow_runs: runs }));
+    return new Response(JSON.stringify(url.includes('/jobs?') ? { jobs: [{ name: 'monitor (staging)', run_id: run.id, status: 'completed', conclusion,
+      started_at: '2026-10-26T00:56:00Z', completed_at: '2026-10-26T00:59:00Z', steps }] } : { workflow_runs: runs }));
   } });
 }
 test('watchdog requires recent main environment job AND successful collection step', async () => {
-  const step = { name: 'Collect counts and deliver pending alerts', conclusion: 'success' };
+  const step = { name: 'Collect counts and deliver pending alerts', status: 'completed', conclusion: 'success',
+    started_at: '2026-10-26T00:57:00Z', completed_at: '2026-10-26T00:58:00Z' };
   assert.equal(await check([run], [step]), true);
   assert.equal(await check([run], [{ ...step, conclusion: 'skipped' }]), false);
+  assert.equal(await check([run], [{ ...step, completed_at: null }]), false);
+  assert.equal(await check([{ ...run, id: 456 }], [step]), false);
   assert.equal(await check([run], [step], 'failure'), false);
   assert.equal(await check([{ ...run, head_branch: 'feature/test' }], [step]), false);
   assert.equal(await check([{ ...run, created_at: '2026-10-26T00:00:00Z' }], [step]), false);

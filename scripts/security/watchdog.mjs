@@ -1,3 +1,4 @@
+import { hasRecentCollection, isRecentCompletedMonitorRun } from './monitor-run-evidence.mjs';
 import { evidenceUrl, sendDiscord } from './discord.mjs';
 import { payload } from './monitor.mjs';
 import { pathToFileURL } from 'node:url';
@@ -18,13 +19,10 @@ export async function checkWatchdog({ fetcher = fetch, environment, token, now =
   const data = await read('actions/workflows/security-monitor.yml/runs?branch=main&per_page=10');
   if (!Array.isArray(data.workflow_runs)) throw new Error('watchdog_invalid_payload');
   for (const run of data.workflow_runs) {
-    if (!Number.isSafeInteger(run.id) || !['schedule', 'workflow_dispatch'].includes(run.event)
-      || run.head_branch !== 'main' || run.status !== 'completed' || !Number.isFinite(Date.parse(run.created_at))
-      || now - Date.parse(run.created_at) > 20 * 60000 || Date.parse(run.created_at) > now) continue;
+    if (!isRecentCompletedMonitorRun(run, now)) continue;
     const jobs = await read(`actions/runs/${run.id}/jobs?per_page=100`);
     if (!Array.isArray(jobs.jobs)) throw new Error('watchdog_invalid_payload');
-    const job = jobs.jobs.find(j => j.name === `monitor (${environment})`);
-    if (job?.conclusion === 'success' && job.steps?.some(s => s.name === 'Collect counts and deliver pending alerts' && s.conclusion === 'success')) return true;
+    if (hasRecentCollection(run, jobs.jobs, environment, now)) return true;
   }
   return false;
 }

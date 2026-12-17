@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import { run } from './worker.mjs';
 const now = Date.parse('2026-10-27T04:00:00Z');
 const env = { GITHUB_DISPATCH_TOKEN: 'test-token', DISCORD_WEBHOOK_URL: 'https://example.test/webhook' };
-function mock({ healthy = true, dispatch = true } = {}) {
+function mock({ healthy = true, dispatch = true, completion = new Date(now - 10_000).toISOString() } = {}) {
   const calls = [];
   const fetcher = async (url, options) => {
     calls.push({ url, options });
     if (url.includes('/runs?')) return Response.json({ workflow_runs: [{ id: 42, head_branch: 'main', status: 'completed', event: 'workflow_dispatch', created_at: new Date(now - 60000).toISOString() }] });
-    if (url.includes('/jobs?')) return Response.json({ jobs: [{ name: 'monitor (production)', conclusion: 'success', steps: [{ name: 'Collect counts and deliver pending alerts', conclusion: healthy ? 'success' : 'skipped' }] }] });
+    if (url.includes('/jobs?')) return Response.json({ jobs: [{ name: 'monitor (production)', run_id: 42, status: 'completed', conclusion: 'success',
+      started_at: new Date(now - 50_000).toISOString(), completed_at: new Date(now).toISOString(),
+      steps: [{ name: 'Collect counts and deliver pending alerts', status: 'completed', conclusion: healthy ? 'success' : 'skipped',
+        started_at: new Date(now - 20_000).toISOString(), completed_at: completion }] }] });
     if (url.includes('/dispatches')) return new Response(null, { status: dispatch ? 204 : 403 });
     return new Response(null, { status: 204 });
   };
@@ -24,6 +27,11 @@ test('skipped collection alerts and reports failure', async () => {
   const m = mock({ healthy: false }); await assert.rejects(run(env, m.fetcher, now));
   assert.equal(m.calls.at(-1).url, env.DISCORD_WEBHOOK_URL);
   assert.deepEqual(JSON.parse(m.calls.at(-1).options.body).allowed_mentions, { parse: [] });
+});
+test('inconsistent step completion does not establish recent collection', async () => {
+  const m = mock({ completion: new Date(now + 1000).toISOString() });
+  await assert.rejects(run(env, m.fetcher, now));
+  assert.equal(m.calls.at(-1).url, env.DISCORD_WEBHOOK_URL);
 });
 test('dispatch failure alerts', async () => {
   const m = mock({ dispatch: false }); await assert.rejects(run(env, m.fetcher, now));
