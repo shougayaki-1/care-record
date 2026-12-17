@@ -6,7 +6,7 @@ import {
   Checkbox, ToggleButton, ToggleButtonGroup, Typography, Box, Stack, Tooltip,
 } from '@/components/ui/mui';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
-import type { RolePermissions, RecordScope } from '@/utils/permissions';
+import { requiresAllScopeForShiftWrite, type RolePermissions, type RecordScope } from '@/utils/permissions';
 
 type Props = {
   value: RolePermissions;
@@ -22,26 +22,35 @@ const SCOPE_LABELS: Record<RecordScope, string> = {
 };
 
 function ScopeToggle({
-  scope, onChange, allowAssigned = true, disabled,
+  scope, onChange, allowAssigned = true, disabled, label, indicateLegacyAssigned = false,
 }: {
   scope: RecordScope;
   onChange: (s: RecordScope) => void;
   allowAssigned?: boolean;
   disabled?: boolean;
+  label?: string;
+  indicateLegacyAssigned?: boolean;
 }) {
-  const options: RecordScope[] = allowAssigned ? ['all', 'assigned', 'none'] : ['all', 'none'];
+  const legacyAssigned = indicateLegacyAssigned && !allowAssigned && scope === 'assigned';
+  const options: RecordScope[] = allowAssigned || legacyAssigned ? ['all', 'assigned', 'none'] : ['all', 'none'];
   return (
     <ToggleButtonGroup
+      aria-label={label}
       disabled={disabled}
       value={scope}
       exclusive
-      onChange={(_, v) => v && onChange(v as RecordScope)}
+      onChange={(_, v) => v && (v !== 'assigned' || allowAssigned) && onChange(v as RecordScope)}
       size="small"
       sx={{ whiteSpace: 'nowrap' }}
     >
       {options.map(opt => (
-        <ToggleButton key={opt} value={opt} sx={{ minWidth: 36, px: 1, py: 0.25, fontSize: '0.7rem' }}>
-          {SCOPE_LABELS[opt]}
+        <ToggleButton
+          key={opt}
+          value={opt}
+          disabled={disabled || (opt === 'assigned' && legacyAssigned)}
+          sx={{ minWidth: 36, px: 1, py: 0.25, fontSize: '0.7rem' }}
+        >
+          {opt === 'assigned' && legacyAssigned ? '担当（対象外）' : SCOPE_LABELS[opt]}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
@@ -60,12 +69,25 @@ const RECORD_ROWS: Array<{ label: string; action: RecordAction; allowAssigned: b
   { label: '承認', action: 'approve', allowAssigned: false },
 ];
 
-const SHIFT_ROWS: Array<{ label: string; action: ShiftAction; allowAssigned: boolean }> = [
-  { label: '閲覧', action: 'view',   allowAssigned: true },
-  { label: '作成', action: 'create', allowAssigned: true },
-  { label: '編集', action: 'edit',   allowAssigned: true },
-  { label: '削除', action: 'delete', allowAssigned: false },
+const SHIFT_ROWS: Array<{ label: string; action: ShiftAction }> = [
+  { label: '閲覧', action: 'view' },
+  { label: '作成', action: 'create' },
+  { label: '編集', action: 'edit' },
+  { label: '削除', action: 'delete' },
 ];
+
+function ShiftScopeToggle({ row, ...props }: Pick<React.ComponentProps<typeof ScopeToggle>, 'scope' | 'onChange' | 'disabled'> & {
+  row: typeof SHIFT_ROWS[number];
+}) {
+  return (
+    <ScopeToggle
+      {...props}
+      label={`シフトの${row.label}`}
+      allowAssigned={row.action === 'view'}
+      indicateLegacyAssigned={requiresAllScopeForShiftWrite(row.action)}
+    />
+  );
+}
 
 const INTERNAL_WORK_ROWS: Array<{ label: string; action: InternalWorkAction; allowAssigned: boolean }> = [
   { label: '閲覧', action: 'view', allowAssigned: true },
@@ -104,6 +126,9 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
         <Typography variant="caption" color="text.secondary" display="block">
           「全体」は担当に関係なく操作できます。「担当」はその利用者またはシフトの担当者に紐付いている場合だけ操作できます。「×」は許可しません。
         </Typography>
+        <Typography variant="caption" color="text.secondary" display="block">
+          シフトの作成・編集は「全体」のみ許可されます。以前の「担当」設定では作成・編集できません。設定値は変更するまで「担当（対象外）」として保持されます。
+        </Typography>
       </Box>
 
       <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
@@ -132,11 +157,11 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
               <TableCell sx={{ whiteSpace: 'nowrap' }}>シフト</TableCell>
               {SHIFT_ROWS.map(r => (
                 <TableCell key={r.action} align="center">
-                  <ScopeToggle
+                  <ShiftScopeToggle
+                    row={r}
                     scope={value.shifts[r.action]}
                     onChange={s => setShifts(r.action, s)}
-                    allowAssigned={r.allowAssigned}
-                  disabled={disabled}
+                    disabled={disabled}
                   />
                 </TableCell>
               ))}
@@ -190,10 +215,10 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
                 <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
                   {r.label}
                 </Typography>
-                <ScopeToggle
+                <ShiftScopeToggle
+                  row={r}
                   scope={value.shifts[r.action]}
                   onChange={s => setShifts(r.action, s)}
-                  allowAssigned={r.allowAssigned}
                   disabled={disabled}
                 />
               </Stack>

@@ -83,6 +83,7 @@ describe('atomic parent and segment editing', () => {
     mocks.rpc.mockResolvedValue({ data: [success.data], error: null });
     await expect(updateShiftResult('shift-1', { segments: [] })).resolves.toEqual({ ok: true, data: { success: true } });
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.assertPermission).toHaveBeenCalledWith('org-1', 'edit', expect.objectContaining({ shiftId: 'shift-1', requireAllScope: true }));
     expect(mocks.sync).toHaveBeenCalledWith('org-1', 'shift-1', 'sync');
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'shift.update', details: { fields: ['segments'] } }));
     expect(mocks.rpc.mock.invocationCallOrder[0]).toBeLessThan(mocks.sync.mock.invocationCallOrder[0]!);
