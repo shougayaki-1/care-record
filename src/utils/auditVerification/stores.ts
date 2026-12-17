@@ -1,4 +1,4 @@
-import { ArchiveFailure, type Store } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, requireActive, type Store } from '@/utils/auditArchive/contracts';
 
 // These guards limit accidental use by this process; bucket IAM must enforce
 // the same separation independently, including for compromised credentials.
@@ -23,13 +23,15 @@ export function verificationStores(environment: 'local' | 'staging' | 'productio
   };
   const receiptStore: Store = {
     async list() { return deny(); },
-    async read(name, generation) {
+    async read(name, generation, signal) {
+      requireActive(signal);
       if (!receiptPattern.test(name)) return deny();
-      return receipts.read(name, generation);
+      return signal ? receipts.read(name, generation, signal) : receipts.read(name, generation);
     },
-    async create(name, bytes) {
+    async create(name, bytes, signal) {
+      requireActive(signal);
       if (!receiptPattern.test(name)) return deny();
-      return receipts.create(name, bytes);
+      return signal ? receipts.create(name, bytes, signal) : receipts.create(name, bytes);
     },
   };
   return { archiveStore, receiptStore };

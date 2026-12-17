@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ArchiveFailure, sha256, type ObjectRef, type Store } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, requireActive, sha256, type ObjectRef, type Store } from '@/utils/auditArchive/contracts';
 const mocks=vi.hoisted(() => ({inspect:vi.fn()}));
 vi.mock('./inspect',() => ({inspectPreservation:mocks.inspect}));
 import { runVerification } from './run';
@@ -7,8 +7,9 @@ import { runVerification } from './run';
 class MemoryStore implements Store {
   objects=new Map<string,{ref:ObjectRef;bytes:Buffer}>();
   async list() { return {names:[]}; }
-  async read(name:string,generation?:string) { const item=this.objects.get(name); return item && (!generation || item.ref.generation===generation) ? item : null; }
-  async create(name:string,bytes:Buffer) {
+  async read(name:string,generation?:string,signal?:AbortSignal) { requireActive(signal); const item=this.objects.get(name); return item && (!generation || item.ref.generation===generation) ? item : null; }
+  async create(name:string,bytes:Buffer,signal?:AbortSignal) {
+    requireActive(signal);
     if (!this.objects.has(name)) this.objects.set(name,{ref:{name,generation:'9007199254740993',size:String(bytes.length),digest:sha256(bytes)},bytes});
     return this.objects.get(name)!;
   }
@@ -63,6 +64,38 @@ describe('verification non-success orchestration', () => {
     const result=await pending;
     expect(result.status).toBe('incomplete');
     expect(JSON.parse((await receipts.read(result.receipt.name))!.bytes.toString()).status).toBe('incomplete');
+  });
+  it.each(['create','read'] as const)('applies the remaining deadline to receipt %s', async method => {
+    vi.useFakeTimers();
+    mocks.inspect.mockResolvedValue(evidence);
+    const receipts=new MemoryStore();
+    let seenSignal: AbortSignal | undefined;
+    let releaseCreate: (() => void) | undefined;
+    const onRead=vi.spyOn(receipts,'read');
+    if (method==='create') {
+      const create=receipts.create.bind(receipts);
+      vi.spyOn(receipts,'create').mockImplementation(async (name,bytes,signal) => {
+        seenSignal=signal;
+        await new Promise<void>(resolve => { releaseCreate=resolve; });
+        return create(name,bytes);
+      });
+    } else {
+      onRead.mockImplementation(async (_name,_generation,signal) => {
+        seenSignal=signal;
+        return new Promise(() => {});
+      });
+    }
+    const pending=runVerification(metadata,new MemoryStore(),receipts,pin,source,undefined,1000);
+    const rejected=expect(pending).rejects.toMatchObject({category:'incomplete'});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seenSignal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    await rejected;
+    expect(seenSignal?.aborted).toBe(true);
+    // Even a non-cooperative adapter finishing later cannot start readback.
+    releaseCreate?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onRead).toHaveBeenCalledTimes(method==='create'?0:1);
   });
   it('never returns a result if receipt creation or readback fails', async () => {
     mocks.inspect.mockResolvedValue(evidence);

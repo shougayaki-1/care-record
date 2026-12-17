@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ArchiveFailure, encode, refSchema, requireCondition, sha256, type ObjectRef, type Store } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, encode, refSchema, requireActive, requireCondition, sha256, type ObjectRef, type Store } from '@/utils/auditArchive/contracts';
 import { readExactArchiveObject } from '@/utils/auditArchive/publisher';
 
 export const runMetadataSchema = z.strictObject({
@@ -15,7 +15,8 @@ const inputSchema = runMetadataSchema.extend({ category: z.enum(['mismatch','inc
 // Until v1 recomputation and every other gate are integrated, no function here
 // can write a success receipt. Only fixed, non-sensitive failure categories are
 // accepted. The caller must treat a write/readback failure as a failed run.
-export async function writeFailureReceipt(store: Store, input: unknown): Promise<ObjectRef> {
+export async function writeFailureReceipt(store: Store, input: unknown, signal?: AbortSignal): Promise<ObjectRef> {
+  requireActive(signal);
   const parsed = inputSchema.safeParse(input);
   requireCondition(parsed.success);
   const { environment,runId,attempt,createdAt,category,target } = parsed.data;
@@ -25,13 +26,16 @@ export async function writeFailureReceipt(store: Store, input: unknown): Promise
     runUrl:`https://github.com/shougayaki-1/care-record/actions/runs/${runId}`,
     verifierVersion:'audit-verifier:1',createdAt,status:category,...(target ? {target} : {})});
   try {
-    const saved = await store.create(name,bytes);
+    const saved = signal ? await store.create(name,bytes,signal) : await store.create(name,bytes);
+    requireActive(signal);
     requireCondition(saved.ref.name === name && saved.ref.digest === sha256(bytes)
       && saved.ref.size === String(bytes.length) && saved.bytes.equals(bytes));
-    const readback = await readExactArchiveObject(store,saved.ref);
+    const readback = await readExactArchiveObject(store,saved.ref,signal);
+    requireActive(signal);
     requireCondition(readback.bytes.equals(bytes));
     return saved.ref;
   } catch (error) {
+    requireActive(signal);
     if (error instanceof ArchiveFailure) throw error;
     throw new ArchiveFailure('unavailable');
   }

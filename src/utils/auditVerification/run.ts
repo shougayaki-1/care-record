@@ -30,6 +30,7 @@ export async function runVerification(
     status = error instanceof ArchiveFailure && error.category !== 'not_configured' ? error.category : 'unavailable';
   }
   // A failed write, readback, or deadline must never be treated as a result.
-  const receipt = await withinDeadline(() => writeFailureReceipt(scoped.receiptStore, {...parsed.data,category:status,...(target ? {target} : {})}), deadline);
+  const receipt = await withinDeadline(signal => writeFailureReceipt(scoped.receiptStore,
+    {...parsed.data,category:status,...(target ? {target} : {})}, signal), deadline);
   return { status, receipt };
 }

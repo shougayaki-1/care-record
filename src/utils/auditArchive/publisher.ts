@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   ArchiveFailure, controlSchema, cursorSchema, headSchema, decimal, decodeBase64, digest, encode, itemSchema,
-  MAX_BYTES, pageSchema, refSchema, requireCondition, sha256,
+  MAX_BYTES, pageSchema, refSchema, requireActive, requireCondition, sha256,
   type Control, type Cursor, type Event, type Head, type Item, type ObjectRef, type Source, type Store,
 } from './contracts';
 
@@ -36,8 +36,10 @@ export type ArchiveResult = { status: 'complete' | 'inventory' | 'incomplete'; a
 export function archivePrefix(control: Control): string {
   return `archive/${control.environment}/${control.cutoverId}/`;
 }
-export async function readExactArchiveObject(store: Store, ref: ObjectRef) {
-  const object = await store.read(ref.name, ref.generation);
+export async function readExactArchiveObject(store: Store, ref: ObjectRef, signal?: AbortSignal) {
+  requireActive(signal);
+  const object = signal ? await store.read(ref.name, ref.generation, signal) : await store.read(ref.name, ref.generation);
+  requireActive(signal);
   requireCondition(object && object.ref.name === ref.name && object.ref.digest === ref.digest && object.ref.size === ref.size
     && object.ref.generation === ref.generation && object.bytes.length <= MAX_BYTES
     && BigInt(object.bytes.length) === BigInt(ref.size) && sha256(object.bytes) === ref.digest);

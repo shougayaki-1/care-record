@@ -34,8 +34,8 @@ export const controlSchema = z.object({
 export type Control = z.infer<typeof controlSchema>;
 export interface Store {
   list(prefix: string, cursor?: string): Promise<{ names: string[]; cursor?: string }>;
-  read(name: string, generation?: string): Promise<{ ref: ObjectRef; bytes: Buffer } | null>;
-  create(name: string, bytes: Buffer): Promise<{ ref: ObjectRef; bytes: Buffer }>;
+  read(name: string, generation?: string, signal?: AbortSignal): Promise<{ ref: ObjectRef; bytes: Buffer } | null>;
+  create(name: string, bytes: Buffer, signal?: AbortSignal): Promise<{ ref: ObjectRef; bytes: Buffer }>;
 }
 export interface Source {
   begin(positions: Record<string, string>, includeV1: boolean): Promise<string>;
@@ -45,6 +45,9 @@ export interface Source {
 }
 export class ArchiveFailure extends Error {
   constructor(readonly category: 'unavailable' | 'mismatch' | 'incomplete' | 'not_configured') { super(category); }
+}
+export function requireActive(signal?: AbortSignal) {
+  if (signal?.aborted) throw new ArchiveFailure('incomplete');
 }
 export function requireCondition(value: unknown): asserts value {
   if (!value) throw new ArchiveFailure('mismatch');
