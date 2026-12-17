@@ -77,4 +77,68 @@ describe('aggregatePremiumMinutes', () => {
     expect(actual.night - planned.night).toBe(60);
     expect(actual.overtime).toBeGreaterThan(planned.overtime);
   });
+
+  const slot = (date: string, start: string, end: string) => ({
+    start_at: `${date}T${start}:00Z`,
+    end_at: `${date}T${end}:00Z`,
+  });
+  const localSlot = (date: string, start: string, end: string) => ({
+    start_at: new Date(`${date}T${start}:00`).toISOString(),
+    end_at: new Date(`${date}T${end}:00`).toISOString(),
+  });
+  const overtime = types[1];
+
+  it('counts the day excess only once from multiple shifts and resets for a new day', () => {
+    const shifts = [
+      slot('2026-01-07', '07:00', '12:00'),
+      slot('2026-01-07', '13:00', '18:00'),
+      slot('2026-01-08', '07:00', '14:00'),
+    ];
+    expect(aggregatePremiumMinutes([overtime], shifts).overtime).toBe(120);
+    expect(aggregatePremiumMinutes([overtime], [...shifts].reverse()).overtime).toBe(120);
+  });
+
+  it('counts excess only once in an ISO week and starts over on Monday', () => {
+    const weekly = { ...overtime, overtime_daily_threshold_hours: null, overtime_weekly_threshold_hours: 8 };
+    expect(aggregatePremiumMinutes([weekly], [
+      localSlot('2026-01-03', '08:00', '13:00'),
+      localSlot('2026-01-04', '08:00', '13:00'),
+      localSlot('2026-01-05', '08:00', '13:00'),
+    ]).overtime).toBe(120);
+  });
+
+  it('counts the union of daily and weekly portions, including excess before the week limit', () => {
+    const combined = { ...overtime, overtime_weekly_threshold_hours: 22 };
+    expect(aggregatePremiumMinutes([combined], [
+      localSlot('2026-01-05', '09:00', '19:00'), // 2h daily
+      localSlot('2026-01-06', '09:00', '17:00'),
+      localSlot('2026-01-07', '09:00', '18:00'), // 5h weekly includes 1h daily
+    ]).overtime).toBe(420);
+  });
+
+  it('does not repeat the excess even when source slots overlap', () => {
+    expect(aggregatePremiumMinutes([overtime], [
+      slot('2026-01-07', '08:00', '13:00'),
+      slot('2026-01-07', '11:00', '16:00'),
+    ]).overtime).toBe(120); // Slot durations are unchanged; overlap attribution is a separate policy.
+  });
+
+  it('honors the variable week or month instead of the standard limits, once per period', () => {
+    const variable = {
+      ...overtime,
+      overtime_daily_threshold_hours: 1,
+      overtime_weekly_threshold_hours: 1,
+      variable_working_hours_enabled: true,
+      variable_overtime_threshold_hours: 8,
+    };
+    const shifts = [
+      localSlot('2026-01-29', '09:00', '15:00'),
+      localSlot('2026-01-30', '09:00', '15:00'),
+      localSlot('2026-02-02', '09:00', '14:00'),
+      localSlot('2026-02-03', '09:00', '14:00'),
+    ];
+    for (const variable_overtime_period of ['week', 'month'] as const) {
+      expect(aggregatePremiumMinutes([{ ...variable, variable_overtime_period }], shifts).overtime).toBe(360);
+    }
+  });
 });

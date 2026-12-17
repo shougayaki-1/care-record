@@ -30,6 +30,37 @@ describe('aggregateByTab', () => {
     });
   });
 
+  it('shares the corrected planned and actual overtime totals with the staff CSV', () => {
+    const premium: LaborPremiumType = {
+      id: 'overtime', name: '時間外', is_enabled: true, rate: 0.25, calc_method: 'additive',
+      builtin_type: 'overtime', night_start_hour: null, night_end_hour: null,
+      overtime_daily_threshold_hours: 8, overtime_weekly_threshold_hours: null,
+    };
+    const periods = [
+      { start_at: '2026-07-08T09:00:00+09:00', end_at: '2026-07-08T14:00:00+09:00' },
+      { start_at: '2026-07-08T15:00:00+09:00', end_at: '2026-07-08T20:00:00+09:00' },
+    ];
+    const { byStaff } = aggregateByTab({
+      rawShifts: periods.map((period, i) => ({
+        ...period, id: `shift-${i}`, status: 'published', client_id: 'client',
+        shift_staffs: [{ staff_id: 'staff', staffs: { name: 'Synthetic staff' } }],
+      })),
+      rawReports: periods.map((period, i) => ({
+        ...period,
+        end_at: i === 0 ? '2026-07-08T13:00:00+09:00' : period.end_at,
+        id: `report-${i}`, status: 'pending', client_id: 'client',
+        report_actual_staffs: [{ staff: { name: 'Synthetic staff' } }],
+      })),
+      internalWorkRecords: [],
+      targetMonth: '2026-07',
+      premiumTypes: [premium],
+    });
+    expect(byStaff.premiumComparisonPerStaff['Synthetic staff'].overtime)
+      .toEqual({ planned: 120, actual: 60, diff: -60 });
+    const csv = buildStatisticsCsv(byStaff.rows, byStaff.premiumComparisonPerStaff, [premium], 0);
+    expect(csv.split('\n')[1].split(',').slice(-3)).toEqual(['2.00', '1.00', '-1.00']);
+  });
+
   it('aggregates a month-crossing shift, report breakdown, and internal work without changing attribution', () => {
     const result = aggregateByTab({
       rawShifts: [{
