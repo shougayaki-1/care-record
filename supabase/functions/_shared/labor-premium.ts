@@ -119,34 +119,63 @@ function getISOWeekKey(date: Date): string {
   return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
-/** Aggregate premium minutes per type.id for a list of actual shifts (reports). */
+/** Aggregate premium minutes per type.id for one planned or actual slot set. */
 export function aggregatePremiumMinutes(
   types: LaborPremiumType[],
   shifts: Array<{ start_at: string; end_at: string }>
 ): Record<string, number> {
   const result: Record<string, number> = {};
-  for (const type of types) result[type.id] = 0;
-
   const daySlots: Record<string, Slot[]> = {};
   const weekSlots: Record<string, Slot[]> = {};
   const monthSlots: Record<string, Slot[]> = {};
-  for (const s of shifts) {
-    const start = new Date(s.start_at), end = new Date(s.end_at);
-    const dk = start.toISOString().slice(0, 10);
+  const indexedSlots = shifts.map((shift) => {
+    const start = new Date(shift.start_at), end = new Date(shift.end_at);
+    const isoStart = start.toISOString();
+    const dk = isoStart.slice(0, 10);
     const wk = getISOWeekKey(start);
-    const mk = start.toISOString().slice(0, 7);
-    (daySlots[dk] ??= []).push({ start, end });
-    (weekSlots[wk] ??= []).push({ start, end });
-    (monthSlots[mk] ??= []).push({ start, end });
-  }
+    const mk = isoStart.slice(0, 7);
+    const slot = { start, end };
+    (daySlots[dk] ??= []).push(slot);
+    (weekSlots[wk] ??= []).push(slot);
+    (monthSlots[mk] ??= []).push(slot);
+    return { ...slot, dk, wk, mk };
+  });
 
-  for (const s of shifts) {
-    const start = new Date(s.start_at), end = new Date(s.end_at);
-    const dk = start.toISOString().slice(0, 10);
-    const wk = getISOWeekKey(start);
-    const mk = start.toISOString().slice(0, 7);
-    for (const type of types) {
-      result[type.id] += calcPremiumMinutesByType(type, start, end, daySlots[dk] ?? [], weekSlots[wk], monthSlots[mk]);
+  for (const type of types) {
+    result[type.id] = 0;
+    if (!type.is_enabled) continue;
+
+    if (type.builtin_type === 'overtime') {
+      const variableThreshold = type.variable_overtime_threshold_hours;
+      const variablePeriod = type.variable_overtime_period;
+      const dailyThreshold = type.overtime_daily_threshold_hours;
+      const weeklyThreshold = type.overtime_weekly_threshold_hours;
+      let periodSlots: Record<string, Slot[]> | undefined;
+      let threshold: number | null = null;
+      if (type.variable_working_hours_enabled && variableThreshold != null && variablePeriod) {
+        periodSlots = variablePeriod === 'month' ? monthSlots : weekSlots;
+        threshold = variableThreshold;
+      } else if (dailyThreshold != null && weeklyThreshold == null) {
+        periodSlots = daySlots;
+        threshold = dailyThreshold;
+      } else if (dailyThreshold == null && weeklyThreshold != null) {
+        periodSlots = weekSlots;
+        threshold = weeklyThreshold;
+      }
+
+      if (periodSlots && threshold != null) {
+        // Compute and round each independent period once, not once per shift.
+        for (const slots of Object.values(periodSlots)) {
+          result[type.id] += getOvertimeMinutes(slots, threshold, null);
+        }
+        continue;
+      }
+      // Keep the existing combined daily + weekly result until the overlap
+      // and rounding rules are decided; it can still overcount (#241).
+    }
+
+    for (const { start, end, dk, wk, mk } of indexedSlots) {
+      result[type.id] += calcPremiumMinutesByType(type, start, end, daySlots[dk], weekSlots[wk], monthSlots[mk]);
     }
   }
   return result;
