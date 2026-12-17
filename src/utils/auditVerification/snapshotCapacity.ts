@@ -41,7 +41,7 @@ const sampleSchema = z.strictObject({
   concurrentDistinctAttempts: pos,
   totalPages: elapsed.positive(), maximumRowsPerPage: elapsed,
   maximumDbPageBytes: elapsed.positive(), maximumHttpPageBytes: elapsed.positive(),
-  maxSqlMs: elapsed, maxApiMs: elapsed, fullRunMs: elapsed, maxLockWaitMs: elapsed,
+  maxSqlMs: elapsed.positive(), maxApiMs: elapsed.positive(), fullRunMs: elapsed.positive(), maxLockWaitMs: elapsed,
   retainedBytesPerAttemptUpperBound: pos, transientBytesPerAttemptUpperBound: count,
 });
 

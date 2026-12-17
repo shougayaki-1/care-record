@@ -34,6 +34,6 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 
 1. **承認済み計画**（`audit-snapshot-capacity-policy:1`）: 対象環境、適用期限、試算期間・手動の保持レビュー期限、証跡の許容経過時間、容量上限・予約容量、他の保全処理による増加見込み、許容lock待機、distinct attemptの総数と最大同時数を明示します。定例だけでなく追加attemptと、DBが確定してから中止した試行も総数に含めます。未定の数値は推測せず未承認にします。
 2. **基準測定**（`audit-snapshot-capacity-baseline:1`）: 非公開証跡で `audit_archive_runs`・`audit_archive_items`・`audit_verification_requests` の索引とTOASTを含めた合計、保持中のsnapshot数、次回対象のhead＋行・scope・最大item UTF-8サイズ、採取時刻を確定します。共有のarchive書込を除外して小さく見積もらないでください。
-3. **使い捨て環境の合成負荷測定**（`audit-snapshot-capacity-benchmark:1`）: 10万候補行以上、複数scope、検証中の追記、想定最大itemと同時distinct attemptを覆う全経路の測定が必要です。ページ内の件数とSQL/HTTPのbytes上限、SQL/API/全体の時間、lock待機、1件あたりの保持bytesと別枠の一時bytes上限を記録。既存のDB内だけの読み出し測定は代用しません。単体fixtureは計算の確認でありこの測定ではありません。
+3. **使い捨て環境の合成負荷測定**（`audit-snapshot-capacity-benchmark:1`）: 10万候補行以上、複数scope、検証中の追記、想定最大itemと同時distinct attemptを覆う全経路の測定が必要です。ページ内の件数とSQL/HTTPのbytes上限、SQL/API/全体の時間、lock待機、1件あたりの保持bytesと別枠の一時bytes上限を記録。処理時間は正のミリ秒値（1ms未満は切り上げ）で記録します。lock待機が発生しなければ0msとできます。既存のDB内だけの読み出し測定は代用しません。単体fixtureは計算の確認でありこの測定ではありません。
 
 試算ピーク = 共有状態の基準bytes ＋ 全distinct attemptの保持増分 ＋ 最大同時attemptの一時増分 ＋ 他の保全処理の増加見込み。余裕を予約した後の容量と比較し、保持済み分の回収は常に **0 bytes** とします。同じrequestの再利用はdistinct attempt間の保持を減らさず、期限切れは物理削除の許可になりません。現行のページ/worker/SQL上限と、運用者が決める容量・lock・保持時期は区別します。 `dry_estimate_only` は乾式試算であり、DB・全体負荷の実証や実環境の許可は別です。

@@ -77,6 +77,13 @@ describe('offline audit-snapshot capacity and retention estimate', () => {
     ]) expect(assess(policy, baseline, s).holds).toEqual(['rehearsal_coverage_incomplete']);
     expect(() => assess(policy, baseline, { ...sample, totalPages: 1 })).toThrow('mismatch');
   });
+  it('requires measured work durations while allowing zero observed lock wait', () => {
+    for (const changes of [{ maxSqlMs: 0 }, { maxApiMs: 0 }, { fullRunMs: 0 }]) {
+      expect(() => assess(policy, baseline, { ...sample, ...changes })).toThrow('mismatch');
+    }
+    expect(assess({ ...policy, maximumLockWaitMs: 0 }, baseline,
+      { ...sample, maxLockWaitMs: 0 }).status).toBe('dry_estimate_only');
+  });
   it('separates documented worker ceilings from operator storage and lock limits', () => {
     for (const s of [
       { ...sample, maximumRowsPerPage: 501 }, { ...sample, maximumDbPageBytes: 524289 },
