@@ -12,6 +12,11 @@ beforeEach(() => {
   mocks.mark.mockResolvedValue(undefined);
 });
 describe('single Google sync failure recording', () => {
+  it('keeps the per-shift permission guard for single sync', async () => {
+    await expect(readActionResult(syncSingleShift('org', 'shift'))).resolves.toEqual({ success: true });
+    expect(mocks.permission).toHaveBeenCalledExactlyOnceWith('org', 'edit', { shiftId: 'shift' });
+    expect(mocks.sync).toHaveBeenCalledExactlyOnceWith('org', 'shift', 'sync');
+  });
   it('records a safe failed status through the notification trigger boundary', async () => {
     mocks.sync.mockRejectedValue(new SyncError('PHI token fixture', 'auth'));
     await expect(readActionResult(syncSingleShift('org', 'shift'))).rejects.toThrow();

@@ -56,7 +56,7 @@ async function getCurrentShiftTitle(
 // 認可チェックを伴う公開アクション
 export async function createShift(payload: ShiftPayload, awaitSync: boolean | 'skip' = true) {
   return withActionResult('createShift', async () => {
-      const actor = await assertShiftPermission(payload.organizationId, 'create', { clientId: payload.clientId });
+      const actor = await assertShiftPermission(payload.organizationId, 'create', { clientId: payload.clientId, requireAllScope: true });
 
       const result = await createShiftWithSegmentsAtomic(payload);
 
@@ -88,7 +88,7 @@ export async function updateShift(shiftId: string, payload: Partial<ShiftPayload
       if (readError) throw sanitizeDbError(readError, 'action.shifts.target');
       const organizationId = existing?.organization_id as string | undefined;
       if (!organizationId) throw new ExpectedActionError('NOT_FOUND', 'シフトが見つかりません');
-      const actor = await assertShiftPermission(organizationId, 'edit', { shiftId, clientId: payload.clientId });
+      const actor = await assertShiftPermission(organizationId, 'edit', { shiftId, clientId: payload.clientId, requireAllScope: true });
       if (payload.organizationId && payload.organizationId !== organizationId) {
           throw new ExpectedActionError('VALIDATION_ERROR', 'シフトの事業所は変更できません');
       }
@@ -120,7 +120,7 @@ export async function updateShiftTimeOnly(shiftId: string, startAt: string, endA
       const { data: existing, error: readError } = await supabase.from('shifts').select('organization_id').eq('id', shiftId).maybeSingle();
       if (readError) throw sanitizeDbError(readError, 'action.shifts.target');
       if (!existing?.organization_id) throw new ExpectedActionError('NOT_FOUND', 'シフトが見つかりません');
-      const actor = await assertShiftPermission(existing.organization_id, 'edit', { shiftId });
+      const actor = await assertShiftPermission(existing.organization_id, 'edit', { shiftId, requireAllScope: true });
       try {
           const { data: updated, error } = await supabase.from('shifts').update({
               start_at: startAt,
@@ -148,7 +148,7 @@ export async function toggleCancelShift(shiftId: string, isCancel: boolean, reas
       const { data: existing, error: readError } = await supabase.from('shifts').select('organization_id').eq('id', shiftId).maybeSingle();
       if (readError) throw sanitizeDbError(readError, 'action.shifts.target');
       if (!existing?.organization_id) throw new ExpectedActionError('NOT_FOUND', 'シフトが見つかりません');
-      const actor = await assertShiftPermission(existing.organization_id, 'edit', { shiftId });
+      const actor = await assertShiftPermission(existing.organization_id, 'edit', { shiftId, requireAllScope: true });
       try {
           const status = isCancel ? 'cancelled' : 'published';
           const cancelReason = isCancel ? reason : null;

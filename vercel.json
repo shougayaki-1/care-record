@@ -39,6 +39,11 @@
       "codex/issue-55-bug-db-0": false,
       "codex/issue-58-ui-carerecord": false,
       "codex/issue-74-codex-worker-issue-reasoning-effort": false,
+      "dots/issue-242-shift-scope": false,
+      "dots/issue-241-overtime-overcount": false,
+      "dots/issue-154-report-image-action-contract": false,
+      "dots/issue-246-nextjs-disposition": false,
+      "dots/issue-100-labor-time-inventory": false,
       "dots/issue-102-legacy-branch-inventory": false
     }
   }
