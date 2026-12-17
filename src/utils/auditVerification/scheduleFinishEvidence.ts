@@ -8,18 +8,30 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const ref = z.strictObject({ name: z.string().min(1).max(512), generation: id, size: id, digest: hash });
 const pin = z.strictObject({ bytes: z.instanceof(Buffer), independentPinSha256: hash });
+const scope = z.strictObject({
+  repository: z.literal('shougayaki-1/care-record'),
+  workflowPath: z.literal('.github/workflows/audit-verification-manual.yml'),
+  event: z.literal('schedule'),
+  branch: z.literal('main'),
+  jobName: z.enum(['Audit verification (staging)', 'Audit verification (production)']),
+  stepName: z.literal('Verify audit preservation'),
+});
 const windowSchema = z.strictObject({
   schema: z.literal('audit-scheduled-evidence-window:1'),
-  environment: env, cutoverId: z.uuid(), opensAt: date, latestStartAt: date, closesAt: date,
+  environment: env, scope, cutoverId: z.uuid(), opensAt: date, latestStartAt: date, closesAt: date,
 });
 const historySchema = z.strictObject({
   schema: z.literal('audit-scheduled-evidence-history:1'),
-  environment: env, windowDigest: hash,
-  coversFrom: date, coversThrough: date, complete: z.boolean(),
+  environment: env, scope, windowDigest: hash,
+  coversFrom: date, coversThrough: date,
+  allRunPagesCovered: z.boolean(),
+  // The source attests all per-attempt job pages and steps were examined for
+  // every returned run, including reruns whose job selection changed.
+  allAttemptJobsAndStepsCovered: z.boolean(),
   latestRelevantAttempt: z.strictObject({
-    repository: z.literal('shougayaki-1/care-record'),
-    environment: env, event: z.literal('schedule'), branch: z.literal('main'),
-    runId: id, attempt: attemptId, runCreatedAt: date, attemptStartedAt: date, stepStartedAt: date,
+    environment: env, scope,
+    runId: id, attempt: attemptId, runLatestAttempt: attemptId,
+    runCreatedAt: date, attemptStartedAt: date, stepStartedAt: date,
     terminal: z.strictObject({
       finishedAt: date,
       conclusion: z.enum(['success', 'failure', 'timed_out', 'cancelled']),
@@ -69,8 +81,12 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   requireCondition(environment.success && Number.isFinite(now));
   const window = read(windowSchema, windowProof);
   const { value: history } = read(historySchema, historyProof);
+  const jobName = `Audit verification (${environment.data})`;
+  // The strict shared scope schema fixes repo/workflow/event/branch/step.
+  // Match the remaining variable field to the independent expected environment
+  // even for empty histories, before drawing any conclusion from absence.
   requireCondition(window.value.environment === environment.data && history.environment === environment.data
-    && history.windowDigest === window.digest);
+    && window.value.scope.jobName === jobName && history.scope.jobName === jobName && history.windowDigest === window.digest);
   const start = time(window.value.opensAt);
   const latestStart = time(window.value.latestStartAt);
   const end = time(window.value.closesAt);
@@ -78,14 +94,16 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   const through = time(history.coversThrough);
   requireCondition(start <= latestStart && latestStart < end && from <= through && through <= now);
 
+  const complete = history.allRunPagesCovered && history.allAttemptJobsAndStepsCovered && from <= start;
   const attempt = history.latestRelevantAttempt;
   if (attempt === null) {
     requireCondition(receiptReadback == null);
-    if (!history.complete || from > start) return { status: 'unresolved' as const };
+    if (!complete) return { status: 'unresolved' as const };
     if (now < end) return { status: 'pending' as const };
     return { status: through >= end ? 'absent' as const : 'unresolved' as const };
   }
-  requireCondition(attempt.environment === environment.data);
+  requireCondition(attempt.environment === environment.data && attempt.scope.jobName === jobName
+    && Number(attempt.attempt) <= Number(attempt.runLatestAttempt));
   const runCreated = time(attempt.runCreatedAt);
   const attemptStarted = time(attempt.attemptStartedAt);
   const stepStarted = time(attempt.stepStartedAt);
@@ -93,7 +111,7 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   const terminal = attempt.terminal;
   const stepFinished = terminal && time(terminal.finishedAt);
   requireCondition(stepFinished === null || (stepStarted <= stepFinished && stepFinished <= through));
-  if (!history.complete || from > start) return { status: 'unresolved' as const };
+  if (!complete) return { status: 'unresolved' as const };
   // A retry of an older scheduled run does not fill the new window.
   if (runCreated < start || stepStarted < start) {
     return { status: now < end ? 'pending' as const : through >= end ? 'stale' as const : 'unresolved' as const };

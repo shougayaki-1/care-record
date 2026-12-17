@@ -3,8 +3,12 @@ import { encode, sha256 } from '@/utils/auditArchive/contracts';
 import { inspectScheduledFinish } from './scheduleFinishEvidence';
 
 const cutoverId = '15200000-0000-4000-8000-000000000004';
+const scope = {
+  repository: 'shougayaki-1/care-record', workflowPath: '.github/workflows/audit-verification-manual.yml',
+  event: 'schedule', branch: 'main', jobName: 'Audit verification (staging)', stepName: 'Verify audit preservation',
+};
 const schedule = {
-  schema: 'audit-scheduled-evidence-window:1', environment: 'staging', cutoverId,
+  schema: 'audit-scheduled-evidence-window:1', environment: 'staging', scope, cutoverId,
   opensAt: '2026-12-18T00:00:00Z', latestStartAt: '2026-12-18T00:45:00Z', closesAt: '2026-12-18T01:00:00Z',
 };
 const now = Date.parse('2026-12-18T01:08:00Z');
@@ -14,13 +18,13 @@ function pinned(input: unknown) {
 }
 const plan = pinned(schedule);
 const emptyHistory = {
-  schema: 'audit-scheduled-evidence-history:1', environment: 'staging', windowDigest: plan.independentPinSha256,
+  schema: 'audit-scheduled-evidence-history:1', environment: 'staging', scope, windowDigest: plan.independentPinSha256,
   coversFrom: '2026-12-17T23:50:00Z', coversThrough: '2026-12-18T01:01:00Z',
-  complete: true, latestRelevantAttempt: null as unknown,
+  allRunPagesCovered: true, allAttemptJobsAndStepsCovered: true, latestRelevantAttempt: null as unknown,
 };
 const attempt = {
-  repository: 'shougayaki-1/care-record', environment: 'staging', event: 'schedule', branch: 'main',
-  runId: '560', attempt: '2', runCreatedAt: '2026-12-18T00:01:00Z',
+  environment: 'staging', scope,
+  runId: '560', attempt: '2', runLatestAttempt: '2', runCreatedAt: '2026-12-18T00:01:00Z',
   attemptStartedAt: '2026-12-18T00:03:00Z', stepStartedAt: '2026-12-18T00:10:00Z',
   terminal: { finishedAt: '2026-12-18T00:31:00Z', conclusion: 'failure' } as unknown,
   resultReadback: null as unknown,
@@ -52,7 +56,8 @@ describe('independent offline scheduled completion evidence', () => {
     expect(check()).toEqual({ status: 'absent' });
     expect(check({ ...emptyHistory, coversThrough: '2026-12-18T00:29:00Z' }, null,
       Date.parse('2026-12-18T00:30:00Z'))).toEqual({ status: 'pending' });
-    expect(check({ ...emptyHistory, complete: false })).toEqual({ status: 'unresolved' });
+    expect(check({ ...emptyHistory, allRunPagesCovered: false })).toEqual({ status: 'unresolved' });
+    expect(check({ ...emptyHistory, allAttemptJobsAndStepsCovered: false })).toEqual({ status: 'unresolved' });
     expect(check({ ...emptyHistory, coversThrough: '2026-12-18T00:59:59Z' })).toEqual({ status: 'unresolved' });
     expect(check({ ...emptyHistory, coversFrom: '2026-12-18T00:00:01Z' })).toEqual({ status: 'unresolved' });
     expect(check({ ...emptyHistory, latestRelevantAttempt: {
@@ -107,9 +112,35 @@ describe('independent offline scheduled completion evidence', () => {
     } }), correct)).toThrow('mismatch');
   });
 
+  it('requires the correct workflow, job, and step in the plan, source coverage, and selected attempt', () => {
+    for (const changes of [
+      { repository: 'example/other' }, { workflowPath: '.github/workflows/ci.yml' },
+      { event: 'workflow_dispatch' }, { branch: 'feature' },
+      { jobName: 'Audit verification (production)' }, { stepName: 'Require explicit enablement' },
+    ]) {
+      const wrongScope = { ...scope, ...changes };
+      const wrongPlan = pinned({ ...schedule, scope: wrongScope });
+      expect(() => inspectScheduledFinish(wrongPlan,
+        pinned({ ...emptyHistory, windowDigest: wrongPlan.independentPinSha256 }), null, 'staging', now))
+        .toThrow('mismatch');
+      expect(() => check({ ...emptyHistory, scope: wrongScope })).toThrow('mismatch');
+      const rb = readback();
+      expect(() => check(historyWithReadback(rb, { scope: wrongScope }), rb)).toThrow('mismatch');
+    }
+  });
+
+  it('requires complete attempt evidence and allows a covered earlier attempt when a rerun omitted the step', () => {
+    const rb = readback();
+    const history = historyWithReadback(rb, { runLatestAttempt: '3' });
+    expect(check(history, rb)).toEqual({ status: 'finish_non_success_recorded', category: 'incomplete' });
+    expect(check({ ...history, allAttemptJobsAndStepsCovered: false }, rb)).toEqual({ status: 'unresolved' });
+    expect(() => check(historyWithReadback(rb, { runLatestAttempt: '1' }), rb)).toThrow('mismatch');
+    expect(() => check(historyWithReadback(rb, { runLatestAttempt: undefined }), rb)).toThrow('mismatch');
+  });
+
   it('rejects self-inconsistent pinned history and impossible timing', () => {
     for (const changes of [
-      { environment: 'production' }, { event: 'workflow_dispatch' }, { branch: 'feature' },
+      { environment: 'production' },
       { terminal: { finishedAt: '2026-12-18T01:03:00Z', conclusion: 'failure' } },
       { terminal: { finishedAt: '2026-12-18T00:09:59Z', conclusion: 'failure' } },
       { runCreatedAt: '2026-11-31T00:00:00Z' },
