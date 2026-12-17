@@ -45,7 +45,7 @@ export async function getShiftPatterns(organizationId: string) {
 
 export async function createShiftPattern(payload: ShiftPatternPayload) {
   return withActionResult('createShiftPattern', async () => {
-      const actor = await assertShiftPermission(payload.organizationId, 'create', { clientId: payload.clientId });
+      const actor = await assertShiftPermission(payload.organizationId, 'create', { clientId: payload.clientId, requireAllScope: true });
       const supabase = await createSessionClient();
       const segments = normalizePatternSegments(payload);
       const { data: patternId, error } = await supabase.rpc('save_shift_pattern_atomic', {
@@ -68,7 +68,7 @@ export async function updateShiftPattern(patternId: string, payload: ShiftPatter
       const { data: existing, error: readError } = await supabase.from('shift_patterns').select('organization_id').eq('id', patternId).maybeSingle();
       if (readError) throw sanitizeDbError(readError, 'action.shift-patterns.read');
       if (!existing?.organization_id) throw new ExpectedActionError('NOT_FOUND', 'シフトひな形が見つかりません');
-      const actor = await assertShiftPermission(existing.organization_id, 'edit', { patternId, clientId: payload.clientId });
+      const actor = await assertShiftPermission(existing.organization_id, 'edit', { patternId, clientId: payload.clientId, requireAllScope: true });
       try {
           const segments = normalizePatternSegments(payload);
           const { error } = await supabase.rpc('save_shift_pattern_atomic', {
