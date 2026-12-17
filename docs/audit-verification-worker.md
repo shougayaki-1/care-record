@@ -19,3 +19,11 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 監視に対応する成功 receipt の契約はまだなく、対象ステップが開始されても検証成功とは扱いません。運用者が DB 外に固定した週次監視開始時刻から 8 日超は、検証成功を裏付ける対応済み証拠がない状態として通知し、プロセスは常に非ゼロで終了します。これは最後の成功 receipt からの経過時間を測定する完成済み監視ではありません。成功 receipt の形式・履歴の扱いを決めた後に更新する必要があります。
 
 実行には環境別 control・bucket・project の固定値に加え、アーカイブ開始時刻とは別の `AUDIT_VERIFICATION_MONITORING_STARTED_AT`、読み取り専用の `AUDIT_WATCHDOG_GITHUB_TOKEN`、固定 Actions run link `AUDIT_WATCHDOG_EVIDENCE_URL`、Discord webhook と `AUDIT_SCHEDULE_WATCH_ENABLED=true` が必要です。静的 GCP 鍵や `GOOGLE_APPLICATION_CREDENTIALS` は受け付けず、実行基盤の ambient identity を使います。保存先の読み取り以外の GCS 操作は呼ばず、実 IAM の読み取り限定と通知配送は別途確認が必要です。schedule・IAM・secret を変更したり、有効化したりしていません。
+
+## 成功判定に向けた候補receiptの非稼働検証
+
+`candidateReceipt.ts` は合成証拠を照合するための純粋関数です。worker・monitor・APIから呼ばれず、ファイル・外部保存先を読まず、候補も成功receiptも発行しません。合成で認める値は `evidence_only` だけで、既存 `verification/<environment>/runs/` には書き込めません。
+
+- 実行環境・run/attemptと開始時刻、外部のcontrol/baseline/manifest、最新manifestのgeneration読戻し、候補bytesのpinを呼出側が**独立して**固定します。候補自体から期待値を転記しては証拠になりません。候補の世代・名前・サイズ・SHA-256と、受信した正規JSON bytesを照合します。組織・イベントの識別子、行内容は候補に含めません。
+- 完全なページ走査と最新の完全アーカイブを両方要求し、全scope/head・v1件数と累積digest・v2件数とraw inventoryのdigestを照合します。v2の比較には既存のscope/sequence → raw-inventory digest mapを両側から独立に検証後、純粋な `candidateV2InventoryDigest` でscope順・同scope内の数値sequence順で双方をコミットします。関数は元の行やmapが真正であることまでは証明しません。
+- 保守的に、未保全の新規v2、v1再計算の不足や異常、最終ページ欠如、予算超過は保留。v1は完全再計算を確認できても歴史的判定を `unresolved` のままにします。これは事業所の運用・許容範囲を決める仕様ではなく、成功receiptの形式、異常を含むv1の扱い、運用者の証跡レビュー、容量と保持/回収、独立監視の承認は別です。
