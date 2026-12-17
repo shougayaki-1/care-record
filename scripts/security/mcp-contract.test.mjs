@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { checkMcpContract, validateToolContract } from './check-mcp-contract.mjs';
 
 const endpoint = 'https://xhvvfovvlqzlkirpjocv.supabase.co/functions/v1/care-record-mcp';
@@ -94,4 +96,58 @@ test('cancels an open SSE stream after receiving the matching metadata response'
   };
   await checkMcpContract({ token, fetchImpl });
   assert.equal(cancelled, 2);
+});
+
+const checkerPath = fileURLToPath(new URL('./check-mcp-contract.mjs', import.meta.url));
+const checkOffline = input => spawnSync(process.execPath, [checkerPath, '--offline'], {
+  input, encoding: 'utf8', env: {},
+});
+const metadataResponse = tools => ({ jsonrpc: '2.0', id: 'local-fixture', result: { tools } });
+
+test('offline CLI validates a tools/list snapshot without any credentials', () => {
+  const run = checkOffline(JSON.stringify(metadataResponse(contract())));
+  assert.equal(run.status, 0);
+  assert.equal(run.stderr, '');
+  assert.deepEqual(JSON.parse(run.stdout), { status: 'passed', checked: 'offline/tools/list', toolCount: 35 });
+});
+
+test('offline CLI distinguishes incomplete, paginated and stale client metadata', () => {
+  const stale = contract();
+  delete stale.find(tool => tool.name === 'submit_record_candidate').inputSchema.properties.send_anyway;
+  const paginated = metadataResponse(contract());
+  paginated.result.nextCursor = 'opaque-synthetic-marker';
+  for (const [message, code] of [
+    [metadataResponse(contract().slice(0, 1)), 'tools_changed'],
+    [paginated, 'tools_pagination_changed'],
+    [metadataResponse(stale), 'send_anyway_changed'],
+  ]) {
+    const run = checkOffline(JSON.stringify(message));
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, '');
+    assert.equal(run.stderr, `MCP contract: ${code}\n`);
+  }
+});
+
+test('offline CLI bounds and redacts invalid input', () => {
+  const internal = 'private-synthetic-provider-message';
+  for (const [input, code] of [
+    [internal, 'invalid_response'],
+    [Buffer.from([0xc3, 0x28]), 'invalid_response'],
+    [JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: internal } }), 'protocol_failure'],
+    ['x'.repeat(1_000_001), 'response_too_large'],
+  ]) {
+    const run = checkOffline(input);
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, '');
+    assert.equal(run.stderr, `MCP contract: ${code}\n`);
+  }
+});
+
+test('unrecognized CLI arguments do not fall through to the staging client', () => {
+  const run = spawnSync(process.execPath, [checkerPath, '--offine'], {
+    input: '', encoding: 'utf8', env: {},
+  });
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, '');
+  assert.equal(run.stderr, 'MCP contract: invalid_arguments\n');
 });

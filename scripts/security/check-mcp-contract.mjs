@@ -198,9 +198,45 @@ export async function checkMcpContract({ endpoint = stagingEndpoint, token, fetc
   return { status: 'passed', checked: 'initialize/tools/list', toolCount: result.tools.length };
 }
 
+// Analyze an already-captured tools/list response without making any requests.
+// A matching schema does not prove OAuth, workspace opt-in, or tool execution.
+async function checkMcpSnapshot(stream) {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let text = ''; let bytes = 0;
+  let message;
+  try {
+    for await (const chunk of stream) {
+      bytes += chunk.byteLength;
+      if (bytes > maximumResponseBytes) fail('response_too_large');
+      text += decoder.decode(chunk, { stream: true });
+    }
+    text += decoder.decode();
+    message = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof McpContractError) throw error;
+    fail('invalid_response');
+  }
+  if (message?.jsonrpc !== '2.0' || !['string', 'number'].includes(typeof message.id)
+    || Object.hasOwn(message, 'error') || !message.result) fail('protocol_failure');
+  if (message.result.nextCursor) fail('tools_pagination_changed');
+  try {
+    validateToolContract(message.result.tools);
+  } catch (error) {
+    if (error instanceof McpContractError) throw error;
+    fail('invalid_response');
+  }
+  return { status: 'passed', checked: 'offline/tools/list', toolCount: message.result.tools.length };
+}
+
+async function runCli(args) {
+  if (args.length === 0) return checkMcpContract({ token: process.env.MCP_STAGING_ACCESS_TOKEN });
+  if (args.length === 1 && args[0] === '--offline') return checkMcpSnapshot(process.stdin);
+  fail('invalid_arguments');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   // Never include response bodies, tokens, URL queries, SDK errors, or stack traces.
-  checkMcpContract({ token: process.env.MCP_STAGING_ACCESS_TOKEN }).then(result => {
+  runCli(process.argv.slice(2)).then(result => {
     process.stdout.write(`${JSON.stringify(result)}\n`);
   }).catch(error => {
     const code = error instanceof McpContractError ? error.message : 'check_failed';
