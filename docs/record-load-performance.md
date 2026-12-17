@@ -26,6 +26,32 @@ performance.getEntriesByType('measure')
 - Network/Performance traceからDB/API/Action/描画時間を確認する。traceには機密データが含まれ得るため、合成データだけで採取し、PRには固定名の所要時間と集計だけを残す。
 - 画像取得だけを遅延・失敗させ、本文・承認操作が待機しないこと、再試行で本文編集を失わないことを検証する。`report.view` と `report_image.view` の監査件数・対象を専用DBで照合する。
 
+### 合成計測値の集計（オフライン）
+
+ブラウザ側で「クリック直前→フォーム操作可能」だけを測り、タイミング以外は保存しない。次の入力は形式例であり、性能測定の証跡ではない。コミットSHAは実際にビルドした各SHAに置き換える。
+
+```json
+{
+  "version": 1,
+  "dataset": "synthetic-local",
+  "baselineSha": "1111111111111111111111111111111111111111",
+  "candidateSha": "2222222222222222222222222222222222222222",
+  "samples": [
+    { "variant": "baseline", "visit": "cold", "images": 0, "network": "normal", "result": "ok", "elapsedMs": 123 },
+    { "variant": "candidate", "visit": "cold", "images": 0, "network": "normal", "result": "failed", "elapsedMs": null }
+  ]
+}
+```
+
+`visit` は `cold` / `warm`、`images` は 0 / 3、`network` は `normal` / `mobile`。8条件について、同じ事前固定の条件で2つの版を測る。成功した試行は正のミリ秒、失敗は `failed` と `null` にする。失敗を採り直した場合でも、当初の失敗行を削除しない。再計測するなら理由と別runであることを残し、データを混ぜない。手順の同一性はツールでは検証できないため、端末、ブラウザ・版、buildモード、合成fixture、回線設定、測定日を別に記録する。実データ、URL、ユーザー・記録ID、署名URL、traceを入力に含めない。
+
+```sh
+node scripts/testing/record-load-summary.mjs <合成計測JSONのパス>
+node --test scripts/ci/record-load-summary.test.mjs
+```
+
+出力は条件・版ごとの成功数、失敗数、成功試行のp50/p95、比較可能なペアのp95短縮率。片方の成功試行が20件未満、または失敗がある条件は短縮率を判定しない（終了コード2）。形式不正は1、全条件比較可能は0で、0自体は30%短縮や受け入れの成功を意味しない。30%未達は各条件の `targetObserved: false` で残す。監査照合、画像失敗からの復帰、切替時の再取得は別検証であり、この集計はブラウザやDBを起動しない。
+
 ## 検証状況
 
 2026-10-22: 実ブラウザの変更前後p50/p95は未計測。30%短縮目標の達成は未確認であり、実測完了までIssueの性能受け入れ条件は未達とする。hookの段階表示・監査失敗・古い応答破棄・ステータス別の回帰テストは合成レスポンスで検証するもので、実通信の性能測定や実DBの認可/監査照合の代替ではない。
