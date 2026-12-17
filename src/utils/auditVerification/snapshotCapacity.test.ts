@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { encode, sha256 } from '@/utils/auditArchive/contracts';
+import { assessSnapshotCapacity } from './snapshotCapacity';
+
+const now = Date.parse('2026-12-18T00:10:00Z');
+const policy = {
+  schema: 'audit-snapshot-capacity-policy:1', environment: 'staging',
+  approvedAt: '2026-12-17T22:00:00Z', expiresAt: '2026-12-19T00:10:00Z',
+  forecastThrough: '2026-12-18T20:00:00Z', retentionReviewBy: '2026-12-18T23:00:00Z',
+  maximumEvidenceAgeMs: 3 * 60 * 60 * 1000, maximumLockWaitMs: 150,
+  storageLimitBytes: '9007200254740993', reservedBytes: '50000000', otherSharedGrowthBytes: '0',
+  plannedDistinctAttempts: '5', peakConcurrentDistinctAttempts: '2',
+  retention: 'hold_all_no_reclaim',
+};
+const baseline = {
+  schema: 'audit-snapshot-capacity-baseline:1', environment: 'staging', observedAt: '2026-12-18T00:08:00Z',
+  measurementsIncludeIndexesAndToast: true,
+  sharedRelationsBytes: '9007199254740993', activeRetainedSnapshots: '11',
+  planInputRowsIncludingHeads: '100100', planInputScopes: '9', largestSqlItemBytes: '11000',
+};
+const sample = {
+  schema: 'audit-snapshot-capacity-benchmark:1', environment: 'staging', observedAt: '2026-12-17T23:20:00Z',
+  kind: 'isolated_synthetic_end_to_end', measurementsIncludeIndexesAndToast: true,
+  continuingWritesObserved: true,
+  snapshotRowsIncludingHeads: '100500', scopes: '12', largestSqlItemBytes: '12000',
+  concurrentDistinctAttempts: '2',
+  totalPages: 210, maximumRowsPerPage: 500, maximumDbPageBytes: 490000, maximumHttpPageBytes: 650000,
+  maxSqlMs: 9000, maxApiMs: 18000, fullRunMs: 1200000, maxLockWaitMs: 120,
+  retainedBytesPerAttemptUpperBound: '94371840', transientBytesPerAttemptUpperBound: '25165824',
+};
+function pinned(value: unknown) {
+  const bytes = encode(value);
+  return { bytes, independentPinSha256: sha256(bytes) };
+}
+function assess(p = policy, b = baseline, s = sample) {
+  return assessSnapshotCapacity(pinned(p), pinned(b), pinned(s), 'staging', now);
+}
+describe('offline audit-snapshot capacity and retention estimate', () => {
+  it('preserves byte precision, counts all accumulated attempts, and reclaims zero bytes', () => {
+    expect(assess()).toEqual({
+      status: 'dry_estimate_only',
+      holds: [],
+      sharedRelationsBytes: baseline.sharedRelationsBytes,
+      projectedRetainedGrowthBytes: '471859200',
+      projectedTransientPeakBytes: '50331648',
+      otherSharedGrowthBytes: '0',
+      projectedPeakBytes: '9007199776931841',
+      storageLimitAfterReserveBytes: '9007200204740993',
+      projectedRetainedSnapshots: '16',
+      assumedReclaimedBytes: '0',
+    });
+  });
+  it('never treats malformed, foreign, or mismatched independent proof bytes as a dry pass', () => {
+    const approved = pinned(policy);
+    const hashedButForeign = pinned({ ...policy, environment: 'production' });
+    const malformed = pinned({ ...sample, kind: 'reader_only' });
+    expect(() => assessSnapshotCapacity(hashedButForeign, pinned(baseline), pinned(sample), 'staging', now)).toThrow('mismatch');
+    expect(() => assessSnapshotCapacity(approved, pinned(baseline), malformed, 'staging', now)).toThrow('mismatch');
+    expect(() => assessSnapshotCapacity(approved,
+      { ...pinned(baseline), independentPinSha256: 'f'.repeat(64) }, pinned(sample), 'staging', now)).toThrow('mismatch');
+    const bytes = Buffer.from(approved.bytes.toString().replace('"retention":', '"retention":"purged","retention":'));
+    expect(() => assessSnapshotCapacity({ bytes, independentPinSha256: sha256(bytes) },
+      pinned(baseline), pinned(sample), 'staging', now)).toThrow('mismatch');
+  });
+  it('requires independently reviewed horizon, manual retention review, and time-stamped proof', () => {
+    expect(assess({ ...policy, expiresAt: '2026-12-18T00:11:00Z', retentionReviewBy: '2026-12-18T18:00:00Z' },
+      { ...baseline, observedAt: '2026-12-17T20:08:00Z' }).holds).toEqual(
+      ['approval_does_not_cover_horizon', 'retention_review_due', 'evidence_stale']);
+    expect(() => assess(policy, { ...baseline, observedAt: '2026-12-18T00:11:00Z' })).toThrow('mismatch');
+    expect(() => assess(policy, { ...baseline, observedAt: '2026-11-31T00:00:00Z' })).toThrow('mismatch');
+  });
+  it('holds when a rehearsal does not cover planned shape, concurrent attempts, or ongoing writes', () => {
+    for (const s of [
+      { ...sample, snapshotRowsIncludingHeads: '95000' }, { ...sample, scopes: '1' },
+      { ...sample, largestSqlItemBytes: '10999' }, { ...sample, concurrentDistinctAttempts: '1' },
+      { ...sample, continuingWritesObserved: false },
+    ]) expect(assess(policy, baseline, s).holds).toEqual(['rehearsal_coverage_incomplete']);
+    expect(() => assess(policy, baseline, { ...sample, totalPages: 1 })).toThrow('mismatch');
+  });
+  it('separates documented worker ceilings from operator storage and lock limits', () => {
+    for (const s of [
+      { ...sample, maximumRowsPerPage: 501 }, { ...sample, maximumDbPageBytes: 524289 },
+      { ...sample, maximumHttpPageBytes: 1048577 }, { ...sample, totalPages: 10001 },
+      { ...sample, maxSqlMs: 10000 }, { ...sample, maxApiMs: 30000 },
+      { ...sample, fullRunMs: 1800000 }, { ...sample, snapshotRowsIncludingHeads: '201000', totalPages: 403 },
+    ]) expect(assess(policy, baseline, s).holds).toEqual(['documented_pipeline_limit']);
+    expect(assess({ ...policy, storageLimitBytes: '9007199826931840', maximumLockWaitMs: 119 }).holds)
+      .toEqual(['operator_lock_budget', 'operator_storage_budget']);
+    const exact = { ...policy, storageLimitBytes: '9007199826931841', maximumLockWaitMs: 120 };
+    expect(assess(exact).holds).toEqual([]);
+    expect(assess({ ...exact, otherSharedGrowthBytes: '1' }).holds).toEqual(['operator_storage_budget']);
+  });
+});

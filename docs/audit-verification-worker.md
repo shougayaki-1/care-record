@@ -27,3 +27,13 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 - 実行環境・run/attemptと開始時刻、外部のcontrol/baseline/manifest、最新manifestのgeneration読戻し、候補bytesのpinを呼出側が**独立して**固定します。候補自体から期待値を転記しては証拠になりません。候補の世代・名前・サイズ・SHA-256と、受信した正規JSON bytesを照合します。組織・イベントの識別子、行内容は候補に含めません。
 - 完全なページ走査と最新の完全アーカイブを両方要求し、全scope/head・v1件数と累積digest・v2件数とraw inventoryのdigestを照合します。v2の比較には既存のscope/sequence → raw-inventory digest mapを両側から独立に検証後、純粋な `candidateV2InventoryDigest` でscope順・同scope内の数値sequence順で双方をコミットします。関数は元の行やmapが真正であることまでは証明しません。
 - 保守的に、未保全の新規v2、v1再計算の不足や異常、最終ページ欠如、予算超過は保留。v1は完全再計算を確認できても歴史的判定を `unresolved` のままにします。これは事業所の運用・許容範囲を決める仕様ではなく、成功receiptの形式、異常を含むv1の扱い、運用者の証跡レビュー、容量と保持/回収、独立監視の承認は別です。
+
+## snapshot 保持・容量: オフライン試算（未記入・未承認）
+
+`snapshotCapacity.ts` は、運用者が別に固定した3件のJSONとそのSHA-256だけを評価する純粋関数です。入力の収集や保持・回収は実装しておらず、worker/API/監視からの呼出しもありません。正規形式と固定参照を確認するだけで、承認者や測定の真正性は独立に確認する必要があります。
+
+1. **承認済み計画**（`audit-snapshot-capacity-policy:1`）: 対象環境、適用期限、試算期間・手動の保持レビュー期限、証跡の許容経過時間、容量上限・予約容量、他の保全処理による増加見込み、許容lock待機、distinct attemptの総数と最大同時数を明示します。定例だけでなく追加attemptと、DBが確定してから中止した試行も総数に含めます。未定の数値は推測せず未承認にします。
+2. **基準測定**（`audit-snapshot-capacity-baseline:1`）: 非公開証跡で `audit_archive_runs`・`audit_archive_items`・`audit_verification_requests` の索引とTOASTを含めた合計、保持中のsnapshot数、次回対象のhead＋行・scope・最大item UTF-8サイズ、採取時刻を確定します。共有のarchive書込を除外して小さく見積もらないでください。
+3. **使い捨て環境の合成負荷測定**（`audit-snapshot-capacity-benchmark:1`）: 10万候補行以上、複数scope、検証中の追記、想定最大itemと同時distinct attemptを覆う全経路の測定が必要です。ページ内の件数とSQL/HTTPのbytes上限、SQL/API/全体の時間、lock待機、1件あたりの保持bytesと別枠の一時bytes上限を記録。既存のDB内だけの読み出し測定は代用しません。単体fixtureは計算の確認でありこの測定ではありません。
+
+試算ピーク = 共有状態の基準bytes ＋ 全distinct attemptの保持増分 ＋ 最大同時attemptの一時増分 ＋ 他の保全処理の増加見込み。余裕を予約した後の容量と比較し、保持済み分の回収は常に **0 bytes** とします。同じrequestの再利用はdistinct attempt間の保持を減らさず、期限切れは物理削除の許可になりません。現行のページ/worker/SQL上限と、運用者が決める容量・lock・保持時期は区別します。 `dry_estimate_only` は乾式試算であり、DB・全体負荷の実証や実環境の許可は別です。
