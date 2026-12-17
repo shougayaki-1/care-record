@@ -4,7 +4,7 @@ import { payload } from './monitor.mjs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-export async function checkWatchdog({ fetcher = fetch, environment, token, now = Date.now() }) {
+export async function checkWatchdog({ fetcher = fetch, environment, token, clock = Date.now }) {
   if (!['staging', 'production'].includes(environment) || !token) throw new Error('watchdog_config');
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   const read = async path => {
@@ -19,10 +19,11 @@ export async function checkWatchdog({ fetcher = fetch, environment, token, now =
   const data = await read('actions/workflows/security-monitor.yml/runs?branch=main&per_page=10');
   if (!Array.isArray(data.workflow_runs)) throw new Error('watchdog_invalid_payload');
   for (const run of data.workflow_runs) {
-    if (!isRecentCompletedMonitorRun(run, now)) continue;
+    if (!isRecentCompletedMonitorRun(run, clock())) continue;
     const jobs = await read(`actions/runs/${run.id}/jobs?per_page=100`);
     if (!Array.isArray(jobs.jobs)) throw new Error('watchdog_invalid_payload');
-    if (hasRecentCollection(run, jobs.jobs, environment, now)) return true;
+    // Sample after reading job evidence: collection can finish during this check.
+    if (hasRecentCollection(run, jobs.jobs, environment, clock())) return true;
   }
   return false;
 }

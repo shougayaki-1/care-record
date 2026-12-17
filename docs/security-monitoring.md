@@ -184,10 +184,10 @@ Cloudflare Worker `care-record-security-scheduler` は5分ごとに GitHub Actio
 Cloudflare 自体の停止と Discord の同時停止の検知は対象外。Firewall の未監視範囲、
 アプリのログ取込正常性はこの起動経路では解決しない。
 
-両監視経路とも、GitHub の直近20分の main 実行に加えて、対象環境の収集ジョブが同じ run ID で完了し、収集ステップの開始・完了がそのジョブの時間内にあることを確認する。欠落・未来・時系列矛盾を成功にしない。この判定は収集ステップの実行証跡であり、ログの網羅性や Discord の実受信日時は保証しない。
+両監視経路とも、GitHub の直近20分の main 実行に加えて、対象環境の収集ジョブが同じ run ID で完了し、収集ステップの開始・完了がそのジョブの時間内にあることを確認する。API応答を取得した時点で時刻を確認し、欠落・未来・時系列矛盾を成功にしない。この判定は収集ステップの実行証跡であり、ログの網羅性や Discord の実受信日時は保証しない。
 
 Cloudflare の Secret `GITHUB_DISPATCH_TOKEN` はこのリポジトリに限定された GitHub fine-grained token で、
 Actions read/write を必要とする。この権限は他の workflow の起動・無効化も可能であるため、
 期限と更新手順を管理する。`DISCORD_WEBHOOK_URL` は承認済み本番通知先を Secret として保持する。
-値をログ・リポジトリ・通知に出さない。コードと合成検証は `scripts/security/independent-scheduler/` にある。
+値をログ・リポジトリ・通知に出さない。コードと合成検証は `scripts/security/independent-scheduler/` にある。別承認でパッケージを確認する際は、共通モジュール `scripts/security/monitor-run-evidence.mjs` がWorker bundleに含まれることを確認する。
 Cloudflare の定期実行は遅延し得るため、複数回の実行と GitHub 上の本番収集成功を確認する。
