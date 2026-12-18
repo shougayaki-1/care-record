@@ -46,7 +46,8 @@
       "dots/issue-246-nextjs-disposition": false,
       "dots/issue-100-labor-time-inventory": false,
       "dots/issue-102-legacy-branch-inventory": false,
-      "dots/audit-acceptance-contracts": false
+      "dots/audit-acceptance-contracts": false,
+      "dots/issue-107-record-performance-evidence": false
     }
   }
 }
