@@ -9,7 +9,8 @@ import { ExpectedActionError, sanitizeDbError, sanitizeExternalError } from '@/u
 import { recordAuditEvent } from '@/utils/supabase/audit';
 import { assertOrgPermission, assertOrgRole, assertRecordPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { sanitizeUploadedImage } from '@/utils/uploadSecurity';
-import { storeReportImageThroughMachine } from '@/utils/reportImageMachineWriter';
+import { recoverReportImageThroughMachine, storeReportImageThroughMachine, type ReportImageRecoveryState } from '@/utils/reportImageMachineWriter';
+import { isReportImageRecoveryEnabled } from '@/lib/env/server';
 import { logError } from '@/utils/log';
 import { MODEL_NAME } from '@/lib/ai/model';
 import { asJson, asJsonRecord, asNullableRpcArg } from '@/types/json';
@@ -410,16 +411,46 @@ export async function uploadReportImage(formData: FormData) {
 
     const sessionClient = await createSessionClient();
     const useDedicated = process.env.CARE_REPORT_IMAGE_WRITER_ENABLED === 'true';
-    const { data: reservationId, error: reserveError } = useDedicated
-      ? await sessionClient.rpc('reserve_report_image_machine', { p_organization: organizationId, p_report: reportId })
-      : await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
-    if (reserveError) throw sanitizeRpcError(reserveError, 'action.reports.reserve-image-upload', [
-      { databaseCode: 'P0001', databaseMessage: 'report_image_limit_exceeded', code: 'VALIDATION_ERROR', message: '画像は1記録あたり20件までです' },
-      { databaseCode: 'P0001', databaseMessage: 'report_image_rate_limited', code: 'RATE_LIMITED', message: '画像アップロードは1分あたり10件までです' },
-      { databaseCode: 'P0001', databaseMessage: 'approved_report_locked', code: 'FORBIDDEN', message: '承認済み記録へ画像を追加できません' },
-      { databaseCode: 'P0001', databaseMessage: 'access_denied', code: 'FORBIDDEN', message: '記録にアクセスできません' },
-    ]);
+    const useRecovery = isReportImageRecoveryEnabled();
+    const attemptId = formData.get('imageAttemptId');
+    const unknown = () => new ExpectedActionError(
+      'UPLOAD_OUTCOME_UNKNOWN',
+      useRecovery ? '画像の保存結果を確認できませんでした。同じ画像を再送せず、保存結果を確認してください。'
+        : '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。',
+    );
+
+    const { data: reservationId, error: reserveError } = useRecovery
+      ? await (async () => {
+        if (typeof attemptId !== 'string' || !UUID_V4.test(attemptId)) {
+          throw new ExpectedActionError('VALIDATION_ERROR', '画面を再読み込みしてやり直してください。');
+        }
+        try {
+          return await sessionClient.rpc('reserve_report_image_machine_attempt',
+            { p_organization: organizationId, p_report: reportId, p_attempt: attemptId });
+        } catch {
+          throw unknown();
+        }
+      })()
+      : useDedicated
+        ? await sessionClient.rpc('reserve_report_image_machine', { p_organization: organizationId, p_report: reportId })
+        : await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
+    if (reserveError) {
+      const safeErrors = [
+        { databaseCode: 'P0001', databaseMessage: 'report_image_limit_exceeded', code: 'VALIDATION_ERROR' as const, message: '画像は1記録あたり20件までです' },
+        { databaseCode: 'P0001', databaseMessage: 'report_image_rate_limited', code: 'RATE_LIMITED' as const, message: '画像アップロードは1分あたり10件までです' },
+        { databaseCode: 'P0001', databaseMessage: 'approved_report_locked', code: 'FORBIDDEN' as const, message: '承認済み記録へ画像を追加できません' },
+        { databaseCode: 'P0001', databaseMessage: 'access_denied', code: 'FORBIDDEN' as const, message: '記録にアクセスできません' },
+        { databaseCode: 'P0001', databaseMessage: 'previous_report_image_attempt_pending', code: 'VALIDATION_ERROR' as const, message: '前の画像の保存結果が未確定です。再送せず、前に送った画面で結果を確認してください。' },
+      ];
+      if (useRecovery && !safeErrors.some(rule => rule.databaseCode === reserveError.code && rule.databaseMessage === reserveError.message)) {
+        logError('report_image_upload_outcome_unknown', { phase: 'machine_reservation' });
+        throw unknown();
+      }
+      throw sanitizeRpcError(reserveError, 'action.reports.reserve-image-upload', safeErrors);
+    }
     if (typeof reservationId !== 'string' || !UUID_V4.test(reservationId)) {
+      // A replay or unconfirmed reserve must never fall through to the writer.
+      if (useRecovery) throw unknown();
       throw new Error('report_image_reservation_not_confirmed');
     }
 
@@ -440,7 +471,7 @@ export async function uploadReportImage(formData: FormData) {
       }
       // Failure after a possible claim/write never falls back to the old path.
       logError('report_image_upload_outcome_unknown', { phase: 'machine_writer' });
-      throw new ExpectedActionError('UPLOAD_OUTCOME_UNKNOWN', '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。');
+      throw unknown();
     }
 
     let phase: ImageUploadPhase | null = null;
@@ -534,6 +565,26 @@ export async function uploadReportImage(formData: FormData) {
         }
       }
     }
+  });
+}
+
+/** Explicit user-requested verification, never another upload. */
+export async function reconcileReportImageUpload(
+  organizationId: string, reportId: string, attemptId: string,
+): Promise<ActionResult<{ status: ReportImageRecoveryState }>> {
+  return withActionResult('reconcileReportImageUpload', async () => {
+    if (!isReportImageRecoveryEnabled()) return { status: 'unverified' };
+    if (!DB_UUID.test(organizationId) || !DB_UUID.test(reportId) || !UUID_V4.test(attemptId)) {
+      throw new ExpectedActionError('VALIDATION_ERROR', '画像の保存結果を確認できません。');
+    }
+    const { userId, report } = await getAccessibleReport(organizationId, reportId, 'edit');
+    if (report.status === 'approved') return { status: 'unverified' };
+    const actor = await getAuthedUser();
+    if (actor.id !== userId) return { status: 'unverified' };
+    return { status: await recoverReportImageThroughMachine({
+      actor: await createSessionClient(), organizationId, reportId, attemptId,
+      actorId: actor.id, actorSessionId: actor.sessionId,
+    }) };
   });
 }
 

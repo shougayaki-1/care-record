@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpectedActionError } from '@/utils/errors';
 import { logError } from '@/utils/log';
-import { getReportImageUploadReviewCount, uploadReportImage } from './reports';
+import { getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage } from './reports';
 
 const mocks = vi.hoisted(() => ({
   machineUpload: vi.fn(),
+  machineRecovery: vi.fn(),
   assertRecordPermission: vi.fn(),
   createSessionClient: vi.fn(),
   getAuthedUser: vi.fn(),
@@ -29,7 +30,10 @@ vi.mock('@/utils/supabase/auth', () => ({
   createSessionClient: mocks.createSessionClient,
   getAuthedUser: mocks.getAuthedUser,
 }));
-vi.mock('@/utils/reportImageMachineWriter', () => ({ storeReportImageThroughMachine: mocks.machineUpload }));
+vi.mock('@/utils/reportImageMachineWriter', () => ({
+  storeReportImageThroughMachine: mocks.machineUpload,
+  recoverReportImageThroughMachine: mocks.machineRecovery,
+}));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: mocks.recordAuditEvent }));
 vi.mock('@/utils/uploadSecurity', () => ({ sanitizeUploadedImage: mocks.sanitizeUploadedImage }));
 vi.mock('@/utils/log', async (importOriginal) => ({
@@ -65,6 +69,7 @@ function input(): { file: File; formData: FormData } {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv('CARE_REPORT_IMAGE_RECOVERY_ENABLED', 'false');
   mocks.assertRecordPermission.mockResolvedValue({ userId });
   mocks.getAuthedUser.mockResolvedValue({ id: userId, sessionId });
   mocks.findReport.mockResolvedValue({ data: { id: reportId, status: 'draft' }, error: null });
@@ -135,6 +140,75 @@ describe('dedicated report image path', () => {
     expect(mocks.remove).not.toHaveBeenCalled();
     expect(mocks.insert).not.toHaveBeenCalled();
     expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('explicit image recovery rollout', () => {
+  const org = '00000000-0000-4000-8000-000000000021';
+  const report = '00000000-0000-4000-8000-000000000022';
+  const attempt = '00000000-0000-4000-8000-000000000023';
+  const args = { p_organization: org, p_report: report, p_attempt: attempt };
+  const recoveryInput = () => {
+    const { formData } = input();
+    formData.set('organizationId', org);
+    formData.set('reportId', report);
+    formData.set('imageAttemptId', attempt);
+    return formData;
+  };
+  function activate() {
+    vi.stubEnv('CARE_REPORT_IMAGE_WRITER_ENABLED', 'true');
+    vi.stubEnv('CARE_REPORT_IMAGE_RECOVERY_ENABLED', 'true');
+  }
+
+  it('does not call recovery SQL or mint a verifier when the new rollout is off', async () => {
+    vi.stubEnv('CARE_REPORT_IMAGE_WRITER_ENABLED', 'true');
+    await expect(reconcileReportImageUpload(org, report, attempt)).resolves.toEqual({ ok: true, data: { status: 'unverified' } });
+    expect(mocks.assertRecordPermission).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.machineRecovery).not.toHaveBeenCalled();
+  });
+
+  it('claims one original operation using its correlation ID and no client path', async () => {
+    activate();
+    mocks.rpc.mockResolvedValueOnce({ data: reservationId, error: null });
+    mocks.machineUpload.mockResolvedValueOnce({ kind: 'complete', imageId: storedImageId });
+    await expect(uploadReportImage(recoveryInput())).resolves.toMatchObject({ ok: true });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('reserve_report_image_machine_attempt', args);
+    expect(mocks.machineUpload).toHaveBeenCalledOnce();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it.each(['replayed', 'transport lost'] as const)('never enters either writer when the correlated reserve is %s', async reason => {
+    activate();
+    if (reason === 'replayed') mocks.rpc.mockResolvedValueOnce({ data: null, error: null });
+    else mocks.rpc.mockRejectedValueOnce(new Error('fixture'));
+    await expect(uploadReportImage(recoveryInput())).resolves.toMatchObject({ ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' } });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('reserve_report_image_machine_attempt', args);
+    expect(mocks.machineUpload).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('rechecks edit and live actor permission before reconciliation; only the bounded state returns', async () => {
+    activate();
+    mocks.machineRecovery.mockResolvedValueOnce('published');
+    await expect(reconcileReportImageUpload(org, report, attempt)).resolves.toEqual({ ok: true, data: { status: 'published' } });
+    expect(mocks.assertRecordPermission).toHaveBeenCalledExactlyOnceWith(org, 'edit', { reportId: report });
+    expect(mocks.machineRecovery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      organizationId: org, reportId: report, attemptId: attempt, actorId: userId, actorSessionId: sessionId,
+    }));
+    expect(mocks.machineUpload).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not reconcile an approved record or an altered authenticated actor', async () => {
+    activate();
+    mocks.findReport.mockResolvedValueOnce({ data: { id: report, status: 'approved' }, error: null });
+    await expect(reconcileReportImageUpload(org, report, attempt)).resolves.toEqual({ ok: true, data: { status: 'unverified' } });
+    mocks.getAuthedUser.mockResolvedValueOnce({ id: 'different synthetic actor', sessionId });
+    await expect(reconcileReportImageUpload(org, report, attempt)).resolves.toEqual({ ok: true, data: { status: 'unverified' } });
+    expect(mocks.machineRecovery).not.toHaveBeenCalled();
   });
 });
 

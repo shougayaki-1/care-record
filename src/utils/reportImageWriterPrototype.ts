@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { sanitizeUploadedImage } from '@/utils/uploadSecurity';
 
 /**
- * Offline reference implementation for #213. No application entry point imports
- * this module. None of these ports issues credentials or connects to a service.
+ * Report-image intent orchestration. Storage and credentials are owned by
+ * the injected server adapters; caller-provided bytes are normalized here.
  */
 const BUCKET = 'report-images';
 const CONTENT_TYPE = 'image/webp';
@@ -72,6 +72,8 @@ export type ImageWriterPrototypePorts = {
   finalize(intent: ImageWriteIntent, evidence: VerifiedObject): Promise<{ imageId: string } | null>;
 };
 
+export type ImageRecoveryPorts = Pick<ImageWriterPrototypePorts, 'lookupAuthorized' | 'verifyStoredObject' | 'finalize'>;
+
 type ImageWriterResult = { kind: 'complete'; imageId: string }
   | { kind: 'pending' }
   | { kind: 'rejected' };
@@ -127,7 +129,7 @@ function parseStorageVerification(value: unknown): VerifiedObject | null {
 }
 
 async function confirm(
-  ports: ImageWriterPrototypePorts, intent: ImageWriteIntent,
+  ports: ImageRecoveryPorts, intent: ImageWriteIntent,
 ): Promise<ImageWriterResult> {
   try {
     const verified = parseStorageVerification(await ports.verifyStoredObject(intent));
@@ -211,7 +213,7 @@ export async function writeAuthorizedReportImage(
 /** Resume with no original file and no Storage write. The finalizer may commit
  * exactly the attested intent, but there is no authority to re-create an object. */
 export async function reconcileAuthorizedReportImage(
-  ports: ImageWriterPrototypePorts, reservationId: string,
+  ports: ImageRecoveryPorts, reservationId: string,
 ): Promise<ImageWriterResult> {
   if (!UUID.test(reservationId)) return { kind: 'rejected' };
   let operation: AuthorizedOperation;
