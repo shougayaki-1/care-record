@@ -4,8 +4,11 @@ import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/database.generated';
 import { getReportImageMachineToken } from './reportImageMachineToken';
-import { writeAuthorizedReportImage, type ImageWriterPrototypePorts } from './reportImageWriterPrototype';
+import {
+  reconcileAuthorizedReportImage, writeAuthorizedReportImage, type ImageRecoveryPorts, type ImageWriterPrototypePorts,
+} from './reportImageWriterPrototype';
 
+const SHA256 = /^[0-9a-f]{64}$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Input = {
   actor: SupabaseClient<Database>;
@@ -165,4 +168,81 @@ export async function storeReportImageThroughMachine(input: Input) {
     },
   };
   return writeAuthorizedReportImage(ports, reservationId, file);
+}
+
+export type ReportImageRecoveryState = 'published' | 'waiting' | 'unverified';
+type RecoveryRequest = Pick<Input, 'actor' | 'organizationId' | 'reportId' | 'actorId' | 'actorSessionId'> & {
+  attemptId: string;
+};
+
+/** Starts at most one verifier-only lease after the original writer lease is
+ * expired. The browser never provides a path, checksum, or machine identity.
+ * No write/upload/delete port is available in this flow. */
+export async function recoverReportImageThroughMachine(input: RecoveryRequest): Promise<ReportImageRecoveryState> {
+  const { actor, organizationId, reportId, attemptId, actorId, actorSessionId } = input;
+  const args = { p_organization: organizationId, p_report: reportId, p_attempt: attemptId };
+
+  async function status() {
+    const { data, error } = await actor.rpc('get_report_image_machine_attempt', args);
+    return error ? null : data;
+  }
+  async function finalize() {
+    const { data, error } = await actor.rpc('finalize_report_image_machine_recovery', args);
+    return !error && typeof data === 'string' && SESSION.test(data) ? { imageId: data } : null;
+  }
+  try {
+    const state = await status();
+    if (state === 'published' || state === 'waiting') return state;
+    if (state === 'attested') return await finalize() ? 'published' : 'unverified';
+    if (state !== 'recoverable') return 'unverified';
+
+    const token = await getReportImageMachineToken('verifier');
+    const verifierSession = machineSession(token);
+    const begun = await actor.rpc('begin_report_image_machine_recovery', { ...args, p_verifier_session: verifierSession });
+    if (begun.error || begun.data !== true) {
+      // Race/lost response: a status read never grants another lease or writes.
+      const current = await status();
+      return current === 'published' || current === 'waiting' ? current : 'unverified';
+    }
+    const verifier = machineClient(token);
+    const { data, error } = await verifier.rpc('read_report_image_machine_recovery_intent');
+    if (error || !data || Array.isArray(data) || typeof data !== 'object') return 'unverified';
+    const { reservationId, writerGrantId, sha256, byteLength } = data;
+    if (data.organizationId !== organizationId || data.reportId !== reportId
+      || data.actorId !== actorId || data.actorSessionId !== actorSessionId
+      || typeof reservationId !== 'string' || !SESSION.test(reservationId)
+      || typeof writerGrantId !== 'string' || !SESSION.test(writerGrantId) || writerGrantId === verifierSession
+      || typeof sha256 !== 'string' || !SHA256.test(sha256)
+      || typeof byteLength !== 'number' || !Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > 10 * 1024 * 1024) {
+      return 'unverified';
+    }
+    const binding = { reservationId, organizationId, reportId, actorId, actorSessionId, writerGrantId };
+    const object = {
+      bucket: 'report-images' as const, contentType: 'image/webp' as const,
+      key: `${organizationId}/${reportId}/${reservationId}.webp`, sha256, byteLength,
+    };
+    const ports: ImageRecoveryPorts = {
+      async lookupAuthorized(id) {
+        return id === reservationId ? { kind: 'pending', intent: { binding, object } } : { kind: 'unavailable' };
+      },
+      async verifyStoredObject() {
+        const bytes = await downloadBoundWebp(token, object.key, byteLength);
+        if (!bytes || createHash('sha256').update(bytes).digest('hex') !== sha256) {
+          return { kind: 'unconfirmed', reason: 'unavailable' };
+        }
+        const verdict = await verifier.rpc('attest_report_image_machine_recovery', {
+          p_reservation: reservationId, p_sha: sha256, p_size: byteLength,
+        });
+        return !verdict.error && verdict.data === true
+          ? { kind: 'scoped_readback', algorithm: 'sha256', object }
+          : { kind: 'unconfirmed', reason: 'unavailable' };
+      },
+      finalize,
+    };
+    return (await reconcileAuthorizedReportImage(ports, reservationId)).kind === 'complete' ? 'published' : 'unverified';
+  } catch {
+    // Don't expose provider responses or turn an uncertain operation into a
+    // fresh reservation. The same scoped status can be checked again.
+    return 'unverified';
+  }
 }

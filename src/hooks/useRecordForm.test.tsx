@@ -52,6 +52,7 @@ vi.mock('@/app/actions/reports', () => ({
   discardReportAutosave: vi.fn(),
   getReportImages: vi.fn().mockResolvedValue({ ok: true, data: [] }),
   getReportImageUploadReviewCount: vi.fn(),
+  reconcileReportImageUpload: vi.fn(),
   loadReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: null }),
   saveReportAutosave: vi.fn(),
   saveReport: vi.fn(),
@@ -107,7 +108,7 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { useRecordForm } from './useRecordForm';
-import { auditReportView, getReportImages, getReportImageUploadReviewCount, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, transitionReports } from '@/app/actions/reports';
+import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, transitionReports } from '@/app/actions/reports';
 afterEach(cleanup);
 
 function syntheticUploadEvent() {
@@ -137,6 +138,8 @@ describe('useRecordForm', () => {
     vi.mocked(getReportImages).mockReset().mockResolvedValue({ ok: true, data: [] });
     vi.mocked(getReportImageUploadReviewCount).mockReset().mockResolvedValue({ ok: true, data: { count: 0 } });
     vi.mocked(uploadReportImage).mockReset();
+    vi.mocked(reconcileReportImageUpload).mockReset();
+    window.sessionStorage.clear();
     vi.mocked(loadReportAutosave).mockReset().mockResolvedValue({ ok: true, data: null });
     testState.base = null;
     testState.valuesError = null;
@@ -416,6 +419,60 @@ describe('useRecordForm', () => {
       expect(result.current.isDirty).toBe(true);
     },
   );
+
+  it('retains the same opaque attempt across reloads and only unblocks on explicit confirmation of publication', async () => {
+    vi.mocked(uploadReportImage).mockRejectedValueOnce(new Error('fixture lost response'));
+    const original = renderHook(() => useRecordForm({ imageRecoveryEnabled: true }));
+    const fixture = report('report-a', '2026-07-20T12:00:00Z');
+    await act(async () => { testState.reports.get('report-a')!.resolve(fixture); });
+    await waitFor(() => expect(original.result.current.imageUploadBlocked).toBe(false));
+    await act(async () => { await original.result.current.handleImageUpload(syntheticUploadEvent()); });
+    const attemptId = vi.mocked(uploadReportImage).mock.calls[0]?.[0].get('imageAttemptId');
+    expect(attemptId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(original.result.current.imageUploadBlocked).toBe(true);
+    expect(reconcileReportImageUpload).not.toHaveBeenCalled();
+    expect(getReportImageUploadReviewCount).not.toHaveBeenCalled();
+    original.unmount();
+
+    const { result } = renderHook(() => useRecordForm({ imageRecoveryEnabled: true }));
+    await waitFor(() => expect(result.current.imagePendingAttempt).toMatchObject({ id: attemptId, state: 'waiting' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(reconcileReportImageUpload).mockResolvedValueOnce({ ok: true, data: { status: 'waiting' } });
+    await act(async () => {
+      result.current.handleAnswerChange('note', 'unsaved');
+      await result.current.confirmImageUpload();
+      await result.current.handleImageUpload(syntheticUploadEvent());
+    });
+    expect(result.current.imageUploadBlocked).toBe(true);
+    expect(uploadReportImage).toHaveBeenCalledTimes(1);
+    vi.mocked(reconcileReportImageUpload).mockResolvedValueOnce({ ok: true, data: { status: 'published' } });
+    await act(async () => { await result.current.confirmImageUpload(); });
+    await waitFor(() => expect(result.current.imageUploadBlocked).toBe(false));
+    expect(reconcileReportImageUpload).toHaveBeenNthCalledWith(1, 'organization-1', 'report-a', attemptId);
+    expect(reconcileReportImageUpload).toHaveBeenNthCalledWith(2, 'organization-1', 'report-a', attemptId);
+    expect(result.current.answers.note).toBe('unsaved');
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('keeps a retired warning without retaining the expired correlation or calling the server', async () => {
+    const key = 'care-record:image-attempt:1:user-1:organization-1:report-a';
+    window.sessionStorage.setItem(key, JSON.stringify({
+      id: '00000000-0000-4000-8000-000000000123', startedAt: Date.now() - 11 * 60_000, state: 'waiting',
+    }));
+    const { result } = renderHook(() => useRecordForm({ imageRecoveryEnabled: true }));
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a','2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.imagePendingAttempt).toEqual({ state: 'expired' }));
+    expect(window.sessionStorage.getItem(key)).toBe('{"state":"expired"}');
+    await act(async () => { await result.current.confirmImageUpload(); });
+    expect(reconcileReportImageUpload).not.toHaveBeenCalled();
+    expect(result.current.imageUploadBlocked).toBe(true);
+    testState.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => { await result.current.dismissImageUploadAttempt(); });
+    expect(result.current.imageUploadBlocked).toBe(true);
+    await act(async () => { await result.current.dismissImageUploadAttempt(); });
+    expect(result.current.imageUploadBlocked).toBe(false);
+    expect(uploadReportImage).not.toHaveBeenCalled();
+  });
 
   it('does not unblock image upload if neither the count nor the explicitly requested gallery loads', async () => {
     vi.mocked(uploadReportImage).mockResolvedValueOnce({
