@@ -46,6 +46,7 @@
       "dots/issue-241-overtime-overcount": false,
       "dots/issue-241-overtime-reference-display": false,
       "dots/issue-154-report-image-action-contract": false,
+    "dots/issue-154-super-admin-boundary": false,
       "dots/issue-246-nextjs-disposition": false,
       "dots/issue-246-runtime-audit-deps": false,
       "dots/deps-bundle-analyzer-ws7": false,
