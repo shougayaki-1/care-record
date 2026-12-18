@@ -45,7 +45,8 @@
       "dots/issue-154-report-image-action-contract": false,
       "dots/issue-246-nextjs-disposition": false,
       "dots/issue-100-labor-time-inventory": false,
-      "dots/issue-102-legacy-branch-inventory": false
+      "dots/issue-102-legacy-branch-inventory": false,
+      "dots/audit-acceptance-contracts": false
     }
   }
 }
