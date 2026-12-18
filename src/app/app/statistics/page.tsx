@@ -15,7 +15,6 @@ import { MonthField, TablePageSkeleton } from '@/components/ui';
 import { getStatisticsData } from '@/app/actions/statistics';
 import { initialStatisticsSourceData, toStatisticsSource, type StatisticsSourceData } from '@/utils/statisticsSource';
 import {
-    aggregateByTab,
     buildShiftVarianceRows,
     buildStatisticsCsv,
     summarizeStatisticsRows,
@@ -24,6 +23,8 @@ import {
     type ShiftVarianceRow,
 } from '@/utils/statisticsAggregation';
 import { useFetchData } from '@/hooks/useFetchData';
+import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
+import { OvertimeReferenceSummary } from '@/components/statistics/OvertimeReferenceValues';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
 import { ShiftVarianceView } from '@/components/statistics/ShiftVarianceView';
 
@@ -67,7 +68,7 @@ export default function StatisticsPage() {
     }, `${currentOrg?.id ?? ''}:${targetMonth}`);
     const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords } = statisticsSourceData;
 
-    const aggregatedDataByTab = useMemo(() => aggregateByTab({
+    const displayByTab = useMemo(() => aggregateStatisticsForDisplay({
         rawShifts,
         rawReports,
         internalWorkRecords,
@@ -75,10 +76,12 @@ export default function StatisticsPage() {
         premiumTypes,
     }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes]);
 
-    const aggregatedData = tabIndex === 0 ? aggregatedDataByTab.byStaff : aggregatedDataByTab.byClient;
-    const deferredAggregatedData = useDeferredValue(aggregatedData);
-    const isAggregatedStale = aggregatedData !== deferredAggregatedData;
-    const visibleAggregatedData = deferredAggregatedData;
+    const display = tabIndex === 0 ? displayByTab.byStaff : displayByTab.byClient;
+    const deferredDisplay = useDeferredValue(display);
+    const isAggregatedStale = display !== deferredDisplay;
+    const aggregatedData = display.data;
+    const visibleAggregatedData = deferredDisplay.data;
+    const overtimeReference = tabIndex === 0 && !isAggregatedStale ? deferredDisplay.overtimeReference : null;
 
     const shiftVarianceRows = useMemo(() => buildShiftVarianceRows({
         rawShiftsWithLinks,
@@ -231,12 +234,15 @@ export default function StatisticsPage() {
                                             size="small"
                                             variant="outlined"
                                             color={Math.abs(premium.diff / 60) >= 0.1 ? 'warning' : 'default'}
-                                            label={`${type.name} ${((premium.planned) / 60).toFixed(1)} / ${(premium.actual / 60).toFixed(1)} / ${(premium.diff / 60) >= 0 ? '+' : ''}${(premium.diff / 60).toFixed(1)}h`}
+                                            label={`${type.name}${overtimeReference?.totals.has(type.id) ? '（従来集計）' : ''} ${((premium.planned) / 60).toFixed(1)} / ${(premium.actual / 60).toFixed(1)} / ${(premium.diff / 60) >= 0 ? '+' : ''}${(premium.diff / 60).toFixed(1)}h`}
                                         />
                                     );
                                 })}
                             </Stack>
                         </Stack>
+                        {overtimeReference && visibleAggregatedData.rows.length > 0 && (
+                            <OvertimeReferenceSummary premiumTypes={premiumTypes} totals={overtimeReference.totals} />
+                        )}
                     </Paper>
                 )}
 
@@ -247,6 +253,7 @@ export default function StatisticsPage() {
                             tabIndex={tabIndex}
                             premiumTypes={premiumTypes}
                             visibleAggregatedData={visibleAggregatedData}
+                            overtimeReference={overtimeReference}
                             expandedRows={expandedRows}
                             setExpandedRows={setExpandedRows}
                             getDetailRecordHref={getDetailRecordHref}
