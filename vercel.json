@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/report-image-storage-compat": false,
       "dots/issue-166-offline-mcp-contract": false,
       "codex/issue-56-continuous-worker": false,
       "codex/issue-56-keyring-follow-up": false,
