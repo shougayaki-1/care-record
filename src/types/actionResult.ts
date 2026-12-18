@@ -10,6 +10,7 @@ export type ActionErrorCode =
   | 'STAFF_NOT_LINKED'
   | 'NOT_FOUND'
   | 'NOT_CONFIGURED'
+  | 'UPLOAD_OUTCOME_UNKNOWN'
   | 'UNEXPECTED_ERROR';
 
 export type ActionResult<T, Code extends string = ActionErrorCode> =
