@@ -40,6 +40,21 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
   test.slow();
   const user = generateUser();
   await setupNewOrg(page, user);
+  // Don't use the hamburger until the previous mobile drawer has fully exited.
+  const waitForDrawerExit = async () => expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+  const openMenu = async (name: string) => {
+    await waitForDrawerExit();
+    const menu = page.getByRole('button', { name: 'メニューを開く' });
+    if (await menu.isVisible()) {
+      await menu.click();
+      const drawer = page.getByRole('dialog');
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('link', { name, exact: true }).click();
+      await waitForDrawerExit();
+    } else {
+      await page.getByRole('link', { name, exact: true }).click();
+    }
+  };
   await registerStaff(page, user.name, user.email);
 
   const records = [
@@ -51,8 +66,10 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
   });
   for (const { client, serviceTime, endTime } of records) {
+    await waitForDrawerExit();
     await registerClient(page, client);
-    await clickMenu(page, '記録を作成');
+    await openMenu('記録を作成');
+    await expect(page).toHaveURL(/\/app\/record$/);
     await page.getByText(`${client} 様`, { exact: true }).click();
     await page.getByLabel('開始日時', { exact: true }).fill(`${today}T09:00`);
     await page.getByLabel('終了日時', { exact: true }).fill(`${today}T${endTime}`);
@@ -62,6 +79,7 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
     await page.getByRole('button', { name: '送信', exact: true }).click();
     await page.getByRole('button', { name: '送信する', exact: true }).click();
     await expect(page.getByText('記録を送信しました')).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/record$/);
   }
 
   // The report is an accessible table row on desktop and a card on mobile.
@@ -71,7 +89,7 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
   const body = page.getByLabel('サービス提供');
   const approve = page.getByRole('button', { name: '承認', exact: true });
   const [first, second] = records;
-  await clickMenu(page, '未承認・差戻し');
+  await openMenu('未承認・差戻し');
   await detailButton(first.client).click();
   await expect(body).toHaveValue(first.serviceTime);
   const firstPath = new URL(page.url());
