@@ -193,7 +193,8 @@ export async function runArchive(store: Store, source: Source, control: Control,
   let count = BigInt(pending?.snapshot.v1Count ?? '0');
   let archived = BigInt(0);
   let v1Digest = pending?.snapshot.v1Digest ?? emptyDigest;
-  const seenCursors = new Set<string>();
+  // The recovered receipt already committed this page. A resumed read must advance.
+  const seenCursors = new Set<string>(cursor === null ? [] : [JSON.stringify(cursor)]);
   async function publish(items: Item[] | null, final?: { count: string; digest: string }): Promise<void> {
     while (Date.now() < deadline) {
       const remaining = items?.filter(item => {
