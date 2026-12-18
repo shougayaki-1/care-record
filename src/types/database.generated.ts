@@ -3523,10 +3523,7 @@ export type Database = {
         Args: { p_cursor?: Json; p_run: string }
         Returns: Json
       }
-      read_report_image_machine_recovery_intent: {
-        Args: never
-        Returns: Json
-      }
+      read_report_image_machine_recovery_intent: { Args: never; Returns: Json }
       refresh_shift_staffs: { Args: { p_shift_id: string }; Returns: undefined }
       refresh_shift_title: { Args: { p_shift_id: string }; Returns: undefined }
       remove_report_shift_link: {
