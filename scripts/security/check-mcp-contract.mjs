@@ -136,6 +136,13 @@ export function validateToolContract(tools) {
     || submit.properties.source_file_name.maxLength !== 255) fail('source_file_input_changed');
 }
 
+function validateTerminalToolPage(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) fail('protocol_failure');
+  if (!Object.hasOwn(result, 'nextCursor')) return;
+  if (typeof result.nextCursor !== 'string' || result.nextCursor.length === 0) fail('invalid_next_cursor');
+  fail('tools_pagination_changed');
+}
+
 async function readResponse(response, id) {
   if (!response.ok) fail(response.status === 401 ? 'authentication_required' : 'http_failure');
   if (!response.body) fail('missing_response');
@@ -193,14 +200,50 @@ export async function checkMcpContract({ endpoint = stagingEndpoint, token, fetc
   protocol = initialized.protocolVersion;
   await request('notifications/initialized');
   const result = await request('tools/list', {}, 2);
-  if (result.nextCursor) fail('tools_pagination_changed');
+  validateTerminalToolPage(result);
   validateToolContract(result.tools);
   return { status: 'passed', checked: 'initialize/tools/list', toolCount: result.tools.length };
 }
 
+// Analyze an already-captured tools/list response without making any requests.
+// A matching schema does not prove OAuth, workspace opt-in, or tool execution.
+async function checkMcpSnapshot(stream) {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let text = ''; let bytes = 0;
+  let message;
+  try {
+    for await (const chunk of stream) {
+      bytes += chunk.byteLength;
+      if (bytes > maximumResponseBytes) fail('response_too_large');
+      text += decoder.decode(chunk, { stream: true });
+    }
+    text += decoder.decode();
+    message = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof McpContractError) throw error;
+    fail('invalid_response');
+  }
+  if (message?.jsonrpc !== '2.0' || !['string', 'number'].includes(typeof message.id)
+    || Object.hasOwn(message, 'error') || !message.result) fail('protocol_failure');
+  validateTerminalToolPage(message.result);
+  try {
+    validateToolContract(message.result.tools);
+  } catch (error) {
+    if (error instanceof McpContractError) throw error;
+    fail('invalid_response');
+  }
+  return { status: 'passed', checked: 'offline/tools/list', toolCount: message.result.tools.length };
+}
+
+async function runCli(args) {
+  if (args.length === 0) return checkMcpContract({ token: process.env.MCP_STAGING_ACCESS_TOKEN });
+  if (args.length === 1 && args[0] === '--offline') return checkMcpSnapshot(process.stdin);
+  fail('invalid_arguments');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   // Never include response bodies, tokens, URL queries, SDK errors, or stack traces.
-  checkMcpContract({ token: process.env.MCP_STAGING_ACCESS_TOKEN }).then(result => {
+  runCli(process.argv.slice(2)).then(result => {
     process.stdout.write(`${JSON.stringify(result)}\n`);
   }).catch(error => {
     const code = error instanceof McpContractError ? error.message : 'check_failed';
