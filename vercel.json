@@ -53,6 +53,7 @@
       "dots/issue-102-legacy-branch-inventory": false,
       "dots/audit-acceptance-contracts": false,
       "dots/issue-107-record-performance-evidence": false,
+      "dots/issue-107-record-warm-navigation": false,
       "dots/issue-155-session-boundary-controls": false,
       "dots/issue-213-report-image-upload-contract": false,
       "dots/issue-213-report-image-recovery": false,
