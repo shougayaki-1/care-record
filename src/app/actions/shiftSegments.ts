@@ -69,7 +69,7 @@ export async function saveShiftSegments(
   segments: SaveSegmentInput[]
 ): Promise<ActionResult<void>> {
   return withActionResult('saveShiftSegments', async () => {
-    await assertShiftPermission(orgId, 'edit', { shiftId });
+    await assertShiftPermission(orgId, 'edit', { shiftId, requireAllScope: true });
     const supabase = await createSessionClient();
     const { error } = await supabase.rpc('replace_shift_segments', {
       p_org_id: orgId,

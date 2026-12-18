@@ -175,6 +175,12 @@ export function checkRecordPermission(
   return false;
 }
 
+// 作成・編集の RPC と RLS は全体権限のみ対応。
+// 保存済み assigned は作成・編集の許可に使わない。単件同期などの個別判定とは区別する。
+export function requiresAllScopeForShiftWrite(action: ShiftAction): boolean {
+  return action === 'create' || action === 'edit';
+}
+
 /**
  * シフト操作の可否を判定する。
  * @param permissions 有効権限
@@ -187,9 +193,7 @@ export function checkShiftPermission(
   isAssigned: boolean
 ): boolean {
   const scope = permissions.shifts[action];
-  if (scope === 'all') return true;
-  if (scope === 'assigned') return isAssigned;
-  return false;
+  return scope === 'all' || (scope === 'assigned' && !requiresAllScopeForShiftWrite(action) && isAssigned);
 }
 
 export function checkInternalWorkPermission(

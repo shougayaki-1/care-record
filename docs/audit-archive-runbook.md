@@ -79,6 +79,37 @@ Staging 専用合成 object で、同名 create 2回（2回目412）、異なる
 - health は外部系列を読み、最後の完全 receipt から26時間超を `archive_stale` とする。成功履歴なしは control の `monitoringStartedAt` から計時する。未完了/最新chunkのみ/まだinventoryの系列は `archive_incomplete`、読取不能は unavailable。いずれも非成功。
 - 通知は Critical、環境、固定分類、run URL だけ。応答本文・例外・識別子は出さず、通知失敗でも非0終了とする。監視自体の予定未実行も既存の外形監視側で確認する。監視 workflow の実接続と未実行通知の証跡は配備時に必要。
 
+## #150 運用証跡の不足点を確認する（オフライン）
+
+`node scripts/audit/archive-evidence.mjs staging preparation private-proof.json` で、対象環境別の証跡への参照が揃ったかを確認できる。切替・新アーカイブ稼働後は `production operation` または `staging operation` を指定する。スクリプトは **ネットワーク、環境変数、DB、GCS、Discordにアクセスせず**、指定JSONを1つ読み取るだけ。この結果は実設定の一致・証跡の真正性・承認・準拠を証明しない。
+
+入力（以下は未記入の例。確認済みにするには担当者が非公開証跡の実物を照合する）:
+
+```json
+{
+  "schema": "audit-archive-evidence:1",
+  "environment": "staging",
+  "checks": {
+    "foundation_deployment": { "environment": "staging", "status": "pending" }
+  }
+}
+```
+
+| 段階 | 証跡キー | 非公開証跡で確認する対象 |
+| --- | --- | --- |
+| preparation | `foundation_deployment` | A の実配備、migration履歴、旧アプリ互換 |
+| preparation | `archive_deployment` | B の実配備、dual読出し、旧経路との分離 |
+| preparation | `retention_settings` | 新bucketの保持・lock・公開防止、lifecycle の実設定 |
+| preparation | `legacy_preservation` | 既存7年object・全generationと現在の保持設定を維持 |
+| preparation | `identity_separation` | 実IAM/WIF、writer/verifier/controlの分離、非本番での許可・拒否確認 |
+| operation | `cutover_and_control_pins` | #151の承認済み切替、全量保全・外部baseline/control固定 |
+| operation | `complete_archive_readback` | v2新系列の完全receipt・ordinal/head、generation指定の読戻し、未保全範囲の有無 |
+| operation | `monitor_and_delivery` | 独立監視、予定未実行検知、合意済みの通知経路 |
+
+各項目は `environment` と `status` を持つ。 `confirmed` のときだけ、証跡ファイルのSHA-256（小文字16進64桁）を `evidenceSha256` に、確認UTC時刻（ISO 8601・ミリ秒つき）を `reviewedAt` に入れる。未確認・失敗はそれぞれ `pending`・`failed`。`operation` では独立読戻しで確認した最後の完全receiptのUTC時刻を最上位の `latestCompleteReceiptAt` に入れる。確認時点で26時間を超えたreceipt、別環境、未来時刻は完了根拠にできない。既存inventoryや開始時刻を転記しない。
+
+出力は固定の状態と不足・失敗のキーだけ。入力内容やファイル名は表示しない。不完全・不正入力は終了コード1。出力が `evidence_references_complete` でもリポジトリ外の実物をレビューし、承認は既存の手順で別に記録する。JSON・証跡本体・実識別子・秘密値をGitへ入れない。
+
 ## 確認記録
 
 2026-10-24〜25、Context7: Google Cloud Storage Node SDK7系の create-only precondition と generation 読出し、PostgreSQL17の同一statement snapshot/SECURITY DEFINER、Terraform Google provider7.46.1のprefix IAM条件・custom role・不可逆なretention lockを確認。インストール済み Next.js16.4.3 の Route Handlers guide も確認。SDK7.21系は generation string を Number に変換するため、読出しは SDK の認証を使用した JSON API へ decimal string を直接渡す。
