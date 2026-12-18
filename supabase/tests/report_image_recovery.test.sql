@@ -1,5 +1,9 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+-- Resolve assertion helpers while exercising the dedicated role. Both grants
+-- are test-only and disappear with the transaction rollback.
+GRANT USAGE ON SCHEMA extensions TO care_report_image_verifier;
+GRANT care_report_image_verifier TO postgres;
 SET search_path TO public, extensions;
 SELECT no_plan();
 INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at) VALUES
