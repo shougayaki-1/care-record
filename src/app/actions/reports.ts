@@ -9,6 +9,7 @@ import { ExpectedActionError, sanitizeDbError, sanitizeExternalError } from '@/u
 import { recordAuditEvent } from '@/utils/supabase/audit';
 import { assertOrgPermission, assertOrgRole, assertRecordPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { sanitizeUploadedImage } from '@/utils/uploadSecurity';
+import { storeReportImageThroughMachine } from '@/utils/reportImageMachineWriter';
 import { logError } from '@/utils/log';
 import { MODEL_NAME } from '@/lib/ai/model';
 import { asJson, asJsonRecord, asNullableRpcArg } from '@/types/json';
@@ -408,7 +409,10 @@ export async function uploadReportImage(formData: FormData) {
     if (report.status === 'approved') throw new ExpectedActionError('FORBIDDEN', '承認済み記録へ画像を追加できません');
 
     const sessionClient = await createSessionClient();
-    const { data: reservationId, error: reserveError } = await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
+    const useDedicated = process.env.CARE_REPORT_IMAGE_WRITER_ENABLED === 'true';
+    const { data: reservationId, error: reserveError } = useDedicated
+      ? await sessionClient.rpc('reserve_report_image_machine', { p_organization: organizationId, p_report: reportId })
+      : await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
     if (reserveError) throw sanitizeRpcError(reserveError, 'action.reports.reserve-image-upload', [
       { databaseCode: 'P0001', databaseMessage: 'report_image_limit_exceeded', code: 'VALIDATION_ERROR', message: '画像は1記録あたり20件までです' },
       { databaseCode: 'P0001', databaseMessage: 'report_image_rate_limited', code: 'RATE_LIMITED', message: '画像アップロードは1分あたり10件までです' },
@@ -417,6 +421,26 @@ export async function uploadReportImage(formData: FormData) {
     ]);
     if (typeof reservationId !== 'string' || !UUID_V4.test(reservationId)) {
       throw new Error('report_image_reservation_not_confirmed');
+    }
+
+    if (useDedicated) {
+      try {
+        const actor = await getAuthedUser();
+        if (actor.id !== userId) throw new Error('report_image_actor_changed');
+        const stored = await storeReportImageThroughMachine({
+          actor: sessionClient, organizationId, reportId, reservationId,
+          actorId: actor.id, actorSessionId: actor.sessionId, file,
+        });
+        if (stored.kind === 'complete') return { success: true, imageId: stored.imageId };
+        if (stored.kind === 'rejected') {
+          throw new ExpectedActionError('VALIDATION_ERROR', '画像を保存できませんでした。画像形式と記録の編集権限を確認してください。');
+        }
+      } catch (error) {
+        if (error instanceof ExpectedActionError) throw error;
+      }
+      // Failure after a possible claim/write never falls back to the old path.
+      logError('report_image_upload_outcome_unknown', { phase: 'machine_writer' });
+      throw new ExpectedActionError('UPLOAD_OUTCOME_UNKNOWN', '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。');
     }
 
     let phase: ImageUploadPhase | null = null;

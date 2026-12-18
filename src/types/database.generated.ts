@@ -2837,6 +2837,30 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      attest_report_image_machine: {
+        Args: { p_reservation: string; p_sha: string; p_size: number }
+        Returns: boolean
+      }
+      claim_report_image_machine: {
+        Args: {
+          p_organization: string
+          p_report: string
+          p_reservation: string
+          p_sha: string
+          p_size: number
+          p_verifier_session: string
+          p_writer_session: string
+        }
+        Returns: boolean
+      }
+      reserve_report_image_machine: {
+        Args: { p_organization: string; p_report: string }
+        Returns: string
+      }
+      finalize_report_image_machine: {
+        Args: { p_reservation: string }
+        Returns: string | null
+      }
       accept_invitation_atomic: {
         Args: { p_code: string; p_session_id?: string }
         Returns: string

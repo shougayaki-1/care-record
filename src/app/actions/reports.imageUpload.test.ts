@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpectedActionError } from '@/utils/errors';
 import { logError } from '@/utils/log';
 import { getReportImageUploadReviewCount, uploadReportImage } from './reports';
 
 const mocks = vi.hoisted(() => ({
+  machineUpload: vi.fn(),
   assertRecordPermission: vi.fn(),
   createSessionClient: vi.fn(),
   getAuthedUser: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('@/utils/supabase/auth', () => ({
   createSessionClient: mocks.createSessionClient,
   getAuthedUser: mocks.getAuthedUser,
 }));
+vi.mock('@/utils/reportImageMachineWriter', () => ({ storeReportImageThroughMachine: mocks.machineUpload }));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: mocks.recordAuditEvent }));
 vi.mock('@/utils/uploadSecurity', () => ({ sanitizeUploadedImage: mocks.sanitizeUploadedImage }));
 vi.mock('@/utils/log', async (importOriginal) => ({
@@ -89,7 +91,7 @@ beforeEach(() => {
     throw new Error('Unexpected table in image upload fixture');
   });
   mocks.rpc.mockImplementation(async (name: string) => ({
-    data: name === 'reserve_report_image_upload' ? reservationId : null, error: null,
+    data: ['reserve_report_image_upload', 'reserve_report_image_machine'].includes(name) ? reservationId : null, error: null,
   }));
   mocks.upload.mockResolvedValue({ data: storageReceipt, error: null });
   mocks.selectBucket.mockReturnValue({ upload: mocks.upload, remove: mocks.remove });
@@ -97,6 +99,43 @@ beforeEach(() => {
     from: mocks.from, rpc: mocks.rpc, storage: { from: mocks.selectBucket },
   });
   mocks.sanitizeUploadedImage.mockResolvedValue({ bytes: processedBytes, contentType: 'image/webp', extension: 'webp' });
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('dedicated report image path', () => {
+  it('delegates real bound identifiers to the dedicated path without legacy side effects', async () => {
+    vi.stubEnv('CARE_REPORT_IMAGE_WRITER_ENABLED', 'true');
+    mocks.machineUpload.mockResolvedValue({ kind: 'complete', imageId: storedImageId });
+    const { formData } = input();
+    await expect(uploadReportImage(formData)).resolves.toEqual({
+      ok: true, data: { success: true, imageId: storedImageId },
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith('reserve_report_image_machine', {
+      p_organization: organizationId, p_report: reportId,
+    });
+    expect(mocks.machineUpload).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId, reportId, reservationId, actorId: userId, actorSessionId: sessionId,
+    }));
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'error'] as const)('does not use the legacy path when dedicated status is %s', async (status) => {
+    vi.stubEnv('CARE_REPORT_IMAGE_WRITER_ENABLED', 'true');
+    if (status === 'error') mocks.machineUpload.mockRejectedValue(new Error('fixture transport failure'));
+    else mocks.machineUpload.mockResolvedValue({ kind: status });
+    await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
+      ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' },
+    });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+  });
 });
 
 describe('report image upload action handoff', () => {
