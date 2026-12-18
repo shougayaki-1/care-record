@@ -64,7 +64,10 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
     await expect(page.getByText('記録を送信しました')).toBeVisible();
   }
 
-  const detailButton = (client: string) => page.getByRole('row').filter({ hasText: client }).getByRole('button', { name: '詳細', exact: true });
+  // The report is an accessible table row on desktop and a card on mobile.
+  const detailButton = (client: string) => page.getByRole('checkbox', { name: `${client}の記録を選択`, exact: true })
+    .locator('xpath=ancestor::*[.//button[normalize-space(.)="詳細"]][1]')
+    .getByRole('button', { name: '詳細', exact: true });
   const body = page.getByLabel('サービス提供');
   const approve = page.getByRole('button', { name: '承認', exact: true });
   const [first, second] = records;
