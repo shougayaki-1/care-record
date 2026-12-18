@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { markRecordBodyVisible } from '@/utils/recordLoadTiming';
 import { supabase } from '@/lib/supabase';
 
-import { Alert, Box, Button, CircularProgress, IconButton, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Button, IconButton, Stack, Typography } from '@/components/ui/mui';
 import SendIcon from '@mui/icons-material/Send';
 import SaveIcon from '@mui/icons-material/Save';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -16,6 +16,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import PhotoCamera from '@mui/icons-material/PhotoCamera';
 
 import { AiImportButton, AppButton, AppDialog, PageLayout, RecordFormHeader, RecordFormBody } from '@/components/ui';
+import { FormPageSkeleton } from '@/components/ui/PageSkeletons';
 import { MonthSplitTabs } from '@/components/record/MonthSplitTabs';
 import { RecordDynamicSections } from '@/components/record/RecordDynamicSections';
 import { RecordMetaForm } from '@/components/record/RecordMetaForm';
@@ -60,7 +61,8 @@ export default function RecordPage() {
     return () => cancelAnimationFrame(frame);
   }, [loading, loadError, currentReportId]);
   if (loadError != null) return <Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>記録の読み込みに失敗しました。通信とアクセス権限を確認してください。</Alert>;
-  if (loading) return <Box sx={{ display: 'flex', justifyContent: 'center', p: 10 }}><CircularProgress /></Box>;
+  // Render the wait state inside the page, not as a cached route fallback.
+  if (loading) return <FormPageSkeleton />;
 
   const uploadDisabled = !currentReportId || isReadOnly || submitting || imagesLoading || imageUploadBlocked;
 
