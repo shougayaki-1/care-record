@@ -60,6 +60,23 @@ end $$;
 revoke all on function public.reserve_report_image_machine_attempt(uuid,uuid,uuid) from public,anon;
 grant execute on function public.reserve_report_image_machine_attempt(uuid,uuid,uuid) to authenticated;
 
+-- The existing claim function is also callable with a correlated reservation.
+-- Fence its grant insertion at the DB so a gate-off race cannot create a new
+-- writer lease. Uncorrelated/legacy claims remain unchanged.
+create function private.guard_report_image_attempt_claim()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.report_image_recovery_active() and exists(
+    select from public.report_image_upload_events e
+    where e.reservation_id=new.reservation_id and e.machine_attempt_id is not null
+  ) then raise exception using errcode='23514', message='report_image_recovery_disabled'; end if;
+  return new;
+end $$;
+revoke all on function private.guard_report_image_attempt_claim()
+  from public,anon,authenticated,care_report_image_writer,care_report_image_verifier,care_report_image_disabled;
+create trigger report_image_attempt_requires_active_recovery before insert on private.report_image_machine_grants
+  for each row execute function private.guard_report_image_attempt_claim();
+
 -- An ordinary authenticated RPC is also callable by a browser. Return only a
 -- small state; do not expose private paths, checksums, grants or session IDs.
 create function public.get_report_image_machine_attempt(p_organization uuid,p_report uuid,p_attempt uuid)

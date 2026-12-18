@@ -39,7 +39,7 @@ export default function RecordPage() {
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
-    imagePendingAttempt, confirmImageUpload, dismissImageUploadAttempt,
+    imagePendingAttempt, confirmImageUpload, dismissImageUploadAttempt, imageRecoveryStorageUnavailable,
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
@@ -224,6 +224,7 @@ export default function RecordPage() {
                 <Typography variant="subtitle2" fontWeight="bold" gutterBottom>画像添付</Typography>
                 {imagesLoading && <Typography role="status" variant="body2">画像を読み込み中です…</Typography>}
                 {imagesError != null && <Alert severity="error" action={needsActionRecovery(imagesError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryImages}>再試行</AppButton>}>画像を読み込めませんでした。</Alert>}
+                {imageRecoveryStorageUnavailable && <Alert severity="warning">このタブで保存結果を引き継げないため、画像は送信できません。</Alert>}
                 {imagePendingAttempt && (
                     <Alert severity="warning" sx={{ mb: 1 }}>
                       {imagePendingAttempt.state === 'expired'
@@ -231,6 +232,9 @@ export default function RecordPage() {
                         : imagePendingAttempt.state === 'unverified'
                           ? 'この画像の保存は確認できていません。同じ画像は再送しないでください。'
                           : '画像の保存結果が未確定です。同じ画像は再送せず、保存結果を確認してください。'}
+                      {!reportImageRecoveryEnabled && imagePendingAttempt.state !== 'expired' && (
+                        <Typography variant="body2">保存結果の再確認は現在停止中です。</Typography>
+                      )}
                       <Stack direction="row" flexWrap="wrap" gap={1}>
                         {reportImageRecoveryEnabled && imagePendingAttempt.state !== 'expired' && (
                           <AppButton variant="text" intent="secondary" onClick={confirmImageUpload} disabled={isReadOnly || submitting}>保存結果を確認</AppButton>

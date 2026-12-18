@@ -677,6 +677,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt: imageAttempt.entry, confirmImageUpload, dismissImageUploadAttempt,
+    imageRecoveryStorageUnavailable: imageRecoveryEnabled && !!currentReportId && imageAttempt.ready && !imageAttempt.available,
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
