@@ -57,6 +57,7 @@
       "dots/issue-107-record-warm-navigation": false,
       "dots/issue-273-report-image-recovery": false,
       "dots/issue-155-session-boundary-controls": false,
+      "dots/issue-155-http-session-boundary": false,
       "dots/issue-213-report-image-upload-contract": false,
       "dots/issue-213-report-image-recovery": false,
       "dots/issue-213-report-image-writer-prototype": false
