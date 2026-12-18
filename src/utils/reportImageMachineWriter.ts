@@ -34,11 +34,43 @@ function machineClient(token: string) {
     },
   });
 }
-async function downloadBoundWebp(client: SupabaseClient<Database>, key: string, expectedSize: number): Promise<Buffer | null> {
-  // Do not request image transforms: only the original immutable stored bytes are evidence.
-  const { data, error } = await client.storage.from('report-images').download(key);
-  if (error || !data || data.type !== 'image/webp' || data.size !== expectedSize) return null;
-  return Buffer.from(await data.arrayBuffer());
+// Managed Storage distinguishes the authenticated object route from the
+// storage-js download() alias. Do not loosen the route-scoped SQL policy.
+export async function downloadBoundWebp(token: string, key: string, expectedSize: number): Promise<Buffer | null> {
+  const origin = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const parts = key.split('/');
+  if (!origin || !anon || parts.length !== 3 || !SESSION.test(parts[0]) || !SESSION.test(parts[1])
+    || !parts[2].endsWith('.webp') || !SESSION.test(parts[2].slice(0, -5))
+    || !Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > 10 * 1024 * 1024) return null;
+  const root = origin.replace(/\/$/, '');
+  const url = root + '/storage/v1/object/authenticated/report-images/' + parts.map(encodeURIComponent).join('/');
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    const response = await fetch(url, {
+      headers: { apikey: anon, authorization: `Bearer ${token}` },
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(7500),
+    });
+    if (!response.ok || response.headers.get('content-type')?.split(';', 1)[0].trim() !== 'image/webp' || !response.body) {
+      await response.body?.cancel();
+      return null;
+    }
+    reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > expectedSize) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+    return size === expectedSize ? Buffer.concat(chunks, size) : null;
+  } catch {
+    return null;
+  } finally {
+    reader?.releaseLock();
+  }
 }
 
 export async function storeReportImageThroughMachine(input: Input) {
@@ -74,7 +106,7 @@ export async function storeReportImageThroughMachine(input: Input) {
       if (error) throw new Error('Report image Storage status unknown');
     },
     async verifyStoredObject({ object }) {
-      const bytes = await downloadBoundWebp(verifier, object.key, object.byteLength);
+      const bytes = await downloadBoundWebp(verifierToken, object.key, object.byteLength);
       if (!bytes || createHash('sha256').update(bytes).digest('hex') !== object.sha256) {
         return { kind: 'unconfirmed', reason: 'unavailable' };
       }
