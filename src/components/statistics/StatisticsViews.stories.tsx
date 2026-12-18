@@ -2,7 +2,9 @@ import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import type { AggregatedData, ShiftVarianceRow } from '@/utils/statisticsAggregation';
+import type { LaborPremiumType } from '@/utils/laborPremium';
 import { StaffReportView } from './StaffReportView';
+import { OvertimeReferenceSummary } from './OvertimeReferenceValues';
 import { ShiftVarianceView } from './ShiftVarianceView';
 
 const data: AggregatedData = {
@@ -30,6 +32,44 @@ export const StaffDetails: Story = {
     await userEvent.click(canvas.getByRole('button', { name: '差異詳細を閉じる' }));
   },
 };
+const overtimeType: LaborPremiumType = {
+  id: 'overtime', name: '時間外', is_enabled: true, rate: 0.25, calc_method: 'additive',
+  builtin_type: 'overtime', night_start_hour: null, night_end_hour: null,
+  overtime_daily_threshold_hours: 8, overtime_weekly_threshold_hours: 40,
+};
+
+export const SeparateOvertimeReferences: Story = {
+  args: {
+    premiumTypes: [overtimeType],
+    visibleAggregatedData: {
+      ...data,
+      premiumComparisonPerStaff: { '職員A': { overtime: { planned: 540, actual: 360, diff: -180 } } },
+    },
+  },
+  render: (args) => {
+    const values = { daily: { planned: 120, actual: 60 }, weekly: { planned: 180, actual: 120 } };
+    const overtimeReference = {
+      byStaff: new Map([['職員A', new Map([['overtime', values]])]]),
+      totals: new Map([['overtime', values]]),
+    };
+    return (
+      <>
+        <OvertimeReferenceSummary premiumTypes={args.premiumTypes} totals={overtimeReference.totals} />
+        <StaffReportView {...args} overtimeReference={overtimeReference} />
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Overview, responsive staff card and desktop cell show the independent figures.
+    await expect(canvas.getAllByText('日次のみ：予定2時間 ／ 実績1時間')).toHaveLength(3);
+    await expect(canvas.getAllByText('週次のみ：予定3時間 ／ 実績2時間')).toHaveLength(3);
+    await expect(within(canvas.getByRole('region', { name: '時間外の参考集計' })).getByText(/足し合わせないでください/)).toBeVisible();
+    await expect(canvas.getAllByText(/従来集計/)).toHaveLength(2);
+    await expect(canvas.getAllByText(/9.0 \/ 6.0 \/ -3.0/)).toHaveLength(2);
+  },
+};
+
 export const EmptyDetails: Story = {
   args: { tabIndex: 1, visibleAggregatedData: { rows: [], premiumComparisonPerStaff: {}, detailItemsPerStaff: {} } },
   play: async ({ canvasElement }) => { await expect(within(canvasElement).getAllByText('データがありません').length).toBeGreaterThan(0); },
