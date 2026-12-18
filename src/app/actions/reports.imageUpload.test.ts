@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpectedActionError } from '@/utils/errors';
-import { logError } from '@/utils/log';
+import { logError, logWarn } from '@/utils/log';
 import { getReportImageUploadReviewCount, uploadReportImage } from './reports';
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +33,7 @@ vi.mock('@/utils/uploadSecurity', () => ({ sanitizeUploadedImage: mocks.sanitize
 vi.mock('@/utils/log', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/utils/log')>(),
   logError: vi.fn(),
+  logWarn: vi.fn(),
 }));
 
 const organizationId = 'synthetic-org';
@@ -59,6 +60,16 @@ function input(): { file: File; formData: FormData } {
   formData.set('reportId', reportId);
   formData.set('file', file);
   return { file, formData };
+}
+
+function expectFailureDiagnostic(phase: string, outcome: 'rejected' | 'failed' | 'outcome_unknown') {
+  const calls = (logger: typeof logError) => (
+    vi.mocked(logger).mock.calls.filter(([name]) => name === 'report_image_upload_failed')
+  );
+  expect(calls(outcome === 'rejected' ? logWarn : logError)).toEqual([
+    ['report_image_upload_failed', { phase, outcome }],
+  ]);
+  expect(calls(outcome === 'rejected' ? logError : logWarn)).toEqual([]);
 }
 
 beforeEach(() => {
@@ -106,6 +117,8 @@ describe('report image upload action handoff', () => {
       ok: true, data: { success: true, imageId: storedImageId },
     });
 
+    expect(logError).not.toHaveBeenCalled();
+    expect(logWarn).not.toHaveBeenCalled();
     expect(mocks.assertRecordPermission).toHaveBeenCalledWith(organizationId, 'edit', { reportId });
     expect(mocks.sanitizeUploadedImage).toHaveBeenCalledOnce();
     expect(await (mocks.sanitizeUploadedImage.mock.calls[0][0] as File).arrayBuffer()).toEqual(await file.arrayBuffer());
@@ -129,12 +142,56 @@ describe('report image upload action handoff', () => {
     });
   });
 
+  it('reports the request stage when the form does not contain an image', async () => {
+    await expect(uploadReportImage(new FormData())).resolves.toMatchObject({
+      ok: false, error: { code: 'VALIDATION_ERROR' },
+    });
+    expectFailureDiagnostic('request', 'rejected');
+    expect(mocks.assertRecordPermission).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('reports the authorization stage for an ordinary, inactive session', async () => {
+    mocks.assertRecordPermission.mockRejectedValueOnce(new ExpectedActionError('SESSION_EXPIRED', '再度ログインしてください'));
+    await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
+      ok: false, error: { code: 'SESSION_EXPIRED' },
+    });
+    expectFailureDiagnostic('authorization', 'rejected');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('reports the reservation stage without entering the decoder on a known quota rejection', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'P0001', message: 'report_image_limit_exceeded' },
+    });
+    await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
+      ok: false, error: { code: 'VALIDATION_ERROR' },
+    });
+    expectFailureDiagnostic('reservation', 'rejected');
+    expect(mocks.sanitizeUploadedImage).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+  });
+
+  it('reports a fixed unexpected reservation failure without inferring a Storage error', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: null });
+    await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
+      ok: false, error: { code: 'UNEXPECTED_ERROR' },
+    });
+    expectFailureDiagnostic('reservation', 'failed');
+    expect(mocks.sanitizeUploadedImage).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+  });
+
   it('cancels a reservation without touching Storage or metadata on an ordinary decoder rejection', async () => {
     mocks.sanitizeUploadedImage.mockRejectedValue(new ExpectedActionError('VALIDATION_ERROR', '画像を確認してください'));
     await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
       ok: false, error: { code: 'VALIDATION_ERROR' },
     });
 
+    expectFailureDiagnostic('image_processing', 'rejected');
     expect(mocks.selectBucket).not.toHaveBeenCalled();
     expect(mocks.upload).not.toHaveBeenCalled();
     expect(mocks.insert).not.toHaveBeenCalled();
@@ -156,6 +213,61 @@ describe('report image upload action handoff', () => {
     expect(mocks.upload).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(logError).mock.calls)).not.toContain('fixture-cancel-unavailable');
+  });
+
+  it('keeps the original validation result when the fixed warning sink throws', async () => {
+    mocks.sanitizeUploadedImage.mockRejectedValue(new ExpectedActionError('VALIDATION_ERROR', '画像を確認してください'));
+    vi.mocked(logWarn).mockImplementationOnce(() => { throw new Error('fixture-warn-sink-unavailable'); });
+
+    await expect(uploadReportImage(input().formData)).resolves.toEqual({
+      ok: false, error: { code: 'VALIDATION_ERROR', message: '画像を確認してください' },
+    });
+    expectFailureDiagnostic('image_processing', 'rejected');
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'finish_report_image_upload', {
+      p_reservation_id: reservationId, p_completed: false,
+    });
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it('keeps the post-write uncertainty result when the fixed error sink throws', async () => {
+    mocks.upload.mockRejectedValueOnce(new Error('fixture-storage-unavailable'));
+    vi.mocked(logError).mockImplementationOnce(() => { throw new Error('fixture-error-sink-unavailable'); });
+
+    await expect(uploadReportImage(input().formData)).resolves.toEqual({
+      ok: false, error: {
+        code: 'UPLOAD_OUTCOME_UNKNOWN',
+        message: '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。',
+      },
+    });
+    expectFailureDiagnostic('storage', 'outcome_unknown');
+    expect(mocks.upload).toHaveBeenCalledOnce();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.readImage).not.toHaveBeenCalled();
+    expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the original validation result when the uncertain cancellation diagnostic sink throws', async () => {
+    mocks.sanitizeUploadedImage.mockRejectedValue(new ExpectedActionError('VALIDATION_ERROR', '画像を確認してください'));
+    mocks.rpc.mockResolvedValueOnce({ data: reservationId, error: null })
+      .mockRejectedValueOnce(new Error('fixture-cancel-unavailable'));
+    vi.mocked(logError).mockImplementationOnce(() => { throw new Error('fixture-error-sink-unavailable'); });
+
+    await expect(uploadReportImage(input().formData)).resolves.toEqual({
+      ok: false, error: { code: 'VALIDATION_ERROR', message: '画像を確認してください' },
+    });
+    expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_reservation_cancel_not_confirmed');
+    expectFailureDiagnostic('image_processing', 'rejected');
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it.each(['returned SDK rejection', 'transport rejection', 'missing success receipt'])(
@@ -180,7 +292,7 @@ describe('report image upload action handoff', () => {
       expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
       expect(mocks.remove).not.toHaveBeenCalled();
       expect(mocks.rpc).toHaveBeenCalledOnce();
-      expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_upload_outcome_unknown', { phase: 'storage' });
+      expectFailureDiagnostic('storage', 'outcome_unknown');
     },
   );
 
@@ -194,7 +306,7 @@ describe('report image upload action handoff', () => {
     await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
       ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' },
     });
-    expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_upload_outcome_unknown', { phase: 'storage' });
+    expectFailureDiagnostic('storage', 'outcome_unknown');
     expect(mocks.upload).toHaveBeenCalledOnce();
     expect(mocks.insert).not.toHaveBeenCalled();
     expect(mocks.readImage).not.toHaveBeenCalled();
@@ -251,7 +363,7 @@ describe('report image upload action handoff', () => {
       await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
         ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' },
       });
-      expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_upload_outcome_unknown', { phase: 'metadata' });
+      expectFailureDiagnostic('metadata', 'outcome_unknown');
       expect(mocks.upload).toHaveBeenCalledOnce();
       expect(mocks.insert).toHaveBeenCalledOnce();
       expect(mocks.readImage).toHaveBeenCalledOnce();
@@ -275,7 +387,7 @@ describe('report image upload action handoff', () => {
       await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
         ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' },
       });
-      expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_upload_outcome_unknown', { phase: 'edit_recheck' });
+      expectFailureDiagnostic('edit_recheck', 'outcome_unknown');
       expect(mocks.rpc).toHaveBeenCalledOnce();
       expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
       expect(mocks.remove).not.toHaveBeenCalled();
@@ -291,7 +403,7 @@ describe('report image upload action handoff', () => {
     await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
       ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' },
     });
-    expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_upload_outcome_unknown', { phase: 'edit_recheck' });
+    expectFailureDiagnostic('edit_recheck', 'outcome_unknown');
     expect(mocks.assertRecordPermission).toHaveBeenCalledTimes(2);
     expect(mocks.rpc).toHaveBeenCalledOnce();
     expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
@@ -304,6 +416,7 @@ describe('report image upload action handoff', () => {
     await expect(uploadReportImage(input().formData)).resolves.toMatchObject({
       ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN' },
     });
+    expectFailureDiagnostic('completion', 'outcome_unknown');
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'finish_report_image_upload', {
       p_reservation_id: reservationId, p_completed: true,
@@ -321,7 +434,7 @@ describe('report image upload action handoff', () => {
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
     expect(mocks.recordAuditEvent).toHaveBeenCalledOnce();
     expect(mocks.remove).not.toHaveBeenCalled();
-    expect(logError).toHaveBeenCalledExactlyOnceWith('report_image_upload_outcome_unknown', { phase: 'audit' });
+    expectFailureDiagnostic('audit', 'outcome_unknown');
   });
 
   it('never sends a write after ordinary edit denial or a locked report', async () => {

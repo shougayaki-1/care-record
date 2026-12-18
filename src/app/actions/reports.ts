@@ -9,7 +9,7 @@ import { ExpectedActionError, sanitizeDbError, sanitizeExternalError } from '@/u
 import { recordAuditEvent } from '@/utils/supabase/audit';
 import { assertOrgPermission, assertOrgRole, assertRecordPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { sanitizeUploadedImage } from '@/utils/uploadSecurity';
-import { logError } from '@/utils/log';
+import { logError, logWarn } from '@/utils/log';
 import { MODEL_NAME } from '@/lib/ai/model';
 import { asJson, asJsonRecord, asNullableRpcArg } from '@/types/json';
 
@@ -389,7 +389,25 @@ async function getAccessibleReport(organizationId: string, reportId: string, act
   return { userId, report };
 }
 
-type ImageUploadPhase = 'storage' | 'metadata' | 'edit_recheck' | 'completion' | 'audit';
+type ImageUploadPhase = 'request' | 'authorization' | 'reservation' | 'image_processing'
+  | 'storage' | 'metadata' | 'edit_recheck' | 'completion' | 'audit';
+type ImageUploadDiagnostic =
+  | { kind: 'failure'; phase: ImageUploadPhase; outcome: 'rejected' | 'failed' | 'outcome_unknown' }
+  | { kind: 'reservation_cancel_unknown' };
+
+function tryLogImageUploadDiagnostic(event: ImageUploadDiagnostic): void {
+  try {
+    if (event.kind === 'reservation_cancel_unknown') {
+      logError('report_image_reservation_cancel_not_confirmed');
+      return;
+    }
+    const logFailure = event.outcome === 'rejected' ? logWarn : logError;
+    logFailure('report_image_upload_failed', { phase: event.phase, outcome: event.outcome });
+  } catch {
+    // A diagnostic sink failure must not change the upload result or retry any work.
+  }
+}
+
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DB_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -398,15 +416,18 @@ function hasReportImageId(image: { id?: unknown } | null): image is { id: string
 }
 
 export async function uploadReportImage(formData: FormData) {
-  return withActionResult('uploadReportImage', async () => {
+  let phase: ImageUploadPhase = 'request';
+  const result = await withActionResult('uploadReportImage', async () => {
     const organizationId = String(formData.get('organizationId') || '');
     const reportId = String(formData.get('reportId') || '');
     const file = formData.get('file');
     if (!(file instanceof File)) throw new ExpectedActionError('VALIDATION_ERROR', '画像ファイルがありません');
 
+    phase = 'authorization';
     const { userId, report } = await getAccessibleReport(organizationId, reportId, 'edit');
     if (report.status === 'approved') throw new ExpectedActionError('FORBIDDEN', '承認済み記録へ画像を追加できません');
 
+    phase = 'reservation';
     const sessionClient = await createSessionClient();
     const { data: reservationId, error: reserveError } = await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
     if (reserveError) throw sanitizeRpcError(reserveError, 'action.reports.reserve-image-upload', [
@@ -419,14 +440,16 @@ export async function uploadReportImage(formData: FormData) {
       throw new Error('report_image_reservation_not_confirmed');
     }
 
-    let phase: ImageUploadPhase | null = null;
+    let storageWriteStarted = false;
     try {
+      phase = 'image_processing';
       const sanitized = await sanitizeUploadedImage(file);
       // A reservation has one deterministic object address. This ties the
       // legacy write to a reservation for reconciliation, not authorization.
       const storagePath = `${organizationId}/${reportId}/${reservationId}.${sanitized.extension}`;
       const bucket = 'report-images';
       phase = 'storage';
+      storageWriteStarted = true;
       const { data: stored, error: storageError } = await sessionClient.storage.from(bucket).upload(storagePath, sanitized.bytes, {
         contentType: sanitized.contentType,
         upsert: false,
@@ -489,15 +512,13 @@ export async function uploadReportImage(formData: FormData) {
       });
       return { success: true, imageId: image.id };
     } catch (error) {
-      if (phase === null) throw error;
+      if (!storageWriteStarted) throw error;
       // After a possible write, even a provider error is not a confirmed rollback.
-      // Log only this fixed phase, not the SDK result, identifiers or file.
-      logError('report_image_upload_outcome_unknown', { phase });
       throw new ExpectedActionError('UPLOAD_OUTCOME_UNKNOWN', '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。');
     } finally {
       // Only release a reservation when no Storage write was even attempted.
       // After that point rely on the existing bounded pending-reservation window.
-      if (phase === null) {
+      if (!storageWriteStarted) {
         try {
           const { error } = await sessionClient.rpc('finish_report_image_upload', {
             p_reservation_id: reservationId,
@@ -506,11 +527,18 @@ export async function uploadReportImage(formData: FormData) {
           if (error) throw error;
         } catch {
           // Do not hide the original validation rejection or log provider data.
-          logError('report_image_reservation_cancel_not_confirmed');
+          tryLogImageUploadDiagnostic({ kind: 'reservation_cancel_unknown' });
         }
       }
     }
   });
+  if (!result.ok) {
+    // Report only fixed stage/outcome labels; never the Action inputs or underlying error.
+    const outcome = result.error.code === 'UPLOAD_OUTCOME_UNKNOWN' ? 'outcome_unknown'
+      : result.error.code === 'UNEXPECTED_ERROR' ? 'failed' : 'rejected';
+    tryLogImageUploadDiagnostic({ kind: 'failure', phase, outcome });
+  }
+  return result;
 }
 
 /** Recovery summary only: no images, signed URLs or new audit event.

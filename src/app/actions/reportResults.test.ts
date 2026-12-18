@@ -3,7 +3,7 @@ import { ExpectedActionError } from '@/utils/errors';
 const mocks = vi.hoisted(() => ({ user: vi.fn(), permission: vi.fn(), org: vi.fn(), rpc: vi.fn(), from: vi.fn(), audit: vi.fn() }));
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: mocks.user, assertRecordPermission: mocks.permission, assertOrgPermission: mocks.org, assertOrgRole: mocks.org, createSessionClient: async () => ({ rpc: mocks.rpc, from: mocks.from }) }));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: mocks.audit }));
-vi.mock('@/utils/log', () => ({ logError: vi.fn(), serializeError: (error: unknown) => error }));
+vi.mock('@/utils/log', () => ({ logError: vi.fn(), logWarn: vi.fn(), serializeError: (error: unknown) => error }));
 import { discardReportAutosave, getMyReportHistory, saveReport, softDeleteReports, transitionReports, uploadReportImage } from './reports';
 const input = { organizationId: 'org', clientId: 'client', reportId: 'report', startAt: '2026-10-06T10:00:00+09:00', endAt: '2026-10-06T11:00:00+09:00', status: 'draft' as const, values: {}, expectedVersion: 2, idempotencyKey: '00000000-0000-4000-8000-000000000001' };
 function query(data: unknown, error: unknown = null) {
