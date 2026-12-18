@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { downloadBoundWebp } from './reportImageMachineWriter';
+import { downloadBoundWebp, readbackFailureClass } from './reportImageMachineWriter';
 
 vi.mock('server-only', () => ({}));
 const fixture = ['10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000004.webp'].join('/');
@@ -35,4 +35,10 @@ it('does not turn an unexpected type or denied response into stored-object evide
     .mockResolvedValueOnce(new Response('failure', { status: 400 }));
   await expect(downloadBoundWebp('fixture-verifier', fixture, 3)).resolves.toBeNull();
   await expect(downloadBoundWebp('fixture-verifier', fixture, 3)).resolves.toBeNull();
+});
+
+it('classifies failures without returning any provider content', () => {
+  expect(readbackFailureClass('{"message":"permission denied for table buckets", "details":"do not echo"}')).toBe('bucket_permission');
+  expect(readbackFailureClass('{"error":"TokenOrPath_123","message":"do not echo"}')).toBe('unclassified');
+  expect(readbackFailureClass('{"code":"NoSuchKey","message":"do not echo"}')).toBe('object_not_visible');
 });

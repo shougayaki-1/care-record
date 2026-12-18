@@ -34,6 +34,43 @@ function machineClient(token: string) {
     },
   });
 }
+// Emit only coarse, fixed diagnostics. Never log provider messages, paths,
+// image bytes, Auth headers, signed URLs, or arbitrary error codes.
+export function readbackFailureClass(text: string): string {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return 'unclassified'; }
+  if (!parsed || typeof parsed !== 'object') return 'unclassified';
+  const { code, error, message } = parsed as Record<string, unknown>;
+  const tag = [code, error].find(x => typeof x === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(x));
+  const lower = typeof message === 'string' ? message.toLowerCase() : '';
+  if (lower.includes('permission denied for table buckets')) return 'bucket_permission';
+  if (lower.includes('permission denied for schema auth')) return 'auth_schema_permission';
+  if (lower.includes('permission denied') || lower.includes('row-level security')) return 'database_permission';
+  if (tag === 'NoSuchKey' || tag === 'not_found' || lower === 'object not found') return 'object_not_visible';
+  if (tag === 'InvalidJWT' || tag === 'invalid_jwt') return 'invalid_token';
+  if (tag === 'AccessDenied' || tag === 'access_denied') return 'access_denied';
+  return 'unclassified';
+}
+
+async function readSmallProviderError(response: Response): Promise<string> {
+  if (!response.body) return '';
+  const read = response.body.getReader();
+  try {
+    const limit = 1024;
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    while (bytes < limit) {
+      const next = await read.read();
+      if (next.done) return Buffer.concat(chunks, bytes).toString('utf8');
+      if (bytes + next.value.byteLength > limit) return '';
+      chunks.push(next.value);
+      bytes += next.value.byteLength;
+    }
+    return '';
+  } catch { return ''; }
+  finally { try { await read.cancel(); } finally { read.releaseLock(); } }
+}
+
 // Managed Storage distinguishes the authenticated object route from the
 // storage-js download() alias. Do not loosen the route-scoped SQL policy.
 export async function downloadBoundWebp(token: string, key: string, expectedSize: number): Promise<Buffer | null> {
@@ -51,7 +88,12 @@ export async function downloadBoundWebp(token: string, key: string, expectedSize
       headers: { apikey: anon, authorization: `Bearer ${token}` },
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(7500),
     });
-    if (!response.ok || response.headers.get('content-type')?.split(';', 1)[0].trim() !== 'image/webp' || !response.body) {
+    if (!response.ok) {
+      const failure = readbackFailureClass(await readSmallProviderError(response));
+      console.warn(JSON.stringify({ severity: 'WARNING', message: 'report_image_readback_rejected', status: response.status, failure }));
+      return null;
+    }
+    if (response.headers.get('content-type')?.split(';', 1)[0].trim() !== 'image/webp' || !response.body) {
       await response.body?.cancel();
       return null;
     }
