@@ -8,7 +8,7 @@ import type { ChangeEvent } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 
 import {
-  uploadReportImage,
+  getReportImageUploadReviewCount, uploadReportImage,
 } from '@/app/actions/reports';
 import { getLinkedShifts, getShiftSuggestions } from '@/app/actions/reportShifts';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -379,6 +379,24 @@ export function useRecordForm() {
     generation: readyLoad?.generation,
   });
 
+  const [uploadReview, setUploadReview] = useState<{
+    scope: string;
+    reportId: string;
+    count: number | null;
+    galleryRequested: boolean;
+  } | null>(null);
+  const imageUploadReview = uploadReview?.scope === recordScopeKey && uploadReview.reportId === currentReportId
+    ? uploadReview
+    : null;
+  const imageUploadBlocked = Boolean(imageUploadReview
+    && (!imageUploadReview.galleryRequested || imagesLoading || imagesError != null));
+  const reviewUploadedImages = useCallback(() => {
+    if (!imageUploadReview || imagesLoading || isRunning()) return;
+    setUploadReview({ ...imageUploadReview, galleryRequested: true });
+    // Only the user's explicit request can refresh the audited image gallery.
+    retryImages();
+  }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
+
   const {
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
@@ -483,18 +501,44 @@ export function useRecordForm() {
   }, []);
 
   const handleImageUpload = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
-    if (!currentReportId || !e.target.files?.length || isRunning() || externalPending.current) return;
+    if (!currentReportId || !e.target.files?.length || imageUploadBlocked || isRunning() || externalPending.current) return;
     const file = e.target.files[0];
+    e.target.value = '';
     await run(async (isCurrent) => {
       if (!currentOrg) throw new Error('事業所が選択されていません');
+      setUploadReview(null);
       const formData = new FormData();
       formData.set('organizationId', currentOrg.id);
       formData.set('reportId', currentReportId);
       formData.set('file', file);
-      await readActionResult(uploadReportImage(formData));
-      if (isCurrent()) retryImages();
-    }, { successMessage: '画像をアップロードしました', errorMessage: 'アップロード失敗' });
-  }, [currentOrg, currentReportId, isRunning, retryImages, run]);
+      // A dropped Action response does not establish that the upload did not run.
+      const result = await uploadReportImage(formData).catch(() => null);
+      if (result !== null && (result.ok || result.error.code !== 'UPLOAD_OUTCOME_UNKNOWN')) {
+        await readActionResult(Promise.resolve(result));
+        if (isCurrent()) retryImages();
+        return 'uploaded' as const;
+      }
+      if (!isCurrent()) return 'unknown' as const;
+      // Refresh only the current attachment count. Never resend or automatically
+      // open the gallery (which signs URLs and appends a normal image-view audit).
+      const reviewCount = await readActionResult(getReportImageUploadReviewCount(currentOrg.id, currentReportId)).catch(() => null);
+      if (isCurrent()) {
+        setUploadReview({
+          scope: recordScopeKey,
+          reportId: currentReportId,
+          count: reviewCount?.count ?? null,
+          galleryRequested: false,
+        });
+      }
+      return 'unknown' as const;
+    }, {
+      successMessage: outcome => outcome === 'uploaded'
+        ? '画像をアップロードしました'
+        : '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。',
+      successSeverity: outcome => outcome === 'uploaded' ? 'success' : 'warning',
+      errorMessage: 'アップロード失敗',
+    });
+  }, [currentOrg, currentReportId, imageUploadBlocked, isRunning, recordScopeKey, retryImages, run]);
 
   const handleAiExtracted = useCallback((result: ExtractionResult) => {
     const filled = new Set(Object.keys(result.values));
@@ -587,7 +631,8 @@ export function useRecordForm() {
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
-    handleImageUpload, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
+    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,

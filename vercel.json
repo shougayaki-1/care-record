@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/report-image-machine-staging": false,
       "dots/issue-166-offline-mcp-contract": false,
       "codex/issue-56-continuous-worker": false,
       "codex/issue-56-keyring-follow-up": false,
@@ -49,7 +50,9 @@
       "dots/audit-acceptance-contracts": false,
       "dots/issue-107-record-performance-evidence": false,
       "dots/issue-155-session-boundary-controls": false,
-      "dots/issue-213-report-image-upload-contract": false
+      "dots/issue-213-report-image-upload-contract": false,
+      "dots/issue-213-report-image-recovery": false,
+      "dots/issue-213-report-image-writer-prototype": false
     }
   }
 }

@@ -37,7 +37,8 @@ export default function RecordPage() {
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
-    handleImageUpload, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
+    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,
@@ -60,6 +61,8 @@ export default function RecordPage() {
   }, [loading, loadError, currentReportId]);
   if (loadError != null) return <Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>記録の読み込みに失敗しました。通信とアクセス権限を確認してください。</Alert>;
   if (loading) return <Box sx={{ display: 'flex', justifyContent: 'center', p: 10 }}><CircularProgress /></Box>;
+
+  const uploadDisabled = !currentReportId || isReadOnly || submitting || imagesLoading || imageUploadBlocked;
 
   return (
     <PageLayout>
@@ -218,12 +221,26 @@ export default function RecordPage() {
                 <Typography variant="subtitle2" fontWeight="bold" gutterBottom>画像添付</Typography>
                 {imagesLoading && <Typography role="status" variant="body2">画像を読み込み中です…</Typography>}
                 {imagesError != null && <Alert severity="error" action={needsActionRecovery(imagesError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryImages}>再試行</AppButton>}>画像を読み込めませんでした。</Alert>}
+                {imageUploadReview && (
+                    <Alert
+                      severity="warning"
+                      sx={{ mb: 1 }}
+                      action={!imageUploadReview.galleryRequested
+                        ? <AppButton variant="text" intent="secondary" onClick={reviewUploadedImages} disabled={imagesLoading || submitting}>画像一覧を確認</AppButton>
+                        : undefined}
+                    >
+                      画像の保存結果を確認できませんでした。一覧で確認し、同じ画像が見つからない場合にだけ再送を判断してください。
+                      {imageUploadReview.count !== null
+                        ? `（確認時点の添付：${imageUploadReview.count}件。件数だけでは今回の保存結果は分かりません。）`
+                        : '（添付件数も確認できませんでした。）'}
+                    </Alert>
+                )}
                 <Stack direction="row" gap={2} flexWrap="wrap">
                     {images.map(img => (
                         <Box key={img.id} component="img" src={img.url} sx={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 1 }} />
                     ))}
-                    <IconButton color="primary" component="label" disabled={!currentReportId || isReadOnly || submitting || imagesLoading} sx={{ width: 100, height: 100, border: '1px dashed', borderColor: 'divider', borderRadius: 1, flexDirection: 'column' }}>
-                        <input hidden accept="image/*" type="file" onChange={handleImageUpload} disabled={!currentReportId || isReadOnly || submitting || imagesLoading} />
+                    <IconButton color="primary" component="label" disabled={uploadDisabled} sx={{ width: 100, height: 100, border: '1px dashed', borderColor: 'divider', borderRadius: 1, flexDirection: 'column' }}>
+                        <input hidden accept="image/*" type="file" onChange={handleImageUpload} disabled={uploadDisabled} />
                         <PhotoCamera />
                         {!currentReportId && <Typography variant="caption" sx={{ fontSize: 9 }}>未保存</Typography>}
                     </IconButton>
