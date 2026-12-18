@@ -1646,6 +1646,7 @@ export type Database = {
           completed_at: string | null
           created_at: string
           id: number
+          machine_actor_session: string | null
           report_id: string
           reservation_id: string
           user_id: string
@@ -1655,6 +1656,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           id?: never
+          machine_actor_session?: string | null
           report_id: string
           reservation_id?: string
           user_id: string
@@ -1664,6 +1666,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           id?: never
+          machine_actor_session?: string | null
           report_id?: string
           reservation_id?: string
           user_id?: string
@@ -2837,30 +2840,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      attest_report_image_machine: {
-        Args: { p_reservation: string; p_sha: string; p_size: number }
-        Returns: boolean
-      }
-      claim_report_image_machine: {
-        Args: {
-          p_organization: string
-          p_report: string
-          p_reservation: string
-          p_sha: string
-          p_size: number
-          p_verifier_session: string
-          p_writer_session: string
-        }
-        Returns: boolean
-      }
-      reserve_report_image_machine: {
-        Args: { p_organization: string; p_report: string }
-        Returns: string
-      }
-      finalize_report_image_machine: {
-        Args: { p_reservation: string }
-        Returns: string | null
-      }
       accept_invitation_atomic: {
         Args: { p_code: string; p_session_id?: string }
         Returns: string
@@ -2921,6 +2900,10 @@ export type Database = {
         }
         Returns: string
       }
+      attest_report_image_machine: {
+        Args: { p_reservation: string; p_sha: string; p_size: number }
+        Returns: boolean
+      }
       begin_audit_archive: {
         Args: { p_include_v1?: boolean; p_positions?: Json }
         Returns: string
@@ -2931,6 +2914,18 @@ export type Database = {
       }
       check_mcp_shift_read: {
         Args: { p_organization_id: string }
+        Returns: boolean
+      }
+      claim_report_image_machine: {
+        Args: {
+          p_organization: string
+          p_report: string
+          p_reservation: string
+          p_sha: string
+          p_size: number
+          p_verifier_session: string
+          p_writer_session: string
+        }
         Returns: boolean
       }
       complete_google_oauth_connection: {
@@ -3121,6 +3116,10 @@ export type Database = {
       finalize_mcp_reauth: {
         Args: { p_authorization_id: string }
         Returns: undefined
+      }
+      finalize_report_image_machine: {
+        Args: { p_reservation: string }
+        Returns: string
       }
       finish_report_image_upload: {
         Args: { p_completed: boolean; p_reservation_id: string }
@@ -3561,6 +3560,10 @@ export type Database = {
       reserve_password_reset_request: {
         Args: { p_email_hash: string; p_ip_hash: string }
         Returns: boolean
+      }
+      reserve_report_image_machine: {
+        Args: { p_organization: string; p_report: string }
+        Returns: string
       }
       reserve_report_image_upload: {
         Args: { p_report_id: string }
