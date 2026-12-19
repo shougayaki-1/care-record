@@ -110,6 +110,34 @@ Staging 専用合成 object で、同名 create 2回（2回目412）、異なる
 
 出力は固定の状態と不足・失敗のキーだけ。入力内容やファイル名は表示しない。不完全・不正入力は終了コード1。出力が `evidence_references_complete` でもリポジトリ外の実物をレビューし、承認は既存の手順で別に記録する。JSON・証跡本体・実識別子・秘密値をGitへ入れない。
 
+## Staging 準備 control のオフライン計画
+
+```sh
+node --import tsx scripts/audit/staging-preparation-plan.mts < private-preparation-plan.json
+node --import tsx --test scripts/audit/staging-preparation-plan.test.mts
+```
+
+このツールはネットワーク・DB・GCS・ワークフローに接続せず、ファイルも出力しない。
+入力は `audit-staging-preparation-plan:1` 形式。`reviewed.workflow` と
+`supplied.workflow` に承認済みのref・commit・workflow SHA・run番号を明示し、
+`reviewed.destination` と `supplied.destination` は同じ専用GCPプロジェクト・監査bucket・
+Supabase RESTホストに固定する。通常のmain・PR・scheduleや二度目のattempt、`v2`、
+長期鍵、writer/controlの同一アカウントは受理しない。対象のSHAは候補の業務コードと
+ワークフロー定義で一致させる。パケットに秘密値や監査行を含めない。
+`evidence` には上記の既存 `audit-archive-evidence:1` の preparation 証跡参照を用いる。
+
+参照が揃っても結果は `staging_preparation_draft_only`。実装と同じスキーマで
+`control/staging/preparation.json` の草案を組み立てるだけで、generation・pin・完了
+receiptは発行しない。ファイル中の申告を比較する処理であり、実際の実行元・承認・
+権限・証跡本体・一回限りの実行を保証しない。予定ワークフローそのものもまだ追加しない。
+
+後続には、対象実機・権限・固有の実行窓を固定した別承認が必要。A/Bの適用履歴・旧起動
+経路・backupを別に確認して専用control operatorが初期controlをcreate-onlyで発行し、
+別の読み手がgenerationを固定して読戻しを確認する。B writerのDB接続は専用Stagingの
+REST URLとservice-role契約を確認し、バックアップ用DSNや別環境の資格を流用しない。
+最初のinventoryを完全アーカイブと数えない。Gの適用・固定v1全量照合・外部baselineと
+最終controlの承認までは `v2` を有効にせず、旧Cron・週次も変更しない。
+
 ## 確認記録
 
 2026-10-24〜25、Context7: Google Cloud Storage Node SDK7系の create-only precondition と generation 読出し、PostgreSQL17の同一statement snapshot/SECURITY DEFINER、Terraform Google provider7.46.1のprefix IAM条件・custom role・不可逆なretention lockを確認。インストール済み Next.js16.4.3 の Route Handlers guide も確認。SDK7.21系は generation string を Number に変換するため、読出しは SDK の認証を使用した JSON API へ decimal string を直接渡す。
@@ -127,3 +155,43 @@ node scripts/db/test-audit-archive-concurrency.mjs supabase_db_care-record-audit
 合成10万件の v1 初回 snapshot は約1.42秒、snapshot relation は約92MB（既存試験の割当を含む）。この測定を受け、確定後の日次runは未保存v2だけを複製する。準備段階の全量v1 snapshotは長期間放置せず、Gへの切替計画と容量安全弁で管理する。外部系列の再生は全manifest/chunkを検算するため、履歴量とGCS latencyで40秒（health20秒）の予算を超えた場合は非成功となる。運用想定の系列長で測定し、予算に収まらない環境では配備前に実行基盤を拡張する。未測定の長期運用可能性を保証しない。
 
 ローカル試験・非本番接続・本番配備の結果はPRへ区別して記録する。未merge依存を試験DBにだけ追加した検証は、main単独での再構築成功とは記載しない。
+
+### 手動 control・writer の合成実行入口
+
+`scripts/audit/staging-manual-writer.mts` の `publishStagingPreparationControl` と
+`runStagingWriterOnce` を合成 Store / Source から実行できる。承認設定側から別途固定した
+project、bucket、REST ホスト、ref・commit・workflow SHA・run 番号、保全の証跡 SHA・v1
+件数・累積 digest を渡す。対象 workflow や入力パケットだけを固定値の根拠にしない。
+control は専用主体で create-only、別主体で current generation と bytes を照合してから pin
+する。writer は固定 control を独立に読戻し、ランダム nonce を含む固定 claim を create-only
+で獲得した 1 呼出しだけがアーカイブ処理に進む。失敗や応答不明で claim が残った場合は
+保全して照合する。削除・上書きや再 dispatch による再開は行わない。
+
+独立した読み手が manifest 系列・chunk・最終 receipt を再生し、今回の DB run、保全側の
+件数・digest と照合した場合にだけ `staging_inventory_read_back` を返す。これは切替前の
+inventory の結果。v2 検証の成功 receipt、切替・週次の有効化には使わない。
+
+実環境に接続するには次の最小構成が必要。
+
+- 保護された Staging の手動 workflow とレビュー済み ref/SHA。provider 側で repository /
+  owner ID、固定 workflow、ref/環境、初回の手動実行を検証し、writer・control・verifier の
+  別 WIF subject にそれぞれ `roles/iam.workloadIdentityUser` を限定する。非保護 Preview、
+  長期鍵、共通引受主体には権限を付けない。
+- 実行基盤に `VerifiedRuntime` を配線する。認証済み実行主体と有効期限、固定した実行 claims、
+  承認済み保全証跡の実物を照合する。writer に control や verifier の資格を置かず、独立した
+  実行主体の読戻し結果を認証された経路で受け取る。
+- `createArchiveStore` を専用 bucket に接続する。writer は archive prefix の create/get と
+  bucket list、control は固定 control の create、verifier は control/archive の get と bucket
+  list。既存 Terraform は control prefix 単位の create であるため、手動 control 専用の付与は
+  固定 object 条件に狭める。更新・削除・保持緩和権限を付けない。
+- `createArchiveSource` は Staging の REST ホストと専用サーバー設定に結び付け、既存の
+  B RPC（begin/read/cache）と監査追記だけを呼び出す。既存実装は限定 wrapper の
+  service-role 契約を使う。保護された Staging runtime に閉じ、runner に DB 管理資格や
+  backup 用 DSN を渡さない。実環境の狭い認証経路が未整備なら配線を止める。
+
+この差分に外部アダプタ、workflow、配備・IAM 変更は含まれない。テストは次の入口で、
+plan の CLI に加え、control 発行、1 回の writer、並行呼出し、独立読戻し失敗を検証する。
+
+```sh
+node --import tsx --test scripts/audit/staging-preparation-plan.test.mts scripts/audit/archive-evidence.test.mjs
+```
