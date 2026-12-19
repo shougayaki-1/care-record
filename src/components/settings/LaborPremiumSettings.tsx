@@ -23,7 +23,7 @@ interface EditState {
   overtime_daily_threshold_hours: string;
   overtime_weekly_threshold_hours: string;
   variable_working_hours_enabled: boolean;
-  variable_overtime_period: 'week' | 'month';
+  variable_overtime_period: 'week' | 'month' | '';
   variable_overtime_threshold_hours: string;
 }
 
@@ -40,19 +40,80 @@ const defaultEditState = (): EditState => ({
   variable_overtime_threshold_hours: '160',
 });
 
+// The stored rate has four decimal places, so its percent form has at most two.
+const formatRatePercent = (rate: number) => String(Number((rate * 100).toFixed(2)));
+const nullableInput = (value: number | null | undefined) => value == null ? '' : String(value);
+
 function rowToEditState(row: PremiumRow): EditState {
   return {
     name: row.name,
-    ratePercent: String(Math.round(row.rate * 100)),
+    ratePercent: formatRatePercent(row.rate),
     calc_method: row.calc_method,
-    night_start_hour: row.night_start_hour != null ? String(row.night_start_hour) : '22',
-    night_end_hour: row.night_end_hour != null ? String(row.night_end_hour) : '5',
-    overtime_daily_threshold_hours: row.overtime_daily_threshold_hours != null ? String(row.overtime_daily_threshold_hours) : '8',
-    overtime_weekly_threshold_hours: row.overtime_weekly_threshold_hours != null ? String(row.overtime_weekly_threshold_hours) : '40',
+    night_start_hour: nullableInput(row.night_start_hour),
+    night_end_hour: nullableInput(row.night_end_hour),
+    overtime_daily_threshold_hours: nullableInput(row.overtime_daily_threshold_hours),
+    overtime_weekly_threshold_hours: nullableInput(row.overtime_weekly_threshold_hours),
     variable_working_hours_enabled: Boolean(row.variable_working_hours_enabled),
-    variable_overtime_period: row.variable_overtime_period === 'week' ? 'week' : 'month',
-    variable_overtime_threshold_hours: row.variable_overtime_threshold_hours != null ? String(row.variable_overtime_threshold_hours) : '160',
+    variable_overtime_period: row.variable_overtime_period ?? '',
+    variable_overtime_threshold_hours: nullableInput(row.variable_overtime_threshold_hours),
   };
+}
+
+function parseEditNumber(input: string, label: string, isClockHour = false): number | null {
+  if (input.trim() === '') return null;
+  const value = Number(input);
+  if (!Number.isFinite(value) || value < 0 || (isClockHour && (!Number.isInteger(value) || value > 23))) {
+    throw new Error(`${label}に有効な数値を入力してください。`);
+  }
+  return value;
+}
+
+function buildEditPatch(row: PremiumRow, edited: EditState): Parameters<typeof updateLaborPremiumType>[2] {
+  const original = rowToEditState(row);
+  const patch: Parameters<typeof updateLaborPremiumType>[2] = {};
+  if (edited.name !== original.name) patch.name = edited.name;
+  if (edited.calc_method !== original.calc_method) patch.calc_method = edited.calc_method;
+  if (edited.ratePercent !== original.ratePercent) {
+    const ratePercent = parseEditNumber(edited.ratePercent, '割り増し率');
+    if (ratePercent == null) throw new Error('割り増し率を入力してください。');
+    // Compare in percent units so reformatting a numeric input does not dirty the rate.
+    if (ratePercent !== Number(original.ratePercent)) patch.rate = ratePercent / 100;
+  }
+
+  const setNullableNumber = (
+    key: 'night_start_hour' | 'night_end_hour' | 'overtime_daily_threshold_hours'
+      | 'overtime_weekly_threshold_hours' | 'variable_overtime_threshold_hours',
+    label: string,
+    isClockHour = false,
+  ) => {
+    if (edited[key] === original[key]) return;
+    const value = parseEditNumber(edited[key], label, isClockHour);
+    if (value !== (row[key] ?? null)) patch[key] = value;
+  };
+
+  if (row.builtin_type === 'night' || row.builtin_type === 'custom') {
+    setNullableNumber('night_start_hour', '深夜開始', true);
+    setNullableNumber('night_end_hour', '深夜終了', true);
+  }
+  if (row.builtin_type === 'overtime') {
+    setNullableNumber('overtime_daily_threshold_hours', '日次閾値');
+    setNullableNumber('overtime_weekly_threshold_hours', '週次閾値');
+    const variableChanged = edited.variable_working_hours_enabled !== original.variable_working_hours_enabled;
+    if (variableChanged) patch.variable_working_hours_enabled = edited.variable_working_hours_enabled;
+    if (edited.variable_working_hours_enabled) {
+      setNullableNumber('variable_overtime_threshold_hours', '期間内の加算対象');
+      if (edited.variable_overtime_period !== original.variable_overtime_period) {
+        patch.variable_overtime_period = edited.variable_overtime_period || null;
+      }
+      if (variableChanged || patch.variable_overtime_period !== undefined || patch.variable_overtime_threshold_hours !== undefined) {
+        const threshold = parseEditNumber(edited.variable_overtime_threshold_hours, '期間内の加算対象');
+        if (!edited.variable_overtime_period || threshold == null) {
+          throw new Error('集計期間と期間内の加算対象を入力してください。');
+        }
+      }
+    }
+  }
+  return patch;
 }
 
 export default function LaborPremiumSettings({
@@ -73,6 +134,7 @@ export default function LaborPremiumSettings({
   const [editTarget, setEditTarget] = useState<PremiumRow | null>(null);
   const [editState, setEditState] = useState<EditState>(defaultEditState());
   const [editOpen, setEditOpen] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // Add dialog
   const [addOpen, setAddOpen] = useState(false);
@@ -117,31 +179,26 @@ export default function LaborPremiumSettings({
   const handleEditOpen = (row: PremiumRow) => {
     setEditTarget(row);
     setEditState(rowToEditState(row));
+    setEditError(null);
     setEditOpen(true);
   };
 
   const handleEditSave = async () => {
     if (!editTarget) return;
+    setEditError(null);
+    let patch: Parameters<typeof updateLaborPremiumType>[2];
+    try {
+      patch = buildEditPatch(editTarget, editState);
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : '入力値を確認してください。');
+      return;
+    }
+    if (Object.keys(patch).length === 0) {
+      setEditOpen(false);
+      return;
+    }
     setSaving(true);
     try {
-      const patch: Parameters<typeof updateLaborPremiumType>[2] = {
-        name: editState.name,
-        rate: parseFloat(editState.ratePercent) / 100,
-        calc_method: editState.calc_method,
-      };
-      if (editTarget.builtin_type === 'night' || editTarget.builtin_type === 'custom') {
-        patch.night_start_hour = parseInt(editState.night_start_hour);
-        patch.night_end_hour = parseInt(editState.night_end_hour);
-      }
-      if (editTarget.builtin_type === 'overtime') {
-        patch.overtime_daily_threshold_hours = parseFloat(editState.overtime_daily_threshold_hours);
-        patch.overtime_weekly_threshold_hours = parseFloat(editState.overtime_weekly_threshold_hours);
-        patch.variable_working_hours_enabled = editState.variable_working_hours_enabled;
-        patch.variable_overtime_period = editState.variable_working_hours_enabled ? editState.variable_overtime_period : null;
-        patch.variable_overtime_threshold_hours = editState.variable_working_hours_enabled
-          ? parseFloat(editState.variable_overtime_threshold_hours)
-          : null;
-      }
       await readActionResult(updateLaborPremiumType(orgId, editTarget.id, patch));
       setEditOpen(false);
       await load();
@@ -213,7 +270,7 @@ export default function LaborPremiumSettings({
               rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell sx={{ minWidth: 140 }}>{row.name}</TableCell>
-                  <TableCell align="right">{Math.round(row.rate * 100)}%</TableCell>
+                  <TableCell align="right">{formatRatePercent(row.rate)}%</TableCell>
                   <TableCell>
                     <Chip size="small" label={calcMethodLabel(row.calc_method)} />
                   </TableCell>
@@ -259,7 +316,7 @@ export default function LaborPremiumSettings({
                   <Box sx={{ minWidth: 0 }}>
                     <Box sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{row.name}</Box>
                     <Stack direction="row" spacing={1} alignItems="center" mt={0.75}>
-                      <Chip size="small" label={`${Math.round(row.rate * 100)}%`} color="primary" variant="outlined" />
+                      <Chip size="small" label={`${formatRatePercent(row.rate)}%`} color="primary" variant="outlined" />
                       <Chip size="small" label={calcMethodLabel(row.calc_method)} />
                       {overtimeRuleLabel(row) && <Chip size="small" label={overtimeRuleLabel(row)} variant="outlined" />}
                     </Stack>
@@ -301,6 +358,7 @@ export default function LaborPremiumSettings({
         )}
       >
           <Stack spacing={2} mt={1}>
+            {editError && <Alert severity="error">{editError}</Alert>}
             <AppTextField
               label="種別名"
               value={editState.name}
@@ -312,7 +370,7 @@ export default function LaborPremiumSettings({
               value={editState.ratePercent}
               onChange={(e) => setEditState(s => ({ ...s, ratePercent: e.target.value }))}
               fullWidth size="small"
-              slotProps={{ htmlInput: { min: 0, step: 1 } }}
+              slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
             />
             <SelectField
               label="計算方法"
@@ -327,6 +385,7 @@ export default function LaborPremiumSettings({
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <NumberField
                   label="深夜開始 (時)"
+                  placeholder="未設定"
                   value={editState.night_start_hour}
                   onChange={(e) => setEditState(s => ({ ...s, night_start_hour: e.target.value }))}
                   size="small"
@@ -334,6 +393,7 @@ export default function LaborPremiumSettings({
                 />
                 <NumberField
                   label="深夜終了 (時)"
+                  placeholder="未設定"
                   value={editState.night_end_hour}
                   onChange={(e) => setEditState(s => ({ ...s, night_end_hour: e.target.value }))}
                   size="small"
@@ -345,7 +405,18 @@ export default function LaborPremiumSettings({
               <Stack spacing={1.5}>
                 <SwitchField
                   checked={editState.variable_working_hours_enabled}
-                  onChange={(e) => setEditState(s => ({ ...s, variable_working_hours_enabled: e.target.checked }))}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    setEditState(s => ({
+                      ...s,
+                      variable_working_hours_enabled: enabled,
+                      // Keep the old default only when explicitly enabling a previously disabled rule.
+                      ...(enabled && !editTarget.variable_working_hours_enabled ? {
+                        variable_overtime_period: s.variable_overtime_period || 'month',
+                        variable_overtime_threshold_hours: s.variable_overtime_threshold_hours || '160',
+                      } : {}),
+                    }));
+                  }}
                   label="変形労働時間制を適用"
                 />
                 {editState.variable_working_hours_enabled ? (
@@ -355,12 +426,14 @@ export default function LaborPremiumSettings({
                       value={editState.variable_overtime_period}
                       onChange={(value) => setEditState(s => ({ ...s, variable_overtime_period: value as 'week' | 'month' }))}
                       options={[
+                        { value: '', label: '未設定', disabled: true },
                         { value: 'week', label: '週単位' },
                         { value: 'month', label: '月単位' },
                       ]}
                     />
                     <NumberField
                       label="期間内の加算対象 (h超)"
+                      placeholder="未設定"
                       value={editState.variable_overtime_threshold_hours}
                       onChange={(e) => setEditState(s => ({ ...s, variable_overtime_threshold_hours: e.target.value }))}
                       size="small"
@@ -371,6 +444,7 @@ export default function LaborPremiumSettings({
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                     <NumberField
                       label="日次閾値 (h)"
+                      placeholder="未設定"
                       value={editState.overtime_daily_threshold_hours}
                       onChange={(e) => setEditState(s => ({ ...s, overtime_daily_threshold_hours: e.target.value }))}
                       size="small"
@@ -378,6 +452,7 @@ export default function LaborPremiumSettings({
                     />
                     <NumberField
                       label="週次閾値 (h)"
+                      placeholder="未設定"
                       value={editState.overtime_weekly_threshold_hours}
                       onChange={(e) => setEditState(s => ({ ...s, overtime_weekly_threshold_hours: e.target.value }))}
                       size="small"

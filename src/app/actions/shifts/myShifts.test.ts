@@ -71,16 +71,18 @@ describe('getMyShiftsWithStatus', () => {
       query(name === 'staffs' ? { id: 'staff-1' } : [shift]));
     await expect(load()).resolves.toEqual({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '処理に失敗しました。時間をおいて再度お試しください。' } });
     expect(mocks.log).toHaveBeenCalledWith(expect.stringContaining('[db:getMyShiftsWithStatus:'), {
-      organizationId: 'org-1', error,
+      organizationId: 'org-1', code: 'DATABASE_ERROR',
     });
+    expect(JSON.stringify(mocks.log.mock.calls)).not.toContain(error.message);
   });
 
   it('logs unexpected failures and returns only a generic result', async () => {
     mocks.user.mockRejectedValueOnce(new Error('synthetic internal failure'));
     await expect(load()).resolves.toEqual({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '処理に失敗しました。時間をおいて再度お試しください。' } });
-    expect(mocks.log).toHaveBeenCalledWith('[action:getMyShiftsWithStatus]', expect.objectContaining({
-      error: expect.objectContaining({ message: 'synthetic internal failure' }),
-    }));
+    expect(mocks.log).toHaveBeenCalledWith('[action:getMyShiftsWithStatus]', {
+      organizationId: undefined, code: 'UNEXPECTED_ERROR',
+    });
+    expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('synthetic internal failure');
     expect(mocks.from).not.toHaveBeenCalled();
   });
 

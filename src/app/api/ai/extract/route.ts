@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import type { Part } from '@google-cloud/vertexai';
 import { getAuthedUser, assertOrgRole } from '@/utils/supabase/auth';
-import { logError, serializeError } from '@/utils/log';
+import { logError } from '@/utils/log';
+import { ExpectedActionError } from '@/utils/errors';
 import { recordAuditEvent } from '@/utils/supabase/audit';
 import { getGenerativeModel } from '@/lib/ai/gemini';
 import { MODEL_NAME } from '@/lib/ai/model';
@@ -15,6 +16,28 @@ import { isAiImportEnabled } from '@/lib/env/server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
+
+const READ_FAILED_MESSAGE = 'AIの読み取りに失敗しました。ファイルを確認して再度お試しください。';
+
+type GroupFailure =
+  | 'FILE_REJECTED'
+  | 'FILE_READ_FAILED'
+  | 'IMAGE_SANITIZATION_FAILED'
+  | 'MODEL_REQUEST_FAILED'
+  | 'MODEL_RESPONSE_INVALID_JSON'
+  | 'MODEL_RESPONSE_INVALID_SCHEMA'
+  | 'STREAM_WRITE_FAILED';
+
+function getImageValidationMessage(error: unknown): string | undefined {
+  if (!(error instanceof ExpectedActionError) || error.code !== 'VALIDATION_ERROR') return;
+  // Only these application-defined messages may cross the upload boundary.
+  switch (error.message) {
+    case '画像サイズは10MB以下にしてください':
+    case '安全でないファイルはアップロードできません':
+    case 'JPEG、PNG、WebPの正常な画像のみアップロードできます':
+      return error.message;
+  }
+}
 
 export async function POST(request: NextRequest) {
   // Feature flag is checked before authentication, body parsing, or Vertex client creation.
@@ -88,21 +111,24 @@ export async function POST(request: NextRequest) {
       outcome: 'success',
       details: { source: 'ai_import', model: MODEL_NAME, file_count: files.length },
     });
-  } catch (auditErr) {
-    // 監査ログの失敗はリクエストをブロックしない（ログだけ出す）
-    logError('[ai/extract] Failed to write audit log', { organizationId, error: serializeError(auditErr) });
+  } catch {
+    // 監査ログの失敗はリクエストをブロックしない（分類だけ記録する）。
+    logError('[ai/extract] Failed to write audit log', { organizationId, code: 'AUDIT_WRITE_FAILED' });
   }
 
-  const groups = buildProcessingGroups(files.length, grouping);
-
-  // 6. SSE ストリームを生成
-  const { systemPrompt, userPromptTemplate } = buildExtractionPrompt({
-    formTemplate,
-    clients,
-    helpers,
-  });
-
-  const model = getGenerativeModel();
+  // 6. SSE ストリームを生成。初期化の例外も整形済みの固定情報だけを記録する。
+  let prepared: ReturnType<typeof buildExtractionPrompt> & {
+    groups: number[][];
+    model: ReturnType<typeof getGenerativeModel>;
+  };
+  try {
+    const groups = buildProcessingGroups(files.length, grouping);
+    prepared = { groups, ...buildExtractionPrompt({ formTemplate, clients, helpers }), model: getGenerativeModel() };
+  } catch {
+    logError('[ai/extract] Extraction setup failed', { organizationId, code: 'EXTRACTION_SETUP_FAILED' });
+    return new Response(READ_FAILED_MESSAGE, { status: 500 });
+  }
+  const { groups, systemPrompt, userPromptTemplate, model } = prepared;
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -118,6 +144,8 @@ export async function POST(request: NextRequest) {
       for (const group of groups) {
         // グループの代表 fileIndex (最初の要素)
         const fileIndex = group[0];
+        let failureCode: GroupFailure = 'FILE_READ_FAILED';
+        let userMessage = READ_FAILED_MESSAGE;
 
         try {
           // a. 各ファイルのバリデーション + ArrayBuffer 読み込み
@@ -130,10 +158,13 @@ export async function POST(request: NextRequest) {
             // ファイルタイプ・サイズ検証
             const fileResult = validateFile(file);
             if (!fileResult.ok) {
-              throw new Error(fileResult.reason);
+              failureCode = 'FILE_REJECTED';
+              userMessage = fileResult.reason;
+              throw new Error('Import file validation failed');
             }
 
             const isImage = file.type.startsWith('image/');
+            failureCode = isImage ? 'IMAGE_SANITIZATION_FAILED' : 'FILE_READ_FAILED';
             const fileBytes = isImage
               ? await sanitizeUploadedImage(file).then((sanitized) => ({
                   mimeType: sanitized.contentType,
@@ -153,6 +184,7 @@ export async function POST(request: NextRequest) {
           }
 
           // b. Gemini に送信
+          failureCode = 'MODEL_REQUEST_FAILED';
           const result = await model.generateContent({
             contents: [
               {
@@ -168,18 +200,16 @@ export async function POST(request: NextRequest) {
           });
 
           // c. レスポンスを取得してパース
+          failureCode = 'MODEL_RESPONSE_INVALID_JSON';
+          userMessage = 'AI の応答形式が不正でした';
           const text = result.response.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-          let parsed: { records: unknown[] };
-          try {
-            parsed = JSON.parse(text) as { records: unknown[] };
-          } catch {
-            logError('[ai/extract] Gemini response was not valid JSON', { organizationId, sample: text.slice(0, 200) });
-            throw new Error('AI の応答形式が不正でした');
-          }
-
+          const parsed: unknown = JSON.parse(text);
+          failureCode = 'MODEL_RESPONSE_INVALID_SCHEMA';
+          userMessage = READ_FAILED_MESSAGE;
           const validated = ExtractionResponseSchema.parse(parsed);
 
           // d. 各記録を record イベントとして送信
+          failureCode = 'STREAM_WRITE_FAILED';
           for (const record of validated.records) {
             sendEvent('record', {
               type: 'record',
@@ -190,13 +220,14 @@ export async function POST(request: NextRequest) {
             recordIndex++;
           }
         } catch (err) {
-          // e. エラーは error イベントとして送信、処理を継続
-          const rawMessage = err instanceof Error ? err.message : String(err);
-          logError(`[ai/extract] Error processing file group [${group.join(',')}]`, { organizationId, message: rawMessage });
+          // エラーやモデル応答の本文は記録しない。次のグループの処理は継続する。
+          logError('[ai/extract] File group failed', { organizationId, code: failureCode, fileIndex });
           sendEvent('error', {
             type: 'error',
             fileIndex,
-            message: toUserFacingErrorMessage(rawMessage),
+            message: failureCode === 'IMAGE_SANITIZATION_FAILED'
+              ? getImageValidationMessage(err) ?? userMessage
+              : userMessage,
           });
         } finally {
           sendEvent('group_done', {
@@ -209,8 +240,9 @@ export async function POST(request: NextRequest) {
       // 8. 完了イベント
       sendEvent('done', { type: 'done', total: recordIndex });
       controller.close();
-      } catch (err) {
-        controller.error(err);
+      } catch {
+        logError('[ai/extract] Stream failed', { organizationId, code: 'STREAM_FAILED' });
+        controller.error(new Error(READ_FAILED_MESSAGE));
       }
     },
   });
@@ -222,18 +254,4 @@ export async function POST(request: NextRequest) {
       'Connection': 'keep-alive',
     },
   });
-}
-
-function toUserFacingErrorMessage(message: string): string {
-  if (
-    message.includes('対応していないファイル形式') ||
-    message.includes('ファイルサイズ') ||
-    message.includes('画像サイズ') ||
-    message.includes('正常な画像') ||
-    message.includes('安全でないファイル')
-  ) {
-    return message;
-  }
-  if (message.includes('AI の応答形式')) return message;
-  return 'AIの読み取りに失敗しました。ファイルを確認して再度お試しください。';
 }

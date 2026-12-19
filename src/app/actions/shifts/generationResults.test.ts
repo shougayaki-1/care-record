@@ -19,7 +19,8 @@ describe('generation failure and empty results', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'UNEXPECTED_ERROR' } });
     expect(JSON.stringify(result)).not.toContain(privateDetail);
     expect(mocks.save).not.toHaveBeenCalled();
-    expect(mocks.log).toHaveBeenCalledWith('[db:action.shift-generation.patterns]', expect.objectContaining({ error: { message: privateDetail } }));
+    expect(mocks.log).toHaveBeenCalledWith('[db:action.shift-generation.patterns]', { organizationId: undefined, code: 'DATABASE_ERROR' });
+    expect(JSON.stringify(mocks.log.mock.calls)).not.toContain(privateDetail);
   });
   it('stops before looking up patterns when existing-shift lookup fails', async () => {
     mocks.from.mockReturnValue(query(null, { message: privateDetail }));
