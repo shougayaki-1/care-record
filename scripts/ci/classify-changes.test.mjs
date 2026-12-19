@@ -5,6 +5,7 @@ import { classifyFiles } from './classify-changes.mjs';
 test('documentation-only edits skip heavyweight checks but retain the PR secret scan', () => {
   assert.deepEqual(classifyFiles(['README.md', 'docs/testing.md'], 'pull_request'), {
     core: false,
+    vercelConfig: false,
     database: false,
     databaseUpgrade: false,
     ui: false,
@@ -67,6 +68,7 @@ test('E2E test edits run the wider suite without also running the smoke suite', 
 test('weekly schedule exercises core, DB, browser contracts and full E2E', () => {
   assert.deepEqual(classifyFiles([], 'schedule'), {
     core: true,
+    vercelConfig: true,
     database: true,
     databaseUpgrade: false,
     ui: true,
@@ -133,4 +135,25 @@ test('manual runs exercise all suites', () => {
   assert.equal(result.ui, true);
   assert.equal(result.e2eAll, true);
   assert.equal(result.dependencies, true);
+});
+
+
+test('root vercel.json-only changes select the offline contract and keep heavyweight jobs skipped', () => {
+  for (const event of ['pull_request', 'push']) {
+    const result = classifyFiles(['./vercel.json'], event);
+    assert.equal(result.vercelConfig, true);
+    assert.equal(result.secretScan, event === 'pull_request');
+    for (const key of ['core', 'database', 'databaseUpgrade', 'ui', 'transport', 'e2eCritical', 'e2eAll', 'dependencies']) {
+      assert.equal(result[key], false, key);
+    }
+  }
+});
+
+test('the Vercel check is selected by its own test but not by lookalike, docs or unrelated unit paths', () => {
+  assert.equal(classifyFiles(['scripts/ci/vercel-config.test.mjs'], 'pull_request').vercelConfig, true);
+  for (const path of ['docs/vercel.md', 'examples/vercel.json', 'vercel.json.bak', 'src/utils/date.test.ts']) {
+    assert.equal(classifyFiles([path], 'pull_request').vercelConfig, false, path);
+  }
+  assert.equal(classifyFiles(['.github/workflows/ci.yml'], 'pull_request').vercelConfig, true);
+  assert.equal(classifyFiles([], 'workflow_dispatch').vercelConfig, true);
 });
