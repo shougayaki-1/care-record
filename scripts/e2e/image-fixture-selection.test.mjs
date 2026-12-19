@@ -65,3 +65,16 @@ test('the CI job is default off, manual only, and cannot publish reports, persis
   assert.match(section, /image-proof-summary\.mjs/);
   assert.doesNotMatch(section, /upload-artifact|secrets\.|environment:/);
 });
+
+
+test('manual image ref preflight uses anonymous Git with no redirects or inherited credentials', () => {
+  const preflight = readFileSync(new URL('./image-proof-preflight.mjs', import.meta.url), 'utf8');
+  assert.match(preflight, /GIT_CONFIG_NOSYSTEM: '1'.*GIT_CONFIG_GLOBAL: '\/dev\/null'.*GIT_CONFIG_COUNT: '0'/);
+  assert.match(preflight, /GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '\/bin\/false'/);
+  assert.match(preflight, /'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG', 'GIT_DIR', 'GIT_WORK_TREE'/);
+  assert.match(preflight, /'http\.followRedirects=false', '-c', 'http\.extraHeader='/);
+  assert.match(preflight, /'credential\.helper=', '-c', 'submodule\.recurse=false', \.\.\.args/);
+  assert.match(preflight, /'ls-remote','--exit-code','https:\/\/github\.com\/shougayaki-1\/care-record\.git'/);
+  assert.match(preflight, /console\.error\('image_proof_gate=rejected'\)/);
+  assert.doesNotMatch(preflight, /console\.(?:log|error)\((?:result|refs|process\.env)/);
+});

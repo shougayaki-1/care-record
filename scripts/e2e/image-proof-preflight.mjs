@@ -2,8 +2,17 @@ import { spawnSync } from 'node:child_process';
 import { assertHostedImageProof, IMAGE_PROOF_BRANCH } from './image-fixture-selection.mjs';
 
 function git(args) {
-  const result = spawnSync('git', args, { encoding: 'utf8', timeout: 15_000, maxBuffer: 8192,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  const env = {
+    ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_COUNT: '0',
+    GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '/bin/false',
+  };
+  for (const inherited of ['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG', 'GIT_DIR', 'GIT_WORK_TREE']) {
+    delete env[inherited];
+  }
+  const result = spawnSync('git', [
+    '-c', 'http.followRedirects=false', '-c', 'http.extraHeader=',
+    '-c', 'credential.helper=', '-c', 'submodule.recurse=false', ...args,
+  ], { encoding: 'utf8', timeout: 15_000, maxBuffer: 8192, env });
   if (result.status !== 0) throw new Error('image_proof_ref_check_failed');
   return result.stdout.trim();
 }
