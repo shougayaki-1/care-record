@@ -4,7 +4,7 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   Box, Typography, Button, CircularProgress, Stack, TextField, MenuItem,
   Switch, FormControlLabel, LinearProgress, Alert
@@ -32,12 +32,14 @@ import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportSt
 import { useReportExport } from '@/hooks/useReportExport';
 import type { Report } from '@/utils/reportExportData';
 import { useReportFilters } from '@/hooks/useReportFilters';
+import {
+  EMPTY_REPORT_PAGE, REPORT_PAGE_SIZE, REPORT_MUTATION_LIMIT, loadReportManifest, revalidateSelectedReports,
+  loadReportAiCount, loadReportPage, ReportListRequestError, type ReportListFilters,
+} from '@/utils/reportListData';
 import { RecordListFilterBar } from '@/components/record/RecordListFilterBar';
 import { RecordListTable, type RecordListRow } from '@/components/record/RecordListTable';
 
 type ClientData = { id: string; name: string };
-
-const REPORT_PAGE_SIZE = 50;
 
 function getHelperNames(report: Report): string {
   const values = Array.isArray(report.report_values) ? report.report_values[0] : report.report_values;
@@ -47,163 +49,189 @@ function getHelperNames(report: Report): string {
 }
 
 const EMPTY_CLIENTS: ClientData[] = [];
-const EMPTY_REPORTS: { reports: Report[]; aiSentCount: number } = { reports: [], aiSentCount: 0 };
+
 const logReportError = (error: unknown) => console.error(error);
 
 export default function ReportsClientPage() {
-  const router = useRouter();
   const { currentOrg, userId, loading: wsLoading } = useWorkspace();
-  const { showToast } = useToast();
-  const confirm = useConfirm();
-  
-  const [page, setPage] = useState(0);
+  const organizationId = wsLoading ? undefined : currentOrg?.id;
+
   const loadClients = useCallback(async () => {
-    if (!currentOrg) return EMPTY_CLIENTS;
-    const { data, error } = await supabase.from('clients').select('id, name').eq('organization_id', currentOrg.id).is('deleted_at', null);
+    if (!organizationId) return EMPTY_CLIENTS;
+    const { data, error } = await supabase.from('clients').select('id, name').eq('organization_id', organizationId).is('deleted_at', null);
     if (error) throw error;
     return (data as ClientData[]) || EMPTY_CLIENTS;
-  }, [currentOrg]);
+  }, [organizationId]);
   const { data: clients, loading: clientsLoading, error: clientsError, refresh: fetchClients } = useRecordQuery({
-    organizationId: wsLoading ? undefined : currentOrg?.id,
-    queryKey: `report-clients/${userId}`, load: loadClients, empty: EMPTY_CLIENTS, onError: logReportError,
+    organizationId, queryKey: `report-clients/${userId}`, load: loadClients, empty: EMPTY_CLIENTS, onError: logReportError,
+  });
+  const filters = useReportFilters({ userId, organizationId, clients: clientsError != null || (clientsLoading && clients === EMPTY_CLIENTS) ? undefined : clients });
+
+  const loadAiCount = useCallback(() => organizationId ? loadReportAiCount(organizationId) : Promise.resolve(0), [organizationId]);
+  const { data: aiSentCount } = useRecordQuery({
+    organizationId: filters.isExportView ? undefined : organizationId,
+    queryKey: `report-ai-count/${userId}`, load: loadAiCount, empty: 0, onError: logReportError,
   });
 
+  if (clientsError != null) return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(clientsError) ? <RecoveryLogoutButton /> : <AppButton intent="secondary" onClick={() => void fetchClients()}>再試行</AppButton>}>{getActionErrorMessage(clientsError, '利用者の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
+  if (wsLoading || !currentOrg || !filters.ready) return <TablePageSkeleton />;
+  const { filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy, isExportView } = filters;
+  const scope = JSON.stringify([userId, currentOrg.id, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy, isExportView]);
+  // A new filter/identity resets pagination and selection, while next/previous
+  // pages in the same scope preserve the complete selection.
+  return <ScopedReports key={scope} currentOrg={currentOrg} clients={clients} filters={filters} aiSentCount={aiSentCount} />;
+}
+
+function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
+  currentOrg: NonNullable<ReturnType<typeof useWorkspace>['currentOrg']>;
+  clients: ClientData[];
+  filters: ReturnType<typeof useReportFilters>;
+  aiSentCount: number;
+}) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const confirm = useConfirm();
+  const organizationId = currentOrg.id;
   const {
-    filterClientId,
-    setFilterClientId,
-    filterStatus,
-    setFilterStatus,
-    startDate,
-    setStartDate,
-    endDate,
-    setEndDate,
-    onlyPending,
-    setOnlyPending,
-    filterShiftId,
-    order,
-    setOrder,
-    orderBy,
-    setOrderBy,
-    isCurrentMonth,
-    isExportView,
-    ready: filtersReady,
-    resetFilters,
-  } = useReportFilters({ userId, organizationId: wsLoading ? undefined : currentOrg?.id, clients: clientsError != null || (clientsLoading && clients === EMPTY_CLIENTS) ? undefined : clients });
-  const [selected, setSelected] = useState<readonly string[]>([]);
-  
+    filterClientId, setFilterClientId, filterStatus, setFilterStatus,
+    startDate, setStartDate, endDate, setEndDate, onlyPending, setOnlyPending,
+    filterShiftId, order, setOrder, orderBy, setOrderBy, isCurrentMonth, isExportView, resetFilters,
+  } = filters;
+  const requestFilters = useMemo<ReportListFilters>(() => ({
+    organizationId, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy,
+  }), [organizationId, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy]);
+
+  const [page, setPage] = useState(0);
+  const [selectedRows, setSelectedRows] = useState<{ index: number; report: Report }[]>([]);
   const [processing, setProcessing] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const bulkBusy = useRef(false);
+  const scopeLifetime = useRef<AbortController | null>(null);
+  const resultLifetime = useRef<AbortController | null>(null);
+  const lastRequestedPage = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const scope = new AbortController();
+    scopeLifetime.current = scope;
+    resultLifetime.current = new AbortController();
+    lastRequestedPage.current = null;
+    return () => {
+      scope.abort();
+      resultLifetime.current?.abort();
+    };
+  }, []);
 
+  const invalidateResults = useCallback(() => {
+    resultLifetime.current?.abort();
+    resultLifetime.current = new AbortController();
+    setSelectedRows([]);
+  }, []);
+  const getOperationSignal = useCallback(() => resultLifetime.current?.signal, []);
   const loadReports = useCallback(async () => {
-    if (!currentOrg) return EMPTY_REPORTS;
-    setSelected([]);
-    try {
-      let reportIdsFromShift: string[] | null = null;
-      if (filterShiftId) {
-        const { data: shiftLinks } = await supabase
-          .from('report_shifts')
-          .select('report_id')
-          .eq('shift_id', filterShiftId);
-        reportIdsFromShift = (shiftLinks ?? []).map(r => r.report_id);
-      }
+    // Only a refresh of the displayed page invalidates a selection. Explicit
+    // navigation retains IDs across pages in the same filter/scope.
+    const signal = scopeLifetime.current?.signal;
+    signal?.throwIfAborted();
+    if (lastRequestedPage.current === page) invalidateResults();
+    lastRequestedPage.current = page;
+    return loadReportPage(requestFilters, page, signal);
+  }, [requestFilters, page, invalidateResults]);
+  const { data: { reports, total }, loading, error: loadError, refresh: fetchReports } = useRecordQuery({
+    organizationId, queryKey: `report-page/${page}`, load: loadReports, empty: EMPTY_REPORT_PAGE, onError: logReportError,
+  });
 
-      let query = supabase.from('reports').select(`
-          id, start_at, end_at, created_at, updated_at, status, approved_at, segment_id,
-          clients!inner ( id, name, organization_id ),
-          helper:profiles!reports_helper_id_fkey ( name ),
-          approved_by_user:profiles!reports_approved_by_fkey ( name ),
-          report_values ( helpers: data->_helpers ),
-          segment:shift_segments ( service_type:service_types ( name ) )
-        `).eq('clients.organization_id', currentOrg.id).is('deleted_at', null).neq('status', 'draft');
-
-      if (reportIdsFromShift !== null) query = query.in('id', reportIdsFromShift.length > 0 ? reportIdsFromShift : ['']);
-      if (filterClientId !== 'all') query = query.eq('client_id', filterClientId);
-      if (startDate) query = query.gte('start_at', `${startDate}T00:00:00`);
-      if (endDate) query = query.lte('end_at', `${endDate}T23:59:59`);
-      if (onlyPending) query = query.in('status', ['pending', 'remanded']);
-      else if (filterStatus !== 'all') query = query.eq('status', filterStatus);
-
-      query = query.order('start_at', { ascending: orderBy === 'start_at' && order === 'asc' }).order('id').limit(500);
-      const { data, error } = await query;
-      if (error) throw error;
-      const sortedData = (data as unknown) as Report[] || [];
-      sortedData.sort((a, b) => {
-          const valA = orderBy === 'start_at' ? a.start_at : (orderBy === 'client_name' ? a.clients.name : '');
-          const valB = orderBy === 'start_at' ? b.start_at : (orderBy === 'client_name' ? b.clients.name : '');
-          if (valA < valB) return order === 'asc' ? -1 : 1;
-          if (valA > valB) return order === 'asc' ? 1 : -1;
-          return a.id.localeCompare(b.id);
-      });
-      setPage(0);
-      const { count, error: countError } = await supabase.from('ai_import_candidates').select('id', { count: 'exact', head: true }).eq('organization_id', currentOrg.id);
-      if (countError) throw countError;
-      return { reports: sortedData, aiSentCount: count ?? 0 };
-    } catch (e) { throw e; }
-  }, [currentOrg, filterClientId, filterStatus, startDate, endDate, onlyPending, orderBy, order, filterShiftId]);
-
-  const { data: { reports, aiSentCount }, loading, error: loadError, refresh: fetchReports } = useRecordQuery({ organizationId: wsLoading || !filtersReady ? undefined : currentOrg?.id, queryKey: `${filterClientId}/${filterStatus}/${startDate}/${endDate}/${onlyPending}/${orderBy}/${order}/${filterShiftId}`, load: loadReports, empty: EMPTY_REPORTS, onError: logReportError });
-
-  const { exporting, gasProgress, handleExportCSV, handleExportTravelCosts, handleBulkDownloadPDF, handleCreateGasPdf } = useReportExport({ organizationId: currentOrg?.id, reports, selected, filterShiftId });
-
-  const pageCount = Math.max(1, Math.ceil(reports.length / REPORT_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount - 1);
-  const visibleReports = reports.slice(currentPage * REPORT_PAGE_SIZE, (currentPage + 1) * REPORT_PAGE_SIZE);
-
-  const handleSelectAllClick = (checked: boolean) => { if (checked) { setSelected(reports.map(n => n.id)); return; } setSelected([]); };
-  const handleClick = (id: string) => {
-      const selectedIndex = selected.indexOf(id);
-      let newSelected: readonly string[] = [];
-      if (selectedIndex === -1) newSelected = newSelected.concat(selected, id);
-      else if (selectedIndex === 0) newSelected = newSelected.concat(selected.slice(1));
-      else if (selectedIndex === selected.length - 1) newSelected = newSelected.concat(selected.slice(0, -1));
-      else if (selectedIndex > 0) newSelected = newSelected.concat(selected.slice(0, selectedIndex), selected.slice(selectedIndex + 1));
-      setSelected(newSelected);
-  };
-
-  const handleBulkApprove = async () => {
-      if (selected.length === 0) return;
-      if (!(await confirm({ message: `${selected.length}件を一括承認しますか？`, confirmText: '承認する' }))) return;
-      setProcessing(true);
-      try {
-        await commitRecordChange(currentOrg!.id, () => readActionResult(transitionReports(currentOrg!.id, [...selected], 'approve')));
-        setSelected([]);
-        showToast('一括承認しました');
-      } catch (e) { console.error(e); showToast('エラーが発生しました', 'error'); } finally { setProcessing(false); }
-  };
-
-  const handleBulkRemand = async () => {
-    if (selected.length === 0) return;
-    if (!(await confirm({ message: `${selected.length}件を一括で差戻ししますか？`, confirmText: '差し戻す' }))) return;
-    setProcessing(true);
-    try {
-        await commitRecordChange(currentOrg!.id, () => readActionResult(transitionReports(currentOrg!.id, [...selected], 'remand')));
-        setSelected([]);
-        showToast('差し戻しました');
-    } catch (e) { 
-        console.error(e);
-        showToast('エラーが発生しました', 'error'); 
-    } finally { setProcessing(false); }
-  };
-
-  const handleBulkDelete = async () => {
-    if (selected.length === 0) return;
-
-    const targets = reports.filter(r => selected.includes(r.id));
-    if (targets.some(r => r.status === 'approved')) {
-        showToast('選択項目の中に「承認済み」の記録が含まれています。承認を取り消してから削除してください。', 'warning');
-        return;
+  const pageCount = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
+  const invalidPage = !loading && !loadError && page >= pageCount;
+  useEffect(() => {
+    if (invalidPage) {
+      // An update can remove the last page (including a range error after a deletion).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPage(pageCount - 1);
     }
+  }, [invalidPage, pageCount]);
 
-    if (!(await confirm({ message: `${selected.length}件を削除しますか？\nこの操作は取り消せません。`, confirmText: '削除する', confirmColor: 'error' }))) return;
+  const selectedReports = useMemo(() => [...selectedRows].sort((a, b) => a.index - b.index).map(({ report }) => report), [selectedRows]);
+  const selected = useMemo(() => selectedReports.map(({ id }) => id), [selectedReports]);
+  const loadAll = (signal?: AbortSignal) => loadReportManifest(requestFilters, total, signal);
+  const verifySelected = (pinned: readonly Report[], signal?: AbortSignal) => revalidateSelectedReports(requestFilters, pinned, signal);
+  const { exporting, gasProgress, handleExportCSV, handleExportTravelCosts, handleBulkDownloadPDF, handleCreateGasPdf } = useReportExport({
+    organizationId, reports: selectedReports, selected, filterShiftId, loadAllReports: loadAll,
+    verifySelectedReports: verifySelected, getOperationSignal,
+  });
+  const controlsDisabled = loading || invalidPage || selectingAll || processing || exporting;
 
+  const handleSelectAllClick = async (checked: boolean) => {
+    if (controlsDisabled) return;
+    if (!checked) { setSelectedRows([]); return; }
+    const signal = getOperationSignal();
+    setSelectingAll(true);
+    try {
+      const all = await loadAll(signal);
+      signal?.throwIfAborted();
+      setSelectedRows(all.map((report, index) => ({ report, index })));
+    } catch (error) {
+      if (!signal?.aborted) showToast(error instanceof ReportListRequestError ? error.message : 'すべての記録を選択できませんでした。再試行してください。', 'error');
+    } finally { setSelectingAll(false); }
+  };
+  const handleClick = (id: string) => {
+    if (controlsDisabled) return;
+    const row = reports.findIndex((report) => report.id === id);
+    if (row < 0) return;
+    setSelectedRows((previous) => previous.some(({ report }) => report.id === id)
+      ? previous.filter(({ report }) => report.id !== id)
+      : [...previous, { index: page * REPORT_PAGE_SIZE + row, report: reports[row] }]);
+  };
+  const searchAgain = () => {
+    invalidateResults();
+    if (page === 0) void fetchReports();
+    else setPage(0);
+  };
+
+  const handleBulk = async (action: 'approve' | 'remand' | 'delete') => {
+    if (controlsDisabled || bulkBusy.current || selected.length === 0) return;
+    if (selected.length > REPORT_MUTATION_LIMIT) {
+      showToast(`一括操作は${REPORT_MUTATION_LIMIT}件までです。件数を絞ってからやり直してください。`, 'warning');
+      return;
+    }
+    if (action === 'delete' && selectedReports.some(({ status }) => status === 'approved')) {
+      showToast('選択項目の中に「承認済み」の記録が含まれています。承認を取り消してから削除してください。', 'warning');
+      return;
+    }
+    const scope = scopeLifetime.current?.signal;
+    const signal = getOperationSignal();
+    const confirmation = {
+      approve: { message: `${selected.length}件を一括承認しますか？`, confirmText: '承認する' },
+      remand: { message: `${selected.length}件を一括で差戻ししますか？`, confirmText: '差し戻す' },
+      delete: { message: `${selected.length}件を削除しますか？\nこの操作は取り消せません。`, confirmText: '削除する', confirmColor: 'error' as const },
+    };
+    bulkBusy.current = true;
     setProcessing(true);
     try {
-        await commitRecordChange(currentOrg!.id, () => readActionResult(softDeleteReports(currentOrg!.id, [...selected], '帳票一覧から削除')));
-        setSelected([]);
-        showToast('削除しました');
-    } catch (e) { 
-        console.error(e);
-        showToast('エラーが発生しました', 'error'); 
-    } finally { setProcessing(false); }
+      signal?.throwIfAborted();
+      if (!(await confirm(confirmation[action]))) return;
+      signal?.throwIfAborted();
+      await verifySelected(selectedReports, signal);
+      signal?.throwIfAborted();
+      await commitRecordChange(organizationId, async () => {
+        signal?.throwIfAborted();
+        if (action === 'delete') await readActionResult(softDeleteReports(organizationId, [...selected], '帳票一覧から削除'));
+        else await readActionResult(transitionReports(organizationId, [...selected], action));
+      });
+      // Our successful action intentionally refreshes/invalidate the result
+      // generation. Only a scope change should suppress that success message.
+      if (!scope?.aborted) {
+        setSelectedRows([]);
+        showToast({ approve: '一括承認しました', remand: '差し戻しました', delete: '削除しました' }[action]);
+      }
+    } catch (error) {
+      if (!signal?.aborted) {
+        if (error instanceof ReportListRequestError) setSelectedRows([]);
+        else console.error(error);
+        showToast(error instanceof ReportListRequestError ? error.message : 'エラーが発生しました', 'error');
+      }
+    } finally {
+      bulkBusy.current = false;
+      setProcessing(false);
+    }
   };
 
   const formatReportDateTime = (d: Date) => {
@@ -218,7 +246,7 @@ export default function ReportsClientPage() {
   };
 
   const handleOpenDetail = (report: Report) => { router.push(buildRecordPath(report.clients.id, { reportId: report.id })); };
-  const listRows: RecordListRow[] = visibleReports.map((report) => {
+  const listRows: RecordListRow[] = reports.map((report) => {
     const abnormal = isAbnormalReport(report);
     return {
       id: report.id,
@@ -238,9 +266,7 @@ export default function ReportsClientPage() {
   if (filterShiftId) headerTitle = "シフト内の記録";
   if (isExportView) headerTitle = "帳票・出力";
 
-  if (clientsError != null) return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(clientsError) ? <RecoveryLogoutButton /> : <AppButton intent="secondary" onClick={() => void fetchClients()}>再試行</AppButton>}>{getActionErrorMessage(clientsError, '利用者の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
   if (loadError != null) return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <Button onClick={() => void fetchReports()}>再試行</Button>}>{getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
-  if (wsLoading || !currentOrg || !filtersReady) return <TablePageSkeleton />;
   const canApproveRecords = checkRecordPermission(currentOrg.effectivePermissions, 'approve', true);
   const canDeleteRecords = checkRecordPermission(currentOrg.effectivePermissions, 'delete', true);
 
@@ -256,12 +282,6 @@ export default function ReportsClientPage() {
            }>
              AIから送信された記録が {aiSentCount} 件、管理者の確認を待っています。
            </Alert>}
-           {reports.length >= 500 && (
-             <Alert severity="info" sx={{ mb: 2 }}>
-               最初の500件を表示しています。日付や利用者で絞り込んでください。
-             </Alert>
-           )}
-
            <RecordListFilterBar source="reports" canViewReports>
                     <TextField select label="利用者" size="small" value={filterClientId} onChange={(e) => setFilterClientId(e.target.value)} sx={{ minWidth: { xs: 0, md: 150 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
                         <MenuItem value="all">全員</MenuItem>
@@ -276,31 +296,31 @@ export default function ReportsClientPage() {
                         <TextField type="date" label="終了日" size="small" slotProps={{ inputLabel: { shrink: true } }} value={endDate} onChange={(e) => setEndDate(e.target.value)} sx={{ bgcolor: 'background.paper', width: { xs: '100%', sm: 'auto' } }} />
                     </Box>
                     {!isExportView && <FormControlLabel control={<Switch checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} color="primary" />} label="未承認・差戻しのみ" />}
-                    <Button variant="contained" startIcon={<SearchIcon />} onClick={fetchReports} sx={{ px: 3, boxShadow: 'none', width: { xs: '100%', md: 'auto' } }}>検索</Button>
+                    <Button variant="contained" startIcon={<SearchIcon />} onClick={searchAgain} sx={{ px: 3, boxShadow: 'none', width: { xs: '100%', md: 'auto' } }}>検索</Button>
                     <AppButton intent="secondary" variant="text" onClick={resetFilters}>絞り込みをリセット</AppButton>
            </RecordListFilterBar>
            
            <Box sx={{ p: 2, mb: 2, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
                <Box>
                    <Typography variant="body1" fontWeight="bold">
-                       {selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${reports.length} 件`}
+                       {selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
                </Box>
                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent={{ xs: 'flex-start', sm: 'flex-end' }}>
-                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={processing || exporting}>CSV</AppButton>}
-                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportTravelCosts} disabled={processing || exporting}>交通費精算CSV</AppButton>}
-                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<PictureAsPdfIcon />} onClick={handleBulkDownloadPDF} disabled={processing || exporting}>PDF</AppButton>}
+                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={controlsDisabled}>CSV</AppButton>}
+                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportTravelCosts} disabled={controlsDisabled}>交通費精算CSV</AppButton>}
+                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<PictureAsPdfIcon />} onClick={handleBulkDownloadPDF} disabled={controlsDisabled}>PDF</AppButton>}
                  {selected.length > 0 ? (
                     <>
-                        {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={processing || exporting}>
+                        {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={controlsDisabled}>
                             {gasProgress ? '作成中...' : '帳票作成(GAS)'}
                         </AppButton>}
-                        {!isExportView && canApproveRecords && <Button variant="contained" size="small" startIcon={<CheckCircleIcon />} onClick={handleBulkApprove} disabled={processing || exporting} sx={{ boxShadow: 'none' }}>一括承認</Button>}
-                        {!isExportView && canApproveRecords && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<RestoreIcon />} onClick={handleBulkRemand} disabled={processing || exporting}>一括差戻し</AppButton>}
-                        {!isExportView && canDeleteRecords && <Button variant="outlined" size="small" color="error" startIcon={<DeleteIcon />} onClick={handleBulkDelete} disabled={processing || exporting}>削除</Button>}
+                        {!isExportView && canApproveRecords && <Button variant="contained" size="small" startIcon={<CheckCircleIcon />} onClick={() => void handleBulk('approve')} disabled={controlsDisabled} sx={{ boxShadow: 'none' }}>一括承認</Button>}
+                        {!isExportView && canApproveRecords && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<RestoreIcon />} onClick={() => void handleBulk('remand')} disabled={controlsDisabled}>一括差戻し</AppButton>}
+                        {!isExportView && canDeleteRecords && <Button variant="outlined" size="small" color="error" startIcon={<DeleteIcon />} onClick={() => void handleBulk('delete')} disabled={controlsDisabled}>削除</Button>}
                     </>
                  ) : isExportView ? (
-                     <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={processing || exporting}>
+                     <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={controlsDisabled}>
                         {gasProgress ? '作成中...' : '全件帳票作成'}
                      </AppButton>
                  ) : null}
@@ -316,20 +336,22 @@ export default function ReportsClientPage() {
                </Box>
            )}
 
-           {loading ? <CircularProgress /> : (
+           {loading || invalidPage ? <CircularProgress /> : (
              <>
              <RecordListTable
                rows={listRows}
                selectedIds={selected}
                onToggle={handleClick}
                onSelectAll={handleSelectAllClick}
+               allSelected={total > 0 && selected.length === total && reports.every(({ id }) => selected.includes(id))}
+               selectionDisabled={controlsDisabled}
                sort={{ order, active: orderBy === 'start_at', onChange: () => { setOrder(order === 'asc' ? 'desc' : 'asc'); setOrderBy('start_at'); } }}
              />
              {pageCount > 1 && (
                <Stack direction="row" spacing={2} alignItems="center" justifyContent="center" sx={{ mt: 2 }}>
-                 <Button variant="outlined" size="small" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>前へ</Button>
-                 <Typography variant="body2">{currentPage + 1} / {pageCount} ページ</Typography>
-                 <Button variant="outlined" size="small" disabled={currentPage >= pageCount - 1} onClick={() => setPage(currentPage + 1)}>次へ</Button>
+                 <Button variant="outlined" size="small" disabled={controlsDisabled || page === 0} onClick={() => setPage(page - 1)}>前へ</Button>
+                 <Typography variant="body2">{page + 1} / {pageCount} ページ</Typography>
+                 <Button variant="outlined" size="small" disabled={controlsDisabled || page >= pageCount - 1} onClick={() => setPage(page + 1)}>次へ</Button>
                </Stack>
              )}
              </>
