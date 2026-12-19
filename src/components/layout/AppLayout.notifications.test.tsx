@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   list: vi.fn(),
   markRead: vi.fn(),
   getSession: vi.fn(),
+  status: undefined as ((status: string) => void) | undefined,
+  subscribe: vi.fn(),
   on: vi.fn(),
   removeChannel: vi.fn(),
 }));
@@ -35,7 +37,14 @@ vi.mock('@/lib/supabase', () => ({
     from: state.from,
     auth: { getSession: state.getSession },
     channel: () => {
-      const channel = { on: state.on, subscribe: () => channel };
+      const channel = {
+        on: state.on,
+        subscribe: (callback: (status: string) => void) => {
+          state.status = callback;
+          state.subscribe(callback);
+          return channel;
+        },
+      };
       state.on.mockImplementation((_event, _filter, callback) => {
         state.listener = callback;
         return channel;
@@ -52,6 +61,8 @@ beforeEach(() => {
   state.userId = 'notification-receiver';
   state.unread = 2;
   state.listener = undefined;
+  state.status = undefined;
+  state.subscribe.mockImplementation(callback => callback('SUBSCRIBED'));
   state.getSession.mockResolvedValue({ data: { session: { user: { id: 'session-receiver' } } }, error: null });
   state.count.mockImplementation(async () => ({ count: state.unread, error: null }));
   state.list.mockResolvedValue({ data: [], error: null });
@@ -74,7 +85,7 @@ beforeEach(() => {
     };
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function application() {
   return <ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><p>Application</p></AppLayout></ThemeProvider>;
@@ -95,6 +106,68 @@ describe('notification bell count refresh', () => {
     expect(state.unreadFilter.mock.calls).toEqual([['user_id', 'notification-receiver'], ['is_read', false]]);
     expect(state.getSession).not.toHaveBeenCalled();
     expect(state.list).not.toHaveBeenCalled();
+  });
+
+  it('waits for the subscription before taking its first snapshot so a change during the join is included', async () => {
+    state.subscribe.mockImplementationOnce(() => undefined);
+    render(application());
+    await waitFor(() => expect(state.subscribe).toHaveBeenCalledOnce());
+    expect(state.count).not.toHaveBeenCalled();
+    state.unread = 5;
+    act(() => state.status?.('SUBSCRIBED'));
+    await screen.findByRole('button', { name: '通知（未読5件）' });
+    expect(state.count).toHaveBeenCalledOnce();
+  });
+
+  it('falls back after the join grace period and refreshes after a late join', async () => {
+    vi.useFakeTimers();
+    state.subscribe.mockImplementationOnce(() => undefined);
+    render(application());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(state.subscribe).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(990));
+    expect(state.count).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByRole('button', { name: '通知（未読2件）' })).toBeTruthy();
+    expect(state.count).toHaveBeenCalledOnce();
+    state.unread = 4;
+    await act(async () => state.status?.('SUBSCRIBED'));
+    expect(screen.getByRole('button', { name: '通知（未読4件）' })).toBeTruthy();
+    expect(state.count).toHaveBeenCalledTimes(2);
+  });
+
+  it('recounts after a reconnect without waiting for a new row event', async () => {
+    render(application());
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    state.unread = 6;
+    act(() => state.status?.('CHANNEL_ERROR'));
+    expect(state.count).toHaveBeenCalledOnce();
+    act(() => state.status?.('SUBSCRIBED'));
+    await screen.findByRole('button', { name: '通知（未読6件）' });
+    expect(state.count).toHaveBeenCalledTimes(2);
+  });
+
+  it('cleans up the old join timer and ignores old status callbacks when the user changes', async () => {
+    vi.useFakeTimers();
+    state.subscribe.mockImplementationOnce(() => undefined);
+    const view = render(application());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    const oldStatus = state.status;
+    expect(oldStatus).toBeDefined();
+    expect(state.count).not.toHaveBeenCalled();
+
+    state.userId = 'next-receiver';
+    state.unread = 4;
+    view.rerender(application());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('button', { name: '通知（未読4件）' })).toBeTruthy();
+    await act(async () => {
+      oldStatus?.('SUBSCRIBED');
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(state.count).toHaveBeenCalledOnce();
+    expect(state.unreadFilter.mock.calls).toEqual([['user_id', 'next-receiver'], ['is_read', false]]);
+    expect(state.removeChannel).toHaveBeenCalledOnce();
   });
 
   it('resolves a missing user once and keeps both count and subscription scoped to that identity', async () => {

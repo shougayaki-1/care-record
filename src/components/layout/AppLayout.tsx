@@ -45,6 +45,7 @@ import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 
 const SIDEBAR_WIDTH = 256;
 const SIDEBAR_COLLAPSED_WIDTH = 72;
+const REALTIME_JOIN_GRACE_MS = 1_000;
 
 const PROTECTED_MANAGEMENT_ROUTES: Array<{ prefix: string; area: ManagementArea }> = [
   { prefix: '/app/accounts', area: 'accounts' },
@@ -87,6 +88,8 @@ const TopAppBar = React.memo(function TopAppBar({
   useEffect(() => {
     let cancelled = false;
     let channel: ReturnType<typeof supabase.channel> | undefined;
+    let joinFallback: ReturnType<typeof setTimeout> | undefined;
+    let unreadStarted = false;
     let refreshing = false;
     let refreshPending = false;
 
@@ -140,15 +143,28 @@ const TopAppBar = React.memo(function TopAppBar({
       if (cancelled || !receiverId) return;
 
       const receiver = receiverId;
-      requestUnreadRefresh.current = () => { void refreshUnread(receiver); };
+      requestUnreadRefresh.current = () => {
+        if (unreadStarted) void refreshUnread(receiver);
+      };
+      const startUnread = () => {
+        if (cancelled) return;
+        unreadStarted = true;
+        void refreshUnread(receiver);
+      };
       void loadProfile(receiver);
-      requestUnreadRefresh.current();
-      // Use a unique topic while the previous subscription is being removed.
-      channel = supabase.channel(`notifications:${receiver}:${crypto.randomUUID()}`)
+      // Wait for the live subscription before taking a count snapshot. If it
+      // cannot join quickly, show a count anyway and recheck when it does join.
+      joinFallback = setTimeout(startUnread, REALTIME_JOIN_GRACE_MS);
+      channel = supabase.channel(`notifications:${receiver}:${crypto.randomUUID()}`);
+      channel
         .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${receiver}` }, () => {
           if (!cancelled) invalidateNotifications();
         })
-        .subscribe();
+        .subscribe(status => {
+          if (cancelled || status !== 'SUBSCRIBED') return;
+          clearTimeout(joinFallback);
+          startUnread();
+        });
     };
 
     void loadHeader().catch(() => {
@@ -156,6 +172,7 @@ const TopAppBar = React.memo(function TopAppBar({
     });
     return () => {
       cancelled = true;
+      clearTimeout(joinFallback);
       requestUnreadRefresh.current = null;
       if (channel) void supabase.removeChannel(channel);
     };
