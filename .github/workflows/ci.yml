@@ -369,11 +369,48 @@ jobs:
       CARE_155_APPROVED_RUN_NUMBER: ${{ inputs.image_proof_run_number }}
       E2E_PROJECT: chromium
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+      - name: Check out the exact public reviewed refs without credentials or submodules
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_COUNT: '0'
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_ASKPASS: /bin/false
+          GIT_LFS_SKIP_SMUDGE: '1'
+        run: |
+          branch=refs/heads/dots/issue-155-http-session-boundary
+          reject() { echo image_proof_checkout=rejected; exit 1; }
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_SERVER_URL" == https://github.com &&
+             "$GITHUB_REPOSITORY" == shougayaki-1/care-record && "$GITHUB_REPOSITORY_OWNER" == shougayaki-1 &&
+             "$GITHUB_ACTOR" == shougayaki-1 && "$GITHUB_TRIGGERING_ACTOR" == shougayaki-1 &&
+             "$GITHUB_REF" == "$branch" && "$GITHUB_REF_TYPE" == branch &&
+             "$GITHUB_WORKFLOW_REF" == "shougayaki-1/care-record/.github/workflows/ci.yml@$branch" &&
+             "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ &&
+             "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]{0,19}$ && "$GITHUB_RUN_NUMBER" == "$CARE_155_APPROVED_RUN_NUMBER" &&
+             "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$CARE_155_APPROVED_HEAD" == "$GITHUB_SHA" && "$CARE_155_APPROVED_MAIN" =~ ^[a-f0-9]{40}$ &&
+             "$CARE_155_APPROVED_MAIN" != "$GITHUB_SHA" ]] || reject
+          cd "$GITHUB_WORKSPACE"
+          shopt -s nullglob dotglob
+          entries=(*)
+          [[ ${#entries[@]} -eq 0 ]] || reject
+          unset GIT_CONFIG_PARAMETERS GIT_CONFIG GIT_DIR GIT_WORK_TREE
+          public_git() {
+            git -c http.followRedirects=false -c http.extraHeader= -c credential.helper= -c submodule.recurse=false "$@"
+          }
+          if ! {
+            public_git init --quiet --template= &&
+            public_git fetch --quiet --no-tags --no-recurse-submodules https://github.com/shougayaki-1/care-record.git \
+              "$branch:refs/care155/review" refs/heads/main:refs/care155/base &&
+            [[ "$(public_git rev-parse refs/care155/review)" == "$GITHUB_SHA" &&
+               "$(public_git rev-parse refs/care155/base)" == "$CARE_155_APPROVED_MAIN" ]] &&
+            public_git checkout --quiet --detach "$GITHUB_SHA" &&
+            [[ "$(public_git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          } > /dev/null 2>&1; then
+            reject
+          fi
+          echo image_proof_checkout=passed
       - uses: actions/setup-node@v5
         with:
           node-version: 24

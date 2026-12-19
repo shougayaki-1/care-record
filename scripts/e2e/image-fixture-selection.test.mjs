@@ -53,7 +53,13 @@ test('the CI job is default off, manual only, and cannot publish reports, persis
   const section = workflow.match(/^  image-proof:\n([\s\S]*?)(?=^  dependencies:)/m)?.[1] ?? '';
   assert.match(workflow, /image_proof:\n[^\n]+\n[^\n]+type: boolean\n[^\n]+default: false/);
   assert.match(section, /github\.event_name == 'workflow_dispatch' && inputs\.image_proof == true/);
-  assert.match(section, /persist-credentials: false/);
+  assert.doesNotMatch(section, /actions\/checkout|git submodule/);
+  assert.match(section, /http\.followRedirects=false -c http\.extraHeader= -c credential\.helper= -c submodule\.recurse=false/);
+  assert.match(section, /fetch --quiet --no-tags --no-recurse-submodules https:\/\/github\.com\/shougayaki-1\/care-record\.git/);
+  assert.match(section, /refs\/care155\/review.*GITHUB_SHA/);
+  assert.match(section, /refs\/care155\/base.*CARE_155_APPROVED_MAIN/);
+  assert.match(section, /checkout --quiet --detach "\$GITHUB_SHA"/);
+  assert.match(section, /rev-parse HEAD.*GITHUB_SHA/);
   assert.match(section, /E2E_PROJECT: chromium/);
   assert.match(section, /image-proof-preflight\.mjs/);
   assert.match(section, /image-proof-summary\.mjs/);
