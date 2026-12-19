@@ -115,6 +115,8 @@ class GuardTest(unittest.TestCase):
             guard.check_execution_approval(json.dumps(approval).encode(), sql, release_sha)
             with self.assertRaises(ValueError):
                 guard.check_execution_approval(json.dumps(approval).encode(), sql + b" ", release_sha)
+            with self.assertRaises(ValueError):
+                guard.check_execution_approval(json.dumps(approval).encode(), sql, guard.sha(release_raw + b"\n"))
             settings = {
                 "verified_staging_host": target, "staging_recovery_receipt": binding["capture_receipt_sha256"],
                 "id": release["cutover_uuid"], "evidence": release_sha,
@@ -124,10 +126,18 @@ class GuardTest(unittest.TestCase):
         original = compile_sql()
         for key, replacement in {
             "row_count": 1, "canonical_bytes": len(canonical) + 1, "canonical_sha256": guard.sha(b"changed"),
-            "source_time_utc": fmt(guard.utc(source_time)-timedelta(seconds=1)),
         }.items():
             with self.subTest(binding_field=key), self.assertRaises(ValueError):
                 compile_sql(raw=json.dumps(binding | {key: replacement}).encode())
+        shifted = json.dumps(binding | {
+            "source_time_utc": fmt(guard.utc(source_time)-timedelta(seconds=1)),
+            "expires_utc": fmt(guard.utc(binding["expires_utc"])-timedelta(seconds=1)),
+        }).encode()
+        # Both timestamps still form a valid 14-hour receipt and release
+        # window. The unchanged release fails solely on the raw binding pin.
+        compile_sql({"capture_binding_sha256": guard.sha(shifted)}, raw=shifted)
+        with self.assertRaises(ValueError):
+            compile_sql(raw=shifted)
         with self.assertRaises(ValueError):
             compile_sql(raw=binding_raw + b"\n")
         with self.assertRaises(ValueError):
