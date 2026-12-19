@@ -1,12 +1,22 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const denoVersion = '2.9.9';
+export const edgeLockFilename = 'edge-deno.lock';
 const entry = fileURLToPath(new URL('../../supabase/functions/care-record-mcp/index.ts', import.meta.url));
-const denoArgs = ['--no-config', '--no-lock', '--node-modules-dir=none'];
+export function findEdgeLock(cacheDir) {
+  const path = join(cacheDir, edgeLockFilename);
+  try {
+    const lock = lstatSync(path);
+    if (lock.isFile() && lock.size > 0) return path;
+  } catch {
+    // Missing or inaccessible lock must not fall back to dependency discovery.
+  }
+  return null;
+}
 const sandboxCommands = {
   darwin: ['/usr/bin/sandbox-exec', '-p', '(version 1) (allow default) (deny network*)'],
   linux: ['/usr/bin/unshare', '--user', '--map-root-user', '--net', '--'],
@@ -26,6 +36,9 @@ export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host 
     if (typeof cacheDir !== 'string' || !isAbsolute(cacheDir) || !existsSync(cacheDir) || !statSync(cacheDir).isDirectory()) {
       return 'edge_cache_required';
     }
+    const lock = findEdgeLock(cacheDir);
+    if (!lock) return 'edge_lock_required';
+    const denoArgs = ['--no-config', `--lock=${lock}`, '--frozen-lockfile', '--node-modules-dir=none'];
     env.DENO_DIR = cacheDir;
     const checked = result('deno', ['check', '--cached-only', ...denoArgs, entry]);
     if (checked.status !== 0 || checked.error) return 'edge_typecheck_failed';

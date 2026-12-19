@@ -14,15 +14,15 @@ node --test scripts/edge/*.test.mjs scripts/security/mcp-contract.test.mjs
 
 ## 固定版ツールチェーンのビルド
 
-承認のある環境に [Deno 2.9.9](https://github.com/denoland/deno/releases/tag/v2.9.9) と、この Edge ソースの公開依存を解決済みの専用 Deno キャッシュが**事前に**用意されている場合のみ実行します。インストール、キャッシュ取得、DB起動やリンク、秘密値の設定はこのコマンドでは行いません。束ね処理は、ネットワーク制限用プロセスを作成できる macOS (`sandbox-exec`) または Linux (`unshare` のユーザー・ネットワーク名前空間) が前提です。OS 設定の変更や権限の昇格は行いません。
+承認のある環境に [Deno 2.9.9](https://github.com/denoland/deno/releases/tag/v2.9.9) と、この Edge ソースの公開依存を解決済みの専用 Deno キャッシュと、同じ依存解決で生成した `edge-deno.lock`（キャッシュディレクトリ直下の通常ファイル）が**事前に**用意されている場合のみ実行します。インストール、キャッシュ取得、DB起動やリンク、秘密値の設定はこのコマンドでは行いません。束ね処理は、ネットワーク制限用プロセスを作成できる macOS (`sandbox-exec`) または Linux (`unshare` のユーザー・ネットワーク名前空間) が前提です。OS 設定の変更や権限の昇格は行いません。
 
 ```sh
 EDGE_DENO_CACHE=/absolute/path/to/isolated/cache node scripts/edge/build.mjs
 ```
 
-- 固定版でなければ実行を止めます。Next の設定・環境変数を引き継がない一時ディレクトリで、実エントリーを `deno check --cached-only` と `deno bundle` に渡します。[固定版の CLI 定義](https://github.com/denoland/deno/blob/v2.9.9/libs/cli_parser/src/defs.rs) では `bundle` に `--cached-only` がないため、後者は OS が通信を遮断できたときだけ実行します。空でない成果物が生成された場合だけ `edge_build_ok` を記録し、一時成果物を片付けます。バンドル本体は実行しません。
-- バージョン固定は検査ツールに限ります。現行の配備ソースの npm/JSR 指定は範囲指定のままです。Supabase の配備時に同一依存・同一バンドルになる保証はありません。CI へ接続する際は、使用した依存解決結果・キャッシュの出所と候補 SHA を記録してください。
-- `deno_missing`、`deno_version_mismatch`、`edge_cache_required`、`edge_bundle_sandbox_unavailable`、型検査・束ね処理の失敗はすべて非ゼロ終了です。合成契約やランチャーの模擬テストの合格を、実ビルド合格に読み替えません。
+- 固定版でなければ実行を止めます。Next の設定・環境変数を引き継がない一時ディレクトリで、実エントリーを `deno check --cached-only` と `deno bundle` に渡します。ホスト側の両コマンドにも同じ `edge-deno.lock` と `--frozen-lockfile` を指定します。lock がなければ解決・生成に進みません。[固定版の CLI 定義](https://github.com/denoland/deno/blob/v2.9.9/libs/cli_parser/src/defs.rs) では `bundle` に `--cached-only` がないため、後者は OS が通信を遮断できたときだけ実行します。空でない成果物が生成された場合だけ `edge_build_ok` を記録し、一時成果物を片付けます。バンドル本体は実行しません。
+- この検査のツールと依存グラフを固定します。現行の配備ソースの npm/JSR 指定は範囲指定のままです。Supabase の配備時に同一依存・同一バンドルになる保証はありません。CI へ接続する際は、使用した依存解決結果・キャッシュの出所と候補 SHA を記録してください。
+- `deno_missing`、`deno_version_mismatch`、`edge_cache_required`、`edge_lock_required`、`edge_bundle_sandbox_unavailable`、型検査・束ね処理の失敗はすべて非ゼロ終了です。合成契約やランチャーの模擬テストの合格を、実ビルド合格に読み替えません。
 
 ### 実行可能なコンテナーが事前に揃っている場合
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +11,7 @@ const versionResult = { ...ok, stdout: `deno ${denoVersion} (stable)\n` };
 function cache(t) {
   const path = mkdtempSync(join(tmpdir(), 'care-record-edge-cache-test-'));
   t.after(() => rmSync(path, { recursive: true, force: true }));
+  writeFileSync(join(path, 'edge-deno.lock'), '{}\n');
   return path;
 }
 
@@ -29,6 +30,24 @@ test('missing isolated dependency cache fails before build commands', () => {
   } });
   assert.equal(out, 'edge_cache_required');
   assert.equal(calls, 1);
+});
+
+test('missing, empty or non-regular Deno lock cannot fall back to dependency discovery', t => {
+  const cacheDir = cache(t);
+  const lockPath = join(cacheDir, 'edge-deno.lock');
+  const run = (_command, args) => {
+    assert.deepEqual(args, ['--version']);
+    return versionResult;
+  };
+  rmSync(lockPath);
+  assert.equal(buildEdge({ cacheDir, run }), 'edge_lock_required');
+  writeFileSync(lockPath, '');
+  assert.equal(buildEdge({ cacheDir, run }), 'edge_lock_required');
+  rmSync(lockPath);
+  const otherFile = join(cacheDir, 'not-approved.lock');
+  writeFileSync(otherFile, '{}\n');
+  symlinkSync(otherFile, lockPath);
+  assert.equal(buildEdge({ cacheDir, run }), 'edge_lock_required');
 });
 
 test('uses fixed real entry with isolated working directory and offline build flags', t => {
@@ -56,6 +75,9 @@ test('uses fixed real entry with isolated working directory and offline build fl
       assert.ok(args.includes('--cached-only'));
     }
     assert.ok(args.includes('--node-modules-dir=none'));
+    assert.ok(args.includes(`--lock=${join(cacheDir, 'edge-deno.lock')}`));
+    assert.ok(args.includes('--frozen-lockfile'));
+    assert.ok(!args.includes('--no-lock'));
     assert.ok(args.at(-1).endsWith('/supabase/functions/care-record-mcp/index.ts'));
     return ok;
   } }), 'edge_build_ok');

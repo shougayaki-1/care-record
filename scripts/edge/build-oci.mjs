@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { denoVersion } from './build.mjs';
+import { denoVersion, edgeLockFilename, findEdgeLock } from './build.mjs';
 
 const functionsPath = fileURLToPath(new URL('../../supabase/functions/', import.meta.url));
 const immutableImage = /^ghcr\.io\/denoland\/deno@sha256:[a-f0-9]{64}$/;
@@ -27,8 +27,8 @@ function contains(parent, child) {
 const inner = [
   'set -eu',
   'test "$(deno --version | head -n 1 | cut -d " " -f 2)" = "$1" || exit 42',
-  'deno check --cached-only --no-config --lock=/deno-dir/edge-deno.lock --frozen-lockfile --node-modules-dir=none /edge/care-record-mcp/index.ts',
-  'deno bundle --no-config --lock=/deno-dir/edge-deno.lock --frozen-lockfile --node-modules-dir=none --platform=deno --output=/tmp/edge.js /edge/care-record-mcp/index.ts',
+  `deno check --cached-only --no-config --lock=/deno-dir/${edgeLockFilename} --frozen-lockfile --node-modules-dir=none /edge/care-record-mcp/index.ts`,
+  `deno bundle --no-config --lock=/deno-dir/${edgeLockFilename} --frozen-lockfile --node-modules-dir=none --platform=deno --output=/tmp/edge.js /edge/care-record-mcp/index.ts`,
   'test -s /tmp/edge.js',
 ].join('\n');
 
@@ -47,12 +47,7 @@ export function runOfflineOciBuild({
   const npm = canonicalDirectory(join(cache, 'npm'));
   const remote = canonicalDirectory(join(cache, 'remote'));
   if (!npm || !remote || !contains(cache, npm) || !contains(cache, remote)) return 'edge_cache_required';
-  try {
-    const lock = lstatSync(join(cache, 'edge-deno.lock'));
-    if (!lock.isFile() || lock.size === 0) return 'edge_oci_lock_required';
-  } catch {
-    return 'edge_oci_lock_required';
-  }
+  if (!findEdgeLock(cache)) return 'edge_oci_lock_required';
   const [uid, gid] = getUser();
   if (![uid, gid].every(n => Number.isSafeInteger(n) && n > 0)) return 'edge_oci_unprivileged_host_required';
 
