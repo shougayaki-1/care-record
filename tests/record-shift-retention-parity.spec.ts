@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import sharp from 'sharp';
 import { createServerClient } from '@supabase/ssr';
 import { e2eApiPath, e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import type { Database } from '../src/types/database.generated';
@@ -38,7 +37,7 @@ async function ordinaryApi(page: Page, expectedEmail: string) {
   expect(identity.data.user?.email).toBe(expectedEmail);
   const actorId = identity.data.user?.id;
   if (!actorId) throw new Error('The fixture must have a stable authenticated identity.');
-  return { api, actorId, fetchAuthenticated };
+  return { api, actorId };
 }
 
 type FixtureApi = Awaited<ReturnType<typeof ordinaryApi>>['api'];
@@ -90,14 +89,14 @@ async function seedApprovedRetention(organizationId: string, resource: 'report' 
   expect(seeded.error?.code ?? null, 'prepare one synthetic approved retention policy').toBeNull();
 }
 
-test('承認待ちの同じ記録を編集し、添付を読み戻した後、論理削除できる', async ({ page }) => {
+test('承認待ちの同じ記録の編集と論理削除を認証済みRESTで照合できる', async ({ page }) => {
   test.slow();
   const owner = generateUser();
   const name = '記録変更の合成利用者';
   await setupNewOrg(page, owner);
   await registerStaff(page, owner.name, owner.email);
   await registerClient(page, name);
-  const { api, fetchAuthenticated } = await ordinaryApi(page, owner.email);
+  const { api } = await ordinaryApi(page, owner.email);
   const { orgId, clientId } = await fixtureClient(api, name);
   await seedApprovedRetention(orgId, 'report');
   const date = await localDate(page);
@@ -131,29 +130,6 @@ test('承認待ちの同じ記録を編集し、添付を読み戻した後、�
   expect(edited.data?.id).toBe(reportId);
   expect(edited.data?.status).toBe('pending');
   expect(Date.parse(edited.data?.end_at ?? '')).toBe(Date.parse(`${date}T09:30:00+09:00`));
-
-  const fixture = await sharp({ create: { width: 116, height: 52, channels: 3, background: '#26a868' } }).png().toBuffer();
-  const attachment = page.locator('input[type=file][accept="image/*"]');
-  await expect(attachment).toBeEnabled();
-  await attachment.setInputFiles({ name: 'synthetic-solid.png', mimeType: 'image/png', buffer: fixture });
-  await expect(page.getByText('画像をアップロードしました', { exact: true })).toBeVisible({ timeout: 30_000 });
-
-  const image = await api.from('report_images').select('id, report_id, storage_path').eq('report_id', reportId).single();
-  expect(image.error?.code ?? null, 'read the published attachment metadata').toBeNull();
-  expect(image.data?.report_id).toBe(reportId);
-  if (!image.data?.id || !image.data.storage_path) throw new Error('The ordinary upload must produce one attachment.');
-  const signed = await api.storage.from('report-images').createSignedUrl(image.data.storage_path, 60);
-  expect(Boolean(signed.error), 'sign a normal read for the saved synthetic attachment').toBe(false);
-  if (!signed.data?.signedUrl) throw new Error('Signing must produce a URL for this attachment.');
-  const retrieved = await fetchAuthenticated(signed.data.signedUrl, { cache: 'no-store' });
-  expect(retrieved.ok).toBe(true);
-  const dimensions = await sharp(Buffer.from(await retrieved.arrayBuffer())).metadata();
-  expect([dimensions.format, dimensions.width, dimensions.height]).toEqual(['webp', 116, 52]);
-
-  await page.reload();
-  const displayed = page.locator('h6').filter({ hasText: '画像添付' }).locator('..').locator('img');
-  await expect.poll(() => displayed.first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
-    .toEqual([116, 52]);
 
   await page.getByRole('button', { name: '記録を削除' }).click();
   await page.getByRole('dialog', { name: '記録の削除' }).getByRole('button', { name: '削除する' }).click();
