@@ -106,6 +106,7 @@ export function useReportExport({ organizationId, reports, selected, filterShift
         templates,
       );
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      await verifyTargets(targetReports, run, true);
       run.check();
       downloadBlob(blob, `reports_export_${new Date().toISOString().slice(0,10)}.csv`);
     } catch (error) { showFailure(error, run, 'エクスポート中にエラーが発生しました'); }
@@ -125,6 +126,7 @@ export function useReportExport({ organizationId, reports, selected, filterShift
       }
       if (itemCount === 0) { showToast('出力できる承認済みの交通費がありません', 'warning'); return; }
       await run.wait(() => readActionResult(auditReportExport(organizationId!, exportReports.filter((report) => report.status === 'approved').map((report) => report.id), 'csv')));
+      await verifyTargets(targetReports, run, true);
       run.check();
       downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `travel_settlement_${new Date().toISOString().slice(0, 10)}.csv`);
     } catch (error) { showFailure(error, run, '交通費の出力に失敗しました'); }
@@ -172,7 +174,8 @@ export function useReportExport({ organizationId, reports, selected, filterShift
             };
           });
         const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        await run.wait(() => downloadReportZip(entries, `サービス提供記録_${dateStr}`, run.signal));
+        await run.wait(() => downloadReportZip(entries, `サービス提供記録_${dateStr}`, run.signal,
+          () => verifyTargets(targetReports, run, true)));
       } else {
         const [{ pdf }, { ServiceRecordDocument }] = await run.wait(() => Promise.all([
           import('@react-pdf/renderer'),
@@ -180,6 +183,7 @@ export function useReportExport({ organizationId, reports, selected, filterShift
         ]));
         const pdfDocument = <ServiceRecordDocument reports={validReports} /> as ReactElement<DocumentProps>;
         const blob = await run.wait(() => pdf(pdfDocument).toBlob());
+        await verifyTargets(targetReports, run, true);
         run.check();
         downloadBlob(blob, `reports_${new Date().toISOString().slice(0,10)}.pdf`);
       }
@@ -211,6 +215,9 @@ export function useReportExport({ organizationId, reports, selected, filterShift
 
       const exportReports = await run.wait(() => loadReportValues(targetReports, run.signal));
       await run.wait(() => readActionResult(auditReportExport(organizationId!, targetReports.map((report) => report.id), 'pdf')));
+      // Check after assembling the payload and before the first Drive change.
+      // Later already-submitted Drive steps are not a transactional export.
+      await verifyTargets(targetReports, run, true);
       const clientGroups: Record<string, ExportReport[]> = {};
       exportReports.forEach((report) => {
           const clientId = report.clients.id;

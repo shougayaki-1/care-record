@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   missing: '' as string, missingClient: false, failure: '' as string, templates: true, linked: true,
   calls: [] as string[], large: false, org: 'org',
   reportFetch: vi.fn<typeof fetch>(), reportChange: false, missingSelected: false,
+  reportVersionId: '', waitForBody: null as Promise<void> | null,
 }));
 const reports = ['A', 'B', 'C'].map((id) => ({
   id, start_at: '2026-10-01T00:00:00Z', end_at: '2026-10-01T01:00:00Z',
@@ -22,9 +23,12 @@ const largeReports = Array.from({ length: 501 }, (_, index) => {
   return { ...reports[0], id, clients: { ...reports[0].clients, id: `client-${id}`, name: '同名' } };
 });
 const currentReports = () => state.large ? largeReports : reports;
-const serverReports = () => state.reportChange
-  ? [{ ...currentReports()[0], id: 'equal-count-replacement' }, ...currentReports().slice(1)]
-  : currentReports();
+const serverReports = () => {
+  const rows = state.reportChange
+    ? [{ ...currentReports()[0], id: 'equal-count-replacement' }, ...currentReports().slice(1)]
+    : currentReports();
+  return rows.map((report) => report.id === state.reportVersionId ? { ...report, updated_at: '2026-10-01T02:00:00Z' } : report);
+};
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: state.org, effectivePermissions: FULL_PERMISSIONS }, userId: 'user', loading: false }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
@@ -60,11 +64,14 @@ import ReportsClientPage from './ReportsClientPage';
 
 beforeEach(() => {
   vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = []; state.large = false; state.org = 'org';
-  state.reportChange = false; state.missingSelected = false; state.reportFetch.mockReset();
+  state.reportChange = false; state.missingSelected = false; state.reportVersionId = ''; state.waitForBody = null; state.reportFetch.mockReset();
   state.confirm.mockResolvedValue(true);
   state.audit.mockImplementation(async () => { state.calls.push('audit'); return { ok: true, data: undefined }; });
   state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { folderId: 'folder' } }; });
-  state.zip.mockImplementation(async () => { state.calls.push('zip'); });
+  state.zip.mockImplementation(async (_entries, _name, _signal, beforeDownload?: () => Promise<void>) => {
+    await beforeDownload?.();
+    state.calls.push('zip');
+  });
   state.pdf.mockImplementation(() => { state.calls.push('pdf'); return { toBlob: async () => new Blob() }; });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(state.download);
@@ -95,6 +102,7 @@ beforeEach(() => {
     const chain = { select: () => chain,
       in: async (column: string, ids: string[]) => {
         state.inQuery(table, column, ids);
+        if (table === 'report_values' && state.waitForBody) await state.waitForBody;
         return {
           ...result,
           data: Array.isArray(data) ? data.filter((row) => ids.some((id) => id === row[column])) : data,
@@ -229,7 +237,7 @@ describe('exports with the independently paged list', () => {
     clickExport(format);
     await waitFor(() => expect(state.download).toHaveBeenCalledOnce());
     expect(state.audit).toHaveBeenCalledWith('org', largeReports.map(({ id }) => id), format === 'PDF' ? 'pdf' : 'csv');
-    expect(state.reportFetch).toHaveBeenCalledTimes(2);
+    expect(state.reportFetch).toHaveBeenCalledTimes(3);
     for (const [input] of state.reportFetch.mock.calls) {
       const url = new URL(String(input));
       expect(url.pathname).toBe('/rest/v1/reports');
@@ -321,6 +329,24 @@ describe('export manifest and scope races', () => {
     expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('再検索'), 'error');
     expect(state.audit).not.toHaveBeenCalled();
     expectNoOutput();
+  });
+
+  it.each([
+    ['CSV', false], ['PDF', true], ['交通費精算CSV', false], ['全件帳票作成', false],
+  ] as const)('suppresses all %s output when a report changes during a deferred body fetch (selected=%s)', async (format, selectOne) => {
+    state.shift = false;
+    let releaseBody!: () => void;
+    state.waitForBody = new Promise<void>((resolve) => { releaseBody = resolve; });
+    render(<ReportsClientPage />);
+    if (selectOne) fireEvent.click(screen.getByText('select B'));
+    clickExport(format);
+    await waitFor(() => expect(state.inQuery).toHaveBeenCalledWith('report_values', 'report_id', selectOne ? ['B'] : ['A', 'B', 'C']));
+    state.reportVersionId = selectOne ? 'B' : 'A';
+    await act(async () => releaseBody());
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('再検索'), 'error');
+    expect(state.download).not.toHaveBeenCalled();
+    expect(state.zip).not.toHaveBeenCalled();
+    expect(state.gas).not.toHaveBeenCalled();
   });
 
   it('does not download a PDF whose render finishes after an organization change', async () => {

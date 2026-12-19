@@ -46,6 +46,17 @@ describe('shift PDF ZIP', () => {
     await expect(archive.file('同名記録_501.pdf')!.async('string')).resolves.toBe('report-501');
   });
 
+  it.each([1, 2])('revalidates after assembling %i PDF(s) and does not start a download if the manifest changed', async (count) => {
+    const entries = Array.from({ length: count }, (_, index) => ({ data: report(index + 1), fileName: '同名記録.pdf' }));
+    const guard = vi.fn(async () => {
+      expect(state.pdf).toHaveBeenCalledTimes(count);
+      throw new Error('report manifest changed');
+    });
+    await expect(downloadReportZip(entries, '合成', undefined, guard)).rejects.toThrow('report manifest changed');
+    expect(guard).toHaveBeenCalledOnce();
+    expect(state.download).not.toHaveBeenCalled();
+  });
+
   it('checks the scope after a deferred PDF render and never downloads its stale output', async () => {
     const controller = new AbortController();
     let finish!: () => void;

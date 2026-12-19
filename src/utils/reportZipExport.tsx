@@ -9,7 +9,9 @@ type PdfEntry = {
   fileName: string;
 };
 
-export async function downloadReportZip(entries: PdfEntry[], zipBaseName: string, signal?: AbortSignal): Promise<void> {
+export async function downloadReportZip(
+  entries: PdfEntry[], zipBaseName: string, signal?: AbortSignal, beforeDownload?: () => Promise<void>,
+): Promise<void> {
   signal?.throwIfAborted();
   if (entries.length === 0) return;
 
@@ -22,6 +24,8 @@ export async function downloadReportZip(entries: PdfEntry[], zipBaseName: string
   if (entries.length === 1) {
     const document = React.createElement(ServiceRecordDocument, { reports: [entries[0].data] }) as React.ReactElement<DocumentProps>;
     const blob = await pdf(document).toBlob();
+    signal?.throwIfAborted();
+    if (beforeDownload) await beforeDownload();
     signal?.throwIfAborted();
     downloadBlob(blob, entries[0].fileName);
     return;
@@ -37,6 +41,8 @@ export async function downloadReportZip(entries: PdfEntry[], zipBaseName: string
     zip.file(names[index], blob);
   }
   const zipBlob = await zip.generateAsync({ type: 'blob' });
+  signal?.throwIfAborted();
+  if (beforeDownload) await beforeDownload();
   signal?.throwIfAborted();
   downloadBlob(zipBlob, `${zipBaseName}.zip`);
 }
