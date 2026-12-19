@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
 import { withActionResult } from '@/utils/errors';
 import { EMPTY_PERMISSIONS, type RecordScope } from '@/utils/permissions';
@@ -25,10 +25,10 @@ afterAll(() => vi.unstubAllEnvs());
 
 function row(data: unknown, error: unknown = null) {
   const result = { data, error };
-  const query = { select: vi.fn(), eq: vi.fn(), is: vi.fn(), gte: vi.fn(), gt: vi.fn(), in: vi.fn(),
+  const query = { select: vi.fn(), update: vi.fn(), eq: vi.fn(), is: vi.fn(), gte: vi.fn(), lte: vi.fn(), gt: vi.fn(), in: vi.fn(),
     maybeSingle: vi.fn().mockResolvedValue(result),
     then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve) };
-  for (const method of [query.select, query.eq, query.is, query.gte, query.gt, query.in]) method.mockReturnValue(query);
+  for (const method of [query.select, query.update, query.eq, query.is, query.gte, query.lte, query.gt, query.in]) method.mockReturnValue(query);
   return query;
 }
 
@@ -84,6 +84,86 @@ describe('classified auth states preserve the authorization boundary', () => {
     await expect(withActionResult('permissions', () => auth.getEffectivePermissions('org-1', 'user-1')))
       .resolves.toMatchObject({ ok: false, error: { code: 'UNEXPECTED_ERROR' } });
     expect(mocks.log).toHaveBeenCalled();
+  });
+});
+
+describe('session activity write contract', () => {
+  const now = '2026-12-19T03:00:00.000Z';
+  const idleCutoff = '2026-12-18T03:00:00.000Z';
+  const sessionId = '85000000-0000-4000-8000-000000000001';
+  const activity = { auth_session_id: sessionId };
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date(now)));
+  afterEach(() => vi.useRealTimers());
+
+  it('updates activity and evaluates the 24-hour cutoff in the same database operation', async () => {
+    const write = row(activity);
+    mocks.from.mockReturnValueOnce(write);
+
+    await expect(auth.touchCurrentSession()).resolves.toEqual({ userId: 'user-1', sessionId });
+
+    expect(mocks.from).toHaveBeenCalledExactlyOnceWith('user_session_activity');
+    expect(write.update).toHaveBeenCalledExactlyOnceWith({ last_activity: now });
+    expect(write.eq.mock.calls).toEqual([['auth_session_id', sessionId], ['user_id', 'user-1']]);
+    expect(write.is).toHaveBeenCalledExactlyOnceWith('revoked_at', null);
+    expect(write.gte).toHaveBeenCalledExactlyOnceWith('last_activity', idleCutoff);
+    expect(write.lte).toHaveBeenCalledExactlyOnceWith('last_activity', now);
+    expect(write.gt).toHaveBeenCalledExactlyOnceWith('absolute_expires_at', now);
+  });
+
+  it('does not overwrite a newer acknowledged activity time', async () => {
+    const alreadyUpdated = row(null);
+    const current = row(activity);
+    mocks.from.mockReturnValueOnce(alreadyUpdated).mockReturnValueOnce(current);
+
+    await expect(auth.touchCurrentSession()).resolves.toEqual({ userId: 'user-1', sessionId });
+
+    expect(alreadyUpdated.update).toHaveBeenCalledOnce();
+    expect(current.update).not.toHaveBeenCalled();
+    expect(current.eq.mock.calls).toEqual([['auth_session_id', sessionId], ['user_id', 'user-1']]);
+    expect(current.is).toHaveBeenCalledExactlyOnceWith('revoked_at', null);
+    expect(current.gte).toHaveBeenCalledExactlyOnceWith('last_activity', idleCutoff);
+    expect(current.gt.mock.calls).toEqual([['last_activity', now], ['absolute_expires_at', now]]);
+  });
+
+  it('requires a new login when the store no longer reports an active session', async () => {
+    const unmatched = row(null);
+    const current = row(null);
+    mocks.from.mockReturnValueOnce(unmatched).mockReturnValueOnce(current);
+
+    await expect(withActionResult('heartbeatSession', auth.touchCurrentSession)).resolves.toMatchObject({
+      ok: false, error: { code: 'SESSION_EXPIRED' },
+    });
+    expect(unmatched.update).toHaveBeenCalledOnce();
+    expect(current.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['write', 'read'] as const)('does not report success or log provider text on an activity %s failure', async phase => {
+    const error = { message: 'synthetic provider detail' };
+    mocks.from.mockReturnValueOnce(row(null, phase === 'write' ? error : null));
+    if (phase === 'read') mocks.from.mockReturnValueOnce(row(null, error));
+
+    await expect(withActionResult('heartbeatSession', auth.touchCurrentSession)).resolves.toMatchObject({
+      ok: false, error: { code: 'UNEXPECTED_ERROR' },
+    });
+    expect(JSON.stringify(mocks.log.mock.calls)).not.toContain(error.message);
+  });
+
+  it('returns the verified session only if the store confirms revocation', async () => {
+    const write = row(activity);
+    mocks.from.mockReturnValueOnce(write);
+    await expect(auth.revokeCurrentSession()).resolves.toEqual({ userId: 'user-1', sessionId });
+    expect(write.update).toHaveBeenCalledExactlyOnceWith({ revoked_at: now });
+    expect(write.eq.mock.calls).toEqual([['auth_session_id', sessionId], ['user_id', 'user-1']]);
+    expect(write.is).toHaveBeenCalledExactlyOnceWith('revoked_at', null);
+    expect(write.select).toHaveBeenCalledExactlyOnceWith('auth_session_id');
+  });
+
+  it('distinguishes a no-op revocation from a store failure', async () => {
+    mocks.from.mockReturnValueOnce(row(null)).mockReturnValueOnce(row(null, { message: 'synthetic provider detail' }));
+    await expect(auth.revokeCurrentSession()).resolves.toBeNull();
+    await expect(auth.revokeCurrentSession()).rejects.toThrow('セッションの失効を確認できません');
+    expect(mocks.log).not.toHaveBeenCalled();
   });
 });
 

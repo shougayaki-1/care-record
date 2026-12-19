@@ -38,7 +38,8 @@ describe('account and profile result contracts', () => {
     const result = await setLastOrganization('org');
     expect(result).toMatchObject({ ok: false, error: { code: 'UNEXPECTED_ERROR' } });
     expect(JSON.stringify(result)).not.toContain(privateMessage);
-    expect(mocks.log).toHaveBeenCalledWith('[db:action.user.membership]', expect.objectContaining({ error: { message: privateMessage } }));
+    expect(mocks.log).toHaveBeenCalledWith('[db:action.user.membership]', { organizationId: undefined, code: 'DATABASE_ERROR' });
+    expect(JSON.stringify(mocks.log.mock.calls)).not.toContain(privateMessage);
   });
   it('does not accept a missing organization RPC result as success', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: null });

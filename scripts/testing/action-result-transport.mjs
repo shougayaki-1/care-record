@@ -138,8 +138,13 @@ export default function Page() {
   for (const body of flightBodies) {
     assert.doesNotMatch(body, /synthetic_private_column|synthetic_raw_throw_secret/);
   }
-  assert.match(logs, /synthetic_private_column/);
-  console.log('PASS: production next build/start, 10 HTTP Server Action responses, typed codes/messages, empty success, internal-error redaction and server logging');
+  // Wrapped errors retain a fixed action identifier and classification, not the raw detail.
+  assert.doesNotMatch(logs, /synthetic_private_column/);
+  const actionLog = logs.split(/\r?\n/).map(line => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).find(entry => entry?.severity === 'ERROR' && entry.message === '[action:transport-fixture]');
+  assert.equal(actionLog?.code, 'UNEXPECTED_ERROR');
+  console.log('PASS: production next build/start, 10 HTTP Server Action responses, typed codes/messages, empty success, internal-error redaction and minimized server logging');
 } catch (error) {
   console.error(logs);
   throw error;
