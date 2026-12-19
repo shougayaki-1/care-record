@@ -32,12 +32,30 @@ concurrency:
 jobs:
   edge-contract:
     name: Edge synthetic contract (offline)
+    if: github.repository == 'shougayaki-1/care-record'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
+      - name: Check out the exact public candidate without credentials or submodules
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) [[ "$GITHUB_REF" =~ ^refs/pull/[1-9][0-9]*/merge$ ]] || exit 1 ;;
+            push|workflow_dispatch) [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1 ;;
+            *) exit 1 ;;
+          esac
+          git init --quiet
+          git -c http.followRedirects=false fetch --no-tags --depth=1 --no-recurse-submodules \
+            https://github.com/shougayaki-1/care-record.git "$GITHUB_REF"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" || exit 1
+          git -c submodule.recurse=false checkout --quiet --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24.12.0'
