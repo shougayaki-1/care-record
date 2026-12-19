@@ -58,8 +58,7 @@ async function localPorts(config) {
 try {
   const socket = run('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
   if (!/^unix:\/\/\/[^\s]+$/.test(socket)) throw new Error(stage);
-  // Match the existing CI job's official image registry, without inheriting overrides.
-  env = { ...safeEnvironment, DOCKER_HOST: socket, SUPABASE_INTERNAL_IMAGE_REGISTRY: 'ghcr.io' };
+  env = { ...safeEnvironment, DOCKER_HOST: socket };
 
   stage = 'check Docker supports loopback isolation';
   const version = run('docker', ['version', '--format', '{{.Server.Version}}']);
@@ -67,6 +66,11 @@ try {
 
   stage = 'prepare an empty unlinked Supabase project';
   workdir = mkdtempSync('/tmp/care-record-155-ci-');
+  const isolatedHome = join(workdir, 'home');
+  mkdirSync(isolatedHome, { mode: 0o700 });
+  // Public registry only. Do not load the user's cloud profiles or report telemetry.
+  env = { ...env, HOME: isolatedHome, DO_NOT_TRACK: '1', SUPABASE_TELEMETRY_DISABLED: '1',
+    SUPABASE_INTERNAL_IMAGE_REGISTRY: 'ghcr.io' };
   const workSupabase = join(workdir, 'supabase');
   mkdirSync(workSupabase, { mode: 0o700 });
   let config = configureLocalE2E(readFileSync(join(source, 'config.toml'), 'utf8'));

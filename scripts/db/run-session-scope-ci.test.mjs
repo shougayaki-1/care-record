@@ -44,6 +44,8 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, 'supabase ' + args[0] + '\\n');
 const workdir = args[args.indexOf('--workdir') + 1];
+if (process.env.HOME !== workdir + '/home' || process.env.SUPABASE_TELEMETRY_DISABLED !== '1'
+    || process.env.DO_NOT_TRACK !== '1' || process.env.SUPABASE_INTERNAL_IMAGE_REGISTRY !== 'ghcr.io') process.exit(9);
 const conf = fs.readFileSync(workdir+'/supabase/config.toml','utf8');
 const project = args[args.indexOf('--network-id') + 1];
 if (!project.startsWith('care-record-155-') || !conf.includes('project_id = "' + project + '"')
