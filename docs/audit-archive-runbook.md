@@ -36,11 +36,15 @@ G の baseline object は `control/<environment>/` 配下に置く。形式は `
 - 行/件数/ordinal/generation は10進文字列、演算は BigInt。DBページは最大500行かつ512KiB（全JSONB）、アプリ/GCSは全 response 1MiB。大きすぎる単一行は失敗し、飛ばさない。cursor は最後に返した行だけを指す。
 - API は CRON_SECRET 必須、環境不一致は読出し前に拒否。全結果 `private, no-store`。raw例外、組織/event識別子、canonical bytes を通常ログや response に出さない。通常業務の認可や RLS を変更しない。
 
-### V2 chunk の可逆圧縮（先行読取対応）
+本番専用WIFは既定OFF。専用Vercel writerの配備、監視、時間制限の稼働条件は
+[専用writerの手順](audit-dedicated-writer.md)で確認する。これらを圧縮opt-inの承認で代用しない。
 
-- 旧 `.json` と、将来書き出す `<SHA256>.json.gz` を同じ manifest 系列から混在読取する。拡張子で形式を指定する。圧縮 chunk の SHA-256・size は**保管された圧縮バイト列**に対する値で、展開前に generation・size・digest を照合する。展開前・後とも 1 MiB 上限を維持し、展開エラーは非成功。manifest / control、全 event、canonical inventory、行の hash/連番、受領規則、10年保持期間は変更しない。
+### V2 chunk の可逆圧縮（既定OFF・環境別承認）
+
+- 旧 `.json` と `<SHA256>.json.gz` を同じ manifest 系列から混在読取する。拡張子で形式を指定する。圧縮 chunk の SHA-256・size は**保管された圧縮バイト列**に対する値で、展開前に generation・size・digest を照合する。展開前・後とも 1 MiB 上限を維持し、展開エラーは非成功。manifest / control、全 event、canonical inventory、行の hash/連番、受領規則、10年保持期間は変更しない。
 - gzip は GCS で `Content-Type: application/gzip` の不透明なファイルとして扱い、`Content-Encoding` は設定しない。取得は `Accept-Encoding: identity` を使い、GCS や HTTP による透過展開を受け付けない。圧縮の方が小さい場合のみ選択する。既存 object の上書き・再圧縮・削除はしない。
-- 現在の Cron route は圧縮書き出しを選べず、既定の JSON を維持する。ローカル合成試験のみ publisher の選択引数を使う。先に日次・health・週次・operator/復元・独立端末の取得・復元手順を新しい読取コードで検証し、すべてが整ってから**別変更**で非本番の圧縮書込を試す。gzip を書き始めた後は JSON 書き出しに戻せるが、gzip に未対応の読取版へ戻してはならない。切替前の v1 inventory と旧 export の照合用ファイルは従来どおり JSON。
+- 対象環境では先に日次・health・週次・operator/復元・独立端末を互換読取版へ揃える。非本番で圧縮経路を検証し、本番側は既定 JSON で V2 の実イベントを1件以上保全し、初回完全 receipt を独立照合する。空の receipt は起動条件に含めない。運用者が環境・切替ID・読取互換・非本番の結果を承認した後に、その環境の writer へ `AUDIT_ARCHIVE_CHUNK_FORMAT=gzip` と `AUDIT_ARCHIVE_GZIP_APPROVED_CUTOVER_ID=<承認済みの切替UUID>` を設定する。クエリ・リクエストヘッダでは変更できない。固定済みの control/baseline の切替でのみ使え、publisher は同系列から実イベントを含む JSON chunk と、同じ run ID の確定済み完全 V2 receipt を再生・検算できない限り圧縮モードの snapshot を起動しない。圧縮中に V1 が1件でも混在したページは object 作成前に拒否し、V1 が残る中断 snapshot は読み書きを再開しない。切替前の v1 inventory と旧 export の照合用ファイルは従来どおり JSON。
+- `gzip` の設定やジョブの 200 だけでは圧縮書き込み成功ではない。manifest に確定した実際の `.json.gz` object の generation・圧縮 size/digest を別権限で確認し、独立読戻し・展開・canonical 照合・復元条件を記録する。空の run や、圧縮しても小さくならず JSON を保存した run を圧縮成功に数えない。health と週次の読出しは writer 設定に依存しない。再停止時は `AUDIT_ARCHIVE_CHUNK_FORMAT=json` または設定を外す。gzip を書き始めた後に、gzip 未対応の読取版へ戻してはならない。
 
 ## 旧 schema export の照合
 

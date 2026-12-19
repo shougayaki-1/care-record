@@ -3,7 +3,7 @@ import { decodeArchiveChunkBytes, encodeArchiveChunkBytes, isArchiveChunkName } 
 import {
   ArchiveFailure, controlSchema, cursorSchema, headSchema, decimal, decodeBase64, digest, encode, itemSchema,
   MAX_BYTES, pageSchema, refSchema, requireActive, requireCondition, sha256,
-  type Control, type Cursor, type Event, type Head, type Item, type ObjectRef, type Source, type Store,
+  type ArchiveWriterOptions, type Control, type Cursor, type Event, type Head, type Item, type ObjectRef, type Source, type Store,
 } from './contracts';
 
 const rangeSchema = z.object({ scope: z.string(), start: decimal, end: decimal, count: decimal, headHash: digest });
@@ -32,6 +32,7 @@ type Position = { sequence: string; hash: string };
 type State = {
   ordinal: string; digest: string | null; latestRef: ObjectRef | null; positions: Map<string, Position>;
   baseline: { v1Count: string; v1Digest: string } | null; inventory: Map<string, string>; pending: Manifest | null; runs: Map<string, Snapshot>; latestComplete: string | null; latestKind: Manifest['kind'] | null;
+  verifiedJsonV2Runs: Set<string>; completedJsonV2Rows: boolean;
 };
 export type ArchiveResult = { status: 'complete' | 'inventory' | 'incomplete'; archived: string };
 export function archivePrefix(control: Control): string {
@@ -142,6 +143,9 @@ async function accept(store: Store, saved: { bytes: Buffer; ref: ObjectRef }, st
     requireCondition(manifest.snapshot.v1Count === count.toString() && manifest.snapshot.v1Digest === hash
       && JSON.stringify(manifest.snapshot.heads) === JSON.stringify(heads));
     apply(items, state, control);
+    if (!state.completedJsonV2Rows && manifest.chunk.name.endsWith('.json') && items.some(item => item.kind === 'v2')) {
+      state.verifiedJsonV2Runs.add(manifest.run);
+    }
   } else {
     requireCondition(manifest.v1Count !== null && manifest.v1Digest !== null && manifest.ranges.length === 0);
     requireCondition(manifest.kind !== 'complete' || control.baselineFinalized);
@@ -155,11 +159,19 @@ async function accept(store: Store, saved: { bytes: Buffer; ref: ObjectRef }, st
   state.digest = saved.ref.digest;
   state.latestRef = refSchema.parse(saved.ref);
   state.latestKind = manifest.kind;
-  if (manifest.kind === 'complete') state.latestComplete = manifest.createdAt;
+  if (manifest.kind === 'complete') {
+    state.latestComplete = manifest.createdAt;
+    // Completion must corroborate the run that actually stored JSON V2 rows.
+    // Do not let an empty competing run attest to a different partial run.
+    if (manifest.snapshot.v1Count === '0' && state.verifiedJsonV2Runs.has(manifest.run)) {
+      state.completedJsonV2Rows = true;
+      state.verifiedJsonV2Runs.clear();
+    }
+  }
   return manifest;
 }
 function freshState(): State {
-  return { ordinal: '0', digest: null, latestRef: null, positions: new Map(), inventory: new Map(), baseline: null, pending: null, runs: new Map(), latestComplete: null, latestKind: null };
+  return { ordinal: '0', digest: null, latestRef: null, positions: new Map(), inventory: new Map(), baseline: null, pending: null, runs: new Map(), latestComplete: null, latestKind: null, verifiedJsonV2Runs: new Set(), completedJsonV2Rows: false };
 }
 async function recover(store: Store, control: Control, state: State, deadline: number) {
   const prefix = `${archivePrefix(control)}manifests/`;
@@ -221,18 +233,25 @@ export async function readPreservedArchive(store: Store, pinnedControl: ObjectRe
     ordinal: state.ordinal, manifestDigest: state.digest, manifestRef: state.latestRef };
 }
 
-// Reader-first rollout. The operational route deliberately does not pass
-// chunkFormat until all deployed and independent restore readers are compatible.
 export async function runArchive(
   store: Store, source: Source, control: Control, budgetMs = 40_000,
-  { chunkFormat = 'json' }: { chunkFormat?: 'json' | 'gzip' } = {},
+  options: ArchiveWriterOptions = {},
 ): Promise<ArchiveResult> {
-  if (chunkFormat === 'gzip' && !control.baselineFinalized) throw new ArchiveFailure('not_configured');
+  const useGzip = options.chunkFormat === 'gzip';
+  if (useGzip && (!control.baselineFinalized || !control.baseline
+    || options.gzipApprovedCutoverId !== control.cutoverId)) {
+    throw new ArchiveFailure('not_configured');
+  }
   const deadline = Date.now() + budgetMs;
   const state = freshState();
   state.baseline = await loadBaseline(store, control);
   await recover(store, control, state, deadline);
   const pending = state.pending;
+  if (useGzip && pending) requireCondition(pending.snapshot.v1Count === '0');
+  // Start this cutover with the known JSON format. A deployment flag or an
+  // empty complete receipt is not evidence of a completed JSON V2 write.
+  // Keep a pending retry possible once the series passed that gate.
+  if (useGzip && !state.completedJsonV2Rows) throw new ArchiveFailure('not_configured');
   const run = pending?.run ?? z.uuid().parse(await source.begin(Object.fromEntries([...state.positions].map(([scope, position]) => [scope, position.sequence])), !control.baselineFinalized));
   const heads = new Map<string, Head>(pending?.snapshot.heads.map(head => [head.scope, head]) ?? []);
   const initialPositions = new Map(state.positions);
@@ -256,7 +275,7 @@ export async function runArchive(
       if (remaining) {
         const raw = encode({ schema: 'audit-chunk:1', items: remaining });
         requireCondition(raw.length <= MAX_BYTES);
-        const { bytes, suffix } = encodeArchiveChunkBytes(raw, chunkFormat === 'gzip');
+        const { bytes, suffix } = encodeArchiveChunkBytes(raw, useGzip);
         const digest = sha256(bytes);
         const saved = await store.create(`${archivePrefix(control)}chunks/${digest}${suffix}`, bytes);
         requireCondition(saved.ref.digest === digest && saved.bytes.equals(bytes));
@@ -310,6 +329,9 @@ export async function runArchive(
     // Validate before any chunk creation. Historical v1 hash anomalies are
     // preserved, not repaired or interpreted as a historical pass.
     const eligible = control.baselineFinalized ? page.items : page.items.filter(item => item.kind === 'v1');
+    // In gzip mode, reject the whole page before creating a chunk or manifest;
+    // do not publish V1 alongside legitimate V2 rows and fail only at finalization.
+    if (useGzip) requireCondition(eligible.every(item => item.kind !== 'v1'));
     for (const item of eligible) {
       if (item.kind === 'head') {
         requireCondition(control.baselineFinalized && item.cutoverId === control.cutoverId && !heads.has(item.scope));
