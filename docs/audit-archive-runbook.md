@@ -189,9 +189,48 @@ inventory の結果。v2 検証の成功 receipt、切替・週次の有効化�
   service-role 契約を使う。保護された Staging runtime に閉じ、runner に DB 管理資格や
   backup 用 DSN を渡さない。実環境の狭い認証経路が未整備なら配線を止める。
 
-この差分に外部アダプタ、workflow、配備・IAM 変更は含まれない。テストは次の入口で、
+この差分に workflow 登録や配備・IAM 変更は含まれない。テストは次の入口で、
 plan の CLI に加え、control 発行、1 回の writer、並行呼出し、独立読戻し失敗を検証する。
 
 ```sh
 node --import tsx --test scripts/audit/staging-preparation-plan.test.mts scripts/audit/archive-evidence.test.mjs
 ```
+
+### 保護された Staging の手動実行アダプタ
+
+`node --conditions=react-server --import tsx scripts/audit/staging-archive.mts <command> <policy> <request> <output>`
+が実環境配線用の入口。policy と request は非公開の通常ファイルで渡す。承認者が runtime
+側に配置する policy で `projectId`、`bucket`、`databaseHost`、`providers`（writer /
+control / verifier を別々に固定）、`ref`、`commit`、`runNumber`、`runId`、`release` を固定する。
+GitHub 入力や writer の申告を policy に転記しない。
+
+| 順序 | コマンドと固定する入力 | 読戻し条件 |
+| --- | --- | --- |
+| 準備 control | `issue-control`。preparation release の `control:null` と承認済み v1 保全の evidence/count/digest。request は準備 plan | 別主体が候補の現行 generation・bytes を確認し、承認者が次の policy に pin |
+| 準備アーカイブ | `publish`。preparation release に上記 pin。request は同じ準備 plan | writer の output は submission。verifier の別実行 `read-back` に submission の固定 ref と policy の `expectedWriterRunId` を渡し、全 chunk と v1 保全差分を照合 |
+| 手動切替 | #151 の承認・固定入力・バックアップ／監査例外・drain・ロック内照合の運用手順 | 切替後の固定 v1 全量と旧 export を照合し、専用 control operator が baseline/final control を発行。独立読戻しした pin を別承認者が固定 |
+| 切替後アーカイブ | `publish`。post_cutover release の `cutoverId`、最終 `control`、`approval` に固定。request は `cutoverApproval` | verifier の別実行 `read-back` が今回の DB archive run を、現行 complete manifest と全 chunk の再生結果に結び付ける |
+
+`AUDIT_STAGING_MANUAL_ENABLED=true` が無ければ、ファイルを開く前に停止する。必要な
+runtime 設定は `APP_ENV=staging`、`GCP_PROJECT_ID`、`EXPECTED_GCP_PROJECT_ID`、
+`GCS_AUDIT_BUCKET`、既存 bucket がある場合は `GCS_AUDIT_LEGACY_BUCKET`、
+`AUDIT_ARCHIVE_MODE=inventory|v2`、`AUDIT_CONTROL_OBJECT`、`AUDIT_CONTROL_GENERATION`、
+`AUDIT_CONTROL_SHA256`、`AUDIT_CONTROL_SIZE`。writer だけに
+`AUDIT_STAGING_PROTECTED_WRITER=true`、完全一致する `NEXT_PUBLIC_SUPABASE_URL`、
+既存のサーバー用 `SUPABASE_SERVICE_ROLE_KEY` を付与する。専用保護 runtime 自体が未整備なら
+外部実行を止める。通常の開発/PR/Preview、共有 runner、バックアップ DSN に代替しない。
+
+GitHub OIDC は既存のランナー用 token URL と bearer を使う。provider の許容 audience は
+`https://iam.googleapis.com/<固定 provider>`、issuer は
+`https://token.actions.githubusercontent.com`。repository / owner / actor ID、固定
+`workflow_ref` ・ `workflow_sha`、ref、commit、手動起動の初回試行、固定 run、主体別の
+保護環境 `staging-audit-writer` / `staging-audit-control` / `staging-audit-verifier` を
+照合する。GCP provider の attribute condition と IAM でも同じ境界を設定し、各 provider の
+principal が対応する SA だけを引き受けられることを適用前に確認する。STS がその JWT を
+受理し、固定 SA の impersonation が成功して初めて Store を生成する。STS/impersonation の
+成否が不明ならその実行を停止し、自動で再要求しない。
+
+固定 claim 作成の応答が不明・出力保存に失敗した場合は、DB を再起動せず、別主体で既存
+claim / submission / manifest を照合する。期限切れ、読戻しなし、権限不足、同一 phase の
+再実行は成功にしない。workflow ファイル、runner 割当、保護環境、WIF provider/subject
+binding、実 IAM および実 DB 接続は未設定。この入口は既存の cron に接続しない。

@@ -1,6 +1,5 @@
 import 'server-only';
 import { getStorage } from '@/utils/gcs/upload';
-import type { Storage } from '@google-cloud/storage';
 import { ArchiveFailure, MAX_BYTES, decimal, requireActive, sha256, type Store, type ObjectRef } from './contracts';
 
 // The installed storage SDK coerces File({generation: string}) to Number.
@@ -21,7 +20,9 @@ export async function boundedBody(response: Response): Promise<Buffer> {
   } finally { await reader.cancel(); }
   return Buffer.concat(parts);
 }
-export function createArchiveStore(bucket: string, writablePrefix: string, storage: Storage = getStorage()): Store {
+type ArchiveStorageAuth = { authClient: { getRequestHeaders(url: string): Promise<Record<string, string>> } };
+
+export function createArchiveStore(bucket: string, writablePrefix: string | null, storage: ArchiveStorageAuth = getStorage()): Store {
   async function request(url: URL, init?: RequestInit, signal?: AbortSignal) {
     requireActive(signal);
     const auth = await storage.authClient.getRequestHeaders(url.toString());
@@ -72,7 +73,7 @@ export function createArchiveStore(bucket: string, writablePrefix: string, stora
     read,
     async create(name, bytes, signal) {
       requireActive(signal);
-      if (!name.startsWith(writablePrefix) || bytes.length > MAX_BYTES) throw new ArchiveFailure('mismatch');
+      if (writablePrefix === null || !name.startsWith(writablePrefix) || bytes.length > MAX_BYTES) throw new ArchiveFailure('mismatch');
       const url = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
       url.searchParams.set('uploadType', 'media');
       url.searchParams.set('name', name);

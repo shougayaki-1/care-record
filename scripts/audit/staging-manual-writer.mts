@@ -32,7 +32,7 @@ export interface VerifiedRuntime {
   }>;
 }
 
-function bindingFor(packet: unknown, pinned: unknown) {
+export function bindingFor(packet: unknown, pinned: unknown) {
   const plan = planStagingPreparation(packet);
   requireCondition(plan.status === 'staging_preparation_draft_only');
   const { reviewed, evidence } = packet as {
@@ -124,4 +124,3 @@ export async function runStagingWriterOnce(packet: unknown, pin: unknown, env: E
     && savedInventory.v1Digest === binding.preservation.v1Digest && result.archived === savedInventory.v1Count);
   return { status: 'staging_inventory_read_back', receipt: savedInventory.receipt } as const;
 }
-
