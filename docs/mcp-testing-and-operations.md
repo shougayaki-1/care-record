@@ -13,6 +13,14 @@
 
 以下の導入時の説明には2026-10-29時点の状態を含む。配備版・実接続の最新結果に読み替えず、各 Issue と PR の新しい記録を優先する。
 
+## 業務通知と月次集計の提供判断（#315）
+
+- 記録・削除申請、シフト、アカウント変更のベル通知は業務イベントで生成する。定期の業務通知は [#188 の運用手順](mcp-business-alerts-188.md) に従い、毎日 09:10 JST に未承認記録と今後7日間の未割当シフトを確認する。手動実行の選択肢は Staging / Production（既定 Staging）、定期実行は Production を対象とする。配信ステップは対象 GitHub Environment の設定 `BUSINESS_ALERTS_ENABLED` が `true` のときだけ実行し、本人・事業所ごとの通知設定も既定で停止。DB が JST の日・週単位と頻度変更時の同日重複を抑止する。[通知の共通契約](notifications.md)
+- [#185 の月次集計](mcp-statistics-185.md) は指定した JST の月を `get_monthly_statistics` で取得する読取機能で、事業所設定は既定で停止。追跡対象の workflow と `vercel.json` には月次集計の定期配信がない。定期配信を提供済みとは扱わない。
+- **既存の Staging 証跡**：[PR #236](https://github.com/shougayaki-1/care-record/pull/236) は合成データの通知1件、同日再実行0件、設定停止後0件と試験設定の撤去を記録。停止後の0件は同日重複防止と区別できないため、停止単独の確認には既存の `supabase/tests/mcp_business_alerts.test.sql` を参照する。Issue が挙げる [45179621330](https://github.com/shougayaki-1/care-record/actions/runs/45179621330)・[45179767137](https://github.com/shougayaki-1/care-record/actions/runs/45179767137)・[45181107613](https://github.com/shougayaki-1/care-record/actions/runs/45181107613) はいずれも手動実行で、公開 Actions メタデータでは配信ステップが成功。件数・受信者・現在の環境設定はこのメタデータからは確認できない。
+- **本番提供は保留**：[定期実行 44994142370](https://github.com/shougayaki-1/care-record/actions/runs/44994142370) は配信ステップをスキップしており、実配信成功を示さない。提供前に運用担当を確定し、担当者が候補 SHA の合成試験と既存証跡の適用範囲、環境別の接続・権限、失敗・未実行の監視と停止手順を確認する。運用責任者が別途承認するまで既定の停止を維持する。事業所ごとの配信頻度と停止は本人がプロフィールで管理し、環境全体の配信停止は運用担当が管理する。
+- オフラインの `node --test scripts/notifications/run-business-alerts.test.mjs` は workflow の時刻・実行先・配信条件と、模擬 `psql` による呼び出しを検査する。実配信や環境変数の設定値はこの試験の対象外。月次集計の画面との照合は `scripts/db/test-mcp-kpi-parity.mjs` が担当する。
+
 ## 重複させない回帰試験
 
 | 境界 | 既存／追加する検査 | 実行・未完了 |
