@@ -40,7 +40,8 @@ export type RecordFormState = {
   selectableStaffs: HelperProfile[];
   staffRoles: StaffRoleOption[];
   serviceTypes: ServiceTypeOption[];
-  selectedHelpers: string[];
+  linkedStaffNames: ReadonlyMap<string, string>;
+  unresolvedHelperNames: string[];
   actualStaffs: ActualStaffInput[];
   actualServiceTypeId: string;
   startDateTime: string;
