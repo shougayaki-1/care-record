@@ -63,19 +63,26 @@ export async function POST(request: NextRequest) {
   const opens = Date.parse(env.AUDIT_STAGING_PAGE_OPENS_AT ?? '');
   const closes = Date.parse(env.AUDIT_STAGING_PAGE_CLOSES_AT ?? '');
   const now = Date.now();
-  if (env.AUDIT_STAGING_PAGE_ENABLED !== 'true' || env.VERCEL_ENV !== 'preview' || env.APP_ENV !== 'staging'
-    || env.VERCEL_REGION !== preferredRegion || !expectedProject.success || env.VERCEL_PROJECT_ID !== expectedProject.data
-    || !expectedSupabase.success || env.NEXT_PUBLIC_SUPABASE_URL !== expectedSupabase.data
-    || !expectedGcp.success || env.GCP_PROJECT_ID !== expectedGcp.data
-    || !origin || !approvedVercelOrigin(origin)
-    || request.nextUrl.origin !== origin
-    || !commit.success || commit.data !== env.VERCEL_GIT_COMMIT_SHA
-    || !subject.success || !run.success || !(opens <= now && now < closes && closes - opens <= 900_000)) {
+  if (env.AUDIT_STAGING_PAGE_ENABLED !== 'true') return json({status:'unavailable'},503);
+  // Only fixed gate labels are emitted for a requested trial in a preview.
+  // Never expose values or the rejection reason to the caller.
+  const stop = (label: 'target'|'region'|'project'|'database'|'storage'|'origin'|'revision'|'window'|'archive_config') => {
+    if (env.VERCEL_ENV === 'preview') console.warn('audit_staging_page_closed:'+label);
     return json({status:'unavailable'},503);
-  }
+  };
+  if (env.VERCEL_ENV !== 'preview' || env.APP_ENV !== 'staging') return stop('target');
+  if (env.VERCEL_REGION !== preferredRegion) return stop('region');
+  if (!expectedProject.success || env.VERCEL_PROJECT_ID !== expectedProject.data) return stop('project');
+  if (!expectedSupabase.success || env.NEXT_PUBLIC_SUPABASE_URL !== expectedSupabase.data) return stop('database');
+  if (!expectedGcp.success || env.GCP_PROJECT_ID !== expectedGcp.data) return stop('storage');
+  if (!origin || !approvedVercelOrigin(origin) || request.nextUrl.origin !== origin) return stop('origin');
+  if (!commit.success || commit.data !== env.VERCEL_GIT_COMMIT_SHA) return stop('revision');
+  if (!subject.success || !run.success || !(opens <= now && now < closes && closes - opens <= 900_000)) return stop('window');
+  let config:ReturnType<typeof archiveConfig>;
+  try { config=archiveConfig(env); }
+  catch { return stop('archive_config'); }
   let deadline = Math.min(closes,now+12_000);
   try {
-    const config = archiveConfig(env);
     const context = verificationControlDigest(config.environment,config.pinned);
     const cutover = config.pinned.name.match(/^control\/staging\/([0-9a-f-]{36})\/control\.json$/)?.[1];
     const inventory = config.mode === 'inventory';
