@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { archiveConfig } from '@/utils/auditArchive/config';
-import { ArchiveFailure, MAX_BYTES, encode, pageSchema, requireCondition } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, MAX_BYTES, encode, pageSchema, refSchema, requireCondition } from '@/utils/auditArchive/contracts';
 import { approvedVercelOrigin, stagingAuditPageRequest, stagingAuditRequestLimit, stagingPageAudience } from '@/utils/auditArchive/stagingPageContract';
 import { verificationControlDigest } from '@/utils/auditVerification/controlContext';
 import { withinDeadline } from '@/utils/auditVerification/deadline';
@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
   if (env.AUDIT_STAGING_PAGE_ENABLED !== 'true') return json({status:'unavailable'},503);
   // Only fixed gate labels are emitted for a requested trial in a preview.
   // Never expose values or the rejection reason to the caller.
-  const stop = (label: 'target'|'region'|'project'|'database'|'storage'|'origin'|'revision'|'window'|'archive_config') => {
+  const stop = (label: 'target'|'region'|'project'|'database'|'storage'|'origin'|'revision'|'window'|'archive_policy'|'archive_mode'|'archive_bucket'|'archive_reference'|'archive_config') => {
     if (env.VERCEL_ENV === 'preview') console.warn('audit_staging_page_closed:'+label);
     return json({status:'unavailable'},503);
   };
@@ -78,6 +78,13 @@ export async function POST(request: NextRequest) {
   if (!origin || !approvedVercelOrigin(origin) || request.nextUrl.origin !== origin) return stop('origin');
   if (!commit.success || commit.data !== env.VERCEL_GIT_COMMIT_SHA) return stop('revision');
   if (!subject.success || !run.success || !(opens <= now && now < closes && closes - opens <= 900_000)) return stop('window');
+  if (env.EXTERNAL_INTEGRATIONS_ENABLED === 'false') return stop('archive_policy');
+  if (!['inventory','v2'].includes(env.AUDIT_ARCHIVE_MODE ?? '')) return stop('archive_mode');
+  const candidateBucket = env.GCS_AUDIT_BUCKET;
+  if (!candidateBucket || !candidateBucket.includes('-staging-') || candidateBucket === env.GCS_AUDIT_LEGACY_BUCKET
+    || candidateBucket === 'care-record-archive-7y') return stop('archive_bucket');
+  if (!refSchema.safeParse({name:env.AUDIT_CONTROL_OBJECT,generation:env.AUDIT_CONTROL_GENERATION,
+    size:env.AUDIT_CONTROL_SIZE,digest:env.AUDIT_CONTROL_SHA256}).success) return stop('archive_reference');
   let config:ReturnType<typeof archiveConfig>;
   try { config=archiveConfig(env); }
   catch { return stop('archive_config'); }
