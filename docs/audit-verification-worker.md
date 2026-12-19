@@ -69,3 +69,26 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 - 合成CIの通過は実際の保存・取得、復元、IAM、保持、容量、実運用の成功判定を保証しません。実行経路の成功receiptは未実装で、手動起動の許可、週次schedule、独立基盤への接続もありません。
 - 既存DBの合成アップグレードで、未統合の5件（旧20261125/26）の版番号が既存版より古いことを確認しました。承認されたStaging・本番の履歴照合で旧5件の版・名称の記録が見当たらないことを確かめ、この統合支線だけで `20261219010001`〜`20261219010005` に付け直しました。SQLの内容・依存順・既に統合済みの履歴は変更せず、通常の移行CIを適用します。合成DBの結果は既存環境での適用を保証しません。実環境への適用・配備は行いません。
 - #150・#151 の保全／復元と切替証跡、保持・回収・実測容量、成功の判定と独立した監視が揃うまでは、本文の試作を最新コードに統合できても、週次運用へ進めません。
+
+## #152 週次有効化の受入条件
+
+有効化判断は保留。次の条件を同一の Staging 切替について順に実証する。
+
+1. #150・#151 の後、固定した最終 control / baseline の配下で writer が
+   `complete` manifest と参照 chunk を実際に保存する。別主体が固定 generation・
+   size・SHA-256 で読戻し、現在の manifest と連続系列、固定 v1 全量、v2 head を照合する。
+   切替前 inventory や保存の HTTP 応答はこの条件の証跡に数えない。
+2. 監査責任者が過去の v1 異常・再計算不能・未保全 v2 の扱いを承認し、容量と snapshot
+   の保持・回収を確認する。手動 worker の正規成功契約を承認し、対象環境・切替ID・
+   run/attempt・時刻、固定 control・baseline・完了 manifest の参照を成功 receipt に結び付ける。
+   現行の `audit-verification-result:1` は非成功のみ。候補や non-success を正規成功として扱わない。
+3. 承認された手動 1 回で verifier が正式な成功 receipt を create-only で保存する。
+   発行主体とは独立した読み取り主体が、事前に固定した実行と archive 参照に照らし、
+   receipt の generation・size・SHA-256 と current object を再照合する。競合・応答喪失・
+   期限超過・古い generation・別 attempt・読戻し不可は成功にしない。この実行証跡と
+   独立基盤からの終了監視・通知配送が受入済みになるまで、週次の起動設定を入れない。
+
+ローカル回帰では `node --test scripts/audit/workflow.test.mjs` が手動の入口ガードと
+未登録の cron を検査する。検証 worker の unit 試験は、同じ receipt キーに成功を名乗る
+既存 object があっても採用・上書きしないことを確認する。これらは実保存・独立読戻し・
+正式成功 receipt の受入証跡ではない。
