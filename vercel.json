@@ -51,7 +51,7 @@
       "dots/issue-241-overtime-v2-synthetic": false,
       "dots/issue-325-labor-settings-partial": false,
       "dots/issue-154-report-image-action-contract": false,
-      "dots/issue-154-super-admin-boundary": false,
+    "dots/issue-154-super-admin-boundary": false,
       "dots/issue-246-nextjs-disposition": false,
       "dots/issue-246-runtime-audit-deps": false,
       "dots/deps-bundle-analyzer-ws7": false,
@@ -69,6 +69,9 @@
       "dots/audit-verification-receipt-deadline": false,
       "dots/issue-152-weekly-audit-integration": false,
       "dots/issue-152-capacity-scope": false,
+      "dots/issue-278-record-staff-id": false,
+      "dots/issue-327-record-preflight-a11y": false,
+      "dots/issue-326-readonly-form-controls": false,
       "dots/issue-324-generated-snapshots": false
     }
   }
