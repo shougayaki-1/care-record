@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ArchiveFailure, encode, requireActive, requireCondition, sha256, type Store } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, encode, requireActive, requireCondition, sha256, type ObjectRef } from '@/utils/auditArchive/contracts';
 import { withinDeadline } from './deadline';
 
 const EVIDENCE_MAX_BYTES = 16 * 1024;
@@ -141,15 +141,18 @@ function verifyReadTarget(prepared: PreparedReceipt, now: number) {
   return pinned;
 }
 
+function sameRef(actual: ObjectRef, expected: ObjectRef) {
+  return actual.name === expected.name && actual.generation === expected.generation && actual.size === expected.size
+    && actual.digest === expected.digest;
+}
+
 function classifyReceipt(prepared: PreparedReceipt, receiptReadback: unknown, now: number) {
   const pinned = verifyReadTarget(prepared, now);
   const observed = readbackSchema.safeParse(receiptReadback);
   requireCondition(observed.success);
   const { ref: actual, bytes, checkedAt } = observed.data;
   const expected = pinned.ref;
-  requireCondition(actual.name === expected.name
-    && actual.generation === expected.generation && actual.size === expected.size && actual.digest === expected.digest
-    && String(bytes.length) === expected.size && checkedAt === pinned.checkedAt);
+  requireCondition(sameRef(actual, expected) && String(bytes.length) === expected.size && checkedAt === pinned.checkedAt);
   const receipt = decode(failureReceipt, bytes, expected.digest);
   requireCondition(receipt.environment === prepared.environment && receipt.runId === prepared.attempt.runId
     && receipt.attempt === prepared.attempt.attempt && time(receipt.createdAt) === prepared.attemptStarted
@@ -167,27 +170,80 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   return classifyReceipt(prepared, receiptReadback, now);
 }
 
-// Re-read one independently attested generation; this cannot create a receipt
-// or attest that the earlier observation actually happened. The caller must
-// supply both independent pins and a read-only, dedicated evidence reader.
+// A provider must expose a stream for one exact generation; a buffered Store
+// read cannot enforce the receipt limit while receiving the body.
+interface ScheduledReceiptReader {
+  open(ref: Readonly<ObjectRef>, options: { maxBytes: number; signal: AbortSignal }):
+    Promise<{ ref: ObjectRef; body: ReadableStream<Uint8Array> } | null>;
+}
+
+async function readReceiptBody(body: ReadableStream<Uint8Array>, expectedSize: number, expiresAt: number,
+  signal: AbortSignal) {
+  const stream = body.getReader();
+  const cancel = () => { void stream.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    ensureReadbackTime(expiresAt, signal);
+    // The fixed buffer is at most 16 KiB; a chunk that would overrun it is
+    // rejected before copying it. Do not buffer the remainder of the stream.
+    const bytes = Buffer.alloc(expectedSize);
+    let length = 0;
+    for (;;) {
+      const part = await stream.read();
+      ensureReadbackTime(expiresAt, signal);
+      if (part.done) break;
+      requireCondition(part.value.byteLength <= expectedSize - length);
+      bytes.set(part.value, length);
+      length += part.value.byteLength;
+    }
+    requireCondition(length === expectedSize);
+    return bytes;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+  }
+}
+
+function ensureReadbackTime(expiresAt: number, signal?: AbortSignal) {
+  requireActive(signal);
+  // The timer callback can be delayed by the host. Check monotonic time even
+  // if headers, body or classification finish before the callback runs.
+  if (performance.now() >= expiresAt) throw new ArchiveFailure('incomplete');
+}
+
+// This cannot issue a receipt or attest that the earlier observation happened.
+// The caller supplies independent pins and a dedicated, read-only streaming port.
 export async function reconcileScheduledFinish(windowProof: unknown, historyProof: unknown,
-  reader: Pick<Store, 'read'>, expectedEnvironment: unknown, now = Date.now(), signal?: AbortSignal) {
+  reader: ScheduledReceiptReader, expectedEnvironment: unknown, now = Date.now(), signal?: AbortSignal) {
   const prepared = prepareScheduledFinish(windowProof, historyProof, false, expectedEnvironment, now);
   if (prepared.status !== 'receipt_expected') return prepared;
   const pinned = verifyReadTarget(prepared, now);
-  let observed: Awaited<ReturnType<Store['read']>>;
+  const wallDeadline = Date.now() + READBACK_BUDGET_MS;
+  const expiresAt = performance.now() + READBACK_BUDGET_MS;
+  const maxBytes = Number(pinned.ref.size);
   try {
-    observed = await withinDeadline(
-      readSignal => reader.read(pinned.ref.name, pinned.ref.generation, readSignal),
-      Date.now() + READBACK_BUDGET_MS, signal,
-    );
+    const result = await withinDeadline(async readSignal => {
+      ensureReadbackTime(expiresAt, readSignal);
+      const observed = await reader.open(Object.freeze({ ...pinned.ref }), { maxBytes, signal: readSignal });
+      try {
+        ensureReadbackTime(expiresAt, readSignal);
+        if (observed === null) return { status: 'finish_unresolved' as const };
+        requireCondition(sameRef(observed.ref, pinned.ref));
+      } catch (error) {
+        if (observed) void observed.body.cancel().catch(() => {});
+        throw error;
+      }
+      const bytes = await readReceiptBody(observed.body, maxBytes, expiresAt, readSignal);
+      // checkedAt is the prior observation pinned in the independent history,
+      // not a clock reading supplied by the transport or this new read.
+      const status = classifyReceipt(prepared, { ref: observed.ref, bytes, checkedAt: pinned.checkedAt }, now);
+      ensureReadbackTime(expiresAt, readSignal);
+      return status;
+    }, wallDeadline, signal);
+    ensureReadbackTime(expiresAt, signal);
+    return result;
   } catch (error) {
     if (error instanceof ArchiveFailure) throw error;
     throw new ArchiveFailure('unavailable');
   }
-  requireActive(signal);
-  if (observed === null) return { status: 'finish_unresolved' as const };
-  // checkedAt is the separate prior observation pinned in the Actions history,
-  // not a clock reading supplied by the storage adapter or this new read.
-  return classifyReceipt(prepared, { ref: observed.ref, bytes: observed.bytes, checkedAt: pinned.checkedAt }, now);
 }
