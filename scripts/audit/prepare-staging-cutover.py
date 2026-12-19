@@ -4,9 +4,11 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import stat
 import uuid
 
 MANUAL = Path(__file__).resolve().parents[2] / "supabase/manual-migrations/20261025000001_audit_v2_cutover.sql"
@@ -46,7 +48,23 @@ def capture_ctes(capture):
     return before.replace(original, original.partition(" AND ")[2])
 
 
-def compile_guard(binding, release, manual, capture, now):
+def strict_json(raw):
+    def unique(pairs):
+        fields = dict(pairs)
+        require(len(fields) == len(pairs))
+        return fields
+
+    def reject_constant(_value):
+        raise ValueError("invalid_json_constant")
+
+    require(len(raw) <= 32768)
+    result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=reject_constant)
+    require(isinstance(result, dict))
+    return result
+
+
+def compile_guard(binding_raw, release_raw, manual, capture, now):
+    binding, release = strict_json(binding_raw), strict_json(release_raw)
     require(sha(manual) == MANUAL_SHA and sha(capture) == CAPTURE_SHA and manual.count(LOCK) == 1)
     require(manual.count(b"SET LOCAL lock_timeout = '5s';") == 1
             and manual.count(b"SET LOCAL statement_timeout = '30s';") == 1)
@@ -66,11 +84,13 @@ def compile_guard(binding, release, manual, capture, now):
     require(set(release) == {
         "schema", "scope", "provider_target_sha256", "capture_receipt_sha256", "source_cutover_sql_sha256",
         "cutover_uuid", "release_open_utc", "release_close_utc", "evidence", "database", "operator_role",
+        "capture_binding_sha256",
     } and release["schema"] == "care-staging-audit-cutover-approved-release:1"
         and release["scope"] == "isolated_staging_audit_exception_only"
         and release["provider_target_sha256"] == STAGING_TARGET
         and release["capture_receipt_sha256"] == binding["capture_receipt_sha256"]
-        and release["source_cutover_sql_sha256"] == MANUAL_SHA)
+        and release["source_cutover_sql_sha256"] == MANUAL_SHA
+        and release["capture_binding_sha256"] == sha(binding_raw))
     for field in ("database", "operator_role"):
         require(re.fullmatch(r"[a-z_][a-z_0-9]{0,62}", release[field]))
     evidence = release["evidence"]
@@ -80,7 +100,7 @@ def compile_guard(binding, release, manual, capture, now):
     require(cutover.version == 4 and str(cutover) == release["cutover_uuid"])
     start, end = utc(release["release_open_utc"]), utc(release["release_close_utc"])
     require(source <= start < end <= expiry and end - start <= timedelta(minutes=15) and now < end)
-    release_sha = sha(json.dumps(release, sort_keys=True, separators=(",", ":")).encode() + b"\n")
+    release_sha = sha(release_raw)
     guard = f"""
 -- The session settings bind reviewed evidence. Independently authenticate the
 -- provider endpoint before connecting, including TLS hostname verification.
@@ -118,8 +138,19 @@ $staging_audit_recovery_guard$;
     return before + lock + guard + after, release_sha
 
 
+def check_execution_approval(raw, sql, release_sha):
+    approval = strict_json(raw)
+    require(set(approval) == {"schema", "scope", "release_sha256", "candidate_sql_sha256"}
+            and approval["schema"] == "care-staging-audit-cutover-execution:1"
+            and approval["scope"] == "isolated_staging_audit_exception_only"
+            and approval["release_sha256"] == release_sha
+            and approval["candidate_sql_sha256"] == sha(sql))
+
+
 def read_bounded(path):
-    with path.open("rb") as stream:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode))
         contents = stream.read(32769)
     require(len(contents) <= 32768)
     return contents
@@ -130,10 +161,14 @@ def main():
     parser.add_argument("binding", type=Path)
     parser.add_argument("release", type=Path)
     parser.add_argument("capture_query", type=Path)
+    parser.add_argument("--execution-approval", type=Path)
     args = parser.parse_args()
-    sql, _ = compile_guard(json.loads(read_bounded(args.binding)), json.loads(read_bounded(args.release)),
-                           MANUAL.read_bytes(), read_bounded(args.capture_query), datetime.now(timezone.utc))
-    # Use a private output stream. No credential lookup, database or subprocess.
+    sql, release_sha = compile_guard(read_bounded(args.binding), read_bounded(args.release),
+                                     MANUAL.read_bytes(), read_bounded(args.capture_query), datetime.now(timezone.utc))
+    if args.execution_approval:
+        check_execution_approval(read_bounded(args.execution_approval), sql, release_sha)
+    # Standard output without approval is a review candidate only. Even an
+    # exact approval must come from an independently authenticated approver.
     sys.stdout.buffer.write(sql)
 
 
