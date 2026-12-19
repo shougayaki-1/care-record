@@ -8,8 +8,10 @@ import { ExpectedActionError, sanitizeDbError, sanitizeExternalError } from '@/u
 
 import { recordAuditEvent } from '@/utils/supabase/audit';
 import { assertOrgPermission, assertOrgRole, assertRecordPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
-import { randomUUID } from 'crypto';
 import { sanitizeUploadedImage } from '@/utils/uploadSecurity';
+import { recoverReportImageThroughMachine, storeReportImageThroughMachine, type ReportImageRecoveryState } from '@/utils/reportImageMachineWriter';
+import { isReportImageRecoveryEnabled } from '@/lib/env/server';
+import { logError } from '@/utils/log';
 import { MODEL_NAME } from '@/lib/ai/model';
 import { asJson, asJsonRecord, asNullableRpcArg } from '@/types/json';
 
@@ -389,6 +391,14 @@ async function getAccessibleReport(organizationId: string, reportId: string, act
   return { userId, report };
 }
 
+type ImageUploadPhase = 'storage' | 'metadata' | 'edit_recheck' | 'completion' | 'audit';
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DB_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function hasReportImageId(image: { id?: unknown } | null): image is { id: string } {
+  return typeof image?.id === 'string' && DB_UUID.test(image.id);
+}
+
 export async function uploadReportImage(formData: FormData) {
   return withActionResult('uploadReportImage', async () => {
     const organizationId = String(formData.get('organizationId') || '');
@@ -400,48 +410,129 @@ export async function uploadReportImage(formData: FormData) {
     if (report.status === 'approved') throw new ExpectedActionError('FORBIDDEN', '承認済み記録へ画像を追加できません');
 
     const sessionClient = await createSessionClient();
-    const { data: reservationId, error: reserveError } = await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
-    if (reserveError) throw sanitizeRpcError(reserveError, 'action.reports.reserve-image-upload', [
-      { databaseCode: 'P0001', databaseMessage: 'report_image_limit_exceeded', code: 'VALIDATION_ERROR', message: '画像は1記録あたり20件までです' },
-      { databaseCode: 'P0001', databaseMessage: 'report_image_rate_limited', code: 'RATE_LIMITED', message: '画像アップロードは1分あたり10件までです' },
-      { databaseCode: 'P0001', databaseMessage: 'approved_report_locked', code: 'FORBIDDEN', message: '承認済み記録へ画像を追加できません' },
-      { databaseCode: 'P0001', databaseMessage: 'access_denied', code: 'FORBIDDEN', message: '記録にアクセスできません' },
-    ]);
-    if (typeof reservationId !== 'string') throw new Error('画像アップロード予約を作成できませんでした');
+    const useDedicated = process.env.CARE_REPORT_IMAGE_WRITER_ENABLED === 'true';
+    const useRecovery = isReportImageRecoveryEnabled();
+    const attemptId = formData.get('imageAttemptId');
+    const unknown = () => new ExpectedActionError(
+      'UPLOAD_OUTCOME_UNKNOWN',
+      useRecovery ? '画像の保存結果を確認できませんでした。同じ画像を再送せず、保存結果を確認してください。'
+        : '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。',
+    );
 
-    let completed = false;
-    let storagePath: string | undefined;
+    const { data: reservationId, error: reserveError } = useRecovery
+      ? await (async () => {
+        if (typeof attemptId !== 'string' || !UUID_V4.test(attemptId)) {
+          throw new ExpectedActionError('VALIDATION_ERROR', '画面を再読み込みしてやり直してください。');
+        }
+        try {
+          return await sessionClient.rpc('reserve_report_image_machine_attempt',
+            { p_organization: organizationId, p_report: reportId, p_attempt: attemptId });
+        } catch {
+          throw unknown();
+        }
+      })()
+      : useDedicated
+        ? await sessionClient.rpc('reserve_report_image_machine', { p_organization: organizationId, p_report: reportId })
+        : await sessionClient.rpc('reserve_report_image_upload', { p_report_id: reportId });
+    if (reserveError) {
+      const safeErrors = [
+        { databaseCode: 'P0001', databaseMessage: 'report_image_limit_exceeded', code: 'VALIDATION_ERROR' as const, message: '画像は1記録あたり20件までです' },
+        { databaseCode: 'P0001', databaseMessage: 'report_image_rate_limited', code: 'RATE_LIMITED' as const, message: '画像アップロードは1分あたり10件までです' },
+        { databaseCode: 'P0001', databaseMessage: 'approved_report_locked', code: 'FORBIDDEN' as const, message: '承認済み記録へ画像を追加できません' },
+        { databaseCode: 'P0001', databaseMessage: 'access_denied', code: 'FORBIDDEN' as const, message: '記録にアクセスできません' },
+        { databaseCode: 'P0001', databaseMessage: 'previous_report_image_attempt_pending', code: 'VALIDATION_ERROR' as const, message: '前の画像の保存結果が未確定です。再送せず、前に送った画面で結果を確認してください。' },
+      ];
+      if (useRecovery && !safeErrors.some(rule => rule.databaseCode === reserveError.code && rule.databaseMessage === reserveError.message)) {
+        logError('report_image_upload_outcome_unknown', { phase: 'machine_reservation' });
+        throw unknown();
+      }
+      throw sanitizeRpcError(reserveError, 'action.reports.reserve-image-upload', safeErrors);
+    }
+    if (typeof reservationId !== 'string' || !UUID_V4.test(reservationId)) {
+      // A replay or unconfirmed reserve must never fall through to the writer.
+      if (useRecovery) throw unknown();
+      throw new Error('report_image_reservation_not_confirmed');
+    }
+
+    if (useDedicated) {
+      try {
+        const actor = await getAuthedUser();
+        if (actor.id !== userId) throw new Error('report_image_actor_changed');
+        const stored = await storeReportImageThroughMachine({
+          actor: sessionClient, organizationId, reportId, reservationId,
+          actorId: actor.id, actorSessionId: actor.sessionId, file,
+        });
+        if (stored.kind === 'complete') return { success: true, imageId: stored.imageId };
+        if (stored.kind === 'rejected') {
+          throw new ExpectedActionError('VALIDATION_ERROR', '画像を保存できませんでした。画像形式と記録の編集権限を確認してください。');
+        }
+      } catch (error) {
+        if (error instanceof ExpectedActionError) throw error;
+      }
+      // Failure after a possible claim/write never falls back to the old path.
+      logError('report_image_upload_outcome_unknown', { phase: 'machine_writer' });
+      throw unknown();
+    }
+
+    let phase: ImageUploadPhase | null = null;
     try {
       const sanitized = await sanitizeUploadedImage(file);
-
-      storagePath = `${organizationId}/${reportId}/${randomUUID()}.${sanitized.extension}`;
-      const { error: uploadError } = await sessionClient.storage
-        .from('report-images')
-        .upload(storagePath, sanitized.bytes, {
-          contentType: sanitized.contentType,
-          upsert: false,
-          cacheControl: '0',
-        });
-      if (uploadError) throw sanitizeExternalError(uploadError, 'action.reports.upload-image');
-
-      const { data: image, error: insertError } = await sessionClient
-        .from('report_images')
-        .insert({ report_id: reportId, storage_path: storagePath })
-        .select('id')
-        .single();
-      if (insertError || !image) {
-        await sessionClient.storage.from('report-images').remove([storagePath]);
-        storagePath = undefined;
-        throw sanitizeDbError(insertError || new Error('Image insert returned no ID'), 'action.reports.insert-image');
+      // A reservation has one deterministic object address. This ties the
+      // legacy write to a reservation for reconciliation, not authorization.
+      const storagePath = `${organizationId}/${reportId}/${reservationId}.${sanitized.extension}`;
+      const bucket = 'report-images';
+      phase = 'storage';
+      const { data: stored, error: storageError } = await sessionClient.storage.from(bucket).upload(storagePath, sanitized.bytes, {
+        contentType: sanitized.contentType,
+        upsert: false,
+        cacheControl: '0',
+      });
+      // storage-js copies the input into path; fullPath is the server's Key.
+      // Accept only the documented bucket/path form, not an echoed local path.
+      if (storageError !== null || stored?.path !== storagePath || stored.fullPath !== `${bucket}/${storagePath}`) {
+        throw new Error('report_image_storage_not_confirmed');
       }
 
+      phase = 'metadata';
+      let image: { id: string } | null = null;
+      try {
+        const { data, error } = await sessionClient
+          .from('report_images')
+          .insert({ report_id: reportId, storage_path: storagePath })
+          .select('id')
+          .single();
+        if (!error && hasReportImageId(data)) image = data;
+      } catch {
+        // The insert response can be lost; confirm only the original path below.
+      }
+      if (!image) {
+        try {
+          const { data, error } = await sessionClient
+            .from('report_images')
+            .select('id')
+            .eq('report_id', reportId)
+            .eq('storage_path', storagePath)
+            .maybeSingle();
+          if (!error && hasReportImageId(data)) image = data;
+        } catch {
+          // An unavailable read-back is not proof of either outcome.
+        }
+        if (!image) throw new Error('report_image_metadata_not_confirmed');
+        phase = 'edit_recheck';
+        const current = await getAccessibleReport(organizationId, reportId, 'edit');
+        if (current.userId !== userId || current.report.status === 'approved') {
+          throw new ExpectedActionError('FORBIDDEN', 'この記録への画像追加を確定できません');
+        }
+      }
+
+      phase = 'completion';
       const { error: finishError } = await sessionClient.rpc('finish_report_image_upload', {
         p_reservation_id: reservationId,
         p_completed: true,
       });
-      if (finishError) throw sanitizeDbError(finishError, 'action.reports.finish-image-upload');
-      completed = true;
+      if (finishError) throw finishError;
 
+      phase = 'audit';
       await recordAuditEvent({
         organizationId,
         actorId: userId,
@@ -452,14 +543,70 @@ export async function uploadReportImage(formData: FormData) {
         details: { imageId: image.id, originalContentType: file.type, storedContentType: sanitized.contentType, originalSize: file.size, storedSize: sanitized.bytes.length },
       });
       return { success: true, imageId: image.id };
+    } catch (error) {
+      if (phase === null) throw error;
+      // After a possible write, even a provider error is not a confirmed rollback.
+      // Log only this fixed phase, not the SDK result, identifiers or file.
+      logError('report_image_upload_outcome_unknown', { phase });
+      throw new ExpectedActionError('UPLOAD_OUTCOME_UNKNOWN', '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。');
     } finally {
-      if (!completed) {
-        await sessionClient.rpc('finish_report_image_upload', {
-          p_reservation_id: reservationId,
-          p_completed: false,
-        });
+      // Only release a reservation when no Storage write was even attempted.
+      // After that point rely on the existing bounded pending-reservation window.
+      if (phase === null) {
+        try {
+          const { error } = await sessionClient.rpc('finish_report_image_upload', {
+            p_reservation_id: reservationId,
+            p_completed: false,
+          });
+          if (error) throw error;
+        } catch {
+          // Do not hide the original validation rejection or log provider data.
+          logError('report_image_reservation_cancel_not_confirmed');
+        }
       }
     }
+  });
+}
+
+/** Explicit user-requested verification, never another upload. */
+export async function reconcileReportImageUpload(
+  organizationId: string, reportId: string, attemptId: string,
+): Promise<ActionResult<{ status: ReportImageRecoveryState }>> {
+  return withActionResult('reconcileReportImageUpload', async () => {
+    if (!isReportImageRecoveryEnabled()) return { status: 'unverified' };
+    if (!DB_UUID.test(organizationId) || !DB_UUID.test(reportId) || !UUID_V4.test(attemptId)) {
+      throw new ExpectedActionError('VALIDATION_ERROR', '画像の保存結果を確認できません。');
+    }
+    const { userId, report } = await getAccessibleReport(organizationId, reportId, 'edit');
+    if (report.status === 'approved') return { status: 'unverified' };
+    const actor = await getAuthedUser();
+    if (actor.id !== userId) return { status: 'unverified' };
+    return { status: await recoverReportImageThroughMachine({
+      actor: await createSessionClient(), organizationId, reportId, attemptId,
+      actorId: actor.id, actorSessionId: actor.sessionId,
+    }) };
+  });
+}
+
+/** Recovery summary only: no images, signed URLs or new audit event.
+ * Viewing the images still uses the audited getReportImages action. */
+export async function getReportImageUploadReviewCount(organizationId: string, reportId: string) {
+  return withActionResult('getReportImageUploadReviewCount', async () => {
+    const { userId, report } = await getAccessibleReport(organizationId, reportId, 'edit');
+    const viewer = await assertRecordPermission(organizationId, 'view', { reportId });
+    if (report.status === 'approved' || viewer.userId !== userId) {
+      throw new ExpectedActionError('FORBIDDEN', '画像追加の結果をこの画面で確認できません');
+    }
+
+    const sessionClient = await createSessionClient();
+    const { count, error } = await sessionClient
+      .from('report_images')
+      .select('id', { count: 'exact', head: true })
+      .eq('report_id', reportId);
+    if (error || count === null || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error('report_image_review_count_not_confirmed');
+    }
+    return { count };
   });
 }
 

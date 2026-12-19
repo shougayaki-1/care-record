@@ -66,6 +66,7 @@ jobs:
       - run: npm run lint -- --max-warnings=0
       - run: npm run security:service-role
       - run: npm run test:ci-scope
+      - run: node --test scripts/db/run-session-scope-ci.test.mjs
       - run: node --test scripts/audit/*.test.mjs
       - run: node --test scripts/backup/*.test.mjs
       - run: node --test scripts/security/*.test.mjs
@@ -172,6 +173,12 @@ jobs:
       - name: Stop local Supabase
         if: ${{ always() }}
         run: supabase stop --no-backup
+      - name: Restore tracked config after the disposable DB has stopped
+        run: git restore --source=HEAD --worktree -- supabase/config.toml
+      - name: Install locked dependencies for the HTTP authorization test
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Verify synthetic HTTP session and assignment boundaries
+        run: node scripts/db/run-session-scope-ci.mjs
 
   database-upgrade:
     name: Existing database migration upgrade

@@ -51,6 +51,8 @@ vi.mock('@/app/actions/reports', () => ({
   auditReportView: vi.fn().mockResolvedValue({ ok: true, data: undefined }),
   discardReportAutosave: vi.fn(),
   getReportImages: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+  getReportImageUploadReviewCount: vi.fn(),
+  reconcileReportImageUpload: vi.fn(),
   loadReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: null }),
   saveReportAutosave: vi.fn(),
   saveReport: vi.fn(),
@@ -106,8 +108,14 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { useRecordForm } from './useRecordForm';
-import { auditReportView, getReportImages, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, transitionReports } from '@/app/actions/reports';
+import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, transitionReports } from '@/app/actions/reports';
 afterEach(cleanup);
+
+function syntheticUploadEvent() {
+  const input = document.createElement('input');
+  Object.defineProperty(input, 'files', { value: [new File(['image'], 'test.png', { type: 'image/png' })] });
+  return { target: input } as React.ChangeEvent<HTMLInputElement>;
+}
 
 const report = (id: string, startAt: string) => ({
   data: {
@@ -128,6 +136,10 @@ describe('useRecordForm', () => {
     vi.clearAllMocks();
     vi.mocked(auditReportView).mockReset().mockResolvedValue({ ok: true, data: undefined });
     vi.mocked(getReportImages).mockReset().mockResolvedValue({ ok: true, data: [] });
+    vi.mocked(getReportImageUploadReviewCount).mockReset().mockResolvedValue({ ok: true, data: { count: 0 } });
+    vi.mocked(uploadReportImage).mockReset();
+    vi.mocked(reconcileReportImageUpload).mockReset();
+    window.sessionStorage.clear();
     vi.mocked(loadReportAutosave).mockReset().mockResolvedValue({ ok: true, data: null });
     testState.base = null;
     testState.valuesError = null;
@@ -357,13 +369,169 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(getReportImages).toHaveBeenCalledTimes(1));
     await act(async () => { result.current.handleAnswerChange('note', 'unsaved'); });
-    const input = document.createElement('input');
-    Object.defineProperty(input, 'files', { value: [new File(['image'], 'test.png', { type: 'image/png' })] });
-    await act(async () => { await result.current.handleImageUpload({ target: input } as React.ChangeEvent<HTMLInputElement>); });
+    await act(async () => { await result.current.handleImageUpload(syntheticUploadEvent()); });
     await waitFor(() => expect(getReportImages).toHaveBeenCalledTimes(2));
     expect(result.current.answers.note).toBe('unsaved');
     expect(result.current.isDirty).toBe(true);
     expect(testState.requestedReports).toEqual(['report-a']);
+  });
+
+  it.each(['typed response', 'response lost'])(
+    'keeps editing state and only fetches the count automatically on an uncertain %s', async response => {
+      if (response === 'typed response') {
+        vi.mocked(uploadReportImage).mockResolvedValueOnce({
+          ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN', message: 'fixture unconfirmed' },
+        });
+      } else {
+        vi.mocked(uploadReportImage).mockRejectedValueOnce(new Error('fixture transport detail'));
+      }
+      vi.mocked(getReportImageUploadReviewCount).mockResolvedValueOnce({ ok: true, data: { count: 2 } });
+      const { result } = renderHook(() => useRecordForm());
+      await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+      await waitFor(() => expect(result.current.imagesLoading).toBe(false));
+      await act(async () => {
+        result.current.handleAnswerChange('note', 'unsaved');
+        await result.current.handleImageUpload(syntheticUploadEvent());
+      });
+      expect(result.current.imageUploadReview).toMatchObject({ count: 2, galleryRequested: false });
+      expect(result.current.imageUploadBlocked).toBe(true);
+      expect(testState.showToast).toHaveBeenCalledExactlyOnceWith(
+        '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。', 'warning',
+      );
+      expect(getReportImageUploadReviewCount).toHaveBeenCalledExactlyOnceWith('organization-1', 'report-a');
+      expect(getReportImages).toHaveBeenCalledTimes(1);
+      expect(auditReportView).toHaveBeenCalledTimes(1);
+      expect(saveReport).not.toHaveBeenCalled();
+      expect(testState.requestedReports).toEqual(['report-a']);
+      expect(result.current.answers.note).toBe('unsaved');
+      expect(result.current.isDirty).toBe(true);
+
+      await act(async () => { await result.current.handleImageUpload(syntheticUploadEvent()); });
+      expect(uploadReportImage).toHaveBeenCalledTimes(1);
+      vi.mocked(getReportImages).mockResolvedValueOnce({ ok: true, data: [{ id: 'fixture-image', url: 'https://example.invalid/image' }] });
+      await act(async () => { result.current.reviewUploadedImages(); });
+      await waitFor(() => expect(result.current.imageUploadBlocked).toBe(false));
+      expect(getReportImages).toHaveBeenCalledTimes(2);
+      expect(result.current.images).toHaveLength(1);
+      expect(uploadReportImage).toHaveBeenCalledTimes(1);
+      expect(saveReport).not.toHaveBeenCalled();
+      expect(result.current.answers.note).toBe('unsaved');
+      expect(result.current.isDirty).toBe(true);
+    },
+  );
+
+  it('retains the same opaque attempt across reloads and only unblocks on explicit confirmation of publication', async () => {
+    vi.mocked(uploadReportImage).mockRejectedValueOnce(new Error('fixture lost response'));
+    const original = renderHook(() => useRecordForm({ imageRecoveryEnabled: true }));
+    const fixture = report('report-a', '2026-07-20T12:00:00Z');
+    await act(async () => { testState.reports.get('report-a')!.resolve(fixture); });
+    await waitFor(() => expect(original.result.current.imageUploadBlocked).toBe(false));
+    await act(async () => { await original.result.current.handleImageUpload(syntheticUploadEvent()); });
+    const attemptId = vi.mocked(uploadReportImage).mock.calls[0]?.[0].get('imageAttemptId');
+    expect(attemptId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(original.result.current.imageUploadBlocked).toBe(true);
+    expect(reconcileReportImageUpload).not.toHaveBeenCalled();
+    expect(getReportImageUploadReviewCount).not.toHaveBeenCalled();
+    original.unmount();
+
+    const { result } = renderHook(() => useRecordForm({ imageRecoveryEnabled: true }));
+    await waitFor(() => expect(result.current.imagePendingAttempt).toMatchObject({ id: attemptId, state: 'waiting' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(reconcileReportImageUpload).mockResolvedValueOnce({ ok: true, data: { status: 'waiting' } });
+    await act(async () => {
+      result.current.handleAnswerChange('note', 'unsaved');
+      await result.current.confirmImageUpload();
+      await result.current.handleImageUpload(syntheticUploadEvent());
+    });
+    expect(result.current.imageUploadBlocked).toBe(true);
+    expect(uploadReportImage).toHaveBeenCalledTimes(1);
+    vi.mocked(reconcileReportImageUpload).mockResolvedValueOnce({ ok: true, data: { status: 'published' } });
+    await act(async () => { await result.current.confirmImageUpload(); });
+    await waitFor(() => expect(result.current.imageUploadBlocked).toBe(false));
+    expect(reconcileReportImageUpload).toHaveBeenNthCalledWith(1, 'organization-1', 'report-a', attemptId);
+    expect(reconcileReportImageUpload).toHaveBeenNthCalledWith(2, 'organization-1', 'report-a', attemptId);
+    expect(result.current.answers.note).toBe('unsaved');
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('keeps a retired warning without retaining the expired correlation or calling the server', async () => {
+    const key = 'care-record:image-attempt:1:user-1:organization-1:report-a';
+    window.sessionStorage.setItem(key, JSON.stringify({
+      id: '00000000-0000-4000-8000-000000000123', startedAt: Date.now() - 11 * 60_000, state: 'waiting',
+    }));
+    const { result } = renderHook(() => useRecordForm({ imageRecoveryEnabled: true }));
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a','2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.imagePendingAttempt).toEqual({ state: 'expired' }));
+    expect(window.sessionStorage.getItem(key)).toBe('{"state":"expired"}');
+    await act(async () => { await result.current.confirmImageUpload(); });
+    expect(reconcileReportImageUpload).not.toHaveBeenCalled();
+    expect(result.current.imageUploadBlocked).toBe(true);
+    testState.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => { await result.current.dismissImageUploadAttempt(); });
+    expect(result.current.imageUploadBlocked).toBe(true);
+    await act(async () => { await result.current.dismissImageUploadAttempt(); });
+    expect(result.current.imageUploadBlocked).toBe(false);
+    expect(uploadReportImage).not.toHaveBeenCalled();
+  });
+
+  it('does not unblock image upload if neither the count nor the explicitly requested gallery loads', async () => {
+    vi.mocked(uploadReportImage).mockResolvedValueOnce({
+      ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN', message: 'fixture unconfirmed' },
+    });
+    vi.mocked(getReportImageUploadReviewCount).mockRejectedValueOnce(new Error('fixture count unavailable'));
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.imagesLoading).toBe(false));
+    await act(async () => { await result.current.handleImageUpload(syntheticUploadEvent()); });
+    expect(result.current.imageUploadReview).toMatchObject({ count: null, galleryRequested: false });
+    expect(result.current.imageUploadBlocked).toBe(true);
+    vi.mocked(getReportImages).mockRejectedValueOnce(new Error('fixture gallery unavailable'));
+    await act(async () => { result.current.reviewUploadedImages(); });
+    await waitFor(() => expect(result.current.imagesError).not.toBeNull());
+    expect(result.current.imageUploadBlocked).toBe(true);
+    expect(uploadReportImage).toHaveBeenCalledTimes(1);
+    expect(saveReport).not.toHaveBeenCalled();
+  });
+
+  it('keeps an ordinary rejected image upload distinct without refreshing attachments', async () => {
+    vi.mocked(uploadReportImage).mockResolvedValueOnce({
+      ok: false, error: { code: 'VALIDATION_ERROR', message: '画像を確認してください' },
+    });
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.imagesLoading).toBe(false));
+    await act(async () => { await result.current.handleImageUpload(syntheticUploadEvent()); });
+    expect(testState.showToast).toHaveBeenCalledExactlyOnceWith('画像を確認してください', 'error');
+    expect(result.current.imageUploadReview).toBeNull();
+    expect(result.current.imageUploadBlocked).toBe(false);
+    expect(getReportImages).toHaveBeenCalledTimes(1);
+    expect(getReportImageUploadReviewCount).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late uncertain outcome count after navigating to another record', async () => {
+    const pendingCount = deferred<{ ok: true; data: { count: number } }>();
+    vi.mocked(uploadReportImage).mockResolvedValueOnce({
+      ok: false, error: { code: 'UPLOAD_OUTCOME_UNKNOWN', message: 'fixture unconfirmed' },
+    });
+    vi.mocked(getReportImageUploadReviewCount).mockReturnValueOnce(pendingCount.promise);
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.imagesLoading).toBe(false));
+    let upload: Promise<void>;
+    await act(async () => { upload = result.current.handleImageUpload(syntheticUploadEvent()); });
+    await waitFor(() => expect(getReportImageUploadReviewCount).toHaveBeenCalledWith('organization-1', 'report-a'));
+    testState.search = 'reportId=report-b&draftKey=test-draft';
+    rerender();
+    await act(async () => { testState.reports.get('report-b')!.resolve(report('report-b', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.answers.note).toBe('report-b'));
+    await act(async () => {
+      pendingCount.resolve({ ok: true, data: { count: 2 } });
+      await upload!;
+    });
+    expect(result.current.imageUploadReview).toBeNull();
+    expect(result.current.imageUploadBlocked).toBe(false);
+    expect(testState.showToast).not.toHaveBeenCalled();
+    expect(uploadReportImage).toHaveBeenCalledTimes(1);
   });
 
   it('restores the complete autosaved form and clears its state only after a successful commit', async () => {

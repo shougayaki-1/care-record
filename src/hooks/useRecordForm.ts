@@ -8,7 +8,7 @@ import type { ChangeEvent } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 
 import {
-  uploadReportImage,
+  getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage,
 } from '@/app/actions/reports';
 import { getLinkedShifts, getShiftSuggestions } from '@/app/actions/reportShifts';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -25,6 +25,7 @@ import type {
 } from './recordForm/types';
 import { useRecordAutosave, type RecordAutosaveValues } from './recordForm/useRecordAutosave';
 import { useRecordImages } from './recordForm/useRecordImages';
+import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
 import { useRecordActions } from './recordForm/useRecordActions';
 
@@ -166,7 +167,7 @@ function shiftReducer(state: ShiftState, action: ShiftAction): ShiftState {
   }
 }
 
-export function useRecordForm() {
+export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryEnabled?: boolean } = {}) {
   const router = useRouter();
   const { clientId } = useParams();
   const searchParams = useSearchParams();
@@ -379,6 +380,51 @@ export function useRecordForm() {
     generation: readyLoad?.generation,
   });
 
+  const [uploadReview, setUploadReview] = useState<{
+    scope: string;
+    reportId: string;
+    count: number | null;
+    galleryRequested: boolean;
+  } | null>(null);
+  const imageUploadReview = uploadReview?.scope === recordScopeKey && uploadReview.reportId === currentReportId
+    ? uploadReview
+    : null;
+  const imageAttempt = useReportImageAttempt(userId, currentOrg?.id, currentReportId);
+  const imageUploadBlocked = Boolean(imageAttempt.entry || (imageRecoveryEnabled && (!imageAttempt.ready || !imageAttempt.available))
+    || (imageUploadReview && (!imageUploadReview.galleryRequested || imagesLoading || imagesError != null)));
+  const confirmImageUpload = useCallback(async () => {
+    if (!imageRecoveryEnabled || !imageAttempt.entry || !currentOrg || !currentReportId || isRunning() || externalPending.current) return;
+    const attempt = imageAttempt.recheck(imageAttempt.entry);
+    if (!attempt) return;
+    await run(async (isCurrent) => {
+      const outcome = await readActionResult(reconcileReportImageUpload(currentOrg.id, currentReportId, attempt.id))
+        .catch(() => ({ status: 'unverified' as const }));
+      imageAttempt.update(attempt, outcome.status === 'published' ? 'clear' : outcome.status);
+      if (outcome.status === 'published' && isCurrent()) retryImages();
+      return outcome.status;
+    }, {
+      successMessage: state => state === 'published' ? '保存された画像を確認しました'
+        : state === 'waiting' ? '画像はまだ確定していません。少し待ってからもう一度確認してください。'
+          : '画像は確認できませんでした。同じ画像は再送しないでください。',
+      successSeverity: state => state === 'published' ? 'success' : 'warning',
+      errorMessage: '画像の保存結果を確認できませんでした。',
+    });
+  }, [imageRecoveryEnabled, imageAttempt, currentOrg, currentReportId, isRunning, run, retryImages]);
+  const dismissImageUploadAttempt = useCallback(async () => {
+    const entry = imageAttempt.entry;
+    if (!entry || entry.state === 'waiting' || isRunning() || externalPending.current) return;
+    if (await confirm({
+      message: 'この確認を閉じても、未確認の画像は確定・削除されません。同じ画像を再送せず、別の画像を追加する場合だけ進んでください。',
+      confirmText: '同じ画像は再送しない',
+    })) imageAttempt.update(entry, 'clear');
+  }, [imageAttempt, isRunning, confirm]);
+  const reviewUploadedImages = useCallback(() => {
+    if (!imageUploadReview || imagesLoading || isRunning()) return;
+    setUploadReview({ ...imageUploadReview, galleryRequested: true });
+    // Only the user's explicit request can refresh the audited image gallery.
+    retryImages();
+  }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
+
   const {
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
@@ -483,18 +529,60 @@ export function useRecordForm() {
   }, []);
 
   const handleImageUpload = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
-    if (!currentReportId || !e.target.files?.length || isRunning() || externalPending.current) return;
+    if (!currentReportId || !e.target.files?.length || imageUploadBlocked || isRunning() || externalPending.current) return;
     const file = e.target.files[0];
+    e.target.value = '';
     await run(async (isCurrent) => {
       if (!currentOrg) throw new Error('事業所が選択されていません');
+      setUploadReview(null);
       const formData = new FormData();
       formData.set('organizationId', currentOrg.id);
       formData.set('reportId', currentReportId);
       formData.set('file', file);
-      await readActionResult(uploadReportImage(formData));
-      if (isCurrent()) retryImages();
-    }, { successMessage: '画像をアップロードしました', errorMessage: 'アップロード失敗' });
-  }, [currentOrg, currentReportId, isRunning, retryImages, run]);
+      const attempt = imageRecoveryEnabled ? imageAttempt.begin() : null;
+      if (imageRecoveryEnabled && !attempt) throw new Error('このタブでは保存結果を引き継げないため、画像を送信していません。');
+      if (attempt) formData.set('imageAttemptId', attempt.id);
+      // A dropped Action response does not establish that the upload did not run.
+      const result = await uploadReportImage(formData).catch(() => null);
+      if (attempt) {
+        // Only definitive success or a known rejection before a write clears the
+        // tab marker. Other replies/transport errors leave it available to check.
+        if (result?.ok || (result && !result.ok
+          && ['VALIDATION_ERROR', 'RATE_LIMITED', 'FORBIDDEN', 'NOT_FOUND', 'UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(result.error.code))) {
+          imageAttempt.update(attempt, 'clear');
+          await readActionResult(Promise.resolve(result));
+          if (isCurrent()) retryImages();
+          return 'uploaded' as const;
+        }
+        return 'unknown' as const;
+      }
+      if (result !== null && (result.ok || result.error.code !== 'UPLOAD_OUTCOME_UNKNOWN')) {
+        await readActionResult(Promise.resolve(result));
+        if (isCurrent()) retryImages();
+        return 'uploaded' as const;
+      }
+      if (!isCurrent()) return 'unknown' as const;
+      // Refresh only the current attachment count. Never resend or automatically
+      // open the gallery (which signs URLs and appends a normal image-view audit).
+      const reviewCount = await readActionResult(getReportImageUploadReviewCount(currentOrg.id, currentReportId)).catch(() => null);
+      if (isCurrent()) {
+        setUploadReview({
+          scope: recordScopeKey,
+          reportId: currentReportId,
+          count: reviewCount?.count ?? null,
+          galleryRequested: false,
+        });
+      }
+      return 'unknown' as const;
+    }, {
+      successMessage: outcome => outcome === 'uploaded'
+        ? '画像をアップロードしました'
+        : imageRecoveryEnabled ? '画像の保存結果が未確定です。同じ画像を再送せず、保存結果を確認してください。'
+          : '画像の保存結果を確認できませんでした。再送の前に画像一覧を確認してください。',
+      successSeverity: outcome => outcome === 'uploaded' ? 'success' : 'warning',
+      errorMessage: 'アップロード失敗',
+    });
+  }, [currentOrg, currentReportId, imageUploadBlocked, imageRecoveryEnabled, imageAttempt, isRunning, recordScopeKey, retryImages, run]);
 
   const handleAiExtracted = useCallback((result: ExtractionResult) => {
     const filled = new Set(Object.keys(result.values));
@@ -587,7 +675,10 @@ export function useRecordForm() {
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
-    handleImageUpload, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
+    imagePendingAttempt: imageAttempt.entry, confirmImageUpload, dismissImageUploadAttempt,
+    imageRecoveryStorageUnavailable: imageRecoveryEnabled && !!currentReportId && imageAttempt.ready && !imageAttempt.available,
+    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,

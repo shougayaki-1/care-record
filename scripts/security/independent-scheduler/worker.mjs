@@ -1,3 +1,5 @@
+import { hasRecentCollection, isRecentCompletedMonitorRun } from '../monitor-run-evidence.mjs';
+
 const API = 'https://api.github.com/repos/shougayaki-1/care-record';
 const HEADERS = { accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'care-record-security-scheduler' };
 
@@ -30,7 +32,7 @@ async function readJson(response) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export async function run(env, fetcher = fetch, now = Date.now()) {
+export async function run(env, fetcher = fetch, clock = Date.now) {
   let failure = false;
   const githubHeaders = { ...HEADERS, authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN || ''}` };
   try {
@@ -38,11 +40,11 @@ export async function run(env, fetcher = fetch, now = Date.now()) {
     if (!Array.isArray(runs.workflow_runs)) throw new Error('invalid_runs');
     let healthy = false;
     for (const run of runs.workflow_runs) {
-      const time = Date.parse(run.created_at);
-      if (!Number.isSafeInteger(run.id) || run.head_branch !== 'main' || run.status !== 'completed' || !['workflow_dispatch', 'schedule'].includes(run.event) || !Number.isFinite(time) || time > now || now - time > 20 * 60000) continue;
+      if (!isRecentCompletedMonitorRun(run, clock())) continue;
       const jobs = await readJson(await request(fetcher, `${API}/actions/runs/${run.id}/jobs?per_page=100`, { headers: githubHeaders }));
       if (!Array.isArray(jobs.jobs)) throw new Error('invalid_jobs');
-      if (jobs.jobs.some(job => job.name === 'monitor (production)' && job.conclusion === 'success' && Array.isArray(job.steps) && job.steps.some(step => step.name === 'Collect counts and deliver pending alerts' && step.conclusion === 'success'))) { healthy = true; break; }
+      // A valid collection can complete while the job evidence is being read.
+      if (hasRecentCollection(run, jobs.jobs, 'production', clock())) { healthy = true; break; }
     }
     if (!healthy) failure = true;
   } catch { failure = true; }

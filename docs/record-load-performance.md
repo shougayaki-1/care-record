@@ -8,6 +8,10 @@
 
 ユーザー・事業所・利用者・記録・シフト・区間・draftKey を読み込みscopeに含め、離脱・切替時は世代/cleanupで古い結果を破棄する。再読み込みが成功した後も前の世代の画像を表示しない。マスタ・本文・署名URLの永続キャッシュは追加していない。権限失効や事業所切替を跨ぐキャッシュの導入は今回の範囲外とし、毎回RLSとActionの認可を検証する。RLS・permissions・監査Action自体の変更はない。
 
+### 詳細ルートの再訪時
+
+`/app/record` のルート用スケルトンは記録開始ページのルートグループに限定し、詳細ではページ内の読み込み状態を表示する。詳細へ再訪する際に表示されるキャッシュ済みのレイアウト用スケルトンで、本文初期化が余分に待たされるのを避けるため。公開URL、ルートの認証、本文・画像の監査、データを取得し直す順序は変更しない。
+
 ## 計測
 
 ブラウザの User Timing に固定名だけを記録する。`record-load:base` / `report` / `values` / `actual-staffs` / `audit` / `images` が各取得段階、`ready` が初期化、`body-visible` が初期化開始からフォームを含む次のanimation frameまでの時間。取得結果、ID、氏名、本文、署名URLは記録・送信しない。同名の過去measureを消し、各段階1件だけ保持する。クリックからルーターのマウントまでの時間は `body-visible` に含まれないため、ブラウザ側でクリック前に時刻を取得して別に計測する。
@@ -25,6 +29,32 @@ performance.getEntriesByType('measure')
 - 画像0枚/3枚、通常回線/モバイル相当回線を比較する。各条件20回以上測り、ソート後の `ceil(n * percentile) - 1` の値をp50/p95とする。外れ値・失敗試行を黙って除外しない。
 - Network/Performance traceからDB/API/Action/描画時間を確認する。traceには機密データが含まれ得るため、合成データだけで採取し、PRには固定名の所要時間と集計だけを残す。
 - 画像取得だけを遅延・失敗させ、本文・承認操作が待機しないこと、再試行で本文編集を失わないことを検証する。`report.view` と `report_image.view` の監査件数・対象を専用DBで照合する。
+
+### 合成計測値の集計（オフライン）
+
+ブラウザ側で「クリック直前→フォーム操作可能」だけを測り、タイミング以外は保存しない。次の入力は形式例であり、性能測定の証跡ではない。コミットSHAは実際にビルドした各SHAに置き換える。
+
+```json
+{
+  "version": 1,
+  "dataset": "synthetic-local",
+  "baselineSha": "1111111111111111111111111111111111111111",
+  "candidateSha": "2222222222222222222222222222222222222222",
+  "samples": [
+    { "variant": "baseline", "visit": "cold", "images": 0, "network": "normal", "result": "ok", "elapsedMs": 123 },
+    { "variant": "candidate", "visit": "cold", "images": 0, "network": "normal", "result": "failed", "elapsedMs": null }
+  ]
+}
+```
+
+`visit` は `cold` / `warm`、`images` は 0 / 3、`network` は `normal` / `mobile`。8条件について、同じ事前固定の条件で2つの版を測る。成功した試行は正のミリ秒、失敗は `failed` と `null` にする。失敗を採り直した場合でも、当初の失敗行を削除しない。再計測するなら理由と別runであることを残し、データを混ぜない。手順の同一性はツールでは検証できないため、端末、ブラウザ・版、buildモード、合成fixture、回線設定、測定日を別に記録する。実データ、URL、ユーザー・記録ID、署名URL、traceを入力に含めない。
+
+```sh
+node scripts/testing/record-load-summary.mjs <合成計測JSONのパス>
+node --test scripts/ci/record-load-summary.test.mjs
+```
+
+出力は条件・版ごとの成功数、失敗数、成功試行のp50/p95、比較可能なペアのp95短縮率。片方の成功試行が20件未満、または失敗がある条件は短縮率を判定しない（終了コード2）。形式不正は1、全条件比較可能は0で、0自体は30%短縮や受け入れの成功を意味しない。30%未達は各条件の `targetObserved: false` で残す。監査照合、画像失敗からの復帰、切替時の再取得は別検証であり、この集計はブラウザやDBを起動しない。
 
 ## 検証状況
 

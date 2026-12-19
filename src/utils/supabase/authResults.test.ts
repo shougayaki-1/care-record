@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
 import { withActionResult } from '@/utils/errors';
+import { EMPTY_PERMISSIONS, type RecordScope } from '@/utils/permissions';
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), user: vi.fn(), session: vi.fn(), log: vi.fn() }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => [], set: vi.fn() }) }));
@@ -24,10 +25,10 @@ afterAll(() => vi.unstubAllEnvs());
 
 function row(data: unknown, error: unknown = null) {
   const result = { data, error };
-  const query = { select: vi.fn(), eq: vi.fn(), is: vi.fn(), gte: vi.fn(), gt: vi.fn(),
+  const query = { select: vi.fn(), eq: vi.fn(), is: vi.fn(), gte: vi.fn(), gt: vi.fn(), in: vi.fn(),
     maybeSingle: vi.fn().mockResolvedValue(result),
     then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve) };
-  for (const method of [query.select, query.eq, query.is, query.gte, query.gt]) method.mockReturnValue(query);
+  for (const method of [query.select, query.eq, query.is, query.gte, query.gt, query.in]) method.mockReturnValue(query);
   return query;
 }
 
@@ -102,5 +103,68 @@ describe('super-admin identity is separate from organization ownership', () => {
     await expect(withActionResult('super-admin', () => auth.assertSuperAdmin())).resolves.toEqual({ ok: true, data: { userId: 'user-1' } });
     expect(profile.select).toHaveBeenCalledWith('role');
     expect(profile.eq).toHaveBeenCalledWith('id', 'user-1');
+  });
+});
+
+describe('shift write scope matches the existing database policy', () => {
+  function mockMember(scope: RecordScope, action: 'view' | 'create' | 'edit') {
+    const permissions = { ...EMPTY_PERMISSIONS, shifts: { ...EMPTY_PERMISSIONS.shifts, [action]: scope } };
+    mocks.from.mockReturnValueOnce(row({ session_hash: 'synthetic' }))
+      .mockReturnValueOnce(row({ role: 'member' }))
+      .mockReturnValueOnce(row([{ organization_roles: { permissions } }]));
+  }
+
+  describe.each(['create', 'edit'] as const)('%s', action => {
+    const target = action === 'create' ? { clientId: 'client-1' } : { shiftId: 'shift-1' };
+    function writeResult() {
+      return withActionResult('shift-write', () => auth.assertShiftPermission('org-1', action, { ...target, requireAllScope: true }));
+    }
+    function mockTarget() {
+      if (action === 'edit') {
+        mocks.from.mockReturnValueOnce(row([{ id: 'shift-1', client_id: 'client-1' }]));
+      }
+      mocks.from.mockReturnValueOnce(row({ id: 'staff-1' }));
+    }
+
+    it.each(['assigned', 'none'] as const)('denies scope %s regardless of assignment', async scope => {
+      mockMember(scope, action);
+      mockTarget();
+      await expect(writeResult()).resolves.toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+      expect(mocks.from).not.toHaveBeenCalledWith('assignments');
+    });
+
+    it('allows an in-organization member with all scope', async () => {
+      mockMember('all', action);
+      mockTarget();
+      await expect(writeResult()).resolves.toMatchObject({
+        ok: true, data: { userId: 'user-1', organizationId: 'org-1', clientIds: ['client-1'] },
+      });
+      expect(mocks.from).not.toHaveBeenCalledWith('assignments');
+    });
+
+    it('requires membership in the requested organization', async () => {
+      mocks.from.mockReturnValueOnce(row({ session_hash: 'synthetic' })).mockReturnValueOnce(row(null));
+      await expect(writeResult()).resolves.toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+      expect(mocks.from).not.toHaveBeenCalledWith('organization_member_roles');
+    });
+  });
+
+  it.each([true, false])('keeps the assigned edit scope of the existing single-sync guard (assigned: %s)', async assigned => {
+    mockMember('assigned', 'edit');
+    mocks.from.mockReturnValueOnce(row([{ id: 'shift-1', client_id: 'client-1' }]))
+      .mockReturnValueOnce(row(null)).mockReturnValueOnce(row(null))
+      .mockReturnValueOnce(row(assigned ? [{ client_id: 'client-1' }] : []));
+    const result = await withActionResult('single-shift-sync', () => auth.assertShiftPermission('org-1', 'edit', { shiftId: 'shift-1' }));
+    expect(result.ok).toBe(assigned);
+    expect(mocks.from).toHaveBeenCalledWith('assignments');
+  });
+
+  it.each([true, false])('retains assigned read scope (assigned: %s)', async assigned => {
+    mockMember('assigned', 'view');
+    mocks.from.mockReturnValueOnce(row(null)).mockReturnValueOnce(row(null))
+      .mockReturnValueOnce(row(assigned ? [{ client_id: 'client-1' }] : []));
+    const result = await withActionResult('shift-view', () => auth.assertShiftPermission('org-1', 'view', { clientId: 'client-1' }));
+    expect(result.ok).toBe(assigned);
+    expect(mocks.from).toHaveBeenCalledWith('assignments');
   });
 });

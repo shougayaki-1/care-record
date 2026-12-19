@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path TO public, extensions;
-SELECT no_plan();
+SELECT plan(12);
 
 INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
 VALUES
@@ -25,17 +25,18 @@ INSERT INTO public.user_session_activity(session_hash,auth_session_id,user_id,la
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims','{"sub":"e1540000-0000-4000-8000-000000000001","role":"authenticated","session_id":"issue154-owner-session"}',true);
+SELECT is((SELECT count(*) FROM public.clients WHERE id='e1540000-0000-4000-8000-000000000020'),1::bigint,'owner can read fixture client');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='e1540000-0000-4000-8000-000000000040'),1::bigint,'owner can read fixture report');
 SELECT is((SELECT count(*) FROM public.report_values WHERE report_id='e1540000-0000-4000-8000-000000000040'),1::bigint,'owner can read fixture values');
 SELECT is((SELECT count(*) FROM public.report_images WHERE report_id='e1540000-0000-4000-8000-000000000040'),1::bigint,'owner can read fixture image metadata');
-SELECT todo_start('Issue #210: storage policy resolves name to clients.name');
-SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id='report-images' AND name LIKE 'e1540000-%'),1::bigint,'owner can read fixture storage object');
-SELECT todo_end();
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id='report-images' AND name='e1540000-0000-4000-8000-000000000010/e1540000-0000-4000-8000-000000000040/e1540000-0000-4000-8000-000000000050.webp'),1::bigint,'owner can read fixture storage object');
 SELECT set_config('request.jwt.claims','{"sub":"e1540000-0000-4000-8000-000000000002","role":"authenticated","session_id":"issue154-admin-session"}',true);
+SELECT is((SELECT role FROM public.profiles WHERE id='e1540000-0000-4000-8000-000000000002'),'super_admin'::text,'active platform admin can read their own role');
+SELECT is((SELECT count(*) FROM public.clients WHERE id='e1540000-0000-4000-8000-000000000020'),0::bigint,'unaffiliated super-admin cannot read fixture client');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='e1540000-0000-4000-8000-000000000040'),0::bigint,'unaffiliated super-admin cannot read reports');
 SELECT is((SELECT count(*) FROM public.report_values WHERE report_id='e1540000-0000-4000-8000-000000000040'),0::bigint,'unaffiliated super-admin cannot read values');
 SELECT is((SELECT count(*) FROM public.report_images WHERE report_id='e1540000-0000-4000-8000-000000000040'),0::bigint,'unaffiliated super-admin cannot read image metadata');
-SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id='report-images' AND name LIKE 'e1540000-%'),0::bigint,'unaffiliated super-admin cannot select storage object');
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id='report-images' AND name='e1540000-0000-4000-8000-000000000010/e1540000-0000-4000-8000-000000000040/e1540000-0000-4000-8000-000000000050.webp'),0::bigint,'unaffiliated super-admin cannot select storage object');
 SELECT throws_ok($$ SELECT public.save_report_autosave_authorized('e1540000-0000-4000-8000-000000000010','e1540000-0000-4000-8000-000000000020','e1540000-0000-4000-8000-000000000040','e1540000-0000-4000-8000-000000000060',0,0,'{}'::jsonb) $$,'42501','permission_denied','unaffiliated super-admin cannot write through autosave RPC');
 RESET ROLE;
 SELECT * FROM finish();
