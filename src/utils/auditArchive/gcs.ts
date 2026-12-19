@@ -1,6 +1,5 @@
 import 'server-only';
 import { getStorage } from '@/utils/gcs/upload';
-import type { Storage } from '@google-cloud/storage';
 import { ArchiveFailure, MAX_BYTES, decimal, requireActive, sha256, type Store, type ObjectRef } from './contracts';
 
 // The installed storage SDK coerces File({generation: string}) to Number.
@@ -21,7 +20,9 @@ export async function boundedBody(response: Response): Promise<Buffer> {
   } finally { await reader.cancel(); }
   return Buffer.concat(parts);
 }
-export function createArchiveStore(bucket: string, writablePrefix: string, storage: Storage = getStorage()): Store {
+type ArchiveStorageAuth = { authClient: { getRequestHeaders(url: string): Promise<Record<string, string>> } };
+
+export function createArchiveStore(bucket: string, writablePrefix: string | null, storage: ArchiveStorageAuth = getStorage()): Store {
   async function request(url: URL, init?: RequestInit, signal?: AbortSignal) {
     requireActive(signal);
     const auth = await storage.authClient.getRequestHeaders(url.toString());
@@ -55,13 +56,13 @@ export function createArchiveStore(bucket: string, writablePrefix: string, stora
     return { bytes, ref };
   }
   return {
-    async list(prefix, cursor) {
+    async list(prefix, cursor, signal) {
       const url = new URL(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o`);
       url.searchParams.set('prefix', prefix);
       url.searchParams.set('maxResults', '1000');
       url.searchParams.set('fields', 'items(name),nextPageToken');
       if (cursor) url.searchParams.set('pageToken', cursor);
-      const response = await request(url);
+      const response = await request(url, undefined, signal);
       if (!response.ok) throw new ArchiveFailure('unavailable');
       const body = JSON.parse((await boundedBody(response)).toString()) as { items?: { name: string }[]; nextPageToken?: string };
       if ((body.items && !Array.isArray(body.items)) || (body.nextPageToken && typeof body.nextPageToken !== 'string')) throw new ArchiveFailure('mismatch');
@@ -72,7 +73,7 @@ export function createArchiveStore(bucket: string, writablePrefix: string, stora
     read,
     async create(name, bytes, signal) {
       requireActive(signal);
-      if (!name.startsWith(writablePrefix) || bytes.length > MAX_BYTES) throw new ArchiveFailure('mismatch');
+      if (writablePrefix === null || !name.startsWith(writablePrefix) || bytes.length > MAX_BYTES) throw new ArchiveFailure('mismatch');
       const url = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
       url.searchParams.set('uploadType', 'media');
       url.searchParams.set('name', name);

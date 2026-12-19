@@ -339,3 +339,18 @@ export async function archiveHealth(store: Store, control: Control, now = Date.n
   const incomplete = state.latestKind !== 'complete';
   return { critical: stale || incomplete, category: stale ? 'archive_stale' : incomplete ? 'archive_incomplete' : 'archive_current' };
 }
+
+// Reconcile a particular preparation run from the independent store. A
+// provisional inventory is never reported as a complete v2 archive.
+export async function readPreparationInventory(store: Store, control: Control, run: string) {
+  requireCondition(control.environment === 'staging' && control.cutoverId === 'pre-cutover'
+    && !control.baselineFinalized && control.baseline === null);
+  const deadline = Date.now() + 40_000;
+  const state = freshState();
+  await recover(store, control, state, deadline);
+  requireCondition(state.latestKind === 'inventory' && state.latestRef);
+  const saved = await readCurrentExactArchiveObject(store, state.latestRef);
+  const manifest = manifestSchema.parse(JSON.parse(saved.bytes.toString()));
+  requireCondition(Date.now() < deadline && manifest.kind === 'inventory' && manifest.run === run);
+  return { receipt: state.latestRef, v1Count: manifest.v1Count, v1Digest: manifest.v1Digest };
+}

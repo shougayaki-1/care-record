@@ -1,0 +1,75 @@
+name: Staging audit archive manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Approved Staging archive operation
+        required: true
+        type: choice
+        options: [issue-control, publish, read-back]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  archive:
+    if: >-
+      vars.AUDIT_STAGING_MANUAL_WORKFLOW_ENABLED == 'true' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'shougayaki-1/care-record' &&
+      github.repository_id == '1124644137' &&
+      github.repository_owner_id == '110275428' &&
+      github.actor_id == '110275428' &&
+      github.triggering_actor == github.actor &&
+      github.run_attempt == '1' &&
+      github.ref == vars.AUDIT_STAGING_MANUAL_REF &&
+      startsWith(github.ref, 'refs/heads/dots/staging-audit-') &&
+      github.sha == vars.AUDIT_STAGING_MANUAL_SHA &&
+      github.workflow_ref == format('shougayaki-1/care-record/.github/workflows/audit-archive-staging-once.yml@{0}', github.ref) &&
+      contains(fromJSON('["issue-control","publish","read-back"]'), inputs.command)
+    runs-on:
+      group: ${{ inputs.command == 'issue-control' && 'care-record-audit-staging-control' || inputs.command == 'publish' && 'care-record-audit-staging-writer' || 'care-record-audit-staging-verifier' }}
+    environment: ${{ inputs.command == 'issue-control' && 'staging-audit-control' || inputs.command == 'publish' && 'staging-audit-writer' || 'staging-audit-verifier' }}
+    timeout-minutes: 5
+    concurrency:
+      group: care-record-staging-audit-manual
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require protected environment approval
+        env:
+          APPROVED: ${{ vars.AUDIT_STAGING_ROLE_ENABLED }}
+        run: test "$APPROVED" = true
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install approved dependencies from the runner cache
+        run: npm ci --offline --ignore-scripts --no-audit --no-fund
+      - name: Run the protected Staging operation
+        env:
+          COMMAND: ${{ inputs.command }}
+          AUDIT_STAGING_MANUAL_ENABLED: ${{ vars.AUDIT_STAGING_ROLE_ENABLED }}
+          AUDIT_STAGING_PROTECTED_WRITER: ${{ vars.AUDIT_STAGING_PROTECTED_WRITER }}
+          APP_ENV: staging
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          EXPECTED_GCP_PROJECT_ID: ${{ vars.EXPECTED_GCP_PROJECT_ID }}
+          GCS_AUDIT_BUCKET: ${{ vars.GCS_AUDIT_BUCKET }}
+          GCS_AUDIT_LEGACY_BUCKET: ${{ vars.GCS_AUDIT_LEGACY_BUCKET }}
+          AUDIT_ARCHIVE_MODE: ${{ vars.AUDIT_ARCHIVE_MODE }}
+          AUDIT_CONTROL_OBJECT: ${{ vars.AUDIT_CONTROL_OBJECT }}
+          AUDIT_CONTROL_GENERATION: ${{ vars.AUDIT_CONTROL_GENERATION }}
+          AUDIT_CONTROL_SHA256: ${{ vars.AUDIT_CONTROL_SHA256 }}
+          AUDIT_CONTROL_SIZE: ${{ vars.AUDIT_CONTROL_SIZE }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+        run: |
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          run_dir="/run/care-record/audit-staging/$GITHUB_RUN_ID"
+          node --conditions=react-server --import tsx scripts/audit/staging-archive.mts \
+            "$COMMAND" "$run_dir/policy.json" "$run_dir/request.json" "$run_dir/result.json"
