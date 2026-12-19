@@ -92,3 +92,25 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 未登録の cron を検査する。検証 worker の unit 試験は、同じ receipt キーに成功を名乗る
 既存 object があっても採用・上書きしないことを確認する。これらは実保存・独立読戻し・
 正式成功 receipt の受入証跡ではない。
+
+### 正式成功 receipt の提案仕様
+
+`successReceipt.ts` は検証済みの保全結果と独立したアーカイブ再生結果から、
+`audit-verification-success:1` の期待 bytes を決める。格納候補は
+`verification/<environment>/runs/<runId>/<attempt>.json`。内容は次の値に固定する。
+
+- 環境、GitHub run / attempt、実開始・完了時刻、DB snapshot run、cutover ID。
+- 最終 control・baseline・complete manifest の name、generation、size、SHA-256 と manifest ordinal。
+- 固定 v1 の件数・digest・再計算件数、v2 全行の累積 digest、全 scope の固定 head commitment、
+  ページ数と最終ページ受領。過去の v1 判定は `unresolved` を維持する。
+
+検査アダプタは既存の snapshot・保全比較を実行し、別の読取り主体から最新 complete
+manifest までの系列と全 chunk を再生する。固定 pin と一致した現行 generation を receipt
+読戻しの前後で確認する。共通の全量照合を使い、未保全の tail、異常のある v1、再計算
+不足、最終ページ未受領、古い generation、異なる attempt、候補・非成功 receipt を拒否する。
+アダプタは検査結果として `success_contract_evidence_only` を返す。週次や配備からは呼ばれない。
+
+正式発行前には、稼働用の発行主体、独立読取主体、固定 pin の承認経路を認証し、
+同じ run/attempt で新規の create-only 保存が確定した証拠を残す必要がある。既存 object、
+応答不明、合成検査の通過だけでは発行済み・成功と扱わない。現行 worker は正式成功を発行せず、
+週次起動は引き続き無効。Staging の実アーカイブ・実 receipt と独立読戻しの受入を本番設定に先行させる。

@@ -47,7 +47,7 @@ export async function inspectPreservation(
     if (parent?.aborted || Date.now() >= deadline) throw new ArchiveFailure('incomplete');
     await withinDeadline(() => readCurrentExactArchiveObject(store, archive.manifestRef), deadline, parent);
     if (parent?.aborted || Date.now() >= deadline) throw new ArchiveFailure('incomplete');
-    return { status: 'evidence_only' as const, pages, v1Count: comparison.v1Count,
+    return { status: 'evidence_only' as const, snapshotRun: run.data, pages, v1Count: comparison.v1Count,
       archivedRows: comparison.archivedRows, newerRows: comparison.newerRows,
       targetManifest: archive.manifestRef, targetOrdinal: archive.ordinal, cutoverId: archive.cutoverId,
       historicalVerdict: legacy.historicalVerdict, legacyAnomalies: legacy.anomalyCount,

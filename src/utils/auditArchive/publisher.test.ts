@@ -39,13 +39,14 @@ function v2(sequence: string, previousHash: string): Event {
   return event;
 }
 const provisional = (): Control => ({ schema: 'audit-control:1', environment: 'local', cutoverId: 'pre-cutover', baselineFinalized: false, baseline: null, monitoringStartedAt: new Date().toISOString() });
-async function enabled(store: MemoryStore, recomputationSettingsEvidence: string | null = null): Promise<Control> {
-  const receipt: Manifest = { schema: 'audit-manifest:1', environment: 'local', cutoverId: 'pre-cutover', ordinal: '1', previousDigest: null, run: randomUUID(), createdAt: new Date().toISOString(), kind: 'inventory', chunk: null, ranges: [], snapshot: { cursor: null, heads: [], requiredScopes: [], v1Count: '0', v1Digest: sha256(Buffer.alloc(0)) }, v1Count: '0', v1Digest: sha256(Buffer.alloc(0)) };
-  const saved = await store.create('archive/local/pre-cutover/manifests/1.json', encode(receipt));
-  const prefix = `control/local/${cutover}/`;
+async function enabled(store: MemoryStore, recomputationSettingsEvidence: string | null = null,
+  environment: Control['environment'] = 'local'): Promise<Control> {
+  const receipt: Manifest = { schema: 'audit-manifest:1', environment, cutoverId: 'pre-cutover', ordinal: '1', previousDigest: null, run: randomUUID(), createdAt: new Date().toISOString(), kind: 'inventory', chunk: null, ranges: [], snapshot: { cursor: null, heads: [], requiredScopes: [], v1Count: '0', v1Digest: sha256(Buffer.alloc(0)) }, v1Count: '0', v1Digest: sha256(Buffer.alloc(0)) };
+  const saved = await store.create(`archive/${environment}/pre-cutover/manifests/1.json`, encode(receipt));
+  const prefix = `control/${environment}/${cutover}/`;
   const classification = await store.create(`${prefix}classification.json`,encode({ schema:'audit-v1-classification:1',historicalVerdict:'unresolved',v1Count:'0',v1Digest:receipt.v1Digest,scopes:[],counts:{},anomalyParts:[],evidenceDigest:'b'.repeat(64),recomputationSettingsEvidence }));
-  const baseline = await store.create(`${prefix}baseline.json`, encode({ schema: 'audit-baseline:1', environment: 'local', cutoverId: cutover, v1Count: '0', v1Digest: receipt.v1Digest, inventoryReceipt: saved.ref, historicalVerdict: 'unresolved',classification:classification.ref,evidenceDigest:'b'.repeat(64),boundary:{cutoverId:cutover,v1Count:'0',v1Digest:receipt.v1Digest,at:'2026-01-01T00:00:00.000000Z'} }));
-  return { ...provisional(), cutoverId: cutover, baselineFinalized: true, baseline: baseline.ref };
+  const baseline = await store.create(`${prefix}baseline.json`, encode({ schema: 'audit-baseline:1', environment, cutoverId: cutover, v1Count: '0', v1Digest: receipt.v1Digest, inventoryReceipt: saved.ref, historicalVerdict: 'unresolved',classification:classification.ref,evidenceDigest:'b'.repeat(64),boundary:{cutoverId:cutover,v1Count:'0',v1Digest:receipt.v1Digest,at:'2026-01-01T00:00:00.000000Z'} }));
+  return { ...provisional(), environment, cutoverId: cutover, baselineFinalized: true, baseline: baseline.ref };
 }
 function sourceFor(items: Item[], failCache = false): Source & { caches: string[]; begins: number } {
   let index = 0;
@@ -392,5 +393,86 @@ describe('immutable audit preservation', () => {
     const store = new MemoryStore(); const source = sourceFor([v1()]);
     source.page = async () => ({ items: [v1()], cursor: null, more: true });
     await expect(runArchive(store, source, provisional())).rejects.toThrow();
+  });
+});
+
+describe('weekly verifier proposed success receipt contract', () => {
+  async function fixture() {
+    const { inspectPreservation } = await import('@/utils/auditVerification/inspect');
+    const { expectedVerificationSuccess, inspectVerificationSuccessReadback } = await import('@/utils/auditVerification/successReceipt');
+    const writer = new MemoryStore(), independentArchive = new MemoryStore(), independentReceipts = new MemoryStore();
+    const settingsEvidence = 'c'.repeat(64);
+    const control = await enabled(writer, settingsEvidence, 'staging');
+    const controlRef = (await writer.create(`control/staging/${cutover}/control.json`,encode(control))).ref;
+    const settingsPin = (await writer.create(`control/staging/${cutover}/recompute-settings.json`,encode({
+      schema:'audit-v1-recompute-settings:1',environment:'staging',cutoverId:cutover,timeZone:'UTC',
+      dateStyle:'ISO, MDY',settingsEvidenceDigest:settingsEvidence,
+    }))).ref;
+    const rows = events(2);
+    const snapshotRun = '15200000-0000-4000-8000-000000000008';
+    const snap = (values: Item[]) => {
+      const snapshot = sourceFor(values);
+      return { begin:async () => { await snapshot.begin({},false); return snapshotRun; },
+        page:(run:string,cursor:Cursor) => snapshot.page(run,cursor), recompute:async()=>[] };
+    };
+    const run = { environment:'staging',runId:'1234',attempt:'1',createdAt:new Date().toISOString() };
+    await runArchive(writer,sourceFor(rows),control);
+    const completedAt = new Date().toISOString();
+    for (const [name,saved] of writer.objects) {
+      independentArchive.objects.set(name,{ ref:{...saved.ref},bytes:Buffer.from(saved.bytes) });
+    }
+    const inspected = await inspectPreservation(writer,controlRef,'staging',snap(rows),10000,settingsPin);
+    const archive = await readPreservedArchive(independentArchive,controlRef,'staging');
+    const context = { run, completedAt, cutoverId:cutover, ordinal:archive.ordinal,
+      control:controlRef, baseline:archive.baselineRef, manifest:archive.manifestRef };
+    const bytes = expectedVerificationSuccess(context,inspected,archive,Date.now());
+    const receipt = await independentReceipts.create('verification/staging/runs/1234/1.json',bytes);
+    const check = (override: {
+      context?:unknown; receipt?:ObjectRef; source?:ReturnType<typeof snap>;
+    } = {}) => inspectVerificationSuccessReadback(override.context ?? context,override.receipt ?? receipt.ref,{
+      archive:writer,independentArchive,independentReceipts,source:override.source ?? snap(rows),
+    },settingsPin,10000);
+    return { check, context, receipt, rows, snap, independentArchive, independentReceipts };
+  }
+
+  it('independently replays a persisted complete manifest and chunk before accepting evidence only', async () => {
+    const { check, receipt, independentArchive } = await fixture();
+    const result = JSON.parse(receipt.bytes.toString());
+    expect(result).toMatchObject({schema:'audit-verification-success:1',status:'success',environment:'staging',
+      runId:'1234',attempt:'1',coverage:{v2Rows:'2',pages:'1',scopes:'1',finalPage:true,historicalVerdict:'unresolved'}});
+    const independentReads = vi.spyOn(independentArchive,'read');
+    await expect(check()).resolves.toEqual({status:'success_contract_evidence_only'});
+    expect(independentReads.mock.calls.some(([name,generation])=>name.includes('/chunks/') && generation)).toBe(true);
+    expect(independentReads.mock.calls.some(([name,generation])=>name===result.manifest.name && !generation)).toBe(true);
+  });
+
+  it('rejects a missing chunk, mismatched generations, environment, attempt, or reference', async () => {
+    const { check, context, receipt, independentArchive } = await fixture();
+    await expect(check({receipt:{...receipt.ref,generation:'999'}})).rejects.toMatchObject({category:'mismatch'});
+    await expect(check({context:{...context,run:{...context.run,attempt:'2'}}})).rejects.toMatchObject({category:'mismatch'});
+    await expect(check({context:{...context,run:{...context.run,environment:'production'}}})).rejects.toMatchObject({category:'mismatch'});
+    await expect(check({context:{...context,manifest:{...context.manifest,generation:'999'}}})).rejects.toMatchObject({category:'mismatch'});
+    const chunk = [...independentArchive.objects.keys()].find(name=>name.includes('/chunks/'))!;
+    independentArchive.objects.delete(chunk);
+    await expect(check()).rejects.toMatchObject({category:'mismatch'});
+  });
+
+  it('does not accept an unarchived tail, partial result, existing candidate, or newer current receipt generation', async () => {
+    const { check, receipt, rows, snap, independentReceipts } = await fixture();
+    const newer = v2('3',(rows.at(-1) as Event).hash!);
+    const ahead = [{...(rows[0] as Head),sequence:'3',hash:newer.hash! },...rows.slice(1),newer];
+    await expect(check({source:snap(ahead)})).rejects.toMatchObject({category:'incomplete'});
+    const partial = snap(rows);
+    const source = { ...partial, page:async (run:string,cursor:Cursor) => ({...await partial.page(run,cursor),more:true}) };
+    await expect(check({source})).rejects.toMatchObject({category:'mismatch'});
+    independentReceipts.objects.delete(receipt.ref.name);
+    const candidate = await independentReceipts.create(receipt.ref.name,encode({
+      ...JSON.parse(receipt.bytes.toString()),schema:'audit-verification-candidate:1',status:'evidence_only',
+    }));
+    await expect(check({receipt:candidate.ref})).rejects.toMatchObject({category:'mismatch'});
+    const read = independentReceipts.read.bind(independentReceipts);
+    independentReceipts.read = (name,generation) =>
+      generation===receipt.ref.generation ? Promise.resolve(receipt) : read(name,generation);
+    await expect(check()).rejects.toMatchObject({category:'mismatch'});
   });
 });
