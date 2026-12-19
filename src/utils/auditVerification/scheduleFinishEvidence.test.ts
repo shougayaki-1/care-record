@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { encode, sha256 } from '@/utils/auditArchive/contracts';
-import { inspectScheduledFinish } from './scheduleFinishEvidence';
+import { describe, expect, it, vi } from 'vitest';
+import { encode, sha256, type Store } from '@/utils/auditArchive/contracts';
+import { inspectScheduledFinish, reconcileScheduledFinish } from './scheduleFinishEvidence';
 
 const cutoverId = '15200000-0000-4000-8000-000000000004';
 const scope = {
@@ -148,5 +148,59 @@ describe('independent offline scheduled completion evidence', () => {
     expect(() => check({ ...emptyHistory, windowDigest: 'f'.repeat(64) })).toThrow('mismatch');
     expect(() => inspectScheduledFinish(plan, { ...pinned(emptyHistory), independentPinSha256: 'f'.repeat(64) },
       null, 'staging', now)).toThrow('mismatch');
+  });
+});
+
+
+describe('read-only scheduled completion recheck', () => {
+  it('point-reads the independently observed generation and preserves a fixed non-success classification', async () => {
+    const { ref, bytes } = readback();
+    const read = vi.fn<Store['read']>().mockResolvedValue({ ref, bytes });
+    await expect(reconcileScheduledFinish(plan, pinned(historyWithReadback(readback())), { read }, 'staging', now))
+      .resolves.toEqual({ status: 'finish_non_success_recorded', category: 'incomplete' });
+    expect(read).toHaveBeenCalledExactlyOnceWith(ref.name, ref.generation, expect.any(AbortSignal));
+  });
+
+  it('does not query storage without a complete history and a receipt observation', async () => {
+    const read = vi.fn<Store['read']>();
+    await expect(reconcileScheduledFinish(plan, pinned(emptyHistory), { read }, 'staging', now))
+      .resolves.toEqual({ status: 'absent' });
+    await expect(reconcileScheduledFinish(plan, pinned({ ...emptyHistory, latestRelevantAttempt: attempt }), { read }, 'staging', now))
+      .resolves.toEqual({ status: 'finish_unresolved' });
+    await expect(reconcileScheduledFinish(plan, pinned({ ...historyWithReadback(readback()), allRunPagesCovered: false }),
+      { read }, 'staging', now)).resolves.toEqual({ status: 'unresolved' });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unavailable generation unresolved and normalizes read errors', async () => {
+    const history = pinned(historyWithReadback(readback()));
+    const read = vi.fn<Store['read']>().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('temporary mock storage error'));
+    await expect(reconcileScheduledFinish(plan, history, { read }, 'staging', now))
+      .resolves.toEqual({ status: 'finish_unresolved' });
+    await expect(reconcileScheduledFinish(plan, history, { read }, 'staging', now)).rejects.toThrow(/^unavailable$/);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('honors cancellation before and during a read and clips a stalled reader to its budget', async () => {
+    const history = pinned(historyWithReadback(readback()));
+    const abort = new AbortController();
+    abort.abort();
+    const read = vi.fn<Store['read']>().mockImplementation(() => new Promise(() => {}));
+    await expect(reconcileScheduledFinish(plan, history, { read }, 'staging', now, abort.signal)).rejects.toThrow(/^incomplete$/);
+    expect(read).not.toHaveBeenCalled();
+    const active = new AbortController();
+    const pending = reconcileScheduledFinish(plan, history, { read }, 'staging', now, active.signal);
+    const interrupted = expect(pending).rejects.toThrow(/^incomplete$/);
+    active.abort();
+    await interrupted;
+    expect(read.mock.calls[0][2]?.aborted).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      const timeout = expect(reconcileScheduledFinish(plan, history, { read }, 'staging', now)).rejects.toThrow(/^incomplete$/);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await timeout;
+      expect(read.mock.calls[1][2]?.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 });

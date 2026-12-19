@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { ArchiveFailure, encode, requireCondition, sha256 } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, encode, requireActive, requireCondition, sha256, type Store } from '@/utils/auditArchive/contracts';
+import { withinDeadline } from './deadline';
+
+const EVIDENCE_MAX_BYTES = 16 * 1024;
+const READBACK_BUDGET_MS = 5_000;
 
 const env = z.enum(['staging', 'production']);
 const id = z.string().regex(/^[1-9][0-9]{0,19}$/);
@@ -55,7 +59,7 @@ function time(value: string) {
 }
 
 function decode<T>(schema: z.ZodType<T>, bytes: Buffer, expectedDigest: string): T {
-  requireCondition(bytes.length > 0 && bytes.length <= 16 * 1024 && sha256(bytes) === expectedDigest);
+  requireCondition(bytes.length > 0 && bytes.length <= EVIDENCE_MAX_BYTES && sha256(bytes) === expectedDigest);
   let data: unknown;
   try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
   catch { throw new ArchiveFailure('mismatch'); }
@@ -75,7 +79,7 @@ function read<T>(schema: z.ZodType<T>, envelope: unknown) {
 
 // Independent, pinned coverage is not provided by the prototype scheduler.
 // This classifies supplied evidence only; no caller in the runtime wires it in.
-export function inspectScheduledFinish(windowProof: unknown, historyProof: unknown, receiptReadback: unknown,
+function prepareScheduledFinish(windowProof: unknown, historyProof: unknown, hasReadback: boolean,
   expectedEnvironment: unknown, now: number) {
   const environment = env.safeParse(expectedEnvironment);
   requireCondition(environment.success && Number.isFinite(now));
@@ -97,7 +101,7 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   const complete = history.allRunPagesCovered && history.allAttemptJobsAndStepsCovered && from <= start;
   const attempt = history.latestRelevantAttempt;
   if (attempt === null) {
-    requireCondition(receiptReadback == null);
+    requireCondition(!hasReadback);
     if (!complete) return { status: 'unresolved' as const };
     if (now < end) return { status: 'pending' as const };
     return { status: through >= end ? 'absent' as const : 'unresolved' as const };
@@ -118,24 +122,72 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   }
   if (stepStarted > latestStart || (stepFinished !== null && stepFinished > end)) return { status: 'outside_window' as const };
   if (terminal === null || stepFinished === null) {
-    requireCondition(receiptReadback == null && attempt.resultReadback === null);
+    requireCondition(!hasReadback && attempt.resultReadback === null);
     return { status: now < end ? 'pending' as const : 'unresolved' as const };
   }
-  if (receiptReadback == null || attempt.resultReadback === null) return { status: 'finish_unresolved' as const };
+  if (attempt.resultReadback === null) return { status: 'finish_unresolved' as const };
+  return { status: 'receipt_expected' as const, environment: environment.data, cutoverId: window.value.cutoverId,
+    attempt, attemptStarted, stepFinished, conclusion: terminal.conclusion, pinned: attempt.resultReadback };
+}
+
+type PreparedReceipt = Extract<ReturnType<typeof prepareScheduledFinish>, { status: 'receipt_expected' }>;
+
+function verifyReadTarget(prepared: PreparedReceipt, now: number) {
+  const { pinned, environment, attempt, stepFinished, conclusion } = prepared;
+  const path = `verification/${environment}/runs/${attempt.runId}/${attempt.attempt}.json`;
+  const checked = time(pinned.checkedAt);
+  requireCondition(conclusion !== 'success' && pinned.ref.name === path
+    && checked >= stepFinished && checked <= now && Number(pinned.ref.size) <= EVIDENCE_MAX_BYTES);
+  return pinned;
+}
+
+function classifyReceipt(prepared: PreparedReceipt, receiptReadback: unknown, now: number) {
+  const pinned = verifyReadTarget(prepared, now);
   const observed = readbackSchema.safeParse(receiptReadback);
   requireCondition(observed.success);
   const { ref: actual, bytes, checkedAt } = observed.data;
-  const expected = attempt.resultReadback.ref;
-  const path = `verification/${environment.data}/runs/${attempt.runId}/${attempt.attempt}.json`;
-  requireCondition(terminal.conclusion !== 'success' && expected.name === path && actual.name === path
+  const expected = pinned.ref;
+  requireCondition(actual.name === expected.name
     && actual.generation === expected.generation && actual.size === expected.size && actual.digest === expected.digest
-    && String(bytes.length) === expected.size && checkedAt === attempt.resultReadback.checkedAt
-    && time(checkedAt) >= stepFinished && time(checkedAt) <= now);
+    && String(bytes.length) === expected.size && checkedAt === pinned.checkedAt);
   const receipt = decode(failureReceipt, bytes, expected.digest);
-  requireCondition(receipt.environment === environment.data && receipt.runId === attempt.runId && receipt.attempt === attempt.attempt
-    && time(receipt.createdAt) === attemptStarted
-    && receipt.runUrl === `https://github.com/shougayaki-1/care-record/actions/runs/${attempt.runId}`);
-  if (receipt.target) requireCondition(receipt.target.cutoverId === window.value.cutoverId
-    && receipt.target.ref.name === `archive/${environment.data}/${window.value.cutoverId}/manifests/${receipt.target.ordinal}.json`);
+  requireCondition(receipt.environment === prepared.environment && receipt.runId === prepared.attempt.runId
+    && receipt.attempt === prepared.attempt.attempt && time(receipt.createdAt) === prepared.attemptStarted
+    && receipt.runUrl === `https://github.com/shougayaki-1/care-record/actions/runs/${prepared.attempt.runId}`);
+  if (receipt.target) requireCondition(receipt.target.cutoverId === prepared.cutoverId
+    && receipt.target.ref.name === `archive/${prepared.environment}/${prepared.cutoverId}/manifests/${receipt.target.ordinal}.json`);
   return { status: 'finish_non_success_recorded' as const, category: receipt.status };
+}
+
+export function inspectScheduledFinish(windowProof: unknown, historyProof: unknown, receiptReadback: unknown,
+  expectedEnvironment: unknown, now: number) {
+  const prepared = prepareScheduledFinish(windowProof, historyProof, receiptReadback != null, expectedEnvironment, now);
+  if (prepared.status !== 'receipt_expected') return prepared;
+  if (receiptReadback == null) return { status: 'finish_unresolved' as const };
+  return classifyReceipt(prepared, receiptReadback, now);
+}
+
+// Re-read one independently attested generation; this cannot create a receipt
+// or attest that the earlier observation actually happened. The caller must
+// supply both independent pins and a read-only, dedicated evidence reader.
+export async function reconcileScheduledFinish(windowProof: unknown, historyProof: unknown,
+  reader: Pick<Store, 'read'>, expectedEnvironment: unknown, now = Date.now(), signal?: AbortSignal) {
+  const prepared = prepareScheduledFinish(windowProof, historyProof, false, expectedEnvironment, now);
+  if (prepared.status !== 'receipt_expected') return prepared;
+  const pinned = verifyReadTarget(prepared, now);
+  let observed: Awaited<ReturnType<Store['read']>>;
+  try {
+    observed = await withinDeadline(
+      readSignal => reader.read(pinned.ref.name, pinned.ref.generation, readSignal),
+      Date.now() + READBACK_BUDGET_MS, signal,
+    );
+  } catch (error) {
+    if (error instanceof ArchiveFailure) throw error;
+    throw new ArchiveFailure('unavailable');
+  }
+  requireActive(signal);
+  if (observed === null) return { status: 'finish_unresolved' as const };
+  // checkedAt is the separate prior observation pinned in the Actions history,
+  // not a clock reading supplied by the storage adapter or this new read.
+  return classifyReceipt(prepared, { ref: observed.ref, bytes: observed.bytes, checkedAt: pinned.checkedAt }, now);
 }
