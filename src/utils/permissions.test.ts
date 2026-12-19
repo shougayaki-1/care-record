@@ -64,6 +64,19 @@ describe('checkShiftPermission', () => {
     expect(checkShiftPermission(PRESET_STAFF_PERMISSIONS, 'view', false)).toBe(false);
   });
 
+  it.each(['create', 'edit'] as const)('requires all for shift %s without changing the stored scope', action => {
+    const legacy = {
+      ...PRESET_STAFF_PERMISSIONS,
+      shifts: { ...PRESET_STAFF_PERMISSIONS.shifts, [action]: 'assigned' },
+    } satisfies RolePermissions;
+    const effective = mergePermissions([legacy]);
+    expect(effective.shifts[action]).toBe('assigned');
+    expect(checkShiftPermission(effective, action, true)).toBe(false);
+    expect(checkShiftPermission(effective, action, false)).toBe(false);
+    expect(checkShiftPermission(FULL_PERMISSIONS, action, true)).toBe(true);
+    expect(checkShiftPermission(FULL_PERMISSIONS, action, false)).toBe(true);
+  });
+
   it('none: denies shift mutations', () => {
     expect(checkShiftPermission(PRESET_STAFF_PERMISSIONS, 'create', true)).toBe(false);
     expect(checkShiftPermission(PRESET_STAFF_PERMISSIONS, 'delete', true)).toBe(false);

@@ -4,6 +4,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 
 type FeatureFlags = {
   aiImportEnabled: boolean;
+  reportImageRecoveryEnabled?: boolean;
 };
 
 const FeatureFlagsContext = createContext<FeatureFlags>({ aiImportEnabled: false });

@@ -1,8 +1,15 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
+import { createPortal } from 'react-dom';
+import createCache, { type EmotionCache } from '@emotion/cache';
+import { CacheProvider } from '@emotion/react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { CssBaseline, ThemeProvider } from '@/components/ui/mui';
+import theme from '@/theme';
 import type { AggregatedData, ShiftVarianceRow } from '@/utils/statisticsAggregation';
+import type { LaborPremiumType } from '@/utils/laborPremium';
 import { StaffReportView } from './StaffReportView';
+import { OvertimeReferenceSummary } from './OvertimeReferenceValues';
 import { ShiftVarianceView } from './ShiftVarianceView';
 
 const data: AggregatedData = {
@@ -30,6 +37,99 @@ export const StaffDetails: Story = {
     await userEvent.click(canvas.getByRole('button', { name: '差異詳細を閉じる' }));
   },
 };
+const overtimeType: LaborPremiumType = {
+  id: 'overtime', name: '時間外', is_enabled: true, rate: 0.25, calc_method: 'additive',
+  builtin_type: 'overtime', night_start_hour: null, night_end_hour: null,
+  overtime_daily_threshold_hours: 8, overtime_weekly_threshold_hours: 40,
+};
+const overtimeArgs = {
+  premiumTypes: [overtimeType],
+  visibleAggregatedData: {
+    ...data,
+    premiumComparisonPerStaff: { '職員A': { overtime: { planned: 540, actual: 360, diff: -180 } } },
+  },
+};
+const referenceTexts = ['日次のみ：予定2時間 ／ 実績1時間', '週次のみ：予定3時間 ／ 実績2時間'];
+
+function OvertimeReferenceExample(args: ComponentProps<typeof StaffReportView>) {
+  const values = { daily: { planned: 120, actual: 60 }, weekly: { planned: 180, actual: 120 } };
+  const overtimeReference = {
+    byStaff: new Map([['職員A', new Map([['overtime', values]])]]),
+    totals: new Map([['overtime', values]]),
+  };
+  return (
+    <>
+      <OvertimeReferenceSummary premiumTypes={args.premiumTypes} totals={overtimeReference.totals} />
+      <StaffReportView {...args} overtimeReference={overtimeReference} />
+    </>
+  );
+}
+
+export const SeparateOvertimeReferences: Story = {
+  args: overtimeArgs,
+  render: args => <OvertimeReferenceExample {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const reference of referenceTexts) await expect(canvas.getAllByText(reference)).toHaveLength(3);
+    await expect(within(canvas.getByRole('region', { name: '時間外の参考集計' })).getByText(/足し合わせないでください/)).toBeVisible();
+    await expect(canvas.getAllByText(/従来集計/)).toHaveLength(2);
+    await expect(canvas.getAllByText(/9.0 \/ 6.0 \/ -3.0/)).toHaveLength(2);
+  },
+};
+
+// An isolated iframe applies real media queries without resizing the whole test runner.
+function OvertimeReferenceFrame({ width, args }: { width: number; args: ComponentProps<typeof StaffReportView> }) {
+  const [target, setTarget] = useState<{ document: Document; cache: EmotionCache } | null>(null);
+  return (
+    <>
+      <iframe title={`時間外の参考集計 ${width}px`} srcDoc="<!doctype html><html lang='ja'><body></body></html>"
+        style={{ display: 'block', width, height: 620, border: 0 }}
+        onLoad={event => {
+          const document = event.currentTarget.contentDocument;
+          if (document) setTarget({ document, cache: createCache({ key: 'overtime-reference-frame', container: document.head }) });
+        }} />
+      {target && createPortal(
+        <CacheProvider value={target.cache}><ThemeProvider theme={theme}>
+          <CssBaseline /><OvertimeReferenceExample {...args} />
+        </ThemeProvider></CacheProvider>, target.document.body,
+      )}
+    </>
+  );
+}
+
+const referenceScreenWidths = [390, 1280] as const;
+export const ResponsiveOvertimeReferences: Story = {
+  args: overtimeArgs,
+  render: args => <>{referenceScreenWidths.map(width => <OvertimeReferenceFrame key={width} width={width} args={args} />)}</>,
+  play: async ({ canvasElement }) => {
+    for (const width of referenceScreenWidths) {
+      const frame = within(canvasElement).getByTitle(`時間外の参考集計 ${width}px`) as HTMLIFrameElement;
+      const getFrameCanvas = () => within(frame.contentDocument!.body);
+      await waitFor(() => expect(getFrameCanvas().getByRole('region', { name: '時間外の参考集計' })).toBeVisible());
+      await expect(frame.contentWindow?.innerWidth).toBe(width);
+      const frameCanvas = getFrameCanvas();
+      const summary = frameCanvas.getByRole('region', { name: '時間外の参考集計' });
+      const desktopTable = frameCanvas.getByRole('table', { hidden: true });
+      await expect(within(summary).getByText(/足し合わせないでください/)).toBeVisible();
+      for (const text of referenceTexts) {
+        const overview = within(summary).getByText(text);
+        const desktop = within(desktopTable).getByText(text);
+        const candidates = frameCanvas.getAllByText(text).filter(node => node !== overview && node !== desktop);
+        await expect(candidates).toHaveLength(1);
+        const mobile = candidates[0];
+        await expect(overview).toBeVisible();
+        if (width === 390) {
+          await expect(mobile).toBeVisible();
+          await expect(desktop).not.toBeVisible();
+        } else {
+          await expect(desktop).toBeVisible();
+          await expect(mobile).not.toBeVisible();
+        }
+      }
+    }
+  },
+};
+
 export const EmptyDetails: Story = {
   args: { tabIndex: 1, visibleAggregatedData: { rows: [], premiumComparisonPerStaff: {}, detailItemsPerStaff: {} } },
   play: async ({ canvasElement }) => { await expect(within(canvasElement).getAllByText('データがありません').length).toBeGreaterThan(0); },

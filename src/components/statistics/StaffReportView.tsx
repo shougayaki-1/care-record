@@ -4,6 +4,7 @@ import React from 'react';
 import { Button } from '@/components/ui/mui';
 import type { Dispatch, SetStateAction } from 'react';
 import type { LaborPremiumType } from '@/utils/laborPremium';
+import type { OvertimeReferenceView } from '@/utils/overtimeReferenceDisplay';
 import type { AggregatedData, StaffDetailItem } from '@/utils/statisticsAggregation';
 import { Box, Chip, Collapse, Divider, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
 import { AppButton } from '@/components/ui';
@@ -13,18 +14,20 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { formatDetailDateTime } from './formatDetailDateTime';
+import { OvertimeReferenceValues } from './OvertimeReferenceValues';
 
 type Props = {
   tabIndex: number;
   premiumTypes: LaborPremiumType[];
   visibleAggregatedData: AggregatedData;
+  overtimeReference?: OvertimeReferenceView | null;
   expandedRows: Record<string, boolean>;
   setExpandedRows: Dispatch<SetStateAction<Record<string, boolean>>>;
   getDetailRecordHref: (item: StaffDetailItem) => string | null;
   getDetailShiftHref: (item: StaffDetailItem) => string | null;
 };
 
-export const StaffReportView = React.memo(function StaffReportView({ tabIndex, premiumTypes, visibleAggregatedData, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref }: Props) {
+export const StaffReportView = React.memo(function StaffReportView({ tabIndex, premiumTypes, visibleAggregatedData, overtimeReference, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref }: Props) {
   return (
     <>
       <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, bgcolor: 'background.tint', borderBottom: '1px solid', borderColor: 'divider' }}>
@@ -43,7 +46,9 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       <TableCell align="right" sx={{ fontWeight: 'bold' }}>差異 (h)</TableCell>
                       <TableCell sx={{ fontWeight: 'bold' }}>状態</TableCell>
                       {tabIndex === 0 && premiumTypes.map(t => (
-                          <TableCell key={t.id} align="right" sx={{ fontWeight: 'bold' }}>{t.name}<br />予定/実績/差異(h)</TableCell>
+                          <TableCell key={t.id} align="right" sx={{ fontWeight: 'bold' }}>
+                              {t.name}<br />{overtimeReference?.totals.has(t.id) ? '従来集計 ' : ''}予定/実績/差異(h)
+                          </TableCell>
                       ))}
                   </TableRow>
               </TableHead>
@@ -91,9 +96,11 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                       {tabIndex === 0 && premiumTypes.map(t => {
                                           const premium = visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
                                           const diffHours = premium.diff / 60;
+                                          const reference = overtimeReference?.byStaff.get(row.name)?.get(t.id);
                                           return (
                                               <TableCell key={t.id} align="right" sx={{ color: Math.abs(diffHours) >= 0.1 ? 'error.main' : 'inherit' }}>
                                                   {(premium.planned / 60).toFixed(1)} / {(premium.actual / 60).toFixed(1)} / {diffHours >= 0 ? '+' : ''}{diffHours.toFixed(1)}
+                                                  {reference && <OvertimeReferenceValues values={reference} />}
                                               </TableCell>
                                           );
                                       })}
@@ -192,15 +199,22 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                               {premiumTypes.map(t => {
                                   const premium = visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
                                   const diffHours = premium.diff / 60;
-                                  return (
+                                  const reference = overtimeReference?.byStaff.get(row.name)?.get(t.id);
+                                  const chip = (
                                       <Chip
                                           key={t.id}
                                           size="small"
                                           variant="outlined"
                                           color={Math.abs(diffHours) >= 0.1 ? 'error' : 'default'}
-                                          label={`${t.name}: ${(premium.planned / 60).toFixed(1)} / ${(premium.actual / 60).toFixed(1)} / ${diffHours >= 0 ? '+' : ''}${diffHours.toFixed(1)}h`}
+                                          label={`${t.name}${reference ? '（従来集計）' : ''}: ${(premium.planned / 60).toFixed(1)} / ${(premium.actual / 60).toFixed(1)} / ${diffHours >= 0 ? '+' : ''}${diffHours.toFixed(1)}h`}
                                       />
                                   );
+                                  return reference ? (
+                                      <Box key={t.id}>
+                                          {chip}
+                                          <OvertimeReferenceValues values={reference} />
+                                      </Box>
+                                  ) : chip;
                               })}
                           </Stack>
                       )}

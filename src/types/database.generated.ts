@@ -1646,6 +1646,8 @@ export type Database = {
           completed_at: string | null
           created_at: string
           id: number
+          machine_actor_session: string | null
+          machine_attempt_id: string | null
           report_id: string
           reservation_id: string
           user_id: string
@@ -1655,6 +1657,8 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           id?: never
+          machine_actor_session?: string | null
+          machine_attempt_id?: string | null
           report_id: string
           reservation_id?: string
           user_id: string
@@ -1664,6 +1668,8 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           id?: never
+          machine_actor_session?: string | null
+          machine_attempt_id?: string | null
           report_id?: string
           reservation_id?: string
           user_id?: string
@@ -2897,9 +2903,26 @@ export type Database = {
         }
         Returns: string
       }
+      attest_report_image_machine: {
+        Args: { p_reservation: string; p_sha: string; p_size: number }
+        Returns: boolean
+      }
+      attest_report_image_machine_recovery: {
+        Args: { p_reservation: string; p_sha: string; p_size: number }
+        Returns: boolean
+      }
       begin_audit_archive: {
         Args: { p_include_v1?: boolean; p_positions?: Json }
         Returns: string
+      }
+      begin_report_image_machine_recovery: {
+        Args: {
+          p_attempt: string
+          p_organization: string
+          p_report: string
+          p_verifier_session: string
+        }
+        Returns: boolean
       }
       cache_audit_archive: {
         Args: { p_destination: string; p_digest: string; p_ordinal: string }
@@ -2907,6 +2930,18 @@ export type Database = {
       }
       check_mcp_shift_read: {
         Args: { p_organization_id: string }
+        Returns: boolean
+      }
+      claim_report_image_machine: {
+        Args: {
+          p_organization: string
+          p_report: string
+          p_reservation: string
+          p_sha: string
+          p_size: number
+          p_verifier_session: string
+          p_writer_session: string
+        }
         Returns: boolean
       }
       complete_google_oauth_connection: {
@@ -3098,6 +3133,14 @@ export type Database = {
         Args: { p_authorization_id: string }
         Returns: undefined
       }
+      finalize_report_image_machine: {
+        Args: { p_reservation: string }
+        Returns: string
+      }
+      finalize_report_image_machine_recovery: {
+        Args: { p_attempt: string; p_organization: string; p_report: string }
+        Returns: string
+      }
       finish_report_image_upload: {
         Args: { p_completed: boolean; p_reservation_id: string }
         Returns: undefined
@@ -3274,6 +3317,10 @@ export type Database = {
         Returns: Json
       }
       get_my_org_id: { Args: never; Returns: string }
+      get_report_image_machine_attempt: {
+        Args: { p_attempt: string; p_organization: string; p_report: string }
+        Returns: string
+      }
       is_org_admin: { Args: { _org_id: string }; Returns: boolean }
       is_org_member: { Args: { _org_id: string }; Returns: boolean }
       is_super_admin: { Args: never; Returns: boolean }
@@ -3476,6 +3523,7 @@ export type Database = {
         Args: { p_cursor?: Json; p_run: string }
         Returns: Json
       }
+      read_report_image_machine_recovery_intent: { Args: never; Returns: Json }
       refresh_shift_staffs: { Args: { p_shift_id: string }; Returns: undefined }
       refresh_shift_title: { Args: { p_shift_id: string }; Returns: undefined }
       remove_report_shift_link: {
@@ -3537,6 +3585,14 @@ export type Database = {
       reserve_password_reset_request: {
         Args: { p_email_hash: string; p_ip_hash: string }
         Returns: boolean
+      }
+      reserve_report_image_machine: {
+        Args: { p_organization: string; p_report: string }
+        Returns: string
+      }
+      reserve_report_image_machine_attempt: {
+        Args: { p_attempt: string; p_organization: string; p_report: string }
+        Returns: string
       }
       reserve_report_image_upload: {
         Args: { p_report_id: string }

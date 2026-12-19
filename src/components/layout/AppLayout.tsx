@@ -481,7 +481,9 @@ const NavDrawer = React.memo(function NavDrawer({
   );
 });
 
-export default function AppLayout({ children, aiImportEnabled }: { children: React.ReactNode; aiImportEnabled: boolean }) {
+export default function AppLayout({
+  children, aiImportEnabled, reportImageRecoveryEnabled = false,
+}: { children: React.ReactNode; aiImportEnabled: boolean; reportImageRecoveryEnabled?: boolean }) {
   const theme = useTheme();
   const router = useRouter();
   const pathname = usePathname();
@@ -520,7 +522,7 @@ export default function AppLayout({ children, aiImportEnabled }: { children: Rea
   );
 
   return (
-    <FeatureFlagsProvider flags={{ aiImportEnabled }}>
+    <FeatureFlagsProvider flags={{ aiImportEnabled, reportImageRecoveryEnabled }}>
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <IdleTimeout />
       <TopAppBar

@@ -142,6 +142,31 @@ describe('immutable audit preservation', () => {
     expect(resumed.begins).toBe(0);
     expect(manifests(store, control).at(-1)?.v1Count).toBe('501');
   });
+  it('rejects a repeated saved cursor before publishing on resume', async () => {
+    const store = new MemoryStore();
+    const control = provisional();
+    const rows = Array.from({ length: 201 }, () => v1()).sort((a, b) => a.id.localeCompare(b.id));
+    await expect(runArchive(store, sourceFor(rows, true), control)).rejects.toThrow('private DB failure');
+    const saved = manifests(store, control)[0];
+    expect(saved.snapshot.v1Count).toBe('200');
+
+    const resumed = sourceFor(rows);
+    resumed.page = async (run, cursor) => {
+      expect(run).toBe(saved.run);
+      expect(cursor).toEqual(saved.snapshot.cursor);
+      return { items: rows.slice(0, 200), cursor, more: true };
+    };
+    const writes: string[] = [];
+    store.beforeCreate = async name => { writes.push(name); };
+
+    await expect(runArchive(store, resumed, control)).rejects.toMatchObject({ category: 'mismatch' });
+    expect(writes).toEqual([]);
+    expect(resumed.caches).toEqual([]);
+    expect(manifests(store, control)).toEqual([saved]);
+
+    expect(await runArchive(store, sourceFor(rows), control)).toEqual({ status: 'inventory', archived: '1' });
+    expect(manifests(store, control).at(-1)?.v1Count).toBe('201');
+  });
   it('does not duplicate v1 when two publishers resume the same run', async () => {
     const store = new MemoryStore(); const control = provisional();
     const rows = Array.from({ length: 201 }, () => v1()).sort((a,b) => a.id.localeCompare(b.id));

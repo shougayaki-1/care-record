@@ -189,5 +189,8 @@ Cloudflare 自体の停止と Discord の同時停止の検知は対象外。Fir
 Cloudflare の Secret `GITHUB_DISPATCH_TOKEN` はこのリポジトリに限定された GitHub fine-grained token で、
 Actions read/write を必要とする。この権限は他の workflow の起動・無効化も可能であるため、
 期限と更新手順を管理する。`DISCORD_WEBHOOK_URL` は承認済み本番通知先を Secret として保持する。
-値をログ・リポジトリ・通知に出さない。コードと合成検証は `scripts/security/independent-scheduler/` にある。別承認でパッケージを確認する際は、共通モジュール `scripts/security/monitor-run-evidence.mjs` がWorker bundleに含まれることを確認する。
+値をログ・リポジトリ・通知に出さない。コードと合成検証は `scripts/security/independent-scheduler/` にある。
+既存の CI の `node --test scripts/security/*.test.mjs` は、Worker の合成テストと、lock済みの esbuild を使う
+同梱検査も実行する。共通モジュール `scripts/security/monitor-run-evidence.mjs` を含む単体 ESM をメモリ内で
+組み立て、外部 import が残らず読み込めることだけを確認する。定期処理は呼ばず、配備や実通知は行わない。
 Cloudflare の定期実行は遅延し得るため、複数回の実行と GitHub 上の本番収集成功を確認する。

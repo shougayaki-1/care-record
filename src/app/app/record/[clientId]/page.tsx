@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { markRecordBodyVisible } from '@/utils/recordLoadTiming';
 import { supabase } from '@/lib/supabase';
 
-import { Alert, Box, Button, CircularProgress, IconButton, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Button, IconButton, Stack, Typography } from '@/components/ui/mui';
 import SendIcon from '@mui/icons-material/Send';
 import SaveIcon from '@mui/icons-material/Save';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -16,6 +16,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import PhotoCamera from '@mui/icons-material/PhotoCamera';
 
 import { AiImportButton, AppButton, AppDialog, PageLayout, RecordFormHeader, RecordFormBody } from '@/components/ui';
+import { FormPageSkeleton } from '@/components/ui/PageSkeletons';
 import { MonthSplitTabs } from '@/components/record/MonthSplitTabs';
 import { RecordDynamicSections } from '@/components/record/RecordDynamicSections';
 import { RecordMetaForm } from '@/components/record/RecordMetaForm';
@@ -23,7 +24,7 @@ import { ShiftSuggestions } from '@/components/record/ShiftSuggestions';
 import { useRecordForm } from '@/hooks/useRecordForm';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 export default function RecordPage() {
-  const { aiImportEnabled } = useFeatureFlags();
+  const { aiImportEnabled, reportImageRecoveryEnabled } = useFeatureFlags();
   const {
     router, showToast, currentOrg, clientId, shiftId, segmentId,
     autosaveState, clientName, template, answers, selectableStaffs, staffRoles, serviceTypes,
@@ -37,11 +38,13 @@ export default function RecordPage() {
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
-    handleImageUpload, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
+    imagePendingAttempt, confirmImageUpload, dismissImageUploadAttempt, imageRecoveryStorageUnavailable,
+    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,
-  } = useRecordForm();
+  } = useRecordForm({ imageRecoveryEnabled: reportImageRecoveryEnabled });
   const [mcpProvenance, setMcpProvenance] = useState<{ reportId: string; found: boolean } | null>(null);
   const hasMcpProvenance = Boolean(currentReportId && mcpProvenance?.reportId === currentReportId && mcpProvenance.found);
   useEffect(() => {
@@ -59,7 +62,10 @@ export default function RecordPage() {
     return () => cancelAnimationFrame(frame);
   }, [loading, loadError, currentReportId]);
   if (loadError != null) return <Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>記録の読み込みに失敗しました。通信とアクセス権限を確認してください。</Alert>;
-  if (loading) return <Box sx={{ display: 'flex', justifyContent: 'center', p: 10 }}><CircularProgress /></Box>;
+  // Render the wait state inside the page, not as a cached route fallback.
+  if (loading) return <FormPageSkeleton />;
+
+  const uploadDisabled = !currentReportId || isReadOnly || submitting || imagesLoading || imageUploadBlocked;
 
   return (
     <PageLayout>
@@ -218,12 +224,47 @@ export default function RecordPage() {
                 <Typography variant="subtitle2" fontWeight="bold" gutterBottom>画像添付</Typography>
                 {imagesLoading && <Typography role="status" variant="body2">画像を読み込み中です…</Typography>}
                 {imagesError != null && <Alert severity="error" action={needsActionRecovery(imagesError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryImages}>再試行</AppButton>}>画像を読み込めませんでした。</Alert>}
+                {imageRecoveryStorageUnavailable && <Alert severity="warning">このタブで保存結果を引き継げないため、画像は送信できません。</Alert>}
+                {imagePendingAttempt && (
+                    <Alert severity="warning" sx={{ mb: 1 }}>
+                      {imagePendingAttempt.state === 'expired'
+                        ? 'この画像は確認期限を過ぎました。確定できなかった画像は表示せず、同じ画像は再送しないでください。'
+                        : imagePendingAttempt.state === 'unverified'
+                          ? 'この画像の保存は確認できていません。同じ画像は再送しないでください。'
+                          : '画像の保存結果が未確定です。同じ画像は再送せず、保存結果を確認してください。'}
+                      {!reportImageRecoveryEnabled && imagePendingAttempt.state !== 'expired' && (
+                        <Typography variant="body2">保存結果の再確認は現在停止中です。</Typography>
+                      )}
+                      <Stack direction="row" flexWrap="wrap" gap={1}>
+                        {reportImageRecoveryEnabled && imagePendingAttempt.state !== 'expired' && (
+                          <AppButton variant="text" intent="secondary" onClick={confirmImageUpload} disabled={isReadOnly || submitting}>保存結果を確認</AppButton>
+                        )}
+                        {imagePendingAttempt.state !== 'waiting' && (
+                          <AppButton variant="text" intent="secondary" onClick={dismissImageUploadAttempt} disabled={isReadOnly || submitting}>別の画像を追加する</AppButton>
+                        )}
+                      </Stack>
+                    </Alert>
+                )}
+                {imageUploadReview && (
+                    <Alert
+                      severity="warning"
+                      sx={{ mb: 1 }}
+                      action={!imageUploadReview.galleryRequested
+                        ? <AppButton variant="text" intent="secondary" onClick={reviewUploadedImages} disabled={imagesLoading || submitting}>画像一覧を確認</AppButton>
+                        : undefined}
+                    >
+                      画像の保存結果を確認できませんでした。一覧で確認し、同じ画像が見つからない場合にだけ再送を判断してください。
+                      {imageUploadReview.count !== null
+                        ? `（確認時点の添付：${imageUploadReview.count}件。件数だけでは今回の保存結果は分かりません。）`
+                        : '（添付件数も確認できませんでした。）'}
+                    </Alert>
+                )}
                 <Stack direction="row" gap={2} flexWrap="wrap">
                     {images.map(img => (
                         <Box key={img.id} component="img" src={img.url} sx={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 1 }} />
                     ))}
-                    <IconButton color="primary" component="label" disabled={!currentReportId || isReadOnly || submitting || imagesLoading} sx={{ width: 100, height: 100, border: '1px dashed', borderColor: 'divider', borderRadius: 1, flexDirection: 'column' }}>
-                        <input hidden accept="image/*" type="file" onChange={handleImageUpload} disabled={!currentReportId || isReadOnly || submitting || imagesLoading} />
+                    <IconButton color="primary" component="label" disabled={uploadDisabled} sx={{ width: 100, height: 100, border: '1px dashed', borderColor: 'divider', borderRadius: 1, flexDirection: 'column' }}>
+                        <input hidden accept="image/*" type="file" onChange={handleImageUpload} disabled={uploadDisabled} />
                         <PhotoCamera />
                         {!currentReportId && <Typography variant="caption" sx={{ fontSize: 9 }}>未保存</Typography>}
                     </IconButton>
