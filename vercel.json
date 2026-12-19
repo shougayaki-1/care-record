@@ -73,8 +73,7 @@
       "dots/issue-327-record-preflight-a11y": false,
       "dots/issue-326-readonly-form-controls": false,
       "dots/issue-321-migration-release-evidence": false,
-      "dots/issue-323-vercel-config-ci": false,
-      "dots/issue-331-pdf-template-aggregation": false
+      "dots/issue-323-vercel-config-ci": false
     }
   }
 }
