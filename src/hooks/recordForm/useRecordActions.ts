@@ -9,6 +9,7 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
+import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
@@ -73,19 +74,19 @@ export function useRecordActions({
       staff_id: staff.staff_id,
       staff_name: selectableStaffs.find((candidate) => candidate.id === staff.staff_id)?.name ?? '',
       method: expense.method,
-      amount_yen: expense.amountYen === '' ? null : Number(expense.amountYen),
+      amount_yen: parseTravelExpenseAmount(expense.amountYen),
     };
   }), [actualStaffs, getTravelExpense, selectableStaffs]);
 
   const validate = useCallback(() => {
     const ne: Record<string, string> = {};
-    if (!serviceTime) ne['serviceTime'] = '必須項目です';
+    if (!isServiceTimeEntered(serviceTime)) ne['serviceTime'] = '必須項目です';
     if (actualStaffs.length === 0) ne['helpers'] = '担当スタッフを選択してください';
     if (unresolvedHelperNames.length > 0 && actualStaffs.length > 0) {
       ne['helpers'] = '未確認の氏名を確認し、選択した担当スタッフで確定してください';
     }
     for (const expense of travelExpenseRows) {
-      if (expense.amount_yen === null || !Number.isInteger(expense.amount_yen) || expense.amount_yen < 0 || expense.amount_yen > 100000) {
+      if (!isValidTravelExpenseAmount(expense.amount_yen)) {
         ne[`travel_${expense.staff_id}`] = '交通費を0〜100000円で入力してください';
       }
     }

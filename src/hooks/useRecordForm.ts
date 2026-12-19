@@ -28,6 +28,7 @@ import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
 import { useRecordActions } from './recordForm/useRecordActions';
+import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
 import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
 
 export type {
@@ -545,6 +546,19 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     uiDispatch({ type: 'MARK_DIRTY' });
   }, []);
 
+  const handleServiceTimeChange = useCallback((value: string) => {
+    handleChange(setServiceTime, value);
+    if (isServiceTimeEntered(value)) uiDispatch({ type: 'CLEAR_ERROR', id: 'serviceTime' });
+  }, [handleChange, setServiceTime]);
+
+  const handleTravelExpenseChange = useCallback((staffId: string, expense: TravelExpense) => {
+    setTravelExpenses((previous) => ({ ...previous, [staffId]: expense }));
+    uiDispatch({ type: 'MARK_DIRTY' });
+    if (isValidTravelExpenseAmount(parseTravelExpenseAmount(expense.amountYen))) {
+      uiDispatch({ type: 'CLEAR_ERROR', id: `travel_${staffId}` });
+    }
+  }, [setTravelExpenses]);
+
   const handleAnswerChange = useCallback((id: string, value: FormAnswers[string]) => {
     formDispatch({ type: 'SET_ANSWER', id, value });
     uiDispatch({ type: 'MARK_DIRTY' });
@@ -696,6 +710,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
+    handleServiceTimeChange, handleTravelExpenseChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt: imageAttempt.entry, confirmImageUpload, dismissImageUploadAttempt,
     imageRecoveryStorageUnavailable: imageRecoveryEnabled && !!currentReportId && imageAttempt.ready && !imageAttempt.available,

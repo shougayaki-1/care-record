@@ -902,6 +902,34 @@ describe('useRecordForm', () => {
     expect(testState.confirm).not.toHaveBeenCalled();
   });
 
+  it('clears only corrected time or expense field errors and keeps invalid corrections marked', async () => {
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: 'Staff A', user_id: 'user-1' },
+      { id: 'staff-b', name: 'Staff B', user_id: 'user-2' },
+    ], error: null }));
+    testState.tableResults.set('form_templates', Promise.resolve({ data: { schema: [{ id: 'required-note', label: '記録', type: 'text', required: true }] }, error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.handleStaffChange(['staff-a', 'staff-b']));
+    await act(async () => { await result.current.handleSubmit(); });
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'serviceTime', 'travel_staff-a', 'travel_staff-b']);
+
+    act(() => {
+      result.current.handleServiceTimeChange('');
+      result.current.handleTravelExpenseChange('staff-a', { method: 'car', amountYen: '100001' });
+    });
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'serviceTime', 'travel_staff-a', 'travel_staff-b']);
+
+    act(() => result.current.handleServiceTimeChange('1.5'));
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'travel_staff-a', 'travel_staff-b']);
+    act(() => result.current.handleTravelExpenseChange('staff-a', { method: 'none', amountYen: '0' }));
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'travel_staff-b']);
+    expect(result.current.invalidSubmission).toBe(1);
+    expect(testState.confirm).not.toHaveBeenCalled();
+    expect(saveReport).not.toHaveBeenCalled();
+  });
+
   it('preserves a submitted payload and retry key on refusal, then navigates after success', async () => {
     testState.tableResults.set('staffs', Promise.resolve({ data: [{ id: 'staff', name: 'Staff', user_id: 'user-1' }], error: null }));
     testState.tableResults.set('form_templates', Promise.resolve({ data: { schema: [] }, error: null }));

@@ -35,9 +35,10 @@ export default function RecordPage() {
     shiftSuggestions, linkedShifts, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     dismissShiftSuggestion, setShiftSuggestions, setLinkedShifts,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
-    setServiceTime, setTravelTime, setTravelExpenses,
+    setTravelTime,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
+    handleServiceTimeChange, handleTravelExpenseChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt, confirmImageUpload, dismissImageUploadAttempt, imageRecoveryStorageUnavailable,
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
@@ -208,9 +209,9 @@ export default function RecordPage() {
               onActualStaffsChange={(value) => { setActualStaffs(value); setIsDirty(true); }}
               onStartChange={(value) => handleChange(setStartDateTime, value)}
               onEndChange={(value) => handleChange(setEndDateTime, value)}
-              onServiceTimeChange={(value) => handleChange(setServiceTime, value)}
+              onServiceTimeChange={handleServiceTimeChange}
               onTravelTimeChange={(value) => handleChange(setTravelTime, value)}
-              onTravelExpenseChange={(staffId, expense) => { setTravelExpenses((previous) => ({ ...previous, [staffId]: expense })); setIsDirty(true); }}
+              onTravelExpenseChange={handleTravelExpenseChange}
             />
 
             <RecordDynamicSections

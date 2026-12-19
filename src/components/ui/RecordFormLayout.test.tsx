@@ -19,7 +19,8 @@ describe('record form validation focus', () => {
     const body = container.firstElementChild as HTMLElement;
     const staff = screen.getByTestId('staff');
     vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 20, bottom: 220 } as DOMRect);
-    vi.spyOn(staff, 'getBoundingClientRect').mockReturnValue({ top: 400, bottom: 450 } as DOMRect);
+    vi.spyOn(staff, 'getBoundingClientRect').mockReturnValue({ top: 35, bottom: 470 } as DOMRect);
+    vi.spyOn(screen.getByLabelText('担当スタッフ'), 'getBoundingClientRect').mockReturnValue({ top: 400, bottom: 430 } as DOMRect);
     const scrollWindow = vi.spyOn(window, 'scrollTo');
     try {
       expect(document.activeElement).not.toBe(screen.getByLabelText('担当スタッフ'));

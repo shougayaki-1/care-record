@@ -21,7 +21,7 @@ export function RecordFormHeader({ title, onClose, actions, disabled = false, ti
   />;
 }
 
-const editableControl = 'input:not([type="hidden"]):not([disabled]):not([aria-hidden="true"]), textarea:not([disabled]):not([aria-hidden="true"]), select:not([disabled]), [role="combobox"]:not([aria-disabled="true"])';
+const editableControl = ':is(input:not([type="hidden"]), textarea, select, [role="combobox"]):not(:disabled):not([aria-disabled="true"]):not([aria-hidden="true"])';
 
 /** The same content width, section spacing and scrolling as the normal record. */
 export function RecordFormBody({ children, invalidSubmission = 0 }: { children: ReactNode; invalidSubmission?: number }) {
@@ -31,12 +31,14 @@ export function RecordFormBody({ children, invalidSubmission = 0 }: { children: 
     if (!invalidSubmission || !body) return;
     const field = body.querySelector<HTMLElement>('[data-record-invalid]');
     if (!field) return;
-    (field.querySelector<HTMLElement>(editableControl) ?? field).focus({ preventScroll: true });
-    // Do not scroll the window or a surrounding dialog: only this form owns its scroll position.
-    const fieldRect = field.getBoundingClientRect();
+    const target = field.querySelector<HTMLElement>(editableControl) ?? field;
+    target.focus({ preventScroll: true });
+    // The input can be many rows below the group's top (for example, wrapped staff chips).
+    // Move only the form scroller and keep its sticky header in place.
+    const targetRect = target.getBoundingClientRect();
     const bodyRect = body.getBoundingClientRect();
-    if (fieldRect.top < bodyRect.top || fieldRect.bottom > bodyRect.bottom) {
-      body.scrollTop += fieldRect.top - bodyRect.top - 12;
+    if (targetRect.top < bodyRect.top || targetRect.bottom > bodyRect.bottom) {
+      body.scrollTop += targetRect.top - bodyRect.top - 12;
     }
   }, [invalidSubmission]);
   return <Box ref={bodyRef} sx={{ flexGrow: 1, minHeight: 0, minWidth: 0, overflowY: 'auto', p: { xs: 2, sm: 3 } }}>
