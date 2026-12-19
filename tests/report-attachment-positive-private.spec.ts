@@ -2,6 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { createServerClient } from '@supabase/ssr';
 import { e2eApiPath, e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
+import { recordImageProofStage } from '../scripts/e2e/image-proof-receipt.mjs';
 import type { Database } from '../src/types/database.generated';
 import { acceptTerms, clickMenu, generateUser, registerClient, registerStaff, setupNewOrg, signUp } from './helpers';
 
@@ -173,7 +174,7 @@ test('承認待ち合成記録の添付から読戻し・脱退後の署名URL�
   const fixture = await sharp({ create: { width: 116, height: 52, channels: 3, background: '#26a868' } }).png().toBuffer();
   const attachment = page.locator('input[type=file][accept="image/*"]');
   await expect(attachment).toBeEnabled();
-  console.log('[image] one fresh upload submitted');
+  recordImageProofStage('upload');
   await attachment.setInputFiles({ name: 'synthetic-solid.png', mimeType: 'image/png', buffer: fixture });
   await expect(page.getByText('画像をアップロードしました', { exact: true })).toBeVisible({ timeout: 30_000 });
 
@@ -181,7 +182,7 @@ test('承認待ち合成記録の添付から読戻し・脱退後の署名URL�
   expect(image.error?.code ?? null, 'read the published attachment metadata').toBeNull();
   expect(image.data?.report_id).toBe(reportId);
   if (!image.data?.id || !image.data.storage_path) throw new Error('The ordinary upload must produce one attachment.');
-  console.log('[image] UI save and exact metadata confirmed');
+  recordImageProofStage('saved');
   const signed = await api.storage.from('report-images').createSignedUrl(image.data.storage_path, 60);
   expect(Boolean(signed.error), 'sign a normal read for the saved synthetic attachment').toBe(false);
   if (!signed.data?.signedUrl) throw new Error('Signing must produce a URL for this attachment.');
@@ -194,7 +195,7 @@ test('承認待ち合成記録の添付から読戻し・脱退後の署名URL�
   const displayed = page.locator('h6').filter({ hasText: '画像添付' }).locator('..').locator('img');
   await expect.poll(() => displayed.first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
     .toEqual([116, 52]);
-  console.log('[image] signed read returned WebP 116x52; UI redisplayed after reload');
+  recordImageProofStage('read_reload');
 
   const viewerContext = await browser.newContext({ baseURL: e2eAppOrigin, timezoneId: 'Asia/Tokyo', serviceWorkers: 'block' });
   try {
@@ -239,6 +240,6 @@ test('承認待ち合成記録の添付から読戻し・脱退後の署名URL�
     expect(oldAfterExpiry.status).toBeGreaterThanOrEqual(400);
     expect(oldAfterExpiry.status).toBeLessThan(500);
     await oldAfterExpiry.body?.cancel();
-    console.log('[image] membership ended; new issuance denied; old URL read before expiry and refused after natural expiry');
+    recordImageProofStage('leave_expiry');
   } finally { await viewerContext.close(); }
 });

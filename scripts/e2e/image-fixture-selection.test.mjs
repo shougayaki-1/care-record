@@ -1,46 +1,61 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { selectImageFixture } from './image-fixture-selection.mjs';
+import { readFileSync } from 'node:fs';
+import { assertHostedImageProof, IMAGE_PROOF_BRANCH, IMAGE_PROOF_SPEC, selectImageFixture } from './image-fixture-selection.mjs';
 
+const head = '2'.repeat(40);
+const base = '3'.repeat(40);
 const job = {
-  CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_RUN_ATTEMPT: '1',
-  GITHUB_REPOSITORY: 'shougayaki-1/care-record', GITHUB_HEAD_REF: 'dots/issue-155-http-session-boundary', E2E_PROJECT: 'chromium',
+  CI: 'true', CARE_155_HOSTED_IMAGE_PROOF: 'true', GITHUB_ACTIONS: 'true',
+  GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ATTEMPT: '1', GITHUB_RUN_NUMBER: '20', GITHUB_RUN_ID: '90210',
+  GITHUB_REPOSITORY: 'shougayaki-1/care-record', GITHUB_REPOSITORY_OWNER: 'shougayaki-1',
+  GITHUB_ACTOR: 'shougayaki-1', GITHUB_TRIGGERING_ACTOR: 'shougayaki-1',
+  GITHUB_SERVER_URL: 'https://github.com', GITHUB_REF_TYPE: 'branch', GITHUB_REF: IMAGE_PROOF_BRANCH,
+  GITHUB_WORKFLOW_REF: `shougayaki-1/care-record/.github/workflows/ci.yml@${IMAGE_PROOF_BRANCH}`,
+  CARE_155_APPROVED_HEAD: head, GITHUB_SHA: head, GITHUB_WORKFLOW_SHA: head, CARE_155_APPROVED_MAIN: base,
+  CARE_155_APPROVED_RUN_NUMBER: '20', E2E_PROJECT: 'chromium',
 };
-const event = () => ({
-  action: 'opened', pull_request: { draft: true,
-    head: { repo: { full_name: job.GITHUB_REPOSITORY }, ref: job.GITHUB_HEAD_REF },
-    base: { repo: { full_name: job.GITHUB_REPOSITORY }, ref: 'main' },
-  },
-});
-const spec = 'tests/report-attachment-positive-private.spec.ts';
 
-test('existing full PR E2E selects the exact guarded desktop image fixture', () => {
-  assert.equal(selectImageFixture(job, 'all', [], event), true);
+test('permits the exact manual canonical branch, reviewed source and fixed unique run number', () => {
+  assert.deepEqual(assertHostedImageProof(job), { head, base });
+  assert.equal(selectImageFixture(job, 'all', [IMAGE_PROOF_SPEC]), true);
 });
-test('fork matches, absent event evidence and attempts after the first cannot run the proof', () => {
-  const fork = event();
-  fork.pull_request.head.repo.full_name = 'example/care-record';
-  assert.throws(() => selectImageFixture(job, 'all', [], () => fork), /same-repository/);
-  assert.throws(() => selectImageFixture(job, 'all', []), /same-repository/);
-  const nondraft = event();
-  nondraft.pull_request.draft = false;
-  assert.throws(() => selectImageFixture(job, 'all', [], () => nondraft), /same-repository/);
-  assert.throws(() => selectImageFixture({ ...job, GITHUB_RUN_ATTEMPT: '2' }, 'all', [], event), /not replayed/);
+test('ordinary runs have no attachment activation or writer setup', () => {
+  for (const event of ['pull_request','push','schedule','workflow_dispatch']) {
+    assert.equal(selectImageFixture({ ...job, CARE_155_HOSTED_IMAGE_PROOF: 'false', GITHUB_EVENT_NAME: event }, 'all', []), false);
+  }
+  for (const event of ['pull_request','push','schedule']) {
+    assert.throws(() => selectImageFixture({ ...job, GITHUB_EVENT_NAME: event }, 'all', [IMAGE_PROOF_SPEC]), /scope_denied/);
+  }
 });
-test('ordinary mobile, main and other PRs retain disabled writer defaults', () => {
+test('noncanonical repository/ref/workflow/actor and changed workflow SHA fail closed', () => {
   for (const delta of [
-    { E2E_PROJECT: 'mobile-chrome' }, { GITHUB_HEAD_REF: 'another-branch' }, { GITHUB_EVENT_NAME: 'push' },
-    { GITHUB_EVENT_NAME: 'workflow_dispatch' }, { GITHUB_REPOSITORY: 'example/care-record' },
-  ]) assert.equal(selectImageFixture({ ...job, ...delta }, 'all', []), false);
-  assert.equal(selectImageFixture(job, 'critical', []), false);
+    { GITHUB_REPOSITORY: 'example/care-record' }, { GITHUB_REF: 'refs/heads/main' }, { GITHUB_WORKFLOW_REF: 'not-ci' },
+    { GITHUB_ACTOR: 'someone' }, { GITHUB_TRIGGERING_ACTOR: 'someone' }, { GITHUB_WORKFLOW_SHA: base },
+    { CARE_155_APPROVED_MAIN: head }, { GITHUB_SHA: base }, { CARE_155_APPROVED_HEAD: '' },
+  ]) assert.throws(() => selectImageFixture({ ...job, ...delta }, 'all', [IMAGE_PROOF_SPEC]), /denied/);
 });
-test('pre-existing credentials and accidental targeted runs are rejected before stack start', () => {
-  assert.throws(() => selectImageFixture({ ...job, CARE_REPORT_IMAGE_WRITER_ID: 'must-not-be-read' }, 'all', []), /pre-existing/);
-  assert.throws(() => selectImageFixture({ ...job, CARE_RECORD_ATTACHMENT_PROOF_LOCAL: 'true' }, 'all', []), /pre-existing/);
-  assert.throws(() => selectImageFixture(job, 'all', [spec]), /selected disposable/);
-  assert.throws(() => selectImageFixture({ CARE_155_EXPLICIT_DISPOSABLE: 'true', E2E_PROJECT: 'mobile-chrome' }, 'all', [spec]), /selected disposable/);
+test('a second dispatch, a retry and a missing/invalid run number cannot execute the approved attempt', () => {
+  for (const delta of [
+    { GITHUB_RUN_NUMBER: '21' }, { GITHUB_RUN_ATTEMPT: '2' }, { CARE_155_APPROVED_RUN_NUMBER: '020' },
+    { GITHUB_RUN_ID: '' }, { CARE_155_APPROVED_RUN_NUMBER: '' },
+  ]) assert.throws(() => selectImageFixture({ ...job, ...delta }, 'all', [IMAGE_PROOF_SPEC]), /run_denied/);
 });
-test('exact explicit local browser and spec do not activate on other local tasks', () => {
-  assert.equal(selectImageFixture({ CARE_155_EXPLICIT_DISPOSABLE: 'true', E2E_PROJECT: 'chromium' }, 'all', [spec]), true);
-  assert.equal(selectImageFixture({ E2E_PROJECT: 'chromium' }, 'all', []), false);
+test('only the one desktop spec may run, and existing writer inputs are never reused', () => {
+  assert.throws(() => selectImageFixture(job, 'all', []), /exact_spec/);
+  assert.throws(() => selectImageFixture({ ...job, E2E_PROJECT: 'mobile-chrome' }, 'all', [IMAGE_PROOF_SPEC]), /exact_spec/);
+  assert.throws(() => selectImageFixture({}, 'all', [IMAGE_PROOF_SPEC]), /not_authorized/);
+  assert.throws(() => selectImageFixture({ ...job, CARE_REPORT_IMAGE_WRITER_ID: 'must-not-be-read' }, 'all', [IMAGE_PROOF_SPEC]), /pre-existing/);
+  assert.throws(() => selectImageFixture({ ...job, CARE_RECORD_ATTACHMENT_PROOF_LOCAL: 'true' }, 'all', [IMAGE_PROOF_SPEC]), /pre-existing/);
+});
+test('the CI job is default off, manual only, and cannot publish reports, persist credentials or exceed desktop scope', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const section = workflow.match(/^  image-proof:\n([\s\S]*?)(?=^  dependencies:)/m)?.[1] ?? '';
+  assert.match(workflow, /image_proof:\n[^\n]+\n[^\n]+type: boolean\n[^\n]+default: false/);
+  assert.match(section, /github\.event_name == 'workflow_dispatch' && inputs\.image_proof == true/);
+  assert.match(section, /persist-credentials: false/);
+  assert.match(section, /E2E_PROJECT: chromium/);
+  assert.match(section, /image-proof-preflight\.mjs/);
+  assert.match(section, /image-proof-summary\.mjs/);
+  assert.doesNotMatch(section, /upload-artifact|secrets\.|environment:/);
 });

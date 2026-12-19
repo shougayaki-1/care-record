@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { recordImageProofStage } from './image-proof-receipt.mjs';
 
 export async function seedIsolatedImageFixture(env, projectId) {
   if (env.APP_ENV !== 'test' || env.E2E_TEST_ENV !== 'true' ||
@@ -68,6 +69,6 @@ commit;`, encoding: 'utf8', timeout: 12000 });
         claims.exp <= claims.iat || claims.exp - claims.iat > 3660)
       throw Error('image fixture: unexpected role or local Auth issuer');
   }
-  console.log('[image:preflight] private bucket, genuine dedicated writer and verifier, loopback issuer confirmed');
+  recordImageProofStage('preflight', env);
   return credentials;
 }

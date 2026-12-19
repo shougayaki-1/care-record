@@ -17,12 +17,7 @@ const sourceSupabaseDir = resolve(repoRoot, 'supabase');
 const requestedSuite = process.argv[2] ?? 'critical';
 const requestedFiles = process.argv.slice(3);
 
-const imageFixture = selectImageFixture(process.env, requestedSuite, requestedFiles, () => {
-  // Read only immutable event context; do not log GitHub's event payload.
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  if (!eventPath) return undefined;
-  return JSON.parse(readFileSync(eventPath, 'utf8'));
-});
+const imageFixture = selectImageFixture(process.env, requestedSuite, requestedFiles);
 const playwrightArgs = playwrightArguments(requestedSuite, requestedFiles, process.env.E2E_PROJECT);
 
 assertLocalSupabaseEnvironment(process.env, { requireApi: false });
@@ -155,7 +150,7 @@ try {
   run('npm', ['run', 'build'], { env: supabaseEnv, inherit: true, phase: 'production-build' });
 
   const startedAt = performance.now();
-  const result = spawnSync('npx', ['--no-install', 'playwright', ...playwrightArgs], {
+  const result = spawnSync('npx', ['--no-install', 'playwright', ...playwrightArgs, ...(imageFixture ? ['--reporter=line','--retries=0'] : [])], {
     cwd: repoRoot,
     env: supabaseEnv,
     stdio: 'inherit',

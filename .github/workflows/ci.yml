@@ -5,6 +5,23 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      image_proof:
+        description: Run the one approved disposable Chromium attachment proof
+        type: boolean
+        default: false
+      image_proof_head:
+        description: Approved exact commit on the guarded review branch
+        type: string
+        required: false
+      image_proof_main:
+        description: Approved exact current main commit
+        type: string
+        required: false
+      image_proof_run_number:
+        description: Approved next number of this canonical CI workflow
+        type: string
+        required: false
   schedule:
     - cron: '17 18 * * 1'
 
@@ -13,7 +30,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.image_proof == true && format('-image-proof-{0}', github.run_number) || '' }}
   cancel-in-progress: true
 
 env:
@@ -28,6 +45,7 @@ env:
 jobs:
   scope:
     name: Select checks
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.image_proof == true) }}
     runs-on: ubuntu-latest
     outputs:
       core: ${{ steps.changes.outputs.core }}
@@ -337,6 +355,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  image-proof:
+    name: Isolated attachment proof (manual only)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.image_proof == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARE_155_HOSTED_IMAGE_PROOF: 'true'
+      CARE_155_APPROVED_HEAD: ${{ inputs.image_proof_head }}
+      CARE_155_APPROVED_MAIN: ${{ inputs.image_proof_main }}
+      CARE_155_APPROVED_RUN_NUMBER: ${{ inputs.image_proof_run_number }}
+      E2E_PROJECT: chromium
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify exact approval and refs before setup
+        run: node scripts/e2e/image-proof-preflight.mjs
+      - name: Install existing locked dependencies
+        run: |
+          if ! npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1; then
+            echo image_proof_setup=failed
+            exit 1
+          fi
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.108.0
+      - uses: ./.github/actions/install-chromium
+      - name: Run one disposable loopback image spec
+        run: |
+          node scripts/e2e/image-proof-preflight.mjs
+          node scripts/e2e/image-proof-summary.mjs
+
   dependencies:
     name: Dependency audit and SBOM
     needs: scope
@@ -377,7 +435,7 @@ jobs:
   final:
     name: CI
     needs: [scope, lint-security, typecheck, unit, build, database, database-upgrade, ui, e2e, dependencies, secret-scan]
-    if: ${{ always() }}
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.image_proof == true) }}
     runs-on: ubuntu-latest
     steps:
       - name: Require the selected checks to pass
