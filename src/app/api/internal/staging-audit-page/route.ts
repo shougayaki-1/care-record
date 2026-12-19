@@ -80,8 +80,10 @@ export async function POST(request: NextRequest) {
   if (!subject.success || !run.success || !(opens <= now && now < closes && closes - opens <= 900_000)) return stop('window');
   // A distinct exception can only be opted into for this already-pinned
   // staging Preview inventory endpoint; it does not enable any integration.
-  const auditOnly = env.EXTERNAL_INTEGRATIONS_ENABLED === 'false'
-    && env.AUDIT_STAGING_PAGE_ALLOW_ISOLATED_ARCHIVE === 'true' && env.AUDIT_ARCHIVE_MODE === 'inventory';
+  const separatelyAllowedInventory = env.AUDIT_STAGING_PAGE_ALLOW_ISOLATED_ARCHIVE === 'true' && env.AUDIT_ARCHIVE_MODE === 'inventory';
+  const separatelyAllowedV2 = env.AUDIT_STAGING_PAGE_ALLOW_ISOLATED_V2 === 'true' && env.AUDIT_ARCHIVE_MODE === 'v2'
+    && /^control\/staging\/[0-9a-f-]{36}\/control\.json$/.test(env.AUDIT_CONTROL_OBJECT ?? '');
+  const auditOnly = env.EXTERNAL_INTEGRATIONS_ENABLED === 'false' && (separatelyAllowedInventory || separatelyAllowedV2);
   if (env.EXTERNAL_INTEGRATIONS_ENABLED === 'false' && !auditOnly) return stop('archive_policy');
   if (!['inventory','v2'].includes(env.AUDIT_ARCHIVE_MODE ?? '')) return stop('archive_mode');
   const candidateBucket = env.GCS_AUDIT_BUCKET;

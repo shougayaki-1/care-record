@@ -96,6 +96,19 @@ describe('Staging writer frozen page bridge',()=>{
       expect(deps.page).not.toHaveBeenCalled();
     },
   );
+  it('requires a distinct V2 opt-in and a finalized control path', async ()=>{
+    vi.stubEnv('EXTERNAL_INTEGRATIONS_ENABLED','false');
+    vi.stubEnv('AUDIT_ARCHIVE_MODE','v2');
+    vi.stubEnv('AUDIT_STAGING_PAGE_ALLOW_ISOLATED_ARCHIVE','true');
+    expect((await POST(request())).status).toBe(503);
+    vi.stubEnv('AUDIT_STAGING_PAGE_ALLOW_ISOLATED_V2','true');
+    expect((await POST(request())).status).toBe(503);
+    const finalRef={...control,name:'control/staging/15000000-0000-4000-8000-000000000021/control.json'};
+    vi.stubEnv('AUDIT_CONTROL_OBJECT',finalRef.name);
+    expect((await POST(request({run,controlContext:verificationControlDigest('staging',finalRef),cursor:null}))).status).toBe(200);
+    expect(deps.page).toHaveBeenCalledTimes(1);
+    expect(process.env.EXTERNAL_INTEGRATIONS_ENABLED).toBe('false');
+  });
   it('requires a verified token and bounds the request before reading the exact frozen snapshot', async ()=>{
     expect((await POST(request(undefined,'Bearer not-a-token'))).status).toBe(401);
     deps.verifyIdToken.mockRejectedValueOnce(new Error('synthetic signature failure'));
