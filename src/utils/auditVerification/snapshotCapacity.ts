@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ArchiveFailure, encode, requireCondition, sha256 } from '@/utils/auditArchive/contracts';
 
-// Design §5 and SQL 20261126000002; pages.ts counts heads + event rows.
+// Design §5 and SQL 20261219010004; pages.ts counts heads + event rows.
 const documented = {
   snapshotRows: BigInt(200_000), pages: 10_000, pageRows: 500, dbPageBytes: 524_288, httpPageBytes: 1_048_576,
   sqlMs: 10_000, apiMs: 30_000, runMs: 30 * 60_000, syntheticLoadRows: BigInt(100_000),
