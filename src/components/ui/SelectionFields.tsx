@@ -65,13 +65,14 @@ export function MultiSelectField<T>({
       onChange={(_, nextValue) => onChange(nextValue)}
       renderOption={(props, option, state) => {
         const { key, ...optionProps } = props;
+        const SelectionMark = state.selected ? CheckBoxIcon : CheckBoxOutlineBlankIcon;
         return (
           <li key={key} {...optionProps}>
-            <Checkbox
-              icon={<CheckBoxOutlineBlankIcon fontSize="small" />}
-              checkedIcon={<CheckBoxIcon fontSize="small" />}
-              checked={state.selected}
-              sx={{ mr: 1 }}
+            <SelectionMark
+              aria-hidden="true"
+              focusable="false"
+              fontSize="small"
+              sx={{ mr: 1, p: '9px', boxSizing: 'content-box', color: state.selected ? 'primary.main' : 'text.secondary' }}
             />
             {getOptionLabel(option)}
           </li>
@@ -132,6 +133,7 @@ export interface ChoiceGroupProps<T> {
   getOptionLabel: (option: T) => string;
   getOptionValue: (option: T) => string;
   required?: boolean;
+  disabled?: boolean;
   error?: boolean;
   helperText?: string;
   row?: boolean;
@@ -142,9 +144,9 @@ export interface CheckboxGroupFieldProps<T> extends ChoiceGroupProps<T> {
   onChange: (value: string[]) => void;
 }
 
-export function CheckboxGroupField<T>({ label, options, value, onChange, getOptionLabel, getOptionValue, required, error, helperText, row = true }: CheckboxGroupFieldProps<T>) {
+export function CheckboxGroupField<T>({ label, options, value, onChange, getOptionLabel, getOptionValue, required, disabled, error, helperText, row = true }: CheckboxGroupFieldProps<T>) {
   return (
-    <FormControl component="fieldset" required={required} error={error}>
+    <FormControl component="fieldset" required={required} disabled={disabled} error={error}>
       {label && <Typography component="legend" variant="subtitle2" mb={1}>{label}</Typography>}
       <FormGroup row={row}>
         {options.map((option) => {
@@ -153,7 +155,9 @@ export function CheckboxGroupField<T>({ label, options, value, onChange, getOpti
             <FormControlLabel
               key={optionValue}
               label={getOptionLabel(option)}
-              control={<Checkbox checked={value.includes(optionValue)} onChange={(event) => onChange(event.target.checked ? [...value, optionValue] : value.filter((item) => item !== optionValue))} />}
+              control={<Checkbox checked={value.includes(optionValue)} onChange={(event) => {
+                if (!disabled) onChange(event.target.checked ? [...value, optionValue] : value.filter((item) => item !== optionValue));
+              }} />}
             />
           );
         })}
@@ -168,11 +172,11 @@ export interface RadioGroupFieldProps<T> extends ChoiceGroupProps<T> {
   onChange: (value: string) => void;
 }
 
-export function RadioGroupField<T>({ label, options, value, onChange, getOptionLabel, getOptionValue, required, error, helperText, row = true }: RadioGroupFieldProps<T>) {
+export function RadioGroupField<T>({ label, options, value, onChange, getOptionLabel, getOptionValue, required, disabled, error, helperText, row = true }: RadioGroupFieldProps<T>) {
   return (
-    <FormControl component="fieldset" required={required} error={error}>
+    <FormControl component="fieldset" required={required} disabled={disabled} error={error}>
       {label && <Typography component="legend" variant="subtitle2" mb={1}>{label}</Typography>}
-      <RadioGroup row={row} value={value} onChange={(event) => onChange(event.target.value)}>
+      <RadioGroup row={row} value={value} onChange={(event) => { if (!disabled) onChange(event.target.value); }}>
         {options.map((option) => <FormControlLabel key={getOptionValue(option)} value={getOptionValue(option)} control={<Radio />} label={getOptionLabel(option)} />)}
       </RadioGroup>
       {helperText && <FormHelperText>{helperText}</FormHelperText>}

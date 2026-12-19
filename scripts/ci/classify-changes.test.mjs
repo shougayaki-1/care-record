@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { classifyFiles } from './classify-changes.mjs';
 
 test('documentation-only edits skip heavyweight checks but retain the PR secret scan', () => {
   assert.deepEqual(classifyFiles(['README.md', 'docs/testing.md'], 'pull_request'), {
     core: false,
+    vercelConfig: false,
     database: false,
     databaseUpgrade: false,
     ui: false,
@@ -67,6 +73,7 @@ test('E2E test edits run the wider suite without also running the smoke suite', 
 test('weekly schedule exercises core, DB, browser contracts and full E2E', () => {
   assert.deepEqual(classifyFiles([], 'schedule'), {
     core: true,
+    vercelConfig: true,
     database: true,
     databaseUpgrade: false,
     ui: true,
@@ -133,4 +140,53 @@ test('manual runs exercise all suites', () => {
   assert.equal(result.ui, true);
   assert.equal(result.e2eAll, true);
   assert.equal(result.dependencies, true);
+});
+
+
+test('root vercel.json-only changes select the offline contract and keep heavyweight jobs skipped', () => {
+  for (const event of ['pull_request', 'push']) {
+    const result = classifyFiles(['./vercel.json'], event);
+    assert.equal(result.vercelConfig, true);
+    assert.equal(result.secretScan, event === 'pull_request');
+    for (const key of ['core', 'database', 'databaseUpgrade', 'ui', 'transport', 'e2eCritical', 'e2eAll', 'dependencies']) {
+      assert.equal(result[key], false, key);
+    }
+  }
+});
+
+test('the Vercel check is selected by its own test but not by lookalike, docs or unrelated unit paths', () => {
+  assert.equal(classifyFiles(['scripts/ci/vercel-config.test.mjs'], 'pull_request').vercelConfig, true);
+  for (const path of ['docs/vercel.md', 'examples/vercel.json', 'vercel.json.bak', 'src/utils/date.test.ts']) {
+    assert.equal(classifyFiles([path], 'pull_request').vercelConfig, false, path);
+  }
+  assert.equal(classifyFiles(['.github/workflows/ci.yml'], 'pull_request').vercelConfig, true);
+  assert.equal(classifyFiles([], 'workflow_dispatch').vercelConfig, true);
+});
+
+
+test('the CI event CLI still selects the Vercel contract if the root config was renamed', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'care-vercel-ci-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('config', 'user.name', 'CI fixture');
+  writeFileSync(join(cwd, 'vercel.json'), '{}');
+  git('add', 'vercel.json');
+  git('commit', '-qm', 'Add root Vercel config');
+  const base = git('rev-parse', 'HEAD').trim();
+  git('mv', 'vercel.json', 'retired.json');
+  git('commit', '-qm', 'Rename root Vercel config');
+
+  const eventPath = join(cwd, 'event.json');
+  const outputPath = join(cwd, 'output.txt');
+  writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base } } }));
+  const entry = realpathSync(fileURLToPath(new URL('./classify-changes.mjs', import.meta.url)));
+  execFileSync(process.execPath, [entry], { cwd, env: {
+    ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath,
+  } });
+  const output = readFileSync(outputPath, 'utf8');
+  assert.match(output, /^vercelConfig=true$/m);
+  assert.match(output, /^core=false$/m);
 });

@@ -68,7 +68,12 @@
       "dots/issue-213-report-image-writer-prototype": false,
       "dots/audit-verification-receipt-deadline": false,
       "dots/issue-152-weekly-audit-integration": false,
-      "dots/issue-152-capacity-scope": false
+      "dots/issue-152-capacity-scope": false,
+      "dots/issue-278-record-staff-id": false,
+      "dots/issue-327-record-preflight-a11y": false,
+      "dots/issue-326-readonly-form-controls": false,
+      "dots/issue-321-migration-release-evidence": false,
+      "dots/issue-323-vercel-config-ci": false
     }
   }
 }
