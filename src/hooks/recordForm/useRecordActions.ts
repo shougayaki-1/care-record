@@ -20,6 +20,7 @@ type RecordActionsOptions = {
   selectedSegmentId: string | null;
   shiftSegmentCount: number;
   form: RecordFormState;
+  selectedHelpers: string[];
   ui: RecordUiState;
   actions: ReturnType<typeof useAsyncRecordAction>;
   externalPending: RefObject<boolean>;
@@ -32,7 +33,7 @@ type RecordActionsOptions = {
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
   currentOrg, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
-  form, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
+  form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
 }: RecordActionsOptions) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -40,7 +41,7 @@ export function useRecordActions({
   const { run, isRunning, attemptKey, finishAttempt } = actions;
   const { currentReportId, currentStatus, isDirty, submitting: imageSubmitting } = ui;
   const {
-    answers, selectedHelpers, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
+    answers, unresolvedHelperNames, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, hasAiDraftSource, selectableStaffs, template,
   } = form;
 
@@ -78,8 +79,10 @@ export function useRecordActions({
   const validate = useCallback(() => {
     const ne: Record<string, string> = {};
     if (!serviceTime) ne['serviceTime'] = '必須項目です';
-    if (selectedHelpers.length === 0) ne['helpers'] = '担当スタッフを選択してください';
-    if (actualStaffs.length !== selectedHelpers.length) ne['helpers'] = '担当スタッフをスタッフ名簿から選択してください';
+    if (actualStaffs.length === 0) ne['helpers'] = '担当スタッフを選択してください';
+    if (unresolvedHelperNames.length > 0 && actualStaffs.length > 0) {
+      ne['helpers'] = '未確認の氏名を確認し、選択した担当スタッフで確定してください';
+    }
     for (const expense of travelExpenseRows) {
       if (expense.amount_yen === null || !Number.isInteger(expense.amount_yen) || expense.amount_yen < 0 || expense.amount_yen > 100000) {
         ne[`travel_${expense.staff_id}`] = '交通費を0〜100000円で入力してください';
@@ -91,7 +94,7 @@ export function useRecordActions({
     });
     applyUi({ errors: ne });
     return Object.keys(ne).length === 0;
-  }, [actualStaffs.length, answers, selectedHelpers.length, serviceTime, applyUi, template, travelExpenseRows]);
+  }, [actualStaffs.length, answers, unresolvedHelperNames.length, serviceTime, applyUi, template, travelExpenseRows]);
 
   const saveReport = useCallback(async (status: ReportStatus, skipValidation: boolean, feedback: { message: string; confirm?: () => Promise<boolean> }) => {
     if (externalPending.current) return false;

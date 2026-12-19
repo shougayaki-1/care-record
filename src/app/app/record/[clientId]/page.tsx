@@ -28,7 +28,7 @@ export default function RecordPage() {
   const {
     router, showToast, currentOrg, clientId, shiftId, segmentId,
     autosaveState, clientName, template, answers, selectableStaffs, staffRoles, serviceTypes,
-    selectedHelpers, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
+    unresolvedHelperNames, staffNamesById, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
@@ -43,7 +43,7 @@ export default function RecordPage() {
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
-    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,
+    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
   } = useRecordForm({ imageRecoveryEnabled: reportImageRecoveryEnabled });
   const [mcpProvenance, setMcpProvenance] = useState<{ reportId: string; found: boolean } | null>(null);
   const hasMcpProvenance = Boolean(currentReportId && mcpProvenance?.reportId === currentReportId && mcpProvenance.found);
@@ -188,7 +188,8 @@ export default function RecordPage() {
             <RecordMetaForm
               actualServiceTypeId={actualServiceTypeId}
               serviceTypes={serviceTypes}
-              selectedHelpers={selectedHelpers}
+              unresolvedHelperNames={unresolvedHelperNames}
+              staffNamesById={staffNamesById}
               selectableStaffs={selectableStaffs}
               actualStaffs={actualStaffs}
               staffRoles={staffRoles}
@@ -203,6 +204,7 @@ export default function RecordPage() {
               disabled={isReadOnly || submitting}
               onServiceTypeChange={(value) => { setActualServiceTypeId(value); setIsDirty(true); }}
               onStaffChange={handleStaffChange}
+              onConfirmStaff={handleConfirmStaff}
               onActualStaffsChange={(value) => { setActualStaffs(value); setIsDirty(true); }}
               onStartChange={(value) => handleChange(setStartDateTime, value)}
               onEndChange={(value) => handleChange(setEndDateTime, value)}

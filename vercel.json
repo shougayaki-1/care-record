@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "dots/issue-326-readonly-form-controls": false,
       "dots/issue-155-ci-auth-regression": false,
       "dots/issue-150-archive-resume-cursor": false,
       "dots/issue-246-next-16-5-3": false,
@@ -69,7 +68,9 @@
       "dots/issue-213-report-image-writer-prototype": false,
       "dots/audit-verification-receipt-deadline": false,
       "dots/issue-152-weekly-audit-integration": false,
-      "dots/issue-152-capacity-scope": false
+      "dots/issue-152-capacity-scope": false,
+      "dots/issue-278-record-staff-id": false,
+      "dots/issue-326-readonly-form-controls": false
     }
   }
 }
