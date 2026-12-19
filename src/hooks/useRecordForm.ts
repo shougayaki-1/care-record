@@ -448,7 +448,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
 
   const {
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
     currentOrg, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
@@ -699,7 +699,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt: imageAttempt.entry, confirmImageUpload, dismissImageUploadAttempt,
     imageRecoveryStorageUnavailable: imageRecoveryEnabled && !!currentReportId && imageAttempt.ready && !imageAttempt.available,
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,

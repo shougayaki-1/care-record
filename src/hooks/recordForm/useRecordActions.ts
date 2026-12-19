@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, type RefObject } from 'react';
+import { useCallback, useMemo, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveReport as saveReportAction, softDeleteReports, transitionReports } from '@/app/actions/reports';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -38,6 +38,7 @@ export function useRecordActions({
   const router = useRouter();
   const confirm = useConfirm();
   const { showToast } = useToast();
+  const [invalidSubmission, setInvalidSubmission] = useState(0);
   const { run, isRunning, attemptKey, finishAttempt } = actions;
   const { currentReportId, currentStatus, isDirty, submitting: imageSubmitting } = ui;
   const {
@@ -100,11 +101,6 @@ export function useRecordActions({
     if (externalPending.current) return false;
     let savedUrl: string | null = null;
     const outcome = await run(async (isCurrent) => {
-      if (shiftId && shiftSegmentCount > 0 && !selectedSegmentId) {
-        showToast('記録を作成する前にサービス区間を選択してください', 'warning');
-        return false;
-      }
-      if (!skipValidation && !validate()) { showToast('入力不備があります', 'error'); window.scrollTo({ top: 0, behavior: 'smooth' }); return false; }
       const finalData = {
         ...answers,
         _helpers: selectedHelpers,
@@ -149,6 +145,18 @@ export function useRecordActions({
 
       return true;
     }, {
+      preflight: () => {
+        if (shiftId && shiftSegmentCount > 0 && !selectedSegmentId) {
+          showToast('記録を作成する前にサービス区間を選択してください', 'warning');
+          return false;
+        }
+        if (!skipValidation && !validate()) {
+          setInvalidSubmission((previous) => previous + 1);
+          showToast('入力不備があります', 'error');
+          return false;
+        }
+        return true;
+      },
       confirm: feedback.confirm,
       successMessage: (saved) => saved ? feedback.message : null,
       errorMessage: (error) => error instanceof ActionResultError && error.code === 'VERSION_CONFLICT'
@@ -196,7 +204,7 @@ export function useRecordActions({
   }, [router, saveReport, applyUi]);
 
   return {
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   };
 }

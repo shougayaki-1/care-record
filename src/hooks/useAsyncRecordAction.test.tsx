@@ -22,6 +22,27 @@ describe('record action lifecycle', () => {
     await act(async () => { response.resolve(42); expect(await first).toEqual({ ok: true, value: 42 }); });
     expect(result.current.pending).toBe(false); expect(showToast).toHaveBeenCalledWith('保存しました', 'success');
   });
+  it('rejects invalid input before pending, confirmation and the write, then allows retry', async () => {
+    const { result } = renderHook(() => useAsyncRecordAction());
+    const write = vi.fn().mockResolvedValue('done');
+    const confirm = vi.fn().mockResolvedValue(true);
+    const preflight = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await act(async () => {
+      expect(await result.current.run(write, { ...options, preflight, confirm })).toEqual({ ok: false, reason: 'invalid' });
+    });
+    expect(preflight).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(result.current.pending).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(await result.current.run(write, { ...options, preflight, confirm })).toEqual({ ok: true, value: 'done' });
+    });
+    expect(preflight).toHaveBeenCalledTimes(2);
+    expect(preflight.mock.invocationCallOrder[1]).toBeLessThan(confirm.mock.invocationCallOrder[0]);
+    expect(confirm.mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
+  });
   it('clears error and previous notification on retry, and releases the lock after failure or cancellation', async () => {
     const { result } = renderHook(() => useAsyncRecordAction());
     await act(async () => { await result.current.run(async () => { throw new Error('private detail'); }, options); });
