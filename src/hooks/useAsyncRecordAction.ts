@@ -6,12 +6,14 @@ import { useToast } from '@/components/ui/ToastProvider';
 
 type Severity = 'success' | 'warning' | 'error' | 'info';
 type Options<T> = {
+  /** Cheap synchronous validation before confirming or disabling form controls. */
+  preflight?: () => boolean;
   confirm?: () => Promise<boolean>;
   successMessage?: string | ((value: T) => string | null);
   successSeverity?: Severity | ((value: T) => Severity);
   errorMessage: string | ((error: unknown) => string);
 };
-type Outcome<T> = { ok: true; value: T } | { ok: false; reason: 'busy' | 'cancelled' | 'error' };
+type Outcome<T> = { ok: true; value: T } | { ok: false; reason: 'busy' | 'cancelled' | 'invalid' | 'error' };
 
 /** UI lifecycle only. Persistence/refetch stays in #34's commitRecordChange. */
 export function useAsyncRecordAction(scope = '') {
@@ -49,10 +51,11 @@ export function useAsyncRecordAction(scope = '') {
     const requestGeneration = scopeGeneration.current;
     const isCurrent = () => mounted.current && activeScope.current === requestScope && scopeGeneration.current === requestGeneration;
     locked.current = true;
-    setPending(true);
     setFailure(null);
     dismissToast?.();
     try {
+      if (options.preflight && !options.preflight()) return { ok: false, reason: 'invalid' };
+      setPending(true);
       if (options.confirm && !await options.confirm()) return { ok: false, reason: 'cancelled' };
       if (!isCurrent()) return { ok: false, reason: 'cancelled' };
       const value = await operation(isCurrent);

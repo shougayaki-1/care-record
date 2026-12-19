@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, type RefObject } from 'react';
+import { useCallback, useMemo, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveReport as saveReportAction, softDeleteReports, transitionReports } from '@/app/actions/reports';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -9,6 +9,7 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
+import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
@@ -38,6 +39,7 @@ export function useRecordActions({
   const router = useRouter();
   const confirm = useConfirm();
   const { showToast } = useToast();
+  const [invalidSubmission, setInvalidSubmission] = useState(0);
   const { run, isRunning, attemptKey, finishAttempt } = actions;
   const { currentReportId, currentStatus, isDirty, submitting: imageSubmitting } = ui;
   const {
@@ -72,19 +74,19 @@ export function useRecordActions({
       staff_id: staff.staff_id,
       staff_name: selectableStaffs.find((candidate) => candidate.id === staff.staff_id)?.name ?? '',
       method: expense.method,
-      amount_yen: expense.amountYen === '' ? null : Number(expense.amountYen),
+      amount_yen: parseTravelExpenseAmount(expense.amountYen),
     };
   }), [actualStaffs, getTravelExpense, selectableStaffs]);
 
   const validate = useCallback(() => {
     const ne: Record<string, string> = {};
-    if (!serviceTime) ne['serviceTime'] = '必須項目です';
+    if (!isServiceTimeEntered(serviceTime)) ne['serviceTime'] = '必須項目です';
     if (actualStaffs.length === 0) ne['helpers'] = '担当スタッフを選択してください';
     if (unresolvedHelperNames.length > 0 && actualStaffs.length > 0) {
       ne['helpers'] = '未確認の氏名を確認し、選択した担当スタッフで確定してください';
     }
     for (const expense of travelExpenseRows) {
-      if (expense.amount_yen === null || !Number.isInteger(expense.amount_yen) || expense.amount_yen < 0 || expense.amount_yen > 100000) {
+      if (!isValidTravelExpenseAmount(expense.amount_yen)) {
         ne[`travel_${expense.staff_id}`] = '交通費を0〜100000円で入力してください';
       }
     }
@@ -100,11 +102,6 @@ export function useRecordActions({
     if (externalPending.current) return false;
     let savedUrl: string | null = null;
     const outcome = await run(async (isCurrent) => {
-      if (shiftId && shiftSegmentCount > 0 && !selectedSegmentId) {
-        showToast('記録を作成する前にサービス区間を選択してください', 'warning');
-        return false;
-      }
-      if (!skipValidation && !validate()) { showToast('入力不備があります', 'error'); window.scrollTo({ top: 0, behavior: 'smooth' }); return false; }
       const finalData = {
         ...answers,
         _helpers: selectedHelpers,
@@ -149,6 +146,18 @@ export function useRecordActions({
 
       return true;
     }, {
+      preflight: () => {
+        if (shiftId && shiftSegmentCount > 0 && !selectedSegmentId) {
+          showToast('記録を作成する前にサービス区間を選択してください', 'warning');
+          return false;
+        }
+        if (!skipValidation && !validate()) {
+          setInvalidSubmission((previous) => previous + 1);
+          showToast('入力不備があります', 'error');
+          return false;
+        }
+        return true;
+      },
       confirm: feedback.confirm,
       successMessage: (saved) => saved ? feedback.message : null,
       errorMessage: (error) => error instanceof ActionResultError && error.code === 'VERSION_CONFLICT'
@@ -196,7 +205,7 @@ export function useRecordActions({
   }, [router, saveReport, applyUi]);
 
   return {
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   };
 }

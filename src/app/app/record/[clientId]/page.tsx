@@ -13,12 +13,12 @@ import SaveIcon from '@mui/icons-material/Save';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import DeleteIcon from '@mui/icons-material/Delete';
-import PhotoCamera from '@mui/icons-material/PhotoCamera';
 
 import { AiImportButton, AppButton, AppDialog, PageLayout, RecordFormHeader, RecordFormBody } from '@/components/ui';
 import { FormPageSkeleton } from '@/components/ui/PageSkeletons';
 import { MonthSplitTabs } from '@/components/record/MonthSplitTabs';
 import { RecordDynamicSections } from '@/components/record/RecordDynamicSections';
+import { RecordImagePicker } from '@/components/record/RecordImagePicker';
 import { RecordMetaForm } from '@/components/record/RecordMetaForm';
 import { ShiftSuggestions } from '@/components/record/ShiftSuggestions';
 import { useRecordForm } from '@/hooks/useRecordForm';
@@ -35,12 +35,13 @@ export default function RecordPage() {
     shiftSuggestions, linkedShifts, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     dismissShiftSuggestion, setShiftSuggestions, setLinkedShifts,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
-    setServiceTime, setTravelTime, setTravelExpenses,
+    setTravelTime,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
+    handleServiceTimeChange, handleTravelExpenseChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt, confirmImageUpload, dismissImageUploadAttempt, imageRecoveryStorageUnavailable,
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
@@ -76,7 +77,7 @@ export default function RecordPage() {
             actions={(
             <>
                 {currentReportId && currentStatus !== 'approved' && canDeleteRecord && (
-                    <IconButton color="error" onClick={handleDeleteReport} disabled={submitting}><DeleteIcon /></IconButton>
+                    <IconButton aria-label="記録を削除" color="error" onClick={handleDeleteReport} disabled={submitting}><DeleteIcon /></IconButton>
                 )}
                 
                 {isAdmin && currentStatus === 'pending' && <AppButton loading={submitting} variant="contained" intent="success" size="small" startIcon={<CheckCircleIcon />} onClick={handleApprove} disabled={submitting || requiresSegmentSelection || isDirty}>承認</AppButton>}
@@ -101,7 +102,7 @@ export default function RecordPage() {
             )}
        />
 
-      <RecordFormBody>
+      <RecordFormBody invalidSubmission={invalidSubmission}>
             {actionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
             {currentStatus !== 'approved' && autosaveState !== 'idle' && (
               <Alert severity={autosaveState === 'error' ? 'warning' : 'info'}>
@@ -208,9 +209,9 @@ export default function RecordPage() {
               onActualStaffsChange={(value) => { setActualStaffs(value); setIsDirty(true); }}
               onStartChange={(value) => handleChange(setStartDateTime, value)}
               onEndChange={(value) => handleChange(setEndDateTime, value)}
-              onServiceTimeChange={(value) => handleChange(setServiceTime, value)}
+              onServiceTimeChange={handleServiceTimeChange}
               onTravelTimeChange={(value) => handleChange(setTravelTime, value)}
-              onTravelExpenseChange={(staffId, expense) => { setTravelExpenses((previous) => ({ ...previous, [staffId]: expense })); setIsDirty(true); }}
+              onTravelExpenseChange={handleTravelExpenseChange}
             />
 
             <RecordDynamicSections
@@ -262,14 +263,10 @@ export default function RecordPage() {
                     </Alert>
                 )}
                 <Stack direction="row" gap={2} flexWrap="wrap">
-                    {images.map(img => (
-                        <Box key={img.id} component="img" src={img.url} sx={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 1 }} />
+                    {images.map((img, index) => (
+                        <Box key={img.id} component="img" alt={`添付画像 ${index + 1}`} src={img.url} sx={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 1 }} />
                     ))}
-                    <IconButton color="primary" component="label" disabled={uploadDisabled} sx={{ width: 100, height: 100, border: '1px dashed', borderColor: 'divider', borderRadius: 1, flexDirection: 'column' }}>
-                        <input hidden accept="image/*" type="file" onChange={handleImageUpload} disabled={uploadDisabled} />
-                        <PhotoCamera />
-                        {!currentReportId && <Typography variant="caption" sx={{ fontSize: 9 }}>未保存</Typography>}
-                    </IconButton>
+                    <RecordImagePicker disabled={uploadDisabled} hasSavedReport={!!currentReportId} onChange={handleImageUpload} />
                 </Stack>
                 {!currentReportId && <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>※一度下書き保存すると画像を添付できます</Typography>}
             </Box>
