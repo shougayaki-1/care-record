@@ -1,18 +1,26 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 
 const state = vi.hoisted(() => ({
+  userId: 'notification-receiver' as string | null,
   unread: 2,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
+  selectUnread: vi.fn(),
+  unreadFilter: vi.fn(),
+  count: vi.fn(),
+  list: vi.fn(),
+  markRead: vi.fn(),
+  getSession: vi.fn(),
   on: vi.fn(),
   removeChannel: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ orgList: [], currentOrg: null, switchOrg: vi.fn(), userId: 'notification-receiver' }),
+  useWorkspace: () => ({ orgList: [], currentOrg: null, switchOrg: vi.fn(), userId: state.userId }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -21,11 +29,11 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/components/auth/IdleTimeout', () => ({ default: () => null }));
 vi.mock('@/utils/clientLogout', () => ({ logoutAndRedirect: vi.fn() }));
-vi.mock('@/app/actions/user', () => ({ markNotificationRead: vi.fn() }));
+vi.mock('@/app/actions/user', () => ({ markNotificationRead: state.markRead, setLastOrganization: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     from: state.from,
-    auth: { getSession: async () => ({ data: { session: { user: { id: 'notification-receiver' } } } }) },
+    auth: { getSession: state.getSession },
     channel: () => {
       const channel = { on: state.on, subscribe: () => channel };
       state.on.mockImplementation((_event, _filter, callback) => {
@@ -40,24 +48,82 @@ vi.mock('@/lib/supabase', () => ({
 import AppLayout from './AppLayout';
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  state.userId = 'notification-receiver';
   state.unread = 2;
   state.listener = undefined;
-  state.from.mockImplementation(() => {
-    const query = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      maybeSingle: async () => ({ data: { name: 'Fixture account', avatar_url: null } }),
-      then: (resolve: (result: { count: number; error: null }) => unknown) => Promise.resolve({ count: state.unread, error: null }).then(resolve),
+  state.getSession.mockResolvedValue({ data: { session: { user: { id: 'session-receiver' } } }, error: null });
+  state.count.mockImplementation(async () => ({ count: state.unread, error: null }));
+  state.list.mockResolvedValue({ data: [], error: null });
+  const countQuery = {
+    eq: state.unreadFilter.mockReturnThis(),
+    then: (resolve: (result: { count: number; error: null }) => unknown, reject: (error: unknown) => unknown) =>
+      state.count().then(resolve, reject),
+  };
+  state.selectUnread.mockReturnValue(countQuery);
+  state.from.mockImplementation((table: string) => {
+    if (table === 'profiles') {
+      return { select: () => ({ eq: () => ({
+        maybeSingle: async () => ({ data: { name: 'Fixture account', avatar_url: null } }),
+      }) }) };
+    }
+    return {
+      select: (columns: string, options?: object) => columns === '*'
+        ? { order: () => ({ limit: state.list }) }
+        : state.selectUnread(columns, options),
     };
-    return query;
   });
 });
 afterEach(cleanup);
 
-describe('notification bell Realtime updates', () => {
+function application() {
+  return <ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><p>Application</p></AppLayout></ThemeProvider>;
+}
+
+function deferredCount() {
+  let resolve!: (result: { count: number; error: null }) => void;
+  const promise = new Promise<{ count: number; error: null }>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe('notification bell count refresh', () => {
+  it('uses one scoped count at startup and does not reread the session for a known user', async () => {
+    render(<StrictMode>{application()}</StrictMode>);
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    expect(state.selectUnread).toHaveBeenCalledExactlyOnceWith('id', { count: 'exact', head: true });
+    expect(state.count).toHaveBeenCalledOnce();
+    expect(state.unreadFilter.mock.calls).toEqual([['user_id', 'notification-receiver'], ['is_read', false]]);
+    expect(state.getSession).not.toHaveBeenCalled();
+    expect(state.list).not.toHaveBeenCalled();
+  });
+
+  it('resolves a missing user once and keeps both count and subscription scoped to that identity', async () => {
+    state.userId = null;
+    render(application());
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    expect(state.getSession).toHaveBeenCalledOnce();
+    expect(state.unreadFilter).toHaveBeenCalledWith('user_id', 'session-receiver');
+    expect(state.on).toHaveBeenCalledWith('postgres_changes', {
+      event: '*', schema: 'public', table: 'notifications', filter: 'user_id=eq.session-receiver',
+    }, expect.any(Function));
+    state.unread = 3;
+    act(() => state.listener?.());
+    await screen.findByRole('button', { name: '通知（未読3件）' });
+    expect(state.getSession).toHaveBeenCalledOnce();
+  });
+
+  it('does not query or subscribe without a session', async () => {
+    state.userId = null;
+    state.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    render(application());
+    await waitFor(() => expect(state.getSession).toHaveBeenCalledOnce());
+    expect(screen.getByRole('button', { name: '通知' })).toBeTruthy();
+    expect(state.from).not.toHaveBeenCalled();
+    expect(state.on).not.toHaveBeenCalled();
+  });
+
   it('refreshes the unread count after INSERT and UPDATE instead of blindly incrementing', async () => {
-    render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><p>Application</p></AppLayout></ThemeProvider>);
+    render(application());
     await screen.findByRole('button', { name: '通知（未読2件）' });
     expect(state.on).toHaveBeenCalledWith('postgres_changes', {
       event: '*', schema: 'public', table: 'notifications', filter: 'user_id=eq.notification-receiver',
@@ -69,10 +135,77 @@ describe('notification bell Realtime updates', () => {
     state.unread = 1;
     act(() => state.listener?.());
     await screen.findByRole('button', { name: '通知（未読1件）' });
+    expect(state.count).toHaveBeenCalledTimes(3);
+  });
+
+  it('coalesces overlapping events into one follow-up count without applying the stale response', async () => {
+    const initial = deferredCount();
+    const followUp = deferredCount();
+    state.count.mockReturnValueOnce(initial.promise).mockReturnValueOnce(followUp.promise);
+    render(application());
+    await waitFor(() => expect(state.count).toHaveBeenCalledOnce());
+    act(() => { state.listener?.(); state.listener?.(); state.listener?.(); });
+    expect(state.count).toHaveBeenCalledOnce();
+    await act(async () => initial.resolve({ count: 7, error: null }));
+    expect(state.count).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: '通知（未読7件）' })).toBeNull();
+    await act(async () => followUp.resolve({ count: 3, error: null }));
+    expect(screen.getByRole('button', { name: '通知（未読3件）' })).toBeTruthy();
+  });
+
+  it('refreshes the badge after the user marks a notification read', async () => {
+    const notification = {
+      id: 'local-notification', type: 'report.remanded', category: 'action_required',
+      content: '合成通知を確認', is_read: false, created_at: null, link_url: null,
+    };
+    state.list.mockResolvedValueOnce({ data: [notification], error: null })
+      .mockResolvedValue({ data: [{ ...notification, is_read: true }], error: null });
+    state.markRead.mockImplementation(async () => {
+      state.unread = 1;
+      return { ok: true, data: { readAt: '2026-12-19T00:00:00Z' } };
+    });
+    render(application());
+    fireEvent.click(await screen.findByRole('button', { name: '通知（未読2件）' }));
+    fireEvent.click(await screen.findByRole('button', { name: /合成通知を確認/ }));
+    await screen.findByText('要対応 · 既読');
+    await waitFor(() => expect(state.count).toHaveBeenCalledTimes(2));
+    expect(state.markRead).toHaveBeenCalledExactlyOnceWith('local-notification');
+    expect(state.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last good count on error and can refresh to zero', async () => {
+    render(application());
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    state.count.mockResolvedValueOnce({ count: null, error: { message: 'unavailable' } });
+    await act(async () => state.listener?.());
+    expect(screen.getByRole('button', { name: '通知（未読2件）' })).toBeTruthy();
+    state.unread = 0;
+    act(() => state.listener?.());
+    await screen.findByRole('button', { name: '通知' });
+  });
+
+  it('ignores an old receiver when the header is mounted for a different user', async () => {
+    const initial = deferredCount();
+    state.count.mockReturnValueOnce(initial.promise);
+    const view = render(application());
+    await waitFor(() => expect(state.count).toHaveBeenCalledOnce());
+    const oldListener = state.listener;
+    state.userId = 'next-receiver';
+    state.unread = 4;
+    view.rerender(application());
+    await screen.findByRole('button', { name: '通知（未読4件）' });
+    await act(async () => {
+      oldListener?.();
+      initial.resolve({ count: 8, error: null });
+    });
+    expect(screen.getByRole('button', { name: '通知（未読4件）' })).toBeTruthy();
+    expect(state.unreadFilter).toHaveBeenCalledWith('user_id', 'next-receiver');
+    expect(state.removeChannel).toHaveBeenCalledOnce();
+    expect(state.count).toHaveBeenCalledTimes(2);
   });
 
   it('removes its subscription and ignores late events after unmount', async () => {
-    const view = render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><p>Application</p></AppLayout></ThemeProvider>);
+    const view = render(application());
     await screen.findByRole('button', { name: '通知（未読2件）' });
     const calls = state.from.mock.calls.length;
     view.unmount();
