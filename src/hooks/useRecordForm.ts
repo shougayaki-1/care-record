@@ -28,7 +28,7 @@ import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
 import { useRecordActions } from './recordForm/useRecordActions';
-import { getLinkedStaffNames, getUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
+import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
 
 export type {
   ActualStaffInput, FormAnswers, FormItem, HelperProfile, LinkedShift,
@@ -44,6 +44,7 @@ type FormAction =
   | { type: 'SET_ANSWERS'; value: SetStateValue<FormAnswers> }
   | { type: 'RESTORE_STAFF'; payload: Partial<RecordAutosaveValues> }
   | { type: 'SELECT_STAFF'; ids: string[] }
+  | { type: 'CONFIRM_STAFF' }
   | { type: 'RESET' }
   | { type: 'CLEAR_ANSWERS' }
   | { type: 'AI_FILL'; answers: FormAnswers; fields: Set<string> };
@@ -117,16 +118,20 @@ function formReducer(state: FormState, action: FormAction): FormState {
     case 'RESTORE_STAFF': {
       const { payload } = action;
       const actualStaffs = payload.actualStaffs ?? state.actualStaffs;
-      const labels = new Map(state.linkedStaffNames);
-      for (const staff of state.selectableStaffs) labels.set(staff.id, staff.name);
-      const verifiedLabels = actualStaffs.map(staff => labels.get(staff.staff_id)).filter((name): name is string => Boolean(name));
-      const unresolvedHelperNames = payload.unresolvedHelperNames ?? (payload.selectedHelpers
-        ? getUnresolvedHelperNames(payload.selectedHelpers, actualStaffs.length, verifiedLabels)
-        : state.unresolvedHelperNames);
+      const namesById = getStaffNamesById(state.linkedStaffNames, state.selectableStaffs);
+      // Older autosaves without explicit unresolved names cannot confirm away
+      // hints from the stored record; defaults are not proof of an autosave ID.
+      const recordedLabels = getActualStaffNames(payload.actualStaffs ?? [], namesById);
+      const unresolvedHelperNames = payload.unresolvedHelperNames ?? mergeUnresolvedHelperNames(
+        state.unresolvedHelperNames,
+        getUnresolvedHelperNames(payload.selectedHelpers ?? [], recordedLabels),
+      );
       return { ...state, actualStaffs, unresolvedHelperNames };
     }
     case 'SELECT_STAFF':
-      return { ...state, actualStaffs: selectRecordStaff(action.ids, state.selectableStaffs, state.actualStaffs), unresolvedHelperNames: [] };
+      return { ...state, actualStaffs: selectRecordStaff(action.ids, state.selectableStaffs, state.actualStaffs) };
+    case 'CONFIRM_STAFF':
+      return state.actualStaffs.length > 0 ? { ...state, unresolvedHelperNames: [] } : state;
     case 'RESET':
       return formInitialState;
     case 'SET_ANSWERS':
@@ -249,7 +254,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   }, []);
 
   const setAnswers = useCallback((value: SetStateValue<FormAnswers>) => formDispatch({ type: 'SET_ANSWERS', value }), []);
-  const setUnresolvedHelperNames = useCallback((value: string[]) => setFormField('unresolvedHelperNames', value), [setFormField]);
+  const setUnresolvedHelperNames = useCallback((value: SetStateValue<string[]>) => setFormField('unresolvedHelperNames', value), [setFormField]);
   const setActualStaffs = useCallback((value: SetStateValue<ActualStaffInput[]>) => setFormField('actualStaffs', value), [setFormField]);
   const setActualServiceTypeId = useCallback((value: SetStateValue<string>) => setFormField('actualServiceTypeId', value), [setFormField]);
   const setStartDateTime = useCallback((value: SetStateValue<string>) => setFormField('startDateTime', value), [setFormField]);
@@ -329,10 +334,9 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
           staff_role_id: staff.staff_role_id ?? null,
       })));
       setFormField('linkedStaffNames', getLinkedStaffNames(segmentStaff.map(row => ({ staff_id: row.staff_id, staff: row.staff }))));
-      setUnresolvedHelperNames([]);
       setSelectedSegmentId(segment.id);
       setCurrentStatus('draft');
-  }, [formatDatetimeLocal, setActualServiceTypeId, setActualStaffs, setCurrentStatus, setEndDateTime, setFormField, setIsSpanningMonth, setOriginalShiftTimes, setSelectedSegmentId, setServiceTime, setStartDateTime, setUnresolvedHelperNames]);
+  }, [formatDatetimeLocal, setActualServiceTypeId, setActualStaffs, setCurrentStatus, setEndDateTime, setFormField, setIsSpanningMonth, setOriginalShiftTimes, setSelectedSegmentId, setServiceTime, setStartDateTime]);
 
   const setupTimeForPart = useCallback((part: 'part1' | 'part2', startIso: string, endIso: string) => {
       const s = new Date(startIso);
@@ -371,16 +375,9 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
 
   // Report values and older autosaves still have their display-name array.
   // Only actualStaffs (roster/linked IDs) determines selection or attribution.
-  const staffNamesById = useMemo(() => {
-    const names = new Map(linkedStaffNames);
-    for (const staff of selectableStaffs) names.set(staff.id, staff.name);
-    return names;
-  }, [linkedStaffNames, selectableStaffs]);
+  const staffNamesById = useMemo(() => getStaffNamesById(linkedStaffNames, selectableStaffs), [linkedStaffNames, selectableStaffs]);
   const selectedHelpers = useMemo(() => [
-    ...actualStaffs.flatMap(staff => {
-      const name = staffNamesById.get(staff.staff_id);
-      return name ? [name] : [];
-    }),
+    ...getActualStaffNames(actualStaffs, staffNamesById),
     ...unresolvedHelperNames,
   ], [actualStaffs, staffNamesById, unresolvedHelperNames]);
 
@@ -641,7 +638,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     // operator-visible candidates and leave the existing ID selection alone.
     const candidateNames = Array.from(new Set(helperNames.map(name => name.trim()).filter(Boolean)));
     if (candidateNames.length > 0) {
-      setUnresolvedHelperNames(candidateNames);
+      setUnresolvedHelperNames(previous => mergeUnresolvedHelperNames(previous, candidateNames));
       filled.add('_helpers');
     }
 
@@ -674,6 +671,13 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     uiDispatch({ type: 'CLEAR_ERROR', id: 'helpers' });
   }, []);
 
+  const handleConfirmStaff = useCallback(() => {
+    if (isReadOnly || submitting || !actualStaffs.length || !unresolvedHelperNames.length) return;
+    formDispatch({ type: 'CONFIRM_STAFF' });
+    uiDispatch({ type: 'MARK_DIRTY' });
+    uiDispatch({ type: 'CLEAR_ERROR', id: 'helpers' });
+  }, [actualStaffs.length, isReadOnly, submitting, unresolvedHelperNames.length]);
+
   const dismissShiftSuggestion = useCallback((id: string) => {
     shiftDispatch({ type: 'DISMISS_SUGGESTION', id });
   }, []);
@@ -698,6 +702,6 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
-    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,
+    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
   };
 }

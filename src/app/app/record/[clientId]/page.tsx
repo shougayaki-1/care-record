@@ -43,7 +43,7 @@ export default function RecordPage() {
     handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
-    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,
+    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
   } = useRecordForm({ imageRecoveryEnabled: reportImageRecoveryEnabled });
   const [mcpProvenance, setMcpProvenance] = useState<{ reportId: string; found: boolean } | null>(null);
   const hasMcpProvenance = Boolean(currentReportId && mcpProvenance?.reportId === currentReportId && mcpProvenance.found);
@@ -204,6 +204,7 @@ export default function RecordPage() {
               disabled={isReadOnly || submitting}
               onServiceTypeChange={(value) => { setActualServiceTypeId(value); setIsDirty(true); }}
               onStaffChange={handleStaffChange}
+              onConfirmStaff={handleConfirmStaff}
               onActualStaffsChange={(value) => { setActualStaffs(value); setIsDirty(true); }}
               onStartChange={(value) => handleChange(setStartDateTime, value)}
               onEndChange={(value) => handleChange(setEndDateTime, value)}

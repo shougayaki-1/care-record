@@ -80,7 +80,9 @@ export function useRecordActions({
     const ne: Record<string, string> = {};
     if (!serviceTime) ne['serviceTime'] = '必須項目です';
     if (actualStaffs.length === 0) ne['helpers'] = '担当スタッフを選択してください';
-    if (unresolvedHelperNames.length > 0) ne['helpers'] = '担当スタッフをスタッフ名簿から選択してください';
+    if (unresolvedHelperNames.length > 0 && actualStaffs.length > 0) {
+      ne['helpers'] = '未確認の氏名を確認し、選択した担当スタッフで確定してください';
+    }
     for (const expense of travelExpenseRows) {
       if (expense.amount_yen === null || !Number.isInteger(expense.amount_yen) || expense.amount_yen < 0 || expense.amount_yen > 100000) {
         ne[`travel_${expense.staff_id}`] = '交通費を0〜100000円で入力してください';

@@ -27,6 +27,7 @@ type RecordMetaFormProps = {
   disabled: boolean;
   onServiceTypeChange: (value: string) => void;
   onStaffChange: (value: string[]) => void;
+  onConfirmStaff: () => void;
   onActualStaffsChange: (value: ActualStaffInput[] | ((previous: ActualStaffInput[]) => ActualStaffInput[])) => void;
   onStartChange: (value: string) => void;
   onEndChange: (value: string) => void;
@@ -40,7 +41,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
     actualServiceTypeId, serviceTypes, unresolvedHelperNames, staffNamesById, selectableStaffs, actualStaffs,
     staffRoles, startDateTime, endDateTime, serviceTime, travelTime,
     travelExpenses, applyDefaultTravelCosts, errors,
-    aiFilledFields, disabled, onServiceTypeChange, onStaffChange, onActualStaffsChange,
+    aiFilledFields, disabled, onServiceTypeChange, onStaffChange, onConfirmStaff, onActualStaffsChange,
     onStartChange, onEndChange, onServiceTimeChange, onTravelTimeChange, onTravelExpenseChange,
   } = props;
   const selectedIds = actualStaffs.map(staff => staff.staff_id);
@@ -88,7 +89,12 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
                 未確認の氏名（職員ID未確定）：{unresolvedHelperNames.join('、')}
               </Typography>
               {!disabled && selectedIds.length > 0 && (
-                <Button size="small" onClick={() => onStaffChange(selectedIds)}>選択済みの担当スタッフを使用</Button>
+                <>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    確定すると未確認の氏名は記録に使われません。
+                  </Typography>
+                  <Button size="small" onClick={onConfirmStaff}>選択した担当スタッフで確定</Button>
+                </>
               )}
             </Box>
           )}

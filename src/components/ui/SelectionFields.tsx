@@ -65,13 +65,14 @@ export function MultiSelectField<T>({
       onChange={(_, nextValue) => onChange(nextValue)}
       renderOption={(props, option, state) => {
         const { key, ...optionProps } = props;
+        const SelectionMark = state.selected ? CheckBoxIcon : CheckBoxOutlineBlankIcon;
         return (
           <li key={key} {...optionProps}>
-            <Checkbox
-              icon={<CheckBoxOutlineBlankIcon fontSize="small" />}
-              checkedIcon={<CheckBoxIcon fontSize="small" />}
-              checked={state.selected}
-              sx={{ mr: 1 }}
+            <SelectionMark
+              aria-hidden="true"
+              focusable="false"
+              fontSize="small"
+              sx={{ mr: 1, p: '9px', boxSizing: 'content-box', color: state.selected ? 'primary.main' : 'text.secondary' }}
             />
             {getOptionLabel(option)}
           </li>

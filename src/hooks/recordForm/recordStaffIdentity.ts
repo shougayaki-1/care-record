@@ -12,16 +12,23 @@ export function getLinkedStaffNames(rows: readonly { staff_id: string; staff: St
   return new Map(pairs);
 }
 
-/** Never turn names from older reports or drafts into staff IDs. */
-export function getUnresolvedHelperNames(names: readonly string[], staffCount: number, knownNames: Iterable<string> = []): string[] {
-  const labels = Array.from(knownNames);
-  // An older payload can contain stale display names after a rename. When
-  // every ID has its own verified label, never recreate an unresolved person
-  // from that compatibility data merely because a label changed.
-  if (staffCount > 0 && labels.length === staffCount && names.length <= staffCount) return [];
+export function getStaffNamesById(linkedNames: ReadonlyMap<string, string>, roster: readonly HelperProfile[]): ReadonlyMap<string, string> {
+  const names = new Map(linkedNames);
+  for (const staff of roster) names.set(staff.id, staff.name);
+  return names;
+}
 
+export function getActualStaffNames(actualStaffs: readonly ActualStaffInput[], namesById: ReadonlyMap<string, string>): string[] {
+  return actualStaffs.flatMap(({ staff_id }) => {
+    const name = namesById.get(staff_id);
+    return name ? [name] : [];
+  });
+}
+
+/** Every exact label accounts for at most one name, with no inferred IDs or renames. */
+export function getUnresolvedHelperNames(names: readonly string[], knownNames: Iterable<string>): string[] {
   const namesLeft = new Map<string, number>();
-  for (const name of labels) namesLeft.set(name, (namesLeft.get(name) ?? 0) + 1);
+  for (const name of knownNames) namesLeft.set(name, (namesLeft.get(name) ?? 0) + 1);
   return names.filter(name => {
     if (!name) return false;
     const count = namesLeft.get(name) ?? 0;
@@ -29,6 +36,11 @@ export function getUnresolvedHelperNames(names: readonly string[], staffCount: n
     namesLeft.set(name, count - 1);
     return false;
   });
+}
+
+/** Keep earlier hints, including duplicates, without duplicating the same occurrence on restore. */
+export function mergeUnresolvedHelperNames(existing: readonly string[], added: readonly string[]): string[] {
+  return [...existing, ...getUnresolvedHelperNames(added, existing)];
 }
 
 export function selectRecordStaff(

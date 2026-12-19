@@ -3,7 +3,7 @@ import { DEFAULT_TEMPLATE } from '@/constants/formTemplates';
 import { supabase } from '@/lib/supabase';
 import { readActionResult } from '@/utils/actionResult';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
-import { getLinkedStaffNames, getUnresolvedHelperNames } from './recordStaffIdentity';
+import { getLinkedStaffNames } from './recordStaffIdentity';
 import type { FormAnswers, FormItem, RecordFormState, ReportStatus, TravelExpense } from './types';
 
 /** Load the masters together; a query failure must not become an empty editable form. */
@@ -93,7 +93,6 @@ export async function loadExistingRecord({
     travelExpenses,
     actualStaffs: staffRows.map(staff => ({ staff_id: staff.staff_id, staff_role_id: staff.staff_role_id ?? null })),
     linkedStaffNames,
-    unresolvedHelperNames: getUnresolvedHelperNames(legacyNames, staffRows.length, linkedStaffNames.values()),
     answers,
   };
   if (shift?.data) {
@@ -105,6 +104,7 @@ export async function loadExistingRecord({
   }
   return {
     form,
+    legacyNames,
     status: (report.status ?? 'draft') as ReportStatus,
     version: Number(report.current_version ?? 0),
     segmentId: report.segment_id ?? null,
