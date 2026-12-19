@@ -135,7 +135,7 @@ export async function updateSession(request: NextRequest, nonce: string, csp: st
             // JWT に session_id フィールドがない（古いトークン形式 or JWT テンプレートの設定問題）。
             // idle_timeout にリダイレクトすると page.tsx がログアウト後処理を呼び出し
             // 新規セッションを破棄してしまうため、別のエラーコードを使う。
-            console.error('[middleware] JWT has no session_id. userId:', user.id, 'path:', path);
+            console.error('[middleware] JWT has no session_id');
             const url = request.nextUrl.clone();
             url.pathname = '/';
             url.search = 'error=session_init_failed';
@@ -146,7 +146,7 @@ export async function updateSession(request: NextRequest, nonce: string, csp: st
             .eq('auth_session_id', sessionId).eq('user_id', user.id).is('revoked_at', null)
             .gte('last_activity', idleCutoff).gt('absolute_expires_at', now).maybeSingle();
         if (activityError) {
-            console.error('[middleware] session activity lookup failed', activityError.message, 'sessionId:', sessionId);
+            console.error('[middleware] session activity lookup failed');
             const url = request.nextUrl.clone();
             url.pathname = '/';
             url.search = 'error=session_validation_unavailable';
@@ -157,7 +157,7 @@ export async function updateSession(request: NextRequest, nonce: string, csp: st
                 .from('user_session_activity').select('session_hash')
                 .eq('auth_session_id', sessionId).eq('user_id', user.id).maybeSingle();
             if (existingSessionError) {
-                console.error('[middleware] existing session activity lookup failed', existingSessionError.message, 'sessionId:', sessionId);
+                console.error('[middleware] existing session activity lookup failed');
                 const url = request.nextUrl.clone();
                 url.pathname = '/';
                 url.search = 'error=session_validation_unavailable';
@@ -179,14 +179,14 @@ export async function updateSession(request: NextRequest, nonce: string, csp: st
                 revoked_at: null,
             });
             if (!bootstrapError) {
-                console.warn('[middleware] bootstrapped missing fresh session activity. sessionId:', sessionId, 'userId:', user.id);
+                console.warn('[middleware] bootstrapped missing fresh session activity');
                 response.headers.set('Content-Security-Policy', csp);
                 return response;
             }
-            console.error('[middleware] session activity bootstrap failed', bootstrapError.message, 'sessionId:', sessionId);
+            console.error('[middleware] session activity bootstrap failed');
         }
         if (!activity) {
-            console.error('[middleware] session activity not found. sessionId:', sessionId, 'userId:', user.id, 'idleCutoff:', idleCutoff);
+            console.error('[middleware] session activity not found');
             const url = request.nextUrl.clone();
             url.pathname = '/';
             url.search = 'reason=idle_timeout';

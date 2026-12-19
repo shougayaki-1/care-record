@@ -1,7 +1,7 @@
 'use server';
 import type { ActionResult } from '@/types/actionResult';
 
-import { logExternalError, withActionResult } from '@/utils/errors';
+import { ExpectedActionError, logExternalError, withActionResult } from '@/utils/errors';
 
 // 認証のサーバーサイド処理。3省2ガイドライン対応:
 // - ログイン試行のレート制限（ブルートフォース対策）
@@ -72,8 +72,8 @@ export async function consumeStepUpGrantCookie(): Promise<ActionResult<{ token: 
 async function recordAuthAuditSafely(event: Parameters<typeof recordAuditEvent>[0]): Promise<void> {
   try {
     await recordAuditEvent(event);
-  } catch (error) {
-    console.error('failed to record auth audit:', error);
+  } catch {
+    console.error('[auth] failed to record auth audit');
   }
 }
 
@@ -153,21 +153,25 @@ export async function loginWithPassword(email: string, password: string): Promis
   }
 }
 
-/** ログアウト直前に呼び、監査記録を残す（実際の signOut はクライアントが行う）。 */
+/** ログアウト直前に、確認できたサーバー側の失効だけを成功として監査する。 */
 export async function recordLogout(): Promise<void> {
   try {
-    const user = await getAuthedUser();
+    const revoked = await revokeCurrentSession();
+    if (!revoked) return;
     await recordAuthAuditSafely({
       organizationId: null,
-      actorId: user.id,
+      actorId: revoked.userId,
       action: 'auth.logout',
       resourceType: 'auth',
       outcome: 'success',
-      sessionId: user.sessionId,
+      sessionId: revoked.sessionId,
     });
-    await revokeCurrentSession();
-  } catch {
-    // 既に未認証なら何もしない。
+  } catch (error) {
+    if (!(error instanceof ExpectedActionError
+      && (error.code === 'UNAUTHENTICATED' || error.code === 'SESSION_EXPIRED'))) {
+      console.error('[auth] logout session revocation could not be confirmed');
+    }
+    // Auth側の signOut や復旧用のCookie削除は、サーバー側の障害でも止めない。
   }
 }
 
