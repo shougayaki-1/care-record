@@ -211,7 +211,8 @@ test('同じシフトの画面編集と論理削除を認証済みRESTで照合�
   const query = new URLSearchParams({ shiftId, start: first.start_at, month: date.slice(0, 7) });
   await page.goto(`/app/shifts/manage?${query}`);
   const dialog = page.getByRole('dialog', { name: '単発シフトの編集・詳細' });
-  const ends = dialog.getByLabel('終了日時', { exact: true });
+  // The required outer field has a visible asterisk in its rendered label.
+  const ends = dialog.getByLabel(/^終了日時(?:\s*\*)?$/);
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   // In addition to the parent shift, move the service segment's end to the same time.
   await expect(ends).toHaveCount(2);
