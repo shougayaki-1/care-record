@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExpectedActionError, requireActionResult, UserFacingError, withActionResult } from './errors';
 
-vi.mock('./log', () => ({ logError: vi.fn(), serializeError: (error: unknown) => error }));
+vi.mock('./log', () => ({ logError: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
 
 describe('strict result conversion', () => {
@@ -17,13 +17,13 @@ describe('strict result conversion', () => {
     new Error('内部の権限 SQL'),
     new UserFacingError('unclassified private detail'),
     { message: '内部の権限 SQL' },
-  ])('logs unclassified details and never uses partial message matching: %s', async error => {
+  ])('logs only the classification and never uses partial message matching: %s', async error => {
     const { logError } = await import('./log');
     const result = await withActionResult('read', async () => { throw error; });
     expect(result).toEqual({ ok: false, error: {
       code: 'UNEXPECTED_ERROR', message: '処理に失敗しました。時間をおいて再度お試しください。',
     } });
-    expect(logError).toHaveBeenCalledWith('[action:read]', expect.objectContaining({ error }));
+    expect(logError).toHaveBeenCalledWith('[action:read]', { organizationId: undefined, code: 'UNEXPECTED_ERROR' });
   });
 
   it('preserves the classification through a nested server call without double envelopes', async () => {

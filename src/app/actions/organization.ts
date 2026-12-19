@@ -1,4 +1,5 @@
 'use server';
+import { z } from 'zod';
 import type { ActionResult } from '@/types/actionResult';
 
 import { ExpectedActionError, logExternalError, sanitizeDbError, withActionResult } from '@/utils/errors';
@@ -209,52 +210,74 @@ export async function addAuditLog(params: { orgId: string, action: string, targe
   });
 }
 
-export type CloudLogFilters = {
-    from?: string | null;
-    to?: string | null;
-    severity?: string | null;
-    text?: string | null;
-    limit?: number;
-};
+const cloudLogSeverity = z.enum([
+    'DEFAULT', 'DEBUG', 'INFO', 'NOTICE', 'WARNING', 'ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY',
+]);
+const cloudLogTimestamp = z.iso.datetime({ offset: true }).refine((value) => Number.isFinite(Date.parse(value)));
+const cloudLogFiltersSchema = z.strictObject({
+    from: cloudLogTimestamp.nullish(),
+    to: cloudLogTimestamp.nullish(),
+    severity: cloudLogSeverity.nullish(),
+    limit: z.number().int().min(1).max(200).optional(),
+}).refine(({ from, to }) => !from || !to || Date.parse(from) <= Date.parse(to));
+
+export type CloudLogFilters = z.input<typeof cloudLogFiltersSchema>;
 
 export type CloudLogEntry = {
     timestamp: string;
-    severity: string;
-    logName: string;
-    text: string;
+    severity: z.infer<typeof cloudLogSeverity>;
 };
 
 export async function listCloudLogEntries(orgId: string, filters: CloudLogFilters = {}): Promise<ActionResult<CloudLogEntry[]>> {
     return withActionResult('listCloudLogEntries', async () => {
-    await assertOrgPermission(orgId, 'auditLogs');
-    const projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT;
-    if (!projectId) throw new ExpectedActionError('NOT_CONFIGURED', 'クラウドログの取得先が設定されていません');
+        const scope = z.uuid().safeParse(orgId);
+        if (!scope.success) throw new ExpectedActionError('VALIDATION_ERROR', '事業所の指定が不正です');
+        const organizationId = scope.data.toLowerCase();
+        await assertOrgPermission(organizationId, 'auditLogs');
+        const parsed = cloudLogFiltersSchema.safeParse(filters);
+        if (!parsed.success) throw new ExpectedActionError('VALIDATION_ERROR', 'ログの絞り込み条件を確認してください');
+        const { from, to, severity, limit = 100 } = parsed.data;
 
-    const auth = await google.auth.getClient({ scopes: ['https://www.googleapis.com/auth/cloud-platform.read-only'] });
-    const logging = google.logging({ version: 'v2', auth });
-    // マルチテナント: 全組織が同一GCPプロジェクトを共有するため、組織スコープのラベル
-    // フィルタを必須で先頭に付与する（他組織のログが漏洩しないようにするため）。
-    const filterParts: string[] = [`labels.organization_id="${orgId}"`];
-    if (filters.from) filterParts.push(`timestamp >= "${filters.from}"`);
-    if (filters.to) filterParts.push(`timestamp <= "${filters.to}"`);
-    if (filters.severity) filterParts.push(`severity >= ${filters.severity}`);
-    if (filters.text?.trim()) filterParts.push(`textPayload:"${filters.text.trim().replace(/"/g, '\\"')}"`);
-    const res = await logging.entries.list({
-        requestBody: {
-            resourceNames: [`projects/${projectId}`],
-            filter: filterParts.join(' AND '),
-            orderBy: 'timestamp desc',
-            pageSize: Math.min(Math.max(filters.limit ?? 100, 1), 200),
-        },
-    });
-    return (res.data.entries ?? []).map((entry) => {
-        const payload = entry.textPayload ?? (entry.jsonPayload ? JSON.stringify(entry.jsonPayload) : entry.protoPayload ? JSON.stringify(entry.protoPayload) : '');
-        return {
-            timestamp: entry.timestamp ?? '',
-            severity: entry.severity ?? 'DEFAULT',
-            logName: entry.logName ?? '',
-            text: payload,
-        };
-    });
+        const projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT;
+        if (!projectId) throw new ExpectedActionError('NOT_CONFIGURED', 'クラウドログの取得先が設定されていません');
+
+        // Both the query and the response projection must stay scoped to this authorized tenant.
+        const filterParts = [`labels.organization_id="${organizationId}"`];
+        if (from) filterParts.push(`timestamp >= "${from}"`);
+        if (to) filterParts.push(`timestamp <= "${to}"`);
+        if (severity) filterParts.push(`severity >= ${severity}`);
+
+        let entries;
+        try {
+            const auth = await google.auth.getClient({ scopes: ['https://www.googleapis.com/auth/cloud-platform.read-only'] });
+            const logging = google.logging({ version: 'v2', auth });
+            const res = await logging.entries.list({
+                fields: 'entries(timestamp,severity,labels)',
+                requestBody: {
+                    resourceNames: [`projects/${projectId}`],
+                    filter: filterParts.join(' AND '),
+                    orderBy: 'timestamp desc',
+                    pageSize: limit,
+                },
+            });
+            entries = res.data.entries;
+            if (entries != null && !Array.isArray(entries)) throw new Error();
+        } catch {
+            // External errors can contain request/response material. Do not pass them to the action logger.
+            throw new Error('Cloud log metadata request failed');
+        }
+
+        const visible: CloudLogEntry[] = [];
+        for (const entry of entries ?? []) {
+            if (visible.length >= limit) break;
+            if (entry?.labels?.organization_id !== organizationId) continue;
+            const timestamp = cloudLogTimestamp.safeParse(entry.timestamp);
+            const entrySeverity = cloudLogSeverity.safeParse(entry.severity ?? 'DEFAULT');
+            if (timestamp.success && entrySeverity.success) {
+                // Never return the labels, free text, structured payloads or log name.
+                visible.push({ timestamp: timestamp.data, severity: entrySeverity.data });
+            }
+        }
+        return visible;
     });
 }

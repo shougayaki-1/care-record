@@ -1,15 +1,15 @@
 'use client';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Divider, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Tabs, TextField, Typography,
+  Alert, Box, Button, Chip, Divider, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Tabs, TextField,
 } from '@/components/ui/mui';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import CloudQueueIcon from '@mui/icons-material/CloudQueue';
 import { InnerPageHeader, PageBody, PageLayout, PageSection, TablePageSkeleton } from '@/components/ui';
 import { useWorkspace } from '@/context/WorkspaceContext';
-import { exportAuditLogsCsv, getAuditLogs, listCloudLogEntries, type CloudLogEntry } from '@/app/actions/organization';
+import { exportAuditLogsCsv, getAuditLogs, listCloudLogEntries, type CloudLogEntry, type CloudLogFilters } from '@/app/actions/organization';
 import { checkManagementPermission } from '@/utils/permissions';
 
 type AuditLog = {
@@ -46,10 +46,12 @@ export default function LogsPage() {
   // GCPログはCloud Loggingの反映遅延があるため、初期値は「昨日以前」（昨日〜7日前）にする。
   const [cloudFrom, setCloudFrom] = useState(() => daysAgoInTokyo(7));
   const [cloudTo, setCloudTo] = useState(() => daysAgoInTokyo(1));
-  const [cloudText, setCloudText] = useState('');
+  const [cloudSeverity, setCloudSeverity] = useState<CloudLogFilters['severity']>(null);
+  const cloudRequest = useRef(0);
 
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [cloudLogs, setCloudLogs] = useState<CloudLogEntry[]>([]);
+  const [cloudResult, setCloudResult] = useState<{ orgId: string; entries: CloudLogEntry[] } | null>(null);
+  const cloudLogs = cloudResult && cloudResult.orgId === currentOrg?.id ? cloudResult.entries : [];
   const [message, setMessage] = useState<string | null>(null);
 
   const [auditOrder, setAuditOrder] = useState<'asc' | 'desc'>('desc');
@@ -74,17 +76,19 @@ export default function LogsPage() {
 
   const fetchCloud = async () => {
     if (!currentOrg || !canView) return;
+    const requestId = ++cloudRequest.current;
+    const orgId = currentOrg.id;
     setMessage(null);
+    setCloudResult(null);
     try {
-      const data = await readActionResult(listCloudLogEntries(currentOrg.id, {
+      const data = await readActionResult(listCloudLogEntries(orgId, {
         from: cloudFrom ? new Date(`${cloudFrom}T00:00:00+09:00`).toISOString() : null,
         to: cloudTo ? new Date(`${cloudTo}T23:59:59+09:00`).toISOString() : null,
-        text: cloudText || null,
+        severity: cloudSeverity,
       }));
-      setCloudLogs(data);
+      if (requestId === cloudRequest.current) setCloudResult({ orgId, entries: data });
     } catch (e) {
-      console.error(e);
-      setMessage(getActionErrorMessage(e, 'GCPログを取得できませんでした'));
+      if (requestId === cloudRequest.current) setMessage(getActionErrorMessage(e, 'GCPログを取得できませんでした'));
     }
   };
 
@@ -170,7 +174,14 @@ export default function LogsPage() {
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
                 <TextField label="開始日" type="date" size="small" value={cloudFrom} onChange={(e) => setCloudFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField label="終了日" type="date" size="small" value={cloudTo} onChange={(e) => setCloudTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-                <TextField label="検索語" size="small" value={cloudText} onChange={(e) => setCloudText(e.target.value)} />
+                <TextField select label="最低重大度" size="small" value={cloudSeverity ?? ''}
+                  onChange={(e) => setCloudSeverity((['INFO', 'WARNING', 'ERROR', 'CRITICAL'] as const).find((value) => value === e.target.value) ?? null)}>
+                  <MenuItem value="">すべて</MenuItem>
+                  <MenuItem value="INFO">INFO</MenuItem>
+                  <MenuItem value="WARNING">WARNING</MenuItem>
+                  <MenuItem value="ERROR">ERROR</MenuItem>
+                  <MenuItem value="CRITICAL">CRITICAL</MenuItem>
+                </TextField>
                 <Button variant="outlined" onClick={fetchCloud}>絞り込み</Button>
               </Stack>
             )}
@@ -212,25 +223,20 @@ export default function LogsPage() {
               </Table>
             ) : (
               <Table>
+                <caption>GCPログの本文は表示しません。この事業所の日時・重大度を最大100件表示します。</caption>
                 <TableHead>
                   <TableRow>
                     <TableCell>日時</TableCell>
                     <TableCell>重大度</TableCell>
-                    <TableCell>ログ</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {cloudLogs.length === 0 ? (
-                    <TableRow><TableCell colSpan={3} align="center">GCPログはありません</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={2} align="center">GCPログはありません</TableCell></TableRow>
                   ) : cloudLogs.map((log, index) => (
                     <TableRow key={`${log.timestamp}-${index}`}>
                       <TableCell>{log.timestamp ? new Date(log.timestamp).toLocaleString() : '-'}</TableCell>
                       <TableCell><Chip label={log.severity} size="small" /></TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                          {log.text || log.logName}
-                        </Typography>
-                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
