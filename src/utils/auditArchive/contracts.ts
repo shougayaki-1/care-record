@@ -38,8 +38,8 @@ export interface Store {
   create(name: string, bytes: Buffer, signal?: AbortSignal): Promise<{ ref: ObjectRef; bytes: Buffer }>;
 }
 export interface Source {
-  begin(positions: Record<string, string>, includeV1: boolean): Promise<string>;
-  page(run: string, cursor: Cursor): Promise<Page>;
+  begin(positions: Record<string, string>, includeV1: boolean, signal?: AbortSignal): Promise<string>;
+  page(run: string, cursor: Cursor, signal?: AbortSignal): Promise<Page>;
   cache(ordinal: string, digest: string): Promise<void>;
   record(status: 'complete' | 'inventory', count: string): Promise<void>;
 }

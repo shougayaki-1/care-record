@@ -31,6 +31,24 @@ export const supabaseAdmin: SupabaseClient<Database> = createClient<Database>(
     { auth: { autoRefreshToken: false, persistSession: false } }
 );
 
+export function createStagingAuditPageAdminClient() {
+    const origin = process.env.AUDIT_STAGING_PAGE_SUPABASE_ORIGIN;
+    if (!origin || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin) || supabaseUrl !== origin || !serviceRoleKey) throw new Error('Staging audit page is unavailable');
+    return createClient<Database>(origin, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+        global: {
+            fetch(input, init) {
+                const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+                if (url.href !== `${origin}/rest/v1/rpc/read_audit_archive` || init?.method !== 'POST' || !init.signal) {
+                    throw new Error('Staging audit page request is unavailable');
+                }
+                init.signal.throwIfAborted();
+                return fetch(url, { ...init, redirect: 'error', cache: 'no-store' });
+            },
+        },
+    });
+}
+
 /**
  * クッキーセッションに紐づく anon クライアントを生成する。
  * Server Action からは cookies() が利用できる。

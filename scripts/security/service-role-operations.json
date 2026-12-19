@@ -40,6 +40,14 @@
     "consumers": ["src/utils/supabase/audit.ts", "src/utils/auditArchive/source.ts", "src/utils/auditVerification/source.ts", "src/app/api/cron/archive-audit/route.ts"]
   },
   {
+    "accessor": "serviceRoleForStagingAuditPage",
+    "purpose": "Read a page from one fixed, existing Staging archive snapshot",
+    "targets": ["read_audit_archive"],
+    "authorization": "Protected Staging Preview and verified writer ID token with fixed audience, snapshot and time window",
+    "audit": "This RPC reads only; the writer's independently verified create-only manifest is the archive receipt",
+    "consumers": ["src/utils/auditArchive/source.ts"]
+  },
+  {
     "accessor": "serviceRoleForLoginSecurity",
     "purpose": "Login attempt and password recovery request throttling",
     "targets": ["login_attempts", "password_reset_requests"],

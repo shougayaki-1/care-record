@@ -127,3 +127,43 @@ node scripts/db/test-audit-archive-concurrency.mjs supabase_db_care-record-audit
 合成10万件の v1 初回 snapshot は約1.42秒、snapshot relation は約92MB（既存試験の割当を含む）。この測定を受け、確定後の日次runは未保存v2だけを複製する。準備段階の全量v1 snapshotは長期間放置せず、Gへの切替計画と容量安全弁で管理する。外部系列の再生は全manifest/chunkを検算するため、履歴量とGCS latencyで40秒（health20秒）の予算を超えた場合は非成功となる。運用想定の系列長で測定し、予算に収まらない環境では配備前に実行基盤を拡張する。未測定の長期運用可能性を保証しない。
 
 ローカル試験・非本番接続・本番配備の結果はPRへ区別して記録する。未merge依存を試験DBにだけ追加した検証は、main単独での再構築成功とは記載しない。
+
+### Supabase 資格を保護された Vercel Staging に残す接続
+
+`/api/internal/staging-audit-page` は、事前に承認した既存 snapshot のページを
+`read_audit_archive` で返す、既定 OFF の Staging 専用入口。実行者のマシンへ
+`SUPABASE_SERVICE_ROLE_KEY` を取り出さない。RPC の begin は保護された Staging
+操作者が別途1回だけ固定入力で行い、得た DB run UUID と開始 positions の digest を
+独立に固定する。入口から snapshot の作成、任意の run の照会、cache の更新、監査の
+成功イベント発行はできない。
+
+writer は `createStagingFrozenSource` に同じ run UUID、開始 positions の digest、
+`includeV1`、固定 control の context digest、承認済み配備 origin と期限を与える。
+既存 publisher の `Source.begin` は固定 snapshot の採用に使い、再作成しない。外部の
+create-only manifest が進捗の正本であり、この経路では DB cache と成功イベントの更新を
+省略する。承認済みの短期 ID token 取得と Vercel への保護された通信は、認証済みの
+writer adapter が持つ。既定の GitHub OIDC 手動 CLI をこの経路に自動接続しない。
+
+配備前に固定する値は次のとおり。
+
+- `AUDIT_STAGING_PAGE_ENABLED=true` は承認した1配備だけ。Vercel の既知の Staging
+  project・Preview・`APP_ENV=staging` と固定の Supabase REST ホストを要求する。
+  配備の承認者が実値を非公開で確認し、`AUDIT_STAGING_PAGE_VERCEL_PROJECT_ID`、
+  `AUDIT_STAGING_PAGE_SUPABASE_ORIGIN`、`EXPECTED_GCP_PROJECT_ID` に固定する。
+  実値が未設定か実行環境と不一致なら認証・DB操作の前に拒否する。
+- 実行時の Vercel 管理値 `VERCEL_URL` が返す配備専用 HTTPS origin だけを受け付ける。writer は配備後に管理 API で正確な Preview ID と Git SHA を照合してから、この origin を固定する。エイリアスやカスタムドメインで代用しない。
+  `AUDIT_STAGING_PAGE_COMMIT` は同じ配備の正確な Git SHA。
+  `AUDIT_STAGING_PAGE_RUN` は承認済み snapshot UUID。 `AUDIT_STAGING_PAGE_OPENS_AT` /
+  `AUDIT_STAGING_PAGE_CLOSES_AT` は UTC の試験窓で最大15分。
+- `AUDIT_STAGING_PAGE_WRITER_SUBJECT` は既存 Staging writer SA の不変な数値 ID。
+  Google の署名を検証し、issuer・subject・確認済みメール・開始／有効期限・
+  `stagingPageAudience(origin, run, controlContext)` を照合する。GCS 用アクセストークンを
+  この入口の認証に転用しない。
+
+実行には既存の window に限定した writer ID token 発行経路（既存の
+`iam.serviceAccounts.getAccessToken` と別の `iam.serviceAccounts.getOpenIdToken`）、
+Vercel Deployment Protection を維持したままの許可済みプログラムアクセス、固定 control
+と事前取得した snapshot が必要。実環境の追加付与・配備・保護設定変更はこの差分に含まない。
+検証は合成署名検証・合成 RPC と実際の publisher を組み合わせ、誤った環境・資格・配備・run・
+control、期限外、大き過ぎる要求、任意の begin を拒否する。
+[Google IAM ID token の発行](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateIdToken)

@@ -1,6 +1,14 @@
 import 'server-only';
-import { serviceRoleForAuditPreservation } from '@/utils/supabase/serviceRole';
+import { serviceRoleForAuditPreservation, serviceRoleForStagingAuditPage } from '@/utils/supabase/serviceRole';
 import { ArchiveFailure, pageSchema, type Source } from './contracts';
+
+export const readStagingArchivePage: Source['page'] = async (run, cursor, signal) => {
+  if (!signal || signal.aborted) throw new ArchiveFailure('unavailable');
+  const { data, error } = await serviceRoleForStagingAuditPage()
+    .rpc('read_audit_archive', { p_run: run, p_cursor: cursor }).abortSignal(signal);
+  if (error || !data) throw new ArchiveFailure('unavailable');
+  return pageSchema.parse(data);
+};
 
 export function createArchiveSource(destination: string): Source {
   const client = serviceRoleForAuditPreservation();
