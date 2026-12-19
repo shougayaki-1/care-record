@@ -34,7 +34,7 @@
 
 ### CIでの自動再検証
 
-既存の **Empty database migrations and pgTAP** ジョブが選択された場合は、DB検査用スタックを停止した後に、[HTTP検査ランナー](../../scripts/db/run-session-scope-ci.mjs) で上記と同じ合成対照を実行する。別のGitHub Actionsジョブ、ブラウザ起動、共有認証サービスは増やさない。DBジョブが変更範囲から選択されなければ、このHTTP検査も実行しない。
+既存の **Empty database migrations and pgTAP** ジョブが選択された場合は、DB検査用スタックを停止して追跡済み設定を復元した後に、[HTTP検査ランナー](../../scripts/db/run-session-scope-ci.mjs) で上記と同じ合成対照を実行する。別のGitHub Actionsジョブ、ブラウザ起動、共有認証サービスは増やさない。DBジョブが変更範囲から選択されなければ、このHTTP検査も実行しない。
 
 ランナーはDocker 28以上とSupabase CLI 2.108.0（CIの既存固定版）を使い、専用の一時ディレクトリに追跡される設定・migration・テンプレートのみをコピーする。seedと開発用サービスを無効にし、ループバック専用の新しいDockerネットワークを用意する。シード前に公開ポートのホストアドレスと、テスト本体側で空の未連携DBを確認する。起動・検査・後処理のいずれかの失敗はCI失敗として扱い、接続キーや署名付きURLは出力しない。ローカルでも、この2つの実行環境と `npm ci` を用意した上で `node scripts/db/run-session-scope-ci.mjs` で再実行できる。
 

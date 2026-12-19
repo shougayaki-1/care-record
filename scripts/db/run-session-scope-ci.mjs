@@ -58,7 +58,8 @@ async function localPorts(config) {
 try {
   const socket = run('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
   if (!/^unix:\/\/\/[^\s]+$/.test(socket)) throw new Error(stage);
-  env = { ...safeEnvironment, DOCKER_HOST: socket };
+  // Match the existing CI job's official image registry, without inheriting overrides.
+  env = { ...safeEnvironment, DOCKER_HOST: socket, SUPABASE_INTERNAL_IMAGE_REGISTRY: 'ghcr.io' };
 
   stage = 'check Docker supports loopback isolation';
   const version = run('docker', ['version', '--format', '{{.Server.Version}}']);

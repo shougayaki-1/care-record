@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const runner = fileURLToPath(new URL('./run-session-scope-ci.mjs', import.meta.url));
 const root = dirname(dirname(dirname(runner)));
+const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
 
-function exercise(t, { remote = false, old = false, wildcard = false, failStart = false }) {
+function exercise(t, { remote = false, old = false, wildcard = false, failStart = false, changedConfig = false }) {
   const dir = mkdtempSync('/tmp/care-record-155-runner-mock-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
   const log = join(dir, 'calls');
   const state = join(dir, 'network');
   const networkId = 'a'.repeat(64);
-  writeFileSync(join(dir, 'docker'), `#!${process.execPath}
+  writeFileSync(join(bin, 'docker'), `#!${process.execPath}
 const fs = require('node:fs');
 const [a, b, ...rest] = process.argv.slice(2);
 const log = ${JSON.stringify(log)}, state = ${JSON.stringify(state)}, id = ${JSON.stringify(networkId)};
@@ -36,7 +39,7 @@ else if (a === 'network' && b === 'create') {
 else if (a === 'network' && b === 'rm' && rest[0] === id) fs.unlinkSync(state);
 else process.exit(5);
 `, { mode: 0o700 });
-  writeFileSync(join(dir, 'supabase'), `#!${process.execPath}
+  writeFileSync(join(bin, 'supabase'), `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, 'supabase ' + args[0] + '\\n');
@@ -51,8 +54,18 @@ if (args[0] === 'start' && ${failStart}) {
 }
 if (args[0] === 'stop' && !args.includes('--no-backup')) process.exit(8);
 `, { mode: 0o700 });
-  const result = spawnSync(process.execPath, [runner], {
-    cwd: root, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  let script = runner;
+  if (changedConfig) {
+    for (const folder of ['scripts/db', 'scripts/e2e', 'supabase']) mkdirSync(join(dir, folder), { recursive: true });
+    script = join(dir, 'scripts/db/run-session-scope-ci.mjs');
+    cpSync(runner, script);
+    cpSync(join(root, 'scripts/e2e/local-config.mjs'), join(dir, 'scripts/e2e/local-config.mjs'));
+    const changed = readFileSync(join(root, 'supabase/config.toml'), 'utf8')
+      .replace('project_id = "care-record"', 'project_id = "care-record-owner-add-test-123a1"');
+    writeFileSync(join(dir, 'supabase/config.toml'), changed);
+  }
+  const result = spawnSync(process.execPath, [script], {
+    cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
     encoding: 'utf8', timeout: 15_000,
   });
   return { result, calls: readFileSync(log, 'utf8') };
@@ -86,4 +99,21 @@ test('a failed Supabase startup still triggers scoped cleanup without spilling C
   assert.doesNotMatch(result.stderr, /synthetic-private-tool-output/);
   assert.doesNotMatch(calls, /^inspect --type/m);
   assert.match(calls, /supabase start[\s\S]*supabase stop[\s\S]*network rm/);
+});
+
+test('rejects the temporarily renamed DB project instead of trying to reuse it', t => {
+  const { result, calls } = exercise(t, { changedConfig: true });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /prepare an empty unlinked Supabase project/);
+  assert.equal(calls, 'context inspect\nversion --format\n');
+});
+
+test('the DB job restores the tracked config after the earlier stack shuts down', () => {
+  const job = ci.split('\n  database:\n')[1]?.split('\n  database-upgrade:\n')[0];
+  assert.ok(job);
+  const rename = job.indexOf('s/^project_id');
+  const stop = job.indexOf('run: supabase stop --no-backup');
+  const restore = job.indexOf('run: git restore --source=HEAD --worktree -- supabase/config.toml');
+  const http = job.indexOf('run: node scripts/db/run-session-scope-ci.mjs');
+  assert.ok(rename >= 0 && stop > rename && restore > stop && http > restore);
 });

@@ -170,6 +170,8 @@ jobs:
       - name: Stop local Supabase
         if: ${{ always() }}
         run: supabase stop --no-backup
+      - name: Restore tracked config after the disposable DB has stopped
+        run: git restore --source=HEAD --worktree -- supabase/config.toml
       - name: Install locked dependencies for the HTTP authorization test
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Verify synthetic HTTP session and assignment boundaries
