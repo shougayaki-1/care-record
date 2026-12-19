@@ -103,7 +103,25 @@ export default function Page() {
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const responses = [];
-  const flightBodies = [];
+  // Clone the live Fetch stream before Next consumes it. Looking the body up later
+  // via Chromium's Network.getResponseBody can lose an otherwise valid response.
+  await page.addInitScript(() => {
+    const nativeFetch = window.fetch;
+    const bodies = [];
+    window.__actionTransportBodies = bodies;
+    window.fetch = async (...args) => {
+      const [input, init] = args;
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      const response = await nativeFetch.apply(window, args);
+      if (headers.has('next-action')) {
+        bodies.push(response.clone().text().then(
+          body => ({ ok: true, body }),
+          () => ({ ok: false }),
+        ));
+      }
+      return response;
+    };
+  });
   page.on('response', response => { if (response.request().headers()['next-action']) responses.push(response); });
   await page.goto(base);
   const cases = {
@@ -121,22 +139,22 @@ export default function Page() {
     await page.getByRole('button', { name: kind, exact: true }).click();
     await page.waitForFunction(value => document.querySelector('output')?.textContent === value, JSON.stringify(expected));
     assert.deepEqual(JSON.parse(await page.getByTestId('result').innerText()), expected);
-    // Read each completed response before Chromium may evict an older resource body.
-    flightBodies.push(await responses.at(-1).text());
   }
   await page.getByRole('button', { name: 'throw', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('output')?.textContent?.includes('digest'));
   const thrown = JSON.parse(await page.getByTestId('result').innerText());
   assert.equal(typeof thrown.digest, 'string');
   assert.doesNotMatch(thrown.message, /synthetic_raw_throw_secret/);
-  flightBodies.push(await responses.at(-1).text());
   assert.equal(responses.length, Object.keys(cases).length + 1);
+  const flightBodies = await page.evaluate(() => Promise.all(window.__actionTransportBodies));
   assert.equal(flightBodies.length, responses.length);
   for (const response of responses) {
     assert.match(response.headers()['content-type'], /text\/x-component/);
   }
-  for (const body of flightBodies) {
-    assert.doesNotMatch(body, /synthetic_private_column|synthetic_raw_throw_secret/);
+  for (const capture of flightBodies) {
+    assert.equal(capture.ok, true, 'Could not read a live synthetic action response');
+    assert.ok(capture.body.length > 0, 'Synthetic action response body was empty');
+    assert.doesNotMatch(capture.body, /synthetic_private_column|synthetic_raw_throw_secret/);
   }
   // Wrapped errors retain a fixed action identifier and classification, not the raw detail.
   assert.doesNotMatch(logs, /synthetic_private_column/);

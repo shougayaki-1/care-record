@@ -32,6 +32,7 @@ export function classifyFiles(paths, eventName) {
   if (eventName === 'schedule') {
     return {
       core: true,
+      vercelConfig: true,
       database: true,
       databaseUpgrade: false,
       ui: true,
@@ -47,6 +48,7 @@ export function classifyFiles(paths, eventName) {
   if (eventName === 'workflow_dispatch') {
     return {
       core: true,
+      vercelConfig: true,
       database: true,
       databaseUpgrade: true,
       ui: true,
@@ -83,6 +85,9 @@ export function classifyFiles(paths, eventName) {
 
   return {
     core: hasCodeChanges && !docsOnly,
+    vercelConfig: infrastructure || changedPaths.some(path => (
+      path === 'vercel.json' || path === 'scripts/ci/vercel-config.test.mjs'
+    )),
     database,
     databaseUpgrade,
     ui,
@@ -111,7 +116,8 @@ function changedPathsForEvent() {
       .filter(Boolean);
   }
 
-  return execFileSync('git', ['diff', '--name-only', baseSha, 'HEAD'], { encoding: 'utf8' })
+  // Keep both paths for renames, including removal of an exact configuration path.
+  return execFileSync('git', ['diff', '--no-renames', '--name-only', baseSha, 'HEAD'], { encoding: 'utf8' })
     .split(/\r?\n/)
     .filter(Boolean);
 }
