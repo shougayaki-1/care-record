@@ -197,6 +197,60 @@ describe('useRecordForm', () => {
     expect(getReportImages).not.toHaveBeenCalled();
   });
 
+  it('saves only the chosen same-name staff ID and that staff member’s travel default', async () => {
+    testState.search = 'draftKey=test-draft';
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: '同名スタッフ', user_id: null },
+      { id: 'staff-b', name: '同名スタッフ', user_id: null },
+    ], error: null }));
+    testState.tableResults.set('assignments', Promise.resolve({ data: [
+      { staff_id: 'staff-a', default_travel_cost_yen: 125 },
+      { staff_id: 'staff-b', default_travel_cost_yen: 275 },
+    ], error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.actualStaffs).toEqual([]);
+
+    act(() => result.current.handleStaffChange(['staff-b']));
+    expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff-b', staff_role_id: null }]);
+    expect(result.current.travelExpenses).toEqual({ 'staff-b': { method: 'car', amountYen: '275' } });
+
+    vi.mocked(saveReport).mockResolvedValue({ ok: true, data: { success: true, reportId: 'report-saved', revisionId: 'revision-1', version: 1, replayed: false } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualStaffs: [{ staff_id: 'staff-b', staff_role_id: null }],
+      values: expect.objectContaining({
+        _helpers: ['同名スタッフ'],
+        travel_expenses: [{ staff_id: 'staff-b', staff_name: '同名スタッフ', method: 'car', amount_yen: 275 }],
+      }),
+    }));
+  });
+
+  it('keeps OCR staff names unconfirmed even if a roster name or an AI-proposed ID matches', async () => {
+    testState.search = 'draftKey=test-draft';
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: '同名スタッフ', user_id: null },
+      { id: 'staff-b', name: '同名スタッフ', user_id: null },
+    ], error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.handleAiExtracted({
+      meta: {
+        date: '2026-10-22', start_at: '10:00', end_at: '11:00',
+        client_name: '', client_id_candidate: null,
+        helper_names: ['同名スタッフ'], helper_id_candidates: ['staff-a'],
+      },
+      values: {}, confidence: 'high', warnings: [],
+    }));
+    expect(result.current.actualStaffs).toEqual([]);
+    expect(result.current.unresolvedHelperNames).toEqual(['同名スタッフ']);
+
+    act(() => result.current.handleStaffChange(['staff-b']));
+    expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff-b', staff_role_id: null }]);
+    expect(result.current.unresolvedHelperNames).toEqual([]);
+  });
+
   it('selects the sole shift segment and keeps its staff, service and draft identity', async () => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
@@ -311,7 +365,11 @@ describe('useRecordForm', () => {
     expect(result.current.answers.note).toBe('legacy');
   });
 
-  it('preserves per-staff travel expenses and helper fallback from stored values', async () => {
+  it('retains name-only legacy text without attributing it to a same-name roster ID', async () => {
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: 'Legacy Staff', user_id: null },
+      { id: 'staff-b', name: 'Legacy Staff', user_id: null },
+    ], error: null }));
     testState.tableResults.set('report_values', Promise.resolve({ data: { data: {
       _helpers: ['Legacy Staff'], travel_cost_yen: 999,
       travel_expenses: [{ staff_id: 'staff-a', method: 'public_transport', amount_yen: 0 }, { staff_id: 'staff-b', method: 'none', amount_yen: null }],
@@ -320,6 +378,8 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.selectedHelpers).toEqual(['Legacy Staff']);
+    expect(result.current.unresolvedHelperNames).toEqual(['Legacy Staff']);
+    expect(result.current.actualStaffs).toEqual([]);
     expect(result.current.travelExpenses).toEqual({
       'staff-a': { method: 'public_transport', amountYen: '0' }, 'staff-b': { method: 'none', amountYen: '' },
     });
@@ -746,7 +806,7 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     act(() => {
-      result.current.handleStaffChange(['Staff']);
+      result.current.handleStaffChange(['staff']);
       result.current.setServiceTime('1');
       result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
       result.current.handleAnswerChange('note', 'keep this submission');

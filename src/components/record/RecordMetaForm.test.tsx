@@ -8,7 +8,7 @@ afterEach(cleanup);
 describe('RecordMetaForm unit suffixes', () => {
   it('renders time and travel costs through end InputAdornments without changing numeric input constraints', () => {
     render(<RecordMetaForm
-      actualServiceTypeId="" serviceTypes={[]} selectedHelpers={['テスト担当']}
+      actualServiceTypeId="" serviceTypes={[]} unresolvedHelperNames={[]} staffNamesById={new Map([['staff-1', 'テスト担当']])}
       selectableStaffs={[{ id: 'staff-1', name: 'テスト担当', defaultTravelCostYen: 500 }]}
       actualStaffs={[{ staff_id: 'staff-1', staff_role_id: null }]} staffRoles={[]}
       startDateTime="2026-10-02T09:00" endDateTime="2026-10-02T10:00"
@@ -40,7 +40,7 @@ describe('RecordMetaForm service dates', () => {
     const onStartChange = vi.fn();
     const onEndChange = vi.fn();
     const props = {
-      actualServiceTypeId: '', serviceTypes: [], selectedHelpers: [], selectableStaffs: [],
+      actualServiceTypeId: '', serviceTypes: [], unresolvedHelperNames: [], staffNamesById: new Map(), selectableStaffs: [],
       actualStaffs: [], staffRoles: [], startDateTime: '2026-10-02T09:00',
       endDateTime: '2026-10-02T10:00', serviceTime: '1', travelTime: '0.5',
       travelExpenses: {}, applyDefaultTravelCosts: false, errors: {}, aiFilledFields: new Set<string>(),
@@ -66,5 +66,35 @@ describe('RecordMetaForm service dates', () => {
     expect(end.disabled).toBe(true);
     expect(start.value).toBe(props.startDateTime);
     expect(end.value).toBe(props.endDateTime);
+  });
+});
+
+describe('RecordMetaForm staff identity', () => {
+  it('distinguishes same-name staff only and passes the exact ID in a single selection', () => {
+    const onStaffChange = vi.fn();
+    const staffs = [
+      { id: 'staff-1', name: '同名', defaultTravelCostYen: null },
+      { id: 'staff-2', name: '同名', defaultTravelCostYen: null },
+      { id: 'staff-3', name: '別の担当者', defaultTravelCostYen: null },
+    ];
+    render(<RecordMetaForm
+      actualServiceTypeId="" serviceTypes={[]}
+      unresolvedHelperNames={['旧記録の氏名']}
+      staffNamesById={new Map(staffs.map(({ id, name }) => [id, name]))}
+      selectableStaffs={staffs} actualStaffs={[]} staffRoles={[]}
+      startDateTime="2026-10-02T09:00" endDateTime="2026-10-02T10:00"
+      serviceTime="1" travelTime="0.5" travelExpenses={{}}
+      applyDefaultTravelCosts={false} errors={{}} aiFilledFields={new Set()} disabled={false}
+      onServiceTypeChange={vi.fn()} onStaffChange={onStaffChange} onActualStaffsChange={vi.fn()}
+      onStartChange={vi.fn()} onEndChange={vi.fn()} onServiceTimeChange={vi.fn()}
+      onTravelTimeChange={vi.fn()} onTravelExpenseChange={vi.fn()}
+    />);
+    expect(screen.getByText('未確認の氏名（職員ID未確定）：旧記録の氏名')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '担当スタッフ' }));
+    expect(screen.getByRole('option', { name: '同名（職員ID: staff-1）' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '別の担当者' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: '旧記録の氏名' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: '同名（職員ID: staff-2）' }));
+    expect(onStaffChange).toHaveBeenCalledExactlyOnceWith(['staff-2']);
   });
 });

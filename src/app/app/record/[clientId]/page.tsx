@@ -28,7 +28,7 @@ export default function RecordPage() {
   const {
     router, showToast, currentOrg, clientId, shiftId, segmentId,
     autosaveState, clientName, template, answers, selectableStaffs, staffRoles, serviceTypes,
-    selectedHelpers, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
+    unresolvedHelperNames, staffNamesById, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
@@ -188,7 +188,8 @@ export default function RecordPage() {
             <RecordMetaForm
               actualServiceTypeId={actualServiceTypeId}
               serviceTypes={serviceTypes}
-              selectedHelpers={selectedHelpers}
+              unresolvedHelperNames={unresolvedHelperNames}
+              staffNamesById={staffNamesById}
               selectableStaffs={selectableStaffs}
               actualStaffs={actualStaffs}
               staffRoles={staffRoles}

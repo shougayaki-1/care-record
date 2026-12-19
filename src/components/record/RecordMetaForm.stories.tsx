@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { RecordMetaForm } from './RecordMetaForm';
 
 const meta = {
@@ -7,7 +7,7 @@ const meta = {
   component: RecordMetaForm,
   parameters: { layout: 'fullscreen' },
   args: {
-    actualServiceTypeId: '', serviceTypes: [], selectedHelpers: [], selectableStaffs: [],
+    actualServiceTypeId: '', serviceTypes: [], unresolvedHelperNames: [], staffNamesById: new Map(), selectableStaffs: [],
     actualStaffs: [], staffRoles: [], startDateTime: '2026-10-02T09:00',
     endDateTime: '2026-10-02T10:00', serviceTime: '1', travelTime: '0.5',
     travelExpenses: {}, applyDefaultTravelCosts: false, errors: {}, aiFilledFields: new Set<string>(),
@@ -46,5 +46,32 @@ export const ScreenWidths: Story = {
         }
       }
     }
+  },
+};
+
+
+const sameNameStaffs = [
+  { id: 'staff-1', name: '同名スタッフ', defaultTravelCostYen: 125 },
+  { id: 'staff-2', name: '同名スタッフ', defaultTravelCostYen: 275 },
+  { id: 'staff-3', name: '別の担当者', defaultTravelCostYen: null },
+];
+
+export const StaffIdentity: Story = {
+  args: {
+    selectableStaffs: sameNameStaffs,
+    staffNamesById: new Map(sameNameStaffs.map(({ id, name }) => [id, name])),
+    unresolvedHelperNames: ['旧記録の氏名'],
+    onStaffChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('未確認の氏名（職員ID未確定）：旧記録の氏名')).toBeVisible();
+    await userEvent.click(canvas.getByRole('combobox', { name: '担当スタッフ' }));
+    const list = within(document.body);
+    await expect(await list.findByRole('option', { name: '同名スタッフ（職員ID: staff-1）' })).toBeVisible();
+    await expect(list.getByRole('option', { name: '別の担当者' })).toBeVisible();
+    await userEvent.click(list.getByRole('option', { name: '同名スタッフ（職員ID: staff-2）' }));
+    await expect(args.onStaffChange).toHaveBeenCalledTimes(1);
+    await expect(args.onStaffChange).toHaveBeenCalledWith(['staff-2']);
   },
 };

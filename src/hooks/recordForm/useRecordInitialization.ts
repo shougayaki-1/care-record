@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { useRequestGeneration } from '@/hooks/useRequestGeneration';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
 import { loadExistingRecord, loadRecordBaseData } from './loadRecordData';
+import { getLinkedStaffNames } from './recordStaffIdentity';
 import type { RecordFormState, RecordUiState, RecordShiftState, ShiftSegmentData, ShiftStaffData } from './types';
 
 type RecordInitializationOptions = {
@@ -51,8 +52,8 @@ export function useRecordInitialization({
     if (!isCurrent()) return;
     applyForm(data);
     if (!hasExistingReport && !shiftId && userId) {
-      const staff = data.selectableStaffs.find(candidate => candidate.user_id === userId);
-      if (staff) applyForm({ selectedHelpers: [staff.name], actualStaffs: [{ staff_id: staff.id, staff_role_id: null }] });
+      const matches = data.selectableStaffs.filter(candidate => candidate.user_id === userId);
+      if (matches.length === 1) applyForm({ actualStaffs: [{ staff_id: matches[0].id, staff_role_id: null }] });
     }
   }, [currentOrg, clientId, applyForm, shiftId, userId]);
 
@@ -169,16 +170,11 @@ export function useRecordInitialization({
                       applyForm({ serviceTime: diffHours.toString() });
                   }
 
-                  const staffNames: string[] = [];
                   const typedShiftStaffs = (shiftData.shift_staffs as unknown as ShiftStaffData[]) || [];
-
-                  typedShiftStaffs.forEach(s => {
-                      const name = Array.isArray(s.staffs) ? s.staffs[0]?.name : s.staffs?.name;
-                      if (name) staffNames.push(name);
+                  applyForm({
+                    linkedStaffNames: getLinkedStaffNames(typedShiftStaffs.map(row => ({ staff_id: row.staff_id, staff: row.staffs }))),
+                    actualStaffs: typedShiftStaffs.map(staff => ({ staff_id: staff.staff_id, staff_role_id: null })),
                   });
-
-                  applyForm({ selectedHelpers: staffNames });
-                  applyForm({ actualStaffs: typedShiftStaffs.map((staff) => ({ staff_id: staff.staff_id, staff_role_id: null })) });
                   applyUi({ currentStatus: 'draft' });
               }
           }
