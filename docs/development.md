@@ -40,6 +40,23 @@ E2E のデータ準備とテスト手順は[テスト手順](testing.md)を参�
   バックアップ確認は[デプロイ手順](deployment-runbook.md)に従います。
 - RLS と権限の変更は `.claude/rules/supabase.md` の実装ルールにも従います。
 
+### Supabase CLI のローカルファイル
+
+`node scripts/ci/check-supabase-cli-tracking.mjs` は Git インデックスから
+追跡中の `.temp` と `.branches` のパス名だけを表示します。`supabase/.gitignore` の `.temp`
+と `.branches` は、`supabase/` 配下の入れ子にも適用されます。既存の追跡は残ります。
+
+`supabase/.temp/postgres-version` は[監査切替の復元検証](audit-cutover-runbook.md)で
+参照する DB イメージの指定です。また、使い捨て認可 fixture はリンク状態を示す
+ファイルの有無を確認します。現行・手動適用・履歴の SQL は検査の対象外です。
+
+明示的に検査する場合は `node scripts/ci/check-supabase-cli-tracking.mjs --check HEAD`
+を使います。CI では `HEAD` の代わりに比較元のコミットを指定できます。検査は比較元と
+インデックスの差分を調べ、`.temp` と `.branches` 内の追加・変更と、DB イメージ指定の削除を検出します。
+既存の DB イメージ指定の内容更新と、それ以外の検査対象ファイルの追跡解除は許可します。
+このコマンドはファイル本文を読み取らず、インデックスや作業ツリーも変更しません。
+既存の追跡ファイルの解除や履歴変更は、この手順では行いません。
+
 ## ブランチとデプロイ
 
 CodexのIssue自動実装は `codex/issue-<番号>-<説明>`、手動機能開発は `feature/<説明>`、
