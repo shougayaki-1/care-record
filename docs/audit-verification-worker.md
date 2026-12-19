@@ -1,0 +1,67 @@
+# 監査検証 worker の試作
+
+Issue #152 / PR #245 の worker は未完成です。成功 receipt、週次 schedule、独立監視、snapshot の保持・回収は未実装です。起動すると監査データの snapshot が DB に複製されるため、保持・容量方針と切替基点を承認するまで実環境では起動しません。自動実行・IAM・secret の設定はこの変更に含みません。
+
+worker は GitHub Actions の `google-github-actions/auth` による WIF 外部アカウント認証を前提とし、静的サービスアカウント鍵を拒否します。実際の IAM、bucket の保持設定、workflow と API の独立性は、この形式検証だけでは保証されません。環境ごとの権限と保持設定は別途確認が必要です。
+
+将来の実行側は、`APP_ENV`、`AUDIT_ARCHIVE_MODE=v2`、監査 bucket・project と一致確認用 project、DB 外に固定した control の object 名・generation・SHA-256・サイズを既存アーカイブ設定と同じ変数で渡します。加えて固定 HTTPS origin (`AUDIT_VERIFIER_ORIGIN`)、`CRON_SECRET`、Discord webhook、WIF の `GOOGLE_APPLICATION_CREDENTIALS`、および実行ごとに安定した実開始時刻 `AUDIT_VERIFICATION_STARTED_AT` を渡します。v1 再計算設定がある場合は `AUDIT_RECOMPUTE_OBJECT`、`AUDIT_RECOMPUTE_GENERATION`、`AUDIT_RECOMPUTE_SHA256`、`AUDIT_RECOMPUTE_SIZE` をすべて固定します。
+
+同じ GitHub Actions run・attempt の再送は同じ snapshot 要求 ID を使い、別 attempt は別 ID を使います。receipt の再送には同じ実開始時刻も必要です。`AUDIT_VERIFIER_ENABLED=true` がない場合、または認証・環境・固定参照が不正な場合は実行前に非成功で終了します。成功経路はまだなく、検証と通知を終えても現状は非成功です。通知不能や結果保存不能も非成功です。非成功receiptのGCS送信・読戻しにも残りの時間上限を適用します。送信済み要求が期限の前後で確定する可能性はあるため、期限切れを保存成功とは扱わず、その場の再照合は開始しません。同じrun・attemptの承認済み再送時には、既存のcreate-only照合に従います。worker 起動前の依存取得・時刻取得・WIF 認証の失敗時は、ガード通過後に依存不要の固定分類通知を試みます。checkout が失敗して通知用スクリプトを取得できない場合や runner 自体の停止は通知を保証できず、独立監視が必要です。応答喪失時の再送では通知が重複する場合があります。
+
+入口は `npm run audit:verify` です。手動 workflow は staging を既定とし、main 以外または `AUDIT_VERIFIER_MANUAL_ENABLED` 未設定では認証前に失敗します。production には別途 `AUDIT_VERIFIER_PRODUCTION_APPROVED` が必要です。これらの設定値は今回変更していません。実行 attempt の開始時刻は GitHub API の該当 attempt から読み、receipt の再送時に固定します。環境ごとの同時実行は直列化し、既存実行を中断しません。
+
+現時点では合成環境でのみ確認し、実環境への適用や schedule 有効化には別途計画と承認が必要です。
+
+## schedule の独立監視試作
+
+`npm run audit:watch-schedule` は既定で無効です。将来、GitHub Actions と障害点を共有しない別の実行基盤から起動する想定で、control を固定 generation で読み、GitHub の scheduled run と環境名付き `Audit verification (<environment>)` ジョブ内の `Verify audit preservation` ステップ開始を確認します。手動実行や別環境、skip されたステップは数えません。再実行で対象ジョブが省かれる場合に備えて最大10 attempt を遡り、それより古い結果が必要なら未完了とします。8 日を超えて対象の開始がなければ固定分類で通知します。実際の schedule はまだ存在せず、監視先や定期起動も設定していません。
+
+監視に対応する成功 receipt の契約はまだなく、対象ステップが開始されても検証成功とは扱いません。運用者が DB 外に固定した週次監視開始時刻から 8 日超は、検証成功を裏付ける対応済み証拠がない状態として通知し、プロセスは常に非ゼロで終了します。これは最後の成功 receipt からの経過時間を測定する完成済み監視ではありません。成功 receipt の形式・履歴の扱いを決めた後に更新する必要があります。
+
+実行には環境別 control・bucket・project の固定値に加え、アーカイブ開始時刻とは別の `AUDIT_VERIFICATION_MONITORING_STARTED_AT`、読み取り専用の `AUDIT_WATCHDOG_GITHUB_TOKEN`、固定 Actions run link `AUDIT_WATCHDOG_EVIDENCE_URL`、Discord webhook と `AUDIT_SCHEDULE_WATCH_ENABLED=true` が必要です。静的 GCP 鍵や `GOOGLE_APPLICATION_CREDENTIALS` は受け付けず、実行基盤の ambient identity を使います。保存先の読み取り以外の GCS 操作は呼ばず、実 IAM の読み取り限定と通知配送は別途確認が必要です。schedule・IAM・secret を変更したり、有効化したりしていません。
+
+## 成功判定に向けた候補receiptの非稼働検証
+
+`candidateReceipt.ts` は合成証拠を照合するための純粋関数です。worker・monitor・APIから呼ばれず、ファイル・外部保存先を読まず、候補も成功receiptも発行しません。合成で認める値は `evidence_only` だけで、既存 `verification/<environment>/runs/` には書き込めません。
+
+- 実行環境・run/attemptと開始時刻、外部のcontrol/baseline/manifest、最新manifestのgeneration読戻し、候補bytesのpinを呼出側が**独立して**固定します。候補自体から期待値を転記しては証拠になりません。候補の世代・名前・サイズ・SHA-256と、受信した正規JSON bytesを照合します。組織・イベントの識別子、行内容は候補に含めません。
+- 完全なページ走査と最新の完全アーカイブを両方要求し、全scope/head・v1件数と累積digest・v2件数とraw inventoryのdigestを照合します。v2の比較には既存のscope/sequence → raw-inventory digest mapを両側から独立に検証後、純粋な `candidateV2InventoryDigest` でscope順・同scope内の数値sequence順で双方をコミットします。関数は元の行やmapが真正であることまでは証明しません。
+- 保守的に、未保全の新規v2、v1再計算の不足や異常、最終ページ欠如、予算超過は保留。v1は完全再計算を確認できても歴史的判定を `unresolved` のままにします。これは事業所の運用・許容範囲を決める仕様ではなく、成功receiptの形式、異常を含むv1の扱い、運用者の証跡レビュー、容量と保持/回収、独立監視の承認は別です。
+
+## snapshot 保持・容量: オフライン試算（未記入・未承認）
+
+`snapshotCapacity.ts` は、運用者が別に固定した3件のJSONとそのSHA-256だけを評価する純粋関数です。入力の収集や保持・回収は実装しておらず、worker/API/監視からの呼出しもありません。正規形式と固定参照を確認するだけで、承認者や測定の真正性は独立に確認する必要があります。
+
+1. **承認済み計画**（`audit-snapshot-capacity-policy:1`）: 対象環境、適用期限、試算期間・手動の保持レビュー期限、証跡の許容経過時間、容量上限・予約容量、他の保全処理による増加見込み、許容lock待機、distinct attemptの総数と最大同時数を明示します。定例だけでなく追加attemptと、DBが確定してから中止した試行も総数に含めます。未定の数値は推測せず未承認にします。
+2. **基準測定**（`audit-snapshot-capacity-baseline:1`）: 非公開証跡で `audit_archive_runs`・`audit_archive_items`・`audit_verification_requests` の索引とTOASTを含めた合計、保持中のsnapshot数、次回対象のhead＋行・scope・最大item UTF-8サイズ、採取時刻を確定します。共有のarchive書込を除外して小さく見積もらないでください。
+3. **使い捨て環境の合成負荷測定**（`audit-snapshot-capacity-benchmark:1`）: 10万候補行以上、複数scope、検証中の追記、想定最大itemと同時distinct attemptを覆う全経路の測定が必要です。ページ内の件数とSQL/HTTPのbytes上限、SQL/API/全体の時間、lock待機、1件あたりの保持bytesと別枠の一時bytes上限を記録。処理時間は正のミリ秒値（1ms未満は切り上げ）で記録します。lock待機が発生しなければ0msとできます。既存のDB内だけの読み出し測定は代用しません。単体fixtureは計算の確認でありこの測定ではありません。
+
+試算ピーク = 共有状態の基準bytes ＋ 全distinct attemptの保持増分 ＋ 最大同時attemptの一時増分 ＋ 他の保全処理の増加見込み。余裕を予約した後の容量と比較し、保持済み分の回収は常に **0 bytes** とします。同じrequestの再利用はdistinct attempt間の保持を減らさず、期限切れは物理削除の許可になりません。現行のページ/worker/SQL上限と、運用者が決める容量・lock・保持時期は区別します。 `dry_estimate_only` は乾式試算であり、DB・全体負荷の実証や実環境の許可は別です。
+
+## 終了証跡の乾式分類（監視へ未接続）
+
+`scheduleFinishEvidence.ts` は既存のschedule観測（開始判定）とは別の純粋関数です。運用者が承認して別に固定した対象環境・切替ID・1回分の許容開始窓／終了期限と、独立して取得・固定した同じ窓の照会範囲・全件性・最新対象 attempt を照合します。workflowや監視を起動せず、receipt発行・GCS読出し・通知は行いません。証跡の作成者、取得方法、運用者による許可はこの関数の外で確認します。現在の workflow は手動のみです。
+
+対象stepの終了だけなら `finish_unresolved`。当該環境・run・attempt・開始時刻に紐づく既存の非成功receiptを、別固定済みの参照・世代・サイズ・SHA-256・終了後の読戻し時刻で確認できた場合だけ `finish_non_success_recorded` と固定分類を返します。手動実行、開始だけ、承認窓外（過去runの再実行を含む）、旧世代、receiptなし、候補receipt、成功を名乗るreceiptは検証成功になりません。
+
+計画・照会範囲（空の結果を含む）・対象attemptのすべてで、当該リポジトリの `.github/workflows/audit-verification-manual.yml`、`schedule`、`main`、`Audit verification (対象環境)`、`Verify audit preservation` が一致する必要があります。窓の終了後、開始から終了までを全件照会した証跡がある場合だけ、不在と古い証跡を区別します。取得側はrun一覧の全ページと、各runの1回目から報告された最新のattemptまでの全jobページ・stepを確認したことを別々に記録します。最新のattemptに対象stepがなかった場合に限り、全件確認の上で以前の対象attemptを選べます。照会範囲・試行履歴が不完全なら `unresolved`。終了救済の期限値や週次スケジュールは本コードに設定しません。既存の8日超監視の変更、成功の証跡契約、実IAM、照会・運用・通知の検証は別途承認が必要です。
+
+## 証跡をまとめて判定する前の未確定事項
+
+現行の3検査の結果を足し合わせても、監査検証の成功にはなりません。容量試算は予定の負荷、候補receiptは未発行の整合性資料、終了証跡は特定の試行についての観測です。それぞれの役割を維持し、成功・有効化を返す共通判定は作りません。
+
+| 突き合わせる証跡 | 統合前に確定する契約 | 拒否・保留の合成試験 |
+| --- | --- | --- |
+| 容量と検証対象 | 運用者が独立に固定した計画・基準・合成測定が、どの環境、切替ID、対象範囲、スキーマ／検証版を対象とするかを関連付ける。対象の行数（headを含む）、scope数、最大item、同時実行数が測定範囲内かを確認する。現行の容量v1には切替IDやスキーマ／検証版が含まれない。 | 同じ環境の別cutover・別スキーマ、行数は同じでもscope／最大itemが範囲外、計画・測定の期限切れは保留。dry estimateや小規模fixtureを負荷実測として扱わない。 |
+| 候補と独立した終了観測 | 同じ環境・切替ID・run・attempt・実開始時刻を照合する。対象workflow／job／stepの終了時刻と独立した保管先readback時刻を別々に確認し、候補の完了時刻をどの観測区間に含めるか、許容時差と証跡の有効期間を決める。保存成功の根拠にするなら、正式receiptの対象manifest参照・世代・SHA-256・サイズを独立に固定する契約が別途必要。 | 終了だけ、coverageのない空結果、別attempt、過去runの再実行、古い世代、候補しかない場合は保留。非成功receiptがある同じattemptに候補を足しても成功にはしない。 |
+| 検証結果と運用の判断 | 全ページ・アーカイブ全量の一致と、歴史的v1の扱いは別に記録する。正式な成功の受入条件、実行・書込主体から独立した証跡取得、運用者が許可した開始窓／保持と容量の根拠は、設定や実行の前に確定する。 | 途中ページ、未保全の末尾、v1未再計算・異常・未解決を、job終了や容量余裕で補わない。正式な契約がない間は、すべての乾式検査が通っても運用許可を出さない。 |
+
+将来の報告では、対象の有無・観測の完全性、非成功の記録、容量試算、保全検証の判定を別欄にします。全体を単一の「成功」で上書きせず、必要な証跡が欠けている場合はその理由を残します。
+
+## #245 / #262 の統合ドラフト
+
+この差分は、#245 の試作と、その上の #262（非成功記録の時間制限を含む）を最新 main に重ねて、保全して検証するためのものです。元の支線は保持し、#318 の切替・検証版に紐づく乾式容量チェックは別レビューに残します。アーカイブ既存経路の再開カーソル検証（#277）と通常の定期起動は維持します。
+
+- 合成CIの通過は実際の保存・取得、復元、IAM、保持、容量、実運用の成功判定を保証しません。実行経路の成功receiptは未実装で、手動起動の許可、週次schedule、独立基盤への接続もありません。
+- 既存DBの合成アップグレードで、未統合の5件（旧20261125/26）の版番号が既存版より古いことを確認しました。承認されたStaging・本番の履歴照合で旧5件の版・名称の記録が見当たらないことを確かめ、この統合支線だけで `20261219010001`〜`20261219010005` に付け直しました。SQLの内容・依存順・既に統合済みの履歴は変更せず、通常の移行CIを適用します。合成DBの結果は既存環境での適用を保証しません。実環境への適用・配備は行いません。
+- #150・#151 の保全／復元と切替証跡、保持・回収・実測容量、成功の判定と独立した監視が揃うまでは、本文の試作を最新コードに統合できても、週次運用へ進めません。
