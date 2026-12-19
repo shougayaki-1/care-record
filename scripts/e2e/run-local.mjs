@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { assertLocalSupabaseEnvironment } from './local-environment.mjs';
 import { playwrightArguments } from './playwright-arguments.mjs';
 import { configureLocalE2E } from './local-config.mjs';
+import { selectImageFixture } from './image-fixture-selection.mjs';
+import { seedIsolatedImageFixture } from './seed-isolated-image-fixture.mjs';
 import { e2eApiPath, e2eAppOrigin } from './rewrites.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -15,6 +17,12 @@ const sourceSupabaseDir = resolve(repoRoot, 'supabase');
 const requestedSuite = process.argv[2] ?? 'critical';
 const requestedFiles = process.argv.slice(3);
 
+const imageFixture = selectImageFixture(process.env, requestedSuite, requestedFiles, () => {
+  // Read only immutable event context; do not log GitHub's event payload.
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (!eventPath) return undefined;
+  return JSON.parse(readFileSync(eventPath, 'utf8'));
+});
 const playwrightArgs = playwrightArguments(requestedSuite, requestedFiles, process.env.E2E_PROJECT);
 
 assertLocalSupabaseEnvironment(process.env, { requireApi: false });
@@ -134,6 +142,12 @@ try {
   assertLocalSupabaseEnvironment(supabaseEnv);
   if (!supabaseEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || !supabaseEnv.SUPABASE_SERVICE_ROLE_KEY || !supabaseEnv.SUPABASE_DB_URL) {
     throw new Error('Supabase CLI did not return the local API keys and database URL required for E2E tests.');
+  }
+
+  if (imageFixture) {
+    Object.assign(supabaseEnv, await seedIsolatedImageFixture(supabaseEnv, projectId));
+    supabaseEnv.NEXT_TELEMETRY_DISABLED = '1';
+    supabaseEnv.NEXT_FONT_GOOGLE_MOCKED_RESPONSES = resolve(repoRoot, 'scripts/e2e/image-fixture-fonts.cjs');
   }
 
   // NEXT_PUBLIC_* is embedded at build time. Build only after the disposable DB
