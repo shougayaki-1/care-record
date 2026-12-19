@@ -1,0 +1,124 @@
+// Run only the existing #155 HTTP regression in a new loopback-only stack.
+import { createServer } from 'node:net';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { configureLocalE2E } from '../e2e/local-config.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+const project = `care-record-155-${suffix}`;
+const hostBinding = 'com.docker.network.bridge.host_binding_ipv4';
+const safeEnvironment = Object.fromEntries(
+  ['PATH', 'HOME', 'TMPDIR', 'SYSTEMROOT'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
+);
+const source = resolve(root, 'supabase');
+let stage = 'confirm local Docker';
+let env = safeEnvironment;
+let workdir;
+let networkId;
+let startAttempted = false;
+let cleanupFailed = false;
+let exitCode = 1;
+
+function run(command, args, { inherit = false, timeout = 30_000 } = {}) {
+  const result = spawnSync(command, args, {
+    cwd: root, env, encoding: 'utf8',
+    stdio: ['ignore', inherit ? 'inherit' : 'pipe', inherit ? 'inherit' : 'pipe'],
+    timeout, killSignal: 'SIGKILL',
+  });
+  // Don't print tool output (e.g., status/start can emit disposable credentials).
+  if (result.error || result.status !== 0) throw new Error(stage);
+  return result.stdout?.trim();
+}
+
+async function localPorts(config) {
+  const portLine = /^([ \t]*(?:port|shadow_port|inspector_port)[ \t]*=[ \t]*)(\d+)([ \t]*(?:#.*)?)$/gm;
+  const sourcePorts = [...new Set([...config.matchAll(portLine)].map(([, , port]) => port))];
+  const listeners = [];
+  try {
+    const replacements = new Map();
+    for (const sourcePort of sourcePorts) {
+      const server = createServer();
+      listeners.push(server);
+      await new Promise((success, failure) => {
+        server.once('error', failure);
+        server.listen(0, '127.0.0.1', success);
+      });
+      replacements.set(sourcePort, server.address().port);
+    }
+    return config.replace(portLine, (_match, prefix, port, suffix) => `${prefix}${replacements.get(port)}${suffix}`);
+  } finally {
+    await Promise.all(listeners.map(server => new Promise(done => server.close(done))));
+  }
+}
+
+try {
+  const socket = run('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
+  if (!/^unix:\/\/\/[^\s]+$/.test(socket)) throw new Error(stage);
+  env = { ...safeEnvironment, DOCKER_HOST: socket };
+
+  stage = 'check Docker supports loopback isolation';
+  const version = run('docker', ['version', '--format', '{{.Server.Version}}']);
+  if (Number(version.match(/^(\d+)\./)?.[1] ?? 0) < 28) throw new Error(stage);
+
+  stage = 'prepare an empty unlinked Supabase project';
+  workdir = mkdtempSync('/tmp/care-record-155-ci-');
+  const workSupabase = join(workdir, 'supabase');
+  mkdirSync(workSupabase, { mode: 0o700 });
+  let config = configureLocalE2E(readFileSync(join(source, 'config.toml'), 'utf8'));
+  if (!/^project_id\s*=\s*"care-record"\s*$/m.test(config)) throw new Error(stage);
+  config = config.replace(/^project_id\s*=\s*"care-record"\s*$/m, `project_id = "${project}"\n`);
+  writeFileSync(join(workSupabase, 'config.toml'), await localPorts(config), { mode: 0o600 });
+  cpSync(join(source, 'migrations'), join(workSupabase, 'migrations'), { recursive: true });
+  cpSync(join(source, 'templates'), join(workSupabase, 'templates'), { recursive: true });
+
+  stage = 'create the dedicated local Docker network';
+  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--opt', `${hostBinding}=127.0.0.1`, project]);
+  if (!/^[a-f0-9]{64}$/.test(id)) throw new Error(stage);
+  networkId = id;
+  const [network] = JSON.parse(run('docker', ['network', 'inspect', networkId]));
+  if (network.Name !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
+
+  stage = 'start disposable Supabase';
+  startAttempted = true;
+  const supabase = [
+    '--workdir', workdir, '--network-id', project,
+  ];
+  run('supabase', ['start', ...supabase], { timeout: 8 * 60_000 });
+
+  stage = 'verify every published port is local before seeding';
+  const [started] = JSON.parse(run('docker', ['network', 'inspect', networkId]));
+  const containers = Object.keys(started.Containers ?? {});
+  if (!containers.length) throw new Error(stage);
+  const inspections = JSON.parse(run('docker', ['inspect', '--type', 'container', ...containers]));
+  if (!inspections.some(container => container.Name === `/supabase_kong_${project}`)
+    || inspections.some(container => Object.values(container.NetworkSettings.Ports ?? {}).flat()
+      .some(binding => binding && binding.HostIp !== '127.0.0.1'))) throw new Error(stage);
+
+  stage = 'run the existing synthetic HTTP regression';
+  run(process.execPath, ['scripts/db/test-session-scope-boundary.mjs', workdir],
+    { inherit: true, timeout: 2 * 60_000 });
+  exitCode = 0;
+} catch {
+  console.error(`FAIL: #155 could not ${stage} (details withheld).`);
+} finally {
+  if (startAttempted) {
+    try {
+      run('supabase', ['stop', '--no-backup', '--workdir', workdir, '--network-id', project], { timeout: 60_000 });
+    } catch { cleanupFailed = true; }
+  }
+  if (networkId) {
+    try {
+      // The CLI may already have removed the dedicated network.
+      const live = run('docker', ['network', 'ls', '--no-trunc', '--filter', `id=${networkId}`, '--format', '{{.ID}}']);
+      if (live === networkId) run('docker', ['network', 'rm', networkId]);
+      else if (live) throw new Error('Unexpected network listing');
+    } catch { cleanupFailed = true; }
+  }
+  if (cleanupFailed) console.error(`FAIL: #155 disposable cleanup incomplete for ${project}.`);
+  else if (workdir) rmSync(workdir, { recursive: true, force: true });
+}
+process.exitCode = cleanupFailed ? 1 : exitCode;
