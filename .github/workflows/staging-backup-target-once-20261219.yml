@@ -1,0 +1,63 @@
+name: Staging backup target one-bit check 2026-12-19
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  compare:
+    if: >-
+      github.repository == 'shougayaki-1/care-record' &&
+      github.repository_owner == 'shougayaki-1' &&
+      github.repository_owner_id == '110275428' &&
+      github.actor == 'shougayaki-1' &&
+      github.actor_id == '110275428' &&
+      github.triggering_actor == 'shougayaki-1' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_number == '1' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: staging
+    steps:
+      - name: Compare the configured Staging target without connecting
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          node --input-type=commonjs - <<'NODE'
+          const { createHash, timingSafeEqual } = require('node:crypto');
+          const pinnedHost = Buffer.from('db0bc9a10510849fc7dd0023ae6cb3236fb2dc58c4954b49edc35630dec198f7', 'hex');
+
+          function configuredTargetMatches(rest, backup) {
+            // Canonical HTTPS project URL only, independently pinned by hostname.
+            if (typeof rest !== 'string' || rest.length > 64 || /\s/.test(rest)) return false;
+            const project = /^https:\/\/([a-z]{20}\.supabase\.co)\/?$/.exec(rest);
+            if (!project) return false;
+            const actual = createHash('sha256').update(project[1], 'ascii').digest();
+            if (!timingSafeEqual(actual, pinnedHost)) return false;
+
+            // Reviewed direct database or exact session pooler only; no routing override.
+            // The optional TLS setting is parsed as configuration, never tested.
+            if (typeof backup !== 'string' || backup.length > 4096 || /\s/.test(backup)) return false;
+            const dsn = /^postgres(?:ql)?:\/\/(postgres(?:\.[a-z]{20})?):(?:[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2})+@([a-z0-9.-]+)(:5432)?\/postgres(?:\?sslmode=(?:require|verify-full))?$/.exec(backup);
+            if (!dsn) return false;
+            const [, role, host, port] = dsn;
+            const ref = project[1].slice(0, 20);
+            if (host === 'db.' + project[1] && role === 'postgres') return true;
+            return host === 'aws-0-ap-northeast-1.pooler.supabase.com' && port === ':5432'
+              && role === 'postgres.' + ref;
+          }
+
+          let matches = false;
+          try {
+            matches = configuredTargetMatches(process.env.SUPABASE_URL, process.env.BACKUP_DATABASE_URL);
+          } catch {
+            // Never put parse failures, settings, identities or a traceback in the job logs.
+          }
+          process.stdout.write(matches ? 'staging_backup_target_match=true\n' : 'staging_backup_target_match=false\n');
+          if (!matches) process.exitCode = 1;
+          NODE

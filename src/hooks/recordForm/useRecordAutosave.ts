@@ -9,6 +9,7 @@ import type { ActualStaffInput, FormAnswers, ReportStatus, TravelExpense } from 
 export type RecordAutosaveValues = {
   answers: FormAnswers;
   selectedHelpers: string[];
+  unresolvedHelperNames?: string[];
   actualStaffs: ActualStaffInput[];
   actualServiceTypeId: string;
   startDateTime: string;
@@ -42,7 +43,7 @@ export function useRecordAutosave({
   const revisionRef = useRef(0);
   const [autosaveState, setAutosaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const {
-    answers, selectedHelpers, actualStaffs, actualServiceTypeId,
+    answers, selectedHelpers, unresolvedHelperNames, actualStaffs, actualServiceTypeId,
     startDateTime, endDateTime, serviceTime, travelTime, travelExpenses,
   } = values;
 
@@ -77,6 +78,7 @@ export function useRecordAutosave({
         organizationId, clientId, reportId, draftKey, autosaveRevision: revision,
         payload: {
           answers, selectedHelpers, actualStaffs, actualServiceTypeId,
+          ...(unresolvedHelperNames === undefined ? {} : { unresolvedHelperNames }),
           startDateTime, endDateTime, serviceTime, travelTime, travelExpenses,
         },
       })).then(result => {
@@ -93,7 +95,7 @@ export function useRecordAutosave({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [actualServiceTypeId, actualStaffs, answers, clientId, organizationId, reportId, status, draftKey, endDateTime, isDirty, loading, scopeKey, selectedHelpers, serviceTime, submitting, startDateTime, travelExpenses, travelTime]);
+  }, [actualServiceTypeId, actualStaffs, answers, clientId, organizationId, reportId, status, draftKey, endDateTime, isDirty, loading, scopeKey, selectedHelpers, serviceTime, submitting, startDateTime, travelExpenses, travelTime, unresolvedHelperNames]);
 
   const discardCommittedAutosave = useCallback(() => {
     if (!organizationId) return;

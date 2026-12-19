@@ -3,6 +3,7 @@ import { DEFAULT_TEMPLATE } from '@/constants/formTemplates';
 import { supabase } from '@/lib/supabase';
 import { readActionResult } from '@/utils/actionResult';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
+import { getLinkedStaffNames } from './recordStaffIdentity';
 import type { FormAnswers, FormItem, RecordFormState, ReportStatus, TravelExpense } from './types';
 
 /** Load the masters together; a query failure must not become an empty editable form. */
@@ -71,6 +72,8 @@ export async function loadExistingRecord({
   // Missing values remain a valid empty answer; failed reads never reach this conversion.
   const answers = (values.data?.data || {}) as FormAnswers & { service_time?: string; travel_time?: string; _helpers?: string[] };
   const staffRows = actualStaffs.data ?? [];
+  const linkedStaffNames = getLinkedStaffNames(staffRows);
+  const legacyNames = Array.isArray(answers._helpers) ? answers._helpers.filter((name): name is string => typeof name === 'string') : [];
   const travelRows = (values.data?.data as { travel_expenses?: Array<{ staff_id: string; method: TravelExpense['method']; amount_yen: number | null }> } | null)?.travel_expenses;
   let travelExpenses: Record<string, TravelExpense> = {};
   if (Array.isArray(travelRows)) {
@@ -89,10 +92,7 @@ export async function loadExistingRecord({
     travelTime: answers.travel_time || '0',
     travelExpenses,
     actualStaffs: staffRows.map(staff => ({ staff_id: staff.staff_id, staff_role_id: staff.staff_role_id ?? null })),
-    selectedHelpers: staffRows.length > 0 ? staffRows.map(staff => {
-      const nested = Array.isArray(staff.staff) ? staff.staff[0] : staff.staff;
-      return nested?.name;
-    }).filter((name): name is string => Boolean(name)) : answers._helpers || [],
+    linkedStaffNames,
     answers,
   };
   if (shift?.data) {
@@ -104,6 +104,7 @@ export async function loadExistingRecord({
   }
   return {
     form,
+    legacyNames,
     status: (report.status ?? 'draft') as ReportStatus,
     version: Number(report.current_version ?? 0),
     segmentId: report.segment_id ?? null,

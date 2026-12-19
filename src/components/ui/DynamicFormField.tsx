@@ -33,11 +33,14 @@ const needsDetail = (item: DynamicFormItem, value: DynamicFormValue | undefined)
 
 export function DynamicFormField({ item, value, detailValue = '', error, disabled, onChange, onDetailChange }: DynamicFormFieldProps) {
   if (item.type === 'section') return null;
+  const changeValue = (nextValue: DynamicFormValue) => {
+    if (!disabled) onChange(nextValue);
+  };
   const detailField = needsDetail(item, value) && onDetailChange && (
     <AppTextField
       label={item.detailLabel || '詳細・補足'}
       value={detailValue}
-      onChange={(event) => onDetailChange(event.target.value)}
+      onChange={(event) => { if (!disabled) onDetailChange(event.target.value); }}
       disabled={disabled}
       placeholder="詳細を入力してください"
     />
@@ -51,7 +54,7 @@ export function DynamicFormField({ item, value, detailValue = '', error, disable
           labelPlacement="start"
           sx={{ justifyContent: 'space-between', m: 0 }}
           checked={Boolean(value)}
-          onChange={(event) => onChange(event.target.checked)}
+          onChange={(event) => changeValue(event.target.checked)}
           disabled={disabled}
         />
         {error && <FormHelperText error>{error}</FormHelperText>}
@@ -67,7 +70,8 @@ export function DynamicFormField({ item, value, detailValue = '', error, disable
           label={item.label}
           options={optionsFor(item)}
           value={Array.isArray(value) ? value : []}
-          onChange={onChange}
+          onChange={changeValue}
+          disabled={disabled}
           getOptionLabel={(option) => option}
           getOptionValue={(option) => option}
           required={item.required}
@@ -86,7 +90,8 @@ export function DynamicFormField({ item, value, detailValue = '', error, disable
           label={item.label}
           options={optionsFor(item)}
           value={String(value ?? '')}
-          onChange={onChange}
+          onChange={changeValue}
+          disabled={disabled}
           getOptionLabel={(option) => option}
           getOptionValue={(option) => option}
           required={item.required}
@@ -101,7 +106,7 @@ export function DynamicFormField({ item, value, detailValue = '', error, disable
   if (item.type === 'number') {
     return (
       <Stack spacing={1.5}>
-        <NumberField label={item.label} value={value === undefined ? '' : String(value)} onChange={(event) => onChange(event.target.value)} required={item.required} error={Boolean(error)} helperText={error} disabled={disabled} />
+        <NumberField label={item.label} value={value === undefined ? '' : String(value)} onChange={(event) => changeValue(event.target.value)} required={item.required} error={Boolean(error)} helperText={error} disabled={disabled} />
         {detailField}
       </Stack>
     );
@@ -115,7 +120,7 @@ export function DynamicFormField({ item, value, detailValue = '', error, disable
         multiline={item.type === 'text'}
         minRows={item.type === 'text' ? 3 : 1}
         value={String(value ?? '')}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => changeValue(event.target.value)}
         required={item.required}
         error={Boolean(error)}
         helperText={error}

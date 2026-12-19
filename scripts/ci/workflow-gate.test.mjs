@@ -38,3 +38,17 @@ test('production action contracts cannot be skipped when Storybook is not select
   assert.equal(result({ ui: 'skipped' }, { ui: 'false', transport: 'true' }), false);
   assert.equal(result({}, { ui: 'false', transport: 'true' }), true);
 });
+
+
+test('the selected Vercel contract runs inside the required scope job, without ignoring failures', () => {
+  const scope = workflow.split('  scope:\n')[1].split('  lint-security:\n')[0];
+  assert.match(scope, /id: changes\s+run: node scripts\/ci\/classify-changes\.mjs\s+- name: Verify tracked Vercel cron and deployment settings offline\s+if: steps\.changes\.outputs\.vercelConfig == 'true'\s+run: node --test scripts\/ci\/vercel-config\.test\.mjs/);
+  assert.doesNotMatch(scope, /continue-on-error/);
+});
+
+test('config-only scope verification cannot be bypassed by skipping all heavyweight jobs', () => {
+  const overrides = Object.fromEntries(jobs.filter(job => !['scope', 'secret-scan'].includes(job)).map(job => [job, 'skipped']));
+  const outputs = Object.fromEntries(['core', 'database', 'databaseUpgrade', 'ui', 'transport', 'e2eCritical', 'e2eAll', 'dependencies'].map(key => [key, 'false']));
+  assert.equal(result(overrides, outputs), true);
+  assert.equal(result({ ...overrides, scope: 'failure' }, outputs), false);
+});
