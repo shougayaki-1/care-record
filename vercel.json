@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "dots/issue-332-header-unread": false,
       "dots/issue-155-ci-auth-regression": false,
       "dots/issue-150-archive-resume-cursor": false,
       "dots/issue-246-next-16-5-3": false,
