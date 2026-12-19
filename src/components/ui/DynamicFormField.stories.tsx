@@ -22,3 +22,33 @@ export const MultipleChoice: Story = {
   },
 };
 export const Disabled: Story = { args: { item: { id: 'done', label: '実施済み', type: 'checkbox' }, value: true, disabled: true } };
+
+export const DisabledChoiceGroups: Story = {
+  args: { item: { id: 'choices', label: '食事', type: 'multicheckbox', options: '朝,昼' }, value: ['朝'], disabled: true },
+  render: (args) => (
+    <>
+      <button type="button">前の操作</button>
+      <DynamicFormField {...args} />
+      <DynamicFormField
+        {...args}
+        item={{ id: 'selection', label: '時間帯', type: 'select', options: '午前,午後' }}
+        value="午前"
+      />
+      <button type="button">次の操作</button>
+    </>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const inputs = [...canvas.getAllByRole<HTMLInputElement>('checkbox'), ...canvas.getAllByRole<HTMLInputElement>('radio')];
+    for (const input of inputs) {
+      await expect(input).toBeDisabled();
+      input.click();
+    }
+    await expect(canvas.getByRole('checkbox', { name: '朝' })).toBeChecked();
+    await expect(canvas.getByRole('radio', { name: '午前' })).toBeChecked();
+    await userEvent.click(canvas.getByRole('button', { name: '前の操作' }));
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: '次の操作' })).toHaveFocus();
+    await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};

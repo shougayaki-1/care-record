@@ -108,7 +108,7 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { useRecordForm } from './useRecordForm';
-import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, transitionReports } from '@/app/actions/reports';
+import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, saveReportAutosave, transitionReports } from '@/app/actions/reports';
 afterEach(cleanup);
 
 function syntheticUploadEvent() {
@@ -195,6 +195,71 @@ describe('useRecordForm', () => {
     expect(new Date(result.current.endDateTime).getTime() - new Date(result.current.startDateTime).getTime()).toBe(3600000);
     expect(auditReportView).not.toHaveBeenCalled();
     expect(getReportImages).not.toHaveBeenCalled();
+  });
+
+  it('saves only the chosen same-name staff ID and that staff member’s travel default', async () => {
+    testState.search = 'draftKey=test-draft';
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: '同名スタッフ', user_id: null },
+      { id: 'staff-b', name: '同名スタッフ', user_id: null },
+    ], error: null }));
+    testState.tableResults.set('assignments', Promise.resolve({ data: [
+      { staff_id: 'staff-a', default_travel_cost_yen: 125 },
+      { staff_id: 'staff-b', default_travel_cost_yen: 275 },
+    ], error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.actualStaffs).toEqual([]);
+
+    act(() => result.current.handleStaffChange(['staff-b']));
+    expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff-b', staff_role_id: null }]);
+    expect(result.current.travelExpenses).toEqual({ 'staff-b': { method: 'car', amountYen: '275' } });
+
+    vi.mocked(saveReport).mockResolvedValue({ ok: true, data: { success: true, reportId: 'report-saved', revisionId: 'revision-1', version: 1, replayed: false } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualStaffs: [{ staff_id: 'staff-b', staff_role_id: null }],
+      values: expect.objectContaining({
+        _helpers: ['同名スタッフ'],
+        travel_expenses: [{ staff_id: 'staff-b', staff_name: '同名スタッフ', method: 'car', amount_yen: 275 }],
+      }),
+    }));
+  });
+
+  it('keeps OCR staff names unconfirmed even if a roster name or an AI-proposed ID matches', async () => {
+    testState.search = 'draftKey=test-draft';
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: '同名スタッフ', user_id: null },
+      { id: 'staff-b', name: '同名スタッフ', user_id: null },
+    ], error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    const ocrResult = {
+      meta: {
+        date: '2026-10-22', start_at: '10:00', end_at: '11:00',
+        client_name: '', client_id_candidate: null,
+        helper_names: ['同名スタッフ'], helper_id_candidates: ['staff-a'],
+      },
+      values: {}, confidence: 'high' as const, warnings: [],
+    };
+    act(() => result.current.handleAiExtracted(ocrResult));
+    expect(result.current.actualStaffs).toEqual([]);
+    expect(result.current.unresolvedHelperNames).toEqual(['同名スタッフ']);
+    act(() => result.current.handleConfirmStaff());
+    expect(result.current.unresolvedHelperNames).toEqual(['同名スタッフ']);
+
+    act(() => result.current.handleStaffChange(['staff-b']));
+    expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff-b', staff_role_id: null }]);
+    expect(result.current.unresolvedHelperNames).toEqual(['同名スタッフ']);
+    act(() => result.current.handleAiExtracted({
+      ...ocrResult, meta: { ...ocrResult.meta, helper_names: ['別のOCR候補', '同名スタッフ'] },
+    }));
+    expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff-b', staff_role_id: null }]);
+    expect(result.current.unresolvedHelperNames).toEqual(['同名スタッフ', '別のOCR候補']);
+    act(() => result.current.handleConfirmStaff());
+    expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff-b', staff_role_id: null }]);
+    expect(result.current.unresolvedHelperNames).toEqual([]);
   });
 
   it('selects the sole shift segment and keeps its staff, service and draft identity', async () => {
@@ -311,7 +376,11 @@ describe('useRecordForm', () => {
     expect(result.current.answers.note).toBe('legacy');
   });
 
-  it('preserves per-staff travel expenses and helper fallback from stored values', async () => {
+  it('retains name-only legacy text without attributing it to a same-name roster ID', async () => {
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: 'Legacy Staff', user_id: null },
+      { id: 'staff-b', name: 'Legacy Staff', user_id: null },
+    ], error: null }));
     testState.tableResults.set('report_values', Promise.resolve({ data: { data: {
       _helpers: ['Legacy Staff'], travel_cost_yen: 999,
       travel_expenses: [{ staff_id: 'staff-a', method: 'public_transport', amount_yen: 0 }, { staff_id: 'staff-b', method: 'none', amount_yen: null }],
@@ -320,9 +389,46 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.selectedHelpers).toEqual(['Legacy Staff']);
+    expect(result.current.unresolvedHelperNames).toEqual(['Legacy Staff']);
+    expect(result.current.actualStaffs).toEqual([]);
     expect(result.current.travelExpenses).toEqual({
       'staff-a': { method: 'public_transport', amountYen: '0' }, 'staff-b': { method: 'none', amountYen: '' },
     });
+  });
+
+  it.each([
+    { joined: { name: '現在の氏名' }, oldNames: ['旧記録の氏名'], unresolved: ['旧記録の氏名'] },
+    { joined: null, oldNames: ['旧記録の氏名'], unresolved: ['旧記録の氏名'] },
+    { joined: { name: '現在の氏名' }, oldNames: ['現在の氏名', '現在の氏名', '旧記録の氏名'], unresolved: ['現在の氏名', '旧記録の氏名'] },
+  ])('keeps equal-count, unmatched or duplicate legacy names through draft save and reload: $oldNames ($joined)', async ({ joined, oldNames, unresolved }) => {
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: '現在の氏名', user_id: null },
+      { id: 'staff-b', name: '旧記録の氏名', user_id: null },
+    ], error: null }));
+    testState.tableResults.set('report_actual_staffs', Promise.resolve({ data: [{ staff_id: 'staff-a', staff_role_id: 'role', staff: joined }], error: null }));
+    testState.tableResults.set('report_values', Promise.resolve({ data: { data: { note: 'legacy', _helpers: oldNames, service_time: '2' } }, error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const actualStaffs = [{ staff_id: 'staff-a', staff_role_id: 'role' }];
+    const preservedNames = ['現在の氏名', ...unresolved];
+    expect(result.current.actualStaffs).toEqual(actualStaffs);
+    expect(result.current.unresolvedHelperNames).toEqual(unresolved);
+    expect(result.current.selectedHelpers).toEqual(preservedNames);
+
+    act(() => result.current.handleAnswerChange('note', 'unrelated edit'));
+    vi.mocked(saveReport).mockResolvedValue({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actualStaffs, values: expect.objectContaining({ _helpers: preservedNames, note: 'unrelated edit' }),
+    }));
+    const savedValues = vi.mocked(saveReport).mock.calls[0][0].values;
+    testState.tableResults.set('report_values', Promise.resolve({ data: { data: savedValues }, error: null }));
+    act(() => result.current.retryLoad());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.answers.note).toBe('unrelated edit');
+    expect(result.current.selectedHelpers).toEqual(preservedNames);
+    expect(result.current.unresolvedHelperNames).toEqual(unresolved);
   });
 
   it('keeps a missing values row distinct from a query failure', async () => {
@@ -554,6 +660,48 @@ describe('useRecordForm', () => {
     expect(result.current.answers.note).toBe('restored input');
   });
 
+  it('preserves saved-record and old autosave hints through different staff selection and the next idle save', async () => {
+    const actualStaffs = [{ staff_id: 'staff-a', staff_role_id: null }];
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: '現在の担当者A', user_id: null },
+      { id: 'staff-b', name: '現在の担当者B', user_id: null },
+    ], error: null }));
+    testState.tableResults.set('report_actual_staffs', Promise.resolve({ data: [{ ...actualStaffs[0], staff: { name: '現在の担当者A' } }], error: null }));
+    testState.tableResults.set('report_values', Promise.resolve({ data: { data: { _helpers: ['元の記録の氏名'] } }, error: null }));
+    vi.mocked(loadReportAutosave).mockResolvedValue({ ok: true, data: {
+      payload: { actualStaffs, selectedHelpers: ['旧自動保存の氏名'], answers: { note: 'restored input' } },
+      autosave_revision: 3,
+    } });
+    vi.mocked(saveReportAutosave).mockResolvedValue({ ok: true, data: { saved: true, stale: false, savedAt: null } });
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.autosaveState).toBe('saved'));
+    const hints = ['元の記録の氏名', '旧自動保存の氏名'];
+    expect(result.current.unresolvedHelperNames).toEqual(hints);
+    expect(result.current.actualStaffs).toEqual(actualStaffs);
+
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        result.current.handleStaffChange(['staff-b']);
+        result.current.handleAnswerChange('note', 'unrelated edit');
+      });
+      expect(result.current.unresolvedHelperNames).toEqual(hints);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(saveReportAutosave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        autosaveRevision: 4,
+        payload: expect.objectContaining({
+          answers: { note: 'unrelated edit' },
+          actualStaffs: [{ staff_id: 'staff-b', staff_role_id: null }],
+          selectedHelpers: ['現在の担当者B', ...hints],
+          unresolvedHelperNames: hints,
+        }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores images from an earlier body load even when the record scope is unchanged', async () => {
     const oldImages = deferred<{ ok: true; data: { id: string; url: string }[] }>();
     vi.mocked(getReportImages).mockReturnValueOnce(oldImages.promise)
@@ -703,10 +851,17 @@ describe('useRecordForm', () => {
     expect(result.current.actionError).toBeNull();
   });
   it('locks a normal submission while its confirmation is still open', async () => {
+    testState.tableResults.set('staffs', Promise.resolve({ data: [{ id: 'staff', name: 'Staff', user_id: 'user-1' }], error: null }));
+    testState.tableResults.set('form_templates', Promise.resolve({ data: { schema: [] }, error: null }));
     const { result } = renderHook(() => useRecordForm());
     await waitFor(() => expect(testState.requestedReports).toContain('report-a'));
     await act(async () => { testState.reports.get('report-a')?.resolve(report('report-a', '2026-07-19T09:00:00.000Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => {
+      result.current.handleStaffChange(['staff']);
+      result.current.setServiceTime('1');
+      result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
+    });
     const confirmation = deferred<boolean>(); testState.confirm.mockReturnValueOnce(confirmation.promise);
     let first!: Promise<void>;
     await act(async () => { first = result.current.handleSubmit(); await result.current.handleSubmit(); });
@@ -729,14 +884,50 @@ describe('useRecordForm', () => {
     const { result } = renderHook(() => useRecordForm());
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    testState.confirm.mockResolvedValueOnce(true);
-    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-    try {
-      await act(async () => { await result.current.handleSubmit(); });
-      expect(result.current.errors).toMatchObject({ serviceTime: '必須項目です', helpers: '担当スタッフを選択してください' });
-      expect(saveReport).not.toHaveBeenCalled();
-      expect(testState.router.push).not.toHaveBeenCalled();
-    } finally { scroll.mockRestore(); }
+    await act(async () => { await result.current.handleSubmit(); });
+    expect(result.current.errors).toMatchObject({ serviceTime: '必須項目です', helpers: '担当スタッフを選択してください' });
+    expect(result.current.invalidSubmission).toBe(1);
+    expect(testState.confirm).not.toHaveBeenCalled();
+    expect(saveReport).not.toHaveBeenCalled();
+    expect(testState.router.push).not.toHaveBeenCalled();
+    expect(result.current.submitting).toBe(false);
+
+    await act(async () => { await result.current.handlePendingSave(); });
+    expect(result.current.invalidSubmission).toBe(2);
+    expect(testState.confirm).not.toHaveBeenCalled();
+    expect(saveReport).not.toHaveBeenCalled();
+
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'draft' }));
+    expect(testState.confirm).not.toHaveBeenCalled();
+  });
+
+  it('clears only corrected time or expense field errors and keeps invalid corrections marked', async () => {
+    testState.tableResults.set('staffs', Promise.resolve({ data: [
+      { id: 'staff-a', name: 'Staff A', user_id: 'user-1' },
+      { id: 'staff-b', name: 'Staff B', user_id: 'user-2' },
+    ], error: null }));
+    testState.tableResults.set('form_templates', Promise.resolve({ data: { schema: [{ id: 'required-note', label: '記録', type: 'text', required: true }] }, error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.handleStaffChange(['staff-a', 'staff-b']));
+    await act(async () => { await result.current.handleSubmit(); });
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'serviceTime', 'travel_staff-a', 'travel_staff-b']);
+
+    act(() => {
+      result.current.handleServiceTimeChange('');
+      result.current.handleTravelExpenseChange('staff-a', { method: 'car', amountYen: '100001' });
+    });
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'serviceTime', 'travel_staff-a', 'travel_staff-b']);
+
+    act(() => result.current.handleServiceTimeChange('1.5'));
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'travel_staff-a', 'travel_staff-b']);
+    act(() => result.current.handleTravelExpenseChange('staff-a', { method: 'none', amountYen: '0' }));
+    expect(Object.keys(result.current.errors).sort()).toEqual(['required-note', 'travel_staff-b']);
+    expect(result.current.invalidSubmission).toBe(1);
+    expect(testState.confirm).not.toHaveBeenCalled();
+    expect(saveReport).not.toHaveBeenCalled();
   });
 
   it('preserves a submitted payload and retry key on refusal, then navigates after success', async () => {
@@ -746,7 +937,7 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     act(() => {
-      result.current.handleStaffChange(['Staff']);
+      result.current.handleStaffChange(['staff']);
       result.current.setServiceTime('1');
       result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
       result.current.handleAnswerChange('note', 'keep this submission');
