@@ -78,7 +78,11 @@ export async function POST(request: NextRequest) {
   if (!origin || !approvedVercelOrigin(origin) || request.nextUrl.origin !== origin) return stop('origin');
   if (!commit.success || commit.data !== env.VERCEL_GIT_COMMIT_SHA) return stop('revision');
   if (!subject.success || !run.success || !(opens <= now && now < closes && closes - opens <= 900_000)) return stop('window');
-  if (env.EXTERNAL_INTEGRATIONS_ENABLED === 'false') return stop('archive_policy');
+  // A distinct exception can only be opted into for this already-pinned
+  // staging Preview inventory endpoint; it does not enable any integration.
+  const auditOnly = env.EXTERNAL_INTEGRATIONS_ENABLED === 'false'
+    && env.AUDIT_STAGING_PAGE_ALLOW_ISOLATED_ARCHIVE === 'true' && env.AUDIT_ARCHIVE_MODE === 'inventory';
+  if (env.EXTERNAL_INTEGRATIONS_ENABLED === 'false' && !auditOnly) return stop('archive_policy');
   if (!['inventory','v2'].includes(env.AUDIT_ARCHIVE_MODE ?? '')) return stop('archive_mode');
   const candidateBucket = env.GCS_AUDIT_BUCKET;
   if (!candidateBucket || !candidateBucket.includes('-staging-') || candidateBucket === env.GCS_AUDIT_LEGACY_BUCKET
@@ -86,7 +90,10 @@ export async function POST(request: NextRequest) {
   if (!refSchema.safeParse({name:env.AUDIT_CONTROL_OBJECT,generation:env.AUDIT_CONTROL_GENERATION,
     size:env.AUDIT_CONTROL_SIZE,digest:env.AUDIT_CONTROL_SHA256}).success) return stop('archive_reference');
   let config:ReturnType<typeof archiveConfig>;
-  try { config=archiveConfig(env); }
+  try {
+    const archiveEnv = auditOnly ? { ...env, EXTERNAL_INTEGRATIONS_ENABLED: 'true' } : env;
+    config=archiveConfig(archiveEnv);
+  }
   catch { return stop('archive_config'); }
   let deadline = Math.min(closes,now+12_000);
   try {

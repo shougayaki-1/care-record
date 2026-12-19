@@ -76,6 +76,26 @@ describe('Staging writer frozen page bridge',()=>{
     expect((await POST(request())).status).toBe(401);
     expect(deps.page).not.toHaveBeenCalled();
   });
+  it('keeps the shared integration switch off unless the isolated inventory route is explicitly allowed', async ()=>{
+    vi.stubEnv('EXTERNAL_INTEGRATIONS_ENABLED','false');
+    expect((await POST(request())).status).toBe(503);
+    expect(deps.page).not.toHaveBeenCalled();
+    vi.stubEnv('AUDIT_STAGING_PAGE_ALLOW_ISOLATED_ARCHIVE','true');
+    expect((await POST(request())).status).toBe(200);
+    expect(deps.page).toHaveBeenCalledTimes(1);
+    expect(process.env.EXTERNAL_INTEGRATIONS_ENABLED).toBe('false');
+  });
+  it.each([['AUDIT_ARCHIVE_MODE','v2'],['VERCEL_ENV','production'],['VERCEL_REGION','iad1'],
+    ['AUDIT_STAGING_PAGE_CLOSES_AT','2020-01-01T00:00:00Z']])(
+    'never applies the audit-only exception with mismatched %s',async (key,value)=>{
+      vi.stubEnv('EXTERNAL_INTEGRATIONS_ENABLED','false');
+      vi.stubEnv('AUDIT_STAGING_PAGE_ALLOW_ISOLATED_ARCHIVE','true');
+      vi.stubEnv(key,value);
+      expect((await POST(request())).status).toBe(503);
+      expect(deps.verifyIdToken).not.toHaveBeenCalled();
+      expect(deps.page).not.toHaveBeenCalled();
+    },
+  );
   it('requires a verified token and bounds the request before reading the exact frozen snapshot', async ()=>{
     expect((await POST(request(undefined,'Bearer not-a-token'))).status).toBe(401);
     deps.verifyIdToken.mockRejectedValueOnce(new Error('synthetic signature failure'));
