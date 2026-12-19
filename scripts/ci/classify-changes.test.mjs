@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { classifyFiles } from './classify-changes.mjs';
 
@@ -156,4 +161,32 @@ test('the Vercel check is selected by its own test but not by lookalike, docs or
   }
   assert.equal(classifyFiles(['.github/workflows/ci.yml'], 'pull_request').vercelConfig, true);
   assert.equal(classifyFiles([], 'workflow_dispatch').vercelConfig, true);
+});
+
+
+test('the CI event CLI still selects the Vercel contract if the root config was renamed', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'care-vercel-ci-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('config', 'user.name', 'CI fixture');
+  writeFileSync(join(cwd, 'vercel.json'), '{}');
+  git('add', 'vercel.json');
+  git('commit', '-qm', 'Add root Vercel config');
+  const base = git('rev-parse', 'HEAD').trim();
+  git('mv', 'vercel.json', 'retired.json');
+  git('commit', '-qm', 'Rename root Vercel config');
+
+  const eventPath = join(cwd, 'event.json');
+  const outputPath = join(cwd, 'output.txt');
+  writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base } } }));
+  const entry = realpathSync(fileURLToPath(new URL('./classify-changes.mjs', import.meta.url)));
+  execFileSync(process.execPath, [entry], { cwd, env: {
+    ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath,
+  } });
+  const output = readFileSync(outputPath, 'utf8');
+  assert.match(output, /^vercelConfig=true$/m);
+  assert.match(output, /^core=false$/m);
 });

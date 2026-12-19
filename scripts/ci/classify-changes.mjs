@@ -116,7 +116,8 @@ function changedPathsForEvent() {
       .filter(Boolean);
   }
 
-  return execFileSync('git', ['diff', '--name-only', baseSha, 'HEAD'], { encoding: 'utf8' })
+  // Keep both paths for renames, including removal of an exact configuration path.
+  return execFileSync('git', ['diff', '--no-renames', '--name-only', baseSha, 'HEAD'], { encoding: 'utf8' })
     .split(/\r?\n/)
     .filter(Boolean);
 }
