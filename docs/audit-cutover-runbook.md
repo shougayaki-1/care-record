@@ -246,3 +246,27 @@ Supabase復旧成功を証明するものではない。
 timeout・2接続境界・実v2 dump/restore・同連番異hash拒否がすべて成功した。
 最終のGitHub CI結果は別途PRへ記録する。Context7で2026-10-26にPostgreSQL17の
 pg_dump/extension member・schema除外・template0への復元契約を再確認した。
+
+### Staging の監査領域限定ガード候補
+
+`scripts/audit/prepare-staging-cutover.py` は、別承認を受けた監査領域限定の
+Staging 作業向けに、元の手動 SQL のロック直後に照合を挿入するオフラインコンパイラ。
+入力は非公開の復元照合 binding・承認 release・採取時の固定 SQL。承認 release には
+接続時に使う `database` と `operator_role` も記録する。出力は非公開領域へ保存する。
+完全バックアップ要件は §2 に従う。Production では元の手動 SQL と完全バックアップ要件を使う。
+
+運用者は provider 管理面で固定プロジェクトと接続先を照合し、TLS のホスト名検証
+（`verify-full`）を使って同じ接続に限定する。SQL の DB 名・ロール・GUC だけでは
+provider を認証できない。独立した接続先確認、旧手動実行の drain、専用 writer/control
+の読戻し、承認窓を証明できなければ実行しない。
+
+承認資料の読み合わせには `care_record.audit_cutover_verified_staging_host`、
+`care_record.audit_cutover_staging_recovery_receipt`、`care_record.audit_cutover_id`、
+`care_record.audit_cutover_evidence` を使う。最後の値は release のキーをソートした
+空白なし JSON に LF を付けた SHA-256。ロック後に件数・バイト長・全体 SHA-256 と
+期限を検査する。失敗時は元の DDL に進まず、証跡や監査行を出力しない。
+
+ローカル確認入口は `python3 -B scripts/audit/staging-cutover-guard.test.py`。既存 PG17
+イメージを使い、ネットワーク・マウントのない使い捨て DB に合成データを投入する。
+合成クエリでロック後の一致・合法な追加・同件数同バイト長の変更・期限超過・対象違いを
+確認する。実採取 SQL・実証跡との整合、A/B の実 schema、実接続はこの試験の対象外。
