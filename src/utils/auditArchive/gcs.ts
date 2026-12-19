@@ -1,6 +1,7 @@
 import 'server-only';
 import { getStorage } from '@/utils/gcs/upload';
 import type { Storage } from '@google-cloud/storage';
+import { GZIP_CHUNK_SUFFIX } from './chunk-codec.mjs';
 import { ArchiveFailure, MAX_BYTES, decimal, requireActive, sha256, type Store, type ObjectRef } from './contracts';
 
 // The installed storage SDK coerces File({generation: string}) to Number.
@@ -41,13 +42,20 @@ export function createArchiveStore(bucket: string, writablePrefix: string, stora
     if (metadata.status === 404) return null;
     if (!metadata.ok) throw new ArchiveFailure('unavailable');
     const meta = JSON.parse((await boundedBody(metadata)).toString()) as Record<string, unknown>;
+    // Gzip is an opaque stored format, not HTTP transfer encoding. GCS or
+    // fetch could otherwise transparently decode it before receipt verification.
+    const storedGzip = name.endsWith(GZIP_CHUNK_SUFFIX);
+    if (storedGzip && (meta.contentType !== 'application/gzip' || meta.contentEncoding !== undefined)) {
+      throw new ArchiveFailure('mismatch');
+    }
     const exactGeneration = decimal.parse(meta.generation);
     const size = decimal.parse(meta.size);
     if ((generation && generation !== exactGeneration) || BigInt(size) > BigInt(MAX_BYTES)) throw new ArchiveFailure('mismatch');
     url.searchParams.set('generation', exactGeneration);
     url.searchParams.set('alt', 'media');
-    const content = await request(url, undefined, signal);
+    const content = await request(url, storedGzip ? { headers: { 'Accept-Encoding': 'identity' } } : undefined, signal);
     if (!content.ok) throw new ArchiveFailure('unavailable');
+    if (storedGzip && content.headers.has('content-encoding')) throw new ArchiveFailure('mismatch');
     const bytes = await boundedBody(content);
     requireActive(signal);
     if (BigInt(bytes.length) !== BigInt(size)) throw new ArchiveFailure('mismatch');
@@ -78,7 +86,8 @@ export function createArchiveStore(bucket: string, writablePrefix: string, stora
       url.searchParams.set('name', name);
       url.searchParams.set('ifGenerationMatch', '0');
       try {
-        const response = await request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: new Uint8Array(bytes) }, signal);
+        const contentType = name.endsWith(GZIP_CHUNK_SUFFIX) ? 'application/gzip' : 'application/json';
+        const response = await request(url, { method: 'POST', headers: { 'Content-Type': contentType }, body: new Uint8Array(bytes) }, signal);
         // 412 is a competing publisher or retry, never permission to overwrite.
         if (!response.ok && response.status !== 412) throw new ArchiveFailure('unavailable');
         await boundedBody(response);

@@ -1,4 +1,5 @@
 import { check, sha256 } from './cutover-inventory.mjs';
+import { GZIP_CHUNK_SUFFIX } from '../../src/utils/auditArchive/chunk-codec.mjs';
 
 // JSON API preserves generation as decimal text (SDK7 coerces it to Number).
 // Bound the entire response, use exact generations, never overwrite/delete.
@@ -24,11 +25,14 @@ export async function operatorStore(bucket,environment) {
     if(generation) {check(/^[1-9][0-9]*$/.test(generation));url.searchParams.set('generation',generation);}
     const metadata=await request(url);if(metadata.status===404)return null;check(metadata.ok);
     const meta=JSON.parse((await body(metadata)).toString());
+    const storedGzip=name.endsWith(GZIP_CHUNK_SUFFIX);
+    check(!storedGzip || (meta.contentType==='application/gzip' && meta.contentEncoding===undefined));
     check(typeof meta.generation==='string' && typeof meta.size==='string'
       && /^[1-9][0-9]*$/.test(meta.generation) && /^(0|[1-9][0-9]*)$/.test(meta.size)
       && BigInt(meta.size)<=1048576n && (!generation || generation===meta.generation));
     url.searchParams.set('generation',meta.generation);url.searchParams.set('alt','media');
-    const response=await request(url);check(response.ok);
+    const response=await request(url,storedGzip ? {headers:{'Accept-Encoding':'identity'}} : undefined);check(response.ok);
+    check(!storedGzip || !response.headers.has('content-encoding'));
     const bytes=await body(response);check(String(bytes.length)===meta.size);
     return {bytes,ref:{name,generation:meta.generation,size:meta.size,digest:sha256(bytes)}};
   }

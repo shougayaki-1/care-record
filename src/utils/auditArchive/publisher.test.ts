@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { archiveHealth, archivePrefix, loadControl, readPreservedArchive, runArchive, type Manifest } from './publisher';
 import { encode, sha256, type Control, type Cursor, type Event, type Head, type Item, type ObjectRef, type Source, type Store } from './contracts';
@@ -78,6 +79,74 @@ function manifests(store: MemoryStore, control: Control) {
 }
 
 describe('immutable audit preservation', () => {
+  it('preserves JSON and gzip ranges together across resume, weekly read and restore', async () => {
+    const { exactChunk, verifyRestoredDatabase } = await import('../../../scripts/audit/cutover-control.mjs');
+    const { inspectPreservation } = await import('@/utils/auditVerification/inspect');
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    const root = await store.create('control/local/root.json', encode(control));
+    const first = events(80);
+    expect(await runArchive(store, sourceFor(first), control)).toEqual({ status: 'complete', archived: '80' });
+    const last = first.at(-1) as Event;
+    let previous = last.hash!;
+    const further: Event[] = [];
+    for (let sequence = 81; sequence <= 160; sequence++) {
+      const row = v2(String(sequence), previous);
+      further.push(row); previous = row.hash!;
+    }
+    const head: Head = { kind: 'head', cutoverId: cutover, sequence: '160', scope: 'global', hash: previous };
+    const added = [head, ...further];
+    const before = manifests(store, control).filter(value => value.chunk).map(value => value.chunk!);
+    expect(before).toHaveLength(1);
+    expect(before[0].name).toMatch(/\.json$/);
+    const beforeBytes = Buffer.from((await store.read(before[0].name, before[0].generation))!.bytes);
+    expect(await runArchive(store, sourceFor(added), control, undefined, { chunkFormat: 'gzip' }))
+      .toEqual({ status: 'complete', archived: '80' });
+    const compressed = manifests(store, control).find(value => value.chunk?.name.endsWith('.json.gz'))!.chunk!;
+    const object = (await store.read(compressed.name, compressed.generation))!;
+    const uncompressed = new MemoryStore();
+    const uncompressedControl = await enabled(uncompressed);
+    await runArchive(uncompressed, sourceFor(first), uncompressedControl);
+    await runArchive(uncompressed, sourceFor(added), uncompressedControl);
+    const rawRef = manifests(uncompressed, uncompressedControl).filter(value => value.chunk).at(-1)!.chunk!;
+    const raw = (await uncompressed.read(rawRef.name, rawRef.generation))!.bytes;
+    expect(gunzipSync(object.bytes).equals(raw)).toBe(true);
+    expect(object.bytes.length).toBeLessThan(raw.length);
+    expect(compressed).toEqual({ ...object.ref, digest: sha256(object.bytes), size: String(object.bytes.length) });
+    expect((await store.read(before[0].name, before[0].generation))!.bytes).toEqual(beforeBytes);
+    expect(await exactChunk(store, archivePrefix(control), compressed)).toEqual(JSON.parse(raw.toString()));
+    expect(await exactChunk(store, archivePrefix(control), before[0])).toEqual(JSON.parse(beforeBytes.toString()));
+
+    // The unchanged default writer resumes a mixed series too.
+    expect(await runArchive(store, sourceFor([head]), control)).toEqual({ status: 'complete', archived: '0' });
+    expect((await archiveHealth(store, control)).critical).toBe(false);
+    const proof = await readPreservedArchive(store, root.ref, 'local');
+    expect(proof.inventory.size).toBe(160);
+    expect(proof.positions.get('global')).toEqual({ sequence: '160', hash: previous });
+    const snapshot = sourceFor([head, ...first.slice(1), ...further]);
+    await expect(inspectPreservation(store, root.ref, 'local', {
+      begin: () => snapshot.begin({}, false), page: (run, cursor) => snapshot.page(run, cursor),
+    })).resolves.toMatchObject({ status: 'evidence_only', archivedRows: '160', newerRows: '0' });
+    const anchor = { ...proof, heads: [...proof.positions].map(([scope, row]) => ({ scope, ...row, cutoverId: cutover })) };
+    expect(verifyRestoredDatabase(anchor, anchor)).toMatchObject({ status: 'consistent', automaticReset: false });
+    expect(() => verifyRestoredDatabase(anchor, { ...anchor, heads: [{ ...anchor.heads[0], sequence: '159' }] })).toThrow();
+
+    // A changed stored object is rejected instead of parsing or advancing it.
+    const changed = Buffer.from(object.bytes);
+    changed[changed.length - 8] ^= 1;
+    store.objects.set(compressed.name, { ref: object.ref, bytes: changed });
+    await expect(readPreservedArchive(store, root.ref, 'local')).rejects.toMatchObject({ category: 'mismatch' });
+  });
+
+  it('does not make provisional v1 inventory use the compressed writer', async () => {
+    const store = new MemoryStore();
+    const source = sourceFor([v1()]);
+    await expect(runArchive(store, source, provisional(), undefined, { chunkFormat: 'gzip' }))
+      .rejects.toMatchObject({ category: 'not_configured' });
+    expect(source.begins).toBe(0);
+    expect(store.objects.size).toBe(0);
+  });
+
   it('requires independently pinned settings before evidence-backed recomputation', async () => {
     const { inspectPreservation } = await import('@/utils/auditVerification/inspect');
     const store=new MemoryStore(), evidence='a'.repeat(64), control=await enabled(store,evidence), rows=events(1);

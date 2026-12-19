@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { ARCHIVE_OBJECT_MAX_BYTES } from './chunk-codec.mjs';
 
-export const MAX_BYTES = 1024 * 1024;
+export const MAX_BYTES = ARCHIVE_OBJECT_MAX_BYTES;
 export const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const scope = z.string().regex(/^(global|org:[0-9a-f-]{36})$/);
