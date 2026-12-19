@@ -33,6 +33,9 @@ export const controlSchema = z.object({
   baseline: refSchema.nullable(), monitoringStartedAt: z.iso.datetime(),
 });
 export type Control = z.infer<typeof controlSchema>;
+export type ArchiveWriterOptions =
+  | { chunkFormat?: 'json' }
+  | { chunkFormat: 'gzip'; gzipApprovedCutoverId: string };
 export interface Store {
   list(prefix: string, cursor?: string): Promise<{ names: string[]; cursor?: string }>;
   read(name: string, generation?: string, signal?: AbortSignal): Promise<{ ref: ObjectRef; bytes: Buffer } | null>;

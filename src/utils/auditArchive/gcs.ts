@@ -22,14 +22,15 @@ export async function boundedBody(response: Response): Promise<Buffer> {
   } finally { await reader.cancel(); }
   return Buffer.concat(parts);
 }
-export function createArchiveStore(bucket: string, writablePrefix: string, storage: Storage = getStorage()): Store {
+type ArchiveAuth = (url: URL, signal?: AbortSignal) => Promise<HeadersInit>;
+export function createArchiveStore(bucket: string, writablePrefix: string, storage: Storage | ArchiveAuth = getStorage()): Store {
   async function request(url: URL, init?: RequestInit, signal?: AbortSignal) {
     requireActive(signal);
-    const auth = await storage.authClient.getRequestHeaders(url.toString());
+    const auth = typeof storage === 'function' ? await storage(url, signal) : await storage.authClient.getRequestHeaders(url.toString());
     // The SDK header lookup cannot accept a signal, so check again before I/O.
     requireActive(signal);
     const headers = new Headers(init?.headers);
-    for (const [key, value] of Object.entries(auth)) headers.set(key, value);
+    new Headers(auth).forEach((value, key) => headers.set(key, value));
     const timeout = AbortSignal.timeout(10_000);
     return fetch(url, { ...init, headers, cache: 'no-store', redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
