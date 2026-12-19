@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encode, sha256 } from '@/utils/auditArchive/contracts';
-import { assessSnapshotCapacity } from './snapshotCapacity';
+import { assessScopedSnapshotCapacity, assessSnapshotCapacity } from './snapshotCapacity';
 
 const now = Date.parse('2026-12-18T00:10:00Z');
 const policy = {
@@ -96,5 +96,71 @@ describe('offline audit-snapshot capacity and retention estimate', () => {
     const exact = { ...policy, storageLimitBytes: '9007199826931841', maximumLockWaitMs: 120 };
     expect(assess(exact).holds).toEqual([]);
     expect(assess({ ...exact, otherSharedGrowthBytes: '1' }).holds).toEqual(['operator_storage_budget']);
+  });
+});
+
+const scope = {
+  environment: 'staging', cutoverId: '00000000-0000-4000-8000-000000000001',
+  verifierRevision: 'a'.repeat(40), snapshotContractSha256: 'b'.repeat(64),
+};
+const target = {
+  scope, rowsIncludingHeads: baseline.planInputRowsIncludingHeads, scopes: baseline.planInputScopes,
+  largestSqlItemBytes: baseline.largestSqlItemBytes, distinctAttempts: policy.plannedDistinctAttempts,
+  peakConcurrentDistinctAttempts: policy.peakConcurrentDistinctAttempts, forecastThrough: policy.forecastThrough,
+};
+const scoped = [
+  { ...policy, schema: 'audit-snapshot-capacity-policy:2', scope },
+  { ...baseline, schema: 'audit-snapshot-capacity-baseline:2', scope },
+  { ...sample, schema: 'audit-snapshot-capacity-benchmark:2', scope },
+] as const;
+function estimateScoped(values: readonly unknown[] = scoped, expected: unknown = target) {
+  return assessScopedSnapshotCapacity(pinned(values[0]), pinned(values[1]), pinned(values[2]), expected, now);
+}
+
+describe('target-bound offline snapshot capacity evidence', () => {
+  it('keeps the same dry estimate for the independently selected, exactly covered target', () => {
+    expect(estimateScoped()).toEqual(assess());
+    expect(estimateScoped().status).toBe('dry_estimate_only');
+  });
+  it.each([0, 1, 2])('rejects another cutover, verifier revision, contract, or environment in document %i', index => {
+    const original = scoped[index];
+    for (const changedScope of [
+      { cutoverId: '00000000-0000-4000-8000-000000000002' },
+      { verifierRevision: 'c'.repeat(40) },
+      { snapshotContractSha256: 'd'.repeat(64) },
+      { environment: 'production' },
+    ]) {
+      const input = scoped.map((document, i) => i === index
+        ? { ...original, scope: { ...scope, ...changedScope } } : document);
+      expect(() => estimateScoped(input)).toThrow('mismatch');
+    }
+  });
+  it('rejects unbound V1 documents and requires the selected target rather than accepting all three documents by consensus', () => {
+    expect(() => estimateScoped([policy, baseline, sample])).toThrow('mismatch');
+    expect(() => estimateScoped(scoped, null)).toThrow('mismatch');
+    const another = { ...target, scope: { ...scope, verifierRevision: 'e'.repeat(40) } };
+    expect(() => estimateScoped(scoped, another)).toThrow('mismatch');
+  });
+  it('checks the top-level environment and the original pin, and retains original freshness and budget holds', () => {
+    expect(() => estimateScoped([{ ...scoped[0], environment: 'production' }, scoped[1], scoped[2]])).toThrow('mismatch');
+    const mismatchedPin = pinned(scoped[0]).independentPinSha256;
+    expect(() => assessScopedSnapshotCapacity({ ...pinned({ ...scoped[0], storageLimitBytes: '1' }),
+      independentPinSha256: mismatchedPin }, pinned(scoped[1]), pinned(scoped[2]), target, now)).toThrow('mismatch');
+    expect(estimateScoped([{ ...scoped[0], maximumLockWaitMs: 119 }, { ...scoped[1], observedAt: '2026-12-17T20:00:00Z' }, scoped[2]]).holds)
+      .toEqual(['evidence_stale', 'operator_lock_budget']);
+  });
+  it.each([
+    { rowsIncludingHeads: '100101' }, { scopes: '10' }, { largestSqlItemBytes: '11001' },
+    { distinctAttempts: '6' }, { peakConcurrentDistinctAttempts: '3' }, { forecastThrough: '2026-12-18T20:00:00.001Z' },
+  ])('holds a workload not covered by the approved evidence: %j', change => {
+    expect(estimateScoped(scoped, { ...target, ...change })).toMatchObject({
+      status: 'held', holds: ['target_coverage_incomplete'],
+    });
+  });
+  it('rejects inconsistent independently selected workload dimensions', () => {
+    expect(() => estimateScoped(scoped, { ...target, rowsIncludingHeads: '0' })).toThrow('mismatch');
+    expect(() => estimateScoped(scoped, { ...target, largestSqlItemBytes: '0' })).toThrow('mismatch');
+    expect(() => estimateScoped(scoped, { ...target, distinctAttempts: '1' })).toThrow('mismatch');
+    expect(() => estimateScoped(scoped, { ...target, forecastThrough: '2026-12-18T00:10:00Z' })).toThrow('mismatch');
   });
 });

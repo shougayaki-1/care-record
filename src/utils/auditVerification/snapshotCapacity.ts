@@ -45,6 +45,30 @@ const sampleSchema = z.strictObject({
   retainedBytesPerAttemptUpperBound: pos, transientBytesPerAttemptUpperBound: count,
 });
 
+// V1 evidence is useful for an isolated estimate, but carries no binding to a
+// particular cutover or implementation. Only V2 evidence can answer whether a
+// separately selected target is covered.
+const scopeSchema = z.strictObject({
+  environment: environments,
+  cutoverId: z.uuid(),
+  verifierRevision: z.string().regex(/^[a-f0-9]{40}$/),
+  snapshotContractSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const scopedPolicySchema = policySchema.extend({
+  schema: z.literal('audit-snapshot-capacity-policy:2'), scope: scopeSchema,
+});
+const scopedBaselineSchema = baselineSchema.extend({
+  schema: z.literal('audit-snapshot-capacity-baseline:2'), scope: scopeSchema,
+});
+const scopedSampleSchema = sampleSchema.extend({
+  schema: z.literal('audit-snapshot-capacity-benchmark:2'), scope: scopeSchema,
+});
+const targetSchema = z.strictObject({
+  scope: scopeSchema,
+  rowsIncludingHeads: count, scopes: count, largestSqlItemBytes: count,
+  distinctAttempts: pos, peakConcurrentDistinctAttempts: pos, forecastThrough: iso,
+});
+
 function utc(value: string) {
   const raw = value.includes('.') ? value : value.replace('Z', '.000Z');
   const time = Date.parse(raw);
@@ -73,6 +97,52 @@ export function assessSnapshotCapacity(policyProof: unknown, baselineProof: unkn
   const policy = read(policyProof, policySchema);
   const baseline = read(baselineProof, baselineSchema);
   const sample = read(sampleProof, sampleSchema);
+  return estimate(policy, baseline, sample, environment, now);
+}
+
+// Still offline and not a verifier eligibility/success result. A caller needs
+// separately fixed target scope and workload, as well as independent pins for
+// the approvals and measurements. This does not obtain or attest any of them.
+export function assessScopedSnapshotCapacity(policyProof: unknown, baselineProof: unknown, sampleProof: unknown,
+  expectedTarget: unknown, now: number) {
+  const parsed = targetSchema.safeParse(expectedTarget);
+  requireCondition(parsed.success && Number.isFinite(now));
+  const target = parsed.data;
+  const { scope } = target;
+  const policy = read(policyProof, scopedPolicySchema);
+  const baseline = read(baselineProof, scopedBaselineSchema);
+  const sample = read(sampleProof, scopedSampleSchema);
+  for (const evidence of [policy, baseline, sample]) {
+    requireCondition(evidence.scope.environment === scope.environment
+      && evidence.scope.cutoverId === scope.cutoverId
+      && evidence.scope.verifierRevision === scope.verifierRevision
+      && evidence.scope.snapshotContractSha256 === scope.snapshotContractSha256);
+  }
+
+  const rows = BigInt(target.rowsIncludingHeads);
+  const scopes = BigInt(target.scopes);
+  const largestItem = BigInt(target.largestSqlItemBytes);
+  const forecastThrough = utc(target.forecastThrough);
+  requireCondition(scopes <= rows && (rows === BigInt(0) ? largestItem === BigInt(0) : largestItem > BigInt(0))
+    && Number.isFinite(forecastThrough) && forecastThrough > now
+    && BigInt(target.peakConcurrentDistinctAttempts) <= BigInt(target.distinctAttempts));
+  const result = estimate(policy, baseline, sample, scope.environment, now);
+  if (rows > BigInt(baseline.planInputRowsIncludingHeads) || scopes > BigInt(baseline.planInputScopes)
+    || largestItem > BigInt(baseline.largestSqlItemBytes)
+    || BigInt(target.distinctAttempts) > BigInt(policy.plannedDistinctAttempts)
+    || forecastThrough > utc(policy.forecastThrough)
+    || BigInt(target.peakConcurrentDistinctAttempts) > BigInt(policy.peakConcurrentDistinctAttempts)) {
+    return { ...result, status: 'held' as const, holds: [...result.holds, 'target_coverage_incomplete'] };
+  }
+  return result;
+}
+
+function estimate(
+  policy: Omit<z.infer<typeof policySchema>, 'schema'>,
+  baseline: Omit<z.infer<typeof baselineSchema>, 'schema'>,
+  sample: Omit<z.infer<typeof sampleSchema>, 'schema'>,
+  environment: z.infer<typeof environments>, now: number,
+) {
   requireCondition(policy.environment === environment && baseline.environment === environment && sample.environment === environment);
   const approvedAt = utc(policy.approvedAt);
   const expiresAt = utc(policy.expiresAt);
