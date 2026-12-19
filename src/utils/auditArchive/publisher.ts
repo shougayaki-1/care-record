@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { decodeArchiveChunkBytes, encodeArchiveChunkBytes, isArchiveChunkName } from './chunk-codec.mjs';
 import {
   ArchiveFailure, controlSchema, cursorSchema, headSchema, decimal, decodeBase64, digest, encode, itemSchema,
   MAX_BYTES, pageSchema, refSchema, requireActive, requireCondition, sha256,
@@ -121,9 +122,15 @@ async function accept(store: Store, saved: { bytes: Buffer; ref: ObjectRef }, st
   const prior = state.runs.get(manifest.run);
   if (prior) requireCondition(JSON.stringify(prior.requiredScopes) === JSON.stringify(manifest.snapshot.requiredScopes));
   if (manifest.chunk) {
-    requireCondition(manifest.chunk.name === `${prefix}chunks/${manifest.chunk.digest}.json`);
+    requireCondition(isArchiveChunkName(prefix, manifest.chunk));
     const chunk = await readExactArchiveObject(store, manifest.chunk);
-    const items = chunkSchema.parse(JSON.parse(chunk.bytes.toString())).items;
+    let items: Item[];
+    try {
+      const json = decodeArchiveChunkBytes(manifest.chunk.name, chunk.bytes);
+      items = chunkSchema.parse(JSON.parse(json.toString())).items;
+    } catch {
+      throw new ArchiveFailure('mismatch');
+    }
     requireCondition(JSON.stringify(manifest.ranges) === JSON.stringify(ranges(items)));
     let count = BigInt(prior?.v1Count ?? '0');
     let hash = prior?.v1Digest ?? emptyDigest;
@@ -214,7 +221,13 @@ export async function readPreservedArchive(store: Store, pinnedControl: ObjectRe
     ordinal: state.ordinal, manifestDigest: state.digest, manifestRef: state.latestRef };
 }
 
-export async function runArchive(store: Store, source: Source, control: Control, budgetMs = 40_000): Promise<ArchiveResult> {
+// Reader-first rollout. The operational route deliberately does not pass
+// chunkFormat until all deployed and independent restore readers are compatible.
+export async function runArchive(
+  store: Store, source: Source, control: Control, budgetMs = 40_000,
+  { chunkFormat = 'json' }: { chunkFormat?: 'json' | 'gzip' } = {},
+): Promise<ArchiveResult> {
+  if (chunkFormat === 'gzip' && !control.baselineFinalized) throw new ArchiveFailure('not_configured');
   const deadline = Date.now() + budgetMs;
   const state = freshState();
   state.baseline = await loadBaseline(store, control);
@@ -241,10 +254,12 @@ export async function runArchive(store: Store, source: Source, control: Control,
       if (remaining) apply(remaining, { ...state, positions: new Map(state.positions), inventory: new Map(state.inventory) }, control);
       let chunk: ObjectRef | null = null;
       if (remaining) {
-        const bytes = encode({ schema: 'audit-chunk:1', items: remaining });
-        requireCondition(bytes.length <= MAX_BYTES);
-        const saved = await store.create(`${archivePrefix(control)}chunks/${sha256(bytes)}.json`, bytes);
-        requireCondition(saved.ref.digest === sha256(bytes) && saved.bytes.equals(bytes));
+        const raw = encode({ schema: 'audit-chunk:1', items: remaining });
+        requireCondition(raw.length <= MAX_BYTES);
+        const { bytes, suffix } = encodeArchiveChunkBytes(raw, chunkFormat === 'gzip');
+        const digest = sha256(bytes);
+        const saved = await store.create(`${archivePrefix(control)}chunks/${digest}${suffix}`, bytes);
+        requireCondition(saved.ref.digest === digest && saved.bytes.equals(bytes));
         chunk = saved.ref;
       }
       const ordinal = (BigInt(state.ordinal) + BigInt(1)).toString();

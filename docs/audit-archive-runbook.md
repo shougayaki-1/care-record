@@ -36,6 +36,12 @@ G の baseline object は `control/<environment>/` 配下に置く。形式は `
 - 行/件数/ordinal/generation は10進文字列、演算は BigInt。DBページは最大500行かつ512KiB（全JSONB）、アプリ/GCSは全 response 1MiB。大きすぎる単一行は失敗し、飛ばさない。cursor は最後に返した行だけを指す。
 - API は CRON_SECRET 必須、環境不一致は読出し前に拒否。全結果 `private, no-store`。raw例外、組織/event識別子、canonical bytes を通常ログや response に出さない。通常業務の認可や RLS を変更しない。
 
+### V2 chunk の可逆圧縮（先行読取対応）
+
+- 旧 `.json` と、将来書き出す `<SHA256>.json.gz` を同じ manifest 系列から混在読取する。拡張子で形式を指定する。圧縮 chunk の SHA-256・size は**保管された圧縮バイト列**に対する値で、展開前に generation・size・digest を照合する。展開前・後とも 1 MiB 上限を維持し、展開エラーは非成功。manifest / control、全 event、canonical inventory、行の hash/連番、受領規則、10年保持期間は変更しない。
+- gzip は GCS で `Content-Type: application/gzip` の不透明なファイルとして扱い、`Content-Encoding` は設定しない。取得は `Accept-Encoding: identity` を使い、GCS や HTTP による透過展開を受け付けない。圧縮の方が小さい場合のみ選択する。既存 object の上書き・再圧縮・削除はしない。
+- 現在の Cron route は圧縮書き出しを選べず、既定の JSON を維持する。ローカル合成試験のみ publisher の選択引数を使う。先に日次・health・週次・operator/復元・独立端末の取得・復元手順を新しい読取コードで検証し、すべてが整ってから**別変更**で非本番の圧縮書込を試す。gzip を書き始めた後は JSON 書き出しに戻せるが、gzip に未対応の読取版へ戻してはならない。切替前の v1 inventory と旧 export の照合用ファイルは従来どおり JSON。
+
 ## 旧 schema export の照合
 
 保管管理者が旧7年 bucket の **全 generation** と新 inventory chunk を generation 固定で非公開の作業場所へ取得する。各旧 JSON は `schemaVersion:1` を確認する。
