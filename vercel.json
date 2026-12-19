@@ -23,6 +23,7 @@
       "dots/issue-155-ci-auth-regression": false,
       "dots/issue-150-archive-resume-cursor": false,
       "dots/issue-150-gzip-reader-first": false,
+      "dots/issue-282-record-baseline": false,
       "dots/issue-150-dedicated-gzip-writer": false,
       "dots/issue-246-next-16-5-3": false,
       "dots/report-image-machine-staging": false,
