@@ -1,0 +1,58 @@
+name: Edge synthetic contract
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/edge-contract.yml'
+      - 'supabase/functions/**'
+      - 'scripts/edge/**'
+      - 'scripts/security/check-mcp-contract.mjs'
+      - 'scripts/security/mcp-contract.test.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/edge-contract.yml'
+      - 'supabase/functions/**'
+      - 'scripts/edge/**'
+      - 'scripts/security/check-mcp-contract.mjs'
+      - 'scripts/security/mcp-contract.test.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  edge-contract:
+    name: Edge synthetic contract (offline)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.12.0'
+          package-manager-cache: false
+      - name: Prepare existing locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify fixtures without external networking or runner environment
+        shell: bash
+        run: |
+          test "$(id -u)" -ne 0
+          fixture_home="$(mktemp -d)"
+          trap 'rm -rf -- "$fixture_home"' EXIT
+          # sudo is used only to create the network namespace on the disposable
+          # hosted runner. Node is executed after dropping to the runner UID/GID.
+          sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv \
+            --regid "$(id -g)" --reuid "$(id -u)" --clear-groups --no-new-privs -- \
+            /usr/bin/env -i HOME="$fixture_home" PATH=/usr/bin:/bin \
+            "$(command -v node)" --test scripts/edge/*.test.mjs scripts/security/mcp-contract.test.mjs

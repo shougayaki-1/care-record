@@ -1,0 +1,54 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const denoVersion = '2.9.9';
+const entry = fileURLToPath(new URL('../../supabase/functions/care-record-mcp/index.ts', import.meta.url));
+const denoArgs = ['--no-config', '--no-lock', '--node-modules-dir=none'];
+const sandboxCommands = {
+  darwin: ['/usr/bin/sandbox-exec', '-p', '(version 1) (allow default) (deny network*)'],
+  linux: ['/usr/bin/unshare', '--user', '--map-root-user', '--net', '--'],
+};
+
+export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host = process.platform, run = spawnSync } = {}) {
+  const scratch = mkdtempSync(join(tmpdir(), 'care-record-edge-build-'));
+  try {
+    const env = { PATH: searchPath, HOME: scratch, TMPDIR: scratch, DENO_DIR: scratch, DENO_NO_UPDATE_CHECK: '1' };
+    const result = (command, args) => run(command, args, {
+      cwd: scratch, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 1024 * 1024,
+    });
+    const version = result('deno', ['--version']);
+    if (version.error?.code === 'ENOENT') return 'deno_missing';
+    if (version.status !== 0 || version.error) return 'deno_version_check_failed';
+    if (version.stdout?.split(/\r?\n/, 1)[0]?.match(/^deno (\S+)/)?.[1] !== denoVersion) return 'deno_version_mismatch';
+    if (typeof cacheDir !== 'string' || !isAbsolute(cacheDir) || !existsSync(cacheDir) || !statSync(cacheDir).isDirectory()) {
+      return 'edge_cache_required';
+    }
+    env.DENO_DIR = cacheDir;
+    const checked = result('deno', ['check', '--cached-only', ...denoArgs, entry]);
+    if (checked.status !== 0 || checked.error) return 'edge_typecheck_failed';
+    // The pinned CLI accepts --cached-only for check, not bundle. Never run the
+    // bundle without an operating-system network sandbox.
+    const sandbox = sandboxCommands[host];
+    if (!Array.isArray(sandbox)) return 'edge_bundle_sandbox_unavailable';
+    const [executable, ...prefix] = sandbox;
+    const probe = result(executable, [...prefix, '/usr/bin/true']);
+    if (probe.status !== 0 || probe.error) return 'edge_bundle_sandbox_unavailable';
+    const output = join(scratch, 'care-record-mcp.js');
+    const bundled = result(executable, [...prefix, 'deno', 'bundle', ...denoArgs, '--platform=deno', '--output', output, entry]);
+    if (bundled.status !== 0 || bundled.error || !existsSync(output) || !statSync(output).isFile() || statSync(output).size === 0) {
+      return 'edge_bundle_failed';
+    }
+    return 'edge_build_ok';
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const status = buildEdge({ cacheDir: process.env.EDGE_DENO_CACHE });
+  console.log(JSON.stringify({ check: 'care-record-edge-build', deno: denoVersion, status }));
+  if (status !== 'edge_build_ok') process.exitCode = 1;
+}
