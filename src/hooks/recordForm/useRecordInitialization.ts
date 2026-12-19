@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { useRequestGeneration } from '@/hooks/useRequestGeneration';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
 import { loadExistingRecord, loadRecordBaseData } from './loadRecordData';
+import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames } from './recordStaffIdentity';
 import type { RecordFormState, RecordUiState, RecordShiftState, ShiftSegmentData, ShiftStaffData } from './types';
 
 type RecordInitializationOptions = {
@@ -51,20 +52,16 @@ export function useRecordInitialization({
     if (!isCurrent()) return;
     applyForm(data);
     if (!hasExistingReport && !shiftId && userId) {
-      const staff = data.selectableStaffs.find(candidate => candidate.user_id === userId);
-      if (staff) applyForm({ selectedHelpers: [staff.name], actualStaffs: [{ staff_id: staff.id, staff_role_id: null }] });
+      const matches = data.selectableStaffs.filter(candidate => candidate.user_id === userId);
+      if (matches.length === 1) applyForm({ actualStaffs: [{ staff_id: matches[0].id, staff_role_id: null }] });
     }
+    return data.selectableStaffs;
   }, [currentOrg, clientId, applyForm, shiftId, userId]);
 
   const loadExistingData = useCallback(async (reportId: string, isCurrent: () => boolean) => {
     if (!reportId || !currentOrg) return;
-    const data = await loadExistingRecord({ organizationId: currentOrg.id, clientId: clientId as string, reportId, isCurrent, formatDatetimeLocal });
-    if (!data || !isCurrent()) return;
-    applyForm(data.form);
-    applyUi({ currentStatus: data.status, isDirty: false });
-    applyShift({ selectedSegmentId: data.segmentId });
-    contentVersionRef.current = data.version;
-  }, [currentOrg, clientId, formatDatetimeLocal, applyForm, applyUi, applyShift, contentVersionRef]);
+    return loadExistingRecord({ organizationId: currentOrg.id, clientId: clientId as string, reportId, isCurrent, formatDatetimeLocal });
+  }, [currentOrg, clientId, formatDatetimeLocal]);
 
   useEffect(() => {
     contentVersionRef.current = 0;
@@ -169,16 +166,11 @@ export function useRecordInitialization({
                       applyForm({ serviceTime: diffHours.toString() });
                   }
 
-                  const staffNames: string[] = [];
                   const typedShiftStaffs = (shiftData.shift_staffs as unknown as ShiftStaffData[]) || [];
-
-                  typedShiftStaffs.forEach(s => {
-                      const name = Array.isArray(s.staffs) ? s.staffs[0]?.name : s.staffs?.name;
-                      if (name) staffNames.push(name);
+                  applyForm({
+                    linkedStaffNames: getLinkedStaffNames(typedShiftStaffs.map(row => ({ staff_id: row.staff_id, staff: row.staffs }))),
+                    actualStaffs: typedShiftStaffs.map(staff => ({ staff_id: staff.staff_id, staff_role_id: null })),
                   });
-
-                  applyForm({ selectedHelpers: staffNames });
-                  applyForm({ actualStaffs: typedShiftStaffs.map((staff) => ({ staff_id: staff.staff_id, staff_role_id: null })) });
                   applyUi({ currentStatus: 'draft' });
               }
           }
@@ -191,11 +183,20 @@ export function useRecordInitialization({
         applyUi({ currentStatus: 'draft' });
       }
 
-      await Promise.all([
+      const [roster, existing] = await Promise.all([
         measureRecordLoad('base', () => fetchBaseData(isCurrent, Boolean(targetId))),
         targetId ? loadExistingData(targetId, isCurrent) : Promise.resolve(),
       ]);
       if (!isCurrent()) return;
+      if (existing) {
+        const { form, legacyNames, status, segmentId, version } = existing;
+        const staffNames = getStaffNamesById(form.linkedStaffNames ?? new Map(), roster ?? []);
+        const knownNames = getActualStaffNames(form.actualStaffs ?? [], staffNames);
+        applyForm({ ...form, unresolvedHelperNames: getUnresolvedHelperNames(legacyNames, knownNames) });
+        applyUi({ currentStatus: status, isDirty: false });
+        applyShift({ selectedSegmentId: segmentId });
+        contentVersionRef.current = version;
+      }
       setReadyLoad({ scope: recordScopeKey, generation });
       applyUi({ loading: false });
     };
@@ -209,7 +210,7 @@ export function useRecordInitialization({
     return () => {
       if (isCurrent()) invalidateLoadGeneration();
     };
-  }, [recordScopeKey, loadReload, wsLoading, currentOrg, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset]);
+  }, [recordScopeKey, loadReload, wsLoading, currentOrg, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
 
   return {
     loading: uiLoading || readyLoad?.scope !== recordScopeKey,

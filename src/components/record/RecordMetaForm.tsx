@@ -5,13 +5,14 @@ import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import PersonIcon from '@mui/icons-material/Person';
 
 import { DateTimeField, MultiSelectField, UnitAdornment } from '@/components/ui';
-import { Box, MenuItem, Stack, TextField, Typography } from '@/components/ui/mui';
+import { Box, Button, MenuItem, Stack, TextField, Typography } from '@/components/ui/mui';
 import type { ActualStaffInput, HelperProfile, ServiceTypeOption, StaffRoleOption, TravelExpense } from '@/hooks/useRecordForm';
 
 type RecordMetaFormProps = {
   actualServiceTypeId: string;
   serviceTypes: ServiceTypeOption[];
-  selectedHelpers: string[];
+  unresolvedHelperNames: string[];
+  staffNamesById: ReadonlyMap<string, string>;
   selectableStaffs: HelperProfile[];
   actualStaffs: ActualStaffInput[];
   staffRoles: StaffRoleOption[];
@@ -26,6 +27,7 @@ type RecordMetaFormProps = {
   disabled: boolean;
   onServiceTypeChange: (value: string) => void;
   onStaffChange: (value: string[]) => void;
+  onConfirmStaff: () => void;
   onActualStaffsChange: (value: ActualStaffInput[] | ((previous: ActualStaffInput[]) => ActualStaffInput[])) => void;
   onStartChange: (value: string) => void;
   onEndChange: (value: string) => void;
@@ -36,12 +38,33 @@ type RecordMetaFormProps = {
 
 export function RecordMetaForm(props: RecordMetaFormProps) {
   const {
-    actualServiceTypeId, serviceTypes, selectedHelpers, selectableStaffs, actualStaffs,
+    actualServiceTypeId, serviceTypes, unresolvedHelperNames, staffNamesById, selectableStaffs, actualStaffs,
     staffRoles, startDateTime, endDateTime, serviceTime, travelTime,
     travelExpenses, applyDefaultTravelCosts, errors,
-    aiFilledFields, disabled, onServiceTypeChange, onStaffChange, onActualStaffsChange,
+    aiFilledFields, disabled, onServiceTypeChange, onStaffChange, onConfirmStaff, onActualStaffsChange,
     onStartChange, onEndChange, onServiceTimeChange, onTravelTimeChange, onTravelExpenseChange,
   } = props;
+  const selectedIds = actualStaffs.map(staff => staff.staff_id);
+  // Retain already linked, unavailable staff as display values. They are not
+  // offered as new choices once removed. Only the authorized roster adds IDs.
+  const optionIds = Array.from(new Set([...selectableStaffs.map(staff => staff.id), ...selectedIds]));
+  const getStaffName = (id: string) => staffNamesById.get(id) ?? '名簿で確認できない担当スタッフ';
+  const idsByName = new Map<string, string[]>();
+  for (const id of optionIds) {
+    const name = getStaffName(id);
+    const group = idsByName.get(name);
+    if (group) group.push(id);
+    else idsByName.set(name, [id]);
+  }
+  const getStaffLabel = (id: string) => {
+    const name = getStaffName(id);
+    const sameNameIds = idsByName.get(name) ?? [];
+    if (sameNameIds.length < 2) return name;
+    const shortId = id.slice(-8);
+    // Use a longer label when an abbreviated ID still collides.
+    const uniqueSuffix = !sameNameIds.some(other => other !== id && other.slice(-8) === shortId);
+    return `${name}（職員ID: ${uniqueSuffix ? shortId : id}）`;
+  };
 
   return (
     <Box sx={{ p: { xs: 2, sm: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
@@ -54,19 +77,33 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           </TextField>
         </Box>
 
-        <Box sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
+        <Box data-record-invalid={errors.helpers ? '' : undefined} tabIndex={errors.helpers ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
           {aiFilledFields.has('_helpers') && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}>
             <PersonIcon fontSize="small" /> 担当スタッフ <Typography component="span" color="error">*</Typography>
           </Typography>
-          <MultiSelectField required label="担当スタッフ" options={Array.from(new Set(selectableStaffs.map((helper) => helper.name)))} value={selectedHelpers} onChange={onStaffChange} getOptionLabel={(name) => name} getOptionValue={(name) => name} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
+          <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
+          {unresolvedHelperNames.length > 0 && (
+            <Box mt={1}>
+              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                未確認の氏名（職員ID未確定）：{unresolvedHelperNames.join('、')}
+              </Typography>
+              {!disabled && selectedIds.length > 0 && (
+                <>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    確定すると未確認の氏名は記録に使われません。
+                  </Typography>
+                  <Button size="small" onClick={onConfirmStaff}>選択した担当スタッフで確定</Button>
+                </>
+              )}
+            </Box>
+          )}
           {actualStaffs.length > 0 && (
             <Stack spacing={1.5} mt={2}>
               {actualStaffs.map((actualStaff) => {
-                const staff = selectableStaffs.find((helper) => helper.id === actualStaff.staff_id);
                 return (
                   <Stack key={actualStaff.staff_id} direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
-                    <Typography variant="body2" sx={{ minWidth: 140, fontWeight: 'bold' }}>{staff?.name ?? '担当スタッフ'}</Typography>
+                    <Typography variant="body2" sx={{ minWidth: 140, fontWeight: 'bold' }}>{getStaffLabel(actualStaff.staff_id)}</Typography>
                     <TextField select size="small" fullWidth label="実績役割" value={actualStaff.staff_role_id ?? ''} onChange={(event) => onActualStaffsChange((previous) => previous.map((item) => item.staff_id === actualStaff.staff_id ? { ...item, staff_role_id: event.target.value || null } : item))} disabled={disabled}>
                       <MenuItem value="">未設定</MenuItem>
                       {staffRoles.map((role) => <MenuItem key={role.id} value={role.id}>{role.name}</MenuItem>)}
@@ -92,7 +129,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           {aiFilledFields.has('serviceTime') && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}><AccessTimeIcon fontSize="small" /> 提供時間 <Typography component="span" color="error">*</Typography></Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="サービス提供" type="number" fullWidth value={serviceTime} onChange={(event) => onServiceTimeChange(event.target.value)} onWheel={(event) => (event.target as HTMLElement).blur()} error={!!errors.serviceTime} disabled={disabled} slotProps={{ input: { endAdornment: <UnitAdornment>時間</UnitAdornment> }, htmlInput: { inputMode: 'decimal', step: '0.5' } }} />
+            <TextField data-record-invalid={errors.serviceTime ? '' : undefined} tabIndex={errors.serviceTime ? -1 : undefined} helperText={errors.serviceTime} label="サービス提供" type="number" fullWidth value={serviceTime} onChange={(event) => onServiceTimeChange(event.target.value)} onWheel={(event) => (event.target as HTMLElement).blur()} error={!!errors.serviceTime} disabled={disabled} slotProps={{ input: { endAdornment: <UnitAdornment>時間</UnitAdornment> }, htmlInput: { inputMode: 'decimal', step: '0.5' } }} />
             <TextField label="移動" type="number" fullWidth value={travelTime} onChange={(event) => onTravelTimeChange(event.target.value)} onWheel={(event) => (event.target as HTMLElement).blur()} disabled={disabled} slotProps={{ input: { endAdornment: <UnitAdornment>時間</UnitAdornment> }, htmlInput: { inputMode: 'decimal', step: '0.5' } }} />
           </Stack>
         </Box>
@@ -105,11 +142,11 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
               const staff = selectableStaffs.find((helper) => helper.id === actualStaff.staff_id);
               const expense = travelExpenses[actualStaff.staff_id] ?? { method: 'car', amountYen: applyDefaultTravelCosts && staff?.defaultTravelCostYen != null ? String(staff.defaultTravelCostYen) : '' };
               return <Stack key={actualStaff.staff_id} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
-                <Typography variant="body2" sx={{ minWidth: 120, fontWeight: 'bold' }}>{staff?.name ?? '担当スタッフ'}</Typography>
+                <Typography variant="body2" sx={{ minWidth: 120, fontWeight: 'bold' }}>{getStaffLabel(actualStaff.staff_id)}</Typography>
                 <TextField select size="small" label="移動手段" value={expense.method} onChange={(event) => { const method = event.target.value as TravelExpense['method']; onTravelExpenseChange(actualStaff.staff_id, { method, amountYen: method === 'none' ? '0' : method === 'car' ? (staff?.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen)) : '' }); }} disabled={disabled} sx={{ minWidth: 150 }}>
                   <MenuItem value="car">車</MenuItem><MenuItem value="public_transport">公共交通機関</MenuItem><MenuItem value="other">その他</MenuItem><MenuItem value="none">交通費なし</MenuItem>
                 </TextField>
-                <TextField size="small" type="number" label="精算額" value={expense.amountYen} onChange={(event) => onTravelExpenseChange(actualStaff.staff_id, { ...expense, amountYen: event.target.value })} disabled={disabled || expense.method === 'none'} error={Boolean(errors[`travel_${actualStaff.staff_id}`])} helperText={errors[`travel_${actualStaff.staff_id}`]} slotProps={{ input: { endAdornment: <UnitAdornment>円</UnitAdornment> }, htmlInput: { inputMode: 'numeric', step: 1, min: 0, max: 100000 } }} />
+                <TextField data-record-invalid={errors[`travel_${actualStaff.staff_id}`] ? '' : undefined} tabIndex={errors[`travel_${actualStaff.staff_id}`] ? -1 : undefined} size="small" type="number" label="精算額" value={expense.amountYen} onChange={(event) => onTravelExpenseChange(actualStaff.staff_id, { ...expense, amountYen: event.target.value })} disabled={disabled || expense.method === 'none'} error={Boolean(errors[`travel_${actualStaff.staff_id}`])} helperText={errors[`travel_${actualStaff.staff_id}`]} slotProps={{ input: { endAdornment: <UnitAdornment>円</UnitAdornment> }, htmlInput: { inputMode: 'numeric', step: 1, min: 0, max: 100000 } }} />
               </Stack>;
             })}
           </Stack>

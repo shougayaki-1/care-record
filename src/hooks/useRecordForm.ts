@@ -28,6 +28,8 @@ import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
 import { useRecordActions } from './recordForm/useRecordActions';
+import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
+import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
 
 export type {
   ActualStaffInput, FormAnswers, FormItem, HelperProfile, LinkedShift,
@@ -41,6 +43,9 @@ type FormAction =
   | { type: 'SET_FIELD'; field: keyof FormState; value: SetStateValue<unknown> }
   | { type: 'SET_ANSWER'; id: string; value: FormAnswers[string] }
   | { type: 'SET_ANSWERS'; value: SetStateValue<FormAnswers> }
+  | { type: 'RESTORE_STAFF'; payload: Partial<RecordAutosaveValues> }
+  | { type: 'SELECT_STAFF'; ids: string[] }
+  | { type: 'CONFIRM_STAFF' }
   | { type: 'RESET' }
   | { type: 'CLEAR_ANSWERS' }
   | { type: 'AI_FILL'; answers: FormAnswers; fields: Set<string> };
@@ -50,7 +55,6 @@ type UiAction =
   | { type: 'SET_FIELD'; field: keyof UiState; value: SetStateValue<unknown> }
   | { type: 'RESET'; currentReportId: string | null }
   | { type: 'MARK_DIRTY'; dirty?: boolean }
-  | { type: 'SET_ERROR_MAP'; errors: Record<string, string> }
   | { type: 'CLEAR_ERROR'; id: string };
 
 type ShiftAction =
@@ -70,7 +74,8 @@ const formInitialState: FormState = {
   selectableStaffs: [],
   staffRoles: [],
   serviceTypes: [],
-  selectedHelpers: [],
+  linkedStaffNames: new Map(),
+  unresolvedHelperNames: [],
   actualStaffs: [],
   actualServiceTypeId: '',
   startDateTime: '',
@@ -111,6 +116,23 @@ function formReducer(state: FormState, action: FormAction): FormState {
       return { ...state, [action.field]: resolveStateValue(action.value, state[action.field]) };
     case 'SET_ANSWER':
       return { ...state, answers: { ...state.answers, [action.id]: action.value } };
+    case 'RESTORE_STAFF': {
+      const { payload } = action;
+      const actualStaffs = payload.actualStaffs ?? state.actualStaffs;
+      const namesById = getStaffNamesById(state.linkedStaffNames, state.selectableStaffs);
+      // Older autosaves without explicit unresolved names cannot confirm away
+      // hints from the stored record; defaults are not proof of an autosave ID.
+      const recordedLabels = getActualStaffNames(payload.actualStaffs ?? [], namesById);
+      const unresolvedHelperNames = payload.unresolvedHelperNames ?? mergeUnresolvedHelperNames(
+        state.unresolvedHelperNames,
+        getUnresolvedHelperNames(payload.selectedHelpers ?? [], recordedLabels),
+      );
+      return { ...state, actualStaffs, unresolvedHelperNames };
+    }
+    case 'SELECT_STAFF':
+      return { ...state, actualStaffs: selectRecordStaff(action.ids, state.selectableStaffs, state.actualStaffs) };
+    case 'CONFIRM_STAFF':
+      return state.actualStaffs.length > 0 ? { ...state, unresolvedHelperNames: [] } : state;
     case 'RESET':
       return formInitialState;
     case 'SET_ANSWERS':
@@ -139,8 +161,6 @@ function uiReducer(state: UiState, action: UiAction): UiState {
       return createUiInitialState(action.currentReportId);
     case 'MARK_DIRTY':
       return { ...state, isDirty: action.dirty ?? true };
-    case 'SET_ERROR_MAP':
-      return { ...state, errors: action.errors };
     case 'CLEAR_ERROR': {
       if (!state.errors[action.id]) return state;
       const nextErrors = { ...state.errors };
@@ -206,7 +226,8 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     selectableStaffs,
     staffRoles,
     serviceTypes,
-    selectedHelpers,
+    linkedStaffNames,
+    unresolvedHelperNames,
     actualStaffs,
     actualServiceTypeId,
     startDateTime,
@@ -234,7 +255,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   }, []);
 
   const setAnswers = useCallback((value: SetStateValue<FormAnswers>) => formDispatch({ type: 'SET_ANSWERS', value }), []);
-  const setSelectedHelpers = useCallback((value: SetStateValue<string[]>) => setFormField('selectedHelpers', value), [setFormField]);
+  const setUnresolvedHelperNames = useCallback((value: SetStateValue<string[]>) => setFormField('unresolvedHelperNames', value), [setFormField]);
   const setActualStaffs = useCallback((value: SetStateValue<ActualStaffInput[]>) => setFormField('actualStaffs', value), [setFormField]);
   const setActualServiceTypeId = useCallback((value: SetStateValue<string>) => setFormField('actualServiceTypeId', value), [setFormField]);
   const setStartDateTime = useCallback((value: SetStateValue<string>) => setFormField('startDateTime', value), [setFormField]);
@@ -252,9 +273,6 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const setCurrentStatus = useCallback((value: SetStateValue<ReportStatus | null>) => setUiField('currentStatus', value), [setUiField]);
   const setIsDirty = useCallback((value: SetStateValue<boolean>) => setUiField('isDirty', value), [setUiField]);
   const setOpenCloseDialog = useCallback((value: SetStateValue<boolean>) => setUiField('openCloseDialog', value), [setUiField]);
-  const setErrors = useCallback((value: SetStateValue<Record<string, string>>) => {
-    uiDispatch({ type: 'SET_ERROR_MAP', errors: resolveStateValue(value, errors) });
-  }, [errors]);
   const externalPending = useRef(false);
   const setSubmitting = useCallback((value: boolean) => { externalPending.current = value; setUiField('submitting', value); }, [setUiField]);
 
@@ -264,8 +282,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
 
   const restoreAutosave = useCallback((payload: Partial<RecordAutosaveValues>) => {
     if (payload.answers) setAnswers(payload.answers);
-    if (payload.selectedHelpers) setSelectedHelpers(payload.selectedHelpers);
-    if (payload.actualStaffs) setActualStaffs(payload.actualStaffs);
+    formDispatch({ type: 'RESTORE_STAFF', payload });
     if (payload.actualServiceTypeId !== undefined) setActualServiceTypeId(payload.actualServiceTypeId);
     if (payload.startDateTime) setStartDateTime(payload.startDateTime);
     if (payload.endDateTime) setEndDateTime(payload.endDateTime);
@@ -273,7 +290,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     if (payload.travelTime !== undefined) setTravelTime(payload.travelTime);
     if (payload.travelExpenses) setTravelExpenses(payload.travelExpenses);
     setIsDirty(true);
-  }, [setActualServiceTypeId, setActualStaffs, setAnswers, setEndDateTime, setIsDirty, setSelectedHelpers, setServiceTime, setStartDateTime, setTravelExpenses, setTravelTime]);
+  }, [setActualServiceTypeId, setAnswers, setEndDateTime, setIsDirty, setServiceTime, setStartDateTime, setTravelExpenses, setTravelTime]);
 
   const formatDatetimeLocal = useCallback((date: Date) => {
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -311,18 +328,16 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
       setStartDateTime(formatDatetimeLocal(s));
       setEndDateTime(formatDatetimeLocal(e));
       setServiceTime(((e.getTime() - s.getTime()) / (1000 * 60 * 60)).toString());
-      const staffNames = (segment.shift_segment_staffs ?? [])
-          .map((staff) => staff.staff?.name)
-          .filter((name): name is string => Boolean(name));
+      const segmentStaff = segment.shift_segment_staffs ?? [];
       setActualServiceTypeId(segment.service_type_id ?? '');
-      setActualStaffs((segment.shift_segment_staffs ?? []).map((staff) => ({
+      setActualStaffs(segmentStaff.map((staff) => ({
           staff_id: staff.staff_id,
           staff_role_id: staff.staff_role_id ?? null,
       })));
-      setSelectedHelpers(staffNames);
+      setFormField('linkedStaffNames', getLinkedStaffNames(segmentStaff.map(row => ({ staff_id: row.staff_id, staff: row.staff }))));
       setSelectedSegmentId(segment.id);
       setCurrentStatus('draft');
-  }, [formatDatetimeLocal, setActualServiceTypeId, setActualStaffs, setCurrentStatus, setEndDateTime, setIsSpanningMonth, setOriginalShiftTimes, setSelectedHelpers, setSelectedSegmentId, setServiceTime, setStartDateTime]);
+  }, [formatDatetimeLocal, setActualServiceTypeId, setActualStaffs, setCurrentStatus, setEndDateTime, setFormField, setIsSpanningMonth, setOriginalShiftTimes, setSelectedSegmentId, setServiceTime, setStartDateTime]);
 
   const setupTimeForPart = useCallback((part: 'part1' | 'part2', startIso: string, endIso: string) => {
       const s = new Date(startIso);
@@ -359,6 +374,14 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
   });
 
+  // Report values and older autosaves still have their display-name array.
+  // Only actualStaffs (roster/linked IDs) determines selection or attribution.
+  const staffNamesById = useMemo(() => getStaffNamesById(linkedStaffNames, selectableStaffs), [linkedStaffNames, selectableStaffs]);
+  const selectedHelpers = useMemo(() => [
+    ...getActualStaffNames(actualStaffs, staffNamesById),
+    ...unresolvedHelperNames,
+  ], [actualStaffs, staffNamesById, unresolvedHelperNames]);
+
   const { autosaveState, discardCommittedAutosave } = useRecordAutosave({
     scopeKey: recordScopeKey,
     organizationId: currentOrg?.id,
@@ -369,7 +392,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     isDirty,
     submitting,
     status: currentStatus,
-    values: { answers, selectedHelpers, actualStaffs, actualServiceTypeId, startDateTime, endDateTime, serviceTime, travelTime, travelExpenses },
+    values: { answers, selectedHelpers, unresolvedHelperNames, actualStaffs, actualServiceTypeId, startDateTime, endDateTime, serviceTime, travelTime, travelExpenses },
     restore: restoreAutosave,
   });
   const { images, imagesLoading, imagesError, retryImages } = useRecordImages({
@@ -426,11 +449,11 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
 
   const {
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
     currentOrg, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
-    shiftSegmentCount: shiftSegments.length, form: formState, ui: uiState, actions,
+    shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
   });
 
@@ -474,15 +497,16 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   };
 
   useEffect(() => {
-    if (currentReportId || selectableStaffs.length === 0 || selectedHelpers.length === 0) return;
+    if (currentReportId || selectableStaffs.length === 0 || actualStaffs.length === 0) return;
+    const selectedIds = new Set(actualStaffs.map(staff => staff.staff_id));
     setTravelExpenses((previous) => {
       const next = { ...previous };
-      for (const staff of selectableStaffs.filter((helper) => selectedHelpers.includes(helper.name))) {
+      for (const staff of selectableStaffs.filter((helper) => selectedIds.has(helper.id))) {
         if (!next[staff.id]) next[staff.id] = { method: 'car', amountYen: staff.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen) };
       }
       return next;
     });
-  }, [currentReportId, selectableStaffs, selectedHelpers, setTravelExpenses]);
+  }, [actualStaffs, currentReportId, selectableStaffs, setTravelExpenses]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -521,6 +545,19 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     setter(val);
     uiDispatch({ type: 'MARK_DIRTY' });
   }, []);
+
+  const handleServiceTimeChange = useCallback((value: string) => {
+    handleChange(setServiceTime, value);
+    if (isServiceTimeEntered(value)) uiDispatch({ type: 'CLEAR_ERROR', id: 'serviceTime' });
+  }, [handleChange, setServiceTime]);
+
+  const handleTravelExpenseChange = useCallback((staffId: string, expense: TravelExpense) => {
+    setTravelExpenses((previous) => ({ ...previous, [staffId]: expense }));
+    uiDispatch({ type: 'MARK_DIRTY' });
+    if (isValidTravelExpenseAmount(parseTravelExpenseAmount(expense.amountYen))) {
+      uiDispatch({ type: 'CLEAR_ERROR', id: `travel_${staffId}` });
+    }
+  }, [setTravelExpenses]);
 
   const handleAnswerChange = useCallback((id: string, value: FormAnswers[string]) => {
     formDispatch({ type: 'SET_ANSWER', id, value });
@@ -611,18 +648,18 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
       filled.add('serviceTime');
     }
 
-    const matchedHelpers = helperNames
-      .map((name) => selectableStaffs.find((staff) => staff.name.includes(name) || name.includes(staff.name))?.name)
-      .filter((name): name is string => Boolean(name));
-    if (matchedHelpers.length > 0) {
-      setSelectedHelpers(Array.from(new Set(matchedHelpers)));
+    // Extraction returns names, not verified staff IDs. Keep them as
+    // operator-visible candidates and leave the existing ID selection alone.
+    const candidateNames = Array.from(new Set(helperNames.map(name => name.trim()).filter(Boolean)));
+    if (candidateNames.length > 0) {
+      setUnresolvedHelperNames(previous => mergeUnresolvedHelperNames(previous, candidateNames));
       filled.add('_helpers');
     }
 
     setAiFilledFields(filled);
     setHasAiDraftSource(true);
     setIsDirty(true);
-  }, [formatDatetimeLocal, selectableStaffs, setAiFilledFields, setAnswers, setEndDateTime, setHasAiDraftSource, setIsDirty, setSelectedHelpers, setServiceTime, setStartDateTime]);
+  }, [formatDatetimeLocal, setAiFilledFields, setAnswers, setEndDateTime, setHasAiDraftSource, setIsDirty, setServiceTime, setStartDateTime, setUnresolvedHelperNames]);
 
   const groupedSections = useMemo(() => {
     const sections: { title: string; items: FormItem[] }[] = [];
@@ -642,20 +679,18 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const aiClients = useMemo(() => [{ id: clientId as string, name: clientName }], [clientId, clientName]);
   const aiHelpers = useMemo(() => selectableStaffs.map(s => ({ id: s.id, name: s.name })), [selectableStaffs]);
 
-  const handleStaffChange = useCallback((value: string[]) => {
-      setSelectedHelpers(value);
-      setActualStaffs(value.map((name) => {
-          const staff = selectableStaffs.find((helper) => helper.name === name);
-          const existing = staff ? actualStaffs.find((actualStaff) => actualStaff.staff_id === staff.id) : null;
-          return staff ? { staff_id: staff.id, staff_role_id: existing?.staff_role_id ?? null } : null;
-      }).filter((staff): staff is ActualStaffInput => Boolean(staff)));
-      setIsDirty(true);
-      if (errors.helpers) {
-          const newErrors = { ...errors };
-          delete newErrors.helpers;
-          setErrors(newErrors);
-      }
-  }, [actualStaffs, errors, selectableStaffs, setActualStaffs, setErrors, setIsDirty, setSelectedHelpers]);
+  const handleStaffChange = useCallback((ids: string[]) => {
+    formDispatch({ type: 'SELECT_STAFF', ids });
+    uiDispatch({ type: 'MARK_DIRTY' });
+    uiDispatch({ type: 'CLEAR_ERROR', id: 'helpers' });
+  }, []);
+
+  const handleConfirmStaff = useCallback(() => {
+    if (isReadOnly || submitting || !actualStaffs.length || !unresolvedHelperNames.length) return;
+    formDispatch({ type: 'CONFIRM_STAFF' });
+    uiDispatch({ type: 'MARK_DIRTY' });
+    uiDispatch({ type: 'CLEAR_ERROR', id: 'helpers' });
+  }, [actualStaffs.length, isReadOnly, submitting, unresolvedHelperNames.length]);
 
   const dismissShiftSuggestion = useCallback((id: string) => {
     shiftDispatch({ type: 'DISMISS_SUGGESTION', id });
@@ -665,7 +700,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   return {
     router, showToast, currentOrg, clientId, shiftId, segmentId,
     autosaveState, clientName, template, answers, selectableStaffs, staffRoles, serviceTypes,
-    selectedHelpers, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
+    selectedHelpers, unresolvedHelperNames, staffNamesById, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
@@ -675,12 +710,13 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
     formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
+    handleServiceTimeChange, handleTravelExpenseChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt: imageAttempt.entry, confirmImageUpload, dismissImageUploadAttempt,
     imageRecoveryStorageUnavailable: imageRecoveryEnabled && !!currentReportId && imageAttempt.ready && !imageAttempt.available,
-    handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
+    invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
-    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange,
+    requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
   };
 }
