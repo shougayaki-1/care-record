@@ -12,11 +12,15 @@ export interface VerificationSnapshotSource {
   page(run: string, cursor: Cursor, signal?: AbortSignal): Promise<unknown>;
   recompute?: RecomputeSource;
 }
+export type FrozenVerificationSnapshotSource = Pick<VerificationSnapshotSource, 'page' | 'recompute'> & {
+  snapshotRun: string;
+};
 
 // Internal evidence only: never a verification success or a result receipt.
 // Historical v1 findings and independent monitoring are not decided here.
 export async function inspectPreservation(
-  store: Store, pinnedControl: ObjectRef, environment: string, source: VerificationSnapshotSource,
+  store: Store, pinnedControl: ObjectRef, environment: string,
+  source: VerificationSnapshotSource | FrozenVerificationSnapshotSource,
   budgetMs = 30 * 60 * 1000, settingsPin?: ObjectRef, parent?: AbortSignal,
   onTarget?: (target: {cutoverId:string; ordinal:string; ref:ObjectRef}) => void,
 ) {
@@ -33,7 +37,8 @@ export async function inspectPreservation(
     if (!Number.isFinite(latest) || latest > Date.now()) throw new ArchiveFailure('mismatch');
     if (Date.now() - latest > 26 * 60 * 60 * 1000) throw new ArchiveFailure('incomplete');
     const legacy = await withinDeadline(() => readLegacyClassification(store, archive.baselineRef, environment, archive.cutoverId, archive.v1Count, archive.v1Digest, deadline), deadline, parent);
-    const run = z.uuid().safeParse(await withinDeadline(signal => source.begin(signal, trustAnchor), deadline, parent));
+    const run = z.uuid().safeParse('snapshotRun' in source
+      ? source.snapshotRun : await withinDeadline(signal => source.begin(signal, trustAnchor), deadline, parent));
     requireCondition(run.success);
     const { snapshot:scanned, pages } = await readSnapshotPages(cursor => withinDeadline(signal => source.page(run.data, cursor, signal), deadline, parent), deadline);
     const comparison = comparePreservation(scanned, archive);

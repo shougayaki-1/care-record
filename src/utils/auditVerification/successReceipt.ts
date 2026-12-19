@@ -8,6 +8,7 @@ import { runMetadataSchema } from './receipt';
 import { verificationStores } from './stores';
 
 const pin = refSchema.strict();
+const principal = z.string().regex(/^[a-z][a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/);
 const contextSchema = z.strictObject({
   run: runMetadataSchema.extend({ environment: z.enum(['staging','production']) }),
   completedAt: z.iso.datetime(),
@@ -16,6 +17,20 @@ const contextSchema = z.strictObject({
   manifest: pin,
   cutoverId: z.uuid(),
   ordinal: z.string().regex(/^[1-9][0-9]*$/),
+  snapshotRun: z.uuid(),
+  bucket: z.string().regex(/^[a-z0-9-]{3,63}$/),
+  issuerPrincipal: principal,
+  readerPrincipal: principal,
+});
+const freshCreationSchema = z.strictObject({
+  provider: z.literal('gcs'),
+  disposition: z.literal('created'),
+  ifGenerationMatch: z.literal('0'),
+  responseStatus: z.union([z.literal(200), z.literal(201)]),
+  bucket: z.string(),
+  issuerPrincipal: principal,
+  createdAt: z.iso.datetime(),
+  ref: pin,
 });
 const maxRunMs = 30 * 60_000;
 const maxArchiveAgeMs = 26 * 60 * 60_000;
@@ -37,7 +52,9 @@ export function expectedVerificationSuccess(context: unknown, inspected: Inspect
   const stored = Date.parse(archive.latestComplete);
   requireCondition(Number.isFinite(now) && Number.isFinite(stored) && Number.isFinite(started) && Number.isFinite(completed)
     && started <= completed && completed <= now && completed - started <= maxRunMs && stored <= completed);
-  requireCondition(control.name === `control/${run.environment}/${cutoverId}/control.json`
+  requireCondition(approved.issuerPrincipal !== approved.readerPrincipal && approved.bucket.includes(`-${run.environment}-`)
+    && inspected.snapshotRun === approved.snapshotRun
+    && control.name === `control/${run.environment}/${cutoverId}/control.json`
     && baseline.name === `control/${run.environment}/${cutoverId}/baseline.json`
     && manifest.name === `archive/${run.environment}/${cutoverId}/manifests/${ordinal}.json`
     && archive.cutoverId === cutoverId && inspected.cutoverId === cutoverId
@@ -54,7 +71,7 @@ export function expectedVerificationSuccess(context: unknown, inspected: Inspect
   return encode({
     schema:'audit-verification-success:1', status:'success', verifierVersion:'audit-verifier:1',
     environment:run.environment, runId:run.runId, attempt:run.attempt, startedAt:run.createdAt, completedAt,
-    runUrl:`https://github.com/shougayaki-1/care-record/actions/runs/${run.runId}`, snapshotRun:inspected.snapshotRun,
+    runUrl:`https://github.com/shougayaki-1/care-record/actions/runs/${run.runId}`, snapshotRun:approved.snapshotRun,
     cutoverId, ordinal, control, baseline, manifest,
     coverage:{
       v1Rows:archive.v1Count, v1Digest:archive.v1Digest, recomputedV1Rows:inspected.recomputedRows,
@@ -67,9 +84,16 @@ export function expectedVerificationSuccess(context: unknown, inspected: Inspect
 
 interface Readback {
   archive: Store;
-  independentArchive: Store;
-  independentReceipts: Store;
-  source: VerificationSnapshotSource;
+  source: Pick<VerificationSnapshotSource, 'page' | 'recompute'>;
+  // A trusted connector must verify the issuer's successful create-only
+  // provider response for this attempt. An object read, 412, or lost response
+  // cannot satisfy this API, even when the object bytes match.
+  verifyFreshCreation(ref: z.infer<typeof pin>, signal: AbortSignal): Promise<unknown>;
+  // Return the effective authenticated reader and its narrowly scoped stores
+  // together. A configured email or different JS object alone is insufficient.
+  connectIndependentReader(signal: AbortSignal): Promise<{
+    principal: string; bucket: string; archive: Store; receipts: Store;
+  }>;
 }
 
 /** Stopped before issuance by design. Independent adapters and the approval pin
@@ -80,19 +104,31 @@ export async function inspectVerificationSuccessReadback(context: unknown, recei
   const approved = contextSchema.parse(context);
   const receipt = pin.parse(receiptInput);
   const key = `verification/${approved.run.environment}/runs/${approved.run.runId}/${approved.run.attempt}.json`;
-  requireCondition(receipt.name === key && inputs.archive !== inputs.independentArchive
-    && inputs.archive !== inputs.independentReceipts && inputs.independentArchive !== inputs.independentReceipts);
+  requireCondition(receipt.name === key && approved.bucket.includes(`-${approved.run.environment}-`)
+    && approved.issuerPrincipal !== approved.readerPrincipal);
   if (!Number.isInteger(budgetMs) || budgetMs < 2 || budgetMs > maxRunMs) throw new ArchiveFailure('incomplete');
   const deadline = Date.now() + budgetMs;
-  const { archiveStore } = verificationStores(approved.run.environment, inputs.archive, inputs.independentReceipts);
-  const independent = verificationStores(approved.run.environment, inputs.independentArchive, inputs.independentReceipts);
+  const issued = freshCreationSchema.parse(await withinDeadline(
+    signal => inputs.verifyFreshCreation(receipt, signal), deadline));
+  const created = Date.parse(issued.createdAt);
+  requireCondition(issued.bucket === approved.bucket && issued.issuerPrincipal === approved.issuerPrincipal
+    && samePin(issued.ref, receipt) && created >= Date.parse(approved.completedAt)
+    && created <= Date.now() && created - Date.parse(approved.run.createdAt) <= maxRunMs);
+  const reader = await withinDeadline(signal => inputs.connectIndependentReader(signal), deadline);
+  requireCondition(reader.principal === approved.readerPrincipal && reader.bucket === approved.bucket);
+  const { archiveStore } = verificationStores(approved.run.environment, inputs.archive, reader.receipts);
+  const independent = verificationStores(approved.run.environment, reader.archive, reader.receipts);
   const inspected = await withinDeadline(signal => inspectPreservation(archiveStore, approved.control,
-    approved.run.environment, inputs.source, Math.max(1, deadline - Date.now()), settingsPin, signal), deadline);
+    approved.run.environment, {
+      snapshotRun:approved.snapshotRun,
+      page:inputs.source.page.bind(inputs.source),
+      recompute:inputs.source.recompute?.bind(inputs.source),
+    }, Math.max(1, deadline - Date.now()), settingsPin, signal), deadline);
   const replay = await withinDeadline(async () => {
     await readCurrentExactArchiveObject(independent.archiveStore, approved.control);
     await readCurrentExactArchiveObject(independent.archiveStore, approved.baseline);
     return readPreservedArchive(independent.archiveStore, approved.control, approved.run.environment,
-      Math.min(40_000, deadline - Date.now()));
+      Math.min(40_000, deadline - Date.now()), { verifyBaselineInventory:true });
   }, deadline);
   const expected = expectedVerificationSuccess(approved, inspected, replay, Date.now());
   const saved = await withinDeadline(() => readCurrentExactArchiveObject(independent.receiptStore, receipt), deadline);

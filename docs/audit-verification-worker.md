@@ -114,3 +114,23 @@ manifest までの系列と全 chunk を再生する。固定 pin と一致し�
 同じ run/attempt で新規の create-only 保存が確定した証拠を残す必要がある。既存 object、
 応答不明、合成検査の通過だけでは発行済み・成功と扱わない。現行 worker は正式成功を発行せず、
 週次起動は引き続き無効。Staging の実アーカイブ・実 receipt と独立読戻しの受入を本番設定に先行させる。
+
+#### 元の snapshot と発行主体の固定
+
+成功契約の承認 context に、最初に作成した DB `snapshotRun`、固定 bucket、
+発行主体・独立読戻し主体のサービスアカウントを記録する。読戻し側はこの UUID の
+page/recompute だけを呼ぶ。期限切れ・未取得・別 UUID の場合は保留し、`begin` で
+代替 snapshot を作らない。基準点の v1 inventory receipt までの系列と chunk、および
+切替後の complete manifest 系列と chunk を独立して再生する。
+
+発行側のコネクタには、当該 attempt の `ifGenerationMatch=0` に対する
+GCS の確定した新規作成応答（200/201）、その応答に対応する bucket・発行主体・時刻・
+name/generation/size/digest の証跡確認が必要。通常の create/reconcile 結果、412、
+応答喪失、既存 object の readback は新規発行証跡にできない。独立コネクタは認証された
+実効主体とその主体で開いた読み取り専用 Store をまとめて渡す。同じ主体、または
+申告されたアカウント名だけでは独立性を満たさない。
+
+合成試験は非空の v1 を含む固定 snapshot、再計算 RPC の応答契約、v1/v2 の欠落 chunk、
+新規作成未確認、同一主体を検査する。再計算 bytes と provider 応答は合成であり、実 DB の
+再計算・実 GCS の発行・IAM の独立性は未検証。実発行／実効主体を検証するコネクタも
+未接続のため、手動 worker の成功発行、週次、本番起動は引き続き OFF。
