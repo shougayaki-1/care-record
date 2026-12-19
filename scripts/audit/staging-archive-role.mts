@@ -7,6 +7,7 @@ import {
 import {
   archivePrefix, loadControl, readCurrentExactArchiveObject, readPreparationInventory, readPreservedArchive, runArchive,
 } from '../../src/utils/auditArchive/publisher';
+import { requireWindow, stagingDeadline, stagingSource, stagingStore } from './staging-archive-bounds.mjs';
 import { bindingFor } from './staging-manual-writer.mjs';
 import { stagingIdentitySchema, type StagingRole } from './staging-wif.mjs';
 
@@ -34,7 +35,7 @@ const commands = z.enum(['issue-control','publish','read-back']);
 
 interface Adapters {
   connect(role: StagingRole, policy: Policy, writable: string | null): Promise<{ store: Store; expires: number }>;
-  source(destination: string): Promise<Source>;
+  source(destination: string, origin: string, deadline: number): Promise<Source>;
 }
 
 function draftFor(packet: unknown, policy: Policy) {
@@ -55,8 +56,8 @@ export async function executeStagingArchiveRole(commandInput: unknown, policyInp
   if (command === 'issue-control') {
     requireCondition(release.phase === 'preparation' && release.control === null);
     const bytes = encode(draftFor(request, policy));
-    const { store, expires } = await adapters.connect('control', policy, controlName);
-    requireCondition(expires > Date.now());
+    const connection = await adapters.connect('control', policy, controlName);
+    const store = stagingStore(connection.store, stagingDeadline(connection.expires), { writable: controlName, store:connection.store });
     const saved = await store.create(controlName, bytes);
     requireCondition(saved.ref.name === controlName && saved.bytes.equals(bytes));
     // Deployment must independently inspect this candidate and pin it before use.
@@ -75,7 +76,10 @@ export async function executeStagingArchiveRole(commandInput: unknown, policyInp
   if (label === 'writer') {
     requireCondition(env.NEXT_PUBLIC_SUPABASE_URL === `https://${policy.databaseHost}`);
   }
-  const { store, expires } = await adapters.connect(label, policy, command === 'publish' ? prefix : null);
+  const connection = await adapters.connect(label, policy, command === 'publish' ? prefix : null);
+  const expires = stagingDeadline(connection.expires);
+  const store = stagingStore(connection.store, expires,
+    command === 'publish' ? { writable: prefix, store: connection.store } : undefined);
   await readCurrentExactArchiveObject(store, config.pinned);
   const control = await loadControl(store, config.pinned, 'staging');
   requireCondition(control.cutoverId === cutoverId && control.baselineFinalized === (release.phase === 'post_cutover'));
@@ -114,21 +118,11 @@ export async function executeStagingArchiveRole(commandInput: unknown, policyInp
   requireCondition(claimed.ref.name === claimName && claimed.bytes.equals(claim));
   const current = await readCurrentExactArchiveObject(store, claimed.ref);
   requireCondition(current.bytes.equals(claim) && Date.now() + 50_000 < expires);
-  const source = await adapters.source(archivePrefix(control));
-  let run: string | undefined;
-  const outcome = await runArchive(store, {
-    async begin(positions, includeV1) {
-      requireCondition(!run);
-      run = await source.begin(positions, includeV1);
-      return run;
-    },
-    page(id, cursor) {
-      requireCondition(id === run);
-      return source.page(id, cursor);
-    },
-    cache: (ordinal, digest) => source.cache(ordinal, digest),
-    record: (status, count) => source.record(status, count),
-  }, control);
+  requireWindow(expires);
+  const source = await adapters.source(archivePrefix(control), `https://${policy.databaseHost}`, expires);
+  const scoped = stagingSource(source, expires, release.phase === 'preparation');
+  const outcome = await runArchive(store, scoped.scoped, control);
+  const run = scoped.currentRun();
   requireCondition(run && Date.now() < expires && outcome.status === (release.phase === 'preparation' ? 'inventory' : 'complete'));
   const bytes = encode(submissionSchema.parse({ schema:'audit-staging-archive-submission:1', environment:'staging',
     phase:release.phase, runId:policy.runId, run, cutoverId, control:config.pinned }));

@@ -138,7 +138,7 @@ test('manual and role-separated entries independently replay one synthetic inven
     async begin(positions, includeV1) { assert.deepEqual(positions, {}); assert.equal(includeV1, true); begins++; return run; },
     async page(id) { assert.equal(id, run); return { items: [row], cursor: ['v1', 'global', '0', row.id], more: false }; },
     async cache() {},
-    async record(status, count) { assert.equal(status, 'inventory'); assert.equal(count, '1'); },
+    async record() { assert.fail('legacy success audit must not run'); },
   };
   const runtime: import('./staging-manual-writer.mjs').VerifiedRuntime = {
     async authorize(role) {
@@ -188,7 +188,7 @@ test('manual and role-separated entries independently replay one synthetic inven
   const { executeStagingArchiveRole } = await import('./staging-archive-role.mjs');
   objects.clear();
   const roleEvents: string[] = [];
-  const corePolicy = { ...destination, ref:workflow.ref, commit:head, runNumber:workflow.runNumber, runId:'21',
+  const corePolicy = { ...destination, oidcOrigin:'https://run-actions-3-azure-eastus.actions.githubusercontent.com', ref:workflow.ref, commit:head, runNumber:workflow.runNumber, runId:'21',
     providers:{ writer:'projects/1/locations/global/workloadIdentityPools/synthetic/providers/writer',
       control:'projects/1/locations/global/workloadIdentityPools/synthetic/providers/control',
       verifier:'projects/1/locations/global/workloadIdentityPools/synthetic/providers/verifier' } };

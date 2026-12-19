@@ -11,6 +11,7 @@ const project = z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/);
 const provider = z.string().regex(/^projects\/[1-9][0-9]*\/locations\/global\/workloadIdentityPools\/[a-z0-9-]+\/providers\/[a-z0-9-]+$/);
 export const stagingIdentitySchema = z.strictObject({
   projectId: project,
+  oidcOrigin: z.string().regex(/^https:\/\/run-actions-[1-9][0-9]*-azure-[a-z0-9]+\.actions\.githubusercontent\.com$/),
   providers: z.strictObject({ writer: provider, control: provider, verifier: provider }),
   ref: z.string().regex(/^refs\/heads\/dots\/staging-audit-[a-z0-9-]{1,48}$/),
   commit: z.string().regex(/^[a-f0-9]{40}$/),
@@ -25,6 +26,7 @@ const claimSchema = z.object({
   repository: z.literal(repository), repository_id: z.literal('1124644137'),
   repository_owner_id: z.literal('110275428'), actor_id: z.literal('110275428'),
   event_name: z.literal('workflow_dispatch'), environment: z.string(),
+  runner_environment: z.literal('self-hosted'),
   run_id: z.string(), run_number: z.string(), run_attempt: z.literal('1'),
   ref: z.string(), sha: z.string(), workflow_ref: z.string(), workflow_sha: z.string(),
   exp: z.number().int(), nbf: z.number().int(),
@@ -57,9 +59,16 @@ export async function authenticateStagingRole(role: StagingRole, input: unknown,
     && env.GITHUB_SERVER_URL === 'https://github.com' && env.APP_ENV === 'staging'
     && !env.GCP_SERVICE_ACCOUNT_KEY_JSON && !env.GCP_SERVICE_ACCOUNT_KEY_PATH && !env.GOOGLE_APPLICATION_CREDENTIALS
     && env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
-  const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
-  requireCondition(url.protocol === 'https:' && url.hostname.endsWith('.actions.githubusercontent.com')
-    && !url.username && !url.password && !url.port && !url.hash);
+  // A GitHub-owned suffix alone does not identify the job's token service.
+  // Pin the reviewed runner origin and accept the observed GitHub idtoken
+  // path as-is, without URL path/query normalization or redirects.
+  const base = env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  requireCondition(base.startsWith(`${pin.oidcOrigin}/`));
+  const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+  const endpoint = new RegExp(`^/[0-9]{1,10}//idtoken/${uuid}/${uuid}\\?api-version=2\\.0$`);
+  requireCondition(endpoint.test(base.slice(pin.oidcOrigin.length)));
+  const url = new URL(base);
+  requireCondition(url.origin === pin.oidcOrigin && url.href === base);
   const audience = `https://iam.googleapis.com/${pin.providers[role]}`;
   url.searchParams.set('audience', audience);
   const github = z.object({ value: token }).parse(await request(fetcher, url, {

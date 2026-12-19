@@ -7,6 +7,7 @@ import {
 import {
   archivePrefix, loadControl, readCurrentExactArchiveObject, readPreparationInventory, runArchive,
 } from '../../src/utils/auditArchive/publisher';
+import { stagingDeadline, stagingSource, stagingStore } from './staging-archive-bounds.mjs';
 import { planStagingPreparation } from './staging-preparation-plan.mjs';
 
 type Env = Record<string, string | undefined>;
@@ -58,24 +59,16 @@ async function authorize(runtime: VerifiedRuntime, role: Role, binding: Binding)
   return expiry;
 }
 
-function readOnly(store: ReadStore): Store {
-  return {
-    list: (prefix, cursor) => store.list(prefix, cursor),
-    read: (name, generation, signal) => store.read(name, generation, signal),
-    async create() { throw new Error('audit_independent_reader_write_forbidden'); },
-  };
-}
-
 /** Control operator entry. Its create permission is scoped to the fixed control name. */
 export async function publishStagingPreparationControl(packet: unknown, pin: unknown, runtime: VerifiedRuntime,
   controlStore: Pick<Store, 'create'>, verifier: ReadStore) {
   const { binding, control } = bindingFor(packet, pin);
-  const window = Math.min(await authorize(runtime, 'control', binding), await authorize(runtime, 'verifier', binding));
+  const window = stagingDeadline(Math.min(await authorize(runtime, 'control', binding), await authorize(runtime, 'verifier', binding)));
   const bytes = encode(control);
   requireCondition(Date.now() < window);
-  const saved = await controlStore.create(controlName, bytes);
+  const saved = await stagingStore(verifier, window, { writable:controlName, store:controlStore }).create(controlName, bytes);
   requireCondition(saved.ref.name === controlName && saved.bytes.equals(bytes));
-  const verified = await readCurrentExactArchiveObject(readOnly(verifier), saved.ref);
+  const verified = await readCurrentExactArchiveObject(stagingStore(verifier, window), saved.ref);
   requireCondition(Date.now() < window && verified.bytes.equals(bytes));
   return saved.ref;
 }
@@ -90,34 +83,25 @@ export async function runStagingWriterOnce(packet: unknown, pin: unknown, env: E
     && env.GCP_PROJECT_ID === binding.projectId && config.pinned.name === controlName
     && env.NEXT_PUBLIC_SUPABASE_URL === `https://${binding.databaseHost}`
     && !env.GCP_SERVICE_ACCOUNT_KEY_JSON && !env.GCP_SERVICE_ACCOUNT_KEY_PATH);
-  const window = Math.min(await authorize(runtime, 'writer', binding), await authorize(runtime, 'verifier', binding));
-  const reader = readOnly(verifier);
+  const window = stagingDeadline(Math.min(await authorize(runtime, 'writer', binding), await authorize(runtime, 'verifier', binding)));
+  const reader = stagingStore(verifier, window);
   await readCurrentExactArchiveObject(reader, config.pinned);
   const control = await loadControl(reader, config.pinned, 'staging');
   requireCondition(encode(control).equals(encode(draft)));
-  const claimName = `${archivePrefix(control)}manual-preparation-claim.json`;
+  const prefix = archivePrefix(control);
+  const publication = stagingStore(writer, window, { writable:prefix, store:writer });
+  const claimName = `${prefix}manual-preparation-claim.json`;
   requireCondition(await reader.read(claimName) === null && Date.now() + 40_000 < window);
   const claim = encode({ schema: 'audit-staging-preparation-claim:1', runNumber: binding.runNumber,
     commit: binding.commit, control: config.pinned, nonce: randomUUID() });
-  const saved = await writer.create(claimName, claim);
+  const saved = await publication.create(claimName, claim);
   requireCondition(saved.ref.name === claimName && saved.bytes.equals(claim));
   const witnessedClaim = await readCurrentExactArchiveObject(reader, saved.ref);
   requireCondition(witnessedClaim.bytes.equals(claim) && Date.now() + 40_000 < window);
 
-  let run: string | undefined;
-  const result = await runArchive(writer, {
-    async begin(positions, includeV1) {
-      requireCondition(run === undefined && includeV1 && Date.now() < window);
-      run = await source.begin(positions, includeV1);
-      return run;
-    },
-    page(id, cursor) {
-      requireCondition(run === id && Date.now() < window);
-      return source.page(id, cursor);
-    },
-    cache: (ordinal, digest) => source.cache(ordinal, digest),
-    record: (status, count) => source.record(status, count),
-  }, control);
+  const scoped = stagingSource(source, window, true);
+  const result = await runArchive(publication, scoped.scoped, control);
+  const run = scoped.currentRun();
   requireCondition(run && result.status === 'inventory');
   const savedInventory = await readPreparationInventory(reader, control, run);
   requireCondition(Date.now() < window && savedInventory.v1Count === binding.preservation.v1Count

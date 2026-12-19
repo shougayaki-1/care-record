@@ -28,14 +28,17 @@ async function main() {
     && (process.env.AUDIT_STAGING_PROTECTED_WRITER !== 'true' || !process.env.SUPABASE_SERVICE_ROLE_KEY)) throw new Error();
   const result = await executeStagingArchiveRole(command, await readPrivate(policyPath), await readPrivate(requestPath), process.env, {
     async connect(role, policy, writable) {
-      const { projectId, providers, ref, commit, runNumber, runId } = policy;
-      const auth = await authenticateStagingRole(role, { projectId, providers, ref, commit, runNumber, runId }, process.env);
+      const { projectId, providers, ref, commit, runNumber, runId, oidcOrigin } = policy;
+      const auth = await authenticateStagingRole(role, { projectId, providers, ref, commit, runNumber, runId, oidcOrigin }, process.env);
       return { store: createArchiveStore(policy.bucket, writable, { authClient: auth }), expires: auth.expires };
     },
-    async source(destination) {
+    async source(destination, origin, deadline) {
       // Only the protected writer runtime has this existing server-only REST contract.
-      const { createArchiveSource } = await import('@/utils/auditArchive/source');
-      return createArchiveSource(destination);
+      const { createStagingArchiveSource } = await import('@/utils/auditArchive/source');
+      const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!key || process.env.APP_ENV !== 'staging' || process.env.NEXT_PUBLIC_SUPABASE_URL !== origin
+        || process.env.AUDIT_STAGING_PROTECTED_WRITER !== 'true') throw new Error();
+      return createStagingArchiveSource(destination, origin, key, deadline);
     },
   });
   await writeFile(outputPath, JSON.stringify(result), { mode:0o600, flag:'wx' });

@@ -56,13 +56,13 @@ export function createArchiveStore(bucket: string, writablePrefix: string | null
     return { bytes, ref };
   }
   return {
-    async list(prefix, cursor) {
+    async list(prefix, cursor, signal) {
       const url = new URL(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o`);
       url.searchParams.set('prefix', prefix);
       url.searchParams.set('maxResults', '1000');
       url.searchParams.set('fields', 'items(name),nextPageToken');
       if (cursor) url.searchParams.set('pageToken', cursor);
-      const response = await request(url);
+      const response = await request(url, undefined, signal);
       if (!response.ok) throw new ArchiveFailure('unavailable');
       const body = JSON.parse((await boundedBody(response)).toString()) as { items?: { name: string }[]; nextPageToken?: string };
       if ((body.items && !Array.isArray(body.items)) || (body.nextPageToken && typeof body.nextPageToken !== 'string')) throw new ArchiveFailure('mismatch');

@@ -184,12 +184,12 @@ inventory の結果。v2 検証の成功 receipt、切替・週次の有効化�
   bucket list、control は固定 control の create、verifier は control/archive の get と bucket
   list。既存 Terraform は control prefix 単位の create であるため、手動 control 専用の付与は
   固定 object 条件に狭める。更新・削除・保持緩和権限を付けない。
-- `createArchiveSource` は Staging の REST ホストと専用サーバー設定に結び付け、既存の
-  B RPC（begin/read/cache）と監査追記だけを呼び出す。既存実装は限定 wrapper の
-  service-role 契約を使う。保護された Staging runtime に閉じ、runner に DB 管理資格や
-  backup 用 DSN を渡さない。実環境の狭い認証経路が未整備なら配線を止める。
+- 手動の `createStagingArchiveSource` は監査用 SDK 実装を再利用し、固定 Staging REST
+  ホストの B RPC（begin/read/cache）だけに通信する。専用の保護 runner の実行プロセスに
+  既存 Staging サーバー資格を限定し、通常の GitHub Secrets、共有 runner、Preview、
+  backup 用 DSN に載せない。独立読戻し前の従来の成功監査イベントは発行しない。
 
-この差分に workflow 登録や配備・IAM 変更は含まれない。テストは次の入口で、
+配備・IAM 変更は含まれない。テストは次の入口で、
 plan の CLI に加え、control 発行、1 回の writer、並行呼出し、独立読戻し失敗を検証する。
 
 ```sh
@@ -201,7 +201,7 @@ node --import tsx --test scripts/audit/staging-preparation-plan.test.mts scripts
 `node --conditions=react-server --import tsx scripts/audit/staging-archive.mts <command> <policy> <request> <output>`
 が実環境配線用の入口。policy と request は非公開の通常ファイルで渡す。承認者が runtime
 側に配置する policy で `projectId`、`bucket`、`databaseHost`、`providers`（writer /
-control / verifier を別々に固定）、`ref`、`commit`、`runNumber`、`runId`、`release` を固定する。
+control / verifier を別々に固定）、`ref`、`commit`、`runNumber`、`runId`、`oidcOrigin`、`release` を固定する。
 GitHub 入力や writer の申告を policy に転記しない。
 
 | 順序 | コマンドと固定する入力 | 読戻し条件 |
@@ -220,10 +220,18 @@ runtime 設定は `APP_ENV=staging`、`GCP_PROJECT_ID`、`EXPECTED_GCP_PROJECT_I
 既存のサーバー用 `SUPABASE_SERVICE_ROLE_KEY` を付与する。専用保護 runtime 自体が未整備なら
 外部実行を止める。通常の開発/PR/Preview、共有 runner、バックアップ DSN に代替しない。
 
-GitHub OIDC は既存のランナー用 token URL と bearer を使う。provider の許容 audience は
+GitHub OIDC はランナーが発行した token URL と bearer を使う。送信先は policy の
+`oidcOrigin` に固定した `run-actions-<番号>-azure-<リージョン>.actions.githubusercontent.com`
+の HTTPS origin と、`/<番号>//idtoken/<UUID>/<UUID>?api-version=2.0` の原文が一致する場合だけ。
+別ホストへの転送、リダイレクト、追加 query、広い suffix allowlist は使わない。
+GitHub の公開仕様はランナーが URL を供給すると定めており、URL の形式は固定仕様として
+公開されていない。この経路で観測済みの形式を合成で再現し、実ランナーの形式は別途確認する。
+Actions toolkit は既存の固定依存に含まれないため追加せず、同一 JWT の claims 照合から
+STS・impersonation まで、固定送信先・10秒制限・自動再試行なしの API 呼出しにする。
+provider の許容 audience は
 `https://iam.googleapis.com/<固定 provider>`、issuer は
 `https://token.actions.githubusercontent.com`。repository / owner / actor ID、固定
-`workflow_ref` ・ `workflow_sha`、ref、commit、手動起動の初回試行、固定 run、主体別の
+`workflow_ref` ・ `workflow_sha`、ref、commit、self-hosted の手動起動初回試行、固定 run、主体別の
 保護環境 `staging-audit-writer` / `staging-audit-control` / `staging-audit-verifier` を
 照合する。GCP provider の attribute condition と IAM でも同じ境界を設定し、各 provider の
 principal が対応する SA だけを引き受けられることを適用前に確認する。STS がその JWT を
@@ -232,5 +240,29 @@ principal が対応する SA だけを引き受けられることを適用前に
 
 固定 claim 作成の応答が不明・出力保存に失敗した場合は、DB を再起動せず、別主体で既存
 claim / submission / manifest を照合する。期限切れ、読戻しなし、権限不足、同一 phase の
-再実行は成功にしない。workflow ファイル、runner 割当、保護環境、WIF provider/subject
-binding、実 IAM および実 DB 接続は未設定。この入口は既存の cron に接続しない。
+再実行は成功にしない。認証失効とローカル60秒の早い方を各 Store 操作に適用し、
+DB RPC はさらに1回10秒で打ち切る。DB の送信前に origin・RPC・有効時間を再確認する。
+すでに送った DB/GCS リクエストを取り消せたとは扱わず、不明応答を再送せず別主体で照合する。
+writer の証跡は固定 claim・submission。verifier の読戻し結果を区別して保存する。
+従来の Production publisher の成功監査イベントは従来の入口で発行する。
+
+#### 手動 workflow の運用前確認
+
+`.github/workflows/audit-archive-staging-once.yml` は明示 dispatch 専用。リポジトリ変数
+`AUDIT_STAGING_MANUAL_WORKFLOW_ENABLED=true`、`AUDIT_STAGING_MANUAL_REF`、
+`AUDIT_STAGING_MANUAL_SHA` を固定し、役割別環境で `AUDIT_STAGING_ROLE_ENABLED=true`
+を承認するまで OFF。GitHub のデフォルトブランチに workflow を反映する作業も別途必要。
+
+- 3つの runner group `care-record-audit-staging-{control,writer,verifier}` を、当該 workflow
+  と承認済み ref に限定する。保護環境 `staging-audit-{control,writer,verifier}` の required
+  reviewers と branch 制限を設定し、通常の公開 PR ジョブ、他リポジトリ、共有 runner
+  から group・承認資料・資格情報を使えない設定を独立確認する。制限を強制できない
+  GitHub 設定では enable しない。
+- GitHub と GCP の発行条件で repository / owner / actor ID、role 固有の environment と
+  subject、ref、workflow、issuer、audience、self-hosted を照合する。保護 runner は Linux、
+  Node 24 と検証済みの npm キャッシュを用意し、承認者が run ID ごとに
+  `/run/care-record/audit-staging/<runId>/policy.json` と `request.json` を mode 0600 で
+  保護配置する。結果は同ディレクトリの `result.json` のみ。workflow はアップロードしない。
+- runner 割当、保護環境、WIF provider/subject binding、実 IAM、実 token URL と REST 接続の
+  互換性は未確認。writer の DB 接続資格はこの workflow の変数・入力で付与しない。
+  既存の cron や Production へ接続するトリガーは設けない。
