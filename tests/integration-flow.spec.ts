@@ -4,10 +4,11 @@ import { acceptTerms, generateUser, setupNewOrg, clickMenu, logout, login, regis
 test.describe('統合フロー', () => {
   test.slow();
 
-  test('招待から記録・承認までの一連の流れ', async ({ page }) => {
+  test('招待から記録・承認・退会後の記録保全までの一連の流れ', async ({ page }) => {
     const admin = generateUser();
     const staffEmail = `staff-${Date.now()}@example.com`;
     const staffName = '新人ヘルパー';
+    const staffPassword = 'Test!1234';
     const roleName = '記録スタッフ';
 
     // ----------------------------------------------------
@@ -61,7 +62,7 @@ test.describe('統合フロー', () => {
     // 「新規登録して参加」ボタンからルートのログイン/登録画面へ遷移する。
     await page.goto(inviteUrl);
     await page.getByRole('button', { name: '新規登録して参加' }).click();
-    await signUp(page, staffEmail, 'Test!1234');
+    await signUp(page, staffEmail, staffPassword);
     await acceptTerms(page);
 
     // 5. セットアップ（参加フロー）。氏名はトリガー補完によりスキップされることがある
@@ -115,6 +116,31 @@ test.describe('統合フロー', () => {
     await expect(pendingOnly).toBeChecked();
     await expect(page.getByText('検索結果: 0 件', { exact: true })).toBeVisible();
     await pendingOnly.uncheck();
+    await page.getByRole('combobox', { name: /^ステータス / }).click();
+    await page.getByRole('option', { name: '承認済', exact: true }).click();
+    await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(staffName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+
+    // 10. テスト用スタッフが通常の画面とパスワード再認証で退会する。
+    await logout(page);
+    await login(page, staffEmail, staffPassword);
+    await page.goto('/app/profile');
+    await expect(page.getByRole('heading', { name: 'アカウント設定' })).toBeVisible();
+    await page.getByRole('button', { name: '退会する', exact: true }).click();
+    const retireDialog = page.getByRole('dialog', { name: 'アカウントの退会' });
+    await retireDialog.getByRole('button', { name: '退会する', exact: true }).click();
+    const reauth = page.getByRole('dialog', { name: '本人確認' });
+    await reauth.getByLabel('現在のパスワード').fill(staffPassword);
+    await reauth.getByRole('button', { name: '本人確認する' }).click();
+    await expect(page).toHaveURL(url => url.pathname === '/', { timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible();
+
+    // 11. 承認済みの提供記録は、退会後も元の事業所のオーナーが閲覧できる。
+    await login(page, admin.email, admin.password);
+    await clickMenu(page, '未承認・差戻し');
+    const retiredPendingOnly = page.getByRole('switch', { name: '未承認・差戻しのみ' });
+    await expect(retiredPendingOnly).toBeChecked();
+    await retiredPendingOnly.uncheck();
     await page.getByRole('combobox', { name: /^ステータス / }).click();
     await page.getByRole('option', { name: '承認済', exact: true }).click();
     await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20000 });
