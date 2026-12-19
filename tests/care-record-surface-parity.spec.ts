@@ -1,0 +1,204 @@
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { createServerClient } from '@supabase/ssr';
+import { e2eApiPath, e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
+import type { Database } from '../src/types/database.generated';
+import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
+
+test.use({ timezoneId: 'Asia/Tokyo' });
+
+async function ordinaryApi(page: Page, expectedEmail: string) {
+  const endpoint = `${e2eAppOrigin}${e2eApiPath}`;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (process.env.E2E_TEST_ENV !== 'true' || process.env.APP_ENV !== 'test'
+    || process.env.NEXT_PUBLIC_SUPABASE_URL !== endpoint || !anonKey) {
+    throw new Error('This test requires the runner-controlled loopback Supabase endpoint.');
+  }
+
+  // Reuse this test's already signed-in local session with the standard SSR
+  // adapter. Do not create an admin session, change session state, or log cookies.
+  const api = createServerClient<Database>(endpoint, anonKey, {
+    cookies: {
+      getAll: async () => page.context().cookies(e2eAppOrigin),
+      setAll: () => { throw new Error('This comparison must not change the browser session.'); },
+    },
+    global: {
+      fetch: (input, init) => {
+        const target = new URL(input instanceof Request ? input.url : input);
+        if (target.origin !== e2eAppOrigin || !target.pathname.startsWith(`${e2eApiPath}/`)
+          || target.username || target.password) {
+          throw new Error('A request outside the disposable Supabase rewrite was blocked.');
+        }
+        return fetch(input, { ...init, redirect: 'error' });
+      },
+    },
+  });
+
+  const identity = await api.auth.getUser();
+  expect(Boolean(identity.error), 'owner must still have a genuine session').toBe(false);
+  expect(identity.data.user?.email).toBe(expectedEmail);
+  const actorId = identity.data.user?.id;
+  if (!actorId) throw new Error('The fixture must have a stable authenticated identity.');
+  return { api, actorId };
+}
+
+type FixtureApi = Awaited<ReturnType<typeof ordinaryApi>>['api'];
+
+async function fixtureClient(api: FixtureApi, clientName: string) {
+  const client = await api.from('clients').select('id, organization_id').eq('name', clientName).single();
+  expect(client.error?.code ?? null, 'read the fixture client through normal REST').toBeNull();
+  const orgId = client.data?.organization_id;
+  const clientId = client.data?.id;
+  if (!orgId || !clientId) throw new Error('The visible fixture client must identify its organization.');
+
+  return { orgId, clientId };
+}
+
+async function localDate(page: Page) {
+  return await page.evaluate(() => {
+    const date = new Date();
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  });
+}
+
+test('同じ合成記録の送信・承認を画面と認証済みREST/RPCで照合できる', async ({ page }) => {
+  test.slow();
+  const owner = generateUser();
+  const clientName = '経路照合用の合成利用者';
+  await setupNewOrg(page, owner);
+  await registerStaff(page, owner.name, owner.email);
+  await registerClient(page, clientName);
+  await clickMenu(page, '記録を作成');
+  await page.getByText(`${clientName} 様`, { exact: true }).click();
+  await expect(page.getByRole('heading', { name: `${clientName} 様` })).toBeVisible();
+  const date = await localDate(page);
+  await page.getByLabel('開始日時', { exact: true }).fill(`${date}T08:00`);
+  await page.getByLabel('終了日時', { exact: true }).fill(`${date}T09:00`);
+  await page.getByLabel('サービス提供').fill('1');
+  await page.getByLabel('精算額').fill('0');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  await page.getByRole('button', { name: '送信する', exact: true }).click();
+  await expect(page.getByText('記録を送信しました')).toBeVisible({ timeout: 20_000 });
+
+  const { api } = await ordinaryApi(page, owner.email);
+  const { orgId, clientId } = await fixtureClient(api, clientName);
+  const reports = await api.from('reports').select('id, status').eq('client_id', clientId).single();
+  expect(reports.error?.code ?? null, 'read the exact Action-created report through normal REST').toBeNull();
+  expect(reports.data?.status).toBe('pending');
+  const reportId = reports.data?.id;
+  if (!reportId) throw new Error('The submitted synthetic report must have a stable identifier.');
+
+  const approval = await api.rpc('transition_reports_authorized', {
+    p_organization_id: orgId, p_report_ids: [reportId], p_transition: 'approve',
+  });
+  expect(approval.error?.code ?? null, 'use the supported approval RPC as the same authenticated owner').toBeNull();
+  const approved = await api.from('reports').select('id, status').eq('id', reportId).single();
+  expect(approved.error?.code ?? null, 'read the approved state through authenticated REST').toBeNull();
+  expect(approved.data).toEqual({ id: reportId, status: 'approved' });
+
+  await clickMenu(page, '未承認・差戻し');
+  const pendingOnly = page.getByRole('switch', { name: '未承認・差戻しのみ' });
+  await expect(pendingOnly).toBeChecked();
+  await pendingOnly.uncheck();
+  await page.getByRole('combobox', { name: /^ステータス / }).click();
+  await page.getByRole('option', { name: '承認済', exact: true }).click();
+  await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(clientName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+});
+
+test('同じシフトを通常RPCで作成・編集し、認証済みRESTとシフト画面で照合できる', async ({ page }) => {
+  test.slow();
+  const owner = generateUser();
+  const clientName = 'シフト経路照合用の合成利用者';
+  await setupNewOrg(page, owner);
+  await registerClient(page, clientName);
+  await registerStaff(page, owner.name, owner.email);
+  const { api, actorId } = await ordinaryApi(page, owner.email);
+  const { orgId, clientId } = await fixtureClient(api, clientName);
+  const staff = await api.from('staffs').select('id').eq('organization_id', orgId).eq('user_id', actorId).single();
+  expect(staff.error?.code ?? null, 'read the owner’s linked fixture staff').toBeNull();
+  const staffId = staff.data?.id;
+  if (!staffId) throw new Error('The fixture owner must be linked to a staff member.');
+  const serviceType = await api.rpc('create_service_type_atomic', {
+    p_organization_id: orgId, p_name: 'シフト経路照合用の合成サービス',
+  });
+  expect(serviceType.error?.code ?? null, 'create the fixture service type through the normal owner contract').toBeNull();
+  const serviceTypeId = serviceType.data;
+  if (!serviceTypeId) throw new Error('The fixture service type must have a stable identifier.');
+
+  const date = await localDate(page);
+  const makeSchedule = (start: string, end: string) => {
+    const start_at = `${date}T${start}:00+09:00`;
+    const end_at = `${date}T${end}:00+09:00`;
+    return { start_at, end_at, segments: [{ start_at, end_at, service_type_id: serviceTypeId, staffs: [{ staff_id: staffId }] }] };
+  };
+  const first = makeSchedule('09:00', '10:00');
+  const creation = await api.rpc('create_shift_with_segments_atomic', {
+    p_org_id: orgId,
+    p_payload: { client_id: clientId, title: '合成シフト', status: 'published', ...first },
+  });
+  expect(creation.error?.code ?? null, 'create the synthetic shift through the documented RPC').toBeNull();
+  const shiftId = creation.data;
+  if (!shiftId) throw new Error('The normal RPC must return the stable shift ID.');
+  const readShift = async () => {
+    const result = await api.from('shifts').select('id, client_id, start_at, end_at').eq('id', shiftId).single();
+    expect(result.error?.code ?? null, 'read the same shift using ordinary REST').toBeNull();
+    expect(result.data?.id).toBe(shiftId);
+    expect(result.data?.client_id).toBe(clientId);
+    return result.data;
+  };
+  const firstRead = await readShift();
+  expect(Date.parse(firstRead?.start_at ?? '')).toBe(Date.parse(first.start_at));
+
+  const { segments, ...updated } = makeSchedule('09:30', '10:30');
+  const edit = await api.rpc('update_shift_with_segments_atomic', {
+    p_org_id: orgId, p_shift_id: shiftId, p_update: updated, p_segments: segments,
+  });
+  expect(edit.error?.code ?? null, 'edit the same shift through the normal RPC').toBeNull();
+  expect(edit.data).toEqual([{ id: shiftId, organization_id: orgId }]);
+  const updatedRead = await readShift();
+  expect(Date.parse(updatedRead?.start_at ?? '')).toBe(Date.parse(updated.start_at));
+  expect(Date.parse(updatedRead?.end_at ?? '')).toBe(Date.parse(updated.end_at));
+
+  const query = new URLSearchParams({ shiftId, start: updated.start_at, month: date.slice(0, 7) });
+  await page.goto(`/app/shifts/manage?${query}`);
+  const dialog = page.getByRole('dialog', { name: '単発シフトの編集・詳細' });
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByLabel('開始日時', { exact: true }).first()).toHaveValue(`${date}T09:30`);
+  await expect(dialog.getByLabel('終了日時', { exact: true }).first()).toHaveValue(`${date}T10:30`);
+});
+
+test('同じ内勤記録を通常RPCで作成し、認証済みRESTと履歴で照合できる', async ({ page }) => {
+  test.slow();
+  const owner = generateUser();
+  const clientName = '内勤経路照合用の合成利用者';
+  const title = '内勤経路照合用の会議';
+  await setupNewOrg(page, owner);
+  await registerClient(page, clientName);
+  await registerStaff(page, owner.name, owner.email);
+  const { api, actorId } = await ordinaryApi(page, owner.email);
+  const { orgId } = await fixtureClient(api, clientName);
+  const staff = await api.from('staffs').select('id').eq('organization_id', orgId).eq('user_id', actorId).single();
+  expect(staff.error?.code ?? null, 'read the owner’s linked fixture staff').toBeNull();
+  const staffId = staff.data?.id;
+  if (!staffId) throw new Error('The fixture owner must be linked to a staff member.');
+  const date = await localDate(page);
+  const created = await api.rpc('save_internal_work_idempotent', {
+    p_organization_id: orgId, p_staff_id: staffId, p_idempotency_key: randomUUID(),
+    p_title: title, p_work_type: 'meeting', p_start_at: `${date}T11:00:00+09:00`,
+    p_end_at: `${date}T12:00:00+09:00`, p_work_hours: 1, p_note: '',
+  });
+  expect(created.error?.code ?? null, 'create synthetic internal work through the normal RPC').toBeNull();
+  const receipt = created.data;
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || typeof receipt.id !== 'string') {
+    throw new Error('The normal internal-work RPC must return a stable fixture ID.');
+  }
+  const record = await api.from('internal_work_records').select('id, staff_id, title, status').eq('id', receipt.id).single();
+  expect(record.error?.code ?? null, 'read the exact RPC-created internal work using ordinary REST').toBeNull();
+  expect(record.data).toEqual({ id: receipt.id, staff_id: staffId, title, status: 'pending' });
+
+  await page.goto('/app/history');
+  const card = page.locator(`[data-record-key="internal:${receipt.id}"]`);
+  await expect(card.getByText(title, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByText('内勤記録', { exact: true })).toBeVisible();
+});
