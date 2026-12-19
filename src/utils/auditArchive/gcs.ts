@@ -1,6 +1,7 @@
 import 'server-only';
 import { getStorage } from '@/utils/gcs/upload';
-import { ArchiveFailure, MAX_BYTES, decimal, sha256, type Store, type ObjectRef } from './contracts';
+import type { Storage } from '@google-cloud/storage';
+import { ArchiveFailure, MAX_BYTES, decimal, requireActive, sha256, type Store, type ObjectRef } from './contracts';
 
 // The installed storage SDK coerces File({generation: string}) to Number.
 // Use authenticated JSON API requests to preserve the decimal generation verbatim.
@@ -20,18 +21,23 @@ export async function boundedBody(response: Response): Promise<Buffer> {
   } finally { await reader.cancel(); }
   return Buffer.concat(parts);
 }
-export function createArchiveStore(bucket: string, writablePrefix: string): Store {
-  const storage = getStorage();
-  async function request(url: URL, init?: RequestInit) {
+export function createArchiveStore(bucket: string, writablePrefix: string, storage: Storage = getStorage()): Store {
+  async function request(url: URL, init?: RequestInit, signal?: AbortSignal) {
+    requireActive(signal);
     const auth = await storage.authClient.getRequestHeaders(url.toString());
+    // The SDK header lookup cannot accept a signal, so check again before I/O.
+    requireActive(signal);
     const headers = new Headers(init?.headers);
     for (const [key, value] of Object.entries(auth)) headers.set(key, value);
-    return fetch(url, { ...init, headers, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000) });
+    const timeout = AbortSignal.timeout(10_000);
+    return fetch(url, { ...init, headers, cache: 'no-store', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   }
-  async function read(name: string, generation?: string) {
+  async function read(name: string, generation?: string, signal?: AbortSignal) {
     const url = new URL(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(name)}`);
     if (generation) url.searchParams.set('generation', decimal.parse(generation));
-    const metadata = await request(url);
+    const metadata = await request(url, undefined, signal);
+    requireActive(signal);
     if (metadata.status === 404) return null;
     if (!metadata.ok) throw new ArchiveFailure('unavailable');
     const meta = JSON.parse((await boundedBody(metadata)).toString()) as Record<string, unknown>;
@@ -40,9 +46,10 @@ export function createArchiveStore(bucket: string, writablePrefix: string): Stor
     if ((generation && generation !== exactGeneration) || BigInt(size) > BigInt(MAX_BYTES)) throw new ArchiveFailure('mismatch');
     url.searchParams.set('generation', exactGeneration);
     url.searchParams.set('alt', 'media');
-    const content = await request(url);
+    const content = await request(url, undefined, signal);
     if (!content.ok) throw new ArchiveFailure('unavailable');
     const bytes = await boundedBody(content);
+    requireActive(signal);
     if (BigInt(bytes.length) !== BigInt(size)) throw new ArchiveFailure('mismatch');
     const ref: ObjectRef = { name, generation: exactGeneration, size, digest: sha256(bytes) };
     return { bytes, ref };
@@ -63,21 +70,24 @@ export function createArchiveStore(bucket: string, writablePrefix: string): Stor
       return { names, cursor: body.nextPageToken };
     },
     read,
-    async create(name, bytes) {
+    async create(name, bytes, signal) {
+      requireActive(signal);
       if (!name.startsWith(writablePrefix) || bytes.length > MAX_BYTES) throw new ArchiveFailure('mismatch');
       const url = new URL(`https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o`);
       url.searchParams.set('uploadType', 'media');
       url.searchParams.set('name', name);
       url.searchParams.set('ifGenerationMatch', '0');
       try {
-        const response = await request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: new Uint8Array(bytes) });
+        const response = await request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: new Uint8Array(bytes) }, signal);
         // 412 is a competing publisher or retry, never permission to overwrite.
         if (!response.ok && response.status !== 412) throw new ArchiveFailure('unavailable');
         await boundedBody(response);
       } catch {
-        // An ambiguous upload may have committed. Always reconcile exact bytes.
+        // An ambiguous upload may have committed. Reconcile only with an active budget.
       }
-      const saved = await read(name);
+      requireActive(signal);
+      const saved = await read(name, undefined, signal);
+      requireActive(signal);
       if (!saved) throw new ArchiveFailure('unavailable');
       return saved;
     },

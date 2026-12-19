@@ -62,7 +62,9 @@
       "dots/issue-155-http-session-boundary": false,
       "dots/issue-213-report-image-upload-contract": false,
       "dots/issue-213-report-image-recovery": false,
-      "dots/issue-213-report-image-writer-prototype": false
+      "dots/issue-213-report-image-writer-prototype": false,
+      "dots/audit-verification-receipt-deadline": false,
+      "dots/issue-152-weekly-audit-integration": false
     }
   }
 }
