@@ -9,7 +9,7 @@ import { createHash } from 'crypto';
 import type { Database } from '@/types/database.generated';
 import { ExpectedActionError, sanitizeDbError } from '@/utils/errors';
 import { decodeJwtSessionId } from '@/utils/jwt';
-import { SESSION_ABSOLUTE_HOURS, SESSION_IDLE_MINUTES } from '@/utils/authConstants';
+import { SESSION_ABSOLUTE_HOURS, SESSION_IDLE_MS } from '@/utils/authConstants';
 import {
   mergePermissions,
   FULL_PERMISSIONS,
@@ -114,44 +114,69 @@ export async function registerSessionActivity(session: Session): Promise<string>
                 .maybeSingle();
             if (!existingError && existing) return authSessionId;
         }
-        console.error('[auth] registerSessionActivity failed:', error.message, 'authSessionId:', authSessionId, 'userId:', session.user.id);
         throw sanitizeDbError(error, 'auth.register-session');
     }
-    console.log('[auth] Session activity registered. authSessionId:', authSessionId, 'userId:', session.user.id);
     return authSessionId;
 }
 
-/** ユーザー操作を検証した上で、現在のセッション活動時刻を更新する。 */
+function getSessionActivityWindow() {
+    const time = Date.now();
+    return { now: new Date(time).toISOString(), idleCutoff: new Date(time - SESSION_IDLE_MS).toISOString() };
+}
+
+/** ユーザー操作を検証した上で、有効な現在のセッション活動時刻だけを更新する。 */
 export async function touchCurrentSession(): Promise<{ userId: string; sessionId: string }> {
     const context = await getVerifiedAuthContext();
-    const now = new Date().toISOString();
+    const { now, idleCutoff } = getSessionActivityWindow();
     const { data, error } = await supabaseAdmin
         .from('user_session_activity')
         .update({ last_activity: now })
         .eq('auth_session_id', context.authSessionId)
         .eq('user_id', context.id)
         .is('revoked_at', null)
+        .gte('last_activity', idleCutoff)
+        .lte('last_activity', now)
         .gt('absolute_expires_at', now)
-        .select('session_hash')
+        .select('auth_session_id')
         .maybeSingle();
-    if (error) throw sanitizeDbError(error, 'auth.session');
-    if (!data) throw new ExpectedActionError('SESSION_EXPIRED', 'セッションの有効期限が切れています');
+    if (error) throw new Error('セッションの活動時刻を確認できません');
+    if (!data) {
+        // 別のheartbeatが先に新しい時刻を記録していれば、その時刻を上書きしない。
+        // 現時点でも有効な同一セッションを読めた場合だけ、更新不要として扱う。
+        const current = getSessionActivityWindow();
+        const { data: newer, error: readError } = await supabaseAdmin
+            .from('user_session_activity')
+            .select('auth_session_id')
+            .eq('auth_session_id', context.authSessionId)
+            .eq('user_id', context.id)
+            .is('revoked_at', null)
+            .gt('last_activity', now)
+            .gte('last_activity', current.idleCutoff)
+            .gt('absolute_expires_at', current.now)
+            .maybeSingle();
+        if (readError) throw new Error('セッションの活動時刻を確認できません');
+        if (!newer) throw new ExpectedActionError('SESSION_EXPIRED', 'セッションの有効期限が切れています');
+    }
     return { userId: context.id, sessionId: context.authSessionId };
 }
 
-export async function revokeCurrentSession(): Promise<void> {
+export async function revokeCurrentSession(): Promise<{ userId: string; sessionId: string } | null> {
     const context = await getVerifiedAuthContext();
-    await supabaseAdmin.from('user_session_activity')
+    const { data, error } = await supabaseAdmin.from('user_session_activity')
         .update({ revoked_at: new Date().toISOString() })
         .eq('auth_session_id', context.authSessionId)
-        .eq('user_id', context.id);
+        .eq('user_id', context.id)
+        .is('revoked_at', null)
+        .select('auth_session_id')
+        .maybeSingle();
+    if (error) throw new Error('セッションの失効を確認できません');
+    return data ? { userId: context.id, sessionId: context.authSessionId } : null;
 }
 
 /** 認証と、改ざんできないサーバー側のアイドル・絶対有効期限を検証する。 */
 export async function getAuthedUser(): Promise<{ id: string; email?: string; sessionId: string }> {
     const context = await getVerifiedAuthContext();
-    const idleCutoff = new Date(Date.now() - SESSION_IDLE_MINUTES * 60 * 1000).toISOString();
-    const now = new Date().toISOString();
+    const { now, idleCutoff } = getSessionActivityWindow();
     const { data, error } = await supabaseAdmin
         .from('user_session_activity')
         .select('session_hash')
@@ -176,8 +201,7 @@ export async function getAuthedUserFromAccessToken(
     if (!user) throw new ExpectedActionError('UNAUTHENTICATED', '認証が必要です');
 
     const sessionId = getAuthSessionId(accessToken);
-    const idleCutoff = new Date(Date.now() - SESSION_IDLE_MINUTES * 60 * 1000).toISOString();
-    const now = new Date().toISOString();
+    const { now, idleCutoff } = getSessionActivityWindow();
     const { data: activity, error: activityError } = await supabaseAdmin
         .from('user_session_activity')
         .select('session_hash')

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { serializeError } from './log';
 import { getSafeExternalErrorDetails, logExternalError, sanitizeDbError, ExpectedActionError, UserFacingError, withSafeError } from './errors';
 
 vi.mock('./log', async (importOriginal) => {
@@ -15,14 +14,14 @@ afterEach(() => {
 });
 
 describe('sanitizeDbError', () => {
-  it('logs the original error with context and returns only the generic message', async () => {
+  it('logs only the database error classification and returns the generic message', async () => {
     const { logError } = await import('./log');
-    const originalError = new Error('relation private_table does not exist');
+    const originalError = { code: '23505', message: 'synthetic DB message', details: 'synthetic row detail' };
 
     const result = sanitizeDbError(originalError, 'loadPrivateData');
 
     expect(result).toEqual(new Error(GENERIC_MESSAGE));
-    expect(logError).toHaveBeenCalledWith('[db:loadPrivateData]', { organizationId: undefined, error: serializeError(originalError) });
+    expect(logError).toHaveBeenCalledWith('[db:loadPrivateData]', { organizationId: undefined, code: 'DATABASE_ERROR' });
   });
 
   it('attaches organizationId when provided', async () => {
@@ -31,7 +30,7 @@ describe('sanitizeDbError', () => {
 
     sanitizeDbError(originalError, 'loadPrivateData', { organizationId: 'org-1' });
 
-    expect(logError).toHaveBeenCalledWith('[db:loadPrivateData]', { organizationId: 'org-1', error: serializeError(originalError) });
+    expect(logError).toHaveBeenCalledWith('[db:loadPrivateData]', { organizationId: 'org-1', code: 'DATABASE_ERROR' });
   });
 });
 
@@ -69,24 +68,24 @@ describe('withSafeError', () => {
     })).rejects.toThrow(GENERIC_MESSAGE);
   });
 
-  it('hides an unexpected Error and logs the original value', async () => {
+  it('hides an unexpected Error and logs a fixed classification', async () => {
     const { logError } = await import('./log');
     const originalError = new Error('password authentication failed for database');
 
     await expect(withSafeError('unexpected', async () => {
       throw originalError;
     })).rejects.toThrow(GENERIC_MESSAGE);
-    expect(logError).toHaveBeenCalledWith('[action:unexpected]', { organizationId: undefined, error: serializeError(originalError) });
+    expect(logError).toHaveBeenCalledWith('[action:unexpected]', { organizationId: undefined, code: 'UNEXPECTED_ERROR' });
   });
 
-  it('hides a non-Error throw and logs the original value', async () => {
+  it('hides a non-Error throw and logs a fixed classification', async () => {
     const { logError } = await import('./log');
     const originalError = { database: 'secret detail' };
 
     await expect(withSafeError('nonError', async () => {
       throw originalError;
     })).rejects.toThrow(GENERIC_MESSAGE);
-    expect(logError).toHaveBeenCalledWith('[action:nonError]', { organizationId: undefined, error: serializeError(originalError) });
+    expect(logError).toHaveBeenCalledWith('[action:nonError]', { organizationId: undefined, code: 'UNEXPECTED_ERROR' });
   });
 
   it('attaches organizationId when provided', async () => {
@@ -96,7 +95,7 @@ describe('withSafeError', () => {
     await expect(withSafeError('unexpected', async () => {
       throw originalError;
     }, { organizationId: 'org-1' })).rejects.toThrow(GENERIC_MESSAGE);
-    expect(logError).toHaveBeenCalledWith('[action:unexpected]', { organizationId: 'org-1', error: serializeError(originalError) });
+    expect(logError).toHaveBeenCalledWith('[action:unexpected]', { organizationId: 'org-1', code: 'UNEXPECTED_ERROR' });
   });
 });
 

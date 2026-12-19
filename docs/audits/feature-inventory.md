@@ -180,7 +180,7 @@
 
 | 項目 | 現行経路・根拠 |
 |---|---|
-| Route / UI | `/app/logs` `src/app/app/logs/page.tsx:38`、Supabase監査/Cloud Loggingタブ、期間検索、CSV（`:63/78`）。 |
+| Route / UI | `/app/logs` `src/app/app/logs/page.tsx:38`、Supabase監査/Cloud Loggingタブ。監査タブは期間検索・CSV。Cloud Loggingタブは事業所内の日時・重大度のみで、ログ本文検索は提供しない。 |
 | Actions / API | `src/app/actions/organization.ts:144/164/228` `getAuditLogs/exportAuditLogsCsv/listCloudLogEntries`。定期保全 `/api/cron/archive-audit`（`route.ts:17`）。 |
 | RPC / Tables | 独立監査RPCなし。`audit_events`、`profiles`、`audit_archive_checkpoints`。DB chain triggerは `20260630235959_init.sql:258/2313`、更新削除禁止は`:754/2317`。外部保全はGCSまたはHMAC endpoint（archive route`:41/52`）。 |
 | Permission | 閲覧/出力Actionは `management.auditLogs`、組織filter。archiveはcron secret+監査用service role。 |
