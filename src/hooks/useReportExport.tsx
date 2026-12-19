@@ -8,7 +8,7 @@ import { callGasApi } from '@/app/actions/gas';
 import { auditReportExport } from '@/app/actions/reports';
 import { updateClientGoogleLink } from '@/app/actions/clients';
 import { buildReportsCsv, buildTravelSettlementCsv, getReportData, getReportHelperNames as getExportHelperNames } from '@/utils/reportsExport';
-import { snapshotExportReports, loadReportValues, loadExportTemplates, loadPdfTemplate, type Report, type ExportReport } from '@/utils/reportExportData';
+import { snapshotExportReports, loadReportValues, loadExportTemplates, loadPdfTemplates, type Report, type ExportReport } from '@/utils/reportExportData';
 import { buildGasReportOutput } from '@/utils/reportGasExport';
 import { downloadBlob } from '@/utils/downloadBlob';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -81,10 +81,10 @@ export function useReportExport({ organizationId, reports, selected, filterShift
     try {
       await readActionResult(auditReportExport(organizationId!, targetReports.map((report) => report.id), 'pdf'));
       const exportReports = await loadReportValues(targetReports);
-      const pdfReports = await Promise.all(exportReports.map(async (report) => {
+      const templates = await loadPdfTemplates(exportReports.map((report) => report.clients.id));
+      const pdfReports = exportReports.map((report) => {
         const data = getReportData(report);
         if (!data) throw new Error('Export report body is missing');
-        const template = await loadPdfTemplate(report.clients.id);
 
         const pdfData: PdfReportData = {
           id: report.id,
@@ -92,10 +92,10 @@ export function useReportExport({ organizationId, reports, selected, filterShift
           helperName: getExportHelperNames(report),
           startAt: report.start_at, endAt: report.end_at,
           data: data,
-          template
+          template: templates.get(report.clients.id) ?? [],
         };
         return { reportId: report.id, report, pdfData };
-      }));
+      });
 
       const validReports = pdfReports.map(({ pdfData }) => pdfData);
 
