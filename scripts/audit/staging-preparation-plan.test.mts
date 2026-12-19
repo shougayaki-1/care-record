@@ -92,7 +92,7 @@ test('CLI is bounded, emits fixed summaries only and never prints draft, identif
   }
 });
 
-test('manual entry persists and independently replays one synthetic inventory', async () => {
+test('manual and role-separated entries independently replay one synthetic inventory', async () => {
   const { publishStagingPreparationControl, runStagingWriterOnce } = await import('./staging-manual-writer.mjs');
   const { encode, sha256 } = await import('../../src/utils/auditArchive/contracts');
   type Store = import('../../src/utils/auditArchive/contracts').Store;
@@ -182,4 +182,44 @@ test('manual entry persists and independently replays one synthetic inventory', 
   assert(reads.some(name => name.includes('/chunks/')));
   assert.equal(begins, 2);
   await assert.rejects(invoke());
+
+  // Exercise the same role commands wired into the protected CLI, with
+  // separate synthetic control, writer and verifier boundaries.
+  const { executeStagingArchiveRole } = await import('./staging-archive-role.mjs');
+  objects.clear();
+  const roleEvents: string[] = [];
+  const corePolicy = { ...destination, ref:workflow.ref, commit:head, runNumber:workflow.runNumber, runId:'21',
+    providers:{ writer:'projects/1/locations/global/workloadIdentityPools/synthetic/providers/writer',
+      control:'projects/1/locations/global/workloadIdentityPools/synthetic/providers/control',
+      verifier:'projects/1/locations/global/workloadIdentityPools/synthetic/providers/verifier' } };
+  const preparation = { phase:'preparation', preservation:pin.preservation };
+  const activeEnv = { ...env, AUDIT_STAGING_MANUAL_ENABLED:'true' };
+  const adapters: Parameters<typeof executeStagingArchiveRole>[4] = {
+    async connect(role, _policy, scope) {
+      roleEvents.push(role);
+      const roleStore: Store = {
+        list:(prefix,cursor) => verifier.list(prefix,cursor),
+        read:(name,generation) => role==='verifier' ? verifier.read(name,generation) : store.read(name,generation),
+        async create(name, bytes) {
+          assert(scope && name.startsWith(scope));
+          return store.create(name,bytes);
+        },
+      };
+      return { store:roleStore,expires:Date.now()+120_000 };
+    },
+    async source() { return source; },
+  };
+  const submittedControl = await executeStagingArchiveRole('issue-control',
+    { ...corePolicy,release:{ ...preparation,control:null } },input,activeEnv,adapters);
+  assert.equal(submittedControl.status,'control_submitted');
+  const approved = submittedControl.ref;
+  const policy = { ...corePolicy,release:{ ...preparation,control:approved },expectedWriterRunId:'21' };
+  const fixedEnv = { ...activeEnv,AUDIT_CONTROL_GENERATION:approved.generation,AUDIT_CONTROL_SIZE:approved.size,
+    AUDIT_CONTROL_SHA256:approved.digest };
+  const submission = await executeStagingArchiveRole('publish',policy,input,fixedEnv,adapters);
+  assert.equal(submission.status,'writer_submitted_for_independent_readback');
+  const outcome = await executeStagingArchiveRole('read-back',policy,submission.ref,fixedEnv,adapters);
+  assert.equal(outcome.status,'staging_inventory_read_back');
+  assert.deepEqual(roleEvents,['control','writer','verifier']);
+  assert.equal(begins,3);
 });
