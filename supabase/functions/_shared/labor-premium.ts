@@ -14,6 +14,12 @@ export type LaborPremiumType = {
   variable_overtime_threshold_hours?: number | null;
 };
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1_000;
+
+function jstCalendarDate(instantMs: number): Date {
+  return new Date(instantMs + JST_OFFSET_MS);
+}
+
 /** Count minutes of [start, end) interval that fall inside a time window.
  *  If nightStartHour > nightEndHour, the window crosses midnight (e.g. 22–5). */
 export function getNightMinutes(
@@ -21,14 +27,12 @@ export function getNightMinutes(
   nightStartHour: number, nightEndHour: number
 ): number {
   let minutes = 0;
-  const cur = new Date(start);
-  while (cur < end) {
-    const h = cur.getHours();
+  for (let instant = start.getTime(); instant < end.getTime(); instant += 60_000) {
+    const h = jstCalendarDate(instant).getUTCHours();
     const inWindow = nightStartHour > nightEndHour
       ? (h >= nightStartHour || h < nightEndHour)
       : (h >= nightStartHour && h < nightEndHour);
     if (inWindow) minutes++;
-    cur.setMinutes(cur.getMinutes() + 1);
   }
   return minutes;
 }
@@ -111,8 +115,9 @@ export function calcPremiumMinutesByType(
   return 0;
 }
 
-function getISOWeekKey(date: Date): string {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+function getISOWeekKey(jstDate: Date): string {
+  const d = new Date(jstDate.getTime());
+  d.setUTCHours(0, 0, 0, 0);
   d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
@@ -130,10 +135,12 @@ export function aggregatePremiumMinutes(
   const monthSlots: Record<string, Slot[]> = {};
   const indexedSlots = shifts.map((shift) => {
     const start = new Date(shift.start_at), end = new Date(shift.end_at);
-    const isoStart = start.toISOString();
-    const dk = isoStart.slice(0, 10);
-    const wk = getISOWeekKey(start);
-    const mk = isoStart.slice(0, 7);
+    // Preserve existing attribution to the slot start, using JST for all keys.
+    const jstStart = jstCalendarDate(start.getTime());
+    const jstStartKey = jstStart.toISOString();
+    const dk = jstStartKey.slice(0, 10);
+    const wk = getISOWeekKey(jstStart);
+    const mk = jstStartKey.slice(0, 7);
     const slot = { start, end };
     (daySlots[dk] ??= []).push(slot);
     (weekSlots[wk] ??= []).push(slot);
