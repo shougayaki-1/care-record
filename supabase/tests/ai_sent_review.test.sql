@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(9);
+select plan(13);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 values
@@ -19,8 +19,14 @@ insert into public.clients (id, organization_id, name) values
   ('d4444444-0000-0000-0000-000000000004', 'dddddddd-0000-0000-0000-000000000001', 'AI test client');
 insert into public.staffs (id, organization_id, name, user_id) values
   ('d3333333-0000-0000-0000-000000000003', 'dddddddd-0000-0000-0000-000000000001', 'AI test staff', 'd2222222-0000-0000-0000-000000000002');
-insert into public.ai_import_candidates (id, organization_id, created_by, source_file_name, payload) values
-  ('d5555555-0000-0000-0000-000000000005', 'dddddddd-0000-0000-0000-000000000001', 'd2222222-0000-0000-0000-000000000002', 'source.pdf', '{"meta":{},"values":{},"warnings":[],"confidence":"low"}'::jsonb);
+-- This is the positive, existing all-scope contract. Assigned-scope submission
+-- remains blocked until the server has a trusted client binding.
+insert into public.organization_roles (id, organization_id, name, permissions) values
+  ('d9999999-0000-0000-0000-000000000009', 'dddddddd-0000-0000-0000-000000000001', 'AI candidate sender', '{"records":{"create":"all"}}');
+insert into public.organization_member_roles (organization_id, user_id, role_id) values
+  ('dddddddd-0000-0000-0000-000000000001', 'd2222222-0000-0000-0000-000000000002', 'd9999999-0000-0000-0000-000000000009');
+insert into private.mcp_import_controls (organization_id, enabled, conditions, confirmed_by, confirmed_at) values
+  ('dddddddd-0000-0000-0000-000000000001', true, '{}', 'd1111111-0000-0000-0000-000000000001', now());
 insert into public.user_session_activity (session_hash, auth_session_id, user_id, last_activity, absolute_expires_at) values
   ('ai-manager-hash', 'ai-manager-session', 'd1111111-0000-0000-0000-000000000001', now(), now() + interval '1 hour'),
   ('ai-staff-hash', 'ai-staff-session', 'd2222222-0000-0000-0000-000000000002', now(), now() + interval '1 hour');
@@ -40,6 +46,17 @@ do $$ begin
     raise exception 'MCP could not read its own staff name';
   end if;
 end $$;
+-- Submit via the same RPC as the single-candidate MCP handler, rather than
+-- pre-inserting the pending candidate as a privileged fixture.
+select set_config('ai_sent_review.candidate_id', public.submit_mcp_candidate(
+  'dddddddd-0000-0000-0000-000000000001', 'synthetic-review-source.pdf',
+  '{
+    "meta":{"date":"2026-09-27","start_at":"09:00","end_at":"10:00",
+      "client_name":"AI test client","helper_names":["AI test staff"],
+      "client_id_candidate":null,"helper_id_candidates":[],"travel_time_hours":null},
+    "values":{"special_note":"synthetic candidate text"},"warnings":[],"confidence":"high"
+  }'::jsonb
+)::text, true);
 select set_config('request.jwt.claims', '{"sub":"d1111111-0000-0000-0000-000000000001","role":"mcp_import","exp":4102444800,"client_id":"d6666666-0000-0000-0000-000000000006","session_id":"d8888888-0000-0000-0000-000000000008"}', true);
 do $$ begin
   if coalesce(array_length(public.get_mcp_self_staff_names('dddddddd-0000-0000-0000-000000000001'), 1), 0) <> 0 then
@@ -49,13 +66,15 @@ end $$;
 reset role;
 select pass('MCP sees only the connected staff member name');
 select pass('MCP does not receive the organization staff directory');
+select is((select count(*)::integer from public.reports where client_id = 'd4444444-0000-0000-0000-000000000004'), 0,
+  'submitting via MCP does not create a report before review');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d2222222-0000-0000-0000-000000000002","role":"authenticated","session_id":"ai-staff-session"}', true);
 select throws_ok($$
   select public.approve_ai_import_candidate(
     'dddddddd-0000-0000-0000-000000000001',
-    'd5555555-0000-0000-0000-000000000005',
+    current_setting('ai_sent_review.candidate_id')::uuid,
     'd4444444-0000-0000-0000-000000000004',
     'd3333333-0000-0000-0000-000000000003',
     '2026-09-27 09:00:00+09', '2026-09-27 10:00:00+09',
@@ -64,10 +83,18 @@ select throws_ok($$
 $$, '42501', 'permission_denied', 'the sender cannot approve the submission');
 select set_config('request.jwt.claims', '{"sub":"d1111111-0000-0000-0000-000000000001","role":"authenticated","session_id":"ai-manager-session"}', true);
 select is((select count(*)::integer from public.ai_import_candidates where organization_id = 'dddddddd-0000-0000-0000-000000000001'), 1, 'manager sees a staff-submitted AI record');
+select is((select source_file_name from public.ai_import_candidates
+  where id = current_setting('ai_sent_review.candidate_id')::uuid
+    and organization_id = 'dddddddd-0000-0000-0000-000000000001'
+    and created_by = 'd2222222-0000-0000-0000-000000000002'),
+  'synthetic-review-source.pdf', 'review queue preserves the original filename and the MCP sender');
+select is((select payload #>> '{values,special_note}' from public.ai_import_candidates
+  where id = current_setting('ai_sent_review.candidate_id')::uuid),
+  'synthetic candidate text', 'reviewer receives the original extracted value before deciding');
 select lives_ok($$
   select public.approve_ai_import_candidate(
     'dddddddd-0000-0000-0000-000000000001',
-    'd5555555-0000-0000-0000-000000000005',
+    current_setting('ai_sent_review.candidate_id')::uuid,
     'd4444444-0000-0000-0000-000000000004',
     'd3333333-0000-0000-0000-000000000003',
     '2026-09-27 09:00:00+09', '2026-09-27 10:00:00+09',
@@ -79,18 +106,24 @@ reset role;
 select is((select count(*)::integer from public.reports r join public.clients c on c.id = r.client_id
     where c.organization_id = 'dddddddd-0000-0000-0000-000000000001' and r.status = 'approved'), 1,
     'one approved report is created');
-select is((select count(*)::integer from public.ai_import_candidates where id = 'd5555555-0000-0000-0000-000000000005'), 0,
+select is((select count(*)::integer from public.ai_import_candidates where id = current_setting('ai_sent_review.candidate_id')::uuid), 0,
     'approved item is removed from the review queue');
-select is((select count(*)::integer from public.ai_import_provenance where candidate_id = 'd5555555-0000-0000-0000-000000000005'
+select is((select count(*)::integer from public.ai_import_provenance where candidate_id = current_setting('ai_sent_review.candidate_id')::uuid
     and submitted_by = 'd2222222-0000-0000-0000-000000000002' and reviewed_by = 'd1111111-0000-0000-0000-000000000001'), 1,
     'sender and reviewer are recorded');
+select is((select p.source_file_name from public.ai_import_provenance p
+  join public.reports r on r.id = p.report_id
+  where p.candidate_id = current_setting('ai_sent_review.candidate_id')::uuid
+    and r.client_id = 'd4444444-0000-0000-0000-000000000004'
+    and r.status = 'approved' and r.approved_by = 'd1111111-0000-0000-0000-000000000001'),
+  'synthetic-review-source.pdf', 'the approved report has the reviewer and original MCP source');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d1111111-0000-0000-0000-000000000001","role":"authenticated","session_id":"ai-manager-session"}', true);
 select throws_ok($$
   select public.approve_ai_import_candidate(
     'dddddddd-0000-0000-0000-000000000001',
-    'd5555555-0000-0000-0000-000000000005',
+    current_setting('ai_sent_review.candidate_id')::uuid,
     'd4444444-0000-0000-0000-000000000004',
     'd3333333-0000-0000-0000-000000000003',
     '2026-09-27 09:00:00+09', '2026-09-27 10:00:00+09',
