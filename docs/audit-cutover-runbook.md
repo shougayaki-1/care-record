@@ -246,3 +246,34 @@ Supabase復旧成功を証明するものではない。
 timeout・2接続境界・実v2 dump/restore・同連番異hash拒否がすべて成功した。
 最終のGitHub CI結果は別途PRへ記録する。Context7で2026-10-26にPostgreSQL17の
 pg_dump/extension member・schema除外・template0への復元契約を再確認した。
+
+### Staging の監査領域限定ガード候補
+
+`scripts/audit/prepare-staging-cutover.py` は、別承認を受けた監査領域限定の
+Staging 作業向けに、元の手動 SQL のロック直後に照合を挿入するオフラインコンパイラ。
+入力は非公開の復元照合 binding・承認 release・採取時の固定 SQL。承認 release には、bounded raw binding の `capture_binding_sha256`、接続に使う
+`database` と `operator_role` を記録する。JSON の再整形も承認対象の変更になる。
+レビュー用候補を非公開領域に生成した後、別の承認者が release 原本の SHA-256 と候補 SQL
+全体の SHA-256 を `care-staging-audit-cutover-execution:1` の
+`release_sha256` / `candidate_sql_sha256` に固定する。scope は
+`isolated_staging_audit_exception_only`。同じ入力から `--execution-approval` 付きで
+再生成し、独立に認証した承認情報との一致を確認した出力だけを実行候補とする。
+コンパイラは SQL を実行せず、承認者の認証は外部の承認経路が担う。
+完全バックアップ要件は §2 に従う。Production では元の手動 SQL と完全バックアップ要件を使う。
+
+運用者は provider 管理面で固定プロジェクトと接続先を照合し、TLS のホスト名検証
+（`verify-full`）を使って同じ接続に限定する。SQL の DB 名・ロール・GUC だけでは
+provider を認証できない。独立した接続先確認、旧手動実行の drain、専用 writer/control
+の読戻し、承認窓を証明できなければ実行しない。
+
+承認資料の読み合わせには `care_record.audit_cutover_verified_staging_host`、
+`care_record.audit_cutover_staging_recovery_receipt`、`care_record.audit_cutover_id`、
+`care_record.audit_cutover_evidence` を使う。最後の値は release 原本の byte 列の SHA-256。ロック後に件数・バイト長・全体 SHA-256 と
+期限を検査する。失敗時は元の DDL に進まず、証跡や監査行を出力しない。
+
+ローカル確認入口は `python3 -B scripts/audit/staging-cutover-guard.test.py`。既存 PG17
+イメージを使い、ネットワーク・マウントのない使い捨て DB に合成データを投入する。
+固定 SHA と一致する採取 SQL を同じ列型の合成データに実行し、実際に得た UTF-8 bytes の
+件数・サイズ・digest で、ロック後の一致・合法な追加・同件数同バイト長の変更・期限超過・
+対象違いを確認する。binding の改変と候補 SQL の改変も拒否する。過去の実証跡・実接続と
+A/B の完全 schema はこの試験の対象外。

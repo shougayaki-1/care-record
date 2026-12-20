@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { encode, sha256 } from '@/utils/auditArchive/contracts';
-import { inspectScheduledFinish } from './scheduleFinishEvidence';
+import { inspectScheduledFinish, reconcileScheduledFinish } from './scheduleFinishEvidence';
 
 const cutoverId = '15200000-0000-4000-8000-000000000004';
 const scope = {
@@ -148,5 +148,142 @@ describe('independent offline scheduled completion evidence', () => {
     expect(() => check({ ...emptyHistory, windowDigest: 'f'.repeat(64) })).toThrow('mismatch');
     expect(() => inspectScheduledFinish(plan, { ...pinned(emptyHistory), independentPinSha256: 'f'.repeat(64) },
       null, 'staging', now)).toThrow('mismatch');
+  });
+});
+
+
+type OpenReceipt = Parameters<typeof reconcileScheduledFinish>[2]['open'];
+
+function receiptStream(bytes: Buffer) {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const boundary = Math.floor(bytes.length / 2);
+      controller.enqueue(bytes.subarray(0, boundary));
+      controller.enqueue(bytes.subarray(boundary));
+      controller.close();
+    },
+  });
+}
+
+describe('read-only scheduled completion recheck', () => {
+  it('point-reads the independently observed generation and preserves a fixed non-success classification', async () => {
+    const { ref, bytes } = readback();
+    const open = vi.fn<OpenReceipt>().mockResolvedValue({ ref, body: receiptStream(bytes) });
+    await expect(reconcileScheduledFinish(plan, pinned(historyWithReadback(readback())), { open }, 'staging', now))
+      .resolves.toEqual({ status: 'finish_non_success_recorded', category: 'incomplete' });
+    expect(open).toHaveBeenCalledExactlyOnceWith(ref, { maxBytes: bytes.length, signal: expect.any(AbortSignal) });
+  });
+
+  it('does not query storage without a complete history and a receipt observation', async () => {
+    const open = vi.fn<OpenReceipt>();
+    await expect(reconcileScheduledFinish(plan, pinned(emptyHistory), { open }, 'staging', now))
+      .resolves.toEqual({ status: 'absent' });
+    await expect(reconcileScheduledFinish(plan, pinned({ ...emptyHistory, latestRelevantAttempt: attempt }), { open }, 'staging', now))
+      .resolves.toEqual({ status: 'finish_unresolved' });
+    await expect(reconcileScheduledFinish(plan, pinned({ ...historyWithReadback(readback()), allRunPagesCovered: false }),
+      { open }, 'staging', now)).resolves.toEqual({ status: 'unresolved' });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unavailable generation unresolved and normalizes read errors', async () => {
+    const history = pinned(historyWithReadback(readback()));
+    const open = vi.fn<OpenReceipt>().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('temporary mock storage error'));
+    await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now))
+      .resolves.toEqual({ status: 'finish_unresolved' });
+    await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^unavailable$/);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('honors cancellation before and during a read and clips a stalled opener to its budget', async () => {
+    const history = pinned(historyWithReadback(readback()));
+    const abort = new AbortController();
+    abort.abort();
+    const open = vi.fn<OpenReceipt>().mockImplementation(() => new Promise(() => {}));
+    await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now, abort.signal)).rejects.toThrow(/^incomplete$/);
+    expect(open).not.toHaveBeenCalled();
+    const active = new AbortController();
+    const pending = reconcileScheduledFinish(plan, history, { open }, 'staging', now, active.signal);
+    const interrupted = expect(pending).rejects.toThrow(/^incomplete$/);
+    active.abort();
+    await interrupted;
+    expect(open.mock.calls[0][1].signal.aborted).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      const timeout = expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^incomplete$/);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await timeout;
+      expect(open.mock.calls[1][1].signal.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cancels oversized and short streams without accepting partial bytes', async () => {
+    const record = readback();
+    const history = pinned(historyWithReadback(record));
+    const cancel = vi.fn();
+    const oversized = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(16 * 1024 + 1)); },
+      cancel,
+    });
+    const short = receiptStream(record.bytes.subarray(0, -1));
+    const open = vi.fn<OpenReceipt>().mockResolvedValueOnce({ ref: record.ref, body: oversized })
+      .mockResolvedValueOnce({ ref: record.ref, body: short });
+    await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^mismatch$/);
+    expect(cancel).toHaveBeenCalledOnce();
+    await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^mismatch$/);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels a stalled body at the deadline even after the opener has returned', async () => {
+    const record = readback();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    const open = vi.fn<OpenReceipt>().mockResolvedValue({ ref: record.ref, body });
+    const history = pinned(historyWithReadback(record));
+    vi.useFakeTimers();
+    try {
+      const timeout = expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^incomplete$/);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await timeout;
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(open).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('rejects a response completed at the monotonic deadline before a timer callback can run', async () => {
+    const record = readback();
+    const history = pinned(historyWithReadback(record));
+    let elapsed = 5_100;
+    const monotonic = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    const open = vi.fn<OpenReceipt>().mockImplementation(async () => {
+      elapsed += 5_000;
+      return { ref: record.ref, body };
+    });
+    try {
+      await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^incomplete$/);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(open).toHaveBeenCalledOnce();
+    } finally { monotonic.mockRestore(); }
+  });
+
+  it('rejects normal body bytes delivered after the monotonic deadline', async () => {
+    const record = readback();
+    const history = pinned(historyWithReadback(record));
+    let elapsed = 5_100;
+    const monotonic = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    const cancel = vi.fn();
+    try {
+      const open = vi.fn<OpenReceipt>().mockImplementation(async () => ({
+        ref: record.ref,
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) { elapsed = 10_101; controller.enqueue(record.bytes); },
+          cancel,
+        }, { highWaterMark: 0 }),
+      }));
+      await expect(reconcileScheduledFinish(plan, history, { open }, 'staging', now)).rejects.toThrow(/^incomplete$/);
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally { monotonic.mockRestore(); }
   });
 });

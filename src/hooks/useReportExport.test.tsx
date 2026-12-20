@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   from: vi.fn(), toast: vi.fn(), confirm: vi.fn(), audit: vi.fn(), gas: vi.fn(),
   zip: vi.fn(), pdf: vi.fn(), download: vi.fn(), shift: true,
   missing: '' as string, missingClient: false, failure: '' as string, templates: true, linked: true,
-  calls: [] as string[],
+  calls: [] as string[], templateBatches: [] as string[][],
 }));
 const reports = ['A', 'B', 'C'].map((id) => ({
   id, start_at: '2026-10-01T00:00:00Z', end_at: '2026-10-01T01:00:00Z',
@@ -33,7 +33,7 @@ import { useReportExport } from './useReportExport';
 import type { Report } from '@/utils/reportExportData';
 
 beforeEach(() => {
-  vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = [];
+  vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = []; state.templateBatches = [];
   state.confirm.mockImplementation(async () => { state.calls.push('confirm'); return true; });
   state.audit.mockImplementation(async () => { state.calls.push('audit'); return { ok: true, data: undefined }; });
   state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { folderId: 'folder' } }; });
@@ -50,7 +50,17 @@ beforeEach(() => {
       : table === 'clients' ? reports.filter((r) => !state.missingClient || r.id !== 'B').map((r) => ({ ...r.clients, google_template_id: state.templates ? 'template' : null, google_folder_id: 'folder' }))
       : { google_folder_id: state.linked ? 'folder' : null };
     const result = { data, error: state.failure === table ? { message: 'private database failure' } : null };
-    const chain = { select: () => chain, in: async () => result, eq: () => chain,
+    const chain = { select: () => chain,
+      in: async (column: string, ids: string[]) => {
+        if (table === 'clients') {
+          expect(column).toBe('id');
+          return { ...result, data: Array.isArray(data) ? data.filter((row) => 'id' in row && ids.includes(row.id)) : data };
+        }
+        if (table !== 'form_templates') return result;
+        expect(column).toBe('client_id');
+        state.templateBatches.push(ids);
+        return { ...result, data: Array.isArray(data) ? data.filter((row) => 'client_id' in row && ids.includes(row.client_id)) : data };
+      }, eq: () => chain,
       single: async () => result,
       maybeSingle: async () => ({ ...result, data: Array.isArray(data) ? data[0] ?? null : data }),
     };
@@ -88,6 +98,39 @@ describe('export controller', () => {
     await act(() => result.current.handleBulkDownloadPDF());
     expect(state.calls).toEqual(['confirm', 'audit', 'report_values', 'form_templates', 'pdf', 'download']);
     expect(state.pdf.mock.calls[0][0].props.reports[0].id).toBe('B');
+  });
+
+  it.each([false, true])('keeps PDF data and order with repeated and unconfigured clients (ZIP=%s)', async (zip) => {
+    const targets = [
+      reports[0], { ...reports[2], clients: reports[0].clients },
+      { ...reports[1], clients: { ...reports[1].clients, id: 'client-unconfigured' } },
+    ] as Report[];
+    const { result } = renderHook(() => useReportExport({ organizationId: 'org', reports: targets,
+      selected: ['B', 'C', 'A'], filterShiftId: zip ? 'shift' : null }));
+    await act(() => result.current.handleBulkDownloadPDF());
+    expect(state.audit).toHaveBeenCalledWith('org', ['A', 'C', 'B'], 'pdf');
+    expect(state.templateBatches).toEqual([['client-A', 'client-unconfigured']]);
+    const output = zip ? state.zip.mock.calls[0][0].map((entry: { data: unknown }) => entry.data)
+      : state.pdf.mock.calls[0][0].props.reports;
+    expect(output).toEqual(['A', 'C', 'B'].map((id) => expect.objectContaining({ id,
+      clientName: id === 'B' ? 'Client B' : 'Client A', template: id === 'B' ? [] : [{ id: 'note', label: 'Note', type: 'text' }],
+      data: expect.objectContaining({ note: `Body ${id}` }),
+    })));
+    if (zip) {
+      expect(state.zip.mock.calls[0][0].map((entry: { fileName: string }) => entry.fileName)).toEqual([
+        expect.stringContaining('Client A_Service A_'), expect.stringContaining('Client A_Service C_'), expect.stringContaining('Client B_Service B_'),
+      ]);
+    } else expect(state.download).toHaveBeenCalledOnce();
+  });
+
+  it('does not hand off partial PDF/ZIP output when template retrieval fails', async () => {
+    state.failure = 'form_templates';
+    const { result } = mount(['B']);
+    await act(() => result.current.handleBulkDownloadPDF());
+    expect(state.toast).toHaveBeenCalledWith('PDF作成中にエラーが発生しました', 'error');
+    expect(state.zip).not.toHaveBeenCalled();
+    expect(state.download).not.toHaveBeenCalled();
+    expect(result.current.exporting).toBe(false);
   });
 
   it.each(modes)('%s fixes the target before awaiting and blocks other formats until completion', async (_name, handler) => {

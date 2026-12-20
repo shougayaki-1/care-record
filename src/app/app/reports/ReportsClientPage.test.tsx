@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
-  from: vi.fn(), toast: vi.fn(), confirm: vi.fn(), audit: vi.fn(), gas: vi.fn(),
+  from: vi.fn(), inQuery: vi.fn(), toast: vi.fn(), confirm: vi.fn(), audit: vi.fn(), gas: vi.fn(),
   zip: vi.fn(), pdf: vi.fn(), download: vi.fn(), shift: true,
   missing: '' as string, missingClient: false, failure: '' as string, templates: true, linked: true,
-  calls: [] as string[],
+  calls: [] as string[], large: false, org: 'org',
+  reportFetch: vi.fn<typeof fetch>(), reportChange: false, missingSelected: false,
+  reportVersionId: '', waitForBody: null as Promise<void> | null,
 }));
 const reports = ['A', 'B', 'C'].map((id) => ({
   id, start_at: '2026-10-01T00:00:00Z', end_at: '2026-10-01T01:00:00Z',
@@ -16,16 +18,33 @@ const reports = ['A', 'B', 'C'].map((id) => ({
   helper: { name: 'Helper' }, report_values: { helpers: [] },
   segment_id: id, segment: { service_type: { name: `Service ${id}` } },
 }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'org', effectivePermissions: FULL_PERMISSIONS }, userId: 'user', loading: false }) }));
+const largeReports = Array.from({ length: 501 }, (_, index) => {
+  const id = `report-${index + 1}`;
+  return { ...reports[0], id, clients: { ...reports[0].clients, id: `client-${id}`, name: '同名' } };
+});
+const currentReports = () => state.large ? largeReports : reports;
+const serverReports = () => {
+  const rows = state.reportChange
+    ? [{ ...currentReports()[0], id: 'equal-count-replacement' }, ...currentReports().slice(1)]
+    : currentReports();
+  return rows.map((report) => report.id === state.reportVersionId ? { ...report, updated_at: '2026-10-01T02:00:00Z' } : report);
+};
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: state.org, effectivePermissions: FULL_PERMISSIONS }, userId: 'user', loading: false }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
 vi.mock('@/app/actions/reports', () => ({ auditReportExport: state.audit, softDeleteReports: vi.fn(), transitionReports: vi.fn() }));
 vi.mock('@/app/actions/gas', () => ({ callGasApi: state.gas }));
 vi.mock('@/app/actions/clients', () => ({ updateClientGoogleLink: vi.fn() }));
-vi.mock('@/lib/supabase', () => ({ supabase: { from: state.from } }));
+vi.mock('@/lib/supabase', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const db = createClient('http://127.0.0.1:54321', 'synthetic-test-key', {
+    auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: state.reportFetch },
+  });
+  return { supabase: { from: (table: string) => table === 'reports' ? db.from(table) : state.from(table) } };
+});
 vi.mock('@/hooks/useRecordQuery', () => ({ useRecordQuery: ({ queryKey }: { queryKey: string }) => ({
-  data: queryKey.startsWith('report-clients') ? reports.map((r) => r.clients) : { reports, aiSentCount: 0 },
+  data: queryKey.startsWith('report-clients') ? reports.map((r) => r.clients) : queryKey.startsWith('report-ai-count') ? 0 : { reports: currentReports().slice(0, 50), total: currentReports().length },
   loading: false, error: null, refresh: vi.fn(),
 }) }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
@@ -44,24 +63,52 @@ vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ onTo
 import ReportsClientPage from './ReportsClientPage';
 
 beforeEach(() => {
-  vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = [];
+  vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = []; state.large = false; state.org = 'org';
+  state.reportChange = false; state.missingSelected = false; state.reportVersionId = ''; state.waitForBody = null; state.reportFetch.mockReset();
   state.confirm.mockResolvedValue(true);
   state.audit.mockImplementation(async () => { state.calls.push('audit'); return { ok: true, data: undefined }; });
   state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { folderId: 'folder' } }; });
-  state.zip.mockImplementation(async () => { state.calls.push('zip'); });
+  state.zip.mockImplementation(async (_entries, _name, _signal, beforeDownload?: () => Promise<void>) => {
+    await beforeDownload?.();
+    state.calls.push('zip');
+  });
   state.pdf.mockImplementation(() => { state.calls.push('pdf'); return { toBlob: async () => new Blob() }; });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(state.download);
   vi.stubGlobal('open', vi.fn());
   URL.createObjectURL = vi.fn(() => 'blob:test'); URL.revokeObjectURL = vi.fn();
+  state.reportFetch.mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    const ids = url.searchParams.get('id');
+    const offset = Number(url.searchParams.get('offset'));
+    const limit = Number(url.searchParams.get('limit'));
+    const all = serverReports();
+    const matching = ids ? all.filter(({ id }) => ids.slice(4, -1).split(',').includes(id) && !state.missingSelected) : all;
+    const data = matching.slice(offset, offset + limit);
+    if (state.failure === 'reports') return new Response(JSON.stringify({ code: 'TEST_ERROR' }), { status: 500 });
+    return new Response(JSON.stringify(data), { headers: {
+      'Content-Type': 'application/json',
+      'Content-Range': `${offset}-${offset + data.length - 1}/${matching.length}`,
+    } });
+  });
   state.from.mockImplementation((table: string) => {
     state.calls.push(table);
-    const data = table === 'report_values' ? reports.filter((r) => r.id !== state.missing).map((r) => ({ report_id: r.id, data: { note: `Body ${r.id}`, travel_expenses: [{ staff_name: 'Staff', amount_yen: 100, method: 'car' }] } }))
-      : table === 'form_templates' ? state.templates ? reports.map((r) => ({ client_id: r.clients.id, schema: [{ id: 'note', label: 'Note', type: 'text' }] })) : []
-      : table === 'clients' ? reports.filter((r) => !state.missingClient || r.id !== 'B').map((r) => ({ ...r.clients, google_template_id: state.templates ? 'template' : null, google_folder_id: 'folder' }))
+    const data: Record<string, unknown>[] | { google_folder_id: string | null } =
+      table === 'report_values' ? serverReports().filter((r) => r.id !== state.missing).map((r) => ({ report_id: r.id, data: { note: `Body ${r.id}`, travel_expenses: [{ staff_name: 'Staff', amount_yen: 100, method: 'car' }] } }))
+      : table === 'form_templates' ? state.templates ? currentReports().map((r) => ({ client_id: r.clients.id, schema: [{ id: 'note', label: 'Note', type: 'text' }] })) : []
+      : table === 'clients' ? currentReports().filter((r) => !state.missingClient || r.id !== 'B').map((r) => ({ ...r.clients, google_template_id: state.templates ? 'template' : null, google_folder_id: 'folder' }))
       : { google_folder_id: state.linked ? 'folder' : null };
     const result = { data, error: state.failure === table ? { message: 'private database failure' } : null };
-    const chain = { select: () => chain, in: async () => result, eq: () => chain,
+    const chain = { select: () => chain,
+      in: async (column: string, ids: string[]) => {
+        state.inQuery(table, column, ids);
+        if (table === 'report_values' && state.waitForBody) await state.waitForBody;
+        return {
+          ...result,
+          data: Array.isArray(data) ? data.filter((row) => ids.some((id) => id === row[column])) : data,
+        };
+      },
+      eq: () => chain,
       single: async () => result,
       maybeSingle: async () => ({ ...result, data: Array.isArray(data) ? data[0] ?? null : data }),
     };
@@ -139,11 +186,17 @@ describe('report export handlers', () => {
     state.missing = 'B'; render(<ReportsClientPage />); fireEvent.click(screen.getByText('select B')); clickExport('PDF');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));
     expectNoOutput(); expect(screen.getByText('1 件選択中')).toBeTruthy();
+    expect(state.inQuery.mock.calls).toEqual([['report_values', 'report_id', ['B']]]);
     state.missing = ''; clickExport('PDF');
     await waitFor(() => expect(state.zip).toHaveBeenCalledOnce());
     expect(state.zip.mock.calls[0][0]).toHaveLength(1);
-    expect(state.zip.mock.calls[0][0][0].data.id).toBe('B');
+    expect(state.zip.mock.calls[0][0][0].data).toMatchObject({ id: 'B', data: { note: 'Body B' } });
     expect(state.from.mock.calls.filter(([table]) => table === 'report_values')).toHaveLength(2);
+    expect(state.inQuery.mock.calls).toEqual([
+      ['report_values', 'report_id', ['B']],
+      ['report_values', 'report_id', ['B']],
+      ['form_templates', 'client_id', ['client-B']],
+    ]);
   });
 
   it.each(['CSV', 'PDF'])('%s permits a successfully fetched but unset form template', async (format) => {
@@ -172,5 +225,140 @@ describe('report export handlers', () => {
     expect(state.calls.indexOf('audit')).toBeLessThan(state.calls.indexOf('gas'));
     const pdfCalls = state.gas.mock.calls.map(([payload]) => payload).filter((payload) => payload.action === 'create_pdf');
     expect(pdfCalls.map((payload) => [payload.reportId, payload.data.Note])).toEqual([['A', 'Body A'], ['B', 'Body B'], ['C', 'Body C']]);
+  });
+});
+
+
+describe('exports with the independently paged list', () => {
+  it.each(['CSV', 'PDF'] as const)('includes all 501 records in unselected %s, including the 501st same-name and same-time record', async (format) => {
+    state.large = true; state.shift = false;
+    render(<ReportsClientPage />);
+    expect(screen.getByText('検索結果: 501 件')).toBeTruthy();
+    clickExport(format);
+    await waitFor(() => expect(state.download).toHaveBeenCalledOnce());
+    expect(state.audit).toHaveBeenCalledWith('org', largeReports.map(({ id }) => id), format === 'PDF' ? 'pdf' : 'csv');
+    expect(state.reportFetch).toHaveBeenCalledTimes(3);
+    for (const [input] of state.reportFetch.mock.calls) {
+      const url = new URL(String(input));
+      expect(url.pathname).toBe('/rest/v1/reports');
+      expect(url.searchParams.get('clients.organization_id')).toBe('eq.org');
+      expect(url.searchParams.get('limit')).toBe('1000');
+    }
+    const valueBatches = state.inQuery.mock.calls.filter(([table]) => table === 'report_values');
+    expect(valueBatches.flatMap(([, , ids]) => ids)).toEqual(largeReports.map(({ id }) => id));
+    if (format === 'PDF') expect(state.pdf.mock.calls[0][0].props.reports.map(({ id }: { id: string }) => id)).toEqual(largeReports.map(({ id }) => id));
+    else {
+      const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+      const result = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsText(blob);
+      });
+      expect(result).toContain('Body report-501');
+      expect(result.trimEnd().split(/\r?\n/)).toHaveLength(502);
+    }
+  });
+
+  it('does not audit or output a subset if the metadata statement fails', async () => {
+    state.large = true; state.shift = false; state.failure = 'reports';
+    render(<ReportsClientPage />);
+    clickExport('CSV');
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith('出力対象を読み込めませんでした。再試行してください。', 'error'));
+    expect(state.audit).not.toHaveBeenCalled();
+    expectNoOutput();
+  });
+});
+
+
+describe('export manifest and scope races', () => {
+  it('uses the fresh small manifest when the displayed row was already stale at invocation', async () => {
+    state.shift = false;
+    render(<ReportsClientPage />);
+    expect(screen.getByText('検索結果: 3 件')).toBeTruthy();
+    state.reportChange = true;
+    clickExport('CSV');
+    await waitFor(() => expect(state.download).toHaveBeenCalledOnce());
+    expect(state.audit).toHaveBeenCalledWith('org', ['equal-count-replacement', 'B', 'C'], 'csv');
+  });
+
+  it('pins fresh small results instead of the stale 3-row list and aborts equal-total changes during confirmation', async () => {
+    state.shift = false;
+    let answer!: (value: boolean) => void;
+    state.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    render(<ReportsClientPage />);
+    clickExport('CSV');
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledOnce());
+    expect(state.reportFetch).toHaveBeenCalledOnce();
+    expect(new URL(String(state.reportFetch.mock.calls[0][0])).searchParams.get('limit')).toBe('1000');
+    state.reportChange = true;
+    await act(async () => answer(true));
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('再検索'), 'error');
+    expect(state.audit).not.toHaveBeenCalled();
+    expectNoOutput();
+  });
+
+  it('does not use a completed old-organization manifest after switching scope during the fetch', async () => {
+    const respond = state.reportFetch.getMockImplementation()!;
+    let answer!: () => void;
+    state.reportFetch.mockImplementationOnce((input, init) => new Promise<Response>((resolve, reject) => {
+      answer = () => { void respond(input, init).then(resolve, reject); };
+    }));
+    const view = render(<ReportsClientPage />);
+    clickExport('CSV');
+    await waitFor(() => expect(state.reportFetch).toHaveBeenCalledOnce());
+    const signal = state.reportFetch.mock.calls[0][1]?.signal;
+    state.org = 'other-org';
+    view.rerender(<ReportsClientPage />);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => answer());
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(state.audit).not.toHaveBeenCalled();
+    expectNoOutput();
+  });
+
+  it('does not audit output for a selected row missing after confirmation', async () => {
+    let answer!: (value: boolean) => void;
+    state.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    render(<ReportsClientPage />);
+    fireEvent.click(screen.getByText('select B'));
+    clickExport('CSV');
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledOnce());
+    state.missingSelected = true;
+    await act(async () => answer(true));
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('再検索'), 'error');
+    expect(state.audit).not.toHaveBeenCalled();
+    expectNoOutput();
+  });
+
+  it.each([
+    ['CSV', false], ['PDF', true], ['交通費精算CSV', false], ['全件帳票作成', false],
+  ] as const)('suppresses all %s output when a report changes during a deferred body fetch (selected=%s)', async (format, selectOne) => {
+    state.shift = false;
+    let releaseBody!: () => void;
+    state.waitForBody = new Promise<void>((resolve) => { releaseBody = resolve; });
+    render(<ReportsClientPage />);
+    if (selectOne) fireEvent.click(screen.getByText('select B'));
+    clickExport(format);
+    await waitFor(() => expect(state.inQuery).toHaveBeenCalledWith('report_values', 'report_id', selectOne ? ['B'] : ['A', 'B', 'C']));
+    state.reportVersionId = selectOne ? 'B' : 'A';
+    await act(async () => releaseBody());
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('再検索'), 'error');
+    expect(state.download).not.toHaveBeenCalled();
+    expect(state.zip).not.toHaveBeenCalled();
+    expect(state.gas).not.toHaveBeenCalled();
+  });
+
+  it('does not download a PDF whose render finishes after an organization change', async () => {
+    state.shift = false;
+    let finishPdf!: (blob: Blob) => void;
+    state.pdf.mockImplementationOnce(() => ({ toBlob: () => new Promise<Blob>((resolve) => { finishPdf = resolve; }) }));
+    const view = render(<ReportsClientPage />);
+    clickExport('PDF');
+    await waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
+    state.org = 'other-org';
+    view.rerender(<ReportsClientPage />);
+    await act(async () => finishPdf(new Blob()));
+    expect(state.download).not.toHaveBeenCalled();
   });
 });

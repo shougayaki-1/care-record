@@ -104,6 +104,16 @@ describe('verification non-success orchestration', () => {
     const unreadable=new MemoryStore(); unreadable.read=async()=>null;
     await expect(runVerification(metadata,new MemoryStore(),unreadable,pin,source)).rejects.toThrow();
   });
+  it.each(['audit-verification-candidate:1','audit-verification-result:1'])(
+    'cannot promote an existing %s object claiming success at the official receipt key', async schema => {
+      mocks.inspect.mockResolvedValue(evidence);
+      const receipts=new MemoryStore();
+      const key='verification/staging/runs/123456789/1.json';
+      const saved=await receipts.create(key,Buffer.from(JSON.stringify({...metadata,schema,status:'success'})));
+      await expect(runVerification(metadata,new MemoryStore(),receipts,pin,source)).rejects.toMatchObject({category:'mismatch'});
+      expect(await receipts.read(key,saved.ref.generation)).toEqual(saved);
+    },
+  );
   it('rejects invalid metadata before reading archives or starting snapshots', async () => {
     await expect(runVerification({...metadata,runId:'../bad'},new MemoryStore(),new MemoryStore(),pin,source)).rejects.toThrow();
     expect(mocks.inspect).not.toHaveBeenCalled();

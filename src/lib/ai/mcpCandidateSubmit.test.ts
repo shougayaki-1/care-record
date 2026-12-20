@@ -1,0 +1,113 @@
+import { readFileSync } from 'node:fs';
+import { compileFunction } from 'node:vm';
+import ts from 'typescript';
+import { describe, expect, it, vi } from 'vitest';
+import template from '../../../supabase/functions/_shared/default-form-template.json';
+import { prepareImportCandidate, type CandidateInput } from '../../../supabase/functions/_shared/prepare-import-candidate';
+
+const fakeOrg = '00000000-0000-4000-8000-000000000001';
+const fakeCandidate = '00000000-0000-4000-8000-000000000002';
+const fakeAppOrigin = 'https://preview.example.invalid';
+const toolName = 'submit_record_candidate';
+type CandidateArgs = {
+  organization_id: string;
+  source_file_name?: string;
+  record: CandidateInput;
+  send_anyway: boolean;
+};
+type Rpc = (name: string, params?: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+type CandidateResult = {
+  structuredContent: { status: string; [key: string]: unknown };
+  content: { type: string; text: string }[];
+};
+
+function registeredCallback() {
+  const file = new URL('../../../supabase/functions/care-record-mcp/index.ts', import.meta.url);
+  const source = ts.createSourceFile('index.ts', readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const matches: ts.Expression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.name.text === 'registerTool' && node.arguments.length === 3
+      && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === toolName) {
+      matches.push(node.arguments[2]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const [callback] = matches;
+  if (matches.length !== 1 || !callback || !ts.isArrowFunction(callback)) {
+    throw new Error('Expected exactly one inline single-candidate callback');
+  }
+  const { outputText } = ts.transpileModule(`const candidateCallback = ${callback.getText(source)};`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  });
+  // Evaluate only the tracked callback; never start the Edge server or load a client.
+  return compileFunction(`${outputText}\nreturn candidateCallback;`, [
+    'supabase', 'observeMcpTool', 'prepareImportCandidate', 'template', 'appOrigin', 'connectionError',
+  ]);
+}
+
+function handlerWith(rpc: Rpc, appOrigin?: string) {
+  const observe = vi.fn(async (_tool: string, run: () => Promise<CandidateResult>) => run());
+  const handler = registeredCallback()(
+    { rpc }, observe, prepareImportCandidate, template, appOrigin, 'synthetic RPC error',
+  ) as (args: CandidateArgs) => Promise<CandidateResult>;
+  return { handler, observe };
+}
+
+function record(overrides: Partial<CandidateInput['meta']> = {}): CandidateInput {
+  return {
+    meta: {
+      date: '2026-12-12', start_at: '09:15', end_at: '10:30',
+      client_name: '合成利用者', helper_names: ['合成職員'], ...overrides,
+    },
+    values: {},
+    confidence: 'high',
+    warnings: [],
+  };
+}
+
+describe('MCP single record import candidate confirmation', () => {
+  it('asks the user about an unclear field without saving a candidate', async () => {
+    const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: [{ id: fakeOrg }], error: null });
+    const { handler, observe } = handlerWith(rpc, fakeAppOrigin);
+
+    const result = await handler({
+      organization_id: fakeOrg, record: record({ client_name: null }), send_anyway: false,
+    });
+
+    expect(rpc.mock.calls).toEqual([['list_mcp_workspaces']]);
+    expect(observe).toHaveBeenCalledExactlyOnceWith(toolName, expect.any(Function));
+    expect(result.structuredContent.status).toBe('needs_clarification');
+    expect(result.structuredContent.questions).toEqual([
+      expect.objectContaining({ field_id: 'client_name', allow_free_text: true }),
+    ]);
+    expect(result.structuredContent).not.toHaveProperty('candidate_id');
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
+  });
+
+  it('sends a complete form to the candidate RPC once and returns a review link', async () => {
+    const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: fakeCandidate, error: null });
+    const { handler } = handlerWith(rpc, fakeAppOrigin);
+
+    const result = await handler({
+      organization_id: fakeOrg, source_file_name: 'synthetic.pdf', record: record(), send_anyway: false,
+    });
+
+    expect(rpc.mock.calls).toEqual([['submit_mcp_candidate', {
+      p_organization_id: fakeOrg, p_source_file_name: 'synthetic.pdf',
+      p_payload: {
+        meta: {
+          date: '2026-12-12', start_at: '09:15', end_at: '10:30',
+          client_name: '合成利用者', helper_names: ['合成職員'],
+          client_id_candidate: null, helper_id_candidates: [], travel_time_hours: null,
+        },
+        values: {}, confidence: 'high', warnings: [],
+      },
+    }]]);
+    expect(result.structuredContent).toMatchObject({
+      status: 'submitted', candidate_id: fakeCandidate, review_url: `${fakeAppOrigin}/app/ai-candidates`,
+    });
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
+  });
+});

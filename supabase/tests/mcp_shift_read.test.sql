@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(39);
+select plan(41);
 grant usage on schema extensions to mcp_import;
 grant execute on all functions in schema extensions to mcp_import;
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
@@ -39,7 +39,7 @@ set local role mcp_import;
 select is((select item->>'status' from jsonb_array_elements(public.list_mcp_staff_availability('17200000-0000-0000-0000-000000000002','2026-10-31 14:30+00','2026-10-31 15:00+00')->'candidates') item where item->>'staff_id'='17600000-0000-0000-0000-000000000002'),'overlap','segment overlap detected');
 select is((select item->>'status' from jsonb_array_elements(public.list_mcp_staff_availability('17200000-0000-0000-0000-000000000002','2026-10-31 15:00+00','2026-10-31 15:15+00')->'candidates') item where item->>'staff_id'='17600000-0000-0000-0000-000000000002'),'needs_confirmation','adjacent segment is not an overlap');
 select throws_ok($$select public.list_mcp_staff_availability('17200000-0000-0000-0000-000000000099','2026-10-31 14:30+00','2026-10-31 15:00+00')$$,'42501','mcp_shift_read_unavailable','other organization denied');
-select is(public.propose_mcp_shift_change('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007','17600000-0000-0000-0000-000000000002','2026-11-02 14:30+00','2026-11-02 15:00+00')->>'status','needs_confirmation','proposal excludes its own shift');
+select is(public.propose_mcp_shift_change('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007','17600000-0000-0000-0000-000000000002','2026-10-31 14:30+00','2026-10-31 15:00+00')->>'status','needs_confirmation','proposal excludes its own overlapping staff segment');
 select is(public.propose_mcp_shift_change('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007','17600000-0000-0000-0000-000000000002','2026-11-02 14:30+00','2026-11-02 15:00+00')->>'assigned_to_client','true','proposal reports client assignment');
 select is(public.propose_mcp_shift_change('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007','17600000-0000-0000-0000-000000000002','2026-11-02 14:30+00','2026-11-02 15:00+00')->'before'->>'id','17200000-0000-0000-0000-000000000007','proposal includes original shift');
 reset role;
@@ -49,6 +49,15 @@ insert into public.shift_staffs(shift_id,staff_id) values ('17700000-0000-0000-0
 set local role mcp_import;
 select is(public.propose_mcp_shift_change('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007','17600000-0000-0000-0000-000000000002','2026-11-02 14:30+00','2026-11-02 15:00+00')->>'status','overlap','other shift conflicts with proposal');
 select is(public.get_mcp_shift('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007')->>'start_at',(public.propose_mcp_shift_change('17200000-0000-0000-0000-000000000002','17200000-0000-0000-0000-000000000007','17600000-0000-0000-0000-000000000002','2026-11-02 14:30+00','2026-11-02 15:00+00')->'before'->>'start_at'),'proposal does not alter shift');
+-- Move the later shift to the existing staff segment and its end boundary.
+select is(public.propose_mcp_shift_change(
+  '17200000-0000-0000-0000-000000000002', '17700000-0000-0000-0000-000000000001',
+  '17600000-0000-0000-0000-000000000002', '2026-10-31 14:45+00', '2026-10-31 15:15+00'
+)->>'status', 'overlap', 'proposal detects another shift staff segment overlap');
+select is(public.propose_mcp_shift_change(
+  '17200000-0000-0000-0000-000000000002', '17700000-0000-0000-0000-000000000001',
+  '17600000-0000-0000-0000-000000000002', '2026-10-31 15:00+00', '2026-10-31 15:15+00'
+)->>'status', 'needs_confirmation', 'proposal adjacent to the staff segment still needs confirmation');
 reset role;
 rollback to savepoint proposal_fixture;
 set local role mcp_import;
