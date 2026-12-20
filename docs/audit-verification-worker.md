@@ -71,3 +71,69 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 - 合成CIの通過は実際の保存・取得、復元、IAM、保持、容量、実運用の成功判定を保証しません。実行経路の成功receiptは未実装で、手動起動の許可、週次schedule、独立基盤への接続もありません。
 - 既存DBの合成アップグレードで、未統合の5件（旧20261125/26）の版番号が既存版より古いことを確認しました。承認されたStaging・本番の履歴照合で旧5件の版・名称の記録が見当たらないことを確かめ、この統合支線だけで `20261219010001`〜`20261219010005` に付け直しました。SQLの内容・依存順・既に統合済みの履歴は変更せず、通常の移行CIを適用します。合成DBの結果は既存環境での適用を保証しません。実環境への適用・配備は行いません。
 - #150・#151 の保全／復元と切替証跡、保持・回収・実測容量、成功の判定と独立した監視が揃うまでは、本文の試作を最新コードに統合できても、週次運用へ進めません。
+
+## #152 週次有効化の受入条件
+
+有効化判断は保留。次の条件を同一の Staging 切替について順に実証する。
+
+1. #150・#151 の後、固定した最終 control / baseline の配下で writer が
+   `complete` manifest と参照 chunk を実際に保存する。別主体が固定 generation・
+   size・SHA-256 で読戻し、現在の manifest と連続系列、固定 v1 全量、v2 head を照合する。
+   切替前 inventory や保存の HTTP 応答はこの条件の証跡に数えない。
+2. 監査責任者が過去の v1 異常・再計算不能・未保全 v2 の扱いを承認し、容量と snapshot
+   の保持・回収を確認する。手動 worker の正規成功契約を承認し、対象環境・切替ID・
+   run/attempt・時刻、固定 control・baseline・完了 manifest の参照を成功 receipt に結び付ける。
+   現行の `audit-verification-result:1` は非成功のみ。候補や non-success を正規成功として扱わない。
+3. 承認された手動 1 回で verifier が正式な成功 receipt を create-only で保存する。
+   発行主体とは独立した読み取り主体が、事前に固定した実行と archive 参照に照らし、
+   receipt の generation・size・SHA-256 と current object を再照合する。競合・応答喪失・
+   期限超過・古い generation・別 attempt・読戻し不可は成功にしない。この実行証跡と
+   独立基盤からの終了監視・通知配送が受入済みになるまで、週次の起動設定を入れない。
+
+ローカル回帰では `node --test scripts/audit/workflow.test.mjs` が手動の入口ガードと
+未登録の cron を検査する。検証 worker の unit 試験は、同じ receipt キーに成功を名乗る
+既存 object があっても採用・上書きしないことを確認する。これらは実保存・独立読戻し・
+正式成功 receipt の受入証跡ではない。
+
+### 正式成功 receipt の提案仕様
+
+`successReceipt.ts` は検証済みの保全結果と独立したアーカイブ再生結果から、
+`audit-verification-success:1` の期待 bytes を決める。格納候補は
+`verification/<environment>/runs/<runId>/<attempt>.json`。内容は次の値に固定する。
+
+- 環境、GitHub run / attempt、実開始・完了時刻、DB snapshot run、cutover ID。
+- 最終 control・baseline・complete manifest の name、generation、size、SHA-256 と manifest ordinal。
+- 固定 v1 の件数・digest・再計算件数、v2 全行の累積 digest、全 scope の固定 head commitment、
+  ページ数と最終ページ受領。過去の v1 判定は `unresolved` を維持する。
+
+検査アダプタは既存の snapshot・保全比較を実行し、別の読取り主体から最新 complete
+manifest までの系列と全 chunk を再生する。control・baseline・complete manifest・
+再計算設定の固定 pin と一致した現行 generation を receipt 読戻しの前後で確認する。
+この個別照合は複数オブジェクトの原子的なスナップショットを保証しない。共通の全量照合を使い、未保全の tail、異常のある v1、再計算
+不足、最終ページ未受領、古い generation、異なる attempt、候補・非成功 receipt を拒否する。
+アダプタは検査結果として `success_contract_evidence_only` を返す。週次や配備からは呼ばれない。
+
+正式発行前には、稼働用の発行主体、独立読取主体、固定 pin の承認経路を認証し、
+同じ run/attempt で新規の create-only 保存が確定した証拠を残す必要がある。既存 object、
+応答不明、合成検査の通過だけでは発行済み・成功と扱わない。現行 worker は正式成功を発行せず、
+週次起動は引き続き無効。Staging の実アーカイブ・実 receipt と独立読戻しの受入を本番設定に先行させる。
+
+#### 元の snapshot と発行主体の固定
+
+成功契約の承認 context に、最初に作成した DB `snapshotRun`、固定 bucket、
+発行主体・独立読戻し主体のサービスアカウントを記録する。読戻し側はこの UUID の
+page/recompute だけを呼ぶ。期限切れ・未取得・別 UUID の場合は保留し、`begin` で
+代替 snapshot を作らない。基準点の v1 inventory receipt までの系列と chunk、および
+切替後の complete manifest 系列と chunk を独立して再生する。
+
+発行側のコネクタには、当該 attempt の `ifGenerationMatch=0` に対する
+GCS の確定した新規作成応答（200/201）、その応答に対応する bucket・発行主体・時刻・
+name/generation/size/digest の証跡確認が必要。通常の create/reconcile 結果、412、
+応答喪失、既存 object の readback は新規発行証跡にできない。独立コネクタは認証された
+実効主体とその主体で開いた読み取り専用 Store をまとめて渡す。同じ主体、または
+申告されたアカウント名だけでは独立性を満たさない。
+
+合成試験は非空の v1 を含む固定 snapshot、再計算 RPC の応答契約、v1/v2 の欠落 chunk、
+新規作成未確認、同一主体を検査する。再計算 bytes と provider 応答は合成であり、実 DB の
+再計算・実 GCS の発行・IAM の独立性は未検証。実発行／実効主体を検証するコネクタも
+未接続のため、手動 worker の成功発行、週次、本番起動は引き続き OFF。

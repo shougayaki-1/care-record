@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-152-weekly-audit-off-contract": false,
       "dots/issue-151-staging-cutover-guard": false,
       "dots/audit-cutover-offline-rehearsal": false,
       "dots/issue-322-isolated-edge-ci": false,
