@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-329-real-pdf-501": false,
       "dots/issue-324-cli-cleanup-readiness": false,
       "dots/care-record-integration-9-20261220": false,
       "dots/issue-315-alert-evidence-review": false,
@@ -81,7 +82,7 @@
       "dots/care-jst-279-boundaries": false,
       "dots/issue-325-labor-settings-partial": false,
       "dots/issue-154-report-image-action-contract": false,
-    "dots/issue-154-super-admin-boundary": false,
+      "dots/issue-154-super-admin-boundary": false,
       "dots/issue-246-nextjs-disposition": false,
       "dots/issue-246-runtime-audit-deps": false,
       "dots/deps-bundle-analyzer-ws7": false,
