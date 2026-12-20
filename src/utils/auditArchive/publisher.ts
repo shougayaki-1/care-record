@@ -212,6 +212,36 @@ async function loadBaseline(store: Store, control: Control) {
   }
   return baseline;
 }
+
+async function replayBaselineInventory(store: Store, control: Control, receipt: ObjectRef, deadline: number) {
+  const preparation = { ...control, cutoverId:'pre-cutover', baselineFinalized:false, baseline:null };
+  const prefix = `${archivePrefix(preparation)}manifests/`;
+  const ordinal = receipt.name.startsWith(prefix) && receipt.name.slice(prefix.length).match(/^([1-9][0-9]*)\.json$/)?.[1];
+  requireCondition(ordinal);
+  const state = freshState();
+  const last = BigInt(ordinal);
+  for (let next = BigInt(1); next <= last; next++) {
+    if (Date.now() >= deadline) throw new ArchiveFailure('incomplete');
+    const name = `${prefix}${next}.json`;
+    const saved = name === receipt.name ? await readCurrentExactArchiveObject(store, receipt) : await store.read(name);
+    requireCondition(saved);
+    await accept(store, saved, state, preparation);
+  }
+  requireCondition(state.latestKind === 'inventory' && state.pending === null);
+}
+
+// Opt-in replay for offline success-contract readback only.
+export async function verifyPreservedBaselineInventory(store: Store, pinnedControl: ObjectRef, environment: string, budgetMs: number) {
+  if (budgetMs <= 0) throw new ArchiveFailure('incomplete');
+  const deadline = Date.now() + budgetMs;
+  const control = await loadControl(store, pinnedControl, environment);
+  requireCondition(control.baselineFinalized && control.baseline !== null);
+  const baseline = await loadBaseline(store, control);
+  requireCondition(baseline !== null);
+  await replayBaselineInventory(store, control, baseline.inventoryReceipt, deadline);
+  if (Date.now() >= deadline) throw new ArchiveFailure('incomplete');
+}
+
 // Replays the independently stored archive, never the DB checkpoint. The result
 // is evidence for a verifier, not a historical or full verification verdict.
 export async function readPreservedArchive(store: Store, pinnedControl: ObjectRef, environment: string, budgetMs = 40_000) {

@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('./check-supabase-cli-tracking.mjs', import.meta.url));
+const marker = 'supabase/.temp/postgres-version';
+const generated = 'supabase/supabase/.temp/postgres-version';
+const linkState = 'supabase/.temp/project-ref';
+const branchState = 'supabase/supabase/.branches/_current_branch';
+const archive = 'supabase/migrations/old/example.sql';
+const manual = 'supabase/manual-migrations/example.sql';
+const untracked = 'supabase/supabase/.temp/storage-version';
+const fixtureBody = 'synthetic fixture\n';
+
+function fixture(t) {
+  const cwd = mkdtempSync(join(tmpdir(), 'care-record-cli-tracking-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  function write(path, body = fixtureBody) {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), body);
+  }
+  git('init', '--quiet');
+  for (const path of [marker, generated, linkState, archive, manual, untracked]) write(path);
+  copyFileSync(new URL('../../supabase/.gitignore', import.meta.url), join(cwd, 'supabase/.gitignore'));
+  git('add', '--', 'supabase/.gitignore', archive, manual);
+  git('add', '-f', '--', marker, generated, linkState);
+  const base = git('write-tree');
+  return { cwd, git, write, base, run: (...args) => spawnSync(process.execPath, [script, ...args], {
+    cwd, encoding: 'utf8',
+  }) };
+}
+
+test('inventory lists only tracked cache names and preserves ignored files, source, and the index', (t) => {
+  const { cwd, git, base, run } = fixture(t);
+  assert.equal(git('check-ignore', '--no-index', marker, untracked, 'supabase/.branches/example'),
+    [marker, untracked, 'supabase/.branches/example'].join('\n'));
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    `release marker\t"${marker}"`,
+    `local link state\t"${linkState}"`,
+    `generated cache\t"${generated}"`,
+  ]);
+  assert.equal(git('write-tree'), base);
+  for (const path of [marker, generated, linkState, archive, manual, untracked]) {
+    assert.equal(readFileSync(join(cwd, path), 'utf8'), fixtureBody);
+  }
+});
+
+test('opt-in check accepts existing entries, marker updates, SQL edits, and explicit index-only cleanup', (t) => {
+  const { cwd, git, write, base, run } = fixture(t);
+  assert.equal(run('--check', base).status, 0);
+  for (const path of [marker, archive, manual]) write(path, 'updated synthetic fixture\n');
+  git('add', '-u', '--', marker, archive, manual);
+  git('rm', '--cached', '--', generated);
+  const index = git('write-tree');
+  const result = run('--check', base);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(git('write-tree'), index);
+  assert.equal(readFileSync(join(cwd, generated), 'utf8'), fixtureBody);
+});
+
+test('opt-in check rejects generated or unknown additions, link updates, and marker deletion', (t) => {
+  const { cwd, git, write, base, run } = fixture(t);
+  const unknown = 'supabase/.temp/unclassified';
+  write(unknown);
+  write(branchState);
+  write(linkState, 'updated synthetic fixture\n');
+  git('add', '-f', '--', unknown, untracked, linkState, branchState);
+  git('rm', '--cached', '--', marker);
+  const index = git('write-tree');
+  const result = run('--check', base);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    `D release marker\t"${marker}"`,
+    `M local link state\t"${linkState}"`,
+    `A review required\t"${unknown}"`,
+    `A local branch state\t"${branchState}"`,
+    `A generated cache\t"${untracked}"`,
+  ]);
+  assert.equal(git('write-tree'), index);
+  assert.equal(readFileSync(join(cwd, marker), 'utf8'), fixtureBody);
+  assert.equal(readFileSync(join(cwd, unknown), 'utf8'), fixtureBody);
+});
+
+test('unknown comparison base or a malformed invocation fails instead of silently passing', (t) => {
+  const { run } = fixture(t);
+  assert.notEqual(run('--check', '--invalid-base').status, 0);
+  assert.equal(run('--check').status, 2);
+});

@@ -22,3 +22,11 @@ test('guard fails closed unless manual main execution is explicitly enabled', ()
     {INPUT_ENVIRONMENT:'invalid'},{INPUT_ENVIRONMENT:'production',PRODUCTION_APPROVED:''}]) assert.equal(run(change).status,1);
   assert.equal(run({INPUT_ENVIRONMENT:'production',PRODUCTION_APPROVED:'true'}).status,0);
 });
+
+test('Vercel has no v2 archive or verification cron registration', () => {
+  const config=JSON.parse(readFileSync(new URL('../../vercel.json',import.meta.url),'utf8'));
+  assert.ok(Array.isArray(config.crons));
+  const paths=config.crons.map(entry=>entry.path);
+  for (const path of paths) assert.doesNotMatch(path,/^\/api\/cron\/(?:archive-audit-v2|verify-audit)(?:[/?#]|$)/);
+  assert.equal(paths.filter(path=>path==='/api/cron/archive-audit').length,1);
+});
