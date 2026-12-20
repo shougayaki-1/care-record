@@ -26,3 +26,13 @@ Context7 は利用枠上限のため、2026-10-29 に Supabase の [DB関数](ht
 | 一括提案・選択適用 | [PR #223](https://github.com/shougayaki-1/care-record/pull/223) | [#184](https://github.com/shougayaki-1/care-record/issues/184) にテスト用事業所で2件中1件を選択適用した記録。外部 Google カレンダーへの反映は未確認。 |
 
 次に確認する場合は、別途承認されたテスト用事業所と合成シフトだけを使い、空き時間と保存しない変更案を各1回、認証済み MCP クライアントで実行する。期待する空き・重複の判定と、提案前後のシフト不変を記録する。Google 同期が必要になった場合は、別承認の専用カレンダーで既存の変更操作を一つ選び、状態表示とは別に予定側の反映を確認する。本 PR では外部接続、機能有効化、配備を行わず、未確認事項を残す。
+
+## Edge入口の合成回帰
+
+正本の [Edge入口](../supabase/functions/care-record-mcp/index.ts) を読み込み、合成SDKで実際に登録された
+二つの読み取りコールバックのみを実行する[回帰試験](../scripts/security/mcp-shift-read-entry.test.mjs)を追加した。
+空き時間の既定ページと対象利用者を指定したページ、変更なしの候補確認・重複ありの候補確認について、タイムゾーンを
+含む引数、構造化応答とテキスト応答、要確認事項がそのまま渡ることを確かめる。書き込み用のRPCを呼ばないことも
+確認する。実OAuth・実DB・Google同期・配備済みクライアントの証跡ではなく、DBの判定自体は既存pgTAPが担当する。
+
+    node --test scripts/security/mcp-shift-read-entry.test.mjs
