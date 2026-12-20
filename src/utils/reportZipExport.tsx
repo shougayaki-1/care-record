@@ -20,6 +20,7 @@ export async function downloadReportZip(
     import('@/components/pdf/ServiceRecordDocument'),
   ]);
   signal?.throwIfAborted();
+  const names = uniqueReportZipNames(entries.map(({ fileName }) => fileName));
 
   if (entries.length === 1) {
     const document = React.createElement(ServiceRecordDocument, { reports: [entries[0].data] }) as React.ReactElement<DocumentProps>;
@@ -27,12 +28,11 @@ export async function downloadReportZip(
     signal?.throwIfAborted();
     if (beforeDownload) await beforeDownload();
     signal?.throwIfAborted();
-    downloadBlob(blob, entries[0].fileName);
+    downloadBlob(blob, names[0]);
     return;
   }
 
   const zip = new JSZip();
-  const names = uniqueReportZipNames(entries.map(({ fileName }) => fileName));
   for (const [index, entry] of entries.entries()) {
     signal?.throwIfAborted();
     const document = React.createElement(ServiceRecordDocument, { reports: [entry.data] }) as React.ReactElement<DocumentProps>;
@@ -47,18 +47,34 @@ export async function downloadReportZip(
   downloadBlob(zipBlob, `${zipBaseName}.zip`);
 }
 
+function flatReportFileName(name: string): string {
+  // Client and service labels are user-facing text, not ZIP paths.
+  let flat = '';
+  for (const character of name) {
+    const code = character.charCodeAt(0);
+    flat += code < 32 || code === 127 || /[<>:"/\\|?*]/.test(character) ? '_' : character;
+  }
+  // Windows reserves these device stems even with a file extension.
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?: *\.|$)/i.test(flat)) flat = `_${flat}`;
+  return flat;
+}
+
 export function uniqueReportZipNames(names: readonly string[]): string[] {
-  const reserved = new Set(names);
+  const flatNames = names.map(flatReportFileName);
+  // Keep the displayed text unchanged when possible, but do not depend on
+  // the extraction filesystem distinguishing case or Unicode composition.
+  const key = (name: string) => name.normalize('NFC').toLowerCase();
+  const reserved = new Set(flatNames.map(key));
   const assigned = new Set<string>();
-  return names.map((name) => {
+  return flatNames.map((name) => {
     let unique = name;
-    if (assigned.has(unique)) {
+    if (assigned.has(key(unique))) {
       const suffix = name.toLowerCase().endsWith('.pdf') ? name.slice(-4) : '';
       const base = suffix ? name.slice(0, -suffix.length) : name;
       let duplicate = 2;
-      do { unique = `${base}_${duplicate++}${suffix}`; } while (reserved.has(unique) || assigned.has(unique));
+      do { unique = `${base}_${duplicate++}${suffix}`; } while (reserved.has(key(unique)) || assigned.has(key(unique)));
     }
-    assigned.add(unique);
+    assigned.add(key(unique));
     return unique;
   });
 }

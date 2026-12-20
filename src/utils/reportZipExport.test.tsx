@@ -7,7 +7,7 @@ vi.mock('@/utils/downloadBlob', () => ({ downloadBlob: state.download }));
 vi.mock('@react-pdf/renderer', () => ({ pdf: state.pdf }));
 vi.mock('@/components/pdf/ServiceRecordDocument', () => ({ ServiceRecordDocument: () => null }));
 
-import { downloadReportZip, uniqueReportZipNames } from './reportZipExport';
+import { buildReportFileName, downloadReportZip, uniqueReportZipNames } from './reportZipExport';
 import type { PdfReportData } from '@/components/pdf/ServiceRecordDocument';
 
 function report(index: number): PdfReportData {
@@ -44,6 +44,37 @@ describe('shift PDF ZIP', () => {
     expect(Object.keys(archive.files)).toHaveLength(501);
     await expect(archive.file('同名記録.pdf')!.async('string')).resolves.toBe('report-1');
     await expect(archive.file('同名記録_501.pdf')!.async('string')).resolves.toBe('report-501');
+  });
+
+  it('keeps 501 slash-labelled reports as uniquely named flat PDFs inside the actual ZIP', async () => {
+    const exemplar = report(1);
+    const name = (serviceType: string) => buildReportFileName(
+      exemplar.clientName, serviceType, exemplar.startAt, exemplar.endAt,
+    );
+    const entries = Array.from({ length: 501 }, (_, i) => ({
+      data: report(i + 1),
+      fileName: name(i === 0 ? '生活_身体' : '生活/身体'),
+    }));
+
+    await downloadReportZip(entries, '合成');
+
+    const archive = await JSZip.loadAsync(await toBuffer(state.download.mock.calls[0][0]));
+    expect(Object.values(archive.files)).toHaveLength(501);
+    expect(Object.values(archive.files).every((entry) => !entry.dir && !entry.name.includes('/'))).toBe(true);
+    const extracted = await Promise.all(Object.values(archive.files).map((entry) => entry.async('string')));
+    expect(new Set(extracted)).toEqual(new Set(entries.map(({ data }) => data.id)));
+    await expect(archive.file(name('生活_身体'))!.async('string')).resolves.toBe('report-1');
+    await expect(archive.file(name('生活_身体').replace(/\.pdf$/, '_501.pdf'))!.async('string')).resolves.toBe('report-501');
+  });
+
+  it('avoids case and Unicode-equivalent collisions while reserving suffixes', () => {
+    expect(uniqueReportZipNames(['CAFÉ.pdf', 'cafe\u0301.pdf', 'Café_2.PDF']))
+      .toEqual(['CAFÉ.pdf', 'cafe\u0301_3.pdf', 'Café_2.PDF']);
+  });
+
+  it('uses the same flat filename for direct single PDF downloads', async () => {
+    await downloadReportZip([{ data: report(1), fileName: '利用者_移動/身体:訪問.pdf' }], '合成');
+    expect(state.download).toHaveBeenCalledWith(expect.any(Blob), '利用者_移動_身体_訪問.pdf');
   });
 
   it.each([1, 2])('revalidates after assembling %i PDF(s) and does not start a download if the manifest changed', async (count) => {
