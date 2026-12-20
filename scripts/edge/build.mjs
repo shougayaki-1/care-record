@@ -38,17 +38,24 @@ export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host 
     }
     const lock = findEdgeLock(cacheDir);
     if (!lock) return 'edge_lock_required';
-    const denoArgs = ['--no-config', `--lock=${lock}`, '--frozen-lockfile', '--node-modules-dir=none'];
-    env.DENO_DIR = cacheDir;
-    const checked = result('deno', ['check', '--cached-only', ...denoArgs, entry]);
-    if (checked.status !== 0 || checked.error) return 'edge_typecheck_failed';
-    // The pinned CLI accepts --cached-only for check, not bundle. Never run the
-    // bundle without an operating-system network sandbox.
+    // Sandbox both phases: cached-only is a Deno cache policy, not an OS
+    // network boundary, and bundle does not accept the flag.
     const sandbox = sandboxCommands[host];
-    if (!Array.isArray(sandbox)) return 'edge_bundle_sandbox_unavailable';
+    if (!Array.isArray(sandbox)) return 'edge_network_sandbox_unavailable';
     const [executable, ...prefix] = sandbox;
     const probe = result(executable, [...prefix, '/usr/bin/true']);
-    if (probe.status !== 0 || probe.error) return 'edge_bundle_sandbox_unavailable';
+    if (probe.status !== 0 || probe.error) return 'edge_network_sandbox_unavailable';
+
+    const denoArgs = ['--no-config', `--lock=${lock}`, '--frozen-lockfile', '--node-modules-dir=none'];
+    env.DENO_DIR = cacheDir;
+    const checked = result(executable, [...prefix, 'deno', 'check', '--cached-only', ...denoArgs, entry]);
+    if (checked.error) return 'edge_typecheck_failed';
+    if (checked.status !== 0) {
+      // Preserve a usable reason without printing dependency paths or diagnostics.
+      if (/^error: The lockfile is out of date\b/m.test(checked.stderr ?? '')) return 'edge_lock_outdated';
+      if (/^error: Failed reading lockfile\b/m.test(checked.stderr ?? '')) return 'edge_lock_unreadable';
+      return 'edge_typecheck_failed';
+    }
     const output = join(scratch, 'care-record-mcp.js');
     const bundled = result(executable, [...prefix, 'deno', 'bundle', ...denoArgs, '--platform=deno', '--output', output, entry]);
     if (bundled.status !== 0 || bundled.error || !existsSync(output) || !statSync(output).isFile() || statSync(output).size === 0) {

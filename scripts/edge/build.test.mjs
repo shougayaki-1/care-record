@@ -50,61 +50,99 @@ test('missing, empty or non-regular Deno lock cannot fall back to dependency dis
   assert.equal(buildEdge({ cacheDir, run }), 'edge_lock_required');
 });
 
-test('uses fixed real entry with isolated working directory and offline build flags', t => {
-  const cacheDir = cache(t);
-  const invocations = [];
-  assert.equal(buildEdge({ cacheDir, searchPath: '/synthetic/bin', host: 'linux', run(command, args, options) {
-    assert.equal(options.env.PATH, '/synthetic/bin');
-    assert.deepEqual(Object.keys(options.env).sort(), ['DENO_DIR', 'DENO_NO_UPDATE_CHECK', 'HOME', 'PATH', 'TMPDIR']);
-    invocations.push({ command, args, cwd: options.cwd });
-    if (args[0] === '--version') {
-      assert.equal(command, 'deno');
-      return versionResult;
-    }
-    assert.equal(options.env.DENO_DIR, cacheDir);
-    if (command === '/usr/bin/unshare') {
-      assert.deepEqual(args.slice(0, 4), ['--user', '--map-root-user', '--net', '--']);
-      if (args[4] === '/usr/bin/true') return ok;
-      assert.deepEqual(args.slice(4, 6), ['deno', 'bundle']);
-      assert.ok(!args.includes('--cached-only'));
-      assert.ok(args.includes('--platform=deno'));
-      writeFileSync(args[args.indexOf('--output') + 1], 'synthetic JavaScript bundle\n');
-    } else {
-      assert.equal(command, 'deno');
-      assert.equal(args[0], 'check');
-      assert.ok(args.includes('--cached-only'));
-    }
-    assert.ok(args.includes('--node-modules-dir=none'));
-    assert.ok(args.includes(`--lock=${join(cacheDir, 'edge-deno.lock')}`));
-    assert.ok(args.includes('--frozen-lockfile'));
-    assert.ok(!args.includes('--no-lock'));
-    assert.ok(args.at(-1).endsWith('/supabase/functions/care-record-mcp/index.ts'));
-    return ok;
-  } }), 'edge_build_ok');
-  assert.deepEqual(invocations.map(call => call.command), ['deno', 'deno', '/usr/bin/unshare', '/usr/bin/unshare']);
-  assert.equal(existsSync(invocations[3].cwd), false);
-  assert.equal(existsSync(cacheDir), true);
-});
+for (const [host, sandbox, prefix] of [
+  ['linux', '/usr/bin/unshare', ['--user', '--map-root-user', '--net', '--']],
+  ['darwin', '/usr/bin/sandbox-exec', ['-p', '(version 1) (allow default) (deny network*)']],
+]) {
+  test(`uses fixed real entry and OS sandbox for both Deno phases on ${host}`, t => {
+    const cacheDir = cache(t);
+    const invocations = [];
+    assert.equal(buildEdge({ cacheDir, searchPath: '/synthetic/bin', host, run(command, args, options) {
+      assert.equal(options.env.PATH, '/synthetic/bin');
+      assert.deepEqual(Object.keys(options.env).sort(), ['DENO_DIR', 'DENO_NO_UPDATE_CHECK', 'HOME', 'PATH', 'TMPDIR']);
+      if (args[0] === '--version') {
+        assert.equal(command, 'deno');
+        assert.deepEqual(args, ['--version']);
+        invocations.push({ phase: 'version', cwd: options.cwd });
+        return versionResult;
+      }
+      assert.equal(command, sandbox);
+      assert.deepEqual(args.slice(0, prefix.length), prefix);
+      const wrapped = args.slice(prefix.length);
+      if (wrapped[0] === '/usr/bin/true') {
+        invocations.push({ phase: 'probe', cwd: options.cwd });
+        assert.notEqual(options.env.DENO_DIR, cacheDir);
+        return ok;
+      }
+      assert.equal(options.env.DENO_DIR, cacheDir);
+      assert.equal(wrapped[0], 'deno');
+      assert.ok(['check', 'bundle'].includes(wrapped[1]));
+      invocations.push({ phase: wrapped[1], cwd: options.cwd });
+      assert.equal(wrapped.includes('--cached-only'), wrapped[1] === 'check');
+      if (wrapped[1] === 'bundle') {
+        assert.ok(wrapped.includes('--platform=deno'));
+        writeFileSync(wrapped[wrapped.indexOf('--output') + 1], 'synthetic JavaScript bundle\n');
+      }
+      assert.ok(wrapped.includes('--node-modules-dir=none'));
+      assert.ok(wrapped.includes(`--lock=${join(cacheDir, 'edge-deno.lock')}`));
+      assert.ok(wrapped.includes('--frozen-lockfile'));
+      assert.ok(!wrapped.includes('--no-lock'));
+      assert.ok(wrapped.at(-1).endsWith('/supabase/functions/care-record-mcp/index.ts'));
+      return ok;
+    } }), 'edge_build_ok');
+    assert.deepEqual(invocations.map(({ phase }) => phase), ['version', 'probe', 'check', 'bundle']);
+    assert.equal(existsSync(invocations[3].cwd), false);
+    assert.equal(existsSync(cacheDir), true);
+  });
+}
 
-test('failed typecheck, failed bundle or missing output cannot pass', t => {
-  const cacheDir = cache(t);
-  const testBuild = failAt => buildEdge({ cacheDir, host: 'darwin', run: (command, args) => {
-    const phase = command === '/usr/bin/sandbox-exec' ? args.at(3) ?? 'probe' : args[0];
+function simulatedBuild(cacheDir, responses = {}) {
+  const phases = [];
+  const status = buildEdge({ cacheDir, host: 'darwin', run(command, args) {
+    const phase = command === '/usr/bin/sandbox-exec' ? args[3] ?? 'probe' : args[0];
+    phases.push(phase);
     if (phase === '--version') return versionResult;
-    if (phase === failAt) return { status: 1 };
-    return ok;
+    return responses[phase] ?? ok;
   } });
-  assert.equal(testBuild('check'), 'edge_typecheck_failed');
-  assert.equal(testBuild('probe'), 'edge_bundle_sandbox_unavailable');
-  assert.equal(testBuild('bundle'), 'edge_bundle_failed');
-  assert.equal(testBuild(null), 'edge_bundle_failed');
+  return { status, phases };
+}
+
+test('failed OS sandbox probe stops before either Deno phase', t => {
+  assert.deepEqual(simulatedBuild(cache(t), { probe: { status: 1 } }), {
+    status: 'edge_network_sandbox_unavailable',
+    phases: ['--version', 'probe'],
+  });
 });
 
-test('unsupported operating system never runs bundle unisolated', t => {
+test('reports bounded lock and typecheck reasons, never following Deno advice to update the lock', t => {
+  const cacheDir = cache(t);
+  for (const [stderr, status] of [
+    ['error: The lockfile is out of date. Run `deno install --frozen=false`', 'edge_lock_outdated'],
+    ["error: Failed reading lockfile at '/isolated/edge-deno.lock'", 'edge_lock_unreadable'],
+    ['error: TS2307: Cannot find module', 'edge_typecheck_failed'],
+  ]) {
+    assert.deepEqual(simulatedBuild(cacheDir, { check: { status: 1, stderr } }), {
+      status,
+      phases: ['--version', 'probe', 'check'],
+    });
+  }
+});
+
+test('failed bundle, or successful exit without output, cannot pass', t => {
+  const cacheDir = cache(t);
+  for (const responses of [{ bundle: { status: 1 } }, {}]) {
+    assert.deepEqual(simulatedBuild(cacheDir, responses), {
+      status: 'edge_bundle_failed',
+      phases: ['--version', 'probe', 'check', 'bundle'],
+    });
+  }
+});
+
+test('unsupported operating system never runs either Deno phase unisolated', t => {
   const out = buildEdge({ cacheDir: cache(t), host: 'win32', run(command, args) {
     assert.equal(command, 'deno');
-    assert.ok(['--version', 'check'].includes(args[0]));
-    return args[0] === '--version' ? versionResult : ok;
+    assert.deepEqual(args, ['--version']);
+    return versionResult;
   } });
-  assert.equal(out, 'edge_bundle_sandbox_unavailable');
+  assert.equal(out, 'edge_network_sandbox_unavailable');
 });
