@@ -69,3 +69,8 @@ node_modules/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# Local AI source snapshots and Supabase CLI state (not release sources)
+/ai_context_output/
+/supabase/.temp/
+/supabase/supabase/.temp/
