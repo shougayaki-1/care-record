@@ -132,13 +132,35 @@ function prepareScheduledFinish(windowProof: unknown, historyProof: unknown, has
 
 type PreparedReceipt = Extract<ReturnType<typeof prepareScheduledFinish>, { status: 'receipt_expected' }>;
 
-function verifyReadTarget(prepared: PreparedReceipt, now: number) {
-  const { pinned, environment, attempt, stepFinished, conclusion } = prepared;
+function verifyPinnedResultReference(prepared: PreparedReceipt, now: number) {
+  const { pinned, environment, attempt, stepFinished } = prepared;
   const path = `verification/${environment}/runs/${attempt.runId}/${attempt.attempt}.json`;
   const checked = time(pinned.checkedAt);
-  requireCondition(conclusion !== 'success' && pinned.ref.name === path
+  requireCondition(pinned.ref.name === path
     && checked >= stepFinished && checked <= now && Number(pinned.ref.size) <= EVIDENCE_MAX_BYTES);
   return pinned;
+}
+
+function verifyReadTarget(prepared: PreparedReceipt, now: number) {
+  requireCondition(prepared.conclusion !== 'success');
+  return verifyPinnedResultReference(prepared, now);
+}
+
+// Resolve the scheduled attempt identity before a separate success reader is
+// invoked. GitHub completion and this pointer are not proof of success.
+export function prepareScheduledSuccessReadback(windowProof: unknown, historyProof: unknown,
+  expectedEnvironment: unknown, now: number) {
+  const prepared = prepareScheduledFinish(windowProof, historyProof, false, expectedEnvironment, now);
+  if (prepared.status !== 'receipt_expected') return prepared;
+  if (prepared.conclusion !== 'success') return { status: 'not_successful' as const };
+  const { ref } = verifyPinnedResultReference(prepared, now);
+  return {
+    status: 'success_pointer_only' as const,
+    environment: prepared.environment, cutoverId: prepared.cutoverId,
+    runId: prepared.attempt.runId, attempt: prepared.attempt.attempt,
+    attemptStarted: prepared.attemptStarted, stepStarted: time(prepared.attempt.stepStartedAt),
+    stepFinished: prepared.stepFinished, ref,
+  };
 }
 
 function sameRef(actual: ObjectRef, expected: ObjectRef) {

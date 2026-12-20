@@ -9,7 +9,7 @@ import { verificationStores } from './stores';
 
 const pin = refSchema.strict();
 const principal = z.string().regex(/^[a-z][a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/);
-const contextSchema = z.strictObject({
+export const verificationSuccessContextSchema = z.strictObject({
   run: runMetadataSchema.extend({ environment: z.enum(['staging','production']) }),
   completedAt: z.iso.datetime(),
   control: pin,
@@ -45,7 +45,7 @@ function samePin(a: z.infer<typeof pin>, b: z.infer<typeof pin>) {
  * preservation inspection and archive replay obtained from separate readers.
  * This function cannot authorize, create, or signal receipt success. */
 export function expectedVerificationSuccess(context: unknown, inspected: Inspection, archive: Archive, now: number) {
-  const approved = contextSchema.parse(context);
+  const approved = verificationSuccessContextSchema.parse(context);
   const { run, cutoverId, ordinal, completedAt, control, baseline, manifest } = approved;
   const started = Date.parse(run.createdAt);
   const completed = Date.parse(completedAt);
@@ -100,20 +100,22 @@ interface Readback {
  * must be authenticated outside this function. Existing bytes alone cannot
  * authorize a run or establish a successful create. */
 export async function inspectVerificationSuccessReadback(context: unknown, receiptInput: unknown, inputs: Readback,
-  settingsPin: z.infer<typeof pin>, budgetMs = maxRunMs) {
-  const approved = contextSchema.parse(context);
+  settingsPin: z.infer<typeof pin>, budgetMs = maxRunMs, createdNoLaterThan?: number) {
+  const approved = verificationSuccessContextSchema.parse(context);
   const receipt = pin.parse(receiptInput);
   const key = `verification/${approved.run.environment}/runs/${approved.run.runId}/${approved.run.attempt}.json`;
   requireCondition(receipt.name === key && approved.bucket.includes(`-${approved.run.environment}-`)
     && approved.issuerPrincipal !== approved.readerPrincipal);
   if (!Number.isInteger(budgetMs) || budgetMs < 2 || budgetMs > maxRunMs) throw new ArchiveFailure('incomplete');
+  requireCondition(createdNoLaterThan === undefined || Number.isFinite(createdNoLaterThan));
   const deadline = Date.now() + budgetMs;
   const issued = freshCreationSchema.parse(await withinDeadline(
     signal => inputs.verifyFreshCreation(receipt, signal), deadline));
   const created = Date.parse(issued.createdAt);
   requireCondition(issued.bucket === approved.bucket && issued.issuerPrincipal === approved.issuerPrincipal
     && samePin(issued.ref, receipt) && created >= Date.parse(approved.completedAt)
-    && created <= Date.now() && created - Date.parse(approved.run.createdAt) <= maxRunMs);
+    && created <= Date.now() && created - Date.parse(approved.run.createdAt) <= maxRunMs
+    && (createdNoLaterThan === undefined || created <= createdNoLaterThan));
   const reader = await withinDeadline(signal => inputs.connectIndependentReader(signal), deadline);
   requireCondition(reader.principal === approved.readerPrincipal && reader.bucket === approved.bucket);
   const { archiveStore } = verificationStores(approved.run.environment, inputs.archive, reader.receipts);
