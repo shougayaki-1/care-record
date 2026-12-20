@@ -86,6 +86,28 @@ describe('MCP single record import candidate confirmation', () => {
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
   });
 
+  it('saves an explicitly confirmed incomplete candidate once without inventing missing values', async () => {
+    const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: fakeCandidate, error: null });
+    const { handler } = handlerWith(rpc);
+    const incomplete = { ...record({ client_name: null }), warnings: ['利用者名は判読不能'] };
+
+    const result = await handler({
+      organization_id: fakeOrg, record: incomplete, send_anyway: true,
+    });
+
+    expect(rpc.mock.calls).toEqual([['submit_mcp_candidate', {
+      p_organization_id: fakeOrg, p_source_file_name: '',
+      p_payload: expect.objectContaining({
+        meta: expect.objectContaining({ client_name: null, client_id_candidate: null }),
+        warnings: expect.arrayContaining(incomplete.warnings),
+      }),
+    }]]);
+    expect(result.structuredContent).toMatchObject({
+      status: 'submitted', candidate_id: fakeCandidate, review_url: null,
+    });
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
+  });
+
   it('sends a complete form to the candidate RPC once and returns a review link', async () => {
     const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: fakeCandidate, error: null });
     const { handler } = handlerWith(rpc, fakeAppOrigin);
