@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StatisticsData } from '@/app/actions/statistics';
-import { aggregateByTab, buildShiftVarianceRows } from './statisticsAggregation';
+import { aggregateByTab, buildShiftVarianceRows, buildStatisticsCsv } from './statisticsAggregation';
+import { aggregateStatisticsForDisplay } from './overtimeReferenceDisplay';
 import { normalizeStatisticsValues, toReportValues, toStatisticsSource } from './statisticsSource';
 
 const report = {
@@ -22,6 +23,29 @@ describe('statistics source boundary', () => {
     const { byStaff } = aggregateByTab({ ...input, targetMonth: '2026-10', premiumTypes: [] });
     expect(byStaff.rows).toEqual([expect.objectContaining({ name: '職員A', actualHours: 1.5, serviceHours: 1, travelHours: 0.5 })]);
     expect(buildShiftVarianceRows({ rawShiftsWithLinks: input.rawShiftsWithLinks, rawReports: input.rawReports, targetMonth: '2026-10' })[0]).toEqual(expect.objectContaining({ actualH: 1.5, staffNames: '職員A', reportId: 'report' }));
+  });
+  it('preserves the staff and client CSV contract from a single normalized source', () => {
+    const input = toStatisticsSource({
+      ...source,
+      reports: [{
+        ...report,
+        report_values: { data: { ...report.report_values.data, ignored_note: 'not-for-export' } },
+      }],
+    });
+    const display = aggregateStatisticsForDisplay({ ...input, targetMonth: '2026-10' });
+    const cases = [
+      [0, display.byStaff.data, '職員A'],
+      [1, display.byClient.data, '利用者A'],
+    ] as const;
+    for (const [tab, data, label] of cases) {
+      expect(data.rows).toEqual([expect.objectContaining({
+        name: label, actualHours: 1.5, serviceHours: 1, travelHours: 0.5,
+      })]);
+      expect(buildStatisticsCsv(data.rows, data.premiumComparisonPerStaff, input.premiumTypes, tab)).toBe(
+        '\uFEFF氏名,予定時間(h),実績時間(h),サービス(h),移動(h),内勤(h),差異(h),承認待ち件数,差戻し件数\n'
+        + `"${label}",0.00,1.50,1.00,0.50,0.00,1.50,0,0`,
+      );
+    }
   });
   it('normalizes nested shift and segment reports without losing links', () => {
     const linkedReport = { ...report, deleted_at: null };
