@@ -175,3 +175,86 @@ test('unrecognized CLI arguments do not fall through to the staging client', () 
   assert.equal(run.stdout, '');
   assert.equal(run.stderr, 'MCP contract: invalid_arguments\n');
 });
+
+const comparisonPath = fileURLToPath(new URL('./compare-mcp-inventories.mjs', import.meta.url));
+const compareOffline = (reference, observed) => spawnSync(process.execPath, [comparisonPath], {
+  input: JSON.stringify({ reference, observed }), encoding: 'utf8', env: {},
+});
+const fixtureEvidence = tools => ({ deployment: 'synthetic-deployment', scope: 'synthetic-scope', tools });
+
+test('offline comparison matches the same contract despite presentation order', () => {
+  const run = compareOffline(fixtureEvidence(contract()), fixtureEvidence(contract().reverse()));
+  assert.equal(run.status, 0);
+  assert.equal(run.stderr, '');
+  assert.deepEqual(JSON.parse(run.stdout), {
+    status: 'matched', referenceCount: 35, observedCount: 35, missing: [], extraCount: 0,
+    differentMetadata: [], unavailableMetadata: [],
+  });
+});
+
+test('offline comparison separates a limited client, missing metadata and a known metadata change', () => {
+  const tools = contract();
+  const nameOnly = { name: 'list_workspaces' };
+  const changed = structuredClone(tools.find(t => t.name === 'submit_record_candidate'));
+  delete changed.inputSchema.properties.send_anyway;
+  const run = compareOffline(fixtureEvidence(tools), fixtureEvidence([nameOnly, changed, { name: 'unknown_not_echoed' }]));
+  assert.equal(run.status, 1);
+  assert.doesNotMatch(run.stdout, /unknown_not_echoed|synthetic-scope/);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.status, 'different');
+  assert.equal(result.referenceCount, 35);
+  assert.equal(result.observedCount, 3);
+  assert.equal(result.missing.length, 33);
+  assert.equal(result.extraCount, 1);
+  assert.deepEqual(result.differentMetadata, ['submit_record_candidate']);
+  assert.deepEqual(result.unavailableMetadata, ['list_workspaces']);
+});
+
+test('offline comparison does not count a same-name-only inventory as a contract match', () => {
+  const tools = contract();
+  const run = compareOffline(fixtureEvidence(tools), fixtureEvidence(tools.map(({ name }) => ({ name }))));
+  assert.equal(run.status, 1);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.status, 'names_only');
+  assert.equal(result.unavailableMetadata.length, 35);
+  assert.deepEqual(result.missing, []);
+});
+
+test('offline comparison refuses to infer comparability without matching labels', () => {
+  const tools = contract();
+  const reference = fixtureEvidence(tools);
+  for (const observed of [{ ...reference, deployment: 'different' }, { ...reference, scope: undefined }]) {
+    const run = compareOffline(reference, observed);
+    assert.equal(run.status, 1);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      status: 'not_comparable', referenceCount: 35, observedCount: 35, reason: 'deployment_or_scope_unconfirmed',
+    });
+  }
+});
+
+test('offline comparison rejects malformed inventories and incomplete reference without echoing input', () => {
+  const tools = contract();
+  const reference = fixtureEvidence(tools);
+  const cases = [
+    [reference, { ...reference, nextCursor: 'private_marker' }, 'invalid_inventory'],
+    [reference, fixtureEvidence([tools[0], tools[0]]), 'invalid_inventory'],
+    [fixtureEvidence(tools.slice(1)), reference, 'invalid_reference_contract'],
+  ];
+  for (const [baseline, observed, error] of cases) {
+    const run = compareOffline(baseline, observed);
+    assert.equal(run.status, 2);
+    assert.equal(run.stdout, '');
+    assert.equal(run.stderr.trim(), 'MCP inventory: ' + error);
+  }
+});
+
+test('offline comparison reads only bounded stdin and reports fixed errors', () => {
+  for (const [input, expected] of [
+    ['secret-unparseable-content', 'invalid_json'], ['x'.repeat(1_000_001), 'inventory_too_large'],
+  ]) {
+    const run = spawnSync(process.execPath, [comparisonPath], { input, encoding: 'utf8', env: {} });
+    assert.equal(run.status, 2);
+    assert.equal(run.stdout, '');
+    assert.equal(run.stderr.trim(), 'MCP inventory: ' + expected);
+  }
+});

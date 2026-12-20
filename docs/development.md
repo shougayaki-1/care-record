@@ -57,6 +57,22 @@ E2E のデータ準備とテスト手順は[テスト手順](testing.md)を参�
 このコマンドはファイル本文を読み取らず、インデックスや作業ツリーも変更しません。
 既存の追跡ファイルの解除や履歴変更は、この手順では行いません。
 
+将来の追跡解除に先立ち、ローカルの CLI 状態を控える必要がある場合は、CLI を終了し、
+対象の checkout で次を実行します。バックアップ先は **リポジトリの外にある、同期・共有されていない
+私有ディレクトリの直下の未作成パス**を指定します（macOS/Linux）。接続情報を含み得るため、
+バックアップ自体をコミット・アップロード・共有しません。
+
+```bash
+node scripts/ci/snapshot-supabase-cli-temp.mjs save "$HOME/care-record-cli-state-local"
+# 将来の追跡解除後、同じ checkout に不足分を戻す場合のみ:
+node scripts/ci/snapshot-supabase-cli-temp.mjs restore "$HOME/care-record-cli-state-local"
+```
+
+対象は現在の整理候補 17 パスのうち存在するファイルだけです。DB イメージ指定の
+`supabase/.temp/postgres-version`、`.branches`、SQL、その他のファイルは処理しません。
+既存のバックアップ先は再利用せず、復元は同じ checkout の欠けているファイルに限ります。
+Git インデックスは変更せず、現在のファイルを上書きしません。保存成功が表示される前に中断した控えは使わず、別の未作成パスで取り直します。
+
 ## ブランチとデプロイ
 
 CodexのIssue自動実装は `codex/issue-<番号>-<説明>`、手動機能開発は `feature/<説明>`、

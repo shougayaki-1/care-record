@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import {
+  closeSync, constants, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,15 +9,33 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const denoVersion = '2.9.9';
 export const edgeLockFilename = 'edge-deno.lock';
 const entry = fileURLToPath(new URL('../../supabase/functions/care-record-mcp/index.ts', import.meta.url));
-export function findEdgeLock(cacheDir) {
-  const path = join(cacheDir, edgeLockFilename);
+// The versioned repository lock is the source of truth. A cache artifact
+// supplies packages, not a newly selected dependency graph.
+export function readPinnedEdgeLock(cacheDir) {
+  const pinned = readFileSync(new URL('./edge-deno.lock', import.meta.url));
+  let fd;
   try {
-    const lock = lstatSync(path);
-    if (lock.isFile() && lock.size > 0) return path;
+    fd = openSync(join(cacheDir, edgeLockFilename), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const lock = fstatSync(fd);
+    if (!lock.isFile() || lock.size === 0) return { status: 'edge_lock_required' };
+    if (lock.size !== pinned.length) return { status: 'edge_lock_mismatch' };
+    const cacheLock = Buffer.alloc(pinned.length + 1);
+    let offset = 0;
+    while (offset < cacheLock.length) {
+      const count = readSync(fd, cacheLock, offset, cacheLock.length - offset, offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    if (offset !== pinned.length || !pinned.equals(cacheLock.subarray(0, offset))) {
+      return { status: 'edge_lock_mismatch' };
+    }
+    // Return the repository bytes, not the artifact's mutable file or path.
+    return { bytes: pinned };
   } catch {
-    // Missing or inaccessible lock must not fall back to dependency discovery.
+    return { status: 'edge_lock_required' };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
-  return null;
 }
 const sandboxCommands = {
   darwin: ['/usr/bin/sandbox-exec', '-p', '(version 1) (allow default) (deny network*)'],
@@ -36,8 +56,8 @@ export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host 
     if (typeof cacheDir !== 'string' || !isAbsolute(cacheDir) || !existsSync(cacheDir) || !statSync(cacheDir).isDirectory()) {
       return 'edge_cache_required';
     }
-    const lock = findEdgeLock(cacheDir);
-    if (!lock) return 'edge_lock_required';
+    const pinned = readPinnedEdgeLock(cacheDir);
+    if (pinned.status) return pinned.status;
     // Sandbox both phases: cached-only is a Deno cache policy, not an OS
     // network boundary, and bundle does not accept the flag.
     const sandbox = sandboxCommands[host];
@@ -46,6 +66,8 @@ export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host 
     const probe = result(executable, [...prefix, '/usr/bin/true']);
     if (probe.status !== 0 || probe.error) return 'edge_network_sandbox_unavailable';
 
+    const lock = join(scratch, edgeLockFilename);
+    writeFileSync(lock, pinned.bytes, { flag: 'wx', mode: 0o600 });
     const denoArgs = ['--no-config', `--lock=${lock}`, '--frozen-lockfile', '--node-modules-dir=none'];
     env.DENO_DIR = cacheDir;
     const checked = result(executable, [...prefix, 'deno', 'check', '--cached-only', ...denoArgs, entry]);
