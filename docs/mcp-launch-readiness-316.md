@@ -21,3 +21,17 @@
 - 接続先・プラン・契約条件、扱うデータ、停止や監査の構成が変わった場合は、対象機能を再判定する。影響を受ける事業所には、既存の手順で変更内容・適用予定・継続利用の条件を知らせる。
 
 今回の独立照合では、オフラインの契約確認器の合成試験が12件合格。表のDB試験は既存の参照先で、今回は再実行していない。実クライアントの接続・本人確認、環境でのログ・停止、事業所の契約・承認は今回未確認。アプリ・運用設定・既定値は変更していない。
+
+## 判定票のローカル照合
+
+`node scripts/security/review-mcp-rollout-evidence.mjs YYYY-MM-DD < evidence.json` は、手元の判定票で同じ提供候補の証跡がそろっているかを照合します。判定日は JST の暦日。成果物の出力は `no_go`（終了 1）または `ready_for_human_review`（終了 0）で、どちらも有効化の承認ではありません。MCP、DB、ログ基盤、外部AIには接続しません。
+
+入力は `version: 1`、`target`、`evidence` のみ。`target` に対象の `revision`（40桁Git SHA）、`environment`（`staging` または `production`）、`scopeAlias`（対象事業所・機能・提供先の非識別別名）、`policyRevision`、`settingsRevision`（設定世代の非識別別名）を記録します。各証跡は未取得なら `null`、取得済みなら同じ `target`、`layer`、`result`（`pass` / `hold`）、`ref`（個別証跡の別名 `EV-1` 等）、`observedOn`、`expiresOn` を持ちます。
+
+| `evidence` のキー | 必要な `layer` |
+| --- | --- |
+| `public_contract_and_business_access`、`reauthentication_and_revocation`、`log_delivery_and_retention` | `target_environment` |
+| `emergency_stop_read`、`emergency_stop_write`、`recovery_and_user_notice` | `target_environment` |
+| `external_ai_processing_conditions` | `approved_policy_record` |
+
+コード・合成試験の合格だけでは対象環境の証跡になりません。既存の承認済み確認に複数の結果がある場合は、たとえ同じ実行を参照しても項目ごとに別々の確認記録を付けます。実証跡の原本と参照先、担当者、判定理由は既存の非公開管理記録に保管します。CLIは適用範囲と鮮度を照合しますが、証跡の正当性や提供の承認そのものは確認しません。実データ、アカウント、社名、施設名、自由記入、トークン、配備URLは入力・GitHubに含めません。新規の対象環境試験・権限変更・有効化は別途承認します。
