@@ -1,6 +1,7 @@
 // #155: exercise documented authorization decisions with genuine local Auth
 // sessions and synthetic data only. Never run this against a shared stack.
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { checked, openDisposableSupabase, reportFixtureFailure, requireCheck, syntheticWebp } from './disposable-auth-fixture.mjs';
 
 async function main() {
@@ -9,16 +10,18 @@ async function main() {
   const memberAccount = await createFixtureAccount('scope-member');
   const owner = await ownerAccount.signIn();
   const member = await memberAccount.signIn();
+  const leaver = await (await createFixtureAccount('scope-voluntary-leaver')).signIn();
   const inactive = [
     ['revoked', await ownerAccount.signIn(), 'revoked_at=now()'],
     ['idle expired', await ownerAccount.signIn(), "last_activity=now()-interval '25 hours'"],
     ['absolute expired', await ownerAccount.signIn(), "absolute_expires_at=now()-interval '1 second'"],
   ];
-  const actors = [owner, member, ...inactive.map(([, actor]) => actor)];
+  const actors = [owner, member, leaver, ...inactive.map(([, actor]) => actor)];
   requireCheck(new Set(actors.map(actor => actor.session)).size === actors.length,
     'Each session-state control must have its own genuine Auth session.');
 
-  const [org, role, ownerStaff, memberStaff, memberDraft] = Array.from({ length: 5 }, () => randomUUID());
+  const [org, role, ownerStaff, memberStaff, memberDraft, leaverStaff, leaverDraft] =
+    Array.from({ length: 7 }, () => randomUUID());
   const [assigned, unassigned] = [memberStaff, ownerStaff].map(staff => {
     const [client, report, image, shift, work] = Array.from({ length: 5 }, () => randomUUID());
     return { client, report, image, shift, work, staff, path: `${org}/${report}/${image}.webp` };
@@ -26,17 +29,20 @@ async function main() {
   sql(`
     begin;
     insert into public.organizations(id,name) values ('${org}','Synthetic session scope');
-    insert into public.profiles(id,name) values ('${owner.user}','Synthetic owner'), ('${member.user}','Synthetic member')
+    insert into public.profiles(id,name) values
+      ('${owner.user}','Synthetic owner'), ('${member.user}','Synthetic member'), ('${leaver.user}','Synthetic leaver')
       on conflict (id) do update set name=excluded.name;
     insert into public.organization_members(organization_id,user_id,role)
-      values ('${org}','${owner.user}','owner'), ('${org}','${member.user}','member');
+      values ('${org}','${owner.user}','owner'), ('${org}','${member.user}','member'), ('${org}','${leaver.user}','member');
     insert into public.organization_roles(id,organization_id,name,permissions)
       values ('${role}','${org}','Synthetic assigned scope',
         '{"records":{"view":"assigned","edit":"assigned"},"shifts":{"view":"assigned"},"internalWork":{"view":"assigned"}}');
-    insert into public.organization_member_roles(organization_id,user_id,role_id) values ('${org}','${member.user}','${role}');
+    insert into public.organization_member_roles(organization_id,user_id,role_id)
+      values ('${org}','${member.user}','${role}'), ('${org}','${leaver.user}','${role}');
     insert into public.staffs(id,organization_id,user_id,name)
       values ('${ownerStaff}','${org}','${owner.user}','Synthetic owner staff'),
-             ('${memberStaff}','${org}','${member.user}','Synthetic member staff');
+             ('${memberStaff}','${org}','${member.user}','Synthetic member staff'),
+             ('${leaverStaff}','${org}','${leaver.user}','Synthetic leaver staff');
     insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
       values ${actors.map(({ hash, session, user }) => `('${hash}','${session}','${user}',now(),now()+interval '1 hour')`).join(',')};
     ${[assigned, unassigned].map(({ client, report, image, shift, work, staff, path }) => `
@@ -125,6 +131,17 @@ async function main() {
   await expectSign(owner, true, 'Active owner');
   console.log('PASS: active owner REST, guarded staffing RPC and exact signed WebP');
 
+  // Natural expiration while the owner stays active, independent of any membership or role change.
+  const shortLink = checked(await owner.api.storage.from('report-images').createSignedUrl(assigned.path, 4),
+    'Active owner could not create the short-lived fixture link.');
+  const beforeExpiry = await loopbackFetch(shortLink.signedUrl, { cache: 'no-store' });
+  requireCheck(beforeExpiry.ok && Buffer.from(await beforeExpiry.arrayBuffer()).equals(webp),
+    'The short-lived fixture link must return the original WebP before expiration.');
+  await delay(5_000);
+  const afterExpiry = await loopbackFetch(shortLink.signedUrl, { cache: 'no-store' });
+  requireCheck([400, 403, 404].includes(afterExpiry.status), 'The fixture link must expire normally.');
+  console.log('PASS: active owner can use a short-lived image link before expiration, not after');
+
   for (const [state, actor, change] of inactive) {
     await expectRows(actor, [reportReads[1]], [assigned, unassigned], 'Owner before the isolated session-state change');
     // Change only this session's server-side fixture state, not its Auth token.
@@ -141,12 +158,20 @@ async function main() {
     console.log(`PASS: ${state} ordinary session loses REST, guarded staffing RPC and new Storage signature`);
   }
 
-  const draftArgs = { p_organization_id: org, p_draft_key: memberDraft };
-  async function expectMemberDraft(allowed, label) {
-    const result = await member.api.rpc('load_report_autosave_authorized', draftArgs);
+  const draftArgs = (key) => ({ p_organization_id: org, p_draft_key: key });
+  const draftNote = 'synthetic member draft';
+  async function prepareDraft(actor, key) {
+    const saved = checked(await actor.api.rpc('save_report_autosave_authorized', {
+      ...draftArgs(key), p_client_id: assigned.client, p_report_id: assigned.report,
+      p_base_content_revision: 0, p_autosave_revision: 1, p_payload: { note: draftNote },
+    }), 'Assigned member could not save their fixture draft.');
+    requireCheck(saved?.saved === true, 'The draft used by the permission comparisons must exist.');
+  }
+  async function expectDraft(actor, key, allowed, label) {
+    const result = await actor.api.rpc('load_report_autosave_authorized', draftArgs(key));
     if (allowed) {
       const draft = checked(result, `${label}: member fixture draft read failed.`);
-      requireCheck(draft?.report_id === assigned.report && draft?.payload?.note === 'synthetic member draft',
+      requireCheck(draft?.report_id === assigned.report && draft?.payload?.note === draftNote,
         `${label}: member fixture draft content must match.`);
     } else {
       requireCheck(result.data === null && result.error?.code === '42501',
@@ -157,16 +182,12 @@ async function main() {
     await expectSameAuth(member);
     await expectRows(member, reportReads, canReadReport ? [assigned] : [], label);
     await expectInternal(member, canReadOwnWork ? [assigned] : [], label);
-    await expectMemberDraft(canReadReport, label);
+    await expectDraft(member, memberDraft, canReadReport, label);
     await expectSign(member, canReadReport, label);
   }
 
   checked(await assignClient([memberStaff]), 'Active owner could not assign the synthetic client.');
-  const saved = checked(await member.api.rpc('save_report_autosave_authorized', {
-    ...draftArgs, p_client_id: assigned.client, p_report_id: assigned.report,
-    p_base_content_revision: 0, p_autosave_revision: 1, p_payload: { note: 'synthetic member draft' },
-  }), 'Assigned member could not save their fixture draft.');
-  requireCheck(saved?.saved === true, 'The draft used by the permission comparisons must exist.');
+  await prepareDraft(member, memberDraft);
   await expectMemberScope(true, true, 'Assigned member');
   console.log('PASS: assigned member reads only assigned data and own internal work, and can load draft and sign image');
 
@@ -191,6 +212,23 @@ async function main() {
   await expectOwnerStaff();
   await expectSign(owner, true, 'Unaffected active owner');
   console.log('PASS: membership removal denies all tested member routes without removing data or affecting owner');
+
+  // A different ordinary member leaves voluntarily through the product RPC.
+  // Verify the same report and draft before and after the membership change.
+  checked(await assignClient([leaverStaff]), 'Active owner could not assign the synthetic leaver.');
+  await prepareDraft(leaver, leaverDraft);
+  await expectRows(leaver, reportReads, [assigned], 'Voluntary leaver before departure');
+  await expectDraft(leaver, leaverDraft, true, 'Voluntary leaver before departure');
+  await expectSign(leaver, true, 'Voluntary leaver before departure');
+  checked(await leaver.api.rpc('leave_organization_atomic', { p_org_id: org }),
+    'Voluntary leave through the normal membership flow failed.');
+  await expectSameAuth(leaver);
+  await expectRows(leaver, reportReads, [], 'Membership ended voluntarily');
+  await expectDraft(leaver, leaverDraft, false, 'Membership ended voluntarily');
+  await expectSign(leaver, false, 'Membership ended voluntarily');
+  await expectRows(owner, reportReads, [assigned, unassigned], 'Unaffected active owner');
+  await expectSign(owner, true, 'Unaffected active owner');
+  console.log('PASS: voluntary leave ends the member’s scope while preserving the owner’s access');
 }
 
 main().catch(reportFixtureFailure);
