@@ -52,6 +52,10 @@ beforeEach(() => {
     const result = { data, error: state.failure === table ? { message: 'private database failure' } : null };
     const chain = { select: () => chain,
       in: async (column: string, ids: string[]) => {
+        if (table === 'clients') {
+          expect(column).toBe('id');
+          return { ...result, data: Array.isArray(data) ? data.filter((row) => 'id' in row && ids.includes(row.id)) : data };
+        }
         if (table !== 'form_templates') return result;
         expect(column).toBe('client_id');
         state.templateBatches.push(ids);
