@@ -47,3 +47,154 @@ test('通常記録で共通ヘッダーと狭幅フォームを利用する', as
   }
 
 });
+
+test.describe('提供記録入力の暫定ベースライン', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' });
+
+  test('通常提供記録の新規入力から送信までを計測する (#282)', async ({ page, isMobile }, testInfo) => {
+    test.slow();
+    const timezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(timezone).toBe('Asia/Tokyo');
+    const user = generateUser();
+    const client = '入力基準 合成利用者';
+    await setupNewOrg(page, user);
+    await registerStaff(page, user.name, user.email);
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    await registerClient(page, client);
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    await clickMenu(page, '記録を作成');
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+
+    // Use yesterday in the app's timezone. The five disjoint synthetic visits
+    // share one client and one default staff, but never reuse the same interval.
+    const today = new Date();
+    const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+    const date = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(yesterday);
+    const listUrl = /\/app\/record$/;
+    await expect(page).toHaveURL(listUrl);
+    const clientCard = page.getByText(`${client} 様`, { exact: true });
+    const saved = page.getByText('記録を送信しました', { exact: true });
+    const samples = [];
+    for (let visit = 0; visit < 5; visit += 1) {
+      await expect(clientCard).toBeVisible();
+      // Do not let a notification from an earlier sample count as this write.
+      await expect(saved).toBeHidden();
+      let activations = 0;
+      let fills = 0;
+      const activate = async (locator: Locator) => {
+        await (isMobile ? locator.tap() : locator.click());
+        activations += 1;
+      };
+      const fill = async (locator: Locator, value: string) => {
+        await locator.fill(value);
+        fills += 1;
+      };
+
+      const entryStart = performance.now();
+      await activate(clientCard);
+      await expect(page).toHaveURL(url => /^\/app\/record\/[^/]+$/.test(url.pathname));
+      await expect(page.getByRole('group', { name: '記録操作' })).toBeVisible();
+      const clock = (hour: number) => `${date}T${String(hour).padStart(2, '0')}:00`;
+      await fill(page.getByLabel('開始日時', { exact: true }), clock(8 + visit));
+      await fill(page.getByLabel('終了日時', { exact: true }), clock(9 + visit));
+      await fill(page.getByLabel('サービス提供'), '1');
+      await fill(page.getByLabel('移動', { exact: true }), '0.5');
+      await fill(page.getByLabel('精算額'), '0');
+      await activate(page.getByRole('button', { name: '送信', exact: true }));
+      const confirmSend = page.getByRole('button', { name: '送信する', exact: true });
+      await expect(confirmSend).toBeVisible();
+      const saveStart = performance.now();
+      await activate(confirmSend);
+      await expect(saved).toBeVisible();
+      const saveEnd = performance.now();
+      await expect(page).toHaveURL(listUrl);
+      expect({ activations, fills }).toEqual({ activations: 3, fills: 5 });
+      samples.push({
+        activations,
+        scriptedFieldFills: fills,
+        listToConfirmationMs: Math.round(saveStart - entryStart),
+        confirmToSuccessMs: Math.round(saveEnd - saveStart),
+      });
+    }
+
+    // Observational numbers only. Nearest-rank p95 at n=5 is the maximum;
+    // no CI threshold and no claim about human typing or production latency.
+    const orderedSaves = samples.map(sample => sample.confirmToSuccessMs).sort((a, b) => a - b);
+    const measurement = {
+      scenario: 'synthetic standard visit, current implementation',
+      project: testInfo.project.name,
+      viewport: page.viewportSize(),
+      timezone,
+      activations: isMobile ? 'touch taps' : 'mouse clicks',
+      n: samples.length,
+      samples,
+      descriptiveSaveP95Ms: orderedSaves[Math.ceil(orderedSaves.length * 0.95) - 1],
+    };
+    console.log(`[record-baseline] ${JSON.stringify(measurement)}`);
+    await testInfo.attach('record-input-baseline', {
+      body: JSON.stringify(measurement, null, 2),
+      contentType: 'application/json',
+    });
+  });
+
+  test('AI出典の補助取得が未完了でも通常の下書きを送信できる (#282)', async ({ page, isMobile }) => {
+    test.slow();
+    const user = generateUser();
+    const client = '補助取得確認 合成利用者';
+    await setupNewOrg(page, user);
+    await registerStaff(page, user.name, user.email);
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    await registerClient(page, client);
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    await clickMenu(page, '記録を作成');
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    const activate = (locator: Locator) => isMobile ? locator.tap() : locator.click();
+    await activate(page.getByText(`${client} 様`, { exact: true }));
+    await expect(page).toHaveURL(url => /^\/app\/record\/[^/]+$/.test(url.pathname));
+    await expect(page.getByRole('group', { name: '記録操作' })).toBeVisible();
+
+    const date = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    await page.getByLabel('開始日時', { exact: true }).fill(`${date}T09:00`);
+    await page.getByLabel('終了日時', { exact: true }).fill(`${date}T10:00`);
+    await page.getByLabel('サービス提供').fill('1');
+    await page.getByLabel('移動', { exact: true }).fill('0.5');
+    await page.getByLabel('精算額').fill('0');
+
+    // Hold only the actual optional AI provenance read; the draft write and
+    // final submit still go through the runner's unmocked local backend.
+    const provenanceEndpoint = (url: URL) => url.pathname === '/api/e2e-supabase/rest/v1/ai_import_provenance';
+    const reads: string[] = [];
+    let releaseRead!: () => void;
+    const blockedRead = new Promise<void>(resolve => { releaseRead = resolve; });
+    let resumedReads = 0;
+    await page.route(provenanceEndpoint, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      reads.push(new URL(route.request().url()).searchParams.get('report_id') ?? '');
+      await blockedRead;
+      resumedReads += 1;
+      // The originating form may already have been torn down when we release.
+      await route.abort('aborted').catch(() => undefined);
+    });
+    try {
+      await activate(page.getByRole('button', { name: '下書き', exact: true }));
+      await expect(page.getByText('下書きを保存しました', { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(url => Boolean(url.searchParams.get('reportId')));
+      const reportId = new URL(page.url()).searchParams.get('reportId');
+      await expect.poll(() => reads).toContain(`eq.${reportId}`);
+      const send = page.getByRole('button', { name: '送信', exact: true });
+      await expect(send).toBeEnabled();
+      await activate(send);
+      await activate(page.getByRole('button', { name: '送信する', exact: true }));
+      await expect(page.getByText('記録を送信しました', { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/app\/record$/);
+      expect(resumedReads).toBe(0);
+    } finally {
+      releaseRead();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  });
+});
