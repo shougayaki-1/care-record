@@ -3,17 +3,27 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { check, classifyInventory, sha256 } from './cutover-inventory.mjs';
+import { ARCHIVE_OBJECT_MAX_BYTES, decodeArchiveChunkBytes, isArchiveChunkName } from '../../src/utils/auditArchive/chunk-codec.mjs';
 const encode = value => Buffer.from(JSON.stringify(value));
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digest = /^[0-9a-f]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
-export async function exact(store, ref) {
+async function exactBytes(store, ref) {
   check(ref && typeof ref.name === 'string' && decimal.test(ref.generation)
     && decimal.test(ref.size) && digest.test(ref.digest));
   const saved = await store.read(ref.name,ref.generation);
   check(saved && saved.ref.name === ref.name && saved.ref.generation === ref.generation
+    && saved.bytes.length <= ARCHIVE_OBJECT_MAX_BYTES
     && String(saved.bytes.length) === ref.size && sha256(saved.bytes) === ref.digest);
-  return JSON.parse(saved.bytes.toString('utf8'));
+  return saved.bytes;
+}
+export async function exact(store, ref) {
+  return JSON.parse((await exactBytes(store,ref)).toString('utf8'));
+}
+export async function exactChunk(store, prefix, ref) {
+  check(ref && isArchiveChunkName(prefix,ref));
+  const bytes = await exactBytes(store,ref);
+  return JSON.parse(decodeArchiveChunkBytes(ref.name,bytes).toString('utf8'));
 }
 export async function issueControl(store, plan, recomputation = null) {
   check(plan.schema === 'audit-cutover-plan:1' && ['local','staging','production'].includes(plan.environment)
@@ -46,8 +56,7 @@ export async function issueControl(store, plan, recomputation = null) {
   const items=[];
   for (const receipt of receipts.filter(value=>value.run === final.run)) {
     if (receipt.kind === 'chunk') {
-      check(receipt.chunk?.name === `${archivePrefix}chunks/${receipt.chunk.digest}.json`);
-      const chunk = await exact(store,receipt.chunk);
+      const chunk = await exactChunk(store,archivePrefix,receipt.chunk);
       check(chunk.schema === 'audit-chunk:1' && Array.isArray(chunk.items) && chunk.items.length <= 500);
       items.push(...chunk.items);
     } else check(receipt === final); // one completed inventory for this run

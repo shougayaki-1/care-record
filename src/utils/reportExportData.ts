@@ -18,6 +18,7 @@ export type ExportReport = Omit<Report, 'report_values'> & {
 };
 
 const REPORT_PAGE_SIZE = 50;
+const PDF_TEMPLATE_BATCH_SIZE = 50;
 
 export async function loadReportValues(reports: Report[]): Promise<ExportReport[]> {
   const valuesById = new Map<string, ReportValuesData>();
@@ -45,8 +46,18 @@ export async function loadExportTemplates(clientIds: string[]) {
   return (data ?? []).map((template) => ({ client_id: template.client_id, schema: template.schema as FormItem[] | null }));
 }
 
-export async function loadPdfTemplate(clientId: string): Promise<FormItem[]> {
-  const { data, error } = await supabase.from('form_templates').select('schema').eq('client_id', clientId).maybeSingle();
-  if (error) throw error;
-  return (data?.schema as FormItem[] | null) ?? [];
+export async function loadPdfTemplates(clientIds: readonly string[]): Promise<ReadonlyMap<string, FormItem[]>> {
+  const ids = [...new Set(clientIds)];
+  const templates = new Map<string, FormItem[]>();
+  for (let start = 0; start < ids.length; start += PDF_TEMPLATE_BATCH_SIZE) {
+    const batch = ids.slice(start, start + PDF_TEMPLATE_BATCH_SIZE);
+    const requested = new Set(batch);
+    for (const { client_id, schema } of await loadExportTemplates(batch)) {
+      if (!requested.has(client_id)) throw new Error('Unexpected PDF template client');
+      // Keep the old maybeSingle() contract: never choose an arbitrary duplicate.
+      if (templates.has(client_id)) throw new Error('Multiple PDF templates for a client');
+      templates.set(client_id, schema ?? []);
+    }
+  }
+  return templates;
 }

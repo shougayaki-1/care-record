@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { 
     Box, Typography, Card, CardActionArea, Stack, Avatar,
-    Chip
+    Alert, Chip
 } from '@/components/ui/mui';
 import PersonIcon from '@mui/icons-material/Person';
 import EditNoteIcon from '@mui/icons-material/EditNote';
@@ -13,84 +13,106 @@ import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import TodayIcon from '@mui/icons-material/Today';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { useWorkspace } from '@/context/WorkspaceContext';
-import { InnerPageHeader, PageLayout, TablePageSkeleton } from '@/components/ui';
+import { useWorkspace, type Workspace } from '@/context/WorkspaceContext';
+import { AppButton, InnerPageHeader, PageLayout, TablePageSkeleton } from '@/components/ui';
 import { getMyShiftsWithStatus, type MyShiftItem } from '@/app/actions/shift';
 import { checkRecordPermission, checkShiftPermission } from '@/utils/permissions';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { buildRecordPath } from '@/utils/recordNavigation';
+import { ActionResultError, readActionResult } from '@/utils/actionResult';
 
 type Client = { id: string; name: string; };
 type DraftReport = { id: string; created_at: string; };
 
-const EMPTY_SELECTION: { clients: Client[]; clientDrafts: Record<string, DraftReport[]>; todayShifts: MyShiftItem[] } = { clients: [], clientDrafts: {}, todayShifts: [] };
-const logSelectionError = (error: unknown) => console.error(error);
+const EMPTY_CLIENTS: Client[] = [];
+const EMPTY_SHIFTS: MyShiftItem[] = [];
+const EMPTY_DRAFTS: Record<string, DraftReport[]> = {};
+const logSelectionError = () => console.error('record entry load failed');
+
+function LoadError({ message, retryLabel, retry }: { message: string; retryLabel: string; retry: () => Promise<void> }) {
+    return (
+        <Alert severity="error" sx={{ mb: 2 }} action={
+            <AppButton intent="secondary" size="small" onClick={() => void retry()}>{retryLabel}</AppButton>
+        }>
+            {message}
+        </Alert>
+    );
+}
 
 export default function RecordSelectPage() {
+    const { currentOrg, userId, loading } = useWorkspace();
+    if (loading || !currentOrg) return <TablePageSkeleton />;
+
+    const { records, shifts } = currentOrg.effectivePermissions;
+    return <RecordSelection key={JSON.stringify([currentOrg.id, userId, records.create, shifts.view])} workspace={currentOrg} userId={userId} />;
+}
+
+function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: string | null }) {
     const router = useRouter();
-    const { currentOrg, userId, loading: wsLoading } = useWorkspace();
-    const fetchData = useCallback(async () => {
-        if (!currentOrg) return EMPTY_SELECTION;
-        try {
-            if (!userId) return EMPTY_SELECTION;
+    const { id: organizationId, effectivePermissions } = workspace;
+    const createScope = effectivePermissions.records.create;
+    const canCreateAnyRecord = checkRecordPermission(effectivePermissions, 'create', true);
+    const canViewShifts = !!userId && checkShiftPermission(effectivePermissions, 'view', true);
 
-            const canCreateAll = currentOrg.effectivePermissions.records.create === 'all';
-            const canCreateAssigned = currentOrg.effectivePermissions.records.create === 'assigned';
-            const canViewShifts = checkShiftPermission(currentOrg.effectivePermissions, 'view', true);
+    const loadClients = useCallback(async (): Promise<Client[]> => {
+        if (!userId) return EMPTY_CLIENTS;
+        if (createScope === 'all') {
+            const { data, error } = await supabase.from('clients').select('id, name').eq('organization_id', organizationId);
+            if (error) throw error;
+            return data ?? EMPTY_CLIENTS;
+        }
+        if (createScope === 'assigned') {
+            const { data, error } = await supabase.from('assignments').select('clients!inner(id, name)')
+                .eq('helper_id', userId).eq('clients.organization_id', organizationId);
+            if (error) throw error;
+            return (data ?? [])
+                .map(assignment => assignment.clients).filter((client): client is Client => client !== null);
+        }
+        return EMPTY_CLIENTS;
+    }, [createScope, organizationId, userId]);
 
-            // Step 1: clients and shifts in parallel (both need user but not each other)
-            const start = new Date();
-            start.setHours(0, 0, 0, 0);
-            const end = new Date(start);
-            end.setDate(end.getDate() + 1);
-            end.setMilliseconds(end.getMilliseconds() - 1);
+    const loadShifts = useCallback(async () => {
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 1);
+        end.setMilliseconds(end.getMilliseconds() - 1);
+        const shifts = await readActionResult(getMyShiftsWithStatus(organizationId, start.toISOString(), end.toISOString()));
+        return shifts.filter(shift => shift.status !== 'cancelled');
+    }, [organizationId]);
 
-            const targetClients = await (async (): Promise<Client[]> => {
-                if (canCreateAll) {
-                    const { data } = await supabase.from('clients').select('id, name').eq('organization_id', currentOrg.id);
-                    return (data ?? []) as Client[];
-                } else if (canCreateAssigned) {
-                    const { data } = await supabase.from('assignments').select('clients(id, name)').eq('helper_id', userId);
-                    return ((data ?? []) as unknown as { clients: Client | null }[])
-                        .map(d => d.clients).filter((c): c is Client => c !== null);
-                }
-                return [];
-            })();
+    const { data: clients, loading: clientsLoading, error: clientsError, refresh: retryClients } = useRecordQuery({
+        organizationId, queryKey: 'clients', load: loadClients, empty: EMPTY_CLIENTS, onError: logSelectionError,
+    });
+    const { data: todayShifts, loading: shiftsLoading, error: shiftsError, refresh: retryShifts } = useRecordQuery({
+        organizationId: canViewShifts ? organizationId : undefined,
+        queryKey: 'shifts', load: loadShifts, empty: EMPTY_SHIFTS, onError: logSelectionError,
+    });
 
-            let todayShifts: MyShiftItem[] = [];
-            const draftsMap: Record<string, DraftReport[]> = {};
+    // Client IDs are UUIDs. Keep the draft query stable when a refresh returns the same set.
+    const clientIds = clients.map(client => client.id).sort().join(',');
+    const loadDrafts = useCallback(async () => {
+        if (!userId) return EMPTY_DRAFTS;
+        const { data, error } = await supabase.from('reports')
+            .select('id, client_id, created_at')
+            .eq('helper_id', userId)
+            .eq('status', 'draft')
+            .is('deleted_at', null)
+            .in('client_id', clientIds.split(','))
+            .order('created_at', { ascending: false });
+        if (error) throw error;
 
-            // Missing staff is a typed expected state. Keep shifts optional so
-            // neither that state nor an unexpected failure discards the clients.
-            if (canViewShifts) {
-                try {
-                    const shiftsResult = await getMyShiftsWithStatus(currentOrg.id, start.toISOString(), end.toISOString());
-                    if (shiftsResult.ok) todayShifts = shiftsResult.data.filter(s => s.status !== 'cancelled');
-                } catch {
-                    console.error('today shifts load failed');
-                }
-            }
-
-            // Step 2: drafts (needs client IDs from step 1)
-            if (targetClients.length > 0) {
-                const { data: drafts } = await supabase.from('reports')
-                    .select('id, client_id, created_at')
-                    .eq('helper_id', userId)
-                    .eq('status', 'draft')
-                    .is('deleted_at', null)
-                    .in('client_id', targetClients.map(c => c.id))
-                    .order('created_at', { ascending: false });
-                if (drafts) drafts.forEach((d) => {
-                    if (!draftsMap[d.client_id]) draftsMap[d.client_id] = [];
-                    draftsMap[d.client_id].push({ id: d.id, created_at: d.created_at });
-                });
-            }
-            return { clients: targetClients, todayShifts, clientDrafts: draftsMap };
-        } catch (e) { throw e; }
-    }, [currentOrg, userId]);
-
-    const { data: { clients, clientDrafts, todayShifts }, loading } = useRecordQuery({ organizationId: wsLoading ? undefined : currentOrg?.id, queryKey: userId ?? '', load: fetchData, empty: EMPTY_SELECTION, onError: logSelectionError });
+        const drafts: Record<string, DraftReport[]> = {};
+        for (const draft of data ?? []) {
+            (drafts[draft.client_id] ??= []).push({ id: draft.id, created_at: draft.created_at });
+        }
+        return drafts;
+    }, [clientIds, userId]);
+    const { data: clientDrafts, loading: draftsLoading, error: draftsError, refresh: retryDrafts } = useRecordQuery({
+        organizationId: userId && clientIds ? organizationId : undefined,
+        queryKey: clientIds, load: loadDrafts, empty: EMPTY_DRAFTS, onError: logSelectionError,
+    });
 
     const formatTime = (dateStr: string) => {
         if (!dateStr) return '';
@@ -106,14 +128,25 @@ export default function RecordSelectPage() {
         return `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')} - ${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
     };
 
-    if (loading || wsLoading) return <TablePageSkeleton />;
-    const canCreateAnyRecord = currentOrg ? checkRecordPermission(currentOrg.effectivePermissions, 'create', true) : false;
+    if (clientsLoading && clients.length === 0 && shiftsLoading && todayShifts.length === 0) return <TablePageSkeleton />;
 
     return (
         <PageLayout>
             <InnerPageHeader icon={<EditNoteIcon />} title="記録を作成" />
 
             <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 } }}>
+                {canViewShifts && (
+                    shiftsError ? <LoadError
+                        message={shiftsError instanceof ActionResultError && shiftsError.code === 'STAFF_NOT_LINKED'
+                            ? shiftsError.message : '今日のシフトを取得できませんでした。'}
+                        retryLabel="シフトを再取得"
+                        retry={retryShifts}
+                    /> : shiftsLoading || todayShifts.length === 0 ? (
+                        <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
+                            {shiftsLoading ? '今日のシフトを取得中です。' : '今日の自分のシフトはありません。'}
+                        </Typography>
+                    ) : null
+                )}
                 {todayShifts.length > 0 && (
                     <Box sx={{ mb: 3 }}>
                         <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
@@ -151,6 +184,19 @@ export default function RecordSelectPage() {
                 )}
 
                 <Typography variant="subtitle1" fontWeight="bold" gutterBottom sx={{ mb: 2 }}>利用者を選択</Typography>
+                {clientsError ? (
+                    <LoadError message="利用者を取得できませんでした。" retryLabel="利用者を再取得" retry={retryClients} />
+                ) : clientsLoading && (
+                    <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>利用者を取得中です。</Typography>
+                )}
+                {clients.length > 0 && (
+                    draftsError ? <LoadError message="下書きを取得できませんでした。" retryLabel="下書きを再取得" retry={retryDrafts} />
+                        : draftsLoading || Object.keys(clientDrafts).length === 0 ? (
+                            <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
+                                {draftsLoading ? '下書きを取得中です。' : '下書きはありません。'}
+                            </Typography>
+                        ) : null
+                )}
                 <Stack spacing={3}>
                     {clients.map((client) => {
                         const drafts = clientDrafts[client.id] || [];
@@ -196,7 +242,7 @@ export default function RecordSelectPage() {
                             </Box>
                         );
                     })}
-                    {clients.length === 0 && (
+                    {!clientsLoading && !clientsError && clients.length === 0 && (
                         <Typography color="text.secondary" textAlign="center" mt={4}>
                             {canCreateAnyRecord ? '表示できる利用者がいません' : '記録を作成する権限がありません'}
                         </Typography>
