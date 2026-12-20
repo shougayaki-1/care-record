@@ -37,14 +37,14 @@ export type ArchiveWriterOptions =
   | { chunkFormat?: 'json' }
   | { chunkFormat: 'gzip'; gzipApprovedCutoverId: string };
 export interface Store {
-  list(prefix: string, cursor?: string): Promise<{ names: string[]; cursor?: string }>;
+  list(prefix: string, cursor?: string, signal?: AbortSignal): Promise<{ names: string[]; cursor?: string }>;
   read(name: string, generation?: string, signal?: AbortSignal): Promise<{ ref: ObjectRef; bytes: Buffer } | null>;
   create(name: string, bytes: Buffer, signal?: AbortSignal): Promise<{ ref: ObjectRef; bytes: Buffer }>;
 }
 export interface Source {
-  begin(positions: Record<string, string>, includeV1: boolean): Promise<string>;
-  page(run: string, cursor: Cursor): Promise<Page>;
-  cache(ordinal: string, digest: string): Promise<void>;
+  begin(positions: Record<string, string>, includeV1: boolean, signal?: AbortSignal): Promise<string>;
+  page(run: string, cursor: Cursor, signal?: AbortSignal): Promise<Page>;
+  cache(ordinal: string, digest: string, signal?: AbortSignal): Promise<void>;
   record(status: 'complete' | 'inventory', count: string): Promise<void>;
 }
 export class ArchiveFailure extends Error {
