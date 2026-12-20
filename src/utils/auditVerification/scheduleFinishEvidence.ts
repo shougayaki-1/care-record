@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { ArchiveFailure, encode, requireCondition, sha256 } from '@/utils/auditArchive/contracts';
+import { ArchiveFailure, encode, requireActive, requireCondition, sha256, type ObjectRef } from '@/utils/auditArchive/contracts';
+import { withinDeadline } from './deadline';
+
+const EVIDENCE_MAX_BYTES = 16 * 1024;
+const READBACK_BUDGET_MS = 5_000;
 
 const env = z.enum(['staging', 'production']);
 const id = z.string().regex(/^[1-9][0-9]{0,19}$/);
@@ -55,7 +59,7 @@ function time(value: string) {
 }
 
 function decode<T>(schema: z.ZodType<T>, bytes: Buffer, expectedDigest: string): T {
-  requireCondition(bytes.length > 0 && bytes.length <= 16 * 1024 && sha256(bytes) === expectedDigest);
+  requireCondition(bytes.length > 0 && bytes.length <= EVIDENCE_MAX_BYTES && sha256(bytes) === expectedDigest);
   let data: unknown;
   try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
   catch { throw new ArchiveFailure('mismatch'); }
@@ -75,7 +79,7 @@ function read<T>(schema: z.ZodType<T>, envelope: unknown) {
 
 // Independent, pinned coverage is not provided by the prototype scheduler.
 // This classifies supplied evidence only; no caller in the runtime wires it in.
-export function inspectScheduledFinish(windowProof: unknown, historyProof: unknown, receiptReadback: unknown,
+function prepareScheduledFinish(windowProof: unknown, historyProof: unknown, hasReadback: boolean,
   expectedEnvironment: unknown, now: number) {
   const environment = env.safeParse(expectedEnvironment);
   requireCondition(environment.success && Number.isFinite(now));
@@ -97,7 +101,7 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   const complete = history.allRunPagesCovered && history.allAttemptJobsAndStepsCovered && from <= start;
   const attempt = history.latestRelevantAttempt;
   if (attempt === null) {
-    requireCondition(receiptReadback == null);
+    requireCondition(!hasReadback);
     if (!complete) return { status: 'unresolved' as const };
     if (now < end) return { status: 'pending' as const };
     return { status: through >= end ? 'absent' as const : 'unresolved' as const };
@@ -118,24 +122,128 @@ export function inspectScheduledFinish(windowProof: unknown, historyProof: unkno
   }
   if (stepStarted > latestStart || (stepFinished !== null && stepFinished > end)) return { status: 'outside_window' as const };
   if (terminal === null || stepFinished === null) {
-    requireCondition(receiptReadback == null && attempt.resultReadback === null);
+    requireCondition(!hasReadback && attempt.resultReadback === null);
     return { status: now < end ? 'pending' as const : 'unresolved' as const };
   }
-  if (receiptReadback == null || attempt.resultReadback === null) return { status: 'finish_unresolved' as const };
+  if (attempt.resultReadback === null) return { status: 'finish_unresolved' as const };
+  return { status: 'receipt_expected' as const, environment: environment.data, cutoverId: window.value.cutoverId,
+    attempt, attemptStarted, stepFinished, conclusion: terminal.conclusion, pinned: attempt.resultReadback };
+}
+
+type PreparedReceipt = Extract<ReturnType<typeof prepareScheduledFinish>, { status: 'receipt_expected' }>;
+
+function verifyReadTarget(prepared: PreparedReceipt, now: number) {
+  const { pinned, environment, attempt, stepFinished, conclusion } = prepared;
+  const path = `verification/${environment}/runs/${attempt.runId}/${attempt.attempt}.json`;
+  const checked = time(pinned.checkedAt);
+  requireCondition(conclusion !== 'success' && pinned.ref.name === path
+    && checked >= stepFinished && checked <= now && Number(pinned.ref.size) <= EVIDENCE_MAX_BYTES);
+  return pinned;
+}
+
+function sameRef(actual: ObjectRef, expected: ObjectRef) {
+  return actual.name === expected.name && actual.generation === expected.generation && actual.size === expected.size
+    && actual.digest === expected.digest;
+}
+
+function classifyReceipt(prepared: PreparedReceipt, receiptReadback: unknown, now: number) {
+  const pinned = verifyReadTarget(prepared, now);
   const observed = readbackSchema.safeParse(receiptReadback);
   requireCondition(observed.success);
   const { ref: actual, bytes, checkedAt } = observed.data;
-  const expected = attempt.resultReadback.ref;
-  const path = `verification/${environment.data}/runs/${attempt.runId}/${attempt.attempt}.json`;
-  requireCondition(terminal.conclusion !== 'success' && expected.name === path && actual.name === path
-    && actual.generation === expected.generation && actual.size === expected.size && actual.digest === expected.digest
-    && String(bytes.length) === expected.size && checkedAt === attempt.resultReadback.checkedAt
-    && time(checkedAt) >= stepFinished && time(checkedAt) <= now);
+  const expected = pinned.ref;
+  requireCondition(sameRef(actual, expected) && String(bytes.length) === expected.size && checkedAt === pinned.checkedAt);
   const receipt = decode(failureReceipt, bytes, expected.digest);
-  requireCondition(receipt.environment === environment.data && receipt.runId === attempt.runId && receipt.attempt === attempt.attempt
-    && time(receipt.createdAt) === attemptStarted
-    && receipt.runUrl === `https://github.com/shougayaki-1/care-record/actions/runs/${attempt.runId}`);
-  if (receipt.target) requireCondition(receipt.target.cutoverId === window.value.cutoverId
-    && receipt.target.ref.name === `archive/${environment.data}/${window.value.cutoverId}/manifests/${receipt.target.ordinal}.json`);
+  requireCondition(receipt.environment === prepared.environment && receipt.runId === prepared.attempt.runId
+    && receipt.attempt === prepared.attempt.attempt && time(receipt.createdAt) === prepared.attemptStarted
+    && receipt.runUrl === `https://github.com/shougayaki-1/care-record/actions/runs/${prepared.attempt.runId}`);
+  if (receipt.target) requireCondition(receipt.target.cutoverId === prepared.cutoverId
+    && receipt.target.ref.name === `archive/${prepared.environment}/${prepared.cutoverId}/manifests/${receipt.target.ordinal}.json`);
   return { status: 'finish_non_success_recorded' as const, category: receipt.status };
+}
+
+export function inspectScheduledFinish(windowProof: unknown, historyProof: unknown, receiptReadback: unknown,
+  expectedEnvironment: unknown, now: number) {
+  const prepared = prepareScheduledFinish(windowProof, historyProof, receiptReadback != null, expectedEnvironment, now);
+  if (prepared.status !== 'receipt_expected') return prepared;
+  if (receiptReadback == null) return { status: 'finish_unresolved' as const };
+  return classifyReceipt(prepared, receiptReadback, now);
+}
+
+// A provider must expose a stream for one exact generation; a buffered Store
+// read cannot enforce the receipt limit while receiving the body.
+interface ScheduledReceiptReader {
+  open(ref: Readonly<ObjectRef>, options: { maxBytes: number; signal: AbortSignal }):
+    Promise<{ ref: ObjectRef; body: ReadableStream<Uint8Array> } | null>;
+}
+
+async function readReceiptBody(body: ReadableStream<Uint8Array>, expectedSize: number, expiresAt: number,
+  signal: AbortSignal) {
+  const stream = body.getReader();
+  const cancel = () => { void stream.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    ensureReadbackTime(expiresAt, signal);
+    // The fixed buffer is at most 16 KiB; a chunk that would overrun it is
+    // rejected before copying it. Do not buffer the remainder of the stream.
+    const bytes = Buffer.alloc(expectedSize);
+    let length = 0;
+    for (;;) {
+      const part = await stream.read();
+      ensureReadbackTime(expiresAt, signal);
+      if (part.done) break;
+      requireCondition(part.value.byteLength <= expectedSize - length);
+      bytes.set(part.value, length);
+      length += part.value.byteLength;
+    }
+    requireCondition(length === expectedSize);
+    return bytes;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+  }
+}
+
+function ensureReadbackTime(expiresAt: number, signal?: AbortSignal) {
+  requireActive(signal);
+  // The timer callback can be delayed by the host. Check monotonic time even
+  // if headers, body or classification finish before the callback runs.
+  if (performance.now() >= expiresAt) throw new ArchiveFailure('incomplete');
+}
+
+// This cannot issue a receipt or attest that the earlier observation happened.
+// The caller supplies independent pins and a dedicated, read-only streaming port.
+export async function reconcileScheduledFinish(windowProof: unknown, historyProof: unknown,
+  reader: ScheduledReceiptReader, expectedEnvironment: unknown, now = Date.now(), signal?: AbortSignal) {
+  const prepared = prepareScheduledFinish(windowProof, historyProof, false, expectedEnvironment, now);
+  if (prepared.status !== 'receipt_expected') return prepared;
+  const pinned = verifyReadTarget(prepared, now);
+  const wallDeadline = Date.now() + READBACK_BUDGET_MS;
+  const expiresAt = performance.now() + READBACK_BUDGET_MS;
+  const maxBytes = Number(pinned.ref.size);
+  try {
+    const result = await withinDeadline(async readSignal => {
+      ensureReadbackTime(expiresAt, readSignal);
+      const observed = await reader.open(Object.freeze({ ...pinned.ref }), { maxBytes, signal: readSignal });
+      try {
+        ensureReadbackTime(expiresAt, readSignal);
+        if (observed === null) return { status: 'finish_unresolved' as const };
+        requireCondition(sameRef(observed.ref, pinned.ref));
+      } catch (error) {
+        if (observed) void observed.body.cancel().catch(() => {});
+        throw error;
+      }
+      const bytes = await readReceiptBody(observed.body, maxBytes, expiresAt, readSignal);
+      // checkedAt is the prior observation pinned in the independent history,
+      // not a clock reading supplied by the transport or this new read.
+      const status = classifyReceipt(prepared, { ref: observed.ref, bytes, checkedAt: pinned.checkedAt }, now);
+      ensureReadbackTime(expiresAt, readSignal);
+      return status;
+    }, wallDeadline, signal);
+    ensureReadbackTime(expiresAt, signal);
+    return result;
+  } catch (error) {
+    if (error instanceof ArchiveFailure) throw error;
+    throw new ArchiveFailure('unavailable');
+  }
 }
