@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildEdge, denoVersion } from './build.mjs';
 
+const repositoryLock = readFileSync(new URL('./edge-deno.lock', import.meta.url));
 const ok = { status: 0 };
 const versionResult = { ...ok, stdout: `deno ${denoVersion} (stable)\n` };
 
 function cache(t) {
   const path = mkdtempSync(join(tmpdir(), 'care-record-edge-cache-test-'));
   t.after(() => rmSync(path, { recursive: true, force: true }));
-  writeFileSync(join(path, 'edge-deno.lock'), '{}\n');
+  writeFileSync(join(path, 'edge-deno.lock'), repositoryLock);
   return path;
 }
 
@@ -50,6 +51,19 @@ test('missing, empty or non-regular Deno lock cannot fall back to dependency dis
   assert.equal(buildEdge({ cacheDir, run }), 'edge_lock_required');
 });
 
+test('an artifact lock that diverges from the reviewed graph is rejected before sandbox or build', t => {
+  const cacheDir = cache(t);
+  const changed = Buffer.from(repositoryLock);
+  changed[0] = 0x20;
+  for (const unapproved of [Buffer.from('{}'), changed]) {
+    writeFileSync(join(cacheDir, 'edge-deno.lock'), unapproved);
+    assert.deepEqual(simulatedBuild(cacheDir), {
+      status: 'edge_lock_mismatch',
+      phases: ['--version'],
+    });
+  }
+});
+
 for (const [host, sandbox, prefix] of [
   ['linux', '/usr/bin/unshare', ['--user', '--map-root-user', '--net', '--']],
   ['darwin', '/usr/bin/sandbox-exec', ['-p', '(version 1) (allow default) (deny network*)']],
@@ -84,7 +98,10 @@ for (const [host, sandbox, prefix] of [
         writeFileSync(wrapped[wrapped.indexOf('--output') + 1], 'synthetic JavaScript bundle\n');
       }
       assert.ok(wrapped.includes('--node-modules-dir=none'));
-      assert.ok(wrapped.includes(`--lock=${join(cacheDir, 'edge-deno.lock')}`));
+      const frozenFile = join(options.cwd, 'edge-deno.lock');
+      assert.ok(wrapped.includes(`--lock=${frozenFile}`));
+      assert.deepEqual(readFileSync(frozenFile), repositoryLock);
+      if (wrapped[1] === 'check') writeFileSync(join(cacheDir, 'edge-deno.lock'), '{}');
       assert.ok(wrapped.includes('--frozen-lockfile'));
       assert.ok(!wrapped.includes('--no-lock'));
       assert.ok(wrapped.at(-1).endsWith('/supabase/functions/care-record-mcp/index.ts'));

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { runOfflineOciBuild } from './build-oci.mjs';
 
+const repositoryLock = readFileSync(new URL('./edge-deno.lock', import.meta.url));
 const image = 'ghcr.io/denoland/deno@sha256:' + '1'.repeat(64);
 const getUser = () => [1001, 1001];
 
@@ -13,7 +14,7 @@ function makeCache(t) {
   t.after(() => rmSync(cache, { recursive: true, force: true }));
   mkdirSync(join(cache, 'npm'));
   mkdirSync(join(cache, 'remote'));
-  writeFileSync(join(cache, 'edge-deno.lock'), '{}\n');
+  writeFileSync(join(cache, 'edge-deno.lock'), repositoryLock);
   return cache;
 }
 
@@ -29,12 +30,14 @@ test('uses a single offline Docker build with the preloaded immutable image', t 
     assert.ok(args.includes('--security-opt=no-new-privileges'));
     assert.ok(args.includes('1001:1001'));
     const mounts = args.flatMap((value, index) => value === '--mount' ? [args[index + 1]] : []);
-    assert.equal(mounts.length, 2);
+    assert.equal(mounts.length, 3);
     assert.match(mounts[0], /dst=\/edge,readonly$/u);
     assert.match(mounts[1], /dst=\/deno-dir$/u);
+    assert.equal(mounts[2], `type=bind,src=${join(opts.cwd, 'edge-deno.lock')},dst=/edge-deno.lock,readonly`);
+    assert.deepEqual(readFileSync(join(opts.cwd, 'edge-deno.lock')), repositoryLock);
     assert.match(args[args.length - 3], /deno check --cached-only/u);
     assert.match(args[args.length - 3], /deno bundle --no-config/u);
-    assert.equal(args[args.length - 3].match(/--lock=\/deno-dir\/edge-deno\.lock --frozen-lockfile/g)?.length, 2);
+    assert.equal(args[args.length - 3].match(/--lock=\/edge-deno\.lock --frozen-lockfile/g)?.length, 2);
     assert.match(args[args.length - 3], /test -s \/tmp\/edge\.js/u);
     assert.equal(args.at(-1), '2.9.9');
     assert.deepEqual(Object.keys(opts.env).sort(), ['DOCKER_CONFIG', 'HOME', 'PATH']);
@@ -50,6 +53,8 @@ test('does not invoke Docker for an unpinned image, missing cache or lock, or pr
   assert.equal(runOfflineOciBuild({ image: 'ghcr.io/denoland/deno:2.9.9', getUser, cacheDir, run }), 'edge_oci_digest_required');
   assert.equal(runOfflineOciBuild({ image, getUser, cacheDir: join(cacheDir, 'missing'), run }), 'edge_cache_required');
   assert.equal(runOfflineOciBuild({ image, getUser: () => [0, 0], cacheDir, run }), 'edge_oci_unprivileged_host_required');
+  writeFileSync(join(cacheDir, 'edge-deno.lock'), '{}');
+  assert.equal(runOfflineOciBuild({ image, getUser, cacheDir, run }), 'edge_lock_mismatch');
   rmSync(join(cacheDir, 'edge-deno.lock'));
   assert.equal(runOfflineOciBuild({ image, getUser, cacheDir, run }), 'edge_oci_lock_required');
 });

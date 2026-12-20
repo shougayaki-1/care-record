@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { denoVersion, edgeLockFilename, findEdgeLock } from './build.mjs';
+import { denoVersion, edgeLockFilename, readPinnedEdgeLock } from './build.mjs';
 
 const functionsPath = fileURLToPath(new URL('../../supabase/functions/', import.meta.url));
 const immutableImage = /^ghcr\.io\/denoland\/deno@sha256:[a-f0-9]{64}$/;
@@ -27,8 +27,8 @@ function contains(parent, child) {
 const inner = [
   'set -eu',
   'test "$(deno --version | head -n 1 | cut -d " " -f 2)" = "$1" || exit 42',
-  `deno check --cached-only --no-config --lock=/deno-dir/${edgeLockFilename} --frozen-lockfile --node-modules-dir=none /edge/care-record-mcp/index.ts`,
-  `deno bundle --no-config --lock=/deno-dir/${edgeLockFilename} --frozen-lockfile --node-modules-dir=none --platform=deno --output=/tmp/edge.js /edge/care-record-mcp/index.ts`,
+  `deno check --cached-only --no-config --lock=/${edgeLockFilename} --frozen-lockfile --node-modules-dir=none /edge/care-record-mcp/index.ts`,
+  `deno bundle --no-config --lock=/${edgeLockFilename} --frozen-lockfile --node-modules-dir=none --platform=deno --output=/tmp/edge.js /edge/care-record-mcp/index.ts`,
   'test -s /tmp/edge.js',
 ].join('\n');
 
@@ -47,18 +47,23 @@ export function runOfflineOciBuild({
   const npm = canonicalDirectory(join(cache, 'npm'));
   const remote = canonicalDirectory(join(cache, 'remote'));
   if (!npm || !remote || !contains(cache, npm) || !contains(cache, remote)) return 'edge_cache_required';
-  if (!findEdgeLock(cache)) return 'edge_oci_lock_required';
+  const pinned = readPinnedEdgeLock(cache);
+  if (pinned.status === 'edge_lock_required') return 'edge_oci_lock_required';
+  if (pinned.status) return pinned.status;
   const [uid, gid] = getUser();
   if (![uid, gid].every(n => Number.isSafeInteger(n) && n > 0)) return 'edge_oci_unprivileged_host_required';
 
   const scratch = mkdtempSync(join(tmpdir(), 'care-edge-oci-'));
   try {
+    const lock = join(scratch, edgeLockFilename);
+    writeFileSync(lock, pinned.bytes, { flag: 'wx', mode: 0o600 });
     const result = run('docker', [
       '--host', 'unix:///var/run/docker.sock', 'run', '--rm', '--pull=never', '--network=none',
       '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=256',
       '--user', `${uid}:${gid}`,
       '--mount', `type=bind,src=${source},dst=/edge,readonly`,
       '--mount', `type=bind,src=${cache},dst=/deno-dir`,
+      '--mount', `type=bind,src=${lock},dst=/${edgeLockFilename},readonly`,
       '--tmpfs', '/tmp:rw,nodev,nosuid,size=512m', '--workdir', '/tmp',
       '--env', 'HOME=/tmp', '--env', 'DENO_DIR=/deno-dir', '--env', 'DENO_NO_UPDATE_CHECK=1',
       '--entrypoint', '/bin/sh', image, '-ec', inner, 'build-edge', denoVersion,
