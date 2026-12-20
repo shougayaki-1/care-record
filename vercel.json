@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/care-weekly-280-coverage": false,
       "dots/overnight-codex-316": false,
       "dots/care-mcp-314-candidate-test": false,
       "dots/overnight-codex-313": false,
