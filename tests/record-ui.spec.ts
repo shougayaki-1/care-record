@@ -138,4 +138,63 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       contentType: 'application/json',
     });
   });
+
+  test('AI出典の補助取得が未完了でも通常の下書きを送信できる (#282)', async ({ page, isMobile }) => {
+    test.slow();
+    const user = generateUser();
+    const client = '補助取得確認 合成利用者';
+    await setupNewOrg(page, user);
+    await registerStaff(page, user.name, user.email);
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    await registerClient(page, client);
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    await clickMenu(page, '記録を作成');
+    await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
+    const activate = (locator: Locator) => isMobile ? locator.tap() : locator.click();
+    await activate(page.getByText(`${client} 様`, { exact: true }));
+    await expect(page).toHaveURL(url => /^\/app\/record\/[^/]+$/.test(url.pathname));
+    await expect(page.getByRole('group', { name: '記録操作' })).toBeVisible();
+
+    const date = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    await page.getByLabel('開始日時', { exact: true }).fill(`${date}T09:00`);
+    await page.getByLabel('終了日時', { exact: true }).fill(`${date}T10:00`);
+    await page.getByLabel('サービス提供').fill('1');
+    await page.getByLabel('移動', { exact: true }).fill('0.5');
+    await page.getByLabel('精算額').fill('0');
+
+    // Hold only the actual optional AI provenance read; the draft write and
+    // final submit still go through the runner's unmocked local backend.
+    const provenanceEndpoint = (url: URL) => url.pathname === '/api/e2e-supabase/rest/v1/ai_import_provenance';
+    const reads: string[] = [];
+    let releaseRead!: () => void;
+    const blockedRead = new Promise<void>(resolve => { releaseRead = resolve; });
+    let resumedReads = 0;
+    await page.route(provenanceEndpoint, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      reads.push(new URL(route.request().url()).searchParams.get('report_id') ?? '');
+      await blockedRead;
+      resumedReads += 1;
+      // The originating form may already have been torn down when we release.
+      await route.abort('aborted').catch(() => undefined);
+    });
+    try {
+      await activate(page.getByRole('button', { name: '下書き', exact: true }));
+      await expect(page.getByText('下書きを保存しました', { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(url => Boolean(url.searchParams.get('reportId')));
+      const reportId = new URL(page.url()).searchParams.get('reportId');
+      await expect.poll(() => reads).toContain(`eq.${reportId}`);
+      const send = page.getByRole('button', { name: '送信', exact: true });
+      await expect(send).toBeEnabled();
+      await activate(send);
+      await activate(page.getByRole('button', { name: '送信する', exact: true }));
+      await expect(page.getByText('記録を送信しました', { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/app\/record$/);
+      expect(resumedReads).toBe(0);
+    } finally {
+      releaseRead();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  });
 });
