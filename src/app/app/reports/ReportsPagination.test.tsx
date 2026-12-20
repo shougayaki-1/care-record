@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FULL_PERMISSIONS } from '@/utils/permissions';
+import type { Report } from '@/utils/reportExportData';
+import type { RecordListRow } from '@/components/record/RecordListTable';
+
+const state = vi.hoisted(() => ({
+  loadPage: vi.fn(),
+  loadCount: vi.fn(),
+  loadAll: vi.fn(), revalidate: vi.fn(),
+  listeners: new Set<() => Promise<unknown>>(),
+  scope: 'all',
+  confirm: vi.fn(),
+  toast: vi.fn(),
+  transition: vi.fn(),
+}));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
+  currentOrg: { id: 'org', effectivePermissions: FULL_PERMISSIONS }, userId: 'user', loading: false,
+}) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
+vi.mock('@/app/actions/reports', () => ({ auditReportExport: vi.fn(), softDeleteReports: vi.fn(), transitionReports: state.transition }));
+vi.mock('@/app/actions/gas', () => ({ callGasApi: vi.fn() }));
+vi.mock('@/app/actions/clients', () => ({ updateClientGoogleLink: vi.fn() }));
+vi.mock('@/lib/supabase', () => {
+  const empty = { select: () => empty, eq: () => empty, is: async () => ({ data: [], error: null }) };
+  return { supabase: { from: () => empty } };
+});
+vi.mock('@/utils/recordFeedUpdates', () => ({
+  subscribeRecordFeed: (_org: string, refresh: () => Promise<unknown>) => {
+    state.listeners.add(refresh);
+    return () => state.listeners.delete(refresh);
+  },
+  commitRecordChange: async (_org: string, action: () => unknown) => action(),
+}));
+vi.mock('@/utils/reportListData', async (original) => ({
+  ...await original<typeof import('@/utils/reportListData')>(),
+  loadReportPage: state.loadPage, loadReportAiCount: state.loadCount, loadReportManifest: state.loadAll, revalidateSelectedReports: state.revalidate,
+}));
+vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
+  filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
+  filterShiftId: null, order: 'asc', orderBy: 'start_at', ready: true, isExportView: false,
+  setFilterClientId: vi.fn(), setFilterStatus: vi.fn(), setStartDate: vi.fn(), setEndDate: vi.fn(),
+  setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
+}) }));
+vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: () => null }));
+vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll }: {
+  rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void;
+}) => (<>
+  <button onClick={() => onSelectAll(true)}>select all</button>
+  {rows.map(({ id }) => <button aria-pressed={selectedIds.includes(id)} key={id} onClick={() => onToggle(id)}>{id}</button>)}
+</>) }));
+
+import ReportsClientPage from './ReportsClientPage';
+
+const reports = Array.from({ length: 501 }, (_, index) => ({
+  id: `report-${index + 1}`,
+  start_at: '2026-10-01T00:00:00Z', end_at: '2026-10-01T01:00:00Z',
+  created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
+  status: 'pending', approved_at: null,
+  clients: { id: 'client', name: '同名', organization_id: 'org' },
+  helper: { name: 'Helper' }, report_values: { helpers: [] },
+  segment_id: null, segment: null,
+})) as Report[];
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const start = async () => {
+  const view = render(<ReportsClientPage />);
+  await screen.findByRole('button', { name: 'report-1' });
+  return view;
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.scope = 'all';
+  state.listeners.clear(); state.revalidate.mockResolvedValue(undefined);
+  state.loadCount.mockResolvedValue(0);
+  state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: reports.slice(page * 50, page * 50 + 50), total: reports.length }));
+  state.loadAll.mockResolvedValue(reports);
+  state.confirm.mockResolvedValue(true);
+  state.transition.mockResolvedValue({ ok: true, data: undefined });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe('report pagination integration', () => {
+  it.each(['success', 'error'] as const)('renders the first page while the AI request is pending, then handles %s independently', async (outcome) => {
+    let finish!: () => void;
+    state.loadCount.mockImplementationOnce(() => new Promise<number>((resolve, reject) => {
+      finish = outcome === 'error' ? () => reject(new Error('synthetic')) : () => resolve(17);
+    }));
+    await start();
+    expect(screen.getByText('検索結果: 501 件')).toBeTruthy();
+    expect(screen.queryByText(/管理者の確認を待っています/)).toBeNull();
+    expect(state.loadPage).toHaveBeenCalledOnce();
+    await act(async () => finish());
+    expect(screen.getByRole('button', { name: 'report-1' })).toBeTruthy();
+    if (outcome === 'success') expect(screen.getByText(/管理者の確認を待っています/).textContent).toContain('17');
+    else {
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(console.error).toHaveBeenCalled();
+    }
+  });
+
+  it('reaches record 501 and sends earlier and later selections once in table order for the existing bulk action', async () => {
+    await start();
+    click('report-1');
+    for (let page = 1; page <= 10; page++) {
+      click('次へ');
+      await screen.findByRole('button', { name: `report-${page * 50 + 1}` });
+    }
+    expect(screen.getByText('11 / 11 ページ')).toBeTruthy();
+    click('report-501');
+    expect(screen.getByText('2 件選択中')).toBeTruthy();
+    click('一括承認');
+    await waitFor(() => expect(state.transition).toHaveBeenCalledWith('org', ['report-1', 'report-501'], 'approve'));
+    expect(state.transition).toHaveBeenCalledOnce();
+    expect(state.loadAll).not.toHaveBeenCalled();
+  });
+
+  it('keeps the established atomic bulk limit and clears selection when filters change', async () => {
+    const { rerender } = await start();
+    click('select all');
+    await screen.findByText('501 件選択中');
+    click('一括承認');
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('100件まで'), 'warning');
+    expect(state.transition).not.toHaveBeenCalled();
+    state.scope = 'approved';
+    rerender(<ReportsClientPage />);
+    await screen.findByRole('button', { name: 'report-1' });
+    expect(screen.queryByText('501 件選択中')).toBeNull();
+    expect(state.loadPage).toHaveBeenLastCalledWith(expect.objectContaining({ filterStatus: 'approved' }), 0, expect.any(AbortSignal));
+  });
+
+  it.each(['refresh', 'filter'] as const)('aborts a pending bulk confirmation when %s invalidates the selection', async (invalidation) => {
+    let answer!: (value: boolean) => void;
+    state.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const view = await start();
+    click('report-1');
+    click('一括承認');
+    expect(state.confirm).toHaveBeenCalledOnce();
+    if (invalidation === 'refresh') {
+      await act(async () => { await Promise.all([...state.listeners].map((listener) => listener())); });
+    } else {
+      state.scope = 'approved';
+      view.rerender(<ReportsClientPage />);
+    }
+    await act(async () => answer(true));
+    await screen.findByRole('button', { name: 'report-1' });
+    expect(screen.queryByText('1 件選択中')).toBeNull();
+    expect(state.revalidate).not.toHaveBeenCalled();
+    expect(state.transition).not.toHaveBeenCalled();
+  });
+
+});

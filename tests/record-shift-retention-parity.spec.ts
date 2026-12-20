@@ -89,7 +89,7 @@ async function seedApprovedRetention(organizationId: string, resource: 'report' 
   expect(seeded.error?.code ?? null, 'prepare one synthetic approved retention policy').toBeNull();
 }
 
-test('承認待ちの同じ記録の編集と論理削除を認証済みRESTで照合できる', async ({ page }) => {
+test('承認待ちの同じ記録の編集と論理削除を認証済みRESTで照合できる', async ({ page, isMobile }) => {
   test.slow();
   const owner = generateUser();
   const name = '記録変更の合成利用者';
@@ -119,7 +119,23 @@ test('承認待ちの同じ記録の編集と論理削除を認証済みRESTで�
   expect(report.data?.status).toBe('pending');
   expect(Date.parse(report.data?.end_at ?? '')).toBe(Date.parse(`${date}T09:00:00+09:00`));
 
-  await clickMenu(page, '未承認・差戻し');
+  // The toast can appear before the submit action completes its return to the
+  // chooser. Start the next user action only after that destination is visible.
+  await expect(page).toHaveURL(url => url.pathname === '/app/record' && url.search === '');
+  await expect(page.getByText('利用者を選択', { exact: true })).toBeVisible();
+  if (isMobile) {
+    const mobileDrawer = page.locator('.MuiDrawer-modal');
+    await expect(mobileDrawer).toBeHidden();
+    await page.getByRole('button', { name: 'メニューを開く', exact: true }).click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('link', { name: '未承認・差戻し', exact: true }).click();
+    await expect(mobileDrawer).toBeHidden();
+  } else {
+    await clickMenu(page, '未承認・差戻し');
+  }
+  await expect(page).toHaveURL(url => url.pathname === '/app/reports'
+    && url.searchParams.get('status') === 'unapproved');
   await page.getByRole('button', { name: '詳細', exact: true }).filter({ visible: true }).click();
   await expect(page).toHaveURL(url => url.searchParams.get('reportId') === reportId);
   await page.getByLabel('終了日時', { exact: true }).fill(`${date}T09:30`);

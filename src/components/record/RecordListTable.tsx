@@ -28,10 +28,12 @@ type Props = {
   selectedIds?: readonly string[];
   onToggle?: (id: string) => void;
   onSelectAll?: (checked: boolean) => void;
+  allSelected?: boolean;
+  selectionDisabled?: boolean;
   sort?: { order: 'asc' | 'desc'; active: boolean; onChange: () => void };
 };
 
-export function RecordListTable({ rows, emptyMessage = '該当する記録がありません', selectedIds = [], onToggle, onSelectAll, sort }: Props) {
+export function RecordListTable({ rows, emptyMessage = '該当する記録がありません', selectedIds = [], onToggle, onSelectAll, allSelected, selectionDisabled, sort }: Props) {
   const selectable = Boolean(onToggle);
   const date = (row: RecordListRow) => (
     <Box display="flex" alignItems="center" gap={1}>
@@ -50,7 +52,7 @@ export function RecordListTable({ rows, emptyMessage = '該当する記録があ
         <Stack spacing={1.25}>
           <Box display="flex" alignItems="flex-start" justifyContent="space-between" gap={1}>
             <Box display="flex" alignItems="center" gap={1} minWidth={0}>
-              {selectable && <Checkbox checked={selectedIds.includes(row.id)} onChange={() => onToggle?.(row.id)} slotProps={{ input: { 'aria-label': `${row.client}の記録を選択` } }} sx={{ p: 0.5 }} />}
+              {selectable && <Checkbox disabled={selectionDisabled} checked={selectedIds.includes(row.id)} onChange={() => onToggle?.(row.id)} slotProps={{ input: { 'aria-label': `${row.client}の記録を選択` } }} sx={{ p: 0.5 }} />}
               <Box minWidth={0}>
                 <Typography variant="subtitle2" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{row.client}</Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{row.helper}</Typography>
@@ -67,7 +69,7 @@ export function RecordListTable({ rows, emptyMessage = '該当する記録があ
     <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto', boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
       <Table>
         <TableHead sx={{ bgcolor: 'background.muted' }}><TableRow>
-          {selectable && <TableCell padding="checkbox" aria-label="選択"><Checkbox checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={(event) => onSelectAll?.(event.target.checked)} slotProps={{ input: { 'aria-label': 'すべての記録を選択' } }} /></TableCell>}
+          {selectable && <TableCell padding="checkbox" aria-label="選択"><Checkbox disabled={selectionDisabled || rows.length === 0} checked={allSelected ?? (rows.length > 0 && rows.every((row) => selectedIds.includes(row.id)))} indeterminate={selectedIds.length > 0 && allSelected === false} onChange={(event) => onSelectAll?.(event.target.checked)} slotProps={{ input: { 'aria-label': 'すべての記録を選択' } }} /></TableCell>}
           <TableCell sx={{ fontWeight: 'bold', color: 'text.secondary' }}>ステータス</TableCell>
           <TableCell sx={{ fontWeight: 'bold', color: 'text.secondary' }}>
             {sort ? <TableSortLabel active={sort.active} direction={sort.order} onClick={sort.onChange}>開始 〜 終了日時</TableSortLabel> : '開始 〜 終了日時'}
@@ -78,7 +80,7 @@ export function RecordListTable({ rows, emptyMessage = '該当する記録があ
         </TableRow></TableHead>
         <TableBody>
           {rows.map((row) => <TableRow key={row.id} hover sx={{ '&:last-child td, &:last-child th': { border: 0 }, opacity: row.muted ? 0.55 : 1, bgcolor: row.abnormal ? 'background.danger' : 'inherit' }}>
-            {selectable && <TableCell padding="checkbox"><Checkbox checked={selectedIds.includes(row.id)} onChange={() => onToggle?.(row.id)} slotProps={{ input: { 'aria-label': `${row.client}の記録を選択` } }} /></TableCell>}
+            {selectable && <TableCell padding="checkbox"><Checkbox disabled={selectionDisabled} checked={selectedIds.includes(row.id)} onChange={() => onToggle?.(row.id)} slotProps={{ input: { 'aria-label': `${row.client}の記録を選択` } }} /></TableCell>}
             <TableCell><Chip label={row.status} color={row.statusColor} size="small" variant="outlined" /></TableCell>
             <TableCell>{date(row)}</TableCell>
             <TableCell>{row.client}</TableCell>
