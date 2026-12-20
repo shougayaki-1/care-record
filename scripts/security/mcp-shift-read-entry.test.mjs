@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { readOperations, results, rpcCalls, wiring } from './fixtures/mcp-shift-read-sdk.mjs';
+
+const uuid = suffix => '00000000-0000-4000-8000-' + String(suffix).padStart(12, '0');
+const organization = uuid(1);
+const staff = uuid(2);
+const shift = uuid(3);
+const client = uuid(4);
+const start = '2026-12-20T09:00:00+09:00';
+const end = '2026-12-20T10:00:00+09:00';
+
+test('shift read tools preserve the authorized synthetic flow at the tracked Edge entry', async t => {
+  const sdk = new URL('./fixtures/mcp-shift-read-sdk.mjs', import.meta.url).href;
+  const replacements = new Map([
+    ['jsr:@supabase/functions-js/edge-runtime.d.ts', new URL('../edge/fixtures/deno-types.mjs', import.meta.url).href],
+    ['npm:@modelcontextprotocol/server@^2.0.0', sdk],
+    ['npm:@supabase/server@^1.6.0', sdk],
+    ['npm:zod@^4.3.6', import.meta.resolve('zod')],
+  ]);
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const replacement = replacements.get(specifier);
+      if (replacement) return { shortCircuit: true, url: replacement };
+      assert.doesNotMatch(specifier, /^(npm:|jsr:|https?:)/, 'No remote imports in synthetic check');
+      return nextResolve(specifier, context);
+    },
+  });
+  t.after(() => hook.deregister());
+  t.mock.method(globalThis, 'fetch', () => { throw new Error('synthetic_network_forbidden'); });
+  t.mock.method(console, 'info', () => {});
+  let handle;
+  const priorDeno = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
+  Object.defineProperty(globalThis, 'Deno', { configurable: true, value: Object.freeze({
+    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return undefined; } },
+    serve: handler => { assert.equal(handle, undefined); handle = handler; },
+  }) });
+  t.after(() => {
+    if (priorDeno) Object.defineProperty(globalThis, 'Deno', priorDeno);
+    else delete globalThis.Deno;
+  });
+
+  await import('../../supabase/functions/care-record-mcp/index.ts');
+  assert.equal(typeof handle, 'function');
+  assert.deepEqual(wiring, ['user-adapter', 'protected-resource-adapter']);
+
+  async function call(name, args, data, expectedArgs, expected = data) {
+    const rpcName = readOperations.get(name);
+    const count = rpcCalls.length;
+    results.set(rpcName, data);
+    const response = await handle(new Request('https://mcp-shift-read.invalid/', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: count + 1, method: 'tools/call',
+        params: { name, arguments: args } }),
+    }));
+    assert.equal(response.status, 200);
+    const { result, id } = await response.json();
+    assert.equal(id, count + 1);
+    assert.deepEqual(rpcCalls.slice(count), [{ name: rpcName, args: expectedArgs }]);
+    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(expected) }]);
+  }
+
+  const common = { organization_id: organization, start_at: start, end_at: end };
+  const commonRpc = { p_organization_id: organization, p_start: start, p_end: end };
+  await t.test('availability defaults and the unresolved suitability fields are preserved', async () => {
+    const availability = {
+      candidates: [{ staff_id: staff, name: '合成スタッフ', overlap: false, assigned_to_client: null,
+        status: 'needs_confirmation' }],
+      has_more: false, limit: 50, offset: 0, unverified: ['勤務予定・休暇', '移動時間', '資格・サービス要件'],
+    };
+    await call('list_staff_availability', common, availability,
+      { ...commonRpc, p_client_id: null, p_limit: 50, p_offset: 0 });
+  });
+  await t.test('availability passes the explicitly selected client and page', async () => {
+    const availability = { candidates: [], has_more: false, limit: 7, offset: 20, unverified: ['担当条件の適合性'] };
+    await call('list_staff_availability', { ...common, client_id: client, limit: 7, offset: 20 },
+      availability, { ...commonRpc, p_client_id: client, p_limit: 7, p_offset: 20 });
+  });
+  await t.test('proposal preserves both read-only outcomes without preparing or applying a change', async () => {
+    for (const overlap of [false, true]) {
+      const proposal = {
+        shift_id: shift, before: { id: shift, start_at: start, end_at: end },
+        proposal: { start_at: start, end_at: end, staff_id: staff },
+        overlap, assigned_to_client: false, status: overlap ? 'overlap' : 'needs_confirmation',
+        unverified: ['他の担当者とサービス区間への影響', '確定時の再確認'],
+      };
+      await call('propose_shift_change', { ...common, shift_id: shift, staff_id: staff },
+        proposal, { ...commonRpc, p_shift_id: shift, p_staff_id: staff }, { proposal });
+    }
+  });
+});
