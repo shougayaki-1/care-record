@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/care-mcp-312-offline-diff": false,
       "dots/care-record-integration-16-20261220": false,
       "dots/care-weekly-280-coverage": false,
       "dots/overnight-codex-316": false,
