@@ -14,19 +14,19 @@ node --test scripts/edge/*.test.mjs scripts/security/mcp-contract.test.mjs
 
 ## 固定版ツールチェーンのビルド
 
-承認のある環境に [Deno 2.9.9](https://github.com/denoland/deno/releases/tag/v2.9.9) と、この Edge ソースの公開依存を解決済みの専用 Deno キャッシュと、同じ依存解決で生成した `edge-deno.lock`（キャッシュディレクトリ直下の通常ファイル）が**事前に**用意されている場合のみ実行します。インストール、キャッシュ取得、DB起動やリンク、秘密値の設定はこのコマンドでは行いません。型検査と束ね処理は、ネットワーク制限用プロセスを作成できる macOS (`sandbox-exec`) または Linux (`unshare` のユーザー・ネットワーク名前空間) が前提です。OS 設定の変更や権限の昇格は行いません。
+承認のある環境に [Deno 2.9.9](https://github.com/denoland/deno/releases/tag/v2.9.9) と、この Edge ソースの公開依存を解決済みの専用 Deno キャッシュと、リポジトリの [検査用 lock](../scripts/edge/edge-deno.lock) とバイト単位で一致するコピー（キャッシュディレクトリ直下の通常ファイル `edge-deno.lock`）が**事前に**用意されている場合のみ実行します。インストール、キャッシュ取得、DB起動やリンク、秘密値の設定はこのコマンドでは行いません。型検査と束ね処理は、ネットワーク制限用プロセスを作成できる macOS (`sandbox-exec`) または Linux (`unshare` のユーザー・ネットワーク名前空間) が前提です。OS 設定の変更や権限の昇格は行いません。
 
 ```sh
 EDGE_DENO_CACHE=/absolute/path/to/isolated/cache node scripts/edge/build.mjs
 ```
 
-- 固定版でなければ実行を止めます。Next の設定・環境変数を引き継がない一時ディレクトリで、実エントリーを `deno check --cached-only` と `deno bundle` に渡します。ホスト側の両コマンドにも同じ `edge-deno.lock` と `--frozen-lockfile` を指定します。lock がなければ解決・生成に進みません。[固定版の CLI 定義](https://github.com/denoland/deno/blob/v2.9.9/libs/cli_parser/src/defs.rs) では `bundle` に `--cached-only` がないため、キャッシュ制約を通信遮断とはみなさず、両方の処理を OS のネットワーク遮断下で実行します。遮断を確認できなければどちらも実行しません。空でない成果物が生成された場合だけ `edge_build_ok` を記録し、一時成果物を片付けます。バンドル本体は実行しません。
-- この検査のツールと依存グラフを固定します。現行の配備ソースの npm/JSR 指定は範囲指定のままです。Supabase の配備時に同一依存・同一バンドルになる保証はありません。CI へ接続する際は、使用した依存解決結果・キャッシュの出所と候補 SHA を記録してください。
-- `deno_missing`、`deno_version_mismatch`、`edge_cache_required`、`edge_lock_required`、`edge_network_sandbox_unavailable`、`edge_lock_outdated`、`edge_lock_unreadable`、型検査・束ね処理の失敗はすべて非ゼロ終了です。合成契約やランチャーの模擬テストの合格を、実ビルド合格に読み替えません。
+- 固定版でなければ実行を止めます。Next の設定・環境変数を引き継がない一時ディレクトリで、実エントリーを `deno check --cached-only` と `deno bundle` に渡します。ホスト側の両コマンドには、一時領域に複製したリポジトリの lock と `--frozen-lockfile` を指定します。キャッシュの lock が欠落・不一致なら解決・生成に進みません。[固定版の CLI 定義](https://github.com/denoland/deno/blob/v2.9.9/libs/cli_parser/src/defs.rs) では `bundle` に `--cached-only` がないため、キャッシュ制約を通信遮断とはみなさず、両方の処理を OS のネットワーク遮断下で実行します。遮断を確認できなければどちらも実行しません。空でない成果物が生成された場合だけ `edge_build_ok` を記録し、一時成果物を片付けます。バンドル本体は実行しません。
+- この検査ではツールと依存グラフを固定し、lock の変更をコードレビュー対象にします。現行の配備ソースの npm/JSR 指定は範囲指定のままです。Supabase の配備時に同一依存・同一バンドルになる保証はありません。CI へ接続する際は、使用した依存解決結果・キャッシュの出所と候補 SHA を記録してください。
+- `deno_missing`、`deno_version_mismatch`、`edge_cache_required`、`edge_lock_required`、`edge_lock_mismatch`、`edge_network_sandbox_unavailable`、`edge_lock_outdated`、`edge_lock_unreadable`、型検査・束ね処理の失敗はすべて非ゼロ終了です。合成契約やランチャーの模擬テストの合格を、実ビルド合格に読み替えません。
 
 ### 実行可能なコンテナーが事前に揃っている場合
 
-Linux のローカル Docker Engine に**読み込み済み**の公式 Debian 系 Deno イメージ（実際に Deno 2.9.9 を含むダイジェスト）と、対象依存を解決済みの専用キャッシュの作業コピーを使用します。タグ指定・イメージの取得・依存の取得は行いません。キャッシュには npm と JSR で解決した内容と、同じ解決で得られた `edge-deno.lock` が必要です。型検査と束ね処理の両方に同じ lock と `--frozen-lockfile` を渡し、依存を黙って更新しません。古い Mac の共用キャッシュを直接渡さないでください。
+Linux のローカル Docker Engine に**読み込み済み**の公式 Debian 系 Deno イメージ（実際に Deno 2.9.9 を含むダイジェスト）と、対象依存を解決済みの専用キャッシュの作業コピーを使用します。タグ指定・イメージの取得・依存の取得は行いません。キャッシュには npm と JSR で解決した内容と、リポジトリの lock と一致する `edge-deno.lock` が必要です。型検査と束ね処理には、一時領域に複製したリポジトリの lock をキャッシュとは別に読み取り専用でマウントし、両方に `--frozen-lockfile` を渡します。古い Mac の共用キャッシュを直接渡さないでください。
 
 ```sh
 EDGE_DENO_OCI_IMAGE="ghcr.io/denoland/deno@sha256:<承認・読み込み済みダイジェスト>" \
@@ -34,8 +34,12 @@ EDGE_DENO_CACHE="/absolute/path/to/dedicated-cache-copy" \
 node scripts/edge/build-oci.mjs
 ```
 
-[Docker のネットワーク無効化](https://docs.docker.com/engine/network/drivers/none/)と[ダウンロードしない実行](https://docs.docker.com/reference/cli/docker/container/run/#pull)を同時に指定します。ホストから持ち込むのは読み取り専用の Edge ソースと、専用のキャッシュコピーだけです。コンテナーは非 root、ビルド結果は一時領域に出力し、空でない場合だけ合格とします。Deno のバージョン不一致・未読込イメージ・キャッシュ不足・コンパイル失敗は合格にしません。ダイジェスト・キャッシュの生成手順・対象 SHA を運用証跡として別に記録してください。
+[Docker のネットワーク無効化](https://docs.docker.com/engine/network/drivers/none/)と[ダウンロードしない実行](https://docs.docker.com/reference/cli/docker/container/run/#pull)を同時に指定します。ホストから持ち込むのは読み取り専用の Edge ソースと lock、および専用のキャッシュコピーだけです。コンテナーは非 root、ビルド結果は一時領域に出力し、空でない場合だけ合格とします。Deno のバージョン不一致・未読込イメージ・キャッシュ不足・コンパイル失敗は合格にしません。ダイジェスト・キャッシュの生成手順・対象 SHA を運用証跡として別に記録してください。
 
 現在の専用 CI は合成契約のみです。GitHub ランナーへ同じ固定版 Deno イメージと依存解決済み専用キャッシュを準備するための出所・取得と、独立したビルドジョブの実行は別途確認してください。配備ソースの範囲指定を保持しているため、CI の依存解決結果は本番の配備と同一とは限りません。
+
+### 固定グラフの初期確認
+
+検査用 lock は main `aa45d5a8` の未変更 Edge エントリーについて、既存の公開 npm・JSR キャッシュの隔離コピーを用い、Deno 2.9.6 の cached-only 型検査で作成しました。同じキャッシュからロックを凍結して実エントリーを再型検査しました。Deno 2.9.6 はグラフ生成・予備確認にだけ使用し、固定版 2.9.9 の実ビルド合格とは扱いません。2.9.9 の実バイナリと OS ネットワーク分離を用意し、凍結した同じグラフで型検査と束ね処理の両方が完走するまでは #322 の固定版ビルドは未検証です。
 
 記録例: 候補 SHA / Node 版 / 固定 Deno 版 / 合成契約 / 実型検査・実束ね処理 / CI run / 実 OAuth・配備は対象外。実 UAT の所有者や認証情報は証跡に含めません。

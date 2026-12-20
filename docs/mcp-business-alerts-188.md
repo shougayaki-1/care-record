@@ -15,3 +15,16 @@
 2026-11-15: Context7 で PostgreSQL 17 の `INSERT ... ON CONFLICT` の原子性を確認しました。ローカル DB のロールバック付き検証で、許可された受信者・担当外・権限喪失・停止・日次/週次の重複を確認しました。実環境の接続先、スケジュール、資格情報および実際の配信は未設定・未検証です。
 
 通知ワークフローは各 GitHub Environment の既存 `SECURITY_MONITOR_CA_CERT` を当該環境の DB CA として使用し、一時ファイルを実行終了時に削除します。未設定なら配信を失敗させます。接続文字列に `sslrootcert` は指定せず、証明書の差し替えは各環境の CA 設定で管理してください。Staging と Production で CA が一致するとは仮定せず、それぞれ接続先に対応する証明書を確認します。
+
+## 配信を行わない提供前チェック（#315）
+
+`node scripts/notifications/review-business-alerts-evidence.mjs YYYY-MM-DD < evidence.json` を運用端末で実行します。日付は判定日（JST）の暦日を明示します。これはローカル入力の照合で、DBやGitHubには接続せず、実行・有効化を承認しません。終了 0 の `reviewable` は運用責任者が証跡をレビューできる状態、終了 1 の `hold` は保留です。
+
+入力のトップレベルは `schemaVersion: 1`、`targetCommit`（40桁）、`staging`・`production` のみ。各項目は未取得なら `null`、取得済みなら `environment`、`source`、`commit`、`reference`、`checkedOn`、`validThrough`、`checks` を持ちます。同じリリースの証跡を確認し、期限は責任者が根拠に基づいて設定します。
+
+| 対象 | `source` と `reference` | `checks`（各項目は真偽値） |
+| --- | --- | --- |
+| `staging` | `synthetic_actions`、合成検証のActions実行ID（文字列） | `schedule`、`recipient_scope`、`daily_weekly_dedup`、`disable_and_resume` |
+| `production` | `read_only_configuration_review`、社内記録の非識別別名（例 `OPS-1`） | `fixed_project_environment`、`least_privilege_worker`、`pinned_host_and_role`、`verify_full_with_environment_ca`、`schedule_and_monitoring`、`stop_owner_assigned` |
+
+Stagingの成功を本番の設定確認の代わりにしません。CLIは申告の形式・範囲・鮮度だけを判定し、元証跡や権限を自動確認しません。実行IDと内部記録の原本は運用責任者が照合し、証跡ファイルには接続文字列、認証情報、アカウント、施設名、通知内容を入れません。提供可否の判断を記録してから、必要な有効化を別途承認します。
