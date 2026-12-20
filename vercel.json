@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/report-zip-flat-names-329": false,
       "dots/care-record-integration-16-20261220": false,
       "dots/care-weekly-280-coverage": false,
       "dots/overnight-codex-316": false,
