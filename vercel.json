@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/overnight-codex-316": false,
       "dots/care-mcp-314-candidate-test": false,
       "dots/overnight-codex-313": false,
       "dots/issue-152-weekly-audit-off-contract": false,
