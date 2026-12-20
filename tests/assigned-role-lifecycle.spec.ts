@@ -96,8 +96,13 @@ test('同じ合成事業所で担当・全体・権限なしと退会後の通�
 
     await clickMenu(admin, 'アカウント・権限管理');
     await admin.getByRole('tab', { name: 'アカウント' }).click();
-    await admin.getByRole('button', { name: '新しい人を招待' }).click();
-    const invitation = admin.getByRole('dialog', { name: '新しいアカウントの招待' });
+    // The invite dialog uses the roles from the same account overview load
+    // that renders the signed-in owner's row.
+    const accountContent = admin.getByRole('main');
+    await expect(accountContent.getByText(owner.email, { exact: true }).filter({ visible: true })).toBeVisible();
+    await admin.getByRole('button', { name: '新しい人を招待', exact: true }).click();
+    const invitation = admin.getByRole('dialog', { name: '新しいアカウントの招待', exact: true });
+    await expect(invitation).toBeVisible();
     await invitation.getByText(assignedRole, { exact: true }).click();
     await invitation.getByLabel('招待する人の名前').fill(employee.name);
     await invitation.getByLabel('招待先メールアドレス').fill(employee.email);
