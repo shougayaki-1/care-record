@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Box, Avatar, Tooltip, IconButton, Divider, List, ListItem, ListItemButton,
@@ -45,6 +45,7 @@ import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 
 const SIDEBAR_WIDTH = 256;
 const SIDEBAR_COLLAPSED_WIDTH = 72;
+const REALTIME_JOIN_GRACE_MS = 1_000;
 
 const PROTECTED_MANAGEMENT_ROUTES: Array<{ prefix: string; area: ManagementArea }> = [
   { prefix: '/app/accounts', area: 'accounts' },
@@ -73,66 +74,109 @@ const TopAppBar = React.memo(function TopAppBar({
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(undefined);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationRevision, setNotificationRevision] = useState(0);
+  const requestUnreadRefresh = useRef<(() => void) | null>(null);
 
   const [orgAnchor, setOrgAnchor] = useState<null | HTMLElement>(null);
   const [accountAnchor, setAccountAnchor] = useState<null | HTMLElement>(null);
   const [notifAnchor, setNotifAnchor] = useState<null | HTMLElement>(null);
 
+  const invalidateNotifications = useCallback(() => {
+    setNotificationRevision(previous => previous + 1);
+    requestUnreadRefresh.current?.();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     let channel: ReturnType<typeof supabase.channel> | undefined;
-    const fetchUser = async () => {
-      let resolvedUserId = userId;
-      if (!resolvedUserId) {
-        const { data: { session } } = await supabase.auth.getSession();
-        resolvedUserId = session?.user.id ?? null;
+    let joinFallback: ReturnType<typeof setTimeout> | undefined;
+    let unreadStarted = false;
+    let refreshing = false;
+    let refreshPending = false;
+
+    const refreshUnread = async (receiverId: string) => {
+      refreshPending = true;
+      if (refreshing || cancelled) return;
+      refreshing = true;
+      try {
+        // A read and its Realtime event can both arrive while a count is in flight.
+        // Run at most one count at a time and repeat once for pending changes.
+        while (refreshPending && !cancelled) {
+          refreshPending = false;
+          try {
+            const { count, error } = await supabase.from('notifications')
+              .select('id', { count: 'exact', head: true })
+              .eq('user_id', receiverId)
+              .eq('is_read', false);
+            if (!cancelled && !refreshPending && !error) setUnreadCount(count ?? 0);
+          } catch {
+            // Keep the last successful count; subsequent invalidations can retry.
+          }
+        }
+      } finally {
+        refreshing = false;
       }
-      if (!resolvedUserId) return;
-
-      const [{ data: profile }, { count }] = await Promise.all([
-        supabase.from('profiles').select('name, avatar_url').eq('id', resolvedUserId).maybeSingle(),
-        supabase.from('notifications')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', resolvedUserId)
-          .eq('is_read', false),
-      ]);
-      if (cancelled) return;
-
-      if (profile) {
-        setUserName(profile.name);
-        setAvatarUrl(profile.avatar_url ?? undefined);
-      }
-      setUnreadCount(count || 0);
-
-      // A channel topic is reused by Supabase while removal is still pending.
-      // Give each mounted subscription its own topic before adding callbacks.
-      channel = supabase.channel(`notifications:${resolvedUserId}:${crypto.randomUUID()}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${resolvedUserId}` }, () => {
-          if (!cancelled) setNotificationRevision(previous => previous + 1);
-        })
-        .subscribe();
-
     };
-    void fetchUser();
+
+    const loadProfile = async (receiverId: string) => {
+      try {
+        const { data: profile } = await supabase.from('profiles')
+          .select('name, avatar_url').eq('id', receiverId).maybeSingle();
+        if (!cancelled && profile) {
+          setUserName(profile.name);
+          setAvatarUrl(profile.avatar_url ?? undefined);
+        }
+      } catch {
+        // A profile error must not prevent the badge from updating.
+      }
+    };
+
+    const loadHeader = async () => {
+      // In development, let a StrictMode setup/cleanup settle before starting work.
+      await Promise.resolve();
+      if (cancelled) return;
+      let receiverId = userId;
+      if (!receiverId) {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) return;
+        receiverId = session?.user.id ?? null;
+      }
+      if (cancelled || !receiverId) return;
+
+      const receiver = receiverId;
+      requestUnreadRefresh.current = () => {
+        if (unreadStarted) void refreshUnread(receiver);
+      };
+      const startUnread = () => {
+        if (cancelled) return;
+        unreadStarted = true;
+        void refreshUnread(receiver);
+      };
+      void loadProfile(receiver);
+      // Wait for the live subscription before taking a count snapshot. If it
+      // cannot join quickly, show a count anyway and recheck when it does join.
+      joinFallback = setTimeout(startUnread, REALTIME_JOIN_GRACE_MS);
+      channel = supabase.channel(`notifications:${receiver}:${crypto.randomUUID()}`);
+      channel
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${receiver}` }, () => {
+          if (!cancelled) invalidateNotifications();
+        })
+        .subscribe(status => {
+          if (cancelled || status !== 'SUBSCRIBED') return;
+          clearTimeout(joinFallback);
+          startUnread();
+        });
+    };
+
+    void loadHeader().catch(() => {
+      // Session or subscription setup failed; leave the header usable.
+    });
     return () => {
       cancelled = true;
+      clearTimeout(joinFallback);
+      requestUnreadRefresh.current = null;
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [userId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const refreshUnread = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      const receiverId = userId ?? session?.user.id;
-      if (!receiverId) return;
-      const { count, error } = await supabase.from('notifications')
-        .select('id', { count: 'exact', head: true }).eq('user_id', receiverId).eq('is_read', false);
-      if (!cancelled && !error) setUnreadCount(count ?? 0);
-    };
-    void refreshUnread();
-    return () => { cancelled = true; };
-  }, [userId, notificationRevision]);
+  }, [userId, invalidateNotifications]);
 
   const handleSwitchOrg = useCallback((id: string) => {
     switchOrg(id);
@@ -222,7 +266,7 @@ const TopAppBar = React.memo(function TopAppBar({
           </IconButton>
         </Tooltip>
         <NotificationsController anchorEl={notifAnchor} onClose={handleNotificationsClose}
-          refreshKey={notificationRevision} onRead={() => setNotificationRevision(previous => previous + 1)} />
+          refreshKey={notificationRevision} onRead={invalidateNotifications} />
 
         {userName && (
           <Typography
@@ -526,6 +570,7 @@ export default function AppLayout({
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <IdleTimeout />
       <TopAppBar
+        key={userId ?? 'session-fallback'}
         orgList={orgList}
         currentOrg={currentOrg}
         switchOrg={switchOrg}

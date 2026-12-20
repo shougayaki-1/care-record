@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
-  from: vi.fn(), toast: vi.fn(), confirm: vi.fn(), audit: vi.fn(), gas: vi.fn(),
+  from: vi.fn(), inQuery: vi.fn(), toast: vi.fn(), confirm: vi.fn(), audit: vi.fn(), gas: vi.fn(),
   zip: vi.fn(), pdf: vi.fn(), download: vi.fn(), shift: true,
   missing: '' as string, missingClient: false, failure: '' as string, templates: true, linked: true,
   calls: [] as string[],
@@ -56,12 +56,21 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:test'); URL.revokeObjectURL = vi.fn();
   state.from.mockImplementation((table: string) => {
     state.calls.push(table);
-    const data = table === 'report_values' ? reports.filter((r) => r.id !== state.missing).map((r) => ({ report_id: r.id, data: { note: `Body ${r.id}`, travel_expenses: [{ staff_name: 'Staff', amount_yen: 100, method: 'car' }] } }))
+    const data: Record<string, unknown>[] | { google_folder_id: string | null } =
+      table === 'report_values' ? reports.filter((r) => r.id !== state.missing).map((r) => ({ report_id: r.id, data: { note: `Body ${r.id}`, travel_expenses: [{ staff_name: 'Staff', amount_yen: 100, method: 'car' }] } }))
       : table === 'form_templates' ? state.templates ? reports.map((r) => ({ client_id: r.clients.id, schema: [{ id: 'note', label: 'Note', type: 'text' }] })) : []
       : table === 'clients' ? reports.filter((r) => !state.missingClient || r.id !== 'B').map((r) => ({ ...r.clients, google_template_id: state.templates ? 'template' : null, google_folder_id: 'folder' }))
       : { google_folder_id: state.linked ? 'folder' : null };
     const result = { data, error: state.failure === table ? { message: 'private database failure' } : null };
-    const chain = { select: () => chain, in: async () => result, eq: () => chain,
+    const chain = { select: () => chain,
+      in: async (column: string, ids: string[]) => {
+        state.inQuery(table, column, ids);
+        return {
+          ...result,
+          data: Array.isArray(data) ? data.filter((row) => ids.some((id) => id === row[column])) : data,
+        };
+      },
+      eq: () => chain,
       single: async () => result,
       maybeSingle: async () => ({ ...result, data: Array.isArray(data) ? data[0] ?? null : data }),
     };
@@ -139,11 +148,17 @@ describe('report export handlers', () => {
     state.missing = 'B'; render(<ReportsClientPage />); fireEvent.click(screen.getByText('select B')); clickExport('PDF');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));
     expectNoOutput(); expect(screen.getByText('1 件選択中')).toBeTruthy();
+    expect(state.inQuery.mock.calls).toEqual([['report_values', 'report_id', ['B']]]);
     state.missing = ''; clickExport('PDF');
     await waitFor(() => expect(state.zip).toHaveBeenCalledOnce());
     expect(state.zip.mock.calls[0][0]).toHaveLength(1);
-    expect(state.zip.mock.calls[0][0][0].data.id).toBe('B');
+    expect(state.zip.mock.calls[0][0][0].data).toMatchObject({ id: 'B', data: { note: 'Body B' } });
     expect(state.from.mock.calls.filter(([table]) => table === 'report_values')).toHaveLength(2);
+    expect(state.inQuery.mock.calls).toEqual([
+      ['report_values', 'report_id', ['B']],
+      ['report_values', 'report_id', ['B']],
+      ['form_templates', 'client_id', ['client-B']],
+    ]);
   });
 
   it.each(['CSV', 'PDF'])('%s permits a successfully fetched but unset form template', async (format) => {

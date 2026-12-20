@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ArchiveFailure, refSchema } from './contracts';
+import { ArchiveFailure, refSchema, type ArchiveWriterOptions, type Control } from './contracts';
 
 export function archiveConfig(env: Record<string, string | undefined> = process.env) {
   const environment = z.enum(['local', 'staging', 'production']).safeParse(env.APP_ENV);
@@ -15,4 +15,24 @@ export function archiveConfig(env: Record<string, string | undefined> = process.
     digest: env.AUDIT_CONTROL_SHA256, size: env.AUDIT_CONTROL_SIZE,
   });
   return { environment: environment.data, mode: mode.data, bucket, pinned };
+}
+
+// Writer-only settings: a missed/incorrect rollout does not disable readers.
+// The approval is an explicit deployment operator choice, not proof of a
+// successful write. The publisher still checks the recovered external series.
+export function archiveWriterOptions(
+  config: Pick<ReturnType<typeof archiveConfig>, 'environment' | 'mode'>,
+  control: Control,
+  env: Record<string, string | undefined> = process.env,
+): ArchiveWriterOptions {
+  const format = env.AUDIT_ARCHIVE_CHUNK_FORMAT;
+  if (format === undefined || format === '' || format === 'json') return { chunkFormat: 'json' };
+  const approvedCutoverId = env.AUDIT_ARCHIVE_GZIP_APPROVED_CUTOVER_ID;
+  if (format !== 'gzip' || config.mode !== 'v2' || config.environment !== control.environment
+    || !control.baselineFinalized || !control.baseline
+    || !approvedCutoverId || !z.uuid().safeParse(approvedCutoverId).success
+    || approvedCutoverId !== control.cutoverId) {
+    throw new ArchiveFailure('not_configured');
+  }
+  return { chunkFormat: 'gzip', gzipApprovedCutoverId: approvedCutoverId };
 }

@@ -50,6 +50,9 @@ jobs:
       - name: Select checks from changed files
         id: changes
         run: node scripts/ci/classify-changes.mjs
+      - name: Verify tracked Vercel cron and deployment settings offline
+        if: steps.changes.outputs.vercelConfig == 'true'
+        run: node --test scripts/ci/vercel-config.test.mjs
 
   lint-security:
     name: Lint and security

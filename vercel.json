@@ -22,6 +22,8 @@
     "deploymentEnabled": {
       "dots/issue-155-ci-auth-regression": false,
       "dots/issue-150-archive-resume-cursor": false,
+      "dots/issue-150-gzip-reader-first": false,
+      "dots/issue-150-dedicated-gzip-writer": false,
       "dots/issue-246-next-16-5-3": false,
       "dots/report-image-machine-staging": false,
       "dots/issue-166-offline-mcp-contract": false,
@@ -71,7 +73,9 @@
       "dots/issue-152-capacity-scope": false,
       "dots/issue-278-record-staff-id": false,
       "dots/issue-327-record-preflight-a11y": false,
-      "dots/issue-326-readonly-form-controls": false
+      "dots/issue-326-readonly-form-controls": false,
+      "dots/issue-321-migration-release-evidence": false,
+      "dots/issue-323-vercel-config-ci": false
     }
   }
 }

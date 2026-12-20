@@ -57,6 +57,8 @@ Vercelでは、設定されたProduction BranchからProductionへ配備され�
 
 各migrationは、明示したSupabaseプロジェクトに対して手動で適用します。適用ごとに候補SHA、migrationファイル、対象プロジェクトを確認してください。以下のSupabase CLIバージョンはCIで固定しているバージョンと一致します。
 
+[DBリリース証跡テンプレート](templates/db-migration-release-evidence.md)を候補ごとにコピーして使います。空DBと既存DBアップグレードのCI、StagingとProductionそれぞれの履歴・dry-run、実適用と適用後の履歴を別々に記録します。CI成功やdry-run成功を、共有DBに適用済みの証拠として扱いません。候補SHAや対象migrationが変わった場合は、以前の照合を新候補に流用しません。環境の実内容を確認する操作と実適用は、それぞれ承認された範囲だけ行います。
+
 1. 新しいmigrationファイルを追加します。共有データベースに適用済みのmigrationを編集または削除しないでください。現在のアプリと候補アプリの両方で動作する追加的な変更を優先します。
 2. 上記の用途別命名に従う作業branchから開始します。CLIをStagingプロジェクトに接続し、migration履歴を確認します。次のコマンドを実行する前に、Supabase Dashboardで `$STAGING_PROJECT_REF` がStagingプロジェクトのrefと一致することを確認します。
 
@@ -87,7 +89,7 @@ Vercelでは、設定されたProduction BranchからProductionへ配備され�
    npx --yes supabase@2.108.0 db push --linked
    ```
 
-   プロジェクトref、migration名、dry-run、バックアップ実行、適用結果をPRに記録します。いずれかの値が意図した対象と異なる場合は作業を中止します。
+   PRには公開可能な候補SHA、CIリンク、環境区分、確認・適用の有無と判定だけを記録します。実project ref、環境別の履歴とdry-runの証跡、非公開migrationの情報、バックアップ詳細はアクセス制限のある運用記録に分けます。未確認の項目や意図と異なる値があれば作業を中止します。
 5. Productionのschemaが稼働中のアプリと互換であることを確認してからPRをマージします。Vercelはその後、`main` から新しいアプリを配備します。Productionへの変更を行う場合は、本件の個別承認を得てから進めます。
 6. 古いcolumn、constraint、functionは、配備済みのすべてのアプリコードが使わなくなった後、別リリースで削除します。
 
