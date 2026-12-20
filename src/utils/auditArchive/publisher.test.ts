@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { archiveHealth, archivePrefix, loadControl, readPreservedArchive, runArchive, type Manifest } from './publisher';
 import { encode, sha256, type Control, type Cursor, type Event, type Head, type Item, type ObjectRef, type Source, type Store } from './contracts';
@@ -78,6 +79,197 @@ function manifests(store: MemoryStore, control: Control) {
 }
 
 describe('immutable audit preservation', () => {
+  it('preserves JSON and gzip ranges together across resume, weekly read and restore', async () => {
+    const { exactChunk, verifyRestoredDatabase } = await import('../../../scripts/audit/cutover-control.mjs');
+    const { inspectPreservation } = await import('@/utils/auditVerification/inspect');
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    const root = await store.create('control/local/root.json', encode(control));
+    const first = events(80);
+    expect(await runArchive(store, sourceFor(first), control)).toEqual({ status: 'complete', archived: '80' });
+    const last = first.at(-1) as Event;
+    let previous = last.hash!;
+    const further: Event[] = [];
+    for (let sequence = 81; sequence <= 160; sequence++) {
+      const row = v2(String(sequence), previous);
+      further.push(row); previous = row.hash!;
+    }
+    const head: Head = { kind: 'head', cutoverId: cutover, sequence: '160', scope: 'global', hash: previous };
+    const added = [head, ...further];
+    const before = manifests(store, control).filter(value => value.chunk).map(value => value.chunk!);
+    expect(before).toHaveLength(1);
+    expect(before[0].name).toMatch(/\.json$/);
+    const beforeBytes = Buffer.from((await store.read(before[0].name, before[0].generation))!.bytes);
+    expect(await runArchive(store, sourceFor(added), control, undefined, { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover }))
+      .toEqual({ status: 'complete', archived: '80' });
+    const compressed = manifests(store, control).find(value => value.chunk?.name.endsWith('.json.gz'))!.chunk!;
+    const object = (await store.read(compressed.name, compressed.generation))!;
+    const uncompressed = new MemoryStore();
+    const uncompressedControl = await enabled(uncompressed);
+    await runArchive(uncompressed, sourceFor(first), uncompressedControl);
+    await runArchive(uncompressed, sourceFor(added), uncompressedControl);
+    const rawRef = manifests(uncompressed, uncompressedControl).filter(value => value.chunk).at(-1)!.chunk!;
+    const raw = (await uncompressed.read(rawRef.name, rawRef.generation))!.bytes;
+    expect(gunzipSync(object.bytes).equals(raw)).toBe(true);
+    expect(object.bytes.length).toBeLessThan(raw.length);
+    expect(compressed).toEqual({ ...object.ref, digest: sha256(object.bytes), size: String(object.bytes.length) });
+    expect((await store.read(before[0].name, before[0].generation))!.bytes).toEqual(beforeBytes);
+    expect(await exactChunk(store, archivePrefix(control), compressed)).toEqual(JSON.parse(raw.toString()));
+    expect(await exactChunk(store, archivePrefix(control), before[0])).toEqual(JSON.parse(beforeBytes.toString()));
+
+    // The unchanged default writer resumes a mixed series too.
+    expect(await runArchive(store, sourceFor([head]), control)).toEqual({ status: 'complete', archived: '0' });
+    expect((await archiveHealth(store, control)).critical).toBe(false);
+    const proof = await readPreservedArchive(store, root.ref, 'local');
+    expect(proof.inventory.size).toBe(160);
+    expect(proof.positions.get('global')).toEqual({ sequence: '160', hash: previous });
+    const snapshot = sourceFor([head, ...first.slice(1), ...further]);
+    await expect(inspectPreservation(store, root.ref, 'local', {
+      begin: () => snapshot.begin({}, false), page: (run, cursor) => snapshot.page(run, cursor),
+    })).resolves.toMatchObject({ status: 'evidence_only', archivedRows: '160', newerRows: '0' });
+    const anchor = { ...proof, heads: [...proof.positions].map(([scope, row]) => ({ scope, ...row, cutoverId: cutover })) };
+    expect(verifyRestoredDatabase(anchor, anchor)).toMatchObject({ status: 'consistent', automaticReset: false });
+    expect(() => verifyRestoredDatabase(anchor, { ...anchor, heads: [{ ...anchor.heads[0], sequence: '159' }] })).toThrow();
+
+    // A changed stored object is rejected instead of parsing or advancing it.
+    const changed = Buffer.from(object.bytes);
+    changed[changed.length - 8] ^= 1;
+    store.objects.set(compressed.name, { ref: object.ref, bytes: changed });
+    await expect(readPreservedArchive(store, root.ref, 'local')).rejects.toMatchObject({ category: 'mismatch' });
+  });
+
+  it('requires an approved ID and a recovered complete V2 manifest to start gzip writing', async () => {
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    const source = sourceFor(events(1));
+    const opts = { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover } as const;
+    const before = store.objects.size;
+    await expect(runArchive(store, source, control, undefined, { ...opts, gzipApprovedCutoverId: randomUUID() }))
+      .rejects.toMatchObject({ category: 'not_configured' });
+    await expect(runArchive(store, source, control, undefined, opts)).rejects.toMatchObject({ category: 'not_configured' });
+    expect(source.begins).toBe(0);
+    expect(store.objects.size).toBe(before);
+
+    // A verified but empty complete receipt cannot admit gzip, nor can its
+    // coexistence with a later committed JSON chunk without its own completion.
+    await expect(runArchive(store, sourceFor([]), control)).resolves.toEqual({ status: 'complete', archived: '0' });
+    await expect(runArchive(store, source, control, undefined, opts)).rejects.toMatchObject({ category: 'not_configured' });
+    expect(source.begins).toBe(0);
+    const initial = await runArchive(store, source, control);
+    expect(initial).toEqual({ status: 'complete', archived: '1' });
+    expect(manifests(store, control).find(value => value.chunk)?.chunk?.name).toMatch(/\.json$/);
+    const complete = manifests(store, control).at(-1)!;
+    store.objects.delete(`${archivePrefix(control)}manifests/${complete.ordinal}.json`);
+    // A flag is not a complete receipt; even an actual committed chunk is not
+    // enough to begin compressed publication when no complete was recovered.
+    const retry = sourceFor(events(1));
+    await expect(runArchive(store, retry, control, undefined, opts)).rejects.toMatchObject({ category: 'not_configured' });
+    expect(retry.begins).toBe(0);
+  });
+
+  it('does not let a different empty completion bless a pending JSON run, and keeps proven readiness sticky', async () => {
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    const first = events(1);
+    await expect(runArchive(store, sourceFor(first, true), control)).rejects.toThrow('private DB failure');
+    const pending = manifests(store, control).at(-1)!;
+    const pendingRef = (await store.read(`${archivePrefix(control)}manifests/${pending.ordinal}.json`))!.ref;
+    expect(pending.kind).toBe('chunk');
+    expect(pending.chunk?.name).toMatch(/\.json$/);
+    const other: Manifest = {
+      ...pending, run: randomUUID(), ordinal: '2', previousDigest: pendingRef.digest,
+      kind: 'complete', chunk: null, ranges: [], v1Count: '0', v1Digest: sha256(Buffer.alloc(0)),
+      snapshot: { cursor: null, heads: [], requiredScopes: [], v1Count: '0', v1Digest: sha256(Buffer.alloc(0)) },
+    };
+    await store.create(`${archivePrefix(control)}manifests/2.json`, encode(other));
+    const opts = { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover } as const;
+    const source = sourceFor([]);
+    const create = vi.spyOn(store, 'create');
+    await expect(runArchive(store, source, control, undefined, opts)).rejects.toMatchObject({ category: 'not_configured' });
+    expect(source.begins).toBe(0);
+    expect(create).not.toHaveBeenCalled();
+    create.mockRestore();
+
+    const second = v2('2', (first[1] as Event).hash!);
+    const head2: Head = { kind: 'head', scope: 'global', sequence: '2', hash: second.hash!, cutoverId: cutover };
+    await expect(runArchive(store, sourceFor([head2, second]), control)).resolves.toEqual({ status: 'complete', archived: '1' });
+    await expect(runArchive(store, sourceFor([head2]), control)).resolves.toEqual({ status: 'complete', archived: '0' });
+    const third = v2('3', second.hash!);
+    const head3: Head = { ...head2, sequence: '3', hash: third.hash! };
+    await expect(runArchive(store, sourceFor([head3, third]), control, undefined, opts))
+      .resolves.toEqual({ status: 'complete', archived: '1' });
+    expect(manifests(store, control).at(-2)?.chunk?.name).toMatch(/\.json\.gz$/);
+  });
+
+  it('does not upload anything when a gzip page unexpectedly contains V1', async () => {
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    const first = events(1);
+    await runArchive(store, sourceFor(first), control);
+    const next = v2('2', (first[1] as Event).hash!);
+    const head: Head = { kind: 'head', scope: 'global', sequence: '2', hash: next.hash!, cutoverId: cutover };
+    const source = sourceFor([head, v1(), next]);
+    const before = [...store.objects];
+    const create = vi.spyOn(store, 'create');
+    const record = vi.spyOn(source, 'record');
+    await expect(runArchive(store, source, control, undefined, { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover }))
+      .rejects.toMatchObject({ category: 'mismatch' });
+    expect(create).not.toHaveBeenCalled();
+    expect(source.caches).toHaveLength(0);
+    expect(record).not.toHaveBeenCalled();
+    expect([...store.objects]).toEqual(before);
+  });
+
+  it('does not resume a pending V1 snapshot in gzip mode', async () => {
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    await runArchive(store, sourceFor(events(1)), control);
+    await expect(runArchive(store, sourceFor([v1()], true), control)).rejects.toThrow('private DB failure');
+    const pending = manifests(store, control).at(-1)!;
+    expect(pending.kind).toBe('chunk');
+    expect(pending.snapshot.v1Count).toBe('1');
+    expect(pending.chunk?.name).toMatch(/\.json$/);
+    const before = [...store.objects];
+    const create = vi.spyOn(store, 'create');
+    const retry = sourceFor([]);
+    const page = vi.spyOn(retry, 'page');
+    const record = vi.spyOn(retry, 'record');
+    await expect(runArchive(store, retry, control, undefined, { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover }))
+      .rejects.toMatchObject({ category: 'mismatch' });
+    expect(create).not.toHaveBeenCalled();
+    expect(retry.begins).toBe(0);
+    expect(page).not.toHaveBeenCalled();
+    expect(retry.caches).toHaveLength(0);
+    expect(record).not.toHaveBeenCalled();
+    expect([...store.objects]).toEqual(before);
+  });
+
+  it('resumes an interrupted gzip chunk after an earlier complete JSON run', async () => {
+    const store = new MemoryStore();
+    const control = await enabled(store);
+    const first = events(1);
+    await runArchive(store, sourceFor(first), control);
+    const additional = v2('2', (first[1] as Event).hash!);
+    const head: Head = { kind: 'head', scope: 'global', sequence: '2', hash: additional.hash!, cutoverId: cutover };
+    const opts = { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover } as const;
+    await expect(runArchive(store, sourceFor([head, additional], true), control, undefined, opts))
+      .rejects.toThrow('private DB failure');
+    expect(manifests(store, control).at(-1)?.chunk?.name).toMatch(/\.json\.gz$/);
+    const resume = sourceFor([head, additional]);
+    await expect(runArchive(store, resume, control, undefined, opts)).resolves.toEqual({ status: 'complete', archived: '0' });
+    expect(resume.begins).toBe(0);
+    expect((await archiveHealth(store, control)).critical).toBe(false);
+  });
+
+  it('does not make provisional v1 inventory use the compressed writer', async () => {
+    const store = new MemoryStore();
+    const source = sourceFor([v1()]);
+    await expect(runArchive(store, source, provisional(), undefined, { chunkFormat: 'gzip', gzipApprovedCutoverId: cutover }))
+      .rejects.toMatchObject({ category: 'not_configured' });
+    expect(source.begins).toBe(0);
+    expect(store.objects.size).toBe(0);
+  });
+
   it('requires independently pinned settings before evidence-backed recomputation', async () => {
     const { inspectPreservation } = await import('@/utils/auditVerification/inspect');
     const store=new MemoryStore(), evidence='a'.repeat(64), control=await enabled(store,evidence), rows=events(1);
