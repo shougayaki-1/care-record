@@ -8,7 +8,9 @@ type StaffRelation = ShiftDataForAggregation['shift_staffs'][number]['staffs'];
 type StaffLink = { staff_id?: string | null; staff?: StaffRelation };
 
 type StatisticsStaffInput = {
-  rawShifts: ReadonlyArray<Pick<ShiftDataForAggregation, 'id' | 'shift_staffs'>>;
+  rawShifts: ReadonlyArray<Pick<ShiftDataForAggregation, 'id' | 'shift_staffs'> & {
+    shift_segments?: ReadonlyArray<{ id: string; shift_segment_staffs?: ReadonlyArray<StaffLink> | null }> | null;
+  }>;
   rawReports: ReadonlyArray<Pick<ReportDataForAggregation, 'id' | 'helper' | 'report_values'> & {
     report_actual_staffs?: ReadonlyArray<StaffLink> | null;
   }>;
@@ -17,7 +19,7 @@ type StatisticsStaffInput = {
   }>;
 };
 
-type AssignedSource = 'shift-assignment' | 'report-actual-staff' | 'internal-work-staff';
+type AssignedSource = 'shift-assignment' | 'shift-segment-assignment' | 'report-actual-staff' | 'internal-work-staff';
 type AttributionReference = { source: AssignedSource; recordId: string };
 
 type UnresolvedReference = AttributionReference & {
@@ -99,6 +101,17 @@ export function attributeStatisticsStaff({
   }
 
   for (const shift of rawShifts) {
+    const segments = shift.shift_segments ?? [];
+    if (segments.length > 0) {
+      // A shift-level link may be a rollup of several segments; it cannot
+      // confirm which segment a staff member worked. Do not attribute both.
+      for (const segment of segments) {
+        const links = segment.shift_segment_staffs ?? [];
+        if (links.length === 0) resolve('shift-segment-assignment', segment.id, undefined);
+        for (const link of links) resolve('shift-segment-assignment', segment.id, link);
+      }
+      continue;
+    }
     if (shift.shift_staffs.length === 0) resolve('shift-assignment', shift.id, undefined);
     for (const link of shift.shift_staffs) {
       resolve('shift-assignment', shift.id, { staff_id: link.staff_id, staff: link.staffs });

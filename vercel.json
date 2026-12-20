@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-278-segment-staff-attribution": false,
       "dots/care-record-integration-9-20261220": false,
       "dots/issue-315-alert-evidence-review": false,
       "dots/care-mcp-312-offline-diff": false,
