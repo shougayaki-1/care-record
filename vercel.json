@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-322-isolated-edge-ci": false,
       "dots/overnight-codex-324": false,
       "dots/issue-155-invite-fixture-readiness": false,
       "dots/issue-155-ci-auth-regression": false,
