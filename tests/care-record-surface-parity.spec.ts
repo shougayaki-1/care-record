@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createServerClient } from '@supabase/ssr';
 import { e2eApiPath, e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import type { Database } from '../src/types/database.generated';
+import { asNullableRpcArg } from '../src/types/json';
 import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
@@ -79,6 +80,8 @@ test('同じ合成記録の送信・承認を画面と認証済みREST/RPCで照
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await page.getByRole('button', { name: '送信する', exact: true }).click();
   await expect(page.getByText('記録を送信しました')).toBeVisible({ timeout: 20_000 });
+  // The toast precedes the return navigation, which closes the mobile drawer.
+  await expect(page).toHaveURL(/\/app\/record$/, { timeout: 20_000 });
 
   const { api } = await ordinaryApi(page, owner.email);
   const { orgId, clientId } = await fixtureClient(api, clientName);
@@ -104,6 +107,91 @@ test('同じ合成記録の送信・承認を画面と認証済みREST/RPCで照
   await page.getByRole('option', { name: '承認済', exact: true }).click();
   await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(clientName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+});
+
+test('実績一覧の2ページ目に進み、1ページ目に戻っても記録の表示順が変わらない', async ({ page }) => {
+  test.slow();
+  const owner = generateUser();
+  const clientName = `一覧ページ送り用の合成利用者 ${owner.name}`;
+  await setupNewOrg(page, owner);
+  await registerStaff(page, owner.name, owner.email);
+  await registerClient(page, clientName);
+  const { api, actorId } = await ordinaryApi(page, owner.email);
+  const { orgId, clientId } = await fixtureClient(api, clientName);
+  const staff = await api.from('staffs').select('id').eq('organization_id', orgId).eq('user_id', actorId).single();
+  expect(staff.error?.code ?? null).toBeNull();
+  const staffId = staff.data?.id;
+  if (!staffId) throw new Error('The pagination fixture requires the owner’s linked staff record.');
+
+  // The two oldest reports share a start time across the page boundary.
+  // Their distinct end times identify them in both list layouts.
+  const reports: { id: string; start: string; endLabel: string }[] = [];
+  for (let index = 0; index < 51; index++) {
+    const date = new Date(Date.UTC(2026, 0, Math.max(1, index))).toISOString().slice(0, 10);
+    const start = `${date}T09:00:00+09:00`;
+    const endTime = index === 0 ? '10:30' : '10:00';
+    const saved = await api.rpc('save_report_versioned', {
+      p_organization_id: orgId, p_client_id: clientId,
+      p_report_id: asNullableRpcArg<string>(null),
+      p_shift_id: asNullableRpcArg<string>(null),
+      p_segment_id: asNullableRpcArg<string>(null),
+      p_start_at: start, p_end_at: `${date}T${endTime}:00+09:00`, p_status: 'pending',
+      p_expected_version: 0, p_idempotency_key: randomUUID(),
+      p_actual_staffs: [{ staff_id: staffId }],
+      p_values: {
+        _helpers: [owner.name], service_time: index === 0 ? '1.5' : '1', travel_time: '0', travel_cost_yen: 0,
+        travel_expenses: [{ staff_id: staffId, staff_name: owner.name, method: 'none', amount_yen: 0 }],
+      },
+    });
+    expect(saved.error?.code ?? null, `create synthetic report ${index + 1}`).toBeNull();
+    const receipt = saved.data;
+    if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || typeof receipt.recordId !== 'string') {
+      throw new Error('The report save RPC must return the ID of the synthetic report.');
+    }
+    reports.push({ id: receipt.recordId, start, endLabel: `${date.replaceAll('-', '/')} ${endTime}` });
+  }
+  expect(new Set(reports.map(({ id }) => id)).size).toBe(51);
+  const compareAscii = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  const orderedEnds = reports.sort((a, b) => compareAscii(b.start, a.start) || compareAscii(a.id, b.id))
+    .map(({ endLabel }) => endLabel);
+
+  // Assert the real browser issues a bounded PostgREST query, not just a
+  // visually paged list produced from a larger fetch.
+  const waitForServerPage = (offset: number) => page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.origin === e2eAppOrigin && url.pathname === `${e2eApiPath}/rest/v1/reports`
+      && response.request().method() === 'GET'
+      && url.searchParams.get('clients.organization_id') === `eq.${orgId}`
+      && url.searchParams.get('limit') === '50'
+      && url.searchParams.get('offset') === String(offset)
+      && url.searchParams.get('order') === 'start_at.desc,id.asc';
+  });
+  const firstResponse = waitForServerPage(0);
+  await page.goto('/app/reports?clientId=all&recordStatus=all&from=&to=&status=all&order=desc&orderBy=start_at');
+  expect((await firstResponse).ok()).toBe(true);
+  const endTimes = page.getByText(/^2026\/\d{2}\/\d{2} 10:(00|30)$/).filter({ visible: true });
+  const details = page.getByRole('button', { name: '詳細', exact: true });
+  const previous = page.getByRole('button', { name: '前へ', exact: true });
+  const next = page.getByRole('button', { name: '次へ', exact: true });
+  const assertPage = async (number: number, expected: string[]) => {
+    await expect(page.getByText('検索結果: 51 件', { exact: true })).toBeVisible();
+    await expect(page.getByText(`${number} / 2 ページ`, { exact: true })).toBeVisible();
+    await expect(details).toHaveCount(expected.length);
+    await expect(endTimes).toHaveText(expected);
+  };
+
+  const firstPage = orderedEnds.slice(0, 50);
+  await assertPage(1, firstPage);
+  await expect(previous).toBeDisabled();
+  const nextResponse = waitForServerPage(50);
+  await next.click();
+  expect((await nextResponse).ok()).toBe(true);
+  await assertPage(2, orderedEnds.slice(50));
+  await expect(next).toBeDisabled();
+  const previousResponse = waitForServerPage(0);
+  await previous.click();
+  expect((await previousResponse).ok()).toBe(true);
+  await assertPage(1, firstPage);
 });
 
 test('同じシフトを通常RPCで作成・編集し、認証済みRESTとシフト画面で照合できる', async ({ page }) => {

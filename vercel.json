@@ -20,8 +20,10 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-155-invite-fixture-readiness": false,
       "dots/issue-155-ci-auth-regression": false,
       "dots/issue-150-archive-resume-cursor": false,
+      "dots/issue-329-report-pagination": false,
       "dots/issue-150-gzip-reader-first": false,
       "dots/issue-282-record-baseline": false,
       "dots/issue-150-dedicated-gzip-writer": false,
