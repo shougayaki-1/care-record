@@ -80,6 +80,13 @@ export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host 
     }
     const output = join(scratch, 'care-record-mcp.js');
     const bundled = result(executable, [...prefix, 'deno', 'bundle', ...denoArgs, '--platform=deno', '--output', output, entry]);
+    // Deno's platform esbuild bootstrap is not reached by `deno cache`.
+    // Give a fixed preparation hint without printing dependency URLs or stderr.
+    const bundleError = (bundled.stderr ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+    if (!bundled.error && bundled.status !== 0 &&
+        /^error: Failed loading https:\/\/registry\.npmjs\.org\/@esbuild%2f[a-z0-9-]+ for package "@esbuild\/[a-z0-9-]+"/im.test(bundleError)) {
+      return 'edge_bundle_tool_cache_required';
+    }
     if (bundled.status !== 0 || bundled.error || !existsSync(output) || !statSync(output).isFile() || statSync(output).size === 0) {
       return 'edge_bundle_failed';
     }
