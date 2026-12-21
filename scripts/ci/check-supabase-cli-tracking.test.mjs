@@ -141,13 +141,17 @@ test('unknown comparison base or a malformed invocation fails instead of silentl
 });
 
 
-test('cleanup readiness checks exact candidate set and ignore rules without staging any changes', (t) => {
-  const { git, write, run } = fixture(t);
+function trackCleanupCandidates(git, write) {
   const names = ['cli-latest', 'gotrue-version', 'linked-project.json', 'pooler-url', 'postgres-version',
     'project-ref', 'rest-version', 'storage-migration', 'storage-version'];
   const expected = ['supabase/.temp', 'supabase/supabase/.temp'].flatMap(dir => names.map(name => dir + '/' + name));
   for (const path of expected) write(path);
   git('add', '-f', '--', ...expected);
+}
+
+test('cleanup readiness checks exact candidate set and ignore rules without staging any changes', (t) => {
+  const { git, write, run } = fixture(t);
+  trackCleanupCandidates(git, write);
   const baseline = git('write-tree');
   assert.match(run('--check-cleanup-ready').stdout, /verified: 17 candidates/);
   assert.equal(run('--check-cleanup-ready').status, 0);
@@ -163,4 +167,72 @@ test('cleanup readiness checks exact candidate set and ignore rules without stag
   assert.ok(rejected.stdout.includes('unexpected tracked path\t"' + branchState + '"'));
   assert.ok(rejected.stdout.includes('candidate not ignored'));
   assert.equal(git('write-tree'), divergent);
+});
+
+
+test('cleanup readiness rejects local-only excludes even though Git would ignore every candidate on this computer', (t) => {
+  const { git, write, run } = fixture(t);
+  trackCleanupCandidates(git, write);
+  write('supabase/.gitignore', '\n');
+  git('add', '--', 'supabase/.gitignore');
+  write('.git/info/exclude', '.temp\n');
+  const baseline = git('write-tree');
+  assert.equal(git('check-ignore', '--no-index', generated), generated);
+  const result = run('--check-cleanup-ready');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /candidate not ignored by repository rule/);
+  assert.doesNotMatch(result.stdout + result.stderr, /\.git\/info\/exclude|synthetic fixture/);
+  assert.equal(git('write-tree'), baseline);
+});
+
+test('cleanup readiness rejects an unstaged ignore fix and an untracked replacement', (t) => {
+  const { git, write, run } = fixture(t);
+  trackCleanupCandidates(git, write);
+  write('supabase/.gitignore', '\n');
+  git('add', '--', 'supabase/.gitignore');
+  write('supabase/.gitignore', '.temp\n');
+  const baseline = git('write-tree');
+  assert.equal(git('check-ignore', '--no-index', generated), generated);
+  const dirty = run('--check-cleanup-ready');
+  assert.equal(dirty.status, 1, dirty.stderr);
+  assert.match(dirty.stderr, /Repository cleanup ignore rules must be tracked and match the index/);
+  assert.equal(git('write-tree'), baseline);
+
+  git('add', '--', 'supabase/.gitignore');
+  git('rm', '--cached', '--', 'supabase/.gitignore');
+  const untrackedRules = git('write-tree');
+  const untracked = run('--check-cleanup-ready');
+  assert.equal(untracked.status, 1, untracked.stderr);
+  assert.match(untracked.stderr, /Repository cleanup ignore rules must be tracked and match the index/);
+  assert.equal(git('write-tree'), untrackedRules);
+});
+
+test('cleanup readiness accepts normal Git CRLF checkout but still rejects a working-copy rule edit', (t) => {
+  const { cwd, git, write, run } = fixture(t);
+  trackCleanupCandidates(git, write);
+  git('config', 'core.autocrlf', 'true');
+  rmSync(join(cwd, 'supabase/.gitignore'));
+  git('checkout-index', '--force', '--', 'supabase/.gitignore');
+  const worktree = readFileSync(join(cwd, 'supabase/.gitignore'), 'latin1');
+  const indexed = git('show', ':supabase/.gitignore');
+  assert.match(worktree, /\r\n/);
+  assert.doesNotMatch(indexed, /\r\n/);
+  assert.equal(git('diff', '--name-only', '--', 'supabase/.gitignore'), '');
+  assert.equal(git('check-ignore', '--no-index', generated), generated);
+
+  const baseline = git('write-tree');
+  const clean = run('--check-cleanup-ready');
+  assert.equal(clean.status, 0, clean.stderr);
+
+  write('supabase/.gitignore', worktree.replace('\r\n', '\n'));
+  assert.equal(run('--check-cleanup-ready').status, 1);
+
+  // The edit need not affect these candidate paths to be an unstaged rule change.
+  write('supabase/.gitignore', worktree + 'additional-working-copy-rule\r\n');
+  assert.equal(git('check-ignore', '--no-index', generated), generated);
+  assert.equal(git('diff', '--name-only', '--', 'supabase/.gitignore'), 'supabase/.gitignore');
+  const modified = run('--check-cleanup-ready');
+  assert.equal(modified.status, 1, modified.stderr);
+  assert.match(modified.stderr, /Repository cleanup ignore rules must be tracked and match the index/);
+  assert.equal(git('write-tree'), baseline);
 });
