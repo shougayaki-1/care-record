@@ -171,3 +171,30 @@ describe('report list PostgREST contract', () => {
     expect(transport.mock.calls[0][1]?.method).toBe('HEAD');
   });
 });
+
+describe('page boundaries and export consistency (#329)', () => {
+  it.each([0, 1, 500, 501])('reads every stable same-name row exactly once at total %i', async total => {
+    const expected = rows.slice(0, total);
+    const ids: string[] = [];
+    for (let page = 0; page === 0 || page * 50 < total; page++) {
+      const offset = page * 50;
+      transport.mockResolvedValueOnce(total
+        ? respond(expected.slice(offset, offset + 50), offset, total)
+        : new Response('[]', { headers: { 'Content-Range': '*/0' } }));
+      const result = await loadReportPage(filters, page);
+      expect(result.total).toBe(total);
+      expect(offsetOf(transport.mock.calls[page][0])).toBe(offset);
+      expect(callUrl(page).searchParams.get('order')).toBe('clients(name).desc,id.asc');
+      ids.push(...result.reports.map(row => row.id));
+    }
+    expect(ids).toEqual(expected.map(row => row.id));
+  });
+
+  it('rejects an export after a same-count update shifts a page boundary', async () => {
+    const original = await loadReportManifest(filters, rows.length);
+    const changed = [{ ...rows[0], id: 'report-0000-new' }, ...rows.slice(0, -1)];
+    transport.mockResolvedValueOnce(respond(changed, 0, changed.length));
+    const refreshed = await loadReportManifest(filters, rows.length);
+    expect(() => assertSameReportManifest(original, refreshed)).toThrow();
+  });
+});
