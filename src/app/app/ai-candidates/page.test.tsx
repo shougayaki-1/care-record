@@ -112,3 +112,51 @@ describe('submitted candidate list recovery', () => {
     expect(screen.queryByRole('button', { name: '再読み込み' })).toBeNull();
   });
 });
+
+describe('AI candidate list limit', () => {
+  function mockCandidateCount(count: number) {
+    mocks.read.mockImplementation((table: string) => table === 'ai_import_candidates'
+      ? {
+        data: Array.from({ length: count }, (_, index) => ({
+          ...candidate,
+          id: `candidate-${index + 1}`,
+          source_file_name: `合成候補${index + 1}.pdf`,
+        })),
+        error: null,
+      }
+      : readSuccess(table));
+  }
+
+  it('tells reviewers when the newest 100 may not be the complete list', async () => {
+    mockCandidateCount(100);
+    render(<Page />);
+    expect(await screen.findByText(/表示上限の100件に達しました/)).toBeTruthy();
+    expect(screen.getByText('合成候補100.pdf:pending')).toBeTruthy();
+    expect(mocks.read.mock.calls.filter(([table]) => table === 'ai_import_candidates')).toEqual([
+      ['ai_import_candidates', 'org-1'],
+    ]);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it('shows 100 as a lower bound for staff waiting for review', async () => {
+    mocks.org = { ...mocks.org, effectivePermissions: { management: { reports: false } } };
+    mockCandidateCount(100);
+    render(<Page />);
+    expect(await screen.findByText(/100件以上/)).toBeTruthy();
+    expect(screen.queryByText('合成候補100.pdf:pending')).toBeNull();
+  });
+
+  it('does not carry over the previous workspace’s limit notice', async () => {
+    mockCandidateCount(100);
+    const view = render(<Page />);
+    expect(await screen.findByText(/表示上限の100件に達しました/)).toBeTruthy();
+
+    mockCandidateCount(99);
+    mocks.org = { ...mocks.org, id: 'org-2' };
+    view.rerender(<Page />);
+    await screen.findByText('合成候補99.pdf:pending');
+    expect(screen.queryByText(/表示上限の100件に達しました/)).toBeNull();
+    expect(screen.queryByText('合成候補100.pdf:pending')).toBeNull();
+  });
+});
