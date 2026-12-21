@@ -8,6 +8,7 @@ import { CssBaseline, ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import type { AggregatedData, ShiftVarianceRow } from '@/utils/statisticsAggregation';
 import type { LaborPremiumType } from '@/utils/laborPremium';
+import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
 import { StaffReportView } from './StaffReportView';
 import { OvertimeReferenceSummary } from './OvertimeReferenceValues';
 import { ShiftVarianceView } from './ShiftVarianceView';
@@ -206,6 +207,31 @@ export const StaffIdentityPreview: Story = {
       await expect(canvas.queryByText(/利用者 2/)).not.toBeInTheDocument();
       await userEvent.click(canvas.getAllByRole('button', { name: '担当明細を開く' })[0]);
       await expect(canvas.getAllByText(/利用者 2/).filter(node => node.checkVisibility())).toHaveLength(1);
+    }
+  },
+};
+
+export const StaffIdentityPreviewCollapsedNames: Story = {
+  args: {
+    visibleAggregatedData: aggregateStatisticsForDisplay({
+      rawShifts: ['同名 A', '同名  A'].map((name, index) => ({
+        id: `synthetic-shift-${index}`, start_at: '2026-12-14T00:00:00Z', end_at: '2026-12-14T06:00:00Z',
+        status: 'published', client_id: `synthetic-client-${index}`, clients: { name: `利用者 ${index}` },
+        shift_staffs: [{ staff_id: `synthetic-staff-${index}`, staffs: { name } }],
+      })),
+      rawReports: [], internalWorkRecords: [], targetMonth: '2026-12', premiumTypes: [], staffIdentityPreview: true,
+    }).byStaff.data,
+  },
+  render: args => <>{referenceScreenWidths.map(width => <StaffIdentityPreviewFrame key={width} width={width} args={args} />)}</>,
+  play: async ({ canvasElement }) => {
+    for (const width of referenceScreenWidths) {
+      const frame = within(canvasElement).getByTitle(`職員ID別の試算 ${width}px`) as HTMLIFrameElement;
+      for (const ordinal of [1, 2]) {
+        await waitFor(() => {
+          const matches = within(frame.contentDocument!.body).getAllByText(`同名 A（同名 ${ordinal}）`);
+          expect(matches.filter(node => node.checkVisibility())).toHaveLength(1);
+        });
+      }
     }
   },
 };
