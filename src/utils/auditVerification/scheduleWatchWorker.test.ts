@@ -4,7 +4,7 @@ vi.mock('@google-cloud/storage',()=>({Storage:class {constructor(config:unknown)
 vi.mock('@/utils/auditArchive/gcs',()=>({createArchiveStore:mocks.store}));
 vi.mock('./scheduleWatch',()=>({checkScheduledVerification:mocks.check}));
 vi.mock('./notify',()=>({notifyVerificationFailure:mocks.notify}));
-import { notifyScheduleWatch, runScheduleWatch } from './scheduleWatchWorker';
+import { notifyScheduleWatch, runScheduleWatch, runScheduleWatchCommand } from './scheduleWatchWorker';
 
 const env={AUDIT_SCHEDULE_WATCH_ENABLED:'true',AUDIT_VERIFICATION_MONITORING_STARTED_AT:'2026-01-01T00:00:00Z',AUDIT_WATCHDOG_GITHUB_TOKEN:'synthetic',APP_ENV:'staging',AUDIT_ARCHIVE_MODE:'v2',
   GCS_AUDIT_BUCKET:'care-record-staging-test-audit-worm',GCP_PROJECT_ID:'project',EXPECTED_GCP_PROJECT_ID:'project',
@@ -35,6 +35,27 @@ describe('independent schedule watcher',()=>{
     expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({environment:'staging',runId:'123'}),'incomplete',env.DISCORD_ALERT_WEBHOOK_URL);
     mocks.notify.mockRejectedValueOnce(new Error('secret detail'));
     await expect(runScheduleWatch(env)).rejects.toMatchObject({category:'unavailable',message:'unavailable'});
+  });
+  it('preserves a missed schedule when alert delivery is unconfirmed and does not resend',async()=>{
+    mocks.check.mockResolvedValue({schedule:'missing',verification:'incomplete',successEvidenceOverdue:true});
+    mocks.notify.mockRejectedValueOnce(new Error('private upstream response'));
+    const log=vi.fn();
+    await expect(runScheduleWatchCommand(env,log)).resolves.toBe(1);
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls.flat()).toEqual([
+      'audit_schedule_missing',
+      'audit_success_evidence_overdue',
+      'audit_verification_incomplete',
+      'audit_schedule_notification_failed',
+    ]);
+  });
+  it('still sends one generic fallback for failures before schedule observation',async()=>{
+    mocks.check.mockRejectedValue(new Error('private upstream response'));
+    const log=vi.fn();
+    await expect(runScheduleWatchCommand(env,log)).resolves.toBe(1);
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(mocks.notify).toHaveBeenCalledWith(expect.anything(),'unavailable',env.DISCORD_ALERT_WEBHOOK_URL);
+    expect(log.mock.calls.flat()).toEqual(['audit_schedule_unavailable']);
   });
   it('alerts when success evidence is overdue even if a scheduled step ran',async()=>{
     mocks.check.mockResolvedValue({schedule:'observed',verification:'incomplete',successEvidenceOverdue:true});
