@@ -45,6 +45,12 @@
 4. セキュリティ要件を緩和しない。CSP（`src/proxy.ts`）や security headers（`next.config.ts`）を緩める必要がある場合は、理由と影響を先に提示して承認を得る。
 5. MFA など意図的な未対応範囲を、明示指示なしに実装しない。
 
+## Issue 起票・実装準備
+
+- 起票・棚卸し・着手判断は [Issue 起票・実装準備基準](docs/issue-readiness.md) に従う。GitHub の Issue テンプレートは実装用と調査用を使い分ける。
+- 最新 main、既存 Issue/PR、設計正本、受入条件と検証計画を照合し、不足事項を推測で補わない。親 Issue の正本は重複管理しない。
+- 起票や詳細化は実装許可ではない。明示承認なしに `codex:ready` を付与せず、既存の実行制約を維持する。
+
 ## Branch / worktree rules
 
 - `main` は常に統合済みの正本として扱う。新しい Issue の実装は、作業開始時点の最新 `origin/main` を基点にする。
