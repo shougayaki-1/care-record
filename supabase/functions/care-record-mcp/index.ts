@@ -82,6 +82,25 @@ async function readShiftToolResult<S extends z.ZodType>(
   }
 }
 
+// PostgreSQL emits canonical UUIDs without constraining their version/variant.
+const formWorkspaces = z.array(z.object({ id: z.guid(), name: z.string() }));
+const formStaffNames = z.array(z.string());
+
+async function readFormDependency<T>(
+  schema: z.ZodType<T>,
+  read: () => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<T> {
+  try {
+    const { data, error } = await read();
+    if (error) throw new Error(connectionError);
+    return schema.parse(data === null ? [] : data);
+  } catch {
+    // The MCP SDK uses thrown exception messages; do not expose an upstream
+    // transport or shape-validation error as tool text.
+    throw new Error(connectionError);
+  }
+}
+
 
 Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (request, { supabase }) => {
   const handler = createMcpHandler(() => {
@@ -133,18 +152,16 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id }) => observeMcpTool('get_record_form', async () => {
-      const { data, error } = await supabase.rpc('list_mcp_workspaces');
-      if (error) throw new Error(connectionError);
-      if (!(data ?? []).some((item: { id: string }) => item.id === organization_id)) {
+      const workspaces = await readFormDependency(formWorkspaces, () => supabase.rpc('list_mcp_workspaces'));
+      if (!workspaces.some(item => item.id === organization_id)) {
         throw new Error('この事業所へのアクセス権がありません');
       }
-      const { data: selfStaffNames, error: staffError } = await supabase.rpc('get_mcp_self_staff_names', {
+      const selfStaffNames = await readFormDependency(formStaffNames, () => supabase.rpc('get_mcp_self_staff_names', {
         p_organization_id: organization_id,
-      });
-      if (staffError) throw new Error(connectionError);
+      }));
       const output = {
         form: template,
-        self_staff_names: selfStaffNames ?? [],
+        self_staff_names: selfStaffNames,
         expected_inputs: template.filter((item) => item.type !== 'section').map((item) => ({
           id: item.id,
           label: item.label,
