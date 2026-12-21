@@ -20,6 +20,11 @@ Vercel Functionのリクエストコンテキストにある `x-vercel-oidc-toke
 読み、環境変数からのトークン、共有静的鍵、ADCにはフォールバックしない。
 以前のGCS設定値は他経路のため残せるが、この専用経路では利用しない。
 
+本番 Function の OIDC トークンは [Vercel の有効期間の仕様](https://vercel.com/docs/oidc/reference)
+に合わせて発行から失効まで最大 7,200 秒とする。未来の発行・有効開始時刻、
+残り 30 秒以下、時刻の逆転は拒否する。Google STS の応答は最大 3,600 秒、
+IAM への要求は 600 秒のまま。開発用トークンやビルド時の環境変数は使用しない。
+
 ## プロバイダ側の条件 (未設定・未検証)
 
 チーム固有issuer `https://oidc.vercel.com/<team>`、許可audience
