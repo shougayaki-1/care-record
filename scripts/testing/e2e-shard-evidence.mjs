@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const projects = ['chromium', 'mobile-chrome'];
@@ -145,7 +145,18 @@ function readReport(path) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isCliEntry() {
+  if (!process.argv[1]) return false;
+  const entry = process.argv[1];
+  if (import.meta.url === pathToFileURL(entry).href) return true;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isCliEntry()) {
   try {
     const paths = process.argv.slice(2);
     requireEvidence(paths.length >= 3 && paths.length <= maxShards + 1, 'provide-baseline-and-two-to-eight-shards');

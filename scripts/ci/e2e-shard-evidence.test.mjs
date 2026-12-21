@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -159,3 +159,15 @@ test('CLI reads local reports and keeps untrusted report contents and paths out 
   assert.equal(invalid.stdout, '');
   assert.equal(invalid.stderr, 'E2E shard evidence rejected: invalid-local-report-file\n');
 });
+
+test('a symlinked absolute CLI invocation must not silently accept missing evidence',
+  { skip: process.platform === 'win32' ? 'Windows may require symlink privileges' : false }, t => {
+    const dir = mkdtempSync(join(tmpdir(), 'synthetic-shard-cli-link-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const linkedCli = join(dir, 'compare-evidence.mjs');
+    symlinkSync(fileURLToPath(new URL('../testing/e2e-shard-evidence.mjs', import.meta.url)), linkedCli);
+    const result = spawnSync(process.execPath, [linkedCli], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, 'E2E shard evidence rejected: provide-baseline-and-two-to-eight-shards\n');
+  });
