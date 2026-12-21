@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, CheckboxGroupField, RadioGroupField, SwitchField } from '@/components/ui';
 import { getBusinessAlertPreferences, setBusinessAlertPreferences } from '@/app/actions/mcpBusinessAlerts';
-import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
+import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
+import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 const categories = [{ value: 'pending_reports', label: '未承認の記録' }, { value: 'unassigned_shifts', label: '未割当のシフト' }] as const;
 const frequencies = [{ value: 'daily', label: '毎日' }, { value: 'weekly', label: '毎週' }] as const;
@@ -14,15 +15,21 @@ export function BusinessAlertSettings({ organizationId, organizationName }: { or
 }
 function Settings({ organizationId, organizationName }: { organizationId: string; organizationName: string }) {
   const [value, setValue] = useState<Preferences | null>(null);
+  const [loadFailure, setLoadFailure] = useState<{ cause: unknown } | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let active = true;
     void readPreferences(organizationId).then(result => { if (active) setValue(result); })
-      .catch(err => { if (active) setError(getActionErrorMessage(err)); });
+      .catch(cause => { if (active) setLoadFailure({ cause }); });
     return () => { active = false; };
-  }, [organizationId]);
+  }, [organizationId, loadAttempt]);
+  function retryLoad() {
+    setLoadFailure(null);
+    setLoadAttempt(attempt => attempt + 1);
+  }
   const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
   function update(next: Preferences) {
     if (saving) return;
@@ -42,7 +49,15 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     <Typography>事業所: {organizationName}。あなたのアプリ内通知に、権限のある確認待ちだけを届けます。個別の利用者名や記録本文は通知に含みません。</Typography>
     {error && <Alert severity="error">{error}</Alert>}
     {success && <Alert severity="success">通知設定を保存しました。</Alert>}
-    {!value ? (!error && <CircularProgress aria-label="通知設定を読み込み中" />) : <>
+    {!value ? (
+      loadFailure === null ? <CircularProgress aria-label="通知設定を読み込み中" /> : (
+        <Alert severity="error" action={needsActionRecovery(loadFailure.cause)
+          ? <RecoveryLogoutButton />
+          : <AppButton intent="secondary" size="small" onClick={retryLoad}>通知設定を再取得</AppButton>}>
+          {getActionErrorMessage(loadFailure.cause)}
+        </Alert>
+      )
+    ) : <>
       <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving} onChange={event => update({ ...value, enabled: event.target.checked })} />
       <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} disabled={saving} onChange={frequency => update({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
       <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} disabled={saving} error={categoriesMissing} helperText={categoriesMissing ? "通知する内容を1つ以上選んでください。" : undefined} onChange={selected => update({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />

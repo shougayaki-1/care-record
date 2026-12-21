@@ -69,3 +69,46 @@ it('explains that enabled alerts require a category, without blocking a stop', a
   expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
   expect(mocks.set).toHaveBeenCalledWith('org', initial);
 });
+
+it('retries a failed read without refreshing the page or writing preferences', async () => {
+  mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '一時的に読み込めませんでした。' } });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+
+  expect(await screen.findByText('一時的に読み込めませんでした。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '通知設定を保存' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '通知設定を再取得' }));
+  const toggle = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  expect((toggle as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByText('一時的に読み込めませんでした。')).toBeNull();
+  expect(mocks.get.mock.calls).toEqual([['org'], ['org']]);
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it('uses the existing sign-in recovery action instead of retrying an expired session', async () => {
+  mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'SESSION_EXPIRED', message: 'ログインし直してください。' } });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+
+  expect(await screen.findByText('ログインし直してください。')).toBeTruthy();
+  const recovery = screen.getByRole('button', { name: 'ログアウトしてやり直す' });
+  expect(recovery.closest('form')?.getAttribute('action')).toBe('/api/auth/recover');
+  expect(screen.queryByRole('button', { name: '通知設定を再取得' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '通知設定を保存' })).toBeNull();
+  expect(mocks.get).toHaveBeenCalledTimes(1);
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it('ignores a late retry response after changing organizations', async () => {
+  let resolveRetry!: (result: { ok: true; data: typeof initial }) => void;
+  mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '一時的に読み込めませんでした。' } })
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve; }));
+  const view = render(<BusinessAlertSettings organizationId="org-a" organizationName="事業所 A" />);
+  fireEvent.click(await screen.findByRole('button', { name: '通知設定を再取得' }));
+  expect(screen.getByRole('progressbar', { name: '通知設定を読み込み中' })).toBeTruthy();
+
+  view.rerender(<BusinessAlertSettings organizationId="org-b" organizationName="事業所 B" />);
+  const toggle = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  await act(async () => { resolveRetry({ ok: true, data: { ...initial, enabled: true, pending_reports: true } }); });
+  expect((toggle as HTMLInputElement).checked).toBe(false);
+  expect(mocks.get.mock.calls).toEqual([['org-a'], ['org-a'], ['org-b']]);
+  expect(mocks.set).not.toHaveBeenCalled();
+});
