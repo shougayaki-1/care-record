@@ -17,10 +17,6 @@ function insist(condition) {
   if (!condition) throw new Error('invalid-or-unbounded-mobile-trial-evidence');
 }
 
-function nonnegativeInteger(value) {
-  return Number.isSafeInteger(value) && value >= 0;
-}
-
 function boundedFile(path) {
   const stat = lstatSync(path);
   insist(stat.isFile() && stat.size > 0 && stat.size <= maxFileBytes);

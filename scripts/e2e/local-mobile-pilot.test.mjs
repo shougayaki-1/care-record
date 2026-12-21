@@ -176,9 +176,10 @@ test('exact hosted pilot flag launches only the full Mobile shard under an appro
   const repo = { full_name: 'shougayaki-1/care-record', private: false };
   const branch = 'dots/issue-395-mobile-ab-20261221';
   const eventPath = join(mocks.root, 'synthetic-pr-event.json');
+  const after = 'a'.repeat(40);
   const event = {
-    action: 'opened', repository: repo, pull_request: {
-      draft: true, head: { ref: branch, repo }, base: { ref: 'main', repo },
+    action: 'synchronize', number: 399, before: '06f73c6e4ac5205d62145fe8a3eb373194bdc42e', after, repository: repo, pull_request: {
+      draft: true, head: { ref: branch, sha: after, repo }, base: { ref: 'main', repo },
     },
   };
   const env = {

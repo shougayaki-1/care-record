@@ -47,14 +47,15 @@ export function localMobilePilotArguments(args, env) {
   return mobilePilotArguments(args);
 }
 
-// The isolated public-VM experiment is a different entry point, limited to one
-// opened event for one Draft in this repository. It is not a reusable job.
+// The isolated public-VM experiment is one guarded update from the original
+// Draft head, not a reusable job for subsequent branch updates.
 export function githubMobilePilotArguments(args, env, readEvent) {
   if (args[0] !== '--github-mobile-pilot') return null;
   requireMobilePilotSample(args);
   const repo = 'shougayaki-1/care-record';
   const branch = 'dots/issue-395-mobile-ab-20261221';
-  const restriction = 'Hosted Mobile pilot requires the exact approved public Draft opened event.';
+  const originalHead = '06f73c6e4ac5205d62145fe8a3eb373194bdc42e';
+  const restriction = 'Hosted Mobile pilot requires the exact approved public Draft update.';
   if (env.GITHUB_ACTIONS !== 'true' || env.CI !== 'true' || env.GITHUB_EVENT_NAME !== 'pull_request'
     || env.GITHUB_REPOSITORY !== repo || env.GITHUB_HEAD_REF !== branch || env.GITHUB_BASE_REF !== 'main'
     || env.GITHUB_RUN_ATTEMPT !== '1' || env.DOCKER_HOST || env.DOCKER_CONTEXT || env.DOCKER_CONFIG) {
@@ -67,7 +68,10 @@ export function githubMobilePilotArguments(args, env, readEvent) {
     throw new Error(restriction);
   }
   const pr = event?.pull_request;
-  if (event?.action !== 'opened' || event.repository?.full_name !== repo || event.repository?.private !== false
+  if (event?.action !== 'synchronize' || event.number !== 399 || event.before !== originalHead
+    || typeof event.after !== 'string' || !/^[a-f0-9]{40}$/.test(event.after)
+    || event.after === originalHead || event.after !== pr?.head?.sha
+    || event.repository?.full_name !== repo || event.repository?.private !== false
     || pr?.draft !== true || pr?.head?.ref !== branch || pr?.head?.repo?.full_name !== repo
     || pr?.head?.repo?.private !== false || pr?.base?.ref !== 'main' || pr?.base?.repo?.full_name !== repo) {
     throw new Error(restriction);

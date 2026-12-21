@@ -41,4 +41,4 @@ node --test scripts/ci/e2e-shard-evidence.test.mjs scripts/e2e/local-mobile-pilo
 
 ## 12/21の承認済み比較（この試験ブランチのみ）
 
-この試験のDraftはマージ対象外です。専用workflowは、この公開リポジトリの指定Draftを開いた初回だけ実行します。GitHubの標準Ubuntu runner 3台で同じ不変のマージ候補・Node 24.12.0・Supabase CLI 2.108.0・Playwright 1.61.1を使い、baseline、1/2、2/2をそれぞれ独立に起動します。キャッシュは共有せず、失敗や不足時は比較不成立とし、自動で再実行しません。必須CIは従来どおり別に動作します。専用workflowは生ログ・Playwright結果・トレースをアップロードせず、個々のケース識別子・状態と時間の検証に必要な項目だけを出力します。
+この試験のDraftはマージ対象外です。初回はGit checkoutの認証後処理で停止し、試験は始まりませんでした。専用workflowは、追加承認後の #399 の元のheadからの更新に限り、初回のsynchronizeイベントで実行します。認証情報なしのGitでマージ候補と両親を照合し、条件に一致しない更新と再実行は対象外です。GitHubの標準Ubuntu runner 3台で同じ不変のマージ候補・Node 24.12.0・Supabase CLI 2.108.0・Playwright 1.61.1を使い、baseline、1/2、2/2をそれぞれ独立に起動します。キャッシュは共有せず、失敗や不足時は比較不成立とし、自動で再実行しません。必須CIは従来どおり別に動作します。専用workflowは生ログ・Playwright結果・トレースをアップロードせず、個々のケース識別子・状態と時間の検証に必要な項目だけを出力します。

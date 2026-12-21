@@ -3,7 +3,7 @@ name: Care Record Mobile A/B one-shot (non-required)
 
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
     branches: [main]
     paths:
       - '.github/workflows/mobile-ab-one-shot.yml'
@@ -17,7 +17,11 @@ jobs:
     if: >-
       github.repository == 'shougayaki-1/care-record' &&
       github.event.repository.private == false &&
-      github.event.action == 'opened' &&
+      github.event.action == 'synchronize' &&
+      github.event.number == 399 &&
+      github.event.before == '06f73c6e4ac5205d62145fe8a3eb373194bdc42e' &&
+      github.event.after == github.event.pull_request.head.sha &&
+      github.event.after != github.event.before &&
       github.event.pull_request.draft == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.repo.private == false &&
@@ -40,11 +44,12 @@ jobs:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          [[ "$EXPECTED_REF" =~ ^refs/pull/[1-9][0-9]*/merge$ ]]
+          test "$EXPECTED_REF" = refs/pull/399/merge
           for sha in "$EXPECTED_CHECKOUT" "$EXPECTED_BASE" "$EXPECTED_HEAD"; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           done
-          test -z "$(find . -mindepth 1 -maxdepth 1 -print -quit)"
+          first_entry="$(find . -mindepth 1 -maxdepth 1 -print -quit)"
+          test -z "$first_entry"
           checkout_home="$(mktemp -d)"
           trap 'rm -rf -- "$checkout_home"' EXIT
           export HOME="$checkout_home" XDG_CONFIG_HOME="$checkout_home/.config"
@@ -53,7 +58,7 @@ jobs:
           export GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false
           git init -q
           git remote add origin https://github.com/shougayaki-1/care-record.git
-          git -c credential.helper= -c protocol.version=2 fetch --no-tags --no-recurse-submodules --depth=2 origin "$EXPECTED_REF"
+          git -c credential.helper= -c http.followRedirects=false -c protocol.version=2 fetch --no-tags --no-recurse-submodules --depth=2 origin "$EXPECTED_REF"
           test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_CHECKOUT"
           test "$(git rev-parse 'FETCH_HEAD^1')" = "$EXPECTED_BASE"
           test "$(git rev-parse 'FETCH_HEAD^2')" = "$EXPECTED_HEAD"
