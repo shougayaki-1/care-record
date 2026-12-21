@@ -56,6 +56,7 @@ export default function AiCandidatesPage() {
           .select('id, source_file_name, payload')
           .eq('organization_id', currentOrg.id)
           .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
           .limit(CANDIDATE_LIST_LIMIT),
         supabase.from('clients').select('id, name').eq('organization_id', currentOrg.id).is('archived_at', null).order('name'),
         supabase.from('staffs').select('id, name').eq('organization_id', currentOrg.id).is('deleted_at', null).order('name'),

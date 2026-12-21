@@ -2,8 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+type Sort = { column: string; ascending: boolean };
+
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
+  candidatePage: vi.fn(),
   rpc: vi.fn(),
   approve: vi.fn(),
   org: { id: 'org-1', effectivePermissions: { management: { reports: true } } },
@@ -25,12 +28,18 @@ vi.mock('@/lib/supabase', () => ({
   supabase: {
     from(table: string) {
       let organizationId: string | undefined;
+      const ordering: Sort[] = [];
       const query = {
         select: () => query,
         eq: (field: string, value: string) => { if (field === 'organization_id') organizationId = value; return query; },
-        order: () => query,
+        order: (column: string, { ascending = true } = {}) => {
+          ordering.push({ column, ascending });
+          return query;
+        },
         is: () => query,
-        limit: () => mocks.read(table, organizationId),
+        limit: (count: number) => table === 'ai_import_candidates'
+          ? mocks.candidatePage(organizationId, ordering, count)
+          : mocks.read(table, organizationId),
         in: () => mocks.read(table, organizationId),
         then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) =>
           Promise.resolve(mocks.read(table, organizationId)).then(resolve, reject),
@@ -69,6 +78,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.org = { id: 'org-1', effectivePermissions: { management: { reports: true } } };
   mocks.read.mockImplementation(readSuccess);
+  mocks.candidatePage.mockImplementation((organizationId) => mocks.read('ai_import_candidates', organizationId));
 });
 afterEach(cleanup);
 
@@ -145,6 +155,46 @@ describe('AI candidate list limit', () => {
     render(<Page />);
     expect(await screen.findByText(/100件以上/)).toBeTruthy();
     expect(screen.queryByText('合成候補100.pdf:pending')).toBeNull();
+  });
+
+  it('keeps the same 100 candidates at a timestamp tie, without moving the older candidate ahead', async () => {
+    const syntheticRows = Array.from({ length: 102 }, (_, index) => ({
+      ...candidate,
+      id: '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'),
+      source_file_name: `同着候補${index + 1}.pdf`,
+      created_at: index === 0 ? '2026-12-20T00:00:00Z' : '2026-12-21T00:00:00Z',
+    }));
+    let input = syntheticRows.toReversed();
+    mocks.candidatePage.mockImplementation((_org, ordering: Sort[], limit: number) => ({
+      data: input.toSorted((a, b) => {
+        for (const { column, ascending } of ordering) {
+          if (column !== 'created_at' && column !== 'id') throw new Error('Unexpected ordering');
+          const compare = a[column].localeCompare(b[column]);
+          if (compare) return ascending ? compare : -compare;
+        }
+        return 0;
+      }).slice(0, limit),
+      error: null,
+    }));
+
+    const first = render(<Page />);
+    expect(await screen.findByText('同着候補2.pdf:pending')).toBeTruthy();
+    expect(screen.getByText('同着候補101.pdf:pending')).toBeTruthy();
+    expect(screen.queryByText('同着候補1.pdf:pending')).toBeNull();
+    expect(screen.queryByText('同着候補102.pdf:pending')).toBeNull();
+    first.unmount();
+
+    input = syntheticRows;
+    render(<Page />);
+    expect(await screen.findByText('同着候補2.pdf:pending')).toBeTruthy();
+    expect(screen.getByText('同着候補101.pdf:pending')).toBeTruthy();
+    expect(screen.queryByText('同着候補1.pdf:pending')).toBeNull();
+    expect(screen.queryByText('同着候補102.pdf:pending')).toBeNull();
+    expect(mocks.candidatePage.mock.calls).toEqual(Array.from({ length: 2 }, () => [
+      'org-1', [{ column: 'created_at', ascending: false }, { column: 'id', ascending: true }], 100,
+    ]));
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.approve).not.toHaveBeenCalled();
   });
 
   it('does not carry over the previous workspace’s limit notice', async () => {
