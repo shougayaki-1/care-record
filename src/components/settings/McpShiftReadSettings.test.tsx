@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock('@/app/actions/mcpShiftReadControl', () => ({ getMcpShiftReadControl: mocks.get, setMcpShiftReadControl: mocks.set }));
@@ -9,6 +9,7 @@ import { McpShiftReadSettings } from './McpShiftReadSettings';
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.get.mockReset();
   mocks.get.mockResolvedValue({ ok: true, data: { enabled: false, conditions: null, confirmed_at: null } });
   mocks.set.mockResolvedValue({ ok: true, data: { enabled: true } });
   mocks.confirm.mockResolvedValue(true);
@@ -36,6 +37,53 @@ describe('MCP settings confirmation', () => {
     expect(await screen.findByText(/設定を取得できませんでした/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
   });
+  it.each(['returned error', 'rejected request'] as const)('retries the same workspace after a %s without making changes', async (failure) => {
+    if (failure === 'returned error') {
+      mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: '合成の失敗' } });
+    } else {
+      mocks.get.mockRejectedValueOnce(new Error('合成の失敗'));
+    }
+    let resolveRetry!: (value: unknown) => void;
+    mocks.get.mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve; }));
+    render(<McpShiftReadSettings organizationId="org" />);
+    expect(await screen.findByText(/設定を取得できませんでした/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AIシフト参照を停止' })).toBeNull();
+    expect(screen.queryByText('合成の失敗')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '設定の取得を再試行' }));
+    expect(screen.getByRole('progressbar', { name: 'AIシフト参照の設定を読み込み中' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '設定の取得を再試行' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AIシフト参照を停止' })).toBeNull();
+
+    await act(async () => resolveRetry({ ok: true, data: { enabled: true, conditions: null, confirmed_at: null } }));
+    expect(await screen.findByRole('button', { name: 'AIシフト参照を停止' })).toBeTruthy();
+    expect(screen.queryByText('設定を取得できませんでした。')).toBeNull();
+    expect(mocks.get.mock.calls).toEqual([['org'], ['org']]);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it('does not apply the result of a read retry to the next workspace', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('合成の失敗'));
+    let resolveOld!: (value: unknown) => void;
+    mocks.get.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+    const view = render(<McpShiftReadSettings organizationId="old" />);
+    fireEvent.click(await screen.findByRole('button', { name: '設定の取得を再試行' }));
+    view.rerender(<McpShiftReadSettings organizationId="new" />);
+    expect(await screen.findByRole('button', { name: '確認して有効化' })).toBeTruthy();
+    await act(async () => resolveOld({ ok: true, data: { enabled: true, conditions: {
+      provider: '合成の旧事業所の値', processing: '', region: '', retention: '', secondary_use: '', notice: '',
+    }, confirmed_at: null } }));
+    expect(screen.getByRole('button', { name: '確認して有効化' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'AIシフト参照を停止' })).toBeNull();
+    expect(screen.queryByDisplayValue('合成の旧事業所の値')).toBeNull();
+    expect(mocks.get.mock.calls).toEqual([['old'], ['old'], ['new']]);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
   it('clears the previous organization while the next status is loading', async () => {
     mocks.get.mockResolvedValueOnce({ ok: true, data: { enabled: true, conditions: { provider: 'previous', processing: 'a', region: 'b', retention: 'c', secondary_use: 'd', notice: 'e' }, confirmed_at: null } });
     let resolveNext!: (value: unknown) => void;
