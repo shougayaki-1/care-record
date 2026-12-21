@@ -33,7 +33,34 @@ export function toReportValues(data: Json): ReportValuesData {
   };
 }
 
-export function normalizeStatisticsValues(values: { data: Json } | Array<{ data: Json }> | null) {
+type StatisticsReportValuesRelation = { data: Json } | Array<{ data: Json }> | null;
+
+function pickReportValues(data: Json): Json {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const { _helpers, service_time, travel_time } = data;
+  return {
+    ...(_helpers !== undefined && { _helpers }),
+    ...(service_time !== undefined && { service_time }),
+    ...(travel_time !== undefined && { travel_time }),
+  };
+}
+
+// Before transporting the response to the browser, keep only the attributes
+// the statistics consumers use. Keep the relation cardinality and legacy data
+// coercion as before; this does not change any PostgREST projections or filters.
+export function projectStatisticsReport<T extends { report_values: StatisticsReportValuesRelation }>(
+  report: T,
+): Omit<T, 'report_values'> & { report_values: StatisticsReportValuesRelation } {
+  const values = report.report_values;
+  return {
+    ...report,
+    report_values: values === null ? null : Array.isArray(values)
+      ? values.map(value => ({ data: pickReportValues(value.data) }))
+      : { data: pickReportValues(values.data) },
+  };
+}
+
+export function normalizeStatisticsValues(values: StatisticsReportValuesRelation) {
   // The current one-to-one relation returns an object; accept legacy arrays too.
   const rows = values == null ? [] : Array.isArray(values) ? values : [values];
   return rows.map(value => ({ data: toReportValues(value.data) }));
@@ -59,7 +86,9 @@ function toPremiumType(type: StatisticsData['premiumTypes'][number]): LaborPremi
 export function toStatisticsSource(data: StatisticsData): StatisticsSourceData {
   return {
     staffIdentityPreviewEnabled: data.staffIdentityPreviewEnabled === true,
-    rawShifts: data.shifts.map(shift => ({ ...shift, status: shift.status ?? '' })),
+    rawShifts: data.shiftsWithLinks.map(({ id, start_at, end_at, status, client_id, clients, shift_staffs }) => ({
+      id, start_at, end_at, status: status ?? '', client_id, clients, shift_staffs,
+    })),
     rawReports: data.reports.map(toReport),
     internalWorkRecords: data.internalWorkRecords,
     premiumTypes: data.premiumTypes.map(toPremiumType),

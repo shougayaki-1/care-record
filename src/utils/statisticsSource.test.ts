@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StatisticsData } from '@/app/actions/statistics';
 import { aggregateByTab, buildShiftVarianceRows, buildStatisticsCsv } from './statisticsAggregation';
 import { aggregateStatisticsForDisplay } from './overtimeReferenceDisplay';
-import { normalizeStatisticsValues, toReportValues, toStatisticsSource } from './statisticsSource';
+import { normalizeStatisticsValues, projectStatisticsReport, toReportValues, toStatisticsSource } from './statisticsSource';
 
 const report = {
   id: 'report', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T03:00:00Z', status: 'approved',
@@ -11,7 +11,7 @@ const report = {
   report_values: { data: { _helpers: ['職員A'], service_time: 1, travel_time: '0.5' } },
   actual_service_type: null, report_actual_staffs: [], report_shifts: [],
 } satisfies StatisticsData['reports'][number];
-const source: StatisticsData = { shifts: [], reports: [report], shiftsWithLinks: [], premiumTypes: [], internalWorkRecords: [] };
+const source: StatisticsData = { reports: [report], shiftsWithLinks: [], premiumTypes: [], internalWorkRecords: [] };
 
 describe('statistics source boundary', () => {
   it('normalizes current object and legacy array relations identically', () => {
@@ -53,9 +53,21 @@ describe('statistics source boundary', () => {
       clients: { name: '利用者A' }, shift_staffs: [], report_shifts: [{ is_primary: true, reports: linkedReport }],
       shift_segments: [{ id: 'segment', start_at: report.start_at, end_at: report.end_at, sort_order: 0,
         service_type: null, shift_segment_staffs: [], reports: [linkedReport] }] };
-    const input = toStatisticsSource({ ...source, shifts: [shift], shiftsWithLinks: [shift] });
+    const input = toStatisticsSource({ ...source, shiftsWithLinks: [shift] });
     expect(input.rawShiftsWithLinks[0].report_shifts[0].reports?.report_values?.[0].data.service_time).toBe(1);
     expect(input.rawShiftsWithLinks[0].shift_segments?.[0].reports?.[0].id).toBe('report');
+  });
+  it('keeps normalization identical after wire projection for absent, malformed and legacy relations', () => {
+    const values = [
+      null, [], { data: null }, { data: ['malformed'] },
+      [{ data: { _helpers: [2, '職員A'], service_time: true, travel_time: '0.5', comment: 'unused' } }, { data: false }],
+    ] satisfies Parameters<typeof normalizeStatisticsValues>[0][];
+    for (const value of values) {
+      const projected = projectStatisticsReport({ report_values: value, status: 'approved' });
+      expect(projected.status).toBe('approved');
+      expect(Array.isArray(projected.report_values)).toBe(Array.isArray(value));
+      expect(normalizeStatisticsValues(projected.report_values)).toEqual(normalizeStatisticsValues(value));
+    }
   });
   it('ignores unrelated JSON and retains legacy helper string coercion', () => {
     expect(toReportValues(null)).toEqual({});
