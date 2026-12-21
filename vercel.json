@@ -105,7 +105,8 @@
       "dots/issue-321-migration-release-evidence": false,
       "dots/issue-323-vercel-config-ci": false,
       "dots/issue-324-generated-snapshots": false,
-      "dots/issue-150-staging-manual-adapter": false
+      "dots/issue-150-staging-manual-adapter": false,
+      "dots/issue-395-e2e-shard-evidence": false
     }
   }
 }
