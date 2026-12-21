@@ -21,10 +21,13 @@ const testState = vi.hoisted(() => ({
   valuesError: null as { message: string } | null,
   tableResults: new Map<string, Promise<{ data: unknown; error: { message: string } | null }>>(),
   existingShiftReportId: null as string | null,
+  lookupExistingShiftReport: vi.fn(),
   clientId: 'client-1',
   search: 'reportId=report-a&draftKey=test-draft',
   reports: new Map<string, Deferred<{ data: Record<string, unknown> | null; error: null }>>(),
   requestedReports: [] as string[],
+  requestedShifts: [] as string[],
+  requestedClients: [] as string[],
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   workspace: { currentOrg: { id: 'organization-1', role: 'owner', effectivePermissions: {} }, loading: false, userId: 'user-1' },
   showToast: vi.fn(),
@@ -67,10 +70,12 @@ vi.mock('@/app/actions/reportShifts', () => ({
 
 vi.mock('@/lib/supabase', () => {
   const responseFor = (table: string, filters: Record<string, unknown>) => {
+    if (table === 'shifts') testState.requestedShifts.push(String(filters.id));
+    if (table === 'clients') testState.requestedClients.push(String(filters.id));
     const override = testState.tableResults.get(table);
     if (override) return override;
     if (table === 'reports') {
-      if (!filters.id) return Promise.resolve({ data: testState.existingShiftReportId ? { id: testState.existingShiftReportId } : null, error: null });
+      if (!filters.id) return testState.lookupExistingShiftReport();
       const reportId = String(filters.id);
       testState.requestedReports.push(reportId);
       return testState.reports.get(reportId)?.promise;
@@ -145,6 +150,10 @@ describe('useRecordForm', () => {
     testState.valuesError = null;
     testState.tableResults = new Map();
     testState.existingShiftReportId = null;
+    testState.lookupExistingShiftReport.mockReset().mockImplementation(() => Promise.resolve({
+      data: testState.existingShiftReportId ? { id: testState.existingShiftReportId } : null,
+      error: null,
+    }));
     testState.clientId = 'client-1';
     testState.workspace = { currentOrg: { id: 'organization-1', role: 'owner', effectivePermissions: {} }, loading: false, userId: 'user-1' };
     vi.mocked(discardReportAutosave).mockResolvedValue({ ok: true, data: { success: true } });
@@ -154,6 +163,8 @@ describe('useRecordForm', () => {
       ['report-b', deferred()],
     ]);
     testState.requestedReports = [];
+    testState.requestedShifts = [];
+    testState.requestedClients = [];
   });
 
   it('starts report loading while base data is still pending', async () => {
@@ -268,15 +279,78 @@ describe('useRecordForm', () => {
       start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', shift_staffs: [],
       shift_segments: [{ id: 'segment-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', service_type_id: 'service', shift_segment_staffs: [{ staff_id: 'staff', staff_role_id: 'role', staff: { name: 'Staff' } }] }],
     }, error: null }));
-    const { result } = renderHook(() => useRecordForm());
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(testState.router.replace).toHaveBeenCalledOnce());
+    // In production replace updates useSearchParams, which changes the record scope.
+    testState.search = new URL(testState.router.replace.mock.calls[0][0], 'http://localhost').search.slice(1);
+    rerender();
     await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(testState.requestedShifts).toEqual(['shift-1']);
+    expect(testState.lookupExistingShiftReport).toHaveBeenCalledOnce();
+    expect(testState.requestedClients).toEqual(['client-1']);
     expect(result.current.selectedSegmentId).toBe('segment-1');
     expect(result.current.actualServiceTypeId).toBe('service');
     expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff', staff_role_id: 'role' }]);
     expect(result.current.selectedHelpers).toEqual(['Staff']);
     expect(result.current.serviceTime).toBe('1');
-    expect(testState.router.replace).toHaveBeenCalledWith('/app/record/client-1?shiftId=shift-1&segmentId=segment-1&draftKey=test-draft');
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?shiftId=shift-1&segmentId=segment-1&draftKey=test-draft');
+    expect(loadReportAutosave).toHaveBeenCalledExactlyOnceWith('organization-1', 'test-draft');
     expect(auditReportView).not.toHaveBeenCalled();
+    vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: { success: true, reportId: 'report-new', revisionId: 'revision-1', version: 1, replayed: false } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reportId: null, expectedVersion: 0, shiftId: 'shift-1', segmentId: 'segment-1' }));
+  });
+
+  it.each(['organization changed', 'lookup failed'] as const)('rechecks the canonical route when the %s', async reason => {
+    testState.search = 'shiftId=shift-1&draftKey=test-draft';
+    testState.tableResults.set('shifts', Promise.resolve({ data: {
+      shift_segments: [{ id: 'segment-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z' }],
+    }, error: null }));
+    if (reason === 'lookup failed') testState.lookupExistingShiftReport.mockResolvedValueOnce({ data: null, error: { message: 'fixture denied' } });
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(testState.router.replace).toHaveBeenCalledOnce());
+
+    if (reason === 'organization changed') {
+      testState.workspace = { ...testState.workspace, currentOrg: { ...testState.workspace.currentOrg, id: 'organization-2' } };
+    }
+    testState.existingShiftReportId = 'report-a';
+    const response = report('report-a', '2026-07-19T09:00:00Z');
+    testState.reports.get('report-a')!.resolve({ ...response, data: { ...response.data, segment_id: 'segment-1' } });
+    testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
+    rerender();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(testState.requestedShifts).toEqual(['shift-1', 'shift-1']);
+    expect(testState.lookupExistingShiftReport).toHaveBeenCalledTimes(2);
+    expect(result.current.currentReportId).toBe('report-a');
+    expect(auditReportView).toHaveBeenCalledWith(testState.workspace.currentOrg.id, 'report-a');
+  });
+
+  it('opens an existing single-segment report without navigating to an intermediate form', async () => {
+    // The record entry list passes only shiftId + draftKey before the segment is resolved.
+    testState.search = 'shiftId=shift-1&draftKey=test-draft';
+    const lookup = deferred<{ data: { id: string }; error: null }>();
+    testState.lookupExistingShiftReport.mockReturnValueOnce(lookup.promise);
+    testState.tableResults.set('shifts', Promise.resolve({ data: {
+      shift_segments: [{ id: 'segment-1', start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z' }],
+    }, error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(testState.lookupExistingShiftReport).toHaveBeenCalledTimes(1));
+    expect(testState.router.replace).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(true);
+
+    const response = report('report-a', '2026-07-19T09:00:00Z');
+    const existing = { ...response, data: { ...response.data, segment_id: 'segment-1', current_version: 7 } };
+    await act(async () => {
+      lookup.resolve({ data: { id: 'report-a' }, error: null });
+      testState.reports.get('report-a')!.resolve(existing);
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?reportId=report-a&shiftId=shift-1&segmentId=segment-1&draftKey=test-draft');
+    expect(result.current.selectedSegmentId).toBe('segment-1');
+    expect(auditReportView).toHaveBeenCalledWith('organization-1', 'report-a');
+    vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-8', version: 8, replayed: false } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reportId: 'report-a', expectedVersion: 7, segmentId: 'segment-1' }));
   });
 
   it('loads the existing report for a shift segment and preserves its content version on save', async () => {

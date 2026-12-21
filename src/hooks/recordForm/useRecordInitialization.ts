@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -32,6 +32,16 @@ type RecordInitializationOptions = {
   applySegmentDefaults: (segment: ShiftSegmentData) => void;
 };
 
+type SingleSegmentHandoff = {
+  organization: Workspace;
+  userId: string | null;
+  clientId: string;
+  shiftId: string;
+  draftKey: string;
+  attempt: number;
+  segment: ShiftSegmentData;
+};
+
 /** Own the initialization lane; publish only responses belonging to its current generation. */
 export function useRecordInitialization({
   recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, shiftId,
@@ -43,6 +53,7 @@ export function useRecordInitialization({
   const [loadFailure, setLoadFailure] = useState<{ scope: string; attempt: number; cause: unknown } | null>(null);
   const [loadReload, setLoadReload] = useState(0);
   const [readyLoad, setReadyLoad] = useState<{ scope: string; generation: number } | null>(null);
+  const singleSegmentHandoff = useRef<SingleSegmentHandoff | null>(null);
   const { next: nextLoadGeneration, invalidate: invalidateLoadGeneration, isCurrent: isCurrentLoadGeneration } = useRequestGeneration();
   const retryLoad = useCallback(() => setLoadReload(value => value + 1), []);
 
@@ -70,12 +81,21 @@ export function useRecordInitialization({
   useEffect(() => {
     const generation = nextLoadGeneration();
     const isCurrent = () => isCurrentLoadGeneration(generation);
+    // The same mounted form receives the canonical URL after replace. Reuse
+    // only this immediate, same-scope result; retries and other URLs start fresh.
+    const handoff = singleSegmentHandoff.current;
+    singleSegmentHandoff.current = null;
     const init = async () => {
       let targetId = paramReportId;
       applyShift({ selectedSegmentId: segmentId });
 
-      if (shiftId && !paramReportId) {
-          const { data: shiftData } = await supabase
+      if (handoff && !paramReportId && handoff.organization === currentOrg
+        && handoff.userId === userId && handoff.clientId === clientId && handoff.shiftId === shiftId
+        && handoff.draftKey === draftKey && handoff.attempt === loadReload && handoff.segment.id === segmentId) {
+          applyShift({ shiftSegments: [handoff.segment] });
+          applySegmentDefaults(handoff.segment);
+      } else if (shiftId && !paramReportId) {
+          const { data: shiftData, error: shiftError } = await supabase
               .from('shifts')
               .select(`
                   start_at, end_at,
@@ -107,12 +127,8 @@ export function useRecordInitialization({
           applyShift({ shiftSegments: typedSegments });
 
           const effectiveSegmentId = segmentId || (typedSegments.length === 1 ? typedSegments[0].id : null);
-          if (typedSegments.length === 1 && !segmentId) {
-              router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${typedSegments[0].id}&draftKey=${encodeURIComponent(draftKey)}`);
-          }
-
           if (effectiveSegmentId) {
-              const { data: existingReport } = await supabase
+              const { data: existingReport, error: existingReportError } = await supabase
                   .from('reports')
                   .select('id')
                   .eq('shift_id', shiftId)
@@ -129,6 +145,18 @@ export function useRecordInitialization({
                   showToast('この区間にはすでに記録が存在します。該当する記録を開きました。', 'info');
               } else {
                   const targetSegment = typedSegments.find((segment) => segment.id === effectiveSegmentId);
+                  if (typedSegments.length === 1 && !segmentId) {
+                      const canHandOff = targetSegment && currentOrg && typeof clientId === 'string'
+                        && !shiftError && !existingReportError && existingReport === null;
+                      if (canHandOff) {
+                          singleSegmentHandoff.current = {
+                              organization: currentOrg, userId, clientId, shiftId, draftKey,
+                              attempt: loadReload, segment: targetSegment,
+                          };
+                      }
+                      router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${effectiveSegmentId}&draftKey=${encodeURIComponent(draftKey)}`);
+                      if (canHandOff) return; // Let the canonical route load the form masters once.
+                  }
                   if (targetSegment) applySegmentDefaults(targetSegment);
               }
           } else if (typedSegments.length > 1) {
@@ -210,7 +238,7 @@ export function useRecordInitialization({
     return () => {
       if (isCurrent()) invalidateLoadGeneration();
     };
-  }, [recordScopeKey, loadReload, wsLoading, currentOrg, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
+  }, [recordScopeKey, loadReload, wsLoading, currentOrg, userId, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
 
   return {
     loading: uiLoading || readyLoad?.scope !== recordScopeKey,
