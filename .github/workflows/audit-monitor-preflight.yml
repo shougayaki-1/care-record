@@ -1,0 +1,45 @@
+name: Audit writer preflight (read only)
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Reviewed main commit for the one-time health check
+        required: true
+        type: string
+
+permissions: {}
+jobs:
+  observe:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'shougayaki-1/care-record' &&
+      github.repository_id == '1124644137' &&
+      github.repository_owner_id == '110275428' &&
+      github.actor_id == '110275428' &&
+      github.triggering_actor == github.actor &&
+      github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main' &&
+      github.sha == inputs.reviewed_sha &&
+      github.sha == vars.AUDIT_PREFLIGHT_REVIEWED_SHA &&
+      github.workflow_ref == 'shougayaki-1/care-record/.github/workflows/audit-monitor-preflight.yml@refs/heads/main'
+    environment: production-audit-preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    concurrency:
+      group: audit-monitor-preflight
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/audit/preflight-health.mjs
+            /scripts/audit/observe-health.mjs
+      - name: Verify authenticated read before first archive
+        env:
+          AUDIT_PREFLIGHT_SECRET: ${{ secrets.AUDIT_PREFLIGHT_SECRET }}
+        run: node scripts/audit/preflight-health.mjs
