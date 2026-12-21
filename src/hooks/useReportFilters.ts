@@ -43,10 +43,15 @@ function restore(key: string): Preferences | undefined {
   } catch { return undefined; }
 }
 
-function resolveFilters(params: URLSearchParams, saved: Preferences | undefined, isExportView: boolean, clients: readonly { id: string }[]): Filters {
+function resolveFilters(params: URLSearchParams, saved: Preferences | undefined, isExportView: boolean, clients?: readonly { id: string }[]): Filters | undefined {
   const filters = { ...defaults(isExportView), ...saved };
   if (params.has('clientId')) filters.filterClientId = params.get('clientId') || 'all';
-  if (!clients.some((client) => client.id === filters.filterClientId)) filters.filterClientId = 'all';
+  // The roster only gates a specifically requested client. Never replace a
+  // saved or linked selection with an all-client search while it is unavailable.
+  if (filters.filterClientId !== 'all') {
+    if (clients === undefined) return;
+    if (!clients.some((client) => client.id === filters.filterClientId)) filters.filterClientId = 'all';
+  }
   if (params.has('recordStatus')) {
     filters.filterStatus = preferencesSchema.shape.filterStatus.safeParse(params.get('recordStatus')).data ?? defaults(isExportView).filterStatus;
     // A single-status link must not inherit a saved pending-only switch.
@@ -100,21 +105,23 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
   const [state, setState] = useState<{ key: string; identity: string; query: string; filters: Filters }>(() => ({
     key: '', identity: '', query: '', filters: defaults(isExportView),
   }));
-  const ready = !!key && clients !== undefined && state.key === key;
+  const ready = !!key && state.key === key && (state.filters.filterClientId === 'all' || clients !== undefined);
   const filters = ready ? state.filters : defaults(isExportView);
   const canonicalQuery = queryFor(filters, isExportView);
   const synchronized = ready && (state.query === query || canonicalQuery === query);
 
   useEffect(() => {
-    if (!key || !clients) return;
+    if (!key) return;
     if (state.key === key && state.query === query) return;
     // Our own replace acknowledges the existing state; do not restore again or
     // issue a second search. External navigation (including Back/Forward) resolves anew.
     const ownReplace = state.key === key && queryFor(state.filters, isExportView) === query;
     const identityChanged = !!state.identity && state.identity !== identity;
     const params = new URLSearchParams(identityChanged ? (isExportView ? 'view=export' : '') : query);
+    const resolved = ownReplace ? state.filters : resolveFilters(params, restore(key), isExportView, clients);
+    if (!resolved) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore external URL/storage after hydration and workspace resolution.
-    setState({ key, identity, query, filters: ownReplace ? state.filters : resolveFilters(params, restore(key), isExportView, clients) });
+    setState({ key, identity, query, filters: resolved });
   }, [key, identity, query, isExportView, clients, state]);
 
   useEffect(() => {

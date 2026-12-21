@@ -202,6 +202,29 @@ describe('saved report filters', () => {
     expect(hook.result.current.filterClientId).toBe('client-a');
   });
 
+  it('resolves an explicit all-client search while the roster is pending, without rerouting on arrival', () => {
+    saveFilters();
+    navigation.params = new URLSearchParams('clientId=all&recordStatus=approved&from=&to=');
+    const { clients, ...withoutRoster } = options;
+    const hook = renderHook((props: Parameters<typeof useReportFilters>[0]) => useReportFilters(props), { initialProps: withoutRoster as Parameters<typeof useReportFilters>[0] });
+    expect(hook.result.current).toMatchObject({ ready: true, filterClientId: 'all', filterStatus: 'approved', startDate: '' });
+    const previousUrl = navigation.replace.mock.calls.length;
+    hook.rerender({ ...withoutRoster, clients });
+    expect(hook.result.current).toMatchObject({ ready: true, filterClientId: 'all', filterStatus: 'approved', startDate: '' });
+    expect(navigation.replace.mock.calls.length).toBe(previousUrl);
+  });
+
+  it('does not run a client-specific deep link with all-client filters while the roster is pending', () => {
+    const { clients, ...withoutRoster } = options;
+    const hook = renderHook((props: Parameters<typeof useReportFilters>[0]) => useReportFilters(props), { initialProps: withoutRoster as Parameters<typeof useReportFilters>[0] });
+    expect(hook.result.current).toMatchObject({ ready: true, filterClientId: 'all' });
+    navigation.params = new URLSearchParams('clientId=client-a');
+    hook.rerender(withoutRoster);
+    expect(hook.result.current.ready).toBe(false);
+    hook.rerender({ ...withoutRoster, clients });
+    expect(hook.result.current).toMatchObject({ ready: true, filterClientId: 'client-a' });
+  });
+
   it.each(['{broken', '{"version":0}', '{"version":1,"startDate":"2026-99-99"}'])('falls back from invalid preferences: %s', (saved) => {
     localStorage.setItem(key, saved);
     const { result } = renderHook(() => useReportFilters(options));
