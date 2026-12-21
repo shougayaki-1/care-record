@@ -23,8 +23,15 @@ function Settings({ organizationId, organizationName }: { organizationId: string
       .catch(err => { if (active) setError(getActionErrorMessage(err)); });
     return () => { active = false; };
   }, [organizationId]);
+  const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
+  function update(next: Preferences) {
+    if (saving) return;
+    setValue(next);
+    setError(null);
+    setSuccess(false);
+  }
   async function save() {
-    if (!value) return;
+    if (!value || saving || categoriesMissing) return;
     setError(null); setSuccess(false); setSaving(true);
     try { setValue(await readActionResult(setBusinessAlertPreferences(organizationId, value))); setSuccess(true); }
     catch (err) { setError(getActionErrorMessage(err)); }
@@ -36,11 +43,11 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     {error && <Alert severity="error">{error}</Alert>}
     {success && <Alert severity="success">通知設定を保存しました。</Alert>}
     {!value ? (!error && <CircularProgress aria-label="通知設定を読み込み中" />) : <>
-      <SwitchField label="業務通知を受け取る" checked={value.enabled} onChange={event => setValue({ ...value, enabled: event.target.checked })} />
-      <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} onChange={frequency => setValue({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
-      <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} onChange={selected => setValue({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />
+      <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving} onChange={event => update({ ...value, enabled: event.target.checked })} />
+      <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} disabled={saving} onChange={frequency => update({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
+      <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} disabled={saving} error={categoriesMissing} helperText={categoriesMissing ? "通知する内容を1つ以上選んでください。" : undefined} onChange={selected => update({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />
       <Typography variant="body2">未承認の記録は記録承認権限、未割当は事業所全体のシフト閲覧権限が必要です。配信は事業所の運用設定にも依存します。</Typography>
-      <Box><AppButton onClick={() => void save()} loading={saving}>通知設定を保存</AppButton></Box>
+      <Box><AppButton onClick={() => void save()} loading={saving} disabled={categoriesMissing}>通知設定を保存</AppButton></Box>
     </>}
   </Stack></Box>;
 }

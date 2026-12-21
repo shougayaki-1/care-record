@@ -26,3 +26,46 @@ it('allows alerts to be stopped', async () => {
   expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
   expect(mocks.set).toHaveBeenCalledWith('org', { ...initial, pending_reports: true });
 });
+
+it('does not allow a pending save to overwrite unsaved edits or acknowledge later changes', async () => {
+  let complete!: (result: { ok: true; data: typeof initial }) => void;
+  mocks.set.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+  const toggle = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  const weekly = screen.getByRole('radio', { name: '毎週' });
+  const pending = screen.getByRole('checkbox', { name: '未承認の記録' });
+  fireEvent.click(toggle);
+  fireEvent.click(pending);
+  const save = screen.getByRole('button', { name: '通知設定を保存' });
+  fireEvent.click(save);
+  expect(toggle.matches(':disabled')).toBe(true);
+  expect(weekly.matches(':disabled')).toBe(true);
+  expect(pending.matches(':disabled')).toBe(true);
+  expect(save.matches(':disabled')).toBe(true);
+  fireEvent.click(weekly);
+  fireEvent.click(save);
+  expect((weekly as HTMLInputElement).checked).toBe(false);
+  expect(mocks.set).toHaveBeenCalledTimes(1);
+  await act(async () => { complete({ ok: true, data: { ...initial, enabled: true, pending_reports: true } }); });
+  expect(screen.getByText('通知設定を保存しました。')).toBeTruthy();
+  fireEvent.click(weekly);
+  expect((weekly as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByText('通知設定を保存しました。')).toBeNull();
+});
+
+it('explains that enabled alerts require a category, without blocking a stop', async () => {
+  mocks.set.mockResolvedValueOnce({ ok: true, data: initial });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+  const toggle = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  fireEvent.click(toggle);
+  const save = screen.getByRole('button', { name: '通知設定を保存' });
+  expect(save.matches(':disabled')).toBe(true);
+  expect(screen.getByText('通知する内容を1つ以上選んでください。')).toBeTruthy();
+  fireEvent.click(save);
+  expect(mocks.set).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  expect(save.matches(':disabled')).toBe(false);
+  fireEvent.click(save);
+  expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
+  expect(mocks.set).toHaveBeenCalledWith('org', initial);
+});

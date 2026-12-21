@@ -30,6 +30,7 @@
       "dots/issue-278-source-identity": false,
       "dots/issue-155-record-entry-recovery": false,
       "dots/issue-316-mcp-controls-feedback": false,
+      "dots/issue-315-alert-preferences-save-state": false,
       "dots/issue-314-candidate-result": false,
       "dots/issue-330-trim-statistics-response": false,
       "dots/issue-329-real-pdf-501": false,
