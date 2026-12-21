@@ -36,6 +36,18 @@ type RecordMetaFormProps = {
   onTravelExpenseChange: (staffId: string, expense: TravelExpense) => void;
 };
 
+// Match the ordinary collapsible whitespace in the displayed option text.
+// Keep the original name for the existing search and record data.
+const displayedNameKey = (name: string) => name.replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, '');
+
+function staffLabel(name: string, id: string, sameNameIds: readonly string[]) {
+  if (sameNameIds.length < 2) return name;
+  const shortId = id.slice(-8);
+  // Use a longer label when an abbreviated ID still collides.
+  const uniqueSuffix = !sameNameIds.some(other => other !== id && other.slice(-8) === shortId);
+  return `${name}（職員ID: ${uniqueSuffix ? shortId : id}）`;
+}
+
 export function RecordMetaForm(props: RecordMetaFormProps) {
   const {
     actualServiceTypeId, serviceTypes, unresolvedHelperNames, staffNamesById, selectableStaffs, actualStaffs,
@@ -50,20 +62,22 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
   const optionIds = Array.from(new Set([...selectableStaffs.map(staff => staff.id), ...selectedIds]));
   const getStaffName = (id: string) => staffNamesById.get(id) ?? '名簿で確認できない担当スタッフ';
   const idsByName = new Map<string, string[]>();
+  const idsByDisplayedName = new Map<string, string[]>();
   for (const id of optionIds) {
     const name = getStaffName(id);
-    const group = idsByName.get(name);
-    if (group) group.push(id);
-    else idsByName.set(name, [id]);
+    for (const [groups, key] of [[idsByName, name], [idsByDisplayedName, displayedNameKey(name)]] as const) {
+      const group = groups.get(key);
+      if (group) group.push(id);
+      else groups.set(key, [id]);
+    }
   }
+  const getStaffSearchLabel = (id: string) => {
+    const name = getStaffName(id);
+    return staffLabel(name, id, idsByName.get(name) ?? []);
+  };
   const getStaffLabel = (id: string) => {
     const name = getStaffName(id);
-    const sameNameIds = idsByName.get(name) ?? [];
-    if (sameNameIds.length < 2) return name;
-    const shortId = id.slice(-8);
-    // Use a longer label when an abbreviated ID still collides.
-    const uniqueSuffix = !sameNameIds.some(other => other !== id && other.slice(-8) === shortId);
-    return `${name}（職員ID: ${uniqueSuffix ? shortId : id}）`;
+    return staffLabel(name, id, idsByDisplayedName.get(displayedNameKey(name)) ?? []);
   };
 
   return (
@@ -82,7 +96,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}>
             <PersonIcon fontSize="small" /> 担当スタッフ <Typography component="span" color="error">*</Typography>
           </Typography>
-          <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
+          <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffSearchLabel} getOptionDisplayLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
           {unresolvedHelperNames.length > 0 && (
             <Box mt={1}>
               <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>

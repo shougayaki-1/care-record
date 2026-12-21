@@ -96,3 +96,29 @@ export const StaffIdentityKeyboard: Story = {
     await expect(args.onStaffChange).toHaveBeenCalledWith(['staff-2']);
   },
 };
+
+const visuallySameStaffs = [
+  { id: 'staff-1', name: '佐藤 花子', defaultTravelCostYen: null },
+  { id: 'staff-2', name: '佐藤  花子', defaultTravelCostYen: null },
+];
+
+export const StaffIdentityWithCollapsedWhitespace: Story = {
+  args: {
+    selectableStaffs: visuallySameStaffs,
+    staffNamesById: new Map(visuallySameStaffs.map(({ id, name }) => [id, name])),
+    onStaffChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const list = within(document.body);
+    const staffField = canvas.getByRole('combobox', { name: '担当スタッフ' });
+    await userEvent.click(staffField);
+    await expect(await list.findByRole('option', { name: '佐藤 花子（職員ID: staff-1）' })).toBeVisible();
+    await expect(list.getByRole('option', { name: '佐藤 花子（職員ID: staff-2）' })).toBeVisible();
+    await userEvent.type(staffField, '佐藤  花子');
+    await expect(list.queryByRole('option', { name: '佐藤 花子（職員ID: staff-1）' })).not.toBeInTheDocument();
+    await userEvent.click(list.getByRole('option', { name: '佐藤 花子（職員ID: staff-2）' }));
+    await expect(args.onStaffChange).toHaveBeenCalledTimes(1);
+    await expect(args.onStaffChange).toHaveBeenCalledWith(['staff-2']);
+  },
+};
