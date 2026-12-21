@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import {
-  closeSync, constants, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync,
+  accessSync, closeSync, constants, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync,
+  realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -42,35 +43,50 @@ const sandboxCommands = {
   linux: ['/usr/bin/unshare', '--user', '--map-root-user', '--net', '--'],
 };
 
+function findDeno(searchPath) {
+  for (const dir of searchPath.split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    try {
+      const path = realpathSync(join(dir, 'deno'));
+      if (!statSync(path).isFile()) continue;
+      accessSync(path, constants.X_OK);
+      return path;
+    } catch { /* This absolute PATH entry has no executable Deno. */ }
+  }
+  return null;
+}
+
 export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host = process.platform, run = spawnSync } = {}) {
+  const sandbox = sandboxCommands[host];
+  if (!Array.isArray(sandbox)) return 'edge_network_sandbox_unavailable';
+  const deno = findDeno(searchPath);
+  if (!deno) return 'deno_missing';
+  if (typeof cacheDir !== 'string' || !isAbsolute(cacheDir) || !existsSync(cacheDir) || !statSync(cacheDir).isDirectory()) {
+    return 'edge_cache_required';
+  }
+  const pinned = readPinnedEdgeLock(cacheDir);
+  if (pinned.status) return pinned.status;
+
   const scratch = mkdtempSync(join(tmpdir(), 'care-record-edge-build-'));
   try {
     const env = { PATH: searchPath, HOME: scratch, TMPDIR: scratch, DENO_DIR: scratch, DENO_NO_UPDATE_CHECK: '1' };
-    const result = (command, args) => run(command, args, {
+    const [executable, ...prefix] = sandbox;
+    const offline = (...args) => run(executable, [...prefix, ...args], {
       cwd: scratch, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 1024 * 1024,
     });
-    const version = result('deno', ['--version']);
-    if (version.error?.code === 'ENOENT') return 'deno_missing';
+    // A version probe is still execution. Run it and both build phases through
+    // the same network sandbox and use the same canonical executable path.
+    const probe = offline('/usr/bin/true');
+    if (probe.status !== 0 || probe.error) return 'edge_network_sandbox_unavailable';
+    const version = offline(deno, '--version');
     if (version.status !== 0 || version.error) return 'deno_version_check_failed';
     if (version.stdout?.split(/\r?\n/, 1)[0]?.match(/^deno (\S+)/)?.[1] !== denoVersion) return 'deno_version_mismatch';
-    if (typeof cacheDir !== 'string' || !isAbsolute(cacheDir) || !existsSync(cacheDir) || !statSync(cacheDir).isDirectory()) {
-      return 'edge_cache_required';
-    }
-    const pinned = readPinnedEdgeLock(cacheDir);
-    if (pinned.status) return pinned.status;
-    // Sandbox both phases: cached-only is a Deno cache policy, not an OS
-    // network boundary, and bundle does not accept the flag.
-    const sandbox = sandboxCommands[host];
-    if (!Array.isArray(sandbox)) return 'edge_network_sandbox_unavailable';
-    const [executable, ...prefix] = sandbox;
-    const probe = result(executable, [...prefix, '/usr/bin/true']);
-    if (probe.status !== 0 || probe.error) return 'edge_network_sandbox_unavailable';
 
     const lock = join(scratch, edgeLockFilename);
     writeFileSync(lock, pinned.bytes, { flag: 'wx', mode: 0o600 });
     const denoArgs = ['--no-config', `--lock=${lock}`, '--frozen-lockfile', '--node-modules-dir=none'];
     env.DENO_DIR = cacheDir;
-    const checked = result(executable, [...prefix, 'deno', 'check', '--cached-only', ...denoArgs, entry]);
+    const checked = offline(deno, 'check', '--cached-only', ...denoArgs, entry);
     if (checked.error) return 'edge_typecheck_failed';
     if (checked.status !== 0) {
       // Preserve a usable reason without printing dependency paths or diagnostics.
@@ -79,7 +95,7 @@ export function buildEdge({ cacheDir, searchPath = process.env.PATH ?? '', host 
       return 'edge_typecheck_failed';
     }
     const output = join(scratch, 'care-record-mcp.js');
-    const bundled = result(executable, [...prefix, 'deno', 'bundle', ...denoArgs, '--platform=deno', '--output', output, entry]);
+    const bundled = offline(deno, 'bundle', ...denoArgs, '--platform=deno', '--output', output, entry);
     // Deno's platform esbuild bootstrap is not reached by `deno cache`.
     // Give a fixed preparation hint without printing dependency URLs or stderr.
     const bundleError = (bundled.stderr ?? '').replace(/\x1b\[[0-9;]*m/g, '');
