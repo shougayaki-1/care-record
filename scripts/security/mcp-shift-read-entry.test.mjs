@@ -112,6 +112,40 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
         proposal, { ...commonRpc, p_shift_id: shift, p_staff_id: staff }, { proposal });
     }
   });
+  await t.test('a syntactically valid but invalid window requests a date correction without reading', async () => {
+    const invalidWindow = { message: '開始時刻より後、24時間以内の終了時刻を指定してください。' };
+    for (const [name, args] of [
+      ['list_staff_availability', common], ['propose_shift_change', proposalArgs],
+    ]) {
+      for (const endAt of ['2026-12-20T08:59:59+09:00', '2026-12-20T00:00:00Z', '2026-12-21T00:00:00.001Z']) {
+        const rpcName = readOperations.get(name);
+        const count = rpcCalls.length;
+        failures.set(rpcName, { error: { code: '22023', message: 'SYNTHETIC_INVALID_RANGE' } });
+        try {
+          await assert.rejects(handle(new Request('https://mcp-shift-read.invalid/', {
+            method: 'POST',
+            body: JSON.stringify({ jsonrpc: '2.0', id: count + 1, method: 'tools/call',
+              params: { name, arguments: { ...args, end_at: endAt } } }),
+          })), invalidWindow);
+          assert.equal(rpcCalls.length, count, 'invalid arguments must not initiate a read');
+        } finally {
+          failures.delete(rpcName);
+        }
+      }
+    }
+  });
+  await t.test('the exact 24-hour boundary and valid sub-millisecond windows are sent unchanged', async () => {
+    for (const [startAt, endAt] of [
+      [start, '2026-12-21T00:00:00Z'],
+      ['2026-12-20T09:00:00.000001+09:00', '2026-12-20T00:00:00.000002Z'],
+    ]) {
+      const window = { start_at: startAt, end_at: endAt };
+      const rpcWindow = { p_start: startAt, p_end: endAt };
+      const page = { candidates: [], has_more: false, limit: 50, offset: 0, unverified: [] };
+      await call('list_staff_availability', { ...common, ...window }, page, { ...availabilityRpc, ...rpcWindow });
+      await call('propose_shift_change', { ...proposalArgs, ...window }, null, { ...proposalRpc, ...rpcWindow }, { proposal: null });
+    }
+  });
   await t.test('a missing shift remains an explicit null proposal', async () => {
     await call('propose_shift_change', proposalArgs, null, proposalRpc, { proposal: null });
   });

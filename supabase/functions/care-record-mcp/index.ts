@@ -65,6 +65,16 @@ const staffAvailabilityResult = z.object({
   unverified: z.array(z.string()),
 });
 
+function assertShiftReadWindow(startAt: string, endAt: string): void {
+  // PostgreSQL retains finer precision than Date.parse. Leave those boundary
+  // cases (and any timestamp JS cannot compare) to the existing database rule.
+  if (/\.\d{4}/.test(startAt) || /\.\d{4}/.test(endAt)) return;
+  const duration = Date.parse(endAt) - Date.parse(startAt);
+  if (Number.isFinite(duration) && (duration <= 0 || duration > 86_400_000)) {
+    throw new Error('開始時刻より後、24時間以内の終了時刻を指定してください。');
+  }
+}
+
 async function readShiftToolResult<S extends z.ZodType>(
   schema: S,
   read: () => PromiseLike<{ data: unknown; error: unknown }>,
@@ -499,6 +509,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid, staff_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('propose_shift_change', async () => {
+      assertShiftReadWindow(args.start_at, args.end_at);
       const data = await readShiftToolResult(shiftProposalResult, () => supabase.rpc('propose_mcp_shift_change', {
         p_organization_id: args.organization_id, p_shift_id: args.shift_id, p_staff_id: args.staff_id,
         p_start: args.start_at, p_end: args.end_at,
@@ -512,6 +523,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }), client_id: uuid.optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('list_staff_availability', async () => {
+      assertShiftReadWindow(args.start_at, args.end_at);
       const data = await readShiftToolResult(staffAvailabilityResult, () => supabase.rpc('list_mcp_staff_availability', {
         p_organization_id: args.organization_id, p_start: args.start_at, p_end: args.end_at, p_client_id: args.client_id ?? null,
         p_limit: args.limit, p_offset: args.offset,
