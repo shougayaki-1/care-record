@@ -271,6 +271,13 @@ provider を認証できない。独立した接続先確認、旧手動実行�
 `care_record.audit_cutover_evidence` を使う。最後の値は release 原本の byte 列の SHA-256。ロック後に件数・バイト長・全体 SHA-256 と
 期限を検査する。失敗時は元の DDL に進まず、証跡や監査行を出力しない。
 
+引数の誤りは `staging_audit_recovery_arguments_invalid`、binding・release・採取 SQL の
+ファイルを読み込めない場合（サイズ超過を含む）は `staging_audit_recovery_<入力種別>_input_unavailable`
+を標準エラーに出して停止します。引数値・ファイルパス・内容は表示しません。内容や承認
+照合の拒否は従来の `staging_audit_recovery_compile_rejected` のままで、失敗時は標準出力に
+候補を出しません。CLI の表示だけを調べる際は `python3 -B scripts/audit/staging-cutover-cli-report.test.py`
+を使えます。この試験は SQL を生成・実行せず、DB に接続しません。
+
 ローカル確認入口は `python3 -B scripts/audit/staging-cutover-guard.test.py`。既存 PG17
 イメージを使い、ネットワーク・マウントのない使い捨て DB に合成データを投入する。
 固定 SHA と一致する採取 SQL を同じ列型の合成データに実行し、実際に得た UTF-8 bytes の
