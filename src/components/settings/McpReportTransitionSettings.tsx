@@ -54,9 +54,12 @@ function McpReportTransitionSettingsForOrg({ organizationId }: { organizationId:
     setSaving(true);
     try {
       await readActionResult(setMcpReportTransitionControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AI記録承認・差戻しを有効にしました' : 'AI記録承認・差戻しを停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

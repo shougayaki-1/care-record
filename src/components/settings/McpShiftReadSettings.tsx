@@ -54,9 +54,12 @@ function McpShiftReadSettingsForOrg({ organizationId }: { organizationId: string
     setSaving(true);
     try {
       await readActionResult(setMcpShiftReadControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AIシフト参照を有効にしました' : 'AIシフト参照を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

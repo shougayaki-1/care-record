@@ -54,9 +54,13 @@ function McpImportSettingsForOrg({ organizationId }: { organizationId: string })
     setSaving(true);
     try {
       await readActionResult(setMcpImportControl(organizationId, next, conditions, true));
+      // The save may finish after another workspace replaces this panel.
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AI記録送信を有効にしました' : 'AI記録送信を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

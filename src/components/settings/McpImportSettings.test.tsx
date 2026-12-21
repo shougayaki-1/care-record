@@ -29,6 +29,7 @@ describe('MCP settings confirmation', () => {
     fireEvent.click(screen.getByRole('button', { name: '確認して有効化' }));
     await waitFor(() => expect(mocks.set).toHaveBeenCalledWith('org', true, expect.objectContaining({ region: '確認済み' }), true));
     expect(await screen.findByText(/事業所の設定: 有効/)).toBeTruthy();
+    expect(mocks.toast).toHaveBeenCalledWith('AI記録送信を有効にしました', 'success');
   });
   it('does not offer a control when the status cannot be read', async () => {
     mocks.get.mockResolvedValue({ ok: false, error: { code: 'FORBIDDEN', message: '拒否' } });
@@ -67,5 +68,37 @@ describe('MCP settings confirmation', () => {
     await act(async () => respond(true));
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'success', result: { ok: true, data: { enabled: false } } },
+    { name: 'failure', result: { ok: false, error: { code: 'FORBIDDEN', message: '設定を変更できません' } } },
+  ])('does not show a previous workspace save $name in the new workspace', async ({ result }) => {
+    mocks.get.mockResolvedValue({ ok: true, data: { enabled: true, conditions: null, confirmed_at: null } });
+    let settle!: (value: typeof result) => void;
+    mocks.set.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+    const view = render(<McpImportSettings organizationId="first" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'AI記録送信を停止' }));
+    await waitFor(() => expect(mocks.set).toHaveBeenCalledWith('first', false, expect.any(Object), true));
+
+    view.rerender(<McpImportSettings organizationId="second" />);
+    expect(await screen.findByRole('button', { name: 'AI記録送信を停止' })).toHaveProperty('disabled', false);
+    expect(mocks.get).toHaveBeenLastCalledWith('second');
+    await act(async () => settle(result));
+
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+    expect(mocks.toast).not.toHaveBeenCalled();
+    expect(screen.getByText(/事業所の設定: 有効/)).toBeTruthy();
+  });
+
+  it('shows a failure and unlocks editing when still in the saving workspace', async () => {
+    mocks.get.mockResolvedValue({ ok: true, data: { enabled: true, conditions: null, confirmed_at: null } });
+    mocks.set.mockResolvedValue({ ok: false, error: { code: 'FORBIDDEN', message: '設定を変更できません' } });
+    render(<McpImportSettings organizationId="org" />);
+    const stop = await screen.findByRole('button', { name: 'AI記録送信を停止' });
+    fireEvent.click(stop);
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('設定を変更できません', 'error'));
+    expect(stop).toHaveProperty('disabled', false);
+    expect(screen.getByText(/事業所の設定: 有効/)).toBeTruthy();
   });
 });
