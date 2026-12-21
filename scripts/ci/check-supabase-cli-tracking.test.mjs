@@ -94,3 +94,28 @@ test('unknown comparison base or a malformed invocation fails instead of silentl
   assert.notEqual(run('--check', '--invalid-base').status, 0);
   assert.equal(run('--check').status, 2);
 });
+
+
+test('cleanup readiness checks exact candidate set and ignore rules without staging any changes', (t) => {
+  const { git, write, run } = fixture(t);
+  const names = ['cli-latest', 'gotrue-version', 'linked-project.json', 'pooler-url', 'postgres-version',
+    'project-ref', 'rest-version', 'storage-migration', 'storage-version'];
+  const expected = ['supabase/.temp', 'supabase/supabase/.temp'].flatMap(dir => names.map(name => dir + '/' + name));
+  for (const path of expected) write(path);
+  git('add', '-f', '--', ...expected);
+  const baseline = git('write-tree');
+  assert.match(run('--check-cleanup-ready').stdout, /verified: 17 candidates/);
+  assert.equal(run('--check-cleanup-ready').status, 0);
+  assert.equal(git('write-tree'), baseline);
+  git('rm', '--cached', '--', marker);
+  write(branchState);
+  git('add', '-f', '--', branchState);
+  write('supabase/.gitignore', '\n');
+  const divergent = git('write-tree');
+  const rejected = run('--check-cleanup-ready');
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.ok(rejected.stdout.includes('missing tracked path\t"' + marker + '"'));
+  assert.ok(rejected.stdout.includes('unexpected tracked path\t"' + branchState + '"'));
+  assert.ok(rejected.stdout.includes('candidate not ignored'));
+  assert.equal(git('write-tree'), divergent);
+});

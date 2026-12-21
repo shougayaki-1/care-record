@@ -90,6 +90,34 @@ describe('issue #241 synthetic-only V2 ordinary overtime', () => {
     ]))).toStrictEqual(canonical);
   });
 
+  it('T47 keeps planned and actual comparison results separate', () => {
+    const planned = week(t03);
+    const actual = week([span(0, 9, 19)]);
+    const plannedResult = compareSyntheticOrdinaryOvertime(planned);
+    const actualResult = compareSyntheticOrdinaryOvertime(actual);
+    expect(plannedResult).toMatchObject({
+      status: 'comparison-only', worked: { seconds: 600 * 60 },
+      ordinaryOvertimeCandidate: measure(span(0, 18, 20)),
+    });
+    expect(actualResult).toMatchObject({
+      status: 'comparison-only', worked: { seconds: 600 * 60 },
+      ordinaryOvertimeCandidate: measure(span(0, 17, 19)),
+    });
+  });
+
+  it('T52 recomputes a copy of the same fixture without mutating it', () => {
+    const input = week(t03.map(interval => ({ ...interval })));
+    const original = structuredClone(input);
+    const first = compareSyntheticOrdinaryOvertime(input);
+    const repeated = compareSyntheticOrdinaryOvertime(structuredClone(original));
+    expect(first).toMatchObject({
+      status: 'comparison-only',
+      ordinaryOvertimeCandidate: measure(span(0, 18, 20)),
+    });
+    expect(repeated).toStrictEqual(first);
+    expect(input).toStrictEqual(original);
+  });
+
   it('T13 has no extra time at exactly 40 hours', () => {
     expect(compareSyntheticOrdinaryOvertime(week(a(0), a(1), a(2), a(3), a(4)))).toMatchObject({
       status: 'comparison-only', worked: { seconds: 40 * hour }, daily: measure(),
