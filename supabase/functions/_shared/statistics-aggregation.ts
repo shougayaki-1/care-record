@@ -103,7 +103,7 @@ export type ReportForVariance = {
   deleted_at?: string | null;
   report_values?: Array<{ data: ReportValuesData }> | null;
   actual_service_type?: { name: string } | null;
-  report_actual_staffs?: Array<{ staff?: { name: string } | null }>;
+  report_actual_staffs?: Array<{ staff?: { id?: string; name: string } | null }>;
 };
 
 export type ShiftWithLinksForVariance = {
@@ -112,7 +112,7 @@ export type ShiftWithLinksForVariance = {
   end_at: string;
   client_id: string;
   clients: { name: string } | null;
-  shift_staffs: Array<{ staffs: { name: string } | null }>;
+  shift_staffs: Array<{ staff_id?: string; staffs: { name: string } | null }>;
   report_shifts: Array<{ is_primary: boolean; reports: ReportForVariance | null }>;
   shift_segments?: Array<{
     id: string;
@@ -234,6 +234,25 @@ export function namesDiffer(planned: string[], actual: string[]): boolean {
   if (actual.length === 0) return false;
   const normalize = (values: string[]) => Array.from(new Set(values.filter(Boolean))).sort().join('|');
   return normalize(planned) !== normalize(actual);
+}
+
+function staffAssignmentsDiffer(
+  plannedLinks: ReadonlyArray<{ staff_id?: string }> | undefined,
+  actualLinks: ReportForVariance['report_actual_staffs'],
+  plannedNames: string[],
+  actualNames: string[],
+): boolean {
+  const ids = (links: typeof plannedLinks) => {
+    if (!links?.length) return null;
+    const values = links.map(link => link.staff_id);
+    return values.every((id): id is string => typeof id === 'string' && id.length > 0)
+      ? new Set(values)
+      : null;
+  };
+  const planned = ids(plannedLinks);
+  const actual = ids(actualLinks?.map(link => ({ staff_id: link.staff?.id })));
+  if (!planned || !actual) return namesDiffer(plannedNames, actualNames);
+  return planned.size !== actual.size || [...actual].some(id => !planned.has(id));
 }
 
 export function aggregateByTab({
@@ -557,7 +576,7 @@ export function buildShiftVarianceRows({
           clientName: `${shift.clients?.name ?? '—'}${plannedServiceTypeName ? ` / ${plannedServiceTypeName}` : ` / 区間${index + 1}`}`,
           staffNames: effectivePlannedStaffs.join('、') || '—',
           actualStaffNames: actualStaffNames.join('、') || '—',
-          hasStaffMismatch: namesDiffer(effectivePlannedStaffs, actualStaffNames),
+          hasStaffMismatch: staffAssignmentsDiffer(segment.shift_segment_staffs, firstReport?.report_actual_staffs, effectivePlannedStaffs, actualStaffNames),
           actualServiceTypeName,
           hasServiceTypeMismatch: Boolean(
             actualServiceTypeName
@@ -625,7 +644,7 @@ export function buildShiftVarianceRows({
       clientName: shift.clients?.name ?? '—',
       staffNames: fallbackStaffNames.join('、') || '—',
       actualStaffNames: actualStaffNames.join('、') || '—',
-      hasStaffMismatch: namesDiffer(fallbackStaffNames, actualStaffNames),
+      hasStaffMismatch: staffAssignmentsDiffer(shift.shift_staffs, firstReport?.report_actual_staffs, fallbackStaffNames, actualStaffNames),
       actualServiceTypeName: firstReport?.actual_service_type?.name ?? null,
       hasServiceTypeMismatch: false,
       startAt: clippedShift.start_at,

@@ -165,6 +165,32 @@ describe('summarizeMonthlyStatistics', () => {
 });
 
 describe('buildShiftVarianceRows', () => {
+  it.each([
+    [false, 'staff-2', '同名', true],
+    [true, 'staff-2', '同名', true],
+    [false, 'staff-1', '改名前', false],
+    [true, 'staff-1', '改名前', false],
+    [true, undefined, '別名', true],
+  ] as const)('compares scoped staff IDs before legacy names (segment=%s, id=%s)', (segment, actualId, actualName, expected) => {
+    const times = { start_at: '2026-07-01T10:00:00+09:00', end_at: '2026-07-01T11:00:00+09:00' };
+    const report = { ...times, id: 'report', status: 'approved', segment_id: segment ? 'segment' : null,
+      report_actual_staffs: [{ staff: { id: actualId, name: actualName } }] };
+    const rows = buildShiftVarianceRows({
+      targetMonth: '2026-07', rawReports: [],
+      rawShiftsWithLinks: [{
+        ...times, id: 'shift', client_id: 'client', clients: null,
+        shift_staffs: [{ staff_id: segment ? 'rollup-only' : 'staff-1', staffs: { name: '同名' } }],
+        report_shifts: segment ? [] : [{ is_primary: true, reports: report }],
+        shift_segments: segment ? [{
+          ...times, id: 'segment', sort_order: 0,
+          shift_segment_staffs: [{ staff_id: 'staff-1', staff: { name: '同名' } }],
+          reports: [report],
+        }] : [],
+      }],
+    });
+    expect(rows[0]).toMatchObject({ hasStaffMismatch: expected, staffNames: '同名', actualStaffNames: actualName });
+  });
+
   it('builds segment variance, detects mismatches, and emits only truly unplanned reports', () => {
     const linkedReport = {
       id: 'report-linked',
