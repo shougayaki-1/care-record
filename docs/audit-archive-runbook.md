@@ -87,6 +87,7 @@ Staging 専用合成 object で、同名 create 2回（2回目412）、異なる
 
 - `APP_ENV`、`AUDIT_MONITOR_ORIGIN`（固定 HTTPS origin）、`CRON_SECRET`、`DISCORD_ALERT_WEBHOOK_URL`、`EVIDENCE_URL`（GitHub Actions run URL）を環境別に設定する。secretを query に含めず redirect を拒否する。
 - health は外部系列を読み、最後の完全 receipt から26時間超を `archive_stale` とする。成功履歴なしは control の `monitoringStartedAt` から計時する。未完了/最新chunkのみ/まだinventoryの系列は `archive_incomplete`、読取不能は unavailable。いずれも非成功。
+- 独立監視が正常とみなすのは HTTP 200、`ok: true`、`critical: false`、`archive_current` がすべて一致した場合のみ。古い・未完了の判定も HTTP 503、`ok: false`、`critical: true` と固定分類が一致する場合に限り、それ以外は `archive_unavailable` として扱う。
 - 通知は Critical、環境、固定分類、run URL だけ。応答本文・例外・識別子は出さず、通知失敗でも非0終了とする。監視自体の予定未実行も既存の外形監視側で確認する。監視 workflow の実接続と未実行通知の証跡は配備時に必要。
 
 ## #150 運用証跡の不足点を確認する（オフライン）

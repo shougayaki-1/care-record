@@ -134,5 +134,13 @@ describe('archive route', () => {
     mocks.health.mockResolvedValue({ critical: true, category: 'archive_incomplete' });
     const response = await GET(request('Bearer test-only', 'staging', '?mode=health'));
     expect(response.status).toBe(503); expect(mocks.source).not.toHaveBeenCalled(); expect(mocks.run).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ ok: false, critical: true, category: 'archive_incomplete' });
+  });
+  it('returns the complete healthy status tuple expected by the read-only monitor', async () => {
+    mocks.health.mockResolvedValue({ critical: false, category: 'archive_current' });
+    const response = await GET(request('Bearer test-only', 'staging', '?mode=health'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, critical: false, category: 'archive_current' });
+    expect(mocks.source).not.toHaveBeenCalled(); expect(mocks.run).not.toHaveBeenCalled();
   });
 });

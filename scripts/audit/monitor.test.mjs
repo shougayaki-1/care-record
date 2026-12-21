@@ -16,15 +16,34 @@ function run(body, status = 200, notificationStatus = 204) {
   }});
 }
 test('successful independent health observation exits zero without a notification', () => {
-  const result=run(JSON.stringify({ok:true,category:'archive_current'}));
+  const result=run(JSON.stringify({ok:true,critical:false,category:'archive_current'}));
   assert.equal(result.status,0); assert.equal(result.stdout,''); assert.equal(result.stderr,'');
 });
 test('stale/incomplete/unavailable send only a fixed classification and environment/run link', () => {
   for (const category of ['archive_stale','archive_incomplete','private-ID-secret']) {
-    const result=run(JSON.stringify({ok:false,category,details:'private-ID-secret'}),503);
+    const result=run(JSON.stringify({ok:false,critical:true,category,details:'private-ID-secret'}),503);
     assert.equal(result.status,1); assert.ok(!result.stdout.includes('private-ID-secret'));
-    assert.ok(result.stdout.includes('Critical | staging | archive_'));
+    const expected = category === 'private-ID-secret' ? 'archive_unavailable' : category;
+    assert.ok(result.stdout.includes(`Critical | staging | ${expected}`));
+    assert.equal(result.stderr.trim(),expected);
     assert.ok(!result.stdout.includes('synthetic')); assert.ok(!result.stderr.includes('private-ID-secret'));
+  }
+});
+test('inconsistent archive-health status or flags stay unavailable, never healthy or stale', () => {
+  const healthy = {ok:true,critical:false,category:'archive_current'};
+  const stale = {ok:false,critical:true,category:'archive_stale'};
+  for (const [status, body] of [
+    [200, {...healthy,critical:true}],
+    [206, healthy],
+    [200, {ok:true,category:'archive_current'}],
+    [500, stale],
+    [503, {...stale,ok:true}],
+    [503, {...stale,critical:false}],
+  ]) {
+    const result=run(JSON.stringify(body),status);
+    assert.equal(result.status,1);
+    assert.equal(result.stderr.trim(),'archive_unavailable');
+    assert.ok(result.stdout.includes('Critical | staging | archive_unavailable'));
   }
 });
 test('oversized response and notification failure cannot produce a success', () => {
