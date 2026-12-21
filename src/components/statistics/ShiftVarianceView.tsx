@@ -7,6 +7,7 @@ import type { ShiftVarianceRow } from '@/utils/statisticsAggregation';
 import { Box, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import EventNoteIcon from '@mui/icons-material/EventNote';
+import { formatDetailDateTime } from './formatDetailDateTime';
 
 type Props = {
   shiftVarianceRows: ShiftVarianceRow[];
@@ -51,8 +52,8 @@ export const ShiftVarianceView = React.memo(function ShiftVarianceView({ shiftVa
                   {shiftVarianceRows.length === 0 ? (
                       <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>データがありません</TableCell></TableRow>
                   ) : shiftVarianceRows.map(row => {
-                      const startStr = new Date(row.startAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-                      const endStr = row.endAt ? new Date(row.endAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+                      const startStr = formatDetailDateTime(row.startAt);
+                      const endStr = row.endAt ? formatDetailDateTime(row.endAt) : null;
                       const recordHref = getRecordHref(row);
                       const shiftHref = getShiftHref(row);
                       return (
@@ -128,8 +129,8 @@ export const ShiftVarianceView = React.memo(function ShiftVarianceView({ shiftVa
           {shiftVarianceRows.length === 0 ? (
               <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>データがありません</Box>
           ) : shiftVarianceRows.map(row => {
-              const startStr = new Date(row.startAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-              const endStr = row.endAt ? new Date(row.endAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+              const startStr = formatDetailDateTime(row.startAt);
+              const endStr = row.endAt ? formatDetailDateTime(row.endAt) : null;
               const recordHref = getRecordHref(row);
               const shiftHref = getShiftHref(row);
               return (
