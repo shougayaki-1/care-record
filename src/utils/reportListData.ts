@@ -61,7 +61,6 @@ async function readReports(query: ReturnType<typeof reportsQuery>, organizationI
   if (signal) request = request.abortSignal(signal);
   const { data, error, count } = await request;
   signal?.throwIfAborted();
-  if (error?.code === 'PGRST103' && start > 0) return EMPTY_REPORT_PAGE;
   if (error) throw error;
   if (count === null || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data)) throw reportListChanged();
   const reports = data as unknown as Report[];
@@ -71,8 +70,19 @@ async function readReports(query: ReturnType<typeof reportsQuery>, organizationI
   return { reports, total: count };
 }
 
-export function loadReportPage(filters: ReportListFilters, page: number, signal?: AbortSignal): Promise<ReportListPage> {
-  return readReports(reportsQuery(filters), filters.organizationId, page * REPORT_PAGE_SIZE, REPORT_PAGE_SIZE, signal);
+export async function loadReportPage(filters: ReportListFilters, page: number, signal?: AbortSignal): Promise<ReportListPage> {
+  const start = page * REPORT_PAGE_SIZE;
+  const read = (offset: number, size: number) => readReports(reportsQuery(filters), filters.organizationId, offset, size, signal);
+  try {
+    return await read(start, REPORT_PAGE_SIZE);
+  } catch (error) {
+    if (start === 0 || typeof error !== 'object' || error === null || !('code' in error) || error.code !== 'PGRST103') throw error;
+    // The SDK doesn't return the count for a range error. Read the exact total
+    // in the same scope so the page can move to the last valid offset, not 0.
+    signal?.throwIfAborted();
+    const { total } = await read(0, 1);
+    return start >= total ? { reports: [], total } : read(start, REPORT_PAGE_SIZE);
+  }
 }
 
 // A single scoped statement pins the bounded metadata manifest. OFFSET scans
