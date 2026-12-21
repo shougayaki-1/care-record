@@ -46,7 +46,9 @@ function CorrectionList({ organizationId }: { organizationId: string }) {
       <Typography>利用者: {item.client_name} ／ 確認日時: {dateTime(item.confirmed_at)}（日本時間）</Typography>
       <Typography>元の記録 ID: {item.report_id} ／ 元の版: {item.base_version}</Typography>
       <AppButton component={Link} href={`/app/mcp-record-edit/${item.id}`} variant="outlined">訂正案を確認</AppButton>
-    </Stack>) : <Typography>保存した訂正案はありません。</Typography>)}
+    </Stack>) : <Typography>{offset === 0
+      ? '保存した訂正案はありません。'
+      : 'このページに表示できる訂正案はありません。前のページに戻って確認してください。'}</Typography>)}
     <Stack direction="row" spacing={1}>
       <AppButton variant="outlined" disabled={loading || offset === 0} onClick={() => move(Math.max(0, offset - 20))}>前へ</AppButton>
       <AppButton variant="outlined" disabled={loading || !page?.has_more} onClick={() => move(offset + 20)}>次へ</AppButton>

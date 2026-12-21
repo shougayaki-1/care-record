@@ -76,3 +76,41 @@ it('ignores a successful retry that settles after switching workspaces', async (
   expect(screen.queryByText(/切替前の表示/)).toBeNull();
   expect(mocks.list.mock.calls).toEqual([['org', 0], ['org', 0], ['other', 0]]);
 });
+
+it('keeps the whole-list empty message only on the first page', async () => {
+  mocks.list.mockResolvedValueOnce({
+    ok: true, data: { proposals: [], has_more: false, offset: 0, limit: 20 },
+  });
+  render(<McpRecordCorrectionsPage />);
+
+  expect(await screen.findByText('保存した訂正案はありません。')).toBeTruthy();
+  expect(screen.queryByText(/このページに表示できる訂正案はありません/)).toBeNull();
+  expect(screen.getByRole('button', { name: '前へ' })).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: '次へ' })).toHaveProperty('disabled', true);
+  expect(mocks.list).toHaveBeenCalledExactlyOnceWith('org', 0);
+});
+
+it('shows an empty later page without saying the whole list is empty, and can go back', async () => {
+  const firstPage = Array.from({ length: 20 }, (_, index) => ({
+    id: `proposal-${index}`, report_id: 'report', client_name: `合成利用者${index + 1}`,
+    confirmed_at: '2026-11-01T01:00:00Z', base_version: 2,
+  }));
+  mocks.list
+    .mockResolvedValueOnce({ ok: true, data: { proposals: firstPage, has_more: true, offset: 0, limit: 20 } })
+    .mockResolvedValueOnce({ ok: true, data: { proposals: [], has_more: false, offset: 20, limit: 20 } })
+    .mockResolvedValueOnce({ ok: true, data: { proposals: firstPage, has_more: false, offset: 0, limit: 20 } });
+  render(<McpRecordCorrectionsPage />);
+
+  await screen.findByText(/利用者: 合成利用者20/);
+  fireEvent.click(screen.getByRole('button', { name: '次へ' }));
+  expect(await screen.findByText('このページに表示できる訂正案はありません。前のページに戻って確認してください。')).toBeTruthy();
+  expect(screen.queryByText('保存した訂正案はありません。')).toBeNull();
+  expect(screen.queryByRole('link', { name: '訂正案を確認' })).toBeNull();
+  expect(screen.getByRole('button', { name: '次へ' })).toHaveProperty('disabled', true);
+  expect(mocks.list.mock.calls).toEqual([['org', 0], ['org', 20]]);
+
+  fireEvent.click(screen.getByRole('button', { name: '前へ' }));
+  expect(await screen.findByText(/利用者: 合成利用者20/)).toBeTruthy();
+  expect(screen.queryByText(/このページに表示できる訂正案はありません/)).toBeNull();
+  expect(mocks.list.mock.calls).toEqual([['org', 0], ['org', 20], ['org', 0]]);
+});
