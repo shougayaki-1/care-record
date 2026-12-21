@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-155-record-entry-recovery": false,
       "dots/issue-314-candidate-result": false,
       "dots/issue-330-trim-statistics-response": false,
       "dots/issue-329-real-pdf-501": false,
