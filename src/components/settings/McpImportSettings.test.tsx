@@ -9,6 +9,7 @@ import { McpImportSettings } from './McpImportSettings';
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.get.mockReset();
   mocks.get.mockResolvedValue({ ok: true, data: { enabled: false, conditions: null, confirmed_at: null } });
   mocks.set.mockResolvedValue({ ok: true, data: { enabled: true } });
   mocks.confirm.mockResolvedValue(true);
@@ -37,6 +38,51 @@ describe('MCP settings confirmation', () => {
     expect(await screen.findByText(/設定を取得できませんでした/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
   });
+  it.each(['returned failure', 'rejected read'] as const)('retries the same organization once after a %s', async (failure) => {
+    if (failure === 'returned failure') {
+      mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '拒否' } });
+    } else {
+      mocks.get.mockRejectedValueOnce(new Error('synthetic network error'));
+    }
+    let settleRetry!: (value: unknown) => void;
+    mocks.get.mockImplementationOnce(() => new Promise(resolve => { settleRetry = resolve; }));
+    render(<McpImportSettings organizationId="org" />);
+
+    const retry = await screen.findByRole('button', { name: '設定の取得を再試行' });
+    expect(screen.getByRole('alert').textContent).toContain('設定を取得できませんでした。');
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    fireEvent.click(retry);
+    expect(screen.getByRole('progressbar', { name: 'AI記録送信の設定を読み込み中' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '設定の取得を再試行' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    expect(mocks.get.mock.calls).toEqual([['org'], ['org']]);
+
+    await act(async () => settleRetry({ ok: true, data: { enabled: false, conditions: null, confirmed_at: null } }));
+    expect(await screen.findByText(/事業所の設定: 停止中/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '確認して有効化' })).toBeTruthy();
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed retry after switching organizations', async () => {
+    mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '拒否' } });
+    let settleOld!: (value: unknown) => void;
+    mocks.get.mockImplementationOnce(() => new Promise(resolve => { settleOld = resolve; }));
+    const view = render(<McpImportSettings organizationId="first" />);
+    fireEvent.click(await screen.findByRole('button', { name: '設定の取得を再試行' }));
+    view.rerender(<McpImportSettings organizationId="second" />);
+    expect(await screen.findByText(/事業所の設定: 停止中/)).toBeTruthy();
+
+    await act(async () => settleOld({ ok: true, data: { enabled: true, conditions: { provider: 'older workspace', processing: '', region: '', retention: '', secondary_use: '', notice: '' }, confirmed_at: null } }));
+    expect(mocks.get.mock.calls).toEqual([['first'], ['first'], ['second']]);
+    expect(screen.getByRole('button', { name: '確認して有効化' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'AI記録送信を停止' })).toBeNull();
+    expect(screen.queryByDisplayValue('older workspace')).toBeNull();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
   it('clears the previous organization while the next status is loading', async () => {
     mocks.get.mockResolvedValueOnce({ ok: true, data: { enabled: true, conditions: { provider: 'previous', processing: 'a', region: 'b', retention: 'c', secondary_use: 'd', notice: 'e' }, confirmed_at: null } });
     let resolveNext!: (value: unknown) => void;

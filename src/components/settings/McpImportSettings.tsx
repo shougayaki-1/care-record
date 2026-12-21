@@ -25,6 +25,7 @@ function McpImportSettingsForOrg({ organizationId }: { organizationId: string })
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const confirm = useMcpControlConfirmation(organizationId);
   const { showToast } = useToast();
 
@@ -36,7 +37,13 @@ function McpImportSettingsForOrg({ organizationId }: { organizationId: string })
       if (result.conditions) setConditions(result.conditions);
     }).catch(() => { if (active) setLoadError(true); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [organizationId]);
+  }, [organizationId, loadAttempt]);
+
+  function retryLoad() {
+    setLoading(true);
+    setLoadError(false);
+    setLoadAttempt(attempt => attempt + 1);
+  }
 
   async function change(next: boolean) {
     if (next && fields.some(([key]) => !conditions[key].trim() || conditions[key].length > 500)) {
@@ -67,7 +74,9 @@ function McpImportSettingsForOrg({ organizationId }: { organizationId: string })
   return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
     <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからの記録送信</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>事業所の管理者が外部AIの契約・データ取扱条件、保存・削除・二次利用、利用者への説明等を確認し、事業所の判断と責任で有効化します。CareRecordは認証・認可・事業所分離・停止・監査を提供しますが、外部AIの契約条件の個別審査は代行しません。確認結果と根拠には個人情報や秘密情報を入力しないでください。原本を外部AIへ添付する操作はこの設定では制御されません。</Typography>
-    {loading ? <CircularProgress size={24} /> : loadError || enabled === null ? <Alert severity="error">設定を取得できませんでした。再読み込みしてください。</Alert> : <Stack spacing={2}>
+    {loading ? <CircularProgress size={24} aria-label="AI記録送信の設定を読み込み中" /> : loadError || enabled === null ? <Alert severity="error" action={
+      <AppButton intent="secondary" variant="text" size="small" onClick={retryLoad}>設定の取得を再試行</AppButton>
+    }>設定を取得できませんでした。</Alert> : <Stack spacing={2}>
       <Alert severity={enabled ? 'success' : 'info'}>事業所の設定: {enabled ? '有効' : '停止中'}。環境全体の設定によっては利用できない場合があります。停止しても登録済みの候補は残ります。</Alert>
       {fields.map(([key, label]) => <AppTextField key={key} label={`${label}の確認結果・根拠`} value={conditions[key]} onChange={event => setConditions({ ...conditions, [key]: event.target.value })} slotProps={{ htmlInput: { maxLength: 500 } }} disabled={saving} multiline />)}
       <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AI記録送信を停止' : '確認して有効化'}</AppButton></Box>
