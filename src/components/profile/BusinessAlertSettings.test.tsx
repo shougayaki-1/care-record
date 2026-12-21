@@ -185,3 +185,61 @@ it('keeps the usual edit and save flow after a non-session save error', async ()
   expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
   expect(mocks.set.mock.calls).toEqual([['org', changed], ['org', changed]]);
 });
+
+it('distinguishes an unsaved stop from the last confirmed receipt preference until save succeeds', async () => {
+  const enabled = { ...initial, enabled: true, pending_reports: true };
+  const disabled = { ...enabled, enabled: false };
+  let finishSave!: (result: { ok: true; data: typeof initial }) => void;
+  mocks.get.mockResolvedValueOnce({ ok: true, data: enabled });
+  mocks.set.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+
+  const receipt = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  const status = screen.getByRole('status');
+  expect(receipt.getAttribute('aria-describedby')).toBe(status.id);
+  expect(status.textContent).toBe('最後に確認した受け取り設定：受け取る');
+  fireEvent.click(receipt);
+  expect((receipt as HTMLInputElement).checked).toBe(false);
+  expect(status.textContent).toContain('最後に確認した受け取り設定：受け取る');
+  expect(status.textContent).toContain('停止するには「通知設定を保存」を押してください。');
+  expect(mocks.set).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '通知設定を保存' }));
+  expect(status.textContent).toContain('受け取り設定の変更を保存中です。');
+  expect(status.textContent).toContain('最後に確認した受け取り設定：受け取る');
+  await act(async () => { finishSave({ ok: true, data: disabled }); });
+  expect(status.textContent).toBe('最後に確認した受け取り設定：受け取らない');
+  expect(mocks.set.mock.calls).toEqual([['org', disabled]]);
+});
+
+it('explains how to enable receipt and removes the instruction after the toggle is reverted', async () => {
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+  const receipt = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe('最後に確認した受け取り設定：受け取らない');
+  fireEvent.click(receipt);
+  expect(status.textContent).toContain('受け取るには、通知する内容を選んでから「通知設定を保存」を押してください。');
+  fireEvent.click(screen.getByRole('checkbox', { name: '未承認の記録' }));
+  expect(status.textContent).toContain('受け取るには「通知設定を保存」を押してください。');
+  fireEvent.click(receipt);
+  expect(status.textContent).toBe('最後に確認した受け取り設定：受け取らない');
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it('keeps the last confirmed receipt preference after a failed stop and resets it on organization change', async () => {
+  const enabled = { ...initial, enabled: true, pending_reports: true };
+  mocks.get.mockResolvedValueOnce({ ok: true, data: enabled });
+  mocks.set.mockResolvedValueOnce({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '保存できませんでした。' } });
+  const view = render(<BusinessAlertSettings organizationId="org-a" organizationName="事業所 A" />);
+  fireEvent.click(await screen.findByRole('switch', { name: '業務通知を受け取る' }));
+  fireEvent.click(screen.getByRole('button', { name: '通知設定を保存' }));
+  expect(await screen.findByText('保存できませんでした。')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('最後に確認した受け取り設定：受け取る');
+  expect(screen.getByRole('status').textContent).toContain('停止するには「通知設定を保存」を押してください。');
+
+  view.rerender(<BusinessAlertSettings organizationId="org-b" organizationName="事業所 B" />);
+  await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  expect(screen.getByRole('status').textContent).toBe('最後に確認した受け取り設定：受け取らない');
+  expect(mocks.get.mock.calls).toEqual([['org-a'], ['org-b']]);
+  expect(mocks.set).toHaveBeenCalledTimes(1);
+});

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, CheckboxGroupField, RadioGroupField, SwitchField } from '@/components/ui';
 import { getBusinessAlertPreferences, setBusinessAlertPreferences } from '@/app/actions/mcpBusinessAlerts';
@@ -22,6 +22,7 @@ export function BusinessAlertSettings({ organizationId, organizationName }: { or
   return <Settings key={organizationId} organizationId={organizationId} organizationName={organizationName} />;
 }
 function Settings({ organizationId, organizationName }: { organizationId: string; organizationName: string }) {
+  const receiptStatusId = useId();
   const [value, setValue] = useState<Preferences | null>(null);
   const [savedValue, setSavedValue] = useState<Preferences | null>(null);
   const [loadFailure, setLoadFailure] = useState<{ cause: unknown } | null>(null);
@@ -45,6 +46,7 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   }
   const hasChanges = value !== null && savedValue !== null && !preferencesMatch(value, savedValue);
   const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
+  const receiptChangePending = value !== null && savedValue !== null && value.enabled !== savedValue.enabled;
   function update(next: Preferences) {
     if (saving) return;
     setValue(next);
@@ -82,7 +84,21 @@ function Settings({ organizationId, organizationName }: { organizationId: string
         </Alert>
       )
     ) : <>
-      <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving} onChange={event => update({ ...value, enabled: event.target.checked })} />
+      <Box>
+        <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving}
+          slotProps={{ input: { 'aria-describedby': savedValue ? receiptStatusId : undefined } }}
+          onChange={event => update({ ...value, enabled: event.target.checked })} />
+        {savedValue && <Typography id={receiptStatusId} role="status" variant="body2" color="text.secondary">
+          最後に確認した受け取り設定：{savedValue.enabled ? '受け取る' : '受け取らない'}
+          {receiptChangePending && <Box component="span" sx={{ display: 'block' }}>
+            {saving ? '受け取り設定の変更を保存中です。' : value.enabled
+              ? categoriesMissing
+                ? '受け取るには、通知する内容を選んでから「通知設定を保存」を押してください。'
+                : '受け取るには「通知設定を保存」を押してください。'
+              : '停止するには「通知設定を保存」を押してください。'}
+          </Box>}
+        </Typography>}
+      </Box>
       <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} disabled={saving} onChange={frequency => update({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
       <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} disabled={saving} error={categoriesMissing} helperText={categoriesMissing ? "通知する内容を1つ以上選んでください。" : undefined} onChange={selected => update({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />
       <Typography variant="body2">未承認の記録は記録承認権限、未割当は事業所全体のシフト閲覧権限が必要です。配信は事業所の運用設定にも依存します。</Typography>
