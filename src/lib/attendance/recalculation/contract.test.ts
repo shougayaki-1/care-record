@@ -40,6 +40,7 @@ describe('recalculation impact', () => {
     }])).toEqual({
       coverage: 'attested',
       affectedKeys: ['day-3', 'payroll-3', 'premium-3', 'variable-3', 'week-3'],
+      reconciliationKeys: [],
     });
   });
 
@@ -57,10 +58,88 @@ describe('recalculation impact', () => {
     ];
     const changes = Array.from({ length: 50 }, (_, i) =>
       ({ kind: 'attributed' as const, workId: `work-${i}`, before, after }));
-    const expected = { coverage: 'attested', affectedKeys: ['new-day', 'new-payroll', 'old-day', 'old-payroll'] };
+    const expected = {
+      coverage: 'attested',
+      affectedKeys: ['new-day', 'new-payroll', 'old-day', 'old-payroll'],
+      reconciliationKeys: [],
+    };
     expect(findAffectedPeriods({ coverage: 'attested', nodes }, changes)).toEqual(expected);
     expect(findAffectedPeriods({ coverage: 'attested', nodes: [...nodes].reverse() }, [...changes].reverse()))
       .toEqual(expected);
+  });
+
+  it('follows explicit same-worker/same-employer edges across offices, never a different worker or employer', () => {
+    const subject = staff('one');
+    const nodes = [
+      node('start', subject, 0, 10),
+      node('actual-other-office', staff('one', 'office-b'), 20, 30, 'week', ['start']),
+      node('payroll', subject, 30, 40, 'payroll-period', ['actual-other-office']),
+      node('invalid-other-worker', staff('two'), 20, 30, 'week', ['start']),
+      node('invalid-other-employer', staff('one', 'office-b', 'employer-b'), 20, 30, 'week', ['start']),
+      node('unrelated', staff('three'), 0, 10),
+    ];
+    expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
+      kind: 'attributed', workId: 'change', before: null, after: { subject, span: span(0, 10) },
+    }])).toEqual({
+      coverage: 'reconciliation-required',
+      affectedKeys: ['actual-other-office', 'payroll', 'start'],
+      reconciliationKeys: ['actual-other-office', 'payroll', 'start'],
+    });
+    expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
+      kind: 'attributed', workId: 'independent-change', before: null,
+      after: { subject: staff('three'), span: span(0, 10) },
+    }])).toEqual({ coverage: 'attested', affectedKeys: ['unrelated'], reconciliationKeys: [] });
+    expect(findAffectedPeriods({ coverage: 'attested', nodes }, [
+      { kind: 'attributed', workId: 'change', before: null, after: { subject, span: span(0, 10) } },
+      { kind: 'attributed', workId: 'independent-change', before: null,
+        after: { subject: staff('three'), span: span(0, 10) } },
+    ])).toEqual({
+      coverage: 'reconciliation-required',
+      affectedKeys: ['actual-other-office', 'payroll', 'start', 'unrelated'],
+      reconciliationKeys: ['actual-other-office', 'payroll', 'start'],
+    });
+  });
+
+  it('reconciles an affected malformed edge owner without involving its unrelated declared predecessor', () => {
+    const subject = staff('one');
+    const nodes = [
+      node('valid-target', subject, 0, 10, 'week', ['wrong-predecessor', 'missing-predecessor']),
+      node('wrong-predecessor', staff('two'), 0, 10),
+      node('unrelated', staff('three'), 0, 10),
+    ];
+    expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
+      kind: 'attributed', workId: 'change', before: null, after: { subject, span: span(0, 10) },
+    }])).toEqual({
+      coverage: 'reconciliation-required',
+      affectedKeys: ['valid-target'],
+      reconciliationKeys: ['valid-target'],
+    });
+  });
+
+  it('holds a reached cycle and its downstream targets, without holding an independent or upstream target', () => {
+    const subject = staff('cycle');
+    const nodes = [
+      node('upstream', subject, 0, 10),
+      node('cycle-a', subject, 10, 20, 'week', ['upstream', 'cycle-b']),
+      node('cycle-b', staff('cycle', 'office-b'), 20, 30, 'premium-month', ['cycle-a']),
+      node('payroll', subject, 30, 40, 'payroll-period', ['cycle-b']),
+      node('independent', subject, 0, 10),
+      node('unrelated-cycle', staff('someone'), 0, 10, 'week', ['unrelated-cycle']),
+    ];
+    expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
+      kind: 'attributed', workId: 'change', before: null, after: { subject, span: span(0, 10) },
+    }])).toEqual({
+      coverage: 'reconciliation-required',
+      affectedKeys: ['cycle-a', 'cycle-b', 'independent', 'payroll', 'upstream'],
+      reconciliationKeys: ['cycle-a', 'cycle-b', 'payroll'],
+    });
+    expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
+      kind: 'attributed', workId: 'direct-payroll-change', before: null, after: { subject, span: span(30, 40) },
+    }])).toEqual({
+      coverage: 'reconciliation-required',
+      affectedKeys: ['payroll'],
+      reconciliationKeys: ['payroll'],
+    });
   });
 
   it('honors half-open second-level boundaries', () => {
@@ -84,7 +163,7 @@ describe('recalculation impact', () => {
     for (const unknown of [null, span(48, 24)]) {
       expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
         kind: 'attributed', workId: 'uncertain', before: { subject, span: unknown }, after: null,
-      }])).toEqual({ coverage: 'reconciliation-required', affectedKeys: ['first', 'second'] });
+      }])).toEqual({ coverage: 'reconciliation-required', affectedKeys: ['first', 'second'], reconciliationKeys: ['first', 'second'] });
     }
   });
 
@@ -93,15 +172,15 @@ describe('recalculation impact', () => {
     const nodes = [node('maybe', subject, 0, 24), node('other', staff('two'), 0, 24)];
     expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
       kind: 'unresolved-attribution', workId: 'not-mapped', possibleSubjects: [subject],
-    }])).toEqual({ coverage: 'reconciliation-required', affectedKeys: ['maybe'] });
+    }])).toEqual({ coverage: 'reconciliation-required', affectedKeys: ['maybe'], reconciliationKeys: ['maybe'] });
     expect(findAffectedPeriods({ coverage: 'attested', nodes }, [{
       kind: 'unresolved-attribution', workId: 'not-mapped', possibleSubjects: [],
-    }])).toEqual({ coverage: 'reconciliation-required', affectedKeys: [] });
+    }])).toEqual({ coverage: 'reconciliation-required', affectedKeys: [], reconciliationKeys: [] });
   });
 
   it('keeps an incomplete catalog explicit even without a known impact', () => {
     expect(findAffectedPeriods({ coverage: 'unproved', nodes: [] }, []))
-      .toEqual({ coverage: 'reconciliation-required', affectedKeys: [] });
+      .toEqual({ coverage: 'reconciliation-required', affectedKeys: [], reconciliationKeys: [] });
     const missing = node('known', staff('one'), 0, 24, 'week', ['unread-day']);
     expect(findAffectedPeriods({ coverage: 'attested', nodes: [missing, missing] }, []).coverage)
       .toBe('reconciliation-required');

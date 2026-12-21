@@ -33,6 +33,7 @@ type PeriodCatalog = Readonly<{
 
 type ImpactResult = Readonly<{
   affectedKeys: readonly string[];
+  reconciliationKeys: readonly string[];
   coverage: 'attested' | 'reconciliation-required';
 }>;
 
@@ -46,27 +47,71 @@ function validSubject(subject: Subject): boolean {
   return [subject.organizationId, subject.employerId, subject.staffId].every((id) => id.trim().length > 0);
 }
 
+function sameWorker(a: Subject, b: Subject): boolean {
+  return a.employerId === b.employerId && a.staffId === b.staffId;
+}
+
 function sameSubject(a: Subject, b: Subject): boolean {
-  return a.organizationId === b.organizationId && a.employerId === b.employerId && a.staffId === b.staffId;
+  return a.organizationId === b.organizationId && sameWorker(a, b);
 }
 
 function overlaps(a: TimeSpan, b: TimeSpan): boolean {
   return a.startSecond < b.endSecond && b.startSecond < a.endSecond;
 }
 
+function includeDependents(keys: Set<string>, edges: ReadonlyMap<string, ReadonlySet<string>>): void {
+  for (const key of keys) {
+    for (const child of edges.get(key) ?? []) keys.add(child);
+  }
+}
+
 export function findAffectedPeriods(catalog: PeriodCatalog, changes: readonly ChangeImpact[]): ImpactResult {
-  const nodes = new Map(catalog.nodes.map((node) => [node.key, node]));
-  let proved = catalog.coverage === 'attested' &&
-    nodes.size === catalog.nodes.length &&
-    catalog.nodes.every((node) => node.key.trim().length > 0 && validSubject(node.subject) && validSpan(node.span));
-  const dependents = new Map<string, string[]>();
+  const nodes = new Map<string, PeriodNode>();
+  const duplicates = new Set<string>();
   for (const node of catalog.nodes) {
-    for (const dependency of node.dependsOn) {
-      if (!nodes.has(dependency)) proved = false;
-      const children = dependents.get(dependency) ?? [];
-      children.push(node.key);
+    if (nodes.has(node.key)) duplicates.add(node.key);
+    else nodes.set(node.key, node);
+  }
+  for (const key of duplicates) nodes.delete(key);
+
+  const catalogProved = catalog.coverage === 'attested' &&
+    duplicates.size === 0 &&
+    catalog.nodes.every((node) => node.key.trim().length > 0 && validSubject(node.subject) && validSpan(node.span));
+  let proved = catalogProved;
+  const suspect = new Set<string>();
+  const dependents = new Map<string, Set<string>>();
+  const incoming = new Map<string, number>();
+  for (const node of nodes.values()) {
+    if (!node.key.trim() || !validSubject(node.subject)) continue;
+    for (const dependency of new Set(node.dependsOn)) {
+      const upstream = nodes.get(dependency);
+      // A cross-office edge is explicit and belongs to the same resolved
+      // worker/employer. Invalid edges are not used to propagate any impact.
+      if (!upstream || !upstream.key.trim() || !validSubject(upstream.subject) ||
+          !sameWorker(node.subject, upstream.subject)) {
+        suspect.add(node.key);
+        if (upstream) suspect.add(upstream.key);
+        continue;
+      }
+      const children = dependents.get(dependency) ?? new Set<string>();
+      children.add(node.key);
       dependents.set(dependency, children);
+      incoming.set(node.key, (incoming.get(node.key) ?? 0) + 1);
     }
+  }
+
+  // A topological pass isolates cycles and anything that relies on them.
+  // They are not a usable ordering/proof, even though reachability terminates.
+  const ready = [...nodes.keys()].filter((key) => !incoming.has(key));
+  for (const key of ready) {
+    for (const child of dependents.get(key) ?? []) {
+      const left = (incoming.get(child) ?? 0) - 1;
+      incoming.set(child, left);
+      if (left === 0) ready.push(child);
+    }
+  }
+  for (const [key, left] of incoming) {
+    if (left > 0) suspect.add(key);
   }
 
   const scopedChanges: ImpactSide[] = [];
@@ -90,26 +135,25 @@ export function findAffectedPeriods(catalog: PeriodCatalog, changes: readonly Ch
     }
     const span = side.span && validSpan(side.span) ? side.span : null;
     if (!span) proved = false;
-    for (const node of catalog.nodes) {
-      // An unknown interval never proves that an otherwise related period is
-      // unaffected; retain all known ranges for that exact subject instead.
-      if (sameSubject(side.subject, node.subject) &&
+    for (const node of nodes.values()) {
+      // Keep known ranges for this exact subject when the changed span cannot
+      // be proved; do not infer other office/worker roots from an unknown span.
+      if (node.key.trim() && sameSubject(side.subject, node.subject) &&
           (!span || !validSpan(node.span) || overlaps(span, node.span))) {
         affected.add(node.key);
+        if (!span || !catalogProved) suspect.add(node.key);
       }
     }
   }
 
-  // Explicit upstream edges can extend beyond a changed civil interval (e.g.
-  // a week contributing to the displayed/settled month). Never infer peers
-  // from a shared organization ID or from a display name.
-  for (const key of affected) {
-    for (const dependent of dependents.get(key) ?? []) affected.add(dependent);
-  }
-
+  includeDependents(affected, dependents);
+  includeDependents(suspect, dependents);
+  const affectedKeys = [...affected].sort();
+  const reconciliationKeys = affectedKeys.filter((key) => suspect.has(key));
   return {
-    affectedKeys: [...affected].sort(),
-    coverage: proved ? 'attested' : 'reconciliation-required',
+    affectedKeys,
+    reconciliationKeys,
+    coverage: proved && reconciliationKeys.length === 0 ? 'attested' : 'reconciliation-required',
   };
 }
 
