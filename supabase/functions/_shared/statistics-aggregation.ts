@@ -13,6 +13,9 @@ export type ReportValuesData = {
 
 export type AggregatedRow = {
   name: string;
+  staffKey?: string;
+  staffIdentity?: 'resolved' | 'unresolved';
+  sameNameIndex?: number;
   plannedHours: number;
   actualHours: number;
   serviceHours: number;
@@ -20,6 +23,8 @@ export type AggregatedRow = {
   internalHours: number;
   statusCounts: { pending: number; remanded: number };
 };
+
+export const getStatisticsRowKey = (row: AggregatedRow) => row.staffKey ?? row.name;
 
 export type PremiumComparison = Record<string, { planned: number; actual: number; diff: number }>;
 
@@ -35,6 +40,7 @@ export type StaffDetailItem = {
   hours: number;
   status?: string;
   isMonthClipped?: boolean;
+  unresolvedStaffName?: string;
 };
 
 type NamedRelation = { name: string } | { name: string }[] | null;
@@ -58,7 +64,7 @@ export type ReportDataForAggregation = {
   clients: NamedRelation;
   helper?: NamedRelation;
   report_values: Array<{ data: ReportValuesData }> | null;
-  report_actual_staffs?: Array<{ staff?: { name: string } | null }>;
+  report_actual_staffs?: Array<{ staff?: { id?: string; name: string } | null }>;
   report_shifts?: Array<{ shift_id: string }> | null;
 };
 
@@ -69,6 +75,7 @@ export type InternalWorkRecordForAggregation = {
   end_at: string;
   work_hours: number;
   status: string;
+  staff_id?: string | null;
   staffs: { name: string } | null;
 };
 
@@ -255,18 +262,36 @@ function staffAssignmentsDiffer(
   return planned.size !== actual.size || [...actual].some(id => !planned.has(id));
 }
 
+type StatisticsGroup = { key: string; name: string; identity?: 'resolved' | 'unresolved' };
+type StaffSource = 'planned' | 'actual' | 'internal';
+const unresolvedLabels: Record<StaffSource, string> = {
+  planned: '担当未解決（予定）', actual: '担当未解決（実績）', internal: '担当未解決（内勤）',
+};
+
+const byName = (name: string): StatisticsGroup => ({ key: name, name });
+function byVerifiedStaff(source: StaffSource, staffId: string | null | undefined, visibleName: string | undefined) {
+  // Visibility of the existing joined staff relation is required. Profile IDs,
+  // handwritten names and hidden/raw foreign keys must never create an identity.
+  if (visibleName && typeof staffId === 'string' && staffId.length > 0 && staffId.trim() === staffId) {
+    return { key: `staff:${staffId}`, name: visibleName, identity: 'resolved' } satisfies StatisticsGroup;
+  }
+  return { key: `unresolved:${source}`, name: unresolvedLabels[source], identity: 'unresolved' } satisfies StatisticsGroup;
+}
+
 export function aggregateByTab({
   rawShifts,
   rawReports,
   internalWorkRecords,
   targetMonth,
   premiumTypes,
+  staffIdentityPreview = false,
 }: {
   rawShifts: ShiftDataForAggregation[];
   rawReports: ReportDataForAggregation[];
   internalWorkRecords: InternalWorkRecordForAggregation[];
   targetMonth: string;
   premiumTypes: LaborPremiumType[];
+  staffIdentityPreview?: boolean;
 }): { byStaff: AggregatedData; byClient: AggregatedData } {
   const computeAggregatedData = (targetTabIndex: 0 | 1): AggregatedData => {
     if (!targetMonth) {
@@ -279,21 +304,23 @@ export function aggregateByTab({
 
     const { monthStart, monthEnd } = getJstMonthBounds(targetMonth);
 
-    const statsMap: Record<string, AggregatedRow> = {};
+    const statsMap = new Map<string, AggregatedRow>();
     const staffShiftsMap: Record<string, Array<{ start_at: string; end_at: string }>> = {};
     const staffReportsMap: Record<string, Array<{ start_at: string; end_at: string }>> = {};
     const detailItemsPerStaff: Record<string, StaffDetailItem[]> = {};
 
     const addHours = (
-      name: string,
+      group: StatisticsGroup,
       type: 'planned' | 'actual',
       hours: number,
       breakdown?: Partial<Pick<AggregatedRow, 'serviceHours' | 'travelHours' | 'internalHours'>>,
     ) => {
-      if (!name) return;
-      if (!statsMap[name]) {
-        statsMap[name] = {
-          name,
+      if (!group.name) return;
+      let row = statsMap.get(group.key);
+      if (!row) {
+        row = {
+          name: group.name,
+          ...(group.identity && { staffKey: group.key, staffIdentity: group.identity }),
           plannedHours: 0,
           actualHours: 0,
           serviceHours: 0,
@@ -301,19 +328,21 @@ export function aggregateByTab({
           internalHours: 0,
           statusCounts: { pending: 0, remanded: 0 },
         };
+        statsMap.set(group.key, row);
       }
-      if (type === 'planned') statsMap[name].plannedHours += hours;
+      if (type === 'planned') row.plannedHours += hours;
       else {
-        statsMap[name].actualHours += hours;
-        statsMap[name].serviceHours += breakdown?.serviceHours ?? 0;
-        statsMap[name].travelHours += breakdown?.travelHours ?? 0;
-        statsMap[name].internalHours += breakdown?.internalHours ?? 0;
+        row.actualHours += hours;
+        row.serviceHours += breakdown?.serviceHours ?? 0;
+        row.travelHours += breakdown?.travelHours ?? 0;
+        row.internalHours += breakdown?.internalHours ?? 0;
       }
     };
-    const addStatusCount = (name: string, status?: string) => {
-      if (!name || !statsMap[name]) return;
-      if (status === 'pending') statsMap[name].statusCounts.pending += 1;
-      if (status === 'remanded') statsMap[name].statusCounts.remanded += 1;
+    const addStatusCount = (key: string, status?: string) => {
+      const row = statsMap.get(key);
+      if (!row) return;
+      if (status === 'pending') row.statusCounts.pending += 1;
+      if (status === 'remanded') row.statusCounts.remanded += 1;
     };
     const addStaffSlot = (
       map: Record<string, Array<{ start_at: string; end_at: string }>>,
@@ -338,17 +367,26 @@ export function aggregateByTab({
 
       if (hours <= 0) return;
       const clientName = Array.isArray(shift.clients) ? shift.clients[0]?.name : shift.clients?.name;
-      if (targetTabIndex === 1 && clientName) addHours(clientName, 'planned', hours);
+      if (targetTabIndex === 1 && clientName) addHours(byName(clientName), 'planned', hours);
       if (targetTabIndex !== 0) return;
 
       if (shift.shift_staffs && shift.shift_staffs.length > 0) {
-        shift.shift_staffs.forEach((staff) => {
+        const seen = new Set<string>();
+        shift.shift_staffs.forEach((staff, index) => {
           const staffName = Array.isArray(staff.staffs) ? staff.staffs[0]?.name : staff.staffs?.name;
-          const targetName = staffName || '未設定(スタッフ名なし)';
-          addHours(targetName, 'planned', hours);
-          if (clipped) addStaffSlot(staffShiftsMap, targetName, clipped.start_at, clipped.end_at);
-          addDetailItem(targetName, {
-            id: `planned-${shift.id}-${targetName}`,
+          const previewName = Array.isArray(staff.staffs) && staff.staffs.length !== 1 ? undefined : staffName;
+          const group = staffIdentityPreview
+            ? byVerifiedStaff('planned', staff.staff_id, previewName)
+            : byName(staffName || '未設定(スタッフ名なし)');
+          if (group.identity === 'resolved') {
+            if (seen.has(group.key)) return;
+            seen.add(group.key);
+          }
+          addHours(group, 'planned', hours);
+          if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
+          addDetailItem(group.key, {
+            id: `planned-${shift.id}-${staffIdentityPreview ? index : group.key}`,
+            ...(group.identity === 'unresolved' && previewName && { unresolvedStaffName: previewName }),
             kind: 'planned',
             clientName: clientName ?? '—',
             clientId: shift.client_id,
@@ -361,10 +399,10 @@ export function aggregateByTab({
           });
         });
       } else {
-        const targetName = '未設定(シフト担当者なし)';
-        addHours(targetName, 'planned', hours);
-        if (clipped) addStaffSlot(staffShiftsMap, targetName, clipped.start_at, clipped.end_at);
-        addDetailItem(targetName, {
+        const group = staffIdentityPreview ? byVerifiedStaff('planned', null, undefined) : byName('未設定(シフト担当者なし)');
+        addHours(group, 'planned', hours);
+        if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
+        addDetailItem(group.key, {
           id: `planned-${shift.id}-unassigned`,
           kind: 'planned',
           clientName: clientName ?? '—',
@@ -392,20 +430,22 @@ export function aggregateByTab({
 
       const clientName = Array.isArray(report.clients) ? report.clients[0]?.name : report.clients?.name;
       if (targetTabIndex === 1 && clientName) {
-        addHours(clientName, 'actual', actualHours, { serviceHours, travelHours });
+        addHours(byName(clientName), 'actual', actualHours, { serviceHours, travelHours });
         addStatusCount(clientName, report.status);
       }
       if (targetTabIndex !== 0) return;
 
-      const actualHelpers = getReportHelperNames(dataObj, undefined, report.report_actual_staffs);
       const clipped = clipSlotToMonth(report.start_at, report.end_at, monthStart, monthEnd);
       const linkedShiftId = report.report_shifts?.[0]?.shift_id ?? null;
-      const addActualForStaff = (helperName: string) => {
-        addHours(helperName, 'actual', actualHours, { serviceHours, travelHours });
-        addStatusCount(helperName, report.status);
-        if (clipped) addStaffSlot(staffReportsMap, helperName, clipped.start_at, clipped.end_at);
-        addDetailItem(helperName, {
-          id: `actual-${report.id}-${helperName}`,
+      const addActualForStaff = (
+        group: StatisticsGroup, detailSuffix: string, includeBreakdown: boolean, unresolvedStaffName?: string,
+      ) => {
+        addHours(group, 'actual', actualHours, includeBreakdown ? { serviceHours, travelHours } : undefined);
+        addStatusCount(group.key, report.status);
+        if (clipped) addStaffSlot(staffReportsMap, group.key, clipped.start_at, clipped.end_at);
+        addDetailItem(group.key, {
+          id: `actual-${report.id}-${detailSuffix}`,
+          ...(unresolvedStaffName && { unresolvedStaffName }),
           kind: 'actual',
           clientName: clientName ?? '—',
           clientId: report.client_id,
@@ -418,46 +458,52 @@ export function aggregateByTab({
           isMonthClipped: isSlotClipped(report.start_at, report.end_at, clipped),
         });
       };
-
-      if (actualHelpers.length > 0) {
-        actualHelpers.forEach((helperName) => {
-          if (helperName) addActualForStaff(String(helperName));
-        });
-      } else {
-        const fallbackName = Array.isArray(report.helper) ? report.helper[0]?.name : report.helper?.name;
-        if (fallbackName) {
-          addActualForStaff(fallbackName);
-        } else {
-          const targetName = '未設定(担当者不明)';
-          addHours(targetName, 'actual', actualHours);
-          addStatusCount(targetName, report.status);
-          if (clipped) addStaffSlot(staffReportsMap, targetName, clipped.start_at, clipped.end_at);
-          addDetailItem(targetName, {
-            id: `actual-${report.id}-unknown`,
-            kind: 'actual',
-            clientName: clientName ?? '—',
-            clientId: report.client_id,
-            shiftId: linkedShiftId,
-            reportId: report.id,
-            startAt: clipped?.start_at ?? report.start_at,
-            endAt: clipped?.end_at ?? report.end_at,
-            hours: actualHours,
-            status: report.status,
-            isMonthClipped: isSlotClipped(report.start_at, report.end_at, clipped),
+      const fallbackName = Array.isArray(report.helper) ? report.helper[0]?.name : report.helper?.name;
+      if (staffIdentityPreview) {
+        const reportedLinks = report.report_actual_staffs ?? [];
+        const seen = new Set<string>();
+        if (reportedLinks.length > 0) {
+          // An observed link with a withheld join contributes an anonymous
+          // unresolved row. Rows absent from the scoped response are unknown.
+          reportedLinks.forEach(({ staff }, index) => {
+            const group = byVerifiedStaff('actual', staff?.id, staff?.name);
+            if (group.identity === 'resolved') {
+              if (seen.has(group.key)) return;
+              seen.add(group.key);
+            }
+            addActualForStaff(group, String(index), true, group.identity === 'unresolved' ? staff?.name : undefined);
           });
+        } else {
+          // Preserve the reported time in a separate unresolved bucket. Legacy
+          // profile/helper names are only display hints, never used as keys.
+          const hints = getReportHelperNames(dataObj, fallbackName);
+          const group = byVerifiedStaff('actual', null, undefined);
+          if (hints.length === 0) addActualForStaff(group, 'unknown', false);
+          else hints.forEach((hint, index) => addActualForStaff(group, String(index), true, hint));
         }
+        return;
+      }
+
+      const actualHelpers = getReportHelperNames(dataObj, fallbackName, report.report_actual_staffs);
+      if (actualHelpers.length > 0) {
+        actualHelpers.forEach(helperName => addActualForStaff(byName(helperName), helperName, true));
+      } else {
+        addActualForStaff(byName('未設定(担当者不明)'), 'unknown', false);
       }
     });
 
     if (targetTabIndex === 0) {
       internalWorkRecords.forEach((record) => {
-        const staffName = record.staffs?.name || '未設定(スタッフ名なし)';
+        const group = staffIdentityPreview
+          ? byVerifiedStaff('internal', record.staff_id, record.staffs?.name)
+          : byName(record.staffs?.name || '未設定(スタッフ名なし)');
         const hours = Number(record.work_hours) || 0;
         if (hours <= 0) return;
-        addHours(staffName, 'actual', hours, { internalHours: hours });
-        addStatusCount(staffName, record.status);
-        addDetailItem(staffName, {
+        addHours(group, 'actual', hours, { internalHours: hours });
+        addStatusCount(group.key, record.status);
+        addDetailItem(group.key, {
           id: `internal-${record.id}`,
+          ...(group.identity === 'unresolved' && record.staffs?.name && { unresolvedStaffName: record.staffs.name }),
           kind: 'internal',
           clientName: record.title,
           startAt: record.start_at,
@@ -468,10 +514,25 @@ export function aggregateByTab({
       });
     }
 
-    const rows = Object.values(statsMap).sort((a, b) => a.name.localeCompare(b.name));
+    const rows = [...statsMap.values()].sort((a, b) => a.name.localeCompare(b.name)
+      || getStatisticsRowKey(a).localeCompare(getStatisticsRowKey(b)));
+    if (targetTabIndex === 0 && staffIdentityPreview) {
+      // The ordinal is a display-only aid for this result, not a staff code.
+      const byDisplayName = new Map<string, AggregatedRow[]>();
+      for (const row of rows) {
+        if (row.staffIdentity !== 'resolved') continue;
+        const sameName = byDisplayName.get(row.name) ?? [];
+        sameName.push(row);
+        byDisplayName.set(row.name, sameName);
+      }
+      for (const sameName of byDisplayName.values()) {
+        if (sameName.length > 1) sameName.forEach((row, index) => { row.sameNameIndex = index + 1; });
+      }
+    }
     const premiumComparisonPerStaff: Record<string, PremiumComparison> = {};
     if (targetTabIndex === 0) {
-      for (const staffName of Object.keys(statsMap)) {
+      for (const [staffName, row] of statsMap) {
+        if (row.staffIdentity === 'unresolved') continue;
         const planned = aggregatePremiumMinutes(premiumTypes, staffShiftsMap[staffName] ?? []);
         const actual = aggregatePremiumMinutes(premiumTypes, staffReportsMap[staffName] ?? []);
         premiumComparisonPerStaff[staffName] = {};

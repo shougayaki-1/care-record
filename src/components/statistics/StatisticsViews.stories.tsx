@@ -151,3 +151,55 @@ export const MissingReport: Story = {
 export const EmptyVariance: Story = {
   render: () => <ShiftVarianceView shiftVarianceRows={[]} shiftVarianceTotals={{ plannedH: 0, actualH: 0 }} getRecordHref={() => null} getShiftHref={() => null} onNavigate={fn()} />,
 };
+
+function StaffIdentityPreviewFrame({ width, args }: { width: number; args: ComponentProps<typeof StaffReportView> }) {
+  const [target, setTarget] = useState<{ document: Document; cache: EmotionCache } | null>(null);
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  return (
+    <>
+      <iframe title={`職員ID別の試算 ${width}px`} srcDoc="<!doctype html><html lang='ja'><body></body></html>"
+        style={{ display: 'block', width, height: 420, border: 0 }}
+        onLoad={event => {
+          const document = event.currentTarget.contentDocument;
+          if (document) setTarget({ document, cache: createCache({ key: 'staff-id-preview-frame', container: document.head }) });
+        }} />
+      {target && createPortal(
+        <CacheProvider value={target.cache}><ThemeProvider theme={theme}>
+          <CssBaseline /><StaffReportView {...args} expandedRows={expandedRows} setExpandedRows={setExpandedRows} />
+        </ThemeProvider></CacheProvider>, target.document.body,
+      )}
+    </>
+  );
+}
+
+export const StaffIdentityPreview: Story = {
+  args: {
+    visibleAggregatedData: {
+      rows: [1, 2].map(index => ({
+        ...data.rows[0], name: '同名', staffKey: `staff:fixture-${index}`, staffIdentity: 'resolved',
+        sameNameIndex: index, plannedHours: 1, actualHours: 1,
+      })),
+      detailItemsPerStaff: Object.fromEntries([1, 2].map(index => [
+        `staff:fixture-${index}`, [{ ...data.detailItemsPerStaff.職員A[0], clientName: `利用者 ${index}` }],
+      ])),
+      premiumComparisonPerStaff: {},
+    },
+  },
+  render: args => <>{referenceScreenWidths.map(width => <StaffIdentityPreviewFrame key={width} width={width} args={args} />)}</>,
+  play: async ({ canvasElement }) => {
+    for (const width of referenceScreenWidths) {
+      const frame = within(canvasElement).getByTitle(`職員ID別の試算 ${width}px`) as HTMLIFrameElement;
+      const frameCanvas = () => within(frame.contentDocument!.body);
+      await waitFor(() => expect(frameCanvas().getAllByRole('button', { name: '担当明細を開く' })).toHaveLength(2));
+      const canvas = frameCanvas();
+      for (const index of [1, 2]) {
+        await expect(canvas.getAllByText(`同名（同名 ${index}）`).filter(node => node.checkVisibility())).toHaveLength(1);
+      }
+      await userEvent.click(canvas.getAllByRole('button', { name: '担当明細を開く' })[0]);
+      await expect(canvas.getAllByText(/利用者 1/).filter(node => node.checkVisibility())).toHaveLength(1);
+      await expect(canvas.queryByText(/利用者 2/)).not.toBeInTheDocument();
+      await userEvent.click(canvas.getAllByRole('button', { name: '担当明細を開く' })[0]);
+      await expect(canvas.getAllByText(/利用者 2/).filter(node => node.checkVisibility())).toHaveLength(1);
+    }
+  },
+};

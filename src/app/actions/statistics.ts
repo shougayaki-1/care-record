@@ -22,6 +22,8 @@ export async function getStatisticsData(
 
 async function loadStatisticsData(organizationId: string, startAt: string, endAt: string) {
   const sessionClient = await createSessionClient();
+  const staffIdentityPreviewEnabled = process.env.CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED === 'true';
+  const reportStaffFields = staffIdentityPreviewEnabled ? 'id, name' : 'name';
 
   const [{ data: shiftsWithLinks, error: shiftsError }, { data: reports, error: reportsError }, { data: premiumTypes, error: premiumTypesError }, internalWorkRecords] = await Promise.all([
     sessionClient
@@ -51,7 +53,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
         helper:profiles!reports_helper_id_fkey (name),
         report_values (data),
         actual_service_type:service_types(name),
-        report_actual_staffs(staff:staffs(name)),
+        report_actual_staffs(staff:staffs(${reportStaffFields})),
         report_shifts (shift_id)
       `)
       .eq('clients.organization_id', organizationId)
@@ -78,5 +80,6 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
     shiftsWithLinks: shiftsWithLinks ?? [],
     internalWorkRecords,
     premiumTypes: premiumTypes ?? [],
+    ...(staffIdentityPreviewEnabled && { staffIdentityPreviewEnabled: true as const }),
   };
 }

@@ -10,6 +10,7 @@ import type {
 import type { LaborPremiumType } from './laborPremium';
 
 export type StatisticsSourceData = {
+  staffIdentityPreviewEnabled: boolean;
   rawShifts: ShiftDataForAggregation[];
   rawReports: ReportForUnplannedVariance[];
   premiumTypes: LaborPremiumType[];
@@ -18,6 +19,7 @@ export type StatisticsSourceData = {
 };
 
 export const initialStatisticsSourceData: StatisticsSourceData = {
+  staffIdentityPreviewEnabled: false,
   rawShifts: [], rawReports: [], premiumTypes: [], rawShiftsWithLinks: [], internalWorkRecords: [],
 };
 
@@ -56,6 +58,7 @@ function toPremiumType(type: StatisticsData['premiumTypes'][number]): LaborPremi
 
 export function toStatisticsSource(data: StatisticsData): StatisticsSourceData {
   return {
+    staffIdentityPreviewEnabled: data.staffIdentityPreviewEnabled === true,
     rawShifts: data.shifts.map(shift => ({ ...shift, status: shift.status ?? '' })),
     rawReports: data.reports.map(toReport),
     internalWorkRecords: data.internalWorkRecords,

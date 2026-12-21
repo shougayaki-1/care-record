@@ -17,6 +17,7 @@ import { initialStatisticsSourceData, toStatisticsSource, type StatisticsSourceD
 import {
     buildShiftVarianceRows,
     buildStatisticsCsv,
+    getStatisticsRowKey,
     summarizeStatisticsRows,
     type PremiumComparison,
     type StaffDetailItem,
@@ -42,6 +43,7 @@ export default function StatisticsPage() {
     const [tabIndex, setTabIndex] = useState(0); 
     const [isPending, startTransition] = useTransition();
 
+    const [staffIdentityPreview, setStaffIdentityPreview] = useState(false);
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
     const fetchStatisticsData = useCallback(async (): Promise<StatisticsSourceData> => {
@@ -66,7 +68,8 @@ export default function StatisticsPage() {
     } = useFetchData(fetchStatisticsData, initialStatisticsSourceData, !wsLoading && Boolean(currentOrg), (message) => {
         showToast(`データの取得に失敗しました: ${message}`, 'error');
     }, `${currentOrg?.id ?? ''}:${targetMonth}`);
-    const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords } = statisticsSourceData;
+    const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords, staffIdentityPreviewEnabled } = statisticsSourceData;
+    const showStaffIdentityPreview = tabIndex === 0 && staffIdentityPreviewEnabled && staffIdentityPreview;
 
     const displayByTab = useMemo(() => aggregateStatisticsForDisplay({
         rawShifts,
@@ -74,7 +77,8 @@ export default function StatisticsPage() {
         internalWorkRecords,
         targetMonth,
         premiumTypes,
-    }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes]);
+        staffIdentityPreview: showStaffIdentityPreview,
+    }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes, showStaffIdentityPreview]);
 
     const display = tabIndex === 0 ? displayByTab.byStaff : displayByTab.byClient;
     const deferredDisplay = useDeferredValue(display);
@@ -102,7 +106,7 @@ export default function StatisticsPage() {
         if (tabIndex !== 0) return {} as PremiumComparison;
         return premiumTypes.reduce((totals, type) => {
             const total = visibleAggregatedData.rows.reduce((sum, row) => {
-                const premium = visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[type.id] ?? { planned: 0, actual: 0, diff: 0 };
+                const premium = visibleAggregatedData.premiumComparisonPerStaff[getStatisticsRowKey(row)]?.[type.id] ?? { planned: 0, actual: 0, diff: 0 };
                 return {
                     planned: sum.planned + premium.planned,
                     actual: sum.actual + premium.actual,
@@ -162,6 +166,7 @@ export default function StatisticsPage() {
     }, [startTransition]);
 
     const handleExportCSV = () => {
+        if (showStaffIdentityPreview) return;
         const { rows: aggRows, premiumComparisonPerStaff } = aggregatedData;
         const csvContent = buildStatisticsCsv(aggRows, premiumComparisonPerStaff, premiumTypes, tabIndex);
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -204,8 +209,27 @@ export default function StatisticsPage() {
                             />
                         )}
                     </Stack>
-                    {tabIndex < 2 && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={loading || visibleAggregatedData.rows.length === 0} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
+                    {tabIndex === 0 && staffIdentityPreviewEnabled && !loading && (
+                        <Button
+                            variant="outlined"
+                            aria-pressed={showStaffIdentityPreview}
+                            onClick={() => {
+                                setExpandedRows({});
+                                setStaffIdentityPreview(!staffIdentityPreview);
+                            }}
+                        >
+                            職員ID別の試算
+                        </Button>
+                    )}
+                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={loading || visibleAggregatedData.rows.length === 0} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
                 </Stack>
+
+                {showStaffIdentityPreview && (
+                    <Alert severity="info" sx={{ mb: 2 }}>
+                        閲覧できる職員IDだけで区別します。担当未解決の時間は明細に残し、割増は試算しません。
+                        勤怠や給与の確定には使えません。CSVは試算をオフにして従来表示から出力できます。
+                    </Alert>
+                )}
 
                 {tabIndex < 2 && !loading && (
                     <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 2, boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
