@@ -37,6 +37,7 @@ export function AiImportButton({
   disabled = false,
 }: AiImportButtonProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeExtraction = useRef<AbortController | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const { pending: loading, error: errorMessage, run, isRunning, clearError } = useAsyncRecordAction(organizationId);
@@ -48,12 +49,20 @@ export function AiImportButton({
     setWizardOpen(true);
   };
 
-  const closeWizard = () => {
-    if (isRunning()) return;
+  const resetWizard = () => {
     setWizardOpen(false);
     setSelectedFile(null);
     clearError();
     setConfirmOpen(false);
+  };
+
+  const closeWizard = () => {
+    if (!isRunning()) resetWizard();
+  };
+
+  const cancelWizard = () => {
+    activeExtraction.current?.abort();
+    resetWizard();
   };
 
   const handleFileSelect = (file: File) => {
@@ -88,47 +97,66 @@ export function AiImportButton({
   };
 
   const processFile = async (file: File) => {
-    if (isRunning()) return;
+    if (isRunning() || activeExtraction.current) return;
+    const extraction = new AbortController();
+    const { signal } = extraction;
+    activeExtraction.current = extraction;
     onProcessingChange?.(true);
+
+    // Free the form even if the transport does not settle when cancelled.
+    const cancelled = new Promise<null>((resolve) => {
+      signal.addEventListener('abort', () => resolve(null), { once: true });
+    });
+    const extract = async () => {
+      const formData = new FormData();
+      formData.append('files[]', file);
+      formData.set('formTemplate', JSON.stringify(formTemplate));
+      formData.set('clients', JSON.stringify(clients));
+      formData.set('helpers', JSON.stringify(helpers));
+
+      const extractUrl = `/api/ai/extract?organizationId=${encodeURIComponent(organizationId)}`;
+      const response = await fetch(extractUrl, {
+        method: 'POST',
+        body: formData,
+        signal,
+      });
+      if (signal.aborted) {
+        void response.body?.cancel().catch(() => {});
+        return null;
+      }
+      if (!response.ok || !response.body) {
+        const text = await response.text().catch(() => '');
+        throw new Error(text || `サーバーエラー (${response.status})`);
+      }
+
+      let extracted: ExtractionResult | null = null;
+      await readAiExtractSse(response.body, (event) => {
+        if (signal.aborted) return;
+        if (event.type === 'record' && !extracted) {
+          extracted = event.result;
+        } else if (event.type === 'error') {
+          throw new Error(event.message || 'AIの読み取りに失敗しました');
+        }
+      });
+
+      if (signal.aborted) return null;
+      if (!extracted) throw new Error('AIから結果を受信できませんでした');
+      return extracted;
+    };
+
     try {
-      const outcome = await run(async () => {
-        const formData = new FormData();
-        formData.append('files[]', file);
-        formData.set('formTemplate', JSON.stringify(formTemplate));
-        formData.set('clients', JSON.stringify(clients));
-        formData.set('helpers', JSON.stringify(helpers));
-
-        const extractUrl = `/api/ai/extract?organizationId=${encodeURIComponent(organizationId)}`;
-        const response = await fetch(extractUrl, {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!response.ok || !response.body) {
-          const text = await response.text().catch(() => '');
-          throw new Error(text || `サーバーエラー (${response.status})`);
-        }
-
-        let extracted: ExtractionResult | null = null;
-        await readAiExtractSse(response.body, (event) => {
-          if (event.type === 'record' && !extracted) {
-            extracted = event.result;
-          } else if (event.type === 'error') {
-            throw new Error(event.message || 'AIの読み取りに失敗しました');
-          }
-        });
-
-        if (!extracted) {
-          throw new Error('AIから結果を受信できませんでした');
-        }
-
-        return extracted;
-      }, { successMessage: 'AIの読み取り結果を入力しました。原本と照合してください。', errorMessage: 'AIの読み取りに失敗しました。ファイルと入力内容は保持しています。もう一度処理開始してください。' });
-      if (!outcome.ok) return;
+      const outcome = await run(() => Promise.race([cancelled, extract()]), {
+        successMessage: value => value && !signal.aborted ? 'AIの読み取り結果を入力しました。原本と照合してください。' : null,
+        errorMessage: 'AIの読み取りに失敗しました。ファイルと入力内容は保持しています。もう一度処理開始してください。',
+      });
+      if (!outcome.ok || !outcome.value || signal.aborted) return;
       onExtracted(outcome.value);
       setWizardOpen(false);
       setSelectedFile(null);
-    } finally { onProcessingChange?.(false); }
+    } finally {
+      activeExtraction.current = null;
+      onProcessingChange?.(false);
+    }
   };
 
   return (
@@ -144,7 +172,7 @@ export function AiImportButton({
         title="AIで記録を読み取る"
         loading={loading}
         actions={<>
-          <AppButton intent="secondary" variant="text" size="small" onClick={closeWizard} disabled={loading}>キャンセル</AppButton>
+          <AppButton intent="secondary" variant="text" size="small" onClick={cancelWizard}>キャンセル</AppButton>
           <AppButton size="small" startIcon={<AutoFixHighIcon />} onClick={handleProcess} disabled={!selectedFile} loading={loading}>
             {loading ? '読み取り中...' : '処理開始'}
           </AppButton>
