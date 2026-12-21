@@ -16,7 +16,21 @@ const builtinId = /^(team|prj)_[A-Za-z0-9]{6,80}$/;
 const slug = /^[a-z0-9][a-z0-9_-]{0,99}$/;
 const safeToken = /^[\x21-\x7e]{1,12288}$/;
 
-function refuse(): never { throw new ArchiveFailure('not_configured'); }
+type AuthStage = 'settings' | 'runtime' | 'git_ref' | 'git_sha' | 'account' | 'bucket'
+  | 'oidc_missing' | 'oidc_format' | 'oidc_header' | 'oidc_issuer' | 'oidc_audience'
+  | 'oidc_subject' | 'oidc_identity' | 'oidc_time_fields' | 'oidc_time_window'
+  | 'sts' | 'iam' | 'storage_scope' | 'auth_mode';
+
+// Only constant labels reach the authenticated route. Do not retain the original exception.
+const stages = new WeakMap<ArchiveFailure, AuthStage>();
+export function writerAuthStage(error: unknown) {
+  return error instanceof ArchiveFailure ? stages.get(error) : undefined;
+}
+function refuse(stage: AuthStage, category: 'not_configured' | 'unavailable' = 'not_configured'): never {
+  const failure = new ArchiveFailure(category);
+  stages.set(failure, stage);
+  throw failure;
+}
 function unavailable(): never { throw new ArchiveFailure('unavailable'); }
 function fixedQuery(url: URL, allowed: readonly string[]) {
   const entries = [...url.searchParams.keys()];
@@ -24,19 +38,19 @@ function fixedQuery(url: URL, allowed: readonly string[]) {
 }
 function exact(env: Env, key: string, rule: RegExp) {
   const value = env[key];
-  if (!value || !rule.test(value)) return refuse();
+  if (!value || !rule.test(value)) return refuse('settings');
   return value;
 }
 
 function decode(segment: string): Claims {
   try {
-    if (!/^[A-Za-z0-9_-]+$/.test(segment)) return refuse();
+    if (!/^[A-Za-z0-9_-]+$/.test(segment)) return refuse('oidc_format');
     const bytes = Buffer.from(segment, 'base64url');
-    if (bytes.toString('base64url') !== segment) return refuse();
+    if (bytes.toString('base64url') !== segment) return refuse('oidc_format');
     const value: unknown = JSON.parse(bytes.toString('utf8'));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return refuse();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return refuse('oidc_format');
     return value as Claims;
-  } catch { return refuse(); }
+  } catch { return refuse('oidc_format'); }
 }
 
 function settings(scope: WriterScope, env: Env) {
@@ -53,12 +67,13 @@ function settings(scope: WriterScope, env: Env) {
   if (!teamId.startsWith('team_') || !projectId.startsWith('prj_')
     || scope.environment !== 'production' || env.APP_ENV !== 'production' || env.VERCEL !== '1'
     || env.VERCEL_ENV !== 'production' || env.VERCEL_TARGET_ENV !== 'production'
-    || env.VERCEL_GIT_COMMIT_REF !== 'main' || env.VERCEL_GIT_COMMIT_SHA !== commit
-    || env.EXTERNAL_INTEGRATIONS_ENABLED === 'false'
-    || gcpProject !== env.EXPECTED_GCP_PROJECT_ID || account !== env.AUDIT_ARCHIVE_WRITER_SERVICE_ACCOUNT
-    || !/^care-record-production-[a-f0-9]{8}-audit-archive-10y$/.test(scope.bucket)
+    || env.EXTERNAL_INTEGRATIONS_ENABLED === 'false') return refuse('runtime');
+  if (env.VERCEL_GIT_COMMIT_REF !== 'main') return refuse('git_ref');
+  if (env.VERCEL_GIT_COMMIT_SHA !== commit) return refuse('git_sha');
+  if (gcpProject !== env.EXPECTED_GCP_PROJECT_ID || account !== env.AUDIT_ARCHIVE_WRITER_SERVICE_ACCOUNT) return refuse('account');
+  if (!/^care-record-production-[a-f0-9]{8}-audit-archive-10y$/.test(scope.bucket)
     || scope.bucket !== env.AUDIT_ARCHIVE_WRITER_BUCKET || scope.bucket !== env.GCS_AUDIT_BUCKET
-    || scope.bucket === env.GCS_AUDIT_LEGACY_BUCKET) return refuse();
+    || scope.bucket === env.GCS_AUDIT_LEGACY_BUCKET) return refuse('bucket');
   return {
     team, teamId, project, projectId, account,
     audience: `//iam.googleapis.com/projects/${gcpNumber}/locations/global/workloadIdentityPools/${pool}/providers/${provider}`,
@@ -69,19 +84,22 @@ function settings(scope: WriterScope, env: Env) {
 // verification: the configured GCP WIF provider must verify signature, issuer,
 // audience and its separate allow-condition before the token is accepted.
 function claimExpiry(token: string | null, config: ReturnType<typeof settings>, now: number) {
-  if (!token || token.length > MAX_TOKEN_BYTES) return refuse();
+  if (!token) return refuse('oidc_missing');
+  if (token.length > MAX_TOKEN_BYTES) return refuse('oidc_format');
   const parts = token.split('.');
-  if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return refuse();
+  if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return refuse('oidc_format');
   const header = decode(parts[0]), claims = decode(parts[1]);
   const { iat, nbf, exp } = claims;
-  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(header.kid)
-    || claims.iss !== `https://oidc.vercel.com/${config.team}` || claims.aud !== `https://vercel.com/${config.team}`
-    || claims.sub !== `owner:${config.team}:project:${config.project}:environment:production`
-    || claims.owner !== config.team || claims.owner_id !== config.teamId || claims.project !== config.project
-    || claims.project_id !== config.projectId || claims.environment !== 'production'
-    || typeof iat !== 'number' || !Number.isSafeInteger(iat) || typeof nbf !== 'number' || !Number.isSafeInteger(nbf)
-    || typeof exp !== 'number' || !Number.isSafeInteger(exp) || nbf > now || iat > now
-    || exp <= now + 30 || exp <= nbf || exp <= iat || exp - iat > 3600) return refuse();
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(header.kid)) return refuse('oidc_header');
+  if (claims.iss !== `https://oidc.vercel.com/${config.team}`) return refuse('oidc_issuer');
+  if (claims.aud !== `https://vercel.com/${config.team}`) return refuse('oidc_audience');
+  if (claims.sub !== `owner:${config.team}:project:${config.project}:environment:production`) return refuse('oidc_subject');
+  if (claims.owner !== config.team || claims.owner_id !== config.teamId || claims.project !== config.project
+    || claims.project_id !== config.projectId || claims.environment !== 'production') return refuse('oidc_identity');
+  if (typeof iat !== 'number' || !Number.isSafeInteger(iat) || typeof nbf !== 'number' || !Number.isSafeInteger(nbf)
+    || typeof exp !== 'number' || !Number.isSafeInteger(exp)) return refuse('oidc_time_fields');
+  if (nbf > now || iat > now
+    || exp <= now + 30 || exp <= nbf || exp <= iat || exp - iat > 3600) return refuse('oidc_time_window');
   return exp * 1000;
 }
 
@@ -108,17 +126,17 @@ async function reply(response: Response): Promise<Claims> {
 export function archiveWriterAuthMode(env: Env = process.env) {
   if (env.AUDIT_ARCHIVE_STORAGE_AUTH === undefined || env.AUDIT_ARCHIVE_STORAGE_AUTH === 'legacy') return 'legacy';
   if (env.AUDIT_ARCHIVE_STORAGE_AUTH === 'vercel-wif') return 'vercel-wif';
-  return refuse();
+  return refuse('auth_mode');
 }
 
 export function createVercelArchiveWriterAuth(
   scope: WriterScope, token: string | null, env: Env = process.env, send: typeof fetch = fetch, clock = Date.now,
 ) {
-  if (archiveWriterAuthMode(env) !== 'vercel-wif') return refuse();
+  if (archiveWriterAuthMode(env) !== 'vercel-wif') return refuse('auth_mode');
   const config = settings(scope, env);
   const assertionExpiresAt = claimExpiry(token, config, Math.floor(clock() / 1000));
   let pending: Promise<Tokens> | undefined;
-  async function post(url: string, init: RequestInit, parent?: AbortSignal) {
+  async function post(stage: 'sts' | 'iam', url: string, init: RequestInit, parent?: AbortSignal) {
     requireActive(parent);
     try {
       const timeout = AbortSignal.timeout(TIMEOUT_MS);
@@ -128,11 +146,11 @@ export function createVercelArchiveWriterAuth(
       const data = await reply(response);
       requireActive(signal);
       return data;
-    } catch { requireActive(parent); return unavailable(); }
+    } catch { requireActive(parent); return refuse(stage, 'unavailable'); }
   }
   async function exchange(signal?: AbortSignal) {
     if (clock() + 30_000 >= assertionExpiresAt) return unavailable();
-    const sts = await post('https://sts.googleapis.com/v1/token', {
+    const sts = await post('sts', 'https://sts.googleapis.com/v1/token', {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', audience: config.audience,
@@ -143,15 +161,15 @@ export function createVercelArchiveWriterAuth(
     if (typeof sts.access_token !== 'string' || !safeToken.test(sts.access_token)
       || sts.token_type !== 'Bearer' || sts.issued_token_type !== TOKEN_TYPE
       || typeof sts.expires_in !== 'number' || !Number.isSafeInteger(sts.expires_in)
-      || sts.expires_in <= 0 || sts.expires_in > 3600) return unavailable();
+      || sts.expires_in <= 0 || sts.expires_in > 3600) return refuse('sts', 'unavailable');
     const started = clock();
-    const iam = await post(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${config.account}:generateAccessToken`, {
+    const iam = await post('iam', `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${config.account}:generateAccessToken`, {
       headers: { authorization: `Bearer ${sts.access_token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ scope: [WRITE_SCOPE], lifetime: `${LIFETIME}s` }),
     }, signal);
     const expires = typeof iam.expireTime === 'string' ? Date.parse(iam.expireTime) : NaN;
     if (typeof iam.accessToken !== 'string' || !safeToken.test(iam.accessToken) || !Number.isFinite(expires)
-      || expires <= clock() + 15_000 || expires > started + (LIFETIME + 5) * 1000) return unavailable();
+      || expires <= clock() + 15_000 || expires > started + (LIFETIME + 5) * 1000) return refuse('iam', 'unavailable');
     return { value: iam.accessToken, expiresAt: Math.min(expires, assertionExpiresAt) };
   }
 
@@ -159,18 +177,18 @@ export function createVercelArchiveWriterAuth(
     const bucket = encodeURIComponent(scope.bucket);
     const roots = [`/storage/v1/b/${bucket}/o`, `/upload/storage/v1/b/${bucket}/o`];
     const readable = ['archive/production/', 'control/production/'];
-    if (url.origin !== 'https://storage.googleapis.com' || url.username || url.password || url.hash) return refuse();
+    if (url.origin !== 'https://storage.googleapis.com' || url.username || url.password || url.hash) return refuse('storage_scope');
     if (url.pathname === roots[1]) {
       if (!fixedQuery(url, ['uploadType', 'ifGenerationMatch', 'name']) || url.searchParams.get('uploadType') !== 'media' || url.searchParams.get('ifGenerationMatch') !== '0'
-        || !url.searchParams.get('name')?.startsWith('archive/production/')) return refuse();
+        || !url.searchParams.get('name')?.startsWith('archive/production/')) return refuse('storage_scope');
     } else if (url.pathname === roots[0]) {
-      if (!fixedQuery(url, ['prefix', 'maxResults', 'fields', 'pageToken']) || !url.searchParams.get('prefix')?.startsWith('archive/production/')) return refuse();
+      if (!fixedQuery(url, ['prefix', 'maxResults', 'fields', 'pageToken']) || !url.searchParams.get('prefix')?.startsWith('archive/production/')) return refuse('storage_scope');
     } else {
-      if (!fixedQuery(url, ['generation', 'alt']) || !url.pathname.startsWith(`${roots[0]}/`)) return refuse();
+      if (!fixedQuery(url, ['generation', 'alt']) || !url.pathname.startsWith(`${roots[0]}/`)) return refuse('storage_scope');
       try {
         const object = decodeURIComponent(url.pathname.slice(roots[0].length + 1));
-        if (!readable.some(prefix => object.startsWith(prefix))) return refuse();
-      } catch { return refuse(); }
+        if (!readable.some(prefix => object.startsWith(prefix))) return refuse('storage_scope');
+      } catch { return refuse('storage_scope'); }
     }
     requireActive(signal);
     // Per handler invocation, never persisted. An auth rejection remains

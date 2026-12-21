@@ -144,3 +144,18 @@ describe('archive route', () => {
     expect(mocks.source).not.toHaveBeenCalled(); expect(mocks.run).not.toHaveBeenCalled();
   });
 });
+
+it('logs only a constant stage after authentication and keeps the response generic', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    vi.stubEnv('AUDIT_ARCHIVE_STORAGE_AUTH', 'vercel-wif');
+    mocks.config.mockImplementation(() => { throw new Error('private configuration'); });
+    expect((await GET(request('wrong'))).status).toBe(401);
+    expect(log).not.toHaveBeenCalled();
+    const response = await GET(request());
+    expect(await response.json()).toEqual({ ok: false, status: 'unavailable' });
+    expect(log.mock.calls).toEqual([['[audit-writer] failure', 'archive_config']]);
+  } finally {
+    log.mockRestore();
+  }
+});
