@@ -46,6 +46,15 @@ test('the selected Vercel contract runs inside the required scope job, without i
   assert.doesNotMatch(scope, /continue-on-error/);
 });
 
+test('the required scope job rejects tracked CLI state before selecting heavy jobs', () => {
+  const scope = workflow.split('  scope:\n')[1].split('  lint-security:\n')[0];
+  assert.match(scope, /- name: Verify tracked Supabase CLI file boundary\s+if: github\.event_name == 'pull_request' \|\| github\.event_name == 'push'/);
+  assert.match(scope, /CLI_TRACKING_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}/);
+  assert.match(scope, /run: node scripts\/ci\/check-supabase-cli-tracking\.mjs --check "\$CLI_TRACKING_BASE"\s+- name: Select checks from changed files/);
+  assert.doesNotMatch(scope, /continue-on-error/);
+  assert.equal(result({ scope: 'failure' }), false);
+});
+
 test('config-only scope verification cannot be bypassed by skipping all heavyweight jobs', () => {
   const overrides = Object.fromEntries(jobs.filter(job => !['scope', 'secret-scan'].includes(job)).map(job => [job, 'skipped']));
   const outputs = Object.fromEntries(['core', 'database', 'databaseUpgrade', 'ui', 'transport', 'e2eCritical', 'e2eAll', 'dependencies'].map(key => [key, 'false']));
