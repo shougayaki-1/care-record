@@ -74,6 +74,7 @@
       "dots/issue-329-report-pagination": false,
       "dots/issue-150-gzip-reader-first": false,
       "dots/issue-282-record-baseline": false,
+      "dots/issue-455-recalculation-contract": false,
       "dots/issue-150-dedicated-gzip-writer": false,
       "dots/care-audit-355-offline-draft": false,
       "dots/issue-246-next-16-5-3": false,
