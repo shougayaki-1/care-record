@@ -57,9 +57,20 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async () => observeMcpTool('list_workspaces', async () => {
-      const { data, error } = await supabase.rpc('list_mcp_workspaces');
-      if (error) throw new Error(connectionError);
-      const workspaces = (data ?? []).map((item: { id: string; name: string }) => ({ id: item.id, name: item.name }));
+      let workspaces: { id: string; name: string }[];
+      try {
+        const { data, error } = await supabase.rpc('list_mcp_workspaces');
+        const rows = data === null ? [] : data;
+        if (error || !Array.isArray(rows)) throw new Error(connectionError);
+        workspaces = rows.map((item: { id?: unknown; name?: unknown } | null) => {
+          if (typeof item?.id !== 'string' || typeof item.name !== 'string') throw new Error(connectionError);
+          return { id: item.id, name: item.name };
+        });
+      } catch {
+        // The MCP SDK uses thrown error messages as tool text. Keep transport
+        // and response-decoding errors on the same public failure path.
+        throw new Error(connectionError);
+      }
       return { structuredContent: { workspaces }, content: [{ type: 'text', text: JSON.stringify({ workspaces }) }] };
     }));
 
