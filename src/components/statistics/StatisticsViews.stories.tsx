@@ -34,6 +34,9 @@ export const StaffDetails: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button', { name: '差異詳細を開く' }));
     await expect(canvas.getByRole('link', { name: '実績確認' })).toHaveAttribute('href', '/app/record/client-a?reportId=report-a');
+    const labels = canvas.getAllByText('利用者A 10/22 10:00 - 10/22 11:00');
+    await expect(labels).toHaveLength(2);
+    await expect(labels.find(node => node.checkVisibility())).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: '差異詳細を閉じる' }));
   },
 };
@@ -136,7 +139,7 @@ export const EmptyDetails: Story = {
 };
 const variance: ShiftVarianceRow = {
   id: 'shift-a', shiftId: 'shift-a', clientId: 'client-a', clientName: '利用者A', staffNames: '職員A',
-  startAt: '2026-10-22T01:00:00Z', endAt: '2026-10-22T03:00:00Z', plannedH: 2, actualH: null, diffH: null,
+  startAt: '2026-12-31T14:30:00Z', endAt: '2026-12-31T16:30:00Z', plannedH: 2, actualH: null, diffH: null,
   reportId: null, segmentId: null, actualStaffNames: '', hasStaffMismatch: false,
   actualServiceTypeName: null, hasServiceTypeMismatch: false, isUnplanned: false, isLegacyReport: false, isMonthClipped: false,
 };
@@ -146,6 +149,9 @@ export const MissingReport: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('link', { name: '実績作成' })).toHaveAttribute('href', '/app/record/client-a?shiftId=shift-a');
     await expect(canvas.getByRole('link', { name: 'シフト確認' })).toHaveAttribute('href', '/app/shifts/manage?shiftId=shift-a');
+    const labels = canvas.getAllByText('12/31 23:30 - 1/1 01:30');
+    await expect(labels).toHaveLength(2); // Desktop and mobile render the same clock.
+    await expect(labels.find(node => node.checkVisibility())).toBeVisible();
   },
 };
 export const EmptyVariance: Story = {
