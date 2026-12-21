@@ -17,6 +17,13 @@ function result(overrides = {}, outputs = {}) {
   return process.status === 0;
 }
 
+test('normal CI runs on Draft promotion as well as the default PR activity types', () => {
+  const triggers = workflow.split('\non:\n')[1].split('\npermissions:')[0];
+  assert.match(triggers, /^  pull_request:\n(?:    # [^\n]+\n)?    types: \[opened, synchronize, reopened, ready_for_review\]\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n  schedule:\n    - cron: '[^'\n]+'/);
+  assert.match(workflow, /^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\n  cancel-in-progress: true$/m);
+  assert.doesNotMatch(triggers, /pull_request_target|paths(?:-ignore)?:/);
+});
+
 test('required CI gate accepts successful checks and rejects failures and cancellations', () => {
   assert.equal(result(), true);
   for (const job of jobs) {
@@ -44,6 +51,15 @@ test('the selected Vercel contract runs inside the required scope job, without i
   const scope = workflow.split('  scope:\n')[1].split('  lint-security:\n')[0];
   assert.match(scope, /id: changes\s+run: node scripts\/ci\/classify-changes\.mjs\s+- name: Verify tracked Vercel cron and deployment settings offline\s+if: steps\.changes\.outputs\.vercelConfig == 'true'\s+run: node --test scripts\/ci\/vercel-config\.test\.mjs/);
   assert.doesNotMatch(scope, /continue-on-error/);
+});
+
+test('the required scope job rejects tracked CLI state before selecting heavy jobs', () => {
+  const scope = workflow.split('  scope:\n')[1].split('  lint-security:\n')[0];
+  assert.match(scope, /- name: Verify tracked Supabase CLI file boundary\s+if: github\.event_name == 'pull_request' \|\| github\.event_name == 'push'/);
+  assert.match(scope, /CLI_TRACKING_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}/);
+  assert.match(scope, /run: node scripts\/ci\/check-supabase-cli-tracking\.mjs --check "\$CLI_TRACKING_BASE"\s+- name: Select checks from changed files/);
+  assert.doesNotMatch(scope, /continue-on-error/);
+  assert.equal(result({ scope: 'failure' }), false);
 });
 
 test('config-only scope verification cannot be bypassed by skipping all heavyweight jobs', () => {

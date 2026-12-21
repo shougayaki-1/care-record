@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const state = vi.hoisted(() => ({
   calls: [] as string[], large: false, org: 'org',
   reportFetch: vi.fn<typeof fetch>(), reportChange: false, missingSelected: false,
   reportVersionId: '', waitForBody: null as Promise<void> | null,
+  rosterFetch: vi.fn<typeof fetch>(), showFilters: false,
 }));
 const reports = ['A', 'B', 'C'].map((id) => ({
   id, start_at: '2026-10-01T00:00:00Z', end_at: '2026-10-01T01:00:00Z',
@@ -39,14 +41,27 @@ vi.mock('@/app/actions/clients', () => ({ updateClientGoogleLink: vi.fn() }));
 vi.mock('@/lib/supabase', async () => {
   const { createClient } = await import('@supabase/supabase-js');
   const db = createClient('http://127.0.0.1:54321', 'synthetic-test-key', {
-    auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: state.reportFetch },
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: (input, init) => new URL(String(input)).pathname === '/rest/v1/clients'
+      ? state.rosterFetch(input, init) : state.reportFetch(input, init) },
   });
-  return { supabase: { from: (table: string) => table === 'reports' ? db.from(table) : state.from(table) } };
+  return { supabase: { from: (table: string) => table === 'reports' ? db.from(table)
+    : table === 'clients' ? { select: (columns: string) => columns === 'id, name'
+      ? db.from('clients').select(columns) : state.from(table).select(columns) }
+      : state.from(table) } };
 });
-vi.mock('@/hooks/useRecordQuery', () => ({ useRecordQuery: ({ queryKey }: { queryKey: string }) => ({
-  data: queryKey.startsWith('report-clients') ? reports.map((r) => r.clients) : queryKey.startsWith('report-ai-count') ? 0 : { reports: currentReports().slice(0, 50), total: currentReports().length },
-  loading: false, error: null, refresh: vi.fn(),
-}) }));
+vi.mock('@/hooks/useRecordQuery', async (original) => {
+  const actual = await original<typeof import('@/hooks/useRecordQuery')>();
+  return { useRecordQuery: (options: Parameters<typeof actual.useRecordQuery<unknown>>[0]) => {
+    const isClientRoster = options.queryKey.startsWith('report-clients');
+    // Exercise the real loader, query lifecycle and Supabase transport for this roster.
+    const roster = actual.useRecordQuery({ ...options, organizationId: isClientRoster ? options.organizationId : undefined });
+    return isClientRoster ? roster : {
+      data: options.queryKey.startsWith('report-ai-count') ? 0 : { reports: currentReports().slice(0, 50), total: currentReports().length },
+      loading: false, error: null, refresh: vi.fn(),
+    };
+  } };
+});
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: 'all', startDate: '', endDate: '', onlyPending: false,
   filterShiftId: state.shift ? 'shift' : null, order: 'asc', orderBy: 'start_at', ready: true, isExportView: true,
@@ -58,13 +73,15 @@ vi.mock('@/utils/reportZipExport', async (original) => ({
 }));
 vi.mock('@react-pdf/renderer', () => ({ pdf: state.pdf }));
 vi.mock('@/components/pdf/ServiceRecordDocument', () => ({ ServiceRecordDocument: () => null }));
-vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: () => null }));
+vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: ({ children }: { children: ReactNode }) => state.showFilters ? <>{children}</> : null }));
 vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ onToggle }: { onToggle: (id: string) => void }) => <button onClick={() => onToggle('B')}>select B</button> }));
 import ReportsClientPage from './ReportsClientPage';
 
 beforeEach(() => {
   vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = []; state.large = false; state.org = 'org';
   state.reportChange = false; state.missingSelected = false; state.reportVersionId = ''; state.waitForBody = null; state.reportFetch.mockReset();
+  state.rosterFetch.mockReset().mockImplementation(async () => Response.json(reports.map((r) => r.clients)));
+  state.showFilters = false;
   state.confirm.mockResolvedValue(true);
   state.audit.mockImplementation(async () => { state.calls.push('audit'); return { ok: true, data: undefined }; });
   state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { folderId: 'folder' } }; });
@@ -125,6 +142,102 @@ const expectNoOutput = () => {
 };
 
 describe('report export handlers', () => {
+  it('keeps all-client reports and export usable on a delayed roster network failure, then recovers the picker', async () => {
+    state.showFilters = true;
+    let finishRoster!: (response: Response) => void;
+    state.rosterFetch.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRoster = resolve; }));
+    render(<ReportsClientPage />);
+    await waitFor(() => expect(state.rosterFetch).toHaveBeenCalledOnce());
+    const rosterUrl = new URL(String(state.rosterFetch.mock.calls[0][0]));
+    expect(rosterUrl.searchParams.get('organization_id')).toBe('eq.org');
+    expect(rosterUrl.searchParams.get('deleted_at')).toBe('is.null');
+    expect(screen.getByText('検索結果: 3 件')).toBeTruthy();
+    expect(screen.getByText('利用者一覧を読み込み中')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: '利用者' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'CSV' }).disabled).toBe(false);
+
+    await act(async () => finishRoster(Response.json({ code: 'UPSTREAM_TIMEOUT', message: 'private roster network detail (invalid JWT)' }, { status: 502 })));
+    expect(screen.getByText('検索結果: 3 件')).toBeTruthy();
+    expect(screen.queryByText(/private roster network detail/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
+    expect(screen.getByLabelText('開始日')).toBeTruthy();
+    clickExport('CSV');
+    await waitFor(() => expect(state.download).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole('button', { name: '利用者一覧を再試行' }));
+    await waitFor(() => expect(state.rosterFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '利用者' }).getAttribute('aria-disabled')).toBeNull());
+    expect(screen.queryByRole('button', { name: '利用者一覧を再試行' })).toBeNull();
+  });
+
+  it.each([
+    { status: 401, code: 'PGRST303', session: true },
+    { status: 400, code: 'PGRST301', session: true },
+    { status: 400, code: 'PGRST302', session: true },
+    { status: 403, code: '42501', session: false },
+    { status: 403, code: 'FORBIDDEN', session: false },
+  ])('closes the list and aborts a pending export on a delayed real roster $status/$code', async ({ status, code, session }) => {
+    state.showFilters = true;
+    let finishRoster!: (response: Response) => void;
+    state.rosterFetch.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRoster = resolve; }));
+    let finishExport!: () => void;
+    const respond = state.reportFetch.getMockImplementation()!;
+    state.reportFetch.mockImplementationOnce((input, init) => new Promise<Response>((resolve, reject) => {
+      finishExport = () => { void respond(input, init).then(resolve, reject); };
+    }));
+    render(<ReportsClientPage />);
+    await waitFor(() => expect(state.rosterFetch).toHaveBeenCalledOnce());
+    clickExport('CSV');
+    await waitFor(() => expect(state.reportFetch).toHaveBeenCalledOnce());
+    const signal = state.reportFetch.mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    await act(async () => finishRoster(Response.json({ code, message: 'private backend details' }, { status })));
+    expect(screen.getByRole('alert').textContent).toContain(session ? '再度ログインしてください' : '利用者の一覧を取得する権限がありません');
+    expect(screen.queryByText('private backend details')).toBeNull();
+    expect(screen.queryByText('検索結果: 3 件')).toBeNull();
+    expect(screen.queryByLabelText('開始日')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '利用者一覧を再試行' })).toBeNull();
+    expect(!!screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBe(session);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finishExport());
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(state.audit).not.toHaveBeenCalled();
+    expectNoOutput();
+  });
+
+  it('keeps a confirmed same-scope roster denial through a failed retry until the roster succeeds', async () => {
+    state.rosterFetch.mockResolvedValueOnce(Response.json({ code: '42501', message: 'private details' }, { status: 403 }));
+    let finishRetry!: (response: Response) => void;
+    state.rosterFetch.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRetry = resolve; }));
+    render(<ReportsClientPage />);
+    await screen.findByText('利用者の一覧を取得する権限がありません');
+    fireEvent.focus(window);
+    await waitFor(() => expect(state.rosterFetch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
+    await act(async () => finishRetry(Response.json({ message: 'private retry error' }, { status: 502 })));
+    expect(screen.getByText('利用者の一覧を取得する権限がありません')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
+    fireEvent.focus(window);
+    await screen.findByRole('button', { name: 'CSV' });
+    expect(state.rosterFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not carry a confirmed roster denial into a new workspace', async () => {
+    state.rosterFetch.mockResolvedValueOnce(Response.json({ code: '42501', message: 'private details' }, { status: 403 }));
+    let finishNewRoster!: (response: Response) => void;
+    state.rosterFetch.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishNewRoster = resolve; }));
+    const view = render(<ReportsClientPage />);
+    await screen.findByText('利用者の一覧を取得する権限がありません');
+    state.org = 'other-org';
+    view.rerender(<ReportsClientPage />);
+    await screen.findByRole('button', { name: 'CSV' });
+    await waitFor(() => expect(state.rosterFetch).toHaveBeenCalledTimes(2));
+    expect(new URL(String(state.rosterFetch.mock.calls[1][0])).searchParams.get('organization_id')).toBe('eq.other-org');
+    expect(screen.queryByText('利用者の一覧を取得する権限がありません')).toBeNull();
+    await act(async () => finishNewRoster(Response.json([])));
+  });
+
   it.each(formats.flatMap((format) => ['A', 'B', 'C'].map((missing) => [format, missing])))('%s stops the entire export when %s has no body', async (format, missing) => {
     state.missing = missing; render(<ReportsClientPage />); clickExport(format);
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));

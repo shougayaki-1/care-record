@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -190,4 +190,48 @@ test('the CI event CLI still selects the Vercel contract if the root config was 
   const output = readFileSync(outputPath, 'utf8');
   assert.match(output, /^vercelConfig=true$/m);
   assert.match(output, /^core=false$/m);
+});
+
+test('the Ready event selects the same mandatory checks after the merge candidate changes', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'care-pr-ready-ci-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('config', 'user.name', 'CI fixture');
+  git('commit', '--allow-empty', '-qm', 'Base');
+  const base = git('rev-parse', 'HEAD');
+  const migration = 'supabase/migrations/20261221000000_fixture.sql';
+  mkdirSync(join(cwd, 'supabase/migrations'), { recursive: true });
+  writeFileSync(join(cwd, migration), '-- Path-only CI fixture; never executed.\n');
+  git('add', migration);
+  git('commit', '-qm', 'Synthetic migration change');
+  const head = git('rev-parse', 'HEAD');
+  const tree = git('rev-parse', 'HEAD^{tree}');
+  const draftMerge = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'Draft candidate');
+  const readyMerge = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'Ready candidate');
+  assert.notEqual(draftMerge, readyMerge);
+
+  const eventPath = join(cwd, 'event.json');
+  const entry = realpathSync(fileURLToPath(new URL('./classify-changes.mjs', import.meta.url)));
+  function scope(action, draft, merge) {
+    const outputPath = join(cwd, action + '.txt');
+    git('checkout', '-q', '--detach', merge);
+    writeFileSync(eventPath, JSON.stringify({
+      action,
+      pull_request: { draft, base: { sha: base }, head: { sha: head }, merge_commit_sha: merge },
+    }));
+    execFileSync(process.execPath, [entry], { cwd, env: {
+      ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath,
+      GITHUB_REF: 'refs/pull/1/merge', GITHUB_SHA: merge,
+    } });
+    return readFileSync(outputPath, 'utf8');
+  }
+
+  const ready = scope('ready_for_review', false, readyMerge);
+  assert.equal(ready, scope('opened', true, draftMerge));
+  for (const selected of ['core', 'database', 'databaseUpgrade', 'e2eCritical', 'secretScan']) {
+    assert.match(ready, new RegExp('^' + selected + '=true$', 'm'), selected);
+  }
 });

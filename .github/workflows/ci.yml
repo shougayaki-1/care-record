@@ -2,6 +2,8 @@ name: Continuous integration
 
 on:
   pull_request:
+    # Draft promotion can replace the synthetic merge candidate at the same head.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -47,6 +49,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Verify tracked Supabase CLI file boundary
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          CLI_TRACKING_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci/check-supabase-cli-tracking.mjs --check "$CLI_TRACKING_BASE"
       - name: Select checks from changed files
         id: changes
         run: node scripts/ci/classify-changes.mjs

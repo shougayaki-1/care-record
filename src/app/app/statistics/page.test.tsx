@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { getStatisticsData } from '@/app/actions/statistics';
+
+const mocks = vi.hoisted(() => ({
+    getStatisticsData: vi.fn<typeof getStatisticsData>(),
+    holdDeferred: false,
+    lastDeferred: undefined as unknown,
+}));
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/context/WorkspaceContext', () => ({
+    useWorkspace: () => ({ currentOrg: { id: 'org-a' }, loading: false }),
+}));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/app/actions/statistics', () => ({ getStatisticsData: mocks.getStatisticsData }));
+vi.mock('react', async importOriginal => {
+    const react = await importOriginal<typeof import('react')>();
+    return {
+        ...react,
+        // Make an otherwise scheduler-dependent deferred frame observable.
+        useDeferredValue: <T,>(value: T): T => {
+            const deferred = react.useDeferredValue(value);
+            react.useLayoutEffect(() => {
+                if (!mocks.holdDeferred) mocks.lastDeferred = deferred;
+            }, [deferred]);
+            return mocks.holdDeferred && mocks.lastDeferred !== undefined ? mocks.lastDeferred as T : deferred;
+        },
+    };
+});
+
+import StatisticsPage from './page';
+
+type StatisticsReply = Awaited<ReturnType<typeof getStatisticsData>>;
+
+function fixture(staffName: string, clientName: string, month = '2026-12', preview = false): StatisticsReply {
+    return {
+        ok: true,
+        data: {
+            shiftsWithLinks: [{
+                id: 'shift', start_at: `${month}-04T03:00:00Z`, end_at: `${month}-04T05:00:00Z`,
+                status: 'published', client_id: 'client', clients: { name: clientName },
+                shift_staffs: [{ staff_id: 'staff', staffs: { name: staffName } }],
+                shift_segments: [], report_shifts: [],
+            }],
+            reports: [], premiumTypes: [], internalWorkRecords: [],
+            ...(preview && { staffIdentityPreviewEnabled: true as const }),
+        },
+    };
+}
+
+function deferredReply() {
+    let resolve!: (result: StatisticsReply) => void;
+    const promise = new Promise<StatisticsReply>(done => { resolve = done; });
+    return { promise, resolve };
+}
+
+const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'CSVダウンロード' });
+const csvHeader = '氏名,予定時間(h),実績時間(h),サービス(h),移動(h),内勤(h),差異(h),承認待ち件数,差戻し件数';
+const expectedCsv = (name: string) => `\uFEFF${csvHeader}\n"${name}",2.00,0.00,0.00,0.00,0.00,-2.00,0,0`;
+const bytes = (blob: Blob) => new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+        const bytes = new Uint8Array(reader.result as ArrayBuffer);
+        resolve(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes));
+    };
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(blob);
+});
+
+let files: Array<{ name: string; blob: Blob }>;
+beforeEach(() => {
+    files = [];
+    mocks.holdDeferred = false;
+    mocks.lastDeferred = undefined;
+    mocks.getStatisticsData.mockReset();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 18, 12));
+    const blobs = new Map<string, Blob>();
+    const createObjectURL = (blob: Blob) => {
+        const url = `blob:statistics-test-${blobs.size}`;
+        blobs.set(url, blob);
+        return url;
+    };
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+        files.push({ name: this.download, blob: blobs.get(this.href)! });
+    });
+});
+afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+describe('statistics CSV UI snapshot', () => {
+    it('does not export another tab until its displayed rows catch up, then keeps exact CSV format', async () => {
+        mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A'));
+        const page = render(<StatisticsPage />);
+        await screen.findAllByText('職員A');
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        fireEvent.click(exportButton());
+        expect(files[0].name).toBe('稼働集計_2026-12_スタッフ別.csv');
+        expect(await bytes(files[0].blob)).toBe(expectedCsv('職員A'));
+
+        mocks.holdDeferred = true;
+        fireEvent.click(screen.getByRole('tab', { name: '利用者別' }));
+        expect(screen.getByRole('tab', { name: '利用者別' }).getAttribute('aria-selected')).toBe('true');
+        expect(exportButton().disabled).toBe(true);
+        fireEvent.click(exportButton());
+        expect(files).toHaveLength(1);
+        expect(screen.queryAllByText('職員A')).toHaveLength(0);
+
+        mocks.holdDeferred = false;
+        page.rerender(<StatisticsPage />);
+        await screen.findAllByText('利用者A');
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        fireEvent.click(exportButton());
+        expect(files[1].name).toBe('稼働集計_2026-12_利用者別.csv');
+        expect(await bytes(files[1].blob)).toBe(expectedCsv('利用者A'));
+    });
+
+    it('does not export rows from the old month or a late request after switching months', async () => {
+        const january = deferredReply();
+        const february = deferredReply();
+        mocks.getStatisticsData
+            .mockResolvedValueOnce(fixture('旧月の職員', '旧月の利用者'))
+            .mockImplementationOnce(() => january.promise)
+            .mockImplementationOnce(() => february.promise);
+        render(<StatisticsPage />);
+        await screen.findAllByText('旧月の職員');
+
+        mocks.holdDeferred = true;
+        fireEvent.change(screen.getByLabelText('対象月'), { target: { value: '2027-01' } });
+        expect(exportButton().disabled).toBe(true);
+        fireEvent.click(exportButton());
+        expect(files).toHaveLength(0);
+        expect(screen.queryAllByText('旧月の職員')).toHaveLength(0);
+        await waitFor(() => expect(mocks.getStatisticsData).toHaveBeenCalledTimes(2));
+
+        mocks.holdDeferred = false;
+        fireEvent.change(screen.getByLabelText('対象月'), { target: { value: '2027-02' } });
+        await waitFor(() => expect(mocks.getStatisticsData).toHaveBeenCalledTimes(3));
+        await act(async () => february.resolve(fixture('新しい月の職員', '新しい月の利用者', '2027-02')));
+        await screen.findAllByText('新しい月の職員');
+        await act(async () => january.resolve(fixture('遅れて返った職員', '遅れて返った利用者', '2027-01')));
+        expect(screen.queryAllByText('遅れて返った職員')).toHaveLength(0);
+        expect(exportButton().disabled).toBe(false);
+        fireEvent.click(exportButton());
+        expect(files).toHaveLength(1);
+        expect(files[0].name).toBe('稼働集計_2027-02_スタッフ別.csv');
+        expect(await bytes(files[0].blob)).toBe(expectedCsv('新しい月の職員'));
+    });
+    it('keeps the optional staff-ID view non-exportable and waits for the legacy view on exit', async () => {
+        mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A', '2026-12', true));
+        const page = render(<StatisticsPage />);
+        const preview = await screen.findByRole('button', { name: '職員ID別の試算' });
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+
+        fireEvent.click(preview);
+        expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
+        await waitFor(() => expect(preview.getAttribute('aria-pressed')).toBe('true'));
+        await screen.findAllByText('職員A');
+
+        mocks.holdDeferred = true;
+        fireEvent.click(preview);
+        expect(exportButton().disabled).toBe(true);
+        fireEvent.click(exportButton());
+        expect(files).toHaveLength(0);
+
+        mocks.holdDeferred = false;
+        page.rerender(<StatisticsPage />);
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        fireEvent.click(exportButton());
+        expect(await bytes(files[0].blob)).toBe(expectedCsv('職員A'));
+    });
+});

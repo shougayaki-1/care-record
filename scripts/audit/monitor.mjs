@@ -29,8 +29,9 @@ try {
     }
   } finally { await reader.cancel(); }
   const result = JSON.parse(Buffer.concat(chunks).toString());
-  if (response.ok && result.ok === true && result.category === 'archive_current') process.exit(0);
-  if (['archive_stale', 'archive_incomplete'].includes(result.category)) category = result.category;
+  if (response.status === 200 && result?.ok === true && result.critical === false && result.category === 'archive_current') process.exit(0);
+  if (response.status === 503 && result?.ok === false && result.critical === true
+    && ['archive_stale', 'archive_incomplete'].includes(result.category)) category = result.category;
 } catch { /* Fixed category only. */ }
 try {
   if (!webhook || !['staging', 'production'].includes(environment)) throw new Error();

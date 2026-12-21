@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { adapters, outcomeQueue, rpcCalls } from './fixtures/mcp-form-sdk.mjs';
+
+const organization = '00000000-0000-4000-8000-000000000001';
+const workspace = { id: organization, name: '合成事業所' };
+const nonMember = { id: '00000000-0000-0000-0000-000000000002', name: '別の合成事業所' };
+const workspaceCall = ['list_mcp_workspaces'];
+const staffCall = ['get_mcp_self_staff_names', { p_organization_id: organization }];
+const connectionError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
+
+test('the tracked form entry distinguishes denied membership from unavailable results', async t => {
+  const sdk = new URL('./fixtures/mcp-form-sdk.mjs', import.meta.url).href;
+  const replacements = new Map([
+    ['jsr:@supabase/functions-js/edge-runtime.d.ts', new URL('./fixtures/deno-types.mjs', import.meta.url).href],
+    ['npm:@modelcontextprotocol/server@^2.0.0', sdk],
+    ['npm:@supabase/server@^1.6.0', sdk],
+    ['npm:zod@^4.3.6', import.meta.resolve('zod')],
+  ]);
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (replacements.has(specifier)) return { shortCircuit: true, url: replacements.get(specifier) };
+      assert.doesNotMatch(specifier, /^(npm:|jsr:|https?:)/);
+      return nextResolve(specifier, context);
+    },
+  });
+  t.after(() => hook.deregister());
+  t.mock.method(globalThis, 'fetch', () => { throw new Error('synthetic_network_forbidden'); });
+  t.mock.method(console, 'info', () => {});
+  let handle;
+  const priorDeno = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
+  Object.defineProperty(globalThis, 'Deno', { configurable: true, value: {
+    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return undefined; } },
+    serve: handler => { assert.equal(handle, undefined); handle = handler; },
+  } });
+  t.after(() => {
+    if (priorDeno) Object.defineProperty(globalThis, 'Deno', priorDeno);
+    else delete globalThis.Deno;
+  });
+
+  await import('../../supabase/functions/care-record-mcp/index.ts');
+  assert.deepEqual(adapters, ['user', 'oauth']);
+
+  function invoke(outcomes) {
+    assert.equal(outcomeQueue.length, 0);
+    outcomeQueue.push(...outcomes);
+    return handle(new Request('https://fixture.invalid/mcp', {
+      method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'get_record_form', arguments: { organization_id: organization } } }),
+    }));
+  }
+  async function reject(outcomes, message) {
+    const before = rpcCalls.length;
+    await assert.rejects(invoke(outcomes), { message });
+    assert.deepEqual(rpcCalls.slice(before), outcomes.length === 1 ? [workspaceCall] : [workspaceCall, staffCall]);
+    assert.equal(outcomeQueue.length, 0);
+  }
+
+  await t.test('a valid membership still permits exactly the own-staff hint lookup and publishes the same form', async () => {
+    for (const names of [['合成職員'], null]) {
+      const before = rpcCalls.length;
+      const response = await invoke([{ data: [nonMember, workspace] }, { data: names }]);
+      const { result } = await response.json();
+      assert.deepEqual(rpcCalls.slice(before), [workspaceCall, staffCall]);
+      assert.deepEqual(result.structuredContent.self_staff_names, names ?? []);
+      assert.ok(result.structuredContent.form.length && result.structuredContent.expected_inputs.length);
+      assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    }
+  });
+  await t.test('missing membership remains a specific denial with no staff lookup', async () => {
+    for (const data of [[nonMember], [], null]) {
+      await reject([{ data }], 'この事業所へのアクセス権がありません');
+    }
+  });
+  await t.test('invalid workspace results and transport failures stop before staff lookup', async () => {
+    for (const reply of [{ data: {} }, { data: [null, workspace] }, { data: [{ id: organization }] },
+      { data: [{ id: 'invalid-id', name: '不正な形式' }, workspace] },
+      { reject: 'synthetic_workspace_detail' }, { error: { message: 'synthetic_workspace_error' } }]) {
+      await reject([reply], connectionError);
+    }
+  });
+  await t.test('invalid own-staff hint results and transport failures do not produce a successful form', async () => {
+    for (const reply of [{ data: {} }, { data: [null] }, { reject: 'synthetic_staff_detail' },
+      { error: { message: 'synthetic_staff_error' } }]) {
+      await reject([{ data: [workspace] }, reply], connectionError);
+    }
+  });
+});

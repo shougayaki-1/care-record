@@ -156,15 +156,37 @@ def read_bounded(path):
     return contents
 
 
+class CutoverArgumentParser(argparse.ArgumentParser):
+    def error(self, _message):
+        # argparse may include raw arguments or file paths in its default error.
+        self.exit(2, "staging_audit_recovery_arguments_invalid\n")
+
+
+class MetadataInputUnavailable(ValueError):
+    pass
+
+
+def read_cli_metadata(path, fixed_status):
+    try:
+        return read_bounded(path)
+    except (OSError, ValueError):
+        raise MetadataInputUnavailable(fixed_status) from None
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CutoverArgumentParser(description=__doc__)
     parser.add_argument("binding", type=Path)
     parser.add_argument("release", type=Path)
     parser.add_argument("capture_query", type=Path)
     parser.add_argument("--execution-approval", type=Path)
     args = parser.parse_args()
-    sql, release_sha = compile_guard(read_bounded(args.binding), read_bounded(args.release),
-                                     MANUAL.read_bytes(), read_bounded(args.capture_query), datetime.now(timezone.utc))
+    sql, release_sha = compile_guard(
+        read_cli_metadata(args.binding, "staging_audit_recovery_binding_input_unavailable"),
+        read_cli_metadata(args.release, "staging_audit_recovery_release_input_unavailable"),
+        MANUAL.read_bytes(),
+        read_cli_metadata(args.capture_query, "staging_audit_recovery_capture_query_input_unavailable"),
+        datetime.now(timezone.utc),
+    )
     if args.execution_approval:
         check_execution_approval(read_bounded(args.execution_approval), sql, release_sha)
     # Standard output without approval is a review candidate only. Even an
@@ -175,5 +197,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except MetadataInputUnavailable as error:
+        sys.exit(str(error))
     except (ValueError, TypeError, AttributeError, OSError, KeyError):
         sys.exit("staging_audit_recovery_compile_rejected")

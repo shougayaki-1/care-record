@@ -269,10 +269,13 @@ const unresolvedLabels: Record<StaffSource, string> = {
 };
 
 const byName = (name: string): StatisticsGroup => ({ key: name, name });
+function hasVisibleStaffName(name: string | undefined): name is string {
+  return typeof name === 'string' && name.trim().length > 0;
+}
 function byVerifiedStaff(source: StaffSource, staffId: string | null | undefined, visibleName: string | undefined) {
   // Visibility of the existing joined staff relation is required. Profile IDs,
   // handwritten names and hidden/raw foreign keys must never create an identity.
-  if (visibleName && typeof staffId === 'string' && staffId.length > 0 && staffId.trim() === staffId) {
+  if (hasVisibleStaffName(visibleName) && typeof staffId === 'string' && staffId.length > 0 && staffId.trim() === staffId) {
     return { key: `staff:${staffId}`, name: visibleName, identity: 'resolved' } satisfies StatisticsGroup;
   }
   return { key: `unresolved:${source}`, name: unresolvedLabels[source], identity: 'unresolved' } satisfies StatisticsGroup;
@@ -386,7 +389,7 @@ export function aggregateByTab({
           if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
           addDetailItem(group.key, {
             id: `planned-${shift.id}-${staffIdentityPreview ? index : group.key}`,
-            ...(group.identity === 'unresolved' && previewName && { unresolvedStaffName: previewName }),
+            ...(group.identity === 'unresolved' && hasVisibleStaffName(previewName) && { unresolvedStaffName: previewName }),
             kind: 'planned',
             clientName: clientName ?? '—',
             clientId: shift.client_id,
@@ -445,7 +448,7 @@ export function aggregateByTab({
         if (clipped) addStaffSlot(staffReportsMap, group.key, clipped.start_at, clipped.end_at);
         addDetailItem(group.key, {
           id: `actual-${report.id}-${detailSuffix}`,
-          ...(unresolvedStaffName && { unresolvedStaffName }),
+          ...(hasVisibleStaffName(unresolvedStaffName) && { unresolvedStaffName }),
           kind: 'actual',
           clientName: clientName ?? '—',
           clientId: report.client_id,
@@ -501,9 +504,10 @@ export function aggregateByTab({
         if (hours <= 0) return;
         addHours(group, 'actual', hours, { internalHours: hours });
         addStatusCount(group.key, record.status);
+        const staffName = record.staffs?.name;
         addDetailItem(group.key, {
           id: `internal-${record.id}`,
-          ...(group.identity === 'unresolved' && record.staffs?.name && { unresolvedStaffName: record.staffs.name }),
+          ...(group.identity === 'unresolved' && hasVisibleStaffName(staffName) && { unresolvedStaffName: staffName }),
           kind: 'internal',
           clientName: record.title,
           startAt: record.start_at,

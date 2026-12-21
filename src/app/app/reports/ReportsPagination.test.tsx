@@ -168,6 +168,23 @@ describe('report pagination integration', () => {
     expect(state.loadPage).toHaveBeenLastCalledWith(expect.objectContaining({ filterStatus: 'approved' }), 0, expect.any(AbortSignal));
   });
 
+  it('moves to the nearest valid page after the last page disappears', async () => {
+    await start();
+    for (let page = 1; page <= 10; page++) {
+      click('次へ');
+      await screen.findByRole('button', { name: `report-${page * 50 + 1}` });
+    }
+    state.loadPage.mockClear();
+    state.loadPage.mockImplementation(async (_filters, page: number) => ({
+      reports: reports.slice(page * 50, Math.min(page * 50 + 50, 500)), total: 500,
+    }));
+    await act(async () => { await Promise.all([...state.listeners].map((listener) => listener())); });
+    await screen.findByRole('button', { name: 'report-500' });
+    expect(screen.getByText('10 / 10 ページ')).toBeTruthy();
+    expect(screen.getByText('検索結果: 500 件')).toBeTruthy();
+    expect(state.loadPage.mock.calls.map(([, page]) => page)).toEqual([10, 9]);
+  });
+
   it.each(['refresh', 'filter'] as const)('aborts a pending bulk confirmation when %s invalidates the selection', async (invalidation) => {
     let answer!: (value: boolean) => void;
     state.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
