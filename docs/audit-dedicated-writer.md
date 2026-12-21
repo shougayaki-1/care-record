@@ -124,3 +124,15 @@ Cron 認証通過後に専用 WIF 経路で例外が起きた場合、サーバ�
 
 認証前の拒否や通常の未保全判定では出力しない。分類だけで原因を断定せず、
 配備設定と照合する。認証要件や許可先は緩めない。
+
+## 初回保存前の独立読取試験
+
+`audit-monitor-preflight.yml` は GitHub ホストからの手動試験専用。main のみに
+制限した専用 Environment `production-audit-preflight` に試験用配備と同じ
+一時認証値を `AUDIT_PREFLIGHT_SECRET` として設定する。通常の Cron 認証値は使わない。
+レビュー済み main の SHA をリポジトリ変数 `AUDIT_PREFLIGHT_REVIEWED_SHA` と
+入力 `reviewed_sha` の両方に指定する。配備の SHA と書込停止を実施者が照合する。
+試験後に一時シークレットと変数を解除する。スキップは成功に含めない。
+
+成功は固定 HTTPS 宛先で認証済みの未完了応答を確認できたことだけを示す。
+保存完了、Vercel Cron の実入口、毎時監視、通知到達は別途検証する。
