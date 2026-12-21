@@ -86,6 +86,57 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
     }
   }
 
+  await t.test('shift search explains conflicting assignment filters only when reads are enabled', async () => {
+    const gateRpc = 'check_mcp_shift_read';
+    const listRpc = 'list_mcp_shifts';
+    const args = { organization_id: organization, start_date: '2026-12-20', end_date: '2026-12-20' };
+    const request = filters => handle(new Request('https://mcp-shift-read.invalid/', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'list_shifts', arguments: { ...args, ...filters } } }),
+    }));
+    const page = { shifts: [], has_more: false, limit: 50, offset: 0 };
+    const gate = { name: gateRpc, args: { p_organization_id: organization } };
+    const conflicting = { unassigned: true, staff_id: staff };
+    try {
+      results.set(gateRpc, false);
+      const blockedCount = rpcCalls.length;
+      await assert.rejects(request(conflicting), { message: connectionError });
+      assert.deepEqual(rpcCalls.slice(blockedCount), [gate]);
+
+      results.set(gateRpc, true);
+      failures.set(listRpc, { error: { code: '22023', message: 'SYNTHETIC_CONFLICTING_FILTERS' } });
+      const conflictCount = rpcCalls.length;
+      await assert.rejects(request(conflicting), {
+        message: '未割当のシフトを検索する場合は、スタッフIDを指定しないでください。',
+      });
+      assert.deepEqual(rpcCalls.slice(conflictCount), [gate]);
+      failures.delete(listRpc);
+
+      results.set(listRpc, page);
+      for (const [filters, staffId, unassigned] of [
+        [{ staff_id: staff }, staff, false],
+        [{ unassigned: true }, null, true],
+      ]) {
+        const count = rpcCalls.length;
+        const response = await request(filters);
+        assert.equal(response.status, 200);
+        const { result } = await response.json();
+        assert.deepEqual(rpcCalls.slice(count), [gate, { name: listRpc, args: {
+          p_organization_id: organization, p_start: args.start_date, p_end: args.end_date,
+          p_client_id: null, p_staff_id: staffId, p_unassigned: unassigned,
+          p_sync_status: null, p_limit: 50, p_offset: 0,
+        } }]);
+        assert.deepEqual(result.structuredContent, page);
+        assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(page) }]);
+      }
+    } finally {
+      results.delete(gateRpc);
+      results.delete(listRpc);
+      failures.delete(listRpc);
+    }
+  });
+
   await t.test('availability defaults and the unresolved suitability fields are preserved', async () => {
     const availability = {
       candidates: [{ staff_id: staff, name: '合成スタッフ', overlap: false, assigned_to_client: null,

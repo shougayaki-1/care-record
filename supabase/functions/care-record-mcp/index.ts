@@ -544,6 +544,9 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async (args) => observeMcpTool('list_shifts', async () => {
       const { data: enabled, error: checkError } = await supabase.rpc('check_mcp_shift_read', { p_organization_id: args.organization_id });
       if (checkError || enabled !== true) throw new Error(connectionError);
+      if (args.unassigned && args.staff_id) {
+        throw new Error('未割当のシフトを検索する場合は、スタッフIDを指定しないでください。');
+      }
       const { data, error } = await supabase.rpc('list_mcp_shifts', {
         p_organization_id: args.organization_id, p_start: args.start_date, p_end: args.end_date,
         p_client_id: args.client_id ?? null, p_staff_id: args.staff_id ?? null, p_unassigned: args.unassigned,
