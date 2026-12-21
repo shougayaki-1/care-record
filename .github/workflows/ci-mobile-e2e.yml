@@ -1,8 +1,11 @@
-name: Disposable full Mobile E2E shard
+name: Disposable full E2E shard
 
 on:
   workflow_call:
     inputs:
+      project:
+        type: string
+        default: mobile-chrome
       shard:
         required: true
         type: string
@@ -23,7 +26,7 @@ env:
 
 jobs:
   mobile:
-    name: Local Supabase and Mobile Chrome
+    name: Local Supabase and ${{ inputs.project }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -43,13 +46,14 @@ jobs:
         with:
           # Only compiler caches travel between runners, never a build, database or user state.
           path: .next/cache
-          key: next-e2e-${{ runner.os }}-node24-mobile-chrome-${{ hashFiles('package-lock.json') }}-part${{ inputs.shard }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          key: next-e2e-${{ runner.os }}-node24-${{ inputs.project }}-${{ hashFiles('package-lock.json') }}-part${{ inputs.shard }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
           restore-keys: |
-            next-e2e-${{ runner.os }}-node24-mobile-chrome-${{ hashFiles('package-lock.json') }}-
+            next-e2e-${{ runner.os }}-node24-${{ inputs.project }}-${{ hashFiles('package-lock.json') }}-
             next-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}-
       - name: Run one shard and emit compact coverage
         id: evidence
         env:
+          SHARD_PROJECT: ${{ inputs.project }}
           MOBILE_SHARD: ${{ inputs.shard }}
         run: |
           set -e
