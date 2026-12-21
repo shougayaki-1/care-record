@@ -38,6 +38,12 @@ export function comparePrScopes(paths) {
     return { reason: 'diff unavailable or empty; recommend full scope', legacy: null, candidate: fullPrScope() };
   }
 
+  // Legacy uses Git's default line/quoting format rather than raw NUL-delimited paths.
+  // Do not claim parity for any name whose representation could differ.
+  if (paths.some(path => /[^\x20-\x7e]|["\\]/u.test(path))) {
+    return { reason: 'legacy filename quoting is ambiguous; recommend full scope', legacy: null, candidate: fullPrScope() };
+  }
+
   const legacy = classifyFiles(paths, prEvent);
   if (!paths.every(hasKnownScope)) {
     return { reason: 'unclassified path; recommend full scope', legacy, candidate: fullPrScope() };

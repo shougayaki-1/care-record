@@ -270,3 +270,24 @@ test('git paths with log control characters cannot appear in the report', (t) =>
   assert.doesNotMatch(summary, /untrusted|name\.md/);
   assert.match(summary, /recommend full scope/);
 });
+
+test('a real Git C-quoted filename makes legacy comparison inconclusive', (t) => {
+  const name = 'docs/雪.md';
+  const fixture = makeMerge(t, (_git, cwd) => {
+    mkdirSync(join(cwd, 'docs'));
+    writeFileSync(join(cwd, name), '');
+  });
+  assert.deepEqual(readVerifiedPrPaths(fixture, fixture.checkout), [name]);
+  const quoted = execFileSync('git', ['-c', 'core.quotePath=true', 'diff', '--no-renames',
+    '--name-only', fixture.baseSha, 'HEAD'], {
+    cwd: fixture.checkout, env: fixture.env, encoding: 'utf8',
+  }).trim();
+  assert.match(quoted, /^"docs\//);
+  assert.notEqual(quoted, name);
+  for (const unconfirmed of [name, 'docs/has"quote.md', 'docs/has\\backslash.md']) {
+    const { legacy, candidate, reason } = comparePrScopes([unconfirmed, 'docs/testing.md']);
+    assert.equal(legacy, null);
+    assert.match(reason, /quoting is ambiguous/);
+    for (const key of full) assert.equal(candidate[key], true, key);
+  }
+});
