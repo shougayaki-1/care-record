@@ -118,7 +118,8 @@
       "dots/issue-150-staging-manual-adapter": false,
       "dots/issue-395-mobile-shards": false,
       "dots/issue-395-draft-ci-shadow": false,
-      "chore/batch-merge-20261221": false
+      "chore/batch-merge-20261221": false,
+      "dots/issue-395-e2e-shard-evidence": false
     }
   }
 }
