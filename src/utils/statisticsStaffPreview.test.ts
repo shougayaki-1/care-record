@@ -114,4 +114,50 @@ describe('staff ID statistics preview', () => {
     expect(JSON.stringify(data)).not.toMatch(/withheld-id|推測しない/);
   });
 
+  it('never treats whitespace-only joined names as confirmed, while preserving every source total', () => {
+    const shifts = {
+      ...makeShift('shift-whitespace', 'staff-a', 'blank-planned-id'),
+      ...nineHours,
+      shift_staffs: [{ staff_id: 'staff-a', staffs: { name: '職員A' } },
+        { staff_id: 'blank-planned-id', staffs: { name: ' \u3000' } }],
+    };
+    const reports = {
+      ...makeReport('report-whitespace', 'staff-a', 'blank-actual-id'),
+      ...nineHours,
+      report_actual_staffs: [{ staff: { id: 'staff-a', name: '職員A' } },
+        { staff: { id: 'blank-actual-id', name: '\t ' } }],
+    };
+    const input: Input = {
+      ...emptyInput,
+      rawShifts: [shifts],
+      rawReports: [reports, {
+        ...makeReport('blank-manual-hint'),
+        report_values: [{ data: { _helpers: ['\u3000'] } }],
+      }],
+      internalWorkRecords: [{
+        ...sixHours, id: 'blank-internal', title: '合成内勤', work_hours: 2, status: 'pending',
+        staff_id: 'blank-internal-id', staffs: { name: '\n ' },
+      }],
+    };
+    const { data, overtimeReference } = preview(input).byStaff;
+    const findRow = (key: string) => data.rows.find(row => getStatisticsRowKey(row) === key);
+    expect(findRow('staff:staff-a')).toMatchObject({ plannedHours: 9, actualHours: 9, staffIdentity: 'resolved' });
+    expect(findRow('unresolved:planned')).toMatchObject({ plannedHours: 9, staffIdentity: 'unresolved' });
+    expect(findRow('unresolved:actual')).toMatchObject({ actualHours: 15, staffIdentity: 'unresolved' });
+    expect(findRow('unresolved:internal')).toMatchObject({ internalHours: 2, staffIdentity: 'unresolved' });
+    expect(data.rows).toHaveLength(4);
+    for (const source of ['planned', 'actual', 'internal']) {
+      const key = `unresolved:${source}`;
+      expect(data.detailItemsPerStaff[key].every(item => item.unresolvedStaffName === undefined)).toBe(true);
+      expect(data.premiumComparisonPerStaff[key]).toBeUndefined();
+      expect(overtimeReference?.byStaff.has(key)).toBe(false);
+    }
+    expect(overtimeReference?.byStaff.get('staff:staff-a')?.get('overtime')?.daily)
+      .toEqual({ planned: 60, actual: 60 });
+    expect(JSON.stringify(data)).not.toMatch(/blank-(planned|actual|internal)-id/);
+    const legacy = aggregateStatisticsForDisplay(input);
+    expect(legacy.byStaff.data.rows.some(row => row.name === ' \u3000')).toBe(true);
+    expect(preview(input).byClient).toEqual(legacy.byClient);
+  });
+
 });
