@@ -157,7 +157,7 @@ function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
     organizationId, reports: selectedReports, selected, filterShiftId, loadAllReports: loadAll,
     verifySelectedReports: verifySelected, getOperationSignal,
   });
-  const controlsDisabled = loading || invalidPage || selectingAll || processing || exporting;
+  const controlsDisabled = loading || loadError != null || invalidPage || selectingAll || processing || exporting;
 
   const handleSelectAllClick = async (checked: boolean) => {
     if (controlsDisabled) return;
@@ -266,7 +266,9 @@ function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
   if (filterShiftId) headerTitle = "シフト内の記録";
   if (isExportView) headerTitle = "帳票・出力";
 
-  if (loadError != null) return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <Button onClick={() => void fetchReports()}>再試行</Button>}>{getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
+  if (loadError != null && needsActionRecovery(loadError)) {
+    return <PageLayout><PageBody><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
+  }
   const canApproveRecords = checkRecordPermission(currentOrg.effectivePermissions, 'approve', true);
   const canDeleteRecords = checkRecordPermission(currentOrg.effectivePermissions, 'delete', true);
 
@@ -303,7 +305,7 @@ function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
            <Box sx={{ p: 2, mb: 2, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
                <Box>
                    <Typography variant="body1" fontWeight="bold">
-                       {selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
+                       {loadError != null ? '検索結果を表示できません' : selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
                </Box>
                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent={{ xs: 'flex-start', sm: 'flex-end' }}>
@@ -336,7 +338,11 @@ function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
                </Box>
            )}
 
-           {loading || invalidPage ? <CircularProgress /> : (
+           {loadError != null ? (
+             <Alert severity="error" action={<Button onClick={() => void fetchReports()}>再試行</Button>}>
+               {getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}
+             </Alert>
+           ) : loading || invalidPage ? <CircularProgress /> : (
              <>
              <RecordListTable
                rows={listRows}

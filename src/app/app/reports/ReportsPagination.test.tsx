@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { ActionResultError } from '@/utils/actionResult';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 import type { Report } from '@/utils/reportExportData';
 import type { RecordListRow } from '@/components/record/RecordListTable';
@@ -11,6 +13,7 @@ const state = vi.hoisted(() => ({
   loadAll: vi.fn(), revalidate: vi.fn(),
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
+  isExportView: false,
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
@@ -41,11 +44,11 @@ vi.mock('@/utils/reportListData', async (original) => ({
 }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
-  filterShiftId: null, order: 'asc', orderBy: 'start_at', ready: true, isExportView: false,
+  filterShiftId: null, order: 'asc', orderBy: 'start_at', ready: true, isExportView: state.isExportView,
   setFilterClientId: vi.fn(), setFilterStatus: vi.fn(), setStartDate: vi.fn(), setEndDate: vi.fn(),
   setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
 }) }));
-vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: () => null }));
+vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll }: {
   rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void;
 }) => (<>
@@ -74,6 +77,7 @@ const start = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.scope = 'all';
+  state.isExportView = false;
   state.listeners.clear(); state.revalidate.mockResolvedValue(undefined);
   state.loadCount.mockResolvedValue(0);
   state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: reports.slice(page * 50, page * 50 + 50), total: reports.length }));
@@ -101,6 +105,37 @@ describe('report pagination integration', () => {
       expect(screen.queryByRole('alert')).toBeNull();
       expect(console.error).toHaveBeenCalled();
     }
+  });
+
+  it('keeps export filters available with a failed result, but never enables export before recovery', async () => {
+    state.isExportView = true;
+    state.loadPage.mockRejectedValueOnce(new Error('synthetic network details'));
+    render(<ReportsClientPage />);
+    expect((await screen.findByRole('alert')).textContent).toContain('記録の読み込みに失敗しました');
+    expect(screen.getByText('検索結果を表示できません')).toBeTruthy();
+    expect(screen.queryByText('検索結果: 0 件')).toBeNull();
+    expect(screen.queryByText('synthetic network details')).toBeNull();
+    expect(screen.getByLabelText('開始日')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '検索' })).toBeTruthy();
+    for (const name of ['CSV', '交通費精算CSV', 'PDF', '全件帳票作成']) {
+      const button = screen.getByRole<HTMLButtonElement>('button', { name });
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(state.loadAll).not.toHaveBeenCalled();
+    click('再試行');
+    await screen.findByRole('button', { name: 'report-1' });
+    expect(screen.getByText('検索結果: 501 件')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'CSV' }).disabled).toBe(false);
+  });
+
+  it('still replaces the list with session recovery when authentication is required', async () => {
+    state.isExportView = true;
+    state.loadPage.mockRejectedValueOnce(new ActionResultError('SESSION_EXPIRED', '再ログインが必要です'));
+    render(<ReportsClientPage />);
+    expect((await screen.findByRole('alert')).textContent).toContain('再ログインが必要です');
+    expect(screen.queryByRole('button', { name: '検索' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
   });
 
   it('reaches record 501 and sends earlier and later selections once in table order for the existing bulk action', async () => {
