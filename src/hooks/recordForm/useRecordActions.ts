@@ -91,8 +91,11 @@ export function useRecordActions({
       }
     }
     template.forEach(item => {
+      if (!item.required) return;
       const val = answers[item.id];
-      if (item.required && (!val || (Array.isArray(val) && val.length === 0))) ne[item.id] = '必須項目です';
+      // A restored number is as complete as the string typed into the input.
+      const isEnteredZero = item.type === 'number' && val === 0;
+      if ((!val && !isEnteredZero) || (Array.isArray(val) && val.length === 0)) ne[item.id] = '必須項目です';
     });
     applyUi({ errors: ne });
     return Object.keys(ne).length === 0;
