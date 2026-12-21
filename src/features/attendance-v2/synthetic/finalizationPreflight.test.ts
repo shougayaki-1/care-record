@@ -5,6 +5,7 @@ const row: SyntheticFinalizationRow = {
   target: 'worker-1', kind: 'attendance', actionPermitted: true, operationState: 'formal_allowed', phase: 'open',
   candidateRevision: 'work-r2', approvedRevision: 'work-r2', ruleRevision: 'rules-r1', approvedRuleRevision: 'rules-r1',
   contextRevision: 'context-r1', approvedContextRevision: 'context-r1', dependencyRevision: 'deps-r3', dependencyState: 'current',
+  stateEpoch: 'ops-before-stop',
 };
 
 describe('synthetic attendance closing preflight (#292)', () => {
@@ -43,6 +44,36 @@ describe('synthetic attendance closing preflight (#292)', () => {
     const out = recheckSyntheticFinalization(preview, [{ ...row, actionPermitted: false }, { ...row, target: 'not-ready' }]);
     expect(out.ready).toHaveLength(0);
     expect(out.excluded).toEqual([{ target: 'worker-1', reason: 'unavailable' }]);
+    expect([...preview.excluded, ...out.excluded]).toEqual([
+      { target: 'not-ready', reason: 'approval_required' }, { target: 'worker-1', reason: 'unavailable' },
+    ]);
+  });
+
+  it('cannot reuse a pre-stop preview after restart even when work and approval versions are unchanged', () => {
+    const beforeStop = previewSyntheticFinalization('attendance', [row]);
+    expect(recheckSyntheticFinalization(beforeStop, [row]).ready).toHaveLength(1);
+    const stopped = { ...row, operationState: 'blocked' as const, stateEpoch: 'ops-stopped' };
+    expect(recheckSyntheticFinalization(beforeStop, [stopped]).excluded).toEqual([
+      { target: 'worker-1', reason: 'unavailable' },
+    ]);
+
+    const reopened = { ...row, stateEpoch: 'ops-after-restart' };
+    expect(recheckSyntheticFinalization(beforeStop, [reopened])).toEqual({
+      kind: 'attendance', ready: [], excluded: [{ target: 'worker-1', reason: 'changed' }],
+    });
+    const afterRestart = previewSyntheticFinalization('attendance', [reopened]);
+    expect(afterRestart.ready[0]?.stateEpoch).toBe('ops-after-restart');
+    expect(recheckSyntheticFinalization(afterRestart, [reopened]).ready).toHaveLength(1);
+  });
+
+  it('fails closed when the operation generation is missing at preview or recheck', () => {
+    const unavailable = [{ target: 'worker-1', reason: 'unavailable' }];
+    const preview = previewSyntheticFinalization('attendance', [row]);
+    for (const stateEpoch of [' ', undefined]) {
+      const noEpoch = { ...row, stateEpoch } as SyntheticFinalizationRow;
+      expect(previewSyntheticFinalization('attendance', [noEpoch]).excluded).toEqual(unavailable);
+      expect(recheckSyntheticFinalization(preview, [noEpoch]).excluded).toEqual(unavailable);
+    }
   });
 
   it('does not infer a new close for a different operation or silently reopen a closed/paid case', () => {

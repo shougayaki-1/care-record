@@ -7,6 +7,8 @@ type ReadyTarget = Readonly<{
   ruleRevision: string;
   contextRevision: string;
   dependencyRevision: string;
+  // Opaque #455 operation generation; the supplying adapter must rotate it on a state transition.
+  stateEpoch: string;
 }>;
 type ExclusionReason = 'unavailable' | 'approval_required' | 'dependency_pending' | 'separate_review_required' | 'changed';
 type ExcludedTarget = Readonly<{ target: string; reason: ExclusionReason }>;
@@ -24,7 +26,8 @@ export type SyntheticFinalizationRow = ReadyTarget & Readonly<{
 }>;
 
 function exclusion(kind: ClosingKind, row: SyntheticFinalizationRow): ExclusionReason | null {
-  if (!row.target.trim() || row.kind !== kind || !row.actionPermitted || row.operationState !== 'formal_allowed') return 'unavailable';
+  if (!row.target.trim() || row.kind !== kind || !row.actionPermitted || row.operationState !== 'formal_allowed'
+    || typeof row.stateEpoch !== 'string' || !row.stateEpoch.trim()) return 'unavailable';
   if (row.phase !== 'open') return 'separate_review_required';
   if (!row.candidateRevision.trim() || !row.ruleRevision.trim() || !row.contextRevision.trim()
     || row.candidateRevision !== row.approvedRevision || row.ruleRevision !== row.approvedRuleRevision
@@ -36,7 +39,7 @@ function exclusion(kind: ClosingKind, row: SyntheticFinalizationRow): ExclusionR
 function pinned(row: SyntheticFinalizationRow): ReadyTarget {
   return {
     target: row.target, candidateRevision: row.candidateRevision, ruleRevision: row.ruleRevision,
-    contextRevision: row.contextRevision, dependencyRevision: row.dependencyRevision,
+    contextRevision: row.contextRevision, dependencyRevision: row.dependencyRevision, stateEpoch: row.stateEpoch,
   };
 }
 
@@ -61,6 +64,8 @@ export function previewSyntheticFinalization(kind: ClosingKind, rows: readonly S
   return { kind, ready, excluded };
 }
 
+// Recheck considers only preview.ready. For the full excluded list retain preview.excluded
+// and append recheck.excluded, which contains only newly excluded targets.
 export function recheckSyntheticFinalization(preview: Preflight, current: readonly SyntheticFinalizationRow[]): Preflight {
   const byTarget = new Map(current.map(row => [row.target, row]));
   const currentCounts = counts(current);
@@ -79,7 +84,8 @@ export function recheckSyntheticFinalization(preview: Preflight, current: readon
     const reason = exclusion(preview.kind, row);
     if (reason) excluded.push({ target: expected.target, reason });
     else if (expected.candidateRevision !== row.candidateRevision || expected.ruleRevision !== row.ruleRevision
-      || expected.contextRevision !== row.contextRevision || expected.dependencyRevision !== row.dependencyRevision) {
+      || expected.contextRevision !== row.contextRevision || expected.dependencyRevision !== row.dependencyRevision
+      || expected.stateEpoch !== row.stateEpoch) {
       excluded.push({ target: expected.target, reason: 'changed' });
     } else ready.push(pinned(row));
   }
