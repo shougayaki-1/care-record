@@ -42,6 +42,47 @@ const recordInput = z.object({
 const appOrigin = Deno.env.get('APP_ORIGIN')?.replace(/\/$/, '');
 const connectionError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
 
+// Both read RPCs have explicit result shapes. A missing shift legitimately
+// returns null; availability always returns a page, even if there are no rows.
+const shiftProposalResult = z.object({
+  shift_id: z.guid(),
+  before: z.record(z.string(), z.unknown()),
+  proposal: z.object({ start_at: z.string(), end_at: z.string(), staff_id: z.guid() }),
+  overlap: z.boolean(),
+  assigned_to_client: z.boolean().nullable(),
+  status: z.enum(['overlap', 'needs_confirmation']),
+  unverified: z.array(z.string()),
+}).nullable();
+const staffAvailabilityResult = z.object({
+  candidates: z.array(z.object({
+    staff_id: z.guid(), name: z.string(), overlap: z.boolean(),
+    assigned_to_client: z.boolean().nullable(),
+    status: z.enum(['overlap', 'needs_confirmation']),
+  })),
+  has_more: z.boolean(),
+  limit: z.number().int(),
+  offset: z.number().int(),
+  unverified: z.array(z.string()),
+});
+
+async function readShiftToolResult<S extends z.ZodType>(
+  schema: S,
+  read: () => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<z.output<S>> {
+  try {
+    const { data, error } = await read();
+    if (error || !schema.safeParse(data).success) throw new Error(connectionError);
+    // Validate the contract without stripping additional fields or changing
+    // the structured/text representation of valid results.
+    return data as z.output<S>;
+  } catch {
+    // The SDK uses thrown messages as tool text. Never surface raw RPC or
+    // transport replies and do not retry the read automatically.
+    throw new Error(connectionError);
+  }
+}
+
+
 Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (request, { supabase }) => {
   const handler = createMcpHandler(() => {
     const server = new McpServer(
@@ -441,8 +482,10 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid, staff_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('propose_shift_change', async () => {
-      const { data, error } = await supabase.rpc('propose_mcp_shift_change', { p_organization_id: args.organization_id, p_shift_id: args.shift_id, p_staff_id: args.staff_id, p_start: args.start_at, p_end: args.end_at });
-      if (error) throw new Error(connectionError);
+      const data = await readShiftToolResult(shiftProposalResult, () => supabase.rpc('propose_mcp_shift_change', {
+        p_organization_id: args.organization_id, p_shift_id: args.shift_id, p_staff_id: args.staff_id,
+        p_start: args.start_at, p_end: args.end_at,
+      }));
       return { structuredContent: { proposal: data }, content: [{ type: 'text', text: JSON.stringify({ proposal: data }) }] };
     }));
 
@@ -452,8 +495,10 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }), client_id: uuid.optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('list_staff_availability', async () => {
-      const { data, error } = await supabase.rpc('list_mcp_staff_availability', { p_organization_id: args.organization_id, p_start: args.start_at, p_end: args.end_at, p_client_id: args.client_id ?? null, p_limit: args.limit, p_offset: args.offset });
-      if (error) throw new Error(connectionError);
+      const data = await readShiftToolResult(staffAvailabilityResult, () => supabase.rpc('list_mcp_staff_availability', {
+        p_organization_id: args.organization_id, p_start: args.start_at, p_end: args.end_at, p_client_id: args.client_id ?? null,
+        p_limit: args.limit, p_offset: args.offset,
+      }));
       return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
     }));
 
