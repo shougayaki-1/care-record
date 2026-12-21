@@ -89,6 +89,28 @@ test('opt-in check rejects generated or unknown additions, link updates, and mar
   assert.equal(readFileSync(join(cwd, unknown), 'utf8'), fixtureBody);
 });
 
+test('CI-style comparison catches newly committed CLI state even when the index is clean', (t) => {
+  const { git, write, run } = fixture(t);
+  const commit = (message) => git('-c', 'user.name=Synthetic', '-c', 'user.email=synthetic@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', message);
+  commit('baseline with a previously tracked link');
+  const baseCommit = git('rev-parse', 'HEAD');
+
+  write(archive, 'updated synthetic migration archive\n');
+  git('add', '-u', '--', archive);
+  commit('unrelated archived SQL edit');
+  assert.equal(run('--check', baseCommit).status, 0);
+
+  write(branchState, 'do not include this synthetic body in CLI output\n');
+  git('add', '-f', '--', branchState);
+  commit('accidental tracked CLI branch state');
+  assert.equal(git('status', '--porcelain'), '');
+  const rejected = run('--check', baseCommit);
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.equal(rejected.stdout.trim(), `A local branch state\t"${branchState}"`);
+  assert.equal(git('status', '--porcelain'), '');
+});
+
 test('unknown comparison base or a malformed invocation fails instead of silently passing', (t) => {
   const { run } = fixture(t);
   assert.notEqual(run('--check', '--invalid-base').status, 0);
