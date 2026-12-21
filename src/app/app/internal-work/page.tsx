@@ -2,7 +2,7 @@
 
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert, Box, Chip, Divider, Stack, TextField, Typography,
   MenuItem,
@@ -51,11 +51,24 @@ function formatInternalWorkRange(startAt: string, endAt: string): string {
   return `${startLabel} 〜 ${endLabel}`;
 }
 
+function currentJstMonth(): string {
+  const { year, month } = Object.fromEntries(jstDate.formatToParts(new Date()).map(
+    ({ type, value }) => [type, value],
+  ));
+  return `${year}-${month.padStart(2, '0')}`;
+}
+
 function monthRange(month: string) {
-  const [year, mon] = month.split('-').map(Number);
-  const start = new Date(year, mon - 1, 1, 0, 0, 0, 0);
-  const end = new Date(year, mon, 0, 23, 59, 59, 999);
-  return { start: start.toISOString(), end: end.toISOString() };
+  // Do calendar arithmetic in UTC, then interpret the month as Japanese business time.
+  const jstOffsetMs = 9 * 60 * 60 * 1000;
+  const monthStart = new Date(`${month}-01T00:00:00.000Z`);
+  const nextMonthStart = new Date(monthStart);
+  nextMonthStart.setUTCMonth(nextMonthStart.getUTCMonth() + 1);
+  return {
+    start: new Date(monthStart.getTime() - jstOffsetMs).toISOString(),
+    // Preserve the read action's existing inclusive millisecond boundary.
+    end: new Date(nextMonthStart.getTime() - jstOffsetMs - 1).toISOString(),
+  };
 }
 
 function statusChip(status: InternalWorkRecord['status']) {
@@ -67,8 +80,7 @@ function statusChip(status: InternalWorkRecord['status']) {
 export default function InternalWorkPage() {
   const { currentOrg, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
-  const now = useMemo(() => new Date(), []);
-  const [targetMonth, setTargetMonth] = useState(() => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+  const [targetMonth, setTargetMonth] = useState(currentJstMonth);
   const [selectedStaffId, setSelectedStaffId] = useState('all');
   const [openDialog, setOpenDialog] = useState(false);
   const internalWorkPermissions = normalizePermissions(currentOrg?.effectivePermissions).internalWork;

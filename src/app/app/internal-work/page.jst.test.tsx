@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InternalWorkRecord } from '@/app/actions/internalWork';
 import { ThemeProvider } from '@/components/ui/mui';
@@ -54,7 +54,7 @@ describe('内勤履歴の保存済み日時', () => {
     expect(screen.getByText('承認済')).toBeTruthy();
     expect(screen.getByText('0.25h')).toBeTruthy();
     expect(load).toHaveBeenCalledExactlyOnceWith(
-      'synthetic-org', new Date(2026, 11, 1).toISOString(), new Date(2026, 11, 31, 23, 59, 59, 999).toISOString(), null,
+      'synthetic-org', '2026-11-30T15:00:00.000Z', '2026-12-31T14:59:59.999Z', null,
     );
   });
 
@@ -74,5 +74,40 @@ describe('内勤履歴の保存済み日時', () => {
   it('preserves the date of a valid end when the start is absent', async () => {
     renderRecord({ ...record, start_at: null });
     expect(await screen.findByText('— 〜 2027/1/1 00:05')).toBeTruthy();
+  });
+});
+
+describe('内勤履歴の対象月', () => {
+  it('defaults to the JST month and sends the selected month’s JST overlap bounds', async () => {
+    vi.setSystemTime(new Date('2026-12-31T15:10:00Z')); // 2027/1/1 00:10 JST.
+    const previous = { ...record, id: 'dec', title: '12月内に終わった内勤', start_at: '2026-12-31T14:30:00Z', end_at: '2026-12-31T14:59:59.999Z' };
+    const overnight = { ...record, id: 'overnight', title: '年をまたいだ内勤' };
+    const leapLastDay = { ...record, id: 'leap', title: 'うるう日の内勤', start_at: '2028-02-29T14:30:00Z', end_at: '2028-02-29T14:59:59.999Z' };
+    const march = { ...record, id: 'mar', title: '3月の内勤', start_at: '2028-02-29T15:00:00Z', end_at: '2028-02-29T15:30:00Z' };
+    // Mirror the existing read action's inclusive overlap filters with local synthetic rows.
+    load.mockImplementation(async (_org, startAt: string, endAt: string) => ({
+      ok: true, data: {
+        records: [previous, overnight, leapLastDay, march].filter(
+          (item) => Date.parse(item.end_at) >= Date.parse(startAt) && Date.parse(item.start_at) <= Date.parse(endAt),
+        ),
+        staffOptions: [],
+      },
+    }));
+    render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+
+    expect(await screen.findByText('年をまたいだ内勤')).toBeTruthy();
+    expect(screen.queryByText('12月内に終わった内勤')).toBeNull();
+    expect(load).toHaveBeenCalledExactlyOnceWith(
+      'synthetic-org', '2026-12-31T15:00:00.000Z', '2027-01-31T14:59:59.999Z', null,
+    );
+
+    fireEvent.change(screen.getByDisplayValue('2027-01'), { target: { value: '2028-02' } });
+    expect(await screen.findByText('うるう日の内勤')).toBeTruthy();
+    expect(screen.queryByText('年をまたいだ内勤')).toBeNull();
+    expect(screen.queryByText('3月の内勤')).toBeNull();
+    expect(load).toHaveBeenLastCalledWith(
+      'synthetic-org', '2028-01-31T15:00:00.000Z', '2028-02-29T14:59:59.999Z', null,
+    );
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
