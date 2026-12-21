@@ -30,12 +30,12 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
         id, start_at, end_at, status, client_id,
         clients (name),
         shift_staffs (staff_id, staffs(name)),
-        report_shifts (is_primary, reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, report_values(data), actual_service_type:service_types(name), report_actual_staffs(staff:staffs(name)))),
+        report_shifts (is_primary, reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, report_values(data), actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))),
         shift_segments (
           id, start_at, end_at, sort_order,
           service_type:service_types(name),
           shift_segment_staffs(staff_id, staff:staffs(name)),
-          reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, report_values(data), actual_service_type:service_types(name), report_actual_staffs(staff:staffs(name)))
+          reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, report_values(data), actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))
         )
       `)
       .eq('organization_id', organizationId)
