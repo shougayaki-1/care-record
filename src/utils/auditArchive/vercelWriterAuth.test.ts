@@ -132,10 +132,22 @@ describe('production-only dedicated Vercel archive credential', () => {
     for (const token of [null, jwt({}, { alg: 'none' }), jwt({ iss: 'https://oidc.vercel.com' }),
       jwt({ aud: ['https://vercel.com/fixture'] }), jwt({ sub: subject.replace('production', 'preview') }),
       jwt({ owner_id: 'team_other' }), jwt({ project_id: 'prj_other' }), jwt({ environment: 'preview' }),
-      jwt({ iat: seconds + 1 }), jwt({ nbf: seconds + 1 }), jwt({ exp: seconds + 30 }), jwt({ exp: seconds + 3601 })]) {
+      jwt({ iat: seconds + 1 }), jwt({ nbf: seconds + 1 }), jwt({ exp: seconds + 30 }), jwt({ exp: seconds + 7201 }),
+      jwt({ iat: seconds - 3601, exp: seconds + 3600 }), jwt({ exp: seconds + 43200 })]) {
       expect(() => createVercelArchiveWriterAuth(scope, token, env, send, () => clock)).toThrow('not_configured');
     }
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('accepts a two-hour production Function assertion without extending downstream tokens', async () => {
+    const token = jwt({ exp: seconds + 7200 });
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(ok(stsOK)).mockResolvedValueOnce(ok(iamOK));
+    await expect(auth(send, token)(metadata)).resolves.toEqual({ authorization: 'Bearer fixture-writer' });
+    expect(JSON.parse(String(send.mock.calls[1][1]?.body)).lifetime).toBe('600s');
+
+    const tooLong = vi.fn<typeof fetch>().mockResolvedValueOnce(ok({ ...stsOK, expires_in: 3601 }));
+    await expect(auth(tooLong, token)(metadata)).rejects.toMatchObject({ category: 'unavailable' });
+    expect(tooLong).toHaveBeenCalledTimes(1);
   });
 
   it('exchanges only at fixed endpoints, requests a 600s dedicated identity, and reuses it in the same invocation', async () => {

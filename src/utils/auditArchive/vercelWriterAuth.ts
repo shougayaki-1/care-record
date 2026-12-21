@@ -8,6 +8,8 @@ type WriterScope = { environment: string; bucket: string };
 const MAX_TOKEN_BYTES = 12_288;
 const MAX_REPLY_BYTES = 32_768;
 const TIMEOUT_MS = 5000;
+// Vercel production Functions receive two-hour assertions. STS and IAM have separate limits.
+const MAX_FUNCTION_OIDC_LIFETIME_SECONDS = 2 * 60 * 60;
 const LIFETIME = 600;
 const TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 const CLOUD_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
@@ -99,7 +101,7 @@ function claimExpiry(token: string | null, config: ReturnType<typeof settings>, 
   if (typeof iat !== 'number' || !Number.isSafeInteger(iat) || typeof nbf !== 'number' || !Number.isSafeInteger(nbf)
     || typeof exp !== 'number' || !Number.isSafeInteger(exp)) return refuse('oidc_time_fields');
   if (nbf > now || iat > now
-    || exp <= now + 30 || exp <= nbf || exp <= iat || exp - iat > 3600) return refuse('oidc_time_window');
+    || exp <= now + 30 || exp <= nbf || exp <= iat || exp - iat > MAX_FUNCTION_OIDC_LIFETIME_SECONDS) return refuse('oidc_time_window');
   return exp * 1000;
 }
 
