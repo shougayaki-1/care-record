@@ -38,6 +38,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    "audit-writer/.next/**",
+    "audit-writer/next-env.d.ts",
     "out/**",
     "build/**",
     ".claude/**",

@@ -84,3 +84,22 @@ WIFの成員指定は単一のexact subjectを指定し、pool全体やteam全�
 
 固定分類: 不正な選択・pin・環境条件は `not_configured`、認証先からの拒否・
 不明応答は `unavailable` とし、いずれも成功や旧資格の再試行にしない。
+
+## 監査専用プロジェクトのビルド（#151）
+
+Vercel の専用 Project で Root Directory を `audit-writer` にし、ルート外の
+ソースをビルド対象に含める。依存関係はリポジトリ直下で `npm ci` する。
+専用 package の Next.js / React のバージョンは直下と揃える。
+`npm run build -- audit-writer` の業務ルートが
+`/api/cron/archive-audit-v2` だけであることを確認する。
+本体の vercel.json と Cron は引き継がない。Git の自動配備は無効。
+レビュー済みの main の SHA を指定した Git 配備だけを使用する。
+
+初期状態では外部連携を無効にし、専用ルートが 503 で停止することを確認する。
+本番の認証・監視試験時は上記の条件と固定済み control を照合し、
+`APP_ENV=production`、`EXTERNAL_INTEGRATIONS_ENABLED=true`、
+`AUDIT_ARCHIVE_STORAGE_AUTH=vercel-wif` を指定する。
+`AUDIT_WRITER_PUBLISH_ENABLED` が未設定なら `?mode=health` だけが
+既存の認証付きハンドラに到達する。試験中は定期実行を登録しない。
+保全開始の承認と旧経路の停止・drain を確認してから、書込を許可する配備でのみ
+`AUDIT_WRITER_PUBLISH_ENABLED=true` を設定する。
