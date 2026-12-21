@@ -1,0 +1,76 @@
+name: Disposable full E2E shard
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        default: mobile-chrome
+      shard:
+        required: true
+        type: string
+    outputs:
+      receipt:
+        value: ${{ jobs.mobile.outputs.receipt }}
+
+permissions:
+  contents: read
+
+# Workflow-level env from the caller is not inherited.
+env:
+  APP_ENV: test
+  AI_IMPORT_ENABLED: 'false'
+  EXTERNAL_INTEGRATIONS_ENABLED: 'false'
+  CARE_REPORT_IMAGE_LOCAL_E2E: 'false'
+  SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+
+jobs:
+  mobile:
+    name: Local Supabase and ${{ inputs.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      receipt: ${{ steps.evidence.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies while fetching local Supabase images
+        shell: bash
+        run: |
+          # Match apps/cli-go/pkg/config/templates/Dockerfile at CLI v2.108.0.
+          # Only warm the local image store. The isolated CLI still selects and starts services.
+          images=(
+            postgres:17.6.1.139 storage-api:v1.61.3 realtime:v2.108.0
+            gotrue:v2.191.0 kong:2.8.1 postgrest:v14.13 mailpit:v1.30.2 imgproxy:v3.8.0
+          )
+          printf '%s\n' "${images[@]}" | xargs -P 4 -I % docker pull -q ghcr.io/supabase/% &
+          pull_pid=$!
+          npm ci
+          echo "npm ci completed in ${SECONDS}s"
+          if ! wait "$pull_pid"; then
+            echo "::warning::Incomplete prefetch. Supabase CLI will fetch missing images."
+          fi
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.108.0
+      - uses: ./.github/actions/install-chromium
+      - uses: actions/cache@v4
+        with:
+          # Only compiler caches travel between runners, never a build, database or user state.
+          path: .next/cache
+          key: next-e2e-${{ runner.os }}-node24-${{ inputs.project }}-${{ hashFiles('package-lock.json') }}-part${{ inputs.shard }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: |
+            next-e2e-${{ runner.os }}-node24-${{ inputs.project }}-${{ hashFiles('package-lock.json') }}-
+            next-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}-
+      - name: Run one shard and emit compact coverage
+        id: evidence
+        env:
+          SHARD_PROJECT: ${{ inputs.project }}
+          E2E_SHARD: ${{ inputs.shard }}
+        run: |
+          set -e
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/e2e/run-local.mjs --ci-mobile-shard "$E2E_SHARD"
