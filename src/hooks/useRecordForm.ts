@@ -284,8 +284,9 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     if (payload.answers) setAnswers(payload.answers);
     formDispatch({ type: 'RESTORE_STAFF', payload });
     if (payload.actualServiceTypeId !== undefined) setActualServiceTypeId(payload.actualServiceTypeId);
-    if (payload.startDateTime) setStartDateTime(payload.startDateTime);
-    if (payload.endDateTime) setEndDateTime(payload.endDateTime);
+    // An explicitly cleared date is an edit; an omitted legacy field keeps its default.
+    if (typeof payload.startDateTime === 'string') setStartDateTime(payload.startDateTime);
+    if (typeof payload.endDateTime === 'string') setEndDateTime(payload.endDateTime);
     if (payload.serviceTime !== undefined) setServiceTime(payload.serviceTime);
     if (payload.travelTime !== undefined) setTravelTime(payload.travelTime);
     if (payload.travelExpenses) setTravelExpenses(payload.travelExpenses);

@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn(),
   showToast: vi.fn(),
   save: vi.fn(),
+  loadDraft: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -27,7 +28,7 @@ vi.mock('@/app/actions/reports', () => ({
   getReportImages: vi.fn().mockResolvedValue({ ok: true, data: [] }),
   getReportImageUploadReviewCount: vi.fn(),
   reconcileReportImageUpload: vi.fn(),
-  loadReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: null }),
+  loadReportAutosave: state.loadDraft,
   saveReportAutosave: vi.fn(),
   saveReport: state.save,
   softDeleteReports: vi.fn(),
@@ -65,6 +66,7 @@ import RecordPage from './page';
 beforeEach(() => {
   vi.clearAllMocks();
   state.confirm.mockResolvedValue(true);
+  state.loadDraft.mockReset().mockResolvedValue({ ok: true, data: null });
   state.save.mockResolvedValue({
     ok: true,
     data: { success: true, reportId: 'report-fixture', revisionId: 'v1', version: 1, replayed: false },
@@ -139,4 +141,46 @@ it('returns to the unmodified inputs after a time validation failure in close-an
   expect(note.value).toBe('閉じる前の入力');
   expect(state.save).not.toHaveBeenCalled();
   expect(state.router.back).not.toHaveBeenCalled();
+});
+
+it('restores intentionally cleared timestamps without filling them from the form defaults', async () => {
+  state.loadDraft.mockResolvedValue({ ok: true, data: { payload: {
+    startDateTime: '', endDateTime: '', serviceTime: '1', answers: { note: '自動保存から復元' },
+  }, autosave_revision: 7 } });
+  const { start, end, note } = await openRecord();
+  await waitFor(() => expect(note.value).toBe('自動保存から復元'));
+  expect(start.value).toBe('');
+  expect(end.value).toBe('');
+  expect(state.save).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '送信' }));
+  expect(await screen.findByText('開始日時を正しく入力してください')).toBeTruthy();
+  expect(screen.getByText('終了日時を正しく入力してください')).toBeTruthy();
+  expect(document.activeElement).toBe(start);
+  expect(state.confirm).not.toHaveBeenCalled();
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it('retains defaults for missing timestamps in older autosaves', async () => {
+  state.loadDraft.mockResolvedValue({ ok: true, data: { payload: {
+    answers: { note: '日時キーのない旧下書き' },
+  }, autosave_revision: 2 } });
+  const { start, end, note } = await openRecord();
+  await waitFor(() => expect(note.value).toBe('日時キーのない旧下書き'));
+  expect(start.value).not.toBe('');
+  expect(end.value).not.toBe('');
+  expect(Date.parse(end.value)).toBeGreaterThan(Date.parse(start.value));
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it('continues to restore concrete timestamps from a saved draft', async () => {
+  state.loadDraft.mockResolvedValue({ ok: true, data: { payload: {
+    answers: { note: '日時を含む旧下書き' },
+    startDateTime: '2026-10-03T09:00', endDateTime: '2026-10-03T10:00',
+  }, autosave_revision: 4 } });
+  const { start, end, note } = await openRecord();
+  await waitFor(() => expect(note.value).toBe('日時を含む旧下書き'));
+  expect(start.value).toBe('2026-10-03T09:00');
+  expect(end.value).toBe('2026-10-03T10:00');
+  expect(state.save).not.toHaveBeenCalled();
 });
