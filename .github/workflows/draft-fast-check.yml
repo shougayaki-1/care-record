@@ -1,0 +1,62 @@
+name: Draft Fast Check (advisory)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-fast-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draft-advisory:
+    name: Draft advisory (not required)
+    if: github.repository == 'shougayaki-1/care-record' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Fetch the exact public PR merge ref without credentials
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$GITHUB_REF" =~ ^refs/pull/[1-9][0-9]*/merge$ ]] || exit 1
+          git init --quiet
+          git -c http.followRedirects=false fetch --no-tags --depth=2 --no-recurse-submodules \
+            https://github.com/shougayaki-1/care-record.git "$GITHUB_REF"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git -c submodule.recurse=false checkout --quiet --detach "$GITHUB_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.12.0'
+          package-manager-cache: false
+      - name: Compare scope and verify offline guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          fixture_home="$(mktemp -d)"
+          trap 'rm -rf -- "$fixture_home"' EXIT
+          node_bin="$(command -v node)"
+          base="$(jq -r '.pull_request.base.sha // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+          head="$(jq -r '.pull_request.head.sha // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+          # As in edge-contract.yml, isolate PR code from network and inherited runner env.
+          offline() {
+            sudo -n /usr/bin/unshare --net /usr/bin/setpriv \
+              --regid "$(id -g)" --reuid "$(id -u)" --clear-groups --no-new-privs -- \
+              /usr/bin/env -i HOME="$fixture_home" PATH=/usr/bin:/bin \
+              GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$@"
+          }
+          offline SHADOW_PR_BASE_SHA="$base" SHADOW_PR_HEAD_SHA="$head" \
+            SHADOW_MERGE_SHA="$GITHUB_SHA" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            "$node_bin" scripts/ci/classify-changes-shadow.mjs
+          offline "$node_bin" --test scripts/ci/*.test.mjs scripts/e2e/*.test.mjs
+          offline "$node_bin" scripts/security/check-service-role-usage.mjs
