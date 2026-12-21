@@ -40,9 +40,9 @@ jobs:
       - name: Install dependencies while fetching Supabase Postgres
         shell: bash
         run: |
-          # CLI 2.108.0, db.major_version 17. Only warm this runner's image store.
+          # CLI 2.108.0 without .temp (supabase services, major 17). Only warm this runner's image store.
           # The CLI still selects the image and starts the isolated stack.
-          (time docker pull ghcr.io/supabase/postgres:17.6.1.063) &
+          (time docker pull ghcr.io/supabase/postgres:17.6.1.139) &
           pull_pid=$!
           time npm ci
           echo "npm ci completed in ${SECONDS}s"
