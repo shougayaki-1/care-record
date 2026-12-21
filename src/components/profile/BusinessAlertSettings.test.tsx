@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
 vi.mock('@/app/actions/mcpBusinessAlerts', () => ({ getBusinessAlertPreferences: mocks.get, setBusinessAlertPreferences: mocks.set }));
 import { BusinessAlertSettings } from './BusinessAlertSettings';
 const initial = { enabled: false, frequency: 'daily', pending_reports: false, unassigned_shifts: false };
-beforeEach(() => { vi.clearAllMocks(); mocks.get.mockResolvedValue({ ok: true, data: initial }); });
+beforeEach(() => { vi.resetAllMocks(); mocks.get.mockResolvedValue({ ok: true, data: initial }); });
 afterEach(cleanup);
 it('lets the recipient select and save only their own alert preferences', async () => {
   mocks.set.mockResolvedValue({ ok: true, data: { ...initial, enabled: true, pending_reports: true } });
@@ -53,8 +53,7 @@ it('does not allow a pending save to overwrite unsaved edits or acknowledge late
   expect(screen.queryByText('通知設定を保存しました。')).toBeNull();
 });
 
-it('explains that enabled alerts require a category, without blocking a stop', async () => {
-  mocks.set.mockResolvedValueOnce({ ok: true, data: initial });
+it('explains that enabled alerts require a category and treats reverting as unchanged', async () => {
   render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
   const toggle = await screen.findByRole('switch', { name: '業務通知を受け取る' });
   fireEvent.click(toggle);
@@ -64,10 +63,47 @@ it('explains that enabled alerts require a category, without blocking a stop', a
   fireEvent.click(save);
   expect(mocks.set).not.toHaveBeenCalled();
   fireEvent.click(toggle);
+  expect(save.matches(':disabled')).toBe(true);
+  expect(screen.queryByText('通知する内容を1つ以上選んでください。')).toBeNull();
+  fireEvent.click(save);
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it('does not enable saving until preferences differ from the values just loaded', async () => {
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+  const save = await screen.findByRole('button', { name: '通知設定を保存' });
+  expect(save.matches(':disabled')).toBe(true);
+  expect(screen.getByText('変更はありません。')).toBeTruthy();
+  fireEvent.click(save);
+  expect(mocks.set).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('radio', { name: '毎週' }));
+  expect(save.matches(':disabled')).toBe(false);
+  expect(screen.queryByText('変更はありません。')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: '毎日' }));
+  expect(save.matches(':disabled')).toBe(true);
+  fireEvent.click(save);
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it('does not send duplicate writes after a successful save and accepts a new edit', async () => {
+  const saved = { ...initial, frequency: 'weekly' };
+  mocks.set.mockResolvedValueOnce({ ok: true, data: saved })
+    .mockResolvedValueOnce({ ok: true, data: initial });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+  fireEvent.click(await screen.findByRole('radio', { name: '毎週' }));
+  const save = screen.getByRole('button', { name: '通知設定を保存' });
+  fireEvent.click(save);
+  expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
+  expect(save.matches(':disabled')).toBe(true);
+  fireEvent.click(save);
+  expect(mocks.set.mock.calls).toEqual([['org', saved]]);
+
+  fireEvent.click(screen.getByRole('radio', { name: '毎日' }));
   expect(save.matches(':disabled')).toBe(false);
   fireEvent.click(save);
   expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
-  expect(mocks.set).toHaveBeenCalledWith('org', initial);
+  expect(mocks.set.mock.calls).toEqual([['org', saved], ['org', initial]]);
 });
 
 it('retries a failed read without refreshing the page or writing preferences', async () => {

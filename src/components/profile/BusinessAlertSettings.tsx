@@ -9,12 +9,21 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 const categories = [{ value: 'pending_reports', label: '未承認の記録' }, { value: 'unassigned_shifts', label: '未割当のシフト' }] as const;
 const frequencies = [{ value: 'daily', label: '毎日' }, { value: 'weekly', label: '毎週' }] as const;
 type Preferences = Awaited<ReturnType<typeof readPreferences>>;
+
+function preferencesMatch(current: Preferences, saved: Preferences) {
+  return current.enabled === saved.enabled
+    && current.frequency === saved.frequency
+    && current.pending_reports === saved.pending_reports
+    && current.unassigned_shifts === saved.unassigned_shifts;
+}
+
 async function readPreferences(org: string) { return readActionResult(getBusinessAlertPreferences(org)); }
 export function BusinessAlertSettings({ organizationId, organizationName }: { organizationId: string; organizationName: string }) {
   return <Settings key={organizationId} organizationId={organizationId} organizationName={organizationName} />;
 }
 function Settings({ organizationId, organizationName }: { organizationId: string; organizationName: string }) {
   const [value, setValue] = useState<Preferences | null>(null);
+  const [savedValue, setSavedValue] = useState<Preferences | null>(null);
   const [loadFailure, setLoadFailure] = useState<{ cause: unknown } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saveFailure, setSaveFailure] = useState<{ message: string; needsRecovery: boolean } | null>(null);
@@ -22,7 +31,11 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let active = true;
-    void readPreferences(organizationId).then(result => { if (active) setValue(result); })
+    void readPreferences(organizationId).then(result => {
+      if (!active) return;
+      setValue(result);
+      setSavedValue(result);
+    })
       .catch(cause => { if (active) setLoadFailure({ cause }); });
     return () => { active = false; };
   }, [organizationId, loadAttempt]);
@@ -30,6 +43,7 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     setLoadFailure(null);
     setLoadAttempt(attempt => attempt + 1);
   }
+  const hasChanges = value !== null && savedValue !== null && !preferencesMatch(value, savedValue);
   const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
   function update(next: Preferences) {
     if (saving) return;
@@ -38,9 +52,14 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     setSuccess(false);
   }
   async function save() {
-    if (!value || saving || categoriesMissing) return;
+    if (!value || !hasChanges || saving || categoriesMissing) return;
     setSaveFailure(null); setSuccess(false); setSaving(true);
-    try { setValue(await readActionResult(setBusinessAlertPreferences(organizationId, value))); setSuccess(true); }
+    try {
+      const saved = await readActionResult(setBusinessAlertPreferences(organizationId, value));
+      setValue(saved);
+      setSavedValue(saved);
+      setSuccess(true);
+    }
     catch (err) { setSaveFailure({ message: getActionErrorMessage(err), needsRecovery: needsActionRecovery(err) }); }
     finally { setSaving(false); }
   }
@@ -67,7 +86,10 @@ function Settings({ organizationId, organizationName }: { organizationId: string
       <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} disabled={saving} onChange={frequency => update({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
       <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} disabled={saving} error={categoriesMissing} helperText={categoriesMissing ? "通知する内容を1つ以上選んでください。" : undefined} onChange={selected => update({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />
       <Typography variant="body2">未承認の記録は記録承認権限、未割当は事業所全体のシフト閲覧権限が必要です。配信は事業所の運用設定にも依存します。</Typography>
-      <Box><AppButton onClick={() => void save()} loading={saving} disabled={categoriesMissing}>通知設定を保存</AppButton></Box>
+      <Box>
+        <AppButton onClick={() => void save()} loading={saving} disabled={!hasChanges || categoriesMissing}>通知設定を保存</AppButton>
+        {!hasChanges && !success && !saveFailure && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>変更はありません。</Typography>}
+      </Box>
     </>}
   </Stack></Box>;
 }
