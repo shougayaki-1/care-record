@@ -1,0 +1,98 @@
+# One temporary experiment only. Do not merge this workflow or make it required.
+name: Care Record Mobile A/B one-shot (non-required)
+
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+    paths:
+      - '.github/workflows/mobile-ab-one-shot.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  mobile-e2e-pilot:
+    name: Mobile A/B evidence (${{ matrix.sample }})
+    if: >-
+      github.repository == 'shougayaki-1/care-record' &&
+      github.event.repository.private == false &&
+      github.event.action == 'synchronize' &&
+      github.event.number == 399 &&
+      github.event.before == '06f73c6e4ac5205d62145fe8a3eb373194bdc42e' &&
+      github.event.after == github.event.pull_request.head.sha &&
+      github.event.after != github.event.before &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.private == false &&
+      github.event.pull_request.head.ref == 'dots/issue-395-mobile-ab-20261221' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        sample: [baseline, '1/2', '2/2']
+    steps:
+      - name: Public credentialless checkout of the exact merge candidate
+        env:
+          EXPECTED_REF: ${{ github.ref }}
+          EXPECTED_CHECKOUT: ${{ github.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_REF" = refs/pull/399/merge
+          for sha in "$EXPECTED_CHECKOUT" "$EXPECTED_BASE" "$EXPECTED_HEAD"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          done
+          first_entry="$(find . -mindepth 1 -maxdepth 1 -print -quit)"
+          test -z "$first_entry"
+          checkout_home="$(mktemp -d)"
+          trap 'rm -rf -- "$checkout_home"' EXIT
+          export HOME="$checkout_home" XDG_CONFIG_HOME="$checkout_home/.config"
+          unset GITHUB_TOKEN GH_TOKEN SSH_AUTH_SOCK GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+          export GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false
+          git init -q
+          git remote add origin https://github.com/shougayaki-1/care-record.git
+          git -c credential.helper= -c http.followRedirects=false -c protocol.version=2 fetch --no-tags --no-recurse-submodules --depth=2 origin "$EXPECTED_REF"
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_CHECKOUT"
+          test "$(git rev-parse 'FETCH_HEAD^1')" = "$EXPECTED_BASE"
+          test "$(git rev-parse 'FETCH_HEAD^2')" = "$EXPECTED_HEAD"
+          git -c submodule.recurse=false checkout --detach "$EXPECTED_CHECKOUT"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_CHECKOUT"
+          if git config --local --name-only --get-regexp '^(credential\.|http\.(.*\.)?extraheader$|core\.sshcommand$)' >/dev/null; then
+            echo 'Refusing unexpected local Git authentication configuration.'
+            exit 1
+          fi
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.12.0'
+          package-manager-cache: false
+      - name: Install dependencies from the candidate lockfile
+        run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.108.0
+      - name: Check Playwright and Supabase versions
+        run: |
+          test "$(node --version)" = v24.12.0
+          test "$(node -p 'require("@playwright/test/package.json").version')" = 1.61.1
+          test "$(supabase --version 2>/dev/null)" = 2.108.0
+      - uses: ./.github/actions/install-chromium
+      - name: Collect sanitized evidence from independent synthetic local E2E
+        env:
+          SAMPLE: ${{ matrix.sample }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$(mktemp -d)"
+          trap 'rm -rf -- "$d"' EXIT
+          export TMPDIR="$d"
+          rc=0
+          node scripts/e2e/run-local.mjs --github-mobile-pilot "$SAMPLE" >"$d/run.log" 2>&1 || rc=$?
+          node scripts/testing/mobile-ab-evidence.mjs "$SAMPLE" "$rc" "$d/run.log"
