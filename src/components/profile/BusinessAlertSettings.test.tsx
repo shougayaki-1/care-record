@@ -243,3 +243,49 @@ it('keeps the last confirmed receipt preference after a failed stop and resets i
   expect(mocks.get.mock.calls).toEqual([['org-a'], ['org-b']]);
   expect(mocks.set).toHaveBeenCalledTimes(1);
 });
+
+it('distinguishes an edited frequency from a saved one without changing receipt', async () => {
+  const saved = { ...initial, enabled: true, pending_reports: true };
+  const weekly = { ...saved, frequency: 'weekly' };
+  let complete!: (result: { ok: true; data: typeof initial }) => void;
+  mocks.get.mockResolvedValueOnce({ ok: true, data: saved });
+  mocks.set.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+
+  fireEvent.click(await screen.findByRole('radio', { name: '毎週' }));
+  const unsaved = '通知頻度・内容の変更は未保存です。';
+  expect(screen.getByText(unsaved)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('最後に確認した受け取り設定：受け取る');
+  expect(mocks.set).not.toHaveBeenCalled();
+
+  const save = screen.getByRole('button', { name: '通知設定を保存' });
+  fireEvent.click(save);
+  expect(screen.getByText('通知頻度・内容の変更を保存中です。')).toBeTruthy();
+  expect(screen.queryByText(unsaved)).toBeNull();
+  expect(mocks.set).toHaveBeenCalledExactlyOnceWith('org', weekly);
+
+  await act(async () => complete({ ok: true, data: weekly }));
+  expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
+  expect(screen.queryByText(/通知頻度・内容の変更/)).toBeNull();
+  expect(save).toHaveProperty('disabled', true);
+});
+
+it('keeps a category change visibly unsaved on failure and clears the notice on restore', async () => {
+  const saved = { ...initial, enabled: true, pending_reports: true };
+  mocks.get.mockResolvedValueOnce({ ok: true, data: saved });
+  mocks.set.mockResolvedValueOnce({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '保存できませんでした。' } });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+
+  const category = await screen.findByRole('checkbox', { name: '未割当のシフト' });
+  fireEvent.click(category);
+  expect(screen.getByText('通知頻度・内容の変更は未保存です。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '通知設定を保存' }));
+  expect(await screen.findByText('保存できませんでした。')).toBeTruthy();
+  expect(screen.getByText('通知頻度・内容の変更は未保存です。')).toBeTruthy();
+  expect(category).toHaveProperty('checked', true);
+
+  fireEvent.click(category);
+  expect(screen.queryByText(/通知頻度・内容の変更/)).toBeNull();
+  expect(screen.getByText('変更はありません。')).toBeTruthy();
+  expect(mocks.set).toHaveBeenCalledExactlyOnceWith('org', { ...saved, unassigned_shifts: true });
+});

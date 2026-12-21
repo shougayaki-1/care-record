@@ -47,6 +47,9 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   const hasChanges = value !== null && savedValue !== null && !preferencesMatch(value, savedValue);
   const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
   const receiptChangePending = value !== null && savedValue !== null && value.enabled !== savedValue.enabled;
+  const detailsStatus = hasChanges && !receiptChangePending
+    ? (saving ? '通知頻度・内容の変更を保存中です。' : '通知頻度・内容の変更は未保存です。')
+    : null;
   function update(next: Preferences) {
     if (saving) return;
     setValue(next);
@@ -104,6 +107,9 @@ function Settings({ organizationId, organizationName }: { organizationId: string
       <Typography variant="body2">未承認の記録は記録承認権限、未割当は事業所全体のシフト閲覧権限が必要です。配信は事業所の運用設定にも依存します。</Typography>
       <Box>
         <AppButton onClick={() => void save()} loading={saving} disabled={!hasChanges || categoriesMissing}>通知設定を保存</AppButton>
+        <Typography component="div" aria-live="polite" variant="body2" color="text.secondary" sx={{ mt: detailsStatus ? 1 : 0 }}>
+          {detailsStatus}
+        </Typography>
         {!hasChanges && !success && !saveFailure && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>変更はありません。</Typography>}
       </Box>
     </>}
