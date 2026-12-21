@@ -24,6 +24,33 @@ import { normalizePermissions } from '@/utils/permissions';
 
 const EMPTY_PAGE: { records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] } = { records: [], staffOptions: [] };
 
+const jstDate = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric',
+});
+const jstStartTime = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', hourCycle: 'h23', hour: 'numeric', minute: '2-digit', second: '2-digit',
+});
+const jstEndTime = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+});
+
+function parseStoredInstant(value: string | null | undefined): Date | null {
+  // Without the stored UTC offset, Date would silently use the device's time zone.
+  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function formatInternalWorkRange(startAt: string, endAt: string): string {
+  const start = parseStoredInstant(startAt);
+  const end = parseStoredInstant(endAt);
+  const startDay = start ? jstDate.format(start) : null;
+  const endDay = end ? jstDate.format(end) : null;
+  const startLabel = start ? `${startDay} ${jstStartTime.format(start)}` : '—';
+  const endLabel = end ? `${startDay === endDay ? '' : `${endDay} `}${jstEndTime.format(end)}` : '—';
+  return `${startLabel} 〜 ${endLabel}`;
+}
+
 function monthRange(month: string) {
   const [year, mon] = month.split('-').map(Number);
   const start = new Date(year, mon - 1, 1, 0, 0, 0, 0);
@@ -111,7 +138,7 @@ export default function InternalWorkPage() {
                         {statusChip(record.status)}
                       </Stack>
                       <Typography variant="body2" color="text.secondary">
-                        {new Date(record.start_at).toLocaleString('ja-JP')} 〜 {new Date(record.end_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}
+                        {formatInternalWorkRange(record.start_at, record.end_at)}
                       </Typography>
                       {canViewAll && (
                         <Typography variant="caption" color="text.secondary">
