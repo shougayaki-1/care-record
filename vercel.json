@@ -27,10 +27,6 @@
       "dots/issue-322-edge-bundle-cache": false,
       "dots/issue-329-real-pdf-501": false,
       "dots/issue-324-cli-cleanup-readiness": false,
-      "dots/issue-329-real-pdf-501": false,
-      "dots/issue-312-mcp-workspace-boundary": false,
-      "dots/issue-278-staff-variance-ids": false,
-      "dots/issue-278-statistics-stable-staff": false,
       "dots/issue-278-segment-staff-attribution": false,
       "dots/issue-280-weekly-display-allocation": false,
       "dots/issue-279-jst-premium-clock": false,
@@ -120,7 +116,9 @@
       "dots/issue-323-vercel-config-ci": false,
       "dots/issue-324-generated-snapshots": false,
       "dots/issue-150-staging-manual-adapter": false,
-      "dots/issue-395-mobile-shards": false
+      "dots/issue-395-mobile-shards": false,
+      "dots/issue-395-draft-ci-shadow": false,
+      "chore/batch-merge-20261221": false
     }
   }
 }
