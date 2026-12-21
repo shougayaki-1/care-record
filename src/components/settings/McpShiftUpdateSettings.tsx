@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField } from '@/components/ui';
-import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { useMcpControlConfirmation } from './useMcpControlConfirmation';
 import { useToast } from '@/components/ui/ToastProvider';
 import { getMcpShiftUpdateControl, setMcpShiftUpdateControl } from '@/app/actions/mcpShiftUpdateControl';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
@@ -25,7 +25,7 @@ function McpShiftUpdateSettingsForOrg({ organizationId }: { organizationId: stri
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const confirm = useConfirm();
+  const confirm = useMcpControlConfirmation(organizationId);
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -50,7 +50,7 @@ function McpShiftUpdateSettingsForOrg({ organizationId }: { organizationId: stri
       confirmText: next ? '確認して有効にする' : '停止する',
       confirmColor: next ? 'primary' : 'warning',
     });
-    if (!accepted) return;
+    if (!accepted || accepted.aborted) return;
     setSaving(true);
     try {
       await readActionResult(setMcpShiftUpdateControl(organizationId, next, conditions, true));

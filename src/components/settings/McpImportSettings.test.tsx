@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock('@/app/actions/mcpControl', () => ({ getMcpImportControl: mocks.get, setMcpImportControl: mocks.set }));
@@ -50,4 +50,22 @@ describe('MCP settings confirmation', () => {
     expect(screen.getByLabelText('AI提供先の確認結果・根拠')).toHaveProperty('value', '');
   });
 
+  it.each(['workspace switch', 'leave settings'] as const)('does not send a late stop confirmation after %s', async (navigation) => {
+    mocks.get.mockResolvedValue({ ok: true, data: { enabled: true, conditions: null, confirmed_at: null } });
+    let respond!: (value: boolean) => void;
+    mocks.confirm.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+    const view = render(<McpImportSettings organizationId="first" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'AI記録送信を停止' }));
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+
+    if (navigation === 'workspace switch') {
+      view.rerender(<McpImportSettings organizationId="second" />);
+      expect(await screen.findByRole('button', { name: 'AI記録送信を停止' })).toBeTruthy();
+      expect(mocks.get).toHaveBeenLastCalledWith('second');
+    } else view.unmount();
+
+    await act(async () => respond(true));
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
 });
