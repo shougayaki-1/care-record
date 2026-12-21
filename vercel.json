@@ -52,6 +52,7 @@
       "dots/issue-315-alert-evidence-review": false,
       "dots/care-mcp-312-offline-diff": false,
       "dots/issue-324-cli-temp-snapshot": false,
+      "dots/issue-286-attendance-mcp-consent-contract": false,
       "dots/issue-322-freeze-edge-dependency-graph": false,
       "dots/issue-316-mcp-rollout-gate": false,
       "dots/report-zip-flat-names-329": false,
