@@ -44,7 +44,12 @@ export default function AiConnectionsPage() {
     <Stack spacing={2}>
       <Typography variant="h5" fontWeight="bold">AIアプリとの接続</Typography>
       <Button component={Link} href="/app/profile" variant="text" sx={{ alignSelf: 'flex-start' }}>アカウント設定に戻る</Button>
-      <Alert severity="info">接続したAIアプリは、所属事業所とフォームを参照し、読み取り候補を送信できます。紙やPDFは接続先のAIサービスへ渡されます。接続を解除すると再認証はできなくなりますが、発行済みアクセストークンは有効期限まで使える場合があります。</Alert>
+      <Alert severity="info">
+        接続したAIアプリは、所属事業所とフォームを参照し、読み取り候補を送信できます。紙やPDFは接続先のAIサービスへ渡されます。
+        解除は選んだAIアプリの接続が対象です。もう一度使うには、AIアプリ側からCareRecordへの接続を開始してください。
+        CareRecordで本人確認を行い、接続を許可してください。
+        発行済みアクセストークンの有効・無効は、この画面では確認できません。
+      </Alert>
       {error && <Alert severity="error">{error}</Alert>}
       {loading ? <CircularProgress /> : grants.length === 0 ? <Alert severity="info">接続中のAIアプリはありません。</Alert> : grants.map((grant) => (
         <Box key={grant.client.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
