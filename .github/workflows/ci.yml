@@ -2,6 +2,8 @@ name: Continuous integration
 
 on:
   pull_request:
+    # Draft promotion can replace the synthetic merge candidate at the same head.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
