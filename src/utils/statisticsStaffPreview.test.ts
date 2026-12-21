@@ -84,7 +84,7 @@ describe('staff ID statistics preview', () => {
       }],
       rawReports: [
         { ...makeReport('names-only'), ...nineHours, report_values: [{ data: { _helpers: ['同名'] } }] },
-        { ...makeReport('profile-only'), ...nineHours, helper: { name: '同名' }, report_actual_staffs: [{ staff: null }] },
+        { ...makeReport('profile-only'), ...nineHours, helper: { name: '同名' } },
       ],
       internalWorkRecords: [{
         ...sixHours, id: 'hidden-i', title: '内勤', work_hours: 1, status: 'pending', staff_id: 'hidden-id', staffs: null,
@@ -100,4 +100,18 @@ describe('staff ID statistics preview', () => {
     expect(view.data.premiumComparisonPerStaff['unresolved:actual']).toBeUndefined();
     expect(view.overtimeReference?.byStaff.has('unresolved:actual')).toBe(false);
   });
+  it('keeps observed links with a withheld or nameless relation anonymous alongside visible work', () => {
+    const report = makeReport('report-mixed', 'staff-a');
+    report.report_actual_staffs!.push({ staff: null }, { staff: { id: 'withheld-id', name: '' } });
+    report.report_values = [{ data: { _helpers: ['推測しない'] } }];
+    const { data } = preview({ ...emptyInput, rawReports: [report] }).byStaff;
+    expect(data.rows).toHaveLength(2);
+    expect(data.rows.find(row => getStatisticsRowKey(row) === 'staff:staff-a')?.actualHours).toBe(6);
+    expect(data.rows.find(row => getStatisticsRowKey(row) === 'unresolved:actual')?.actualHours).toBe(12);
+    expect(data.detailItemsPerStaff['unresolved:actual']).toHaveLength(2);
+    expect(data.detailItemsPerStaff['unresolved:actual'].every(item => item.unresolvedStaffName === undefined)).toBe(true);
+    expect(data.premiumComparisonPerStaff['unresolved:actual']).toBeUndefined();
+    expect(JSON.stringify(data)).not.toMatch(/withheld-id|推測しない/);
+  });
+
 });

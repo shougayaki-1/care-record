@@ -44,7 +44,6 @@ export default function StatisticsPage() {
     const [isPending, startTransition] = useTransition();
 
     const [staffIdentityPreview, setStaffIdentityPreview] = useState(false);
-    const showStaffIdentityPreview = tabIndex === 0 && staffIdentityPreview;
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
     const fetchStatisticsData = useCallback(async (): Promise<StatisticsSourceData> => {
@@ -69,7 +68,8 @@ export default function StatisticsPage() {
     } = useFetchData(fetchStatisticsData, initialStatisticsSourceData, !wsLoading && Boolean(currentOrg), (message) => {
         showToast(`データの取得に失敗しました: ${message}`, 'error');
     }, `${currentOrg?.id ?? ''}:${targetMonth}`);
-    const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords } = statisticsSourceData;
+    const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords, staffIdentityPreviewEnabled } = statisticsSourceData;
+    const showStaffIdentityPreview = tabIndex === 0 && staffIdentityPreviewEnabled && staffIdentityPreview;
 
     const displayByTab = useMemo(() => aggregateStatisticsForDisplay({
         rawShifts,
@@ -209,7 +209,7 @@ export default function StatisticsPage() {
                             />
                         )}
                     </Stack>
-                    {tabIndex === 0 && !loading && (
+                    {tabIndex === 0 && staffIdentityPreviewEnabled && !loading && (
                         <Button
                             variant="outlined"
                             aria-pressed={showStaffIdentityPreview}

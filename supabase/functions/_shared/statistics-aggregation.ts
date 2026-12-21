@@ -460,16 +460,18 @@ export function aggregateByTab({
       };
       const fallbackName = Array.isArray(report.helper) ? report.helper[0]?.name : report.helper?.name;
       if (staffIdentityPreview) {
-        const visibleStaffs = (report.report_actual_staffs ?? []).flatMap(({ staff }) => staff?.name ? [staff] : []);
+        const reportedLinks = report.report_actual_staffs ?? [];
         const seen = new Set<string>();
-        if (visibleStaffs.length > 0) {
-          visibleStaffs.forEach((staff, index) => {
-            const group = byVerifiedStaff('actual', staff.id, staff.name);
+        if (reportedLinks.length > 0) {
+          // An observed link with a withheld join contributes an anonymous
+          // unresolved row. Rows absent from the scoped response are unknown.
+          reportedLinks.forEach(({ staff }, index) => {
+            const group = byVerifiedStaff('actual', staff?.id, staff?.name);
             if (group.identity === 'resolved') {
               if (seen.has(group.key)) return;
               seen.add(group.key);
             }
-            addActualForStaff(group, String(index), true, group.identity === 'unresolved' ? staff.name : undefined);
+            addActualForStaff(group, String(index), true, group.identity === 'unresolved' ? staff?.name : undefined);
           });
         } else {
           // Preserve the reported time in a separate unresolved bucket. Legacy
