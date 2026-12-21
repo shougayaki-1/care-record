@@ -99,3 +99,18 @@ it('guides a first-time connection without starting authorization or changing an
   expect(mocks.confirm).not.toHaveBeenCalled();
   expect(mocks.revokeGrant).not.toHaveBeenCalled();
 });
+
+it('shows a confirmed connection date in JST across the UTC year boundary', async () => {
+  mocks.listGrants.mockResolvedValueOnce({
+    error: null,
+    data: [{ ...grant, granted_at: '2026-12-31T15:05:00Z' }],
+  });
+
+  render(<AiConnectionsPage />);
+
+  expect(await screen.findByText('接続日: 2027/1/1')).toBeTruthy();
+  expect(screen.queryByText('接続日: 2026/12/31')).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(1);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.revokeGrant).not.toHaveBeenCalled();
+});

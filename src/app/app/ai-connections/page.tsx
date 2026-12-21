@@ -83,7 +83,7 @@ export default function AiConnectionsPage() {
           <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
             <Box>
               <Typography fontWeight="bold">{grant.client.name}</Typography>
-              <Typography variant="body2" color="text.secondary">接続日: {new Date(grant.granted_at).toLocaleDateString('ja-JP')}</Typography>
+              <Typography variant="body2" color="text.secondary">接続日: {new Date(grant.granted_at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' })}</Typography>
             </Box>
             <Button color="error" variant="outlined" disabled={busyClient === grant.client.id} onClick={() => void revoke(grant)}>接続を解除</Button>
           </Stack>
