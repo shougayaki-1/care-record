@@ -17,6 +17,13 @@ function result(overrides = {}, outputs = {}) {
   return process.status === 0;
 }
 
+test('normal CI runs on Draft promotion as well as the default PR activity types', () => {
+  const triggers = workflow.split('\non:\n')[1].split('\npermissions:')[0];
+  assert.match(triggers, /^  pull_request:\n(?:    # [^\n]+\n)?    types: \[opened, synchronize, reopened, ready_for_review\]\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n  schedule:\n    - cron: '[^'\n]+'/);
+  assert.match(workflow, /^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\n  cancel-in-progress: true$/m);
+  assert.doesNotMatch(triggers, /pull_request_target|paths(?:-ignore)?:/);
+});
+
 test('required CI gate accepts successful checks and rejects failures and cancellations', () => {
   assert.equal(result(), true);
   for (const job of jobs) {
