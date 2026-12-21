@@ -124,7 +124,9 @@ production CSPは別originのlocalhost APIを許可しないため、E2Eでは�
 
 `scope` の変更分類を維持し、core の検査を `lint-security`、`typecheck`、`unit`、`build` の4ジョブで並列実行します。固定名の `CI` は、選択された4ジョブすべての成功を要求します。
 
-full E2E は Chromium と Mobile Chrome を matrix の別 runner で並列実行します。各 runner は独立した一時 Supabase とアプリを用意し、各 project の全シナリオを維持します。critical E2E は Chromium のみです。`workers: 1` は維持します。片方が失敗しても他方の検査を継続し、最終判定は失敗になります。レポートは project 別 artifact に保存します。
+full E2E は Chromium 全件を1ジョブ、Mobile Chrome 全件を2つの shard に分けて並列実行します。各ジョブは異なる runner で独立した一時 Supabase とアプリを用意します。critical E2E は従来どおり Chromium のみで、`workers: 1` と再試行設定も維持します。各 Mobile shard は実行とは別に、同じ候補コミットの未分割・無フィルターの Mobile ケース一覧とスキップ予定を取得します。固定名の `CI` は同一コミット・実行・試行回の2つの出力を比較し、ケースの欠落・重複・スキップ変更・失敗や中断がある場合は通しません。
+
+Chromium の既存レポート artifact は維持します。Mobile はケースIDと結果区分のみを渡し、元レポートやトレースは一時環境から出しません。Mobile の一部だけを再実行すると出力の試行回が一致しないことがあるため、その場合はワークフロー全体を再実行してください。
 
 ローカルの `npm run test:e2e` は引き続き両 project を実行します。単一 project には `E2E_PROJECT=chromium npm run test:e2e` または `E2E_PROJECT=mobile-chrome npm run test:e2e` を使います。
 

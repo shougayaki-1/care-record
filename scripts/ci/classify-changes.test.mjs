@@ -102,10 +102,11 @@ test('unit-only edits run core tests without provisioning databases or browsers'
 });
 
 test('CI infrastructure changes exercise the jobs they control', () => {
-  for (const path of ['.github/workflows/ci.yml', '.github/actions/install-chromium/action.yml',
+  for (const path of ['.github/workflows/ci.yml', '.github/workflows/ci-mobile-e2e.yml',
+    '.github/actions/install-chromium/action.yml',
     'scripts/ci/classify-changes.mjs', 'playwright.config.ts']) {
     const result = classifyFiles([path], 'pull_request');
-    for (const key of ['core', 'database', 'ui', 'transport', 'e2eAll']) assert.equal(result[key], true, `${path}: ${key}`);
+    for (const key of ['core', 'database', 'databaseUpgrade', 'ui', 'transport', 'e2eAll']) assert.equal(result[key], true, `${path}: ${key}`);
   }
 });
 

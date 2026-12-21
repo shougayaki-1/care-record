@@ -1,12 +1,13 @@
 import { createServer } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLocalSupabaseEnvironment } from './local-environment.mjs';
-import { playwrightArguments } from './playwright-arguments.mjs';
+import { assertMobileJobOutput, runMobileShard } from './mobile-shard-evidence.mjs';
+import { ciMobileShard, playwrightArguments } from './playwright-arguments.mjs';
 import { configureLocalE2E } from './local-config.mjs';
 import { e2eApiPath, e2eAppOrigin } from './rewrites.mjs';
 
@@ -15,7 +16,9 @@ const sourceSupabaseDir = resolve(repoRoot, 'supabase');
 const requestedSuite = process.argv[2] ?? 'critical';
 const requestedFiles = process.argv.slice(3);
 
-const playwrightArgs = playwrightArguments(requestedSuite, requestedFiles, process.env.E2E_PROJECT);
+const mobileShard = ciMobileShard(process.argv.slice(2), process.env);
+const playwrightArgs = mobileShard === null ? playwrightArguments(requestedSuite, requestedFiles, process.env.E2E_PROJECT) : null;
+if (mobileShard !== null) assertMobileJobOutput(process.env);
 
 assertLocalSupabaseEnvironment(process.env, { requireApi: false });
 
@@ -32,7 +35,7 @@ function run(command, args, options = {}) {
 
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    const details = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+    const details = options.hideErrorDetails ? '' : [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
     throw new Error(`${command} ${args.join(' ')} failed${result.status === null ? '' : ` with exit code ${result.status}`}.${details ? `\n${details}` : ''}`);
   }
   return result.stdout ?? '';
@@ -104,6 +107,8 @@ let workdir;
 let projectId;
 let exitCode = 1;
 let stackStartAttempted = false;
+let mobileReceipt;
+const supabaseDiagnostics = { hideErrorDetails: mobileShard !== null };
 
 try {
   workdir = mkdtempSync(resolve(tmpdir(), 'care-record-e2e-'));
@@ -113,9 +118,9 @@ try {
   // UUID project + fresh directory means start applies all migrations exactly once.
   // Disable developer services in the disposable config, rather than relying on
   // CLI-version-specific --exclude aliases. Keep Auth/Storage/Realtime/Mailpit.
-  run('supabase', ['start', '--workdir', workdir], { phase: 'database-start' });
+  run('supabase', ['start', '--workdir', workdir], { ...supabaseDiagnostics, phase: 'database-start' });
 
-  const localConfig = parseSupabaseEnv(run('supabase', ['status', '-o', 'env', '--workdir', workdir]));
+  const localConfig = parseSupabaseEnv(run('supabase', ['status', '-o', 'env', '--workdir', workdir], supabaseDiagnostics));
   const supabaseEnv = {
     ...process.env,
     APP_ENV: 'test',
@@ -140,22 +145,27 @@ try {
   // exists, with the same environment passed to next start and the browser tests.
   run('npm', ['run', 'build'], { env: supabaseEnv, inherit: true, phase: 'production-build' });
 
-  const startedAt = performance.now();
-  const result = spawnSync('npx', ['--no-install', 'playwright', ...playwrightArgs], {
-    cwd: repoRoot,
-    env: supabaseEnv,
-    stdio: 'inherit',
-  });
-  console.log(`[e2e:playwright] ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
-  if (result.error) throw result.error;
-  exitCode = result.status ?? 1;
+  if (mobileShard !== null) {
+    mobileReceipt = runMobileShard({ shard: mobileShard, workdir, cwd: repoRoot, env: supabaseEnv });
+    exitCode = 0;
+  } else {
+    const startedAt = performance.now();
+    const result = spawnSync('npx', ['--no-install', 'playwright', ...playwrightArgs], {
+      cwd: repoRoot,
+      env: supabaseEnv,
+      stdio: 'inherit',
+    });
+    console.log(`[e2e:playwright] ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
+    if (result.error) throw result.error;
+    exitCode = result.status ?? 1;
+  }
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   exitCode = 1;
 } finally {
   if (stackStartAttempted && workdir && projectId) {
     try {
-      run('supabase', ['stop', '--no-backup', '--workdir', workdir], { phase: 'database-stop' });
+      run('supabase', ['stop', '--no-backup', '--workdir', workdir], { ...supabaseDiagnostics, phase: 'database-stop' });
     } catch (error) {
       process.stderr.write(`Supabase cleanup failed for ${projectId}: ${error instanceof Error ? error.message : String(error)}\n`);
       exitCode = exitCode === 0 ? 1 : exitCode;
@@ -164,4 +174,6 @@ try {
   if (workdir) rmSync(workdir, { recursive: true, force: true });
 }
 
+// A failed Playwright run or disposable DB cleanup must not release a receipt.
+if (mobileShard !== null && exitCode === 0) appendFileSync(process.env.GITHUB_OUTPUT, 'receipt=' + mobileReceipt + '\n');
 process.exitCode = exitCode;

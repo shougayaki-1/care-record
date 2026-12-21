@@ -14,7 +14,7 @@ const uiPath = /^(\.storybook\/|src\/components\/|src\/.*\.(stories|story)\.[^/]
 const testPath = /^tests\//;
 const dependencyPath = /^(package\.json|package-lock\.json)$/;
 const unitTestPath = /\.(test|spec)\.[cm]?[jt]sx?$/;
-const ciInfrastructurePath = /^(\.github\/(workflows\/ci\.yml|actions\/)|scripts\/ci\/|scripts\/e2e\/|playwright\.config\.[^/]+$)/;
+const ciInfrastructurePath = /^(\.github\/(workflows\/ci(?:-mobile-e2e)?\.yml|actions\/)|scripts\/ci\/|scripts\/e2e\/|playwright\.config\.[^/]+$)/;
 const browserDependencyPath = /^(src\/(app\/|components\/|hooks\/|context\/|features\/|theme[^/]*|lib\/|utils\/)|\.storybook\/|vitest\.config\.[^/]+$|postcss\.config\.[^/]+$|tailwind\.config\.[^/]+$)/;
 const transportPath = /^(src\/(utils\/(errors|log|actionResult[^/]*)\.[^/]+|types\/actionResult\.ts)|scripts\/testing\/action-result-transport\.mjs$|next\.config\.[^/]+$)/;
 

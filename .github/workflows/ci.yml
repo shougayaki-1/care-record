@@ -294,7 +294,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: ${{ fromJSON(needs.scope.outputs.e2eAll == 'true' && '["chromium", "mobile-chrome"]' || '["chromium"]') }}
+        project: [chromium]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -337,6 +337,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  e2e-mobile-1:
+    name: Mobile full E2E 1/2
+    needs: scope
+    if: needs.scope.outputs.e2eAll == 'true'
+    uses: ./.github/workflows/ci-mobile-e2e.yml
+    with:
+      shard: '1'
+
+  e2e-mobile-2:
+    name: Mobile full E2E 2/2
+    needs: scope
+    if: needs.scope.outputs.e2eAll == 'true'
+    uses: ./.github/workflows/ci-mobile-e2e.yml
+    with:
+      shard: '2'
+
   dependencies:
     name: Dependency audit and SBOM
     needs: scope
@@ -376,7 +392,7 @@ jobs:
 
   final:
     name: CI
-    needs: [scope, lint-security, typecheck, unit, build, database, database-upgrade, ui, e2e, dependencies, secret-scan]
+    needs: [scope, lint-security, typecheck, unit, build, database, database-upgrade, ui, e2e, e2e-mobile-1, e2e-mobile-2, dependencies, secret-scan]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -397,6 +413,27 @@ jobs:
             and (.scope.outputs.databaseUpgrade != "true" or .["database-upgrade"].result == "success")
             and ((.scope.outputs.ui != "true" and .scope.outputs.transport != "true") or .ui.result == "success")
             and ((.scope.outputs.e2eCritical != "true" and .scope.outputs.e2eAll != "true") or .e2e.result == "success")
+            and (.scope.outputs.e2eAll == "true" or .scope.outputs.e2eAll == "false")
+            and (.scope.outputs.e2eCritical == "true" or .scope.outputs.e2eCritical == "false")
+            and (.scope.outputs.e2eAll != "true" or (
+              .["e2e-mobile-1"].result == "success" and .["e2e-mobile-2"].result == "success"
+            ))
             and (.scope.outputs.dependencies != "true" or .dependencies.result == "success")
             and (.scope.outputs.secretScan != "true" or .["secret-scan"].result == "success")
           '
+      - uses: actions/checkout@v5
+        if: needs.scope.outputs.e2eAll == 'true'
+      - uses: actions/setup-node@v5
+        if: needs.scope.outputs.e2eAll == 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Require full Mobile coverage from both shards
+        if: needs.scope.outputs.e2eAll == 'true'
+        env:
+          MOBILE_SHARD_ONE: ${{ needs.e2e-mobile-1.outputs.receipt }}
+          MOBILE_SHARD_TWO: ${{ needs.e2e-mobile-2.outputs.receipt }}
+        run: |
+          set -e
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/e2e/mobile-shard-evidence.mjs
