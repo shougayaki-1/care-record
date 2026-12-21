@@ -37,7 +37,18 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install dependencies while fetching Supabase Postgres
+        shell: bash
+        run: |
+          # CLI 2.108.0, db.major_version 17. Only warm this runner's image store.
+          # The CLI still selects the image and starts the isolated stack.
+          (time docker pull ghcr.io/supabase/postgres:17.6.1.063) &
+          pull_pid=$!
+          time npm ci
+          echo "npm ci completed in ${SECONDS}s"
+          if ! wait "$pull_pid"; then
+            echo "::warning::Postgres prefetch failed. Supabase CLI will fetch its required image."
+          fi
       - uses: supabase/setup-cli@v1
         with:
           version: 2.108.0
