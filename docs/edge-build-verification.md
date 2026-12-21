@@ -38,8 +38,12 @@ node scripts/edge/build-oci.mjs
 
 現在の専用 CI は合成契約のみです。GitHub ランナーへ同じ固定版 Deno イメージと依存解決済み専用キャッシュを準備するための出所・取得と、独立したビルドジョブの実行は別途確認してください。配備ソースの範囲指定を保持しているため、CI の依存解決結果は本番の配備と同一とは限りません。
 
+### 対象プラットフォームのキャッシュ準備
+
+承認済みの公開依存を取得できる専用一時環境でのみ、固定 Deno と frozen lock を用いて依存を準備します。`deno cache` だけでは、Deno が bundle の初回実行時に使うプラットフォーム別の esbuild を準備しません。同じ専用キャッシュで `deno bundle --no-config --lock=<リポジトリlockのコピー> --frozen-lockfile --node-modules-dir=none --platform=deno --output <一時ファイル> supabase/functions/care-record-mcp/index.ts` を一度実行し、出力を実行せず削除します。準備時の成功は検査結果に含めず、その後に通信遮断付きの `build.mjs` を実行します。Mac のキャッシュを Linux 用に流用しません。Mac の `edge_bundle_tool_cache_required` は専用キャッシュの準備不足を示し、通信可能な代替実行は行いません。
+
 ### 固定グラフの初期確認
 
-検査用 lock は main `aa45d5a8` の未変更 Edge エントリーについて、既存の公開 npm・JSR キャッシュの隔離コピーを用い、Deno 2.9.6 の cached-only 型検査で作成しました。同じキャッシュからロックを凍結して実エントリーを再型検査しました。Deno 2.9.6 はグラフ生成・予備確認にだけ使用し、固定版 2.9.9 の実ビルド合格とは扱いません。2.9.9 の実バイナリと OS ネットワーク分離を用意し、凍結した同じグラフで型検査と束ね処理の両方が完走するまでは #322 の固定版ビルドは未検証です。
+検査用 lock は main `aa45d5a8` の未変更 Edge エントリーについて、既存の公開 npm・JSR キャッシュの隔離コピーを用い、Deno 2.9.6 の cached-only 型検査で作成しました。同じキャッシュからロックを凍結して実エントリーを再型検査しました。Deno 2.9.6 はグラフ生成・予備確認にだけ使用し、固定版 2.9.9 の実ビルド合格とは扱いません。2026-12-21 JST、Mac arm64、Node 24.12.0、公式 npm 配布の Deno 2.9.9、main `2d78a03c49b30c30cdb9dc84e44746f6e7857e43` の Edge ソースで検証。lock SHA-256 は `31d3384e0d3f4aac08654e2f149c9149fa7b23c7104fea3336d55a73db01ad29`。専用キャッシュに公開依存と esbuild 0.25.5 を準備後、既存 macOS のネットワーク遮断配下で型検査と bundle が完走し、`edge_build_ok` を確認しました。Linux・GitHub CIの実ビルド、実OAuthと配備は未検証です。
 
 記録例: 候補 SHA / Node 版 / 固定 Deno 版 / 合成契約 / 実型検査・実束ね処理 / CI run / 実 OAuth・配備は対象外。実 UAT の所有者や認証情報は証跡に含めません。

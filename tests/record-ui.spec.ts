@@ -96,12 +96,17 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       await activate(clientCard);
       await expect(page).toHaveURL(url => /^\/app\/record\/[^/]+$/.test(url.pathname));
       await expect(page.getByRole('group', { name: '記録操作' })).toBeVisible();
+      // Date inputs are rendered by the actual form. Separate navigation from
+      // scripted entry so a slow route cannot be mistaken for extra input time.
+      await expect(page.getByLabel('開始日時', { exact: true })).toBeEditable();
+      const formReady = performance.now();
       const clock = (hour: number) => `${date}T${String(hour).padStart(2, '0')}:00`;
       await fill(page.getByLabel('開始日時', { exact: true }), clock(8 + visit));
       await fill(page.getByLabel('終了日時', { exact: true }), clock(9 + visit));
       await fill(page.getByLabel('サービス提供'), '1');
       await fill(page.getByLabel('移動', { exact: true }), '0.5');
       await fill(page.getByLabel('精算額'), '0');
+      const fieldsEntered = performance.now();
       await activate(page.getByRole('button', { name: '送信', exact: true }));
       const confirmSend = page.getByRole('button', { name: '送信する', exact: true });
       await expect(confirmSend).toBeVisible();
@@ -114,6 +119,9 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       samples.push({
         activations,
         scriptedFieldFills: fills,
+        listToFormReadyMs: Math.round(formReady - entryStart),
+        scriptedInputMs: Math.round(fieldsEntered - formReady),
+        sendToConfirmationMs: Math.round(saveStart - fieldsEntered),
         listToConfirmationMs: Math.round(saveStart - entryStart),
         confirmToSuccessMs: Math.round(saveEnd - saveStart),
       });
@@ -123,6 +131,7 @@ test.describe('提供記録入力の暫定ベースライン', () => {
     // no CI threshold and no claim about human typing or production latency.
     const orderedSaves = samples.map(sample => sample.confirmToSuccessMs).sort((a, b) => a - b);
     const measurement = {
+      schemaVersion: 2,
       scenario: 'synthetic standard visit, current implementation',
       project: testInfo.project.name,
       viewport: page.viewportSize(),

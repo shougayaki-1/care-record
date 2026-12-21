@@ -58,6 +58,27 @@ describe('offline statistics staff identity attribution (#278)', () => {
     expect(v1.byStaff.rows).toEqual([expect.objectContaining({ name: sameName, plannedHours: 12, actualHours: 12 })]);
   });
 
+  it('uses each segment assignment once and does not infer missing staff from the shift rollup', () => {
+    const result = attributeStatisticsStaff(input({
+      rawShifts: [{
+        ...shift('shift', 'rollup-only'),
+        shift_segments: [
+          { id: 'segment-1', shift_segment_staffs: [link('staff-1'), link('staff-1')] },
+          { id: 'segment-2', shift_segment_staffs: [link('staff-2')] },
+          { id: 'segment-3' },
+        ],
+      }],
+    }));
+    expect(result.resolved.map(({ staffId, references }) => [staffId, references])).toEqual([
+      ['staff-1', [{ source: 'shift-segment-assignment', recordId: 'segment-1' }]],
+      ['staff-2', [{ source: 'shift-segment-assignment', recordId: 'segment-2' }]],
+    ]);
+    expect(result.unresolved).toEqual([{
+      source: 'shift-segment-assignment', recordId: 'segment-3',
+      reason: 'missing-assignment', displayName: null,
+    }]);
+  });
+
   it('keeps a renamed staff ID in one group across planned, reported, and internal work', () => {
     const result = attributeStatisticsStaff(input({
       rawShifts: [shift('shift', 'staff-1', '旧名')],

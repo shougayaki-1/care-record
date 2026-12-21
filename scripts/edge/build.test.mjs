@@ -155,6 +155,16 @@ test('failed bundle, or successful exit without output, cannot pass', t => {
   }
 });
 
+test('reports the fixed bundle-tool cache hint without retrying the offline build', t => {
+  assert.deepEqual(simulatedBuild(cache(t), { bundle: {
+    status: 1,
+    stderr: '\x1b[31merror:\x1b[0m Failed loading https://registry.npmjs.org/@esbuild%2fdarwin-arm64 for package "@esbuild/darwin-arm64"',
+  } }), {
+    status: 'edge_bundle_tool_cache_required',
+    phases: ['--version', 'probe', 'check', 'bundle'],
+  });
+});
+
 test('unsupported operating system never runs either Deno phase unisolated', t => {
   const out = buildEdge({ cacheDir: cache(t), host: 'win32', run(command, args) {
     assert.equal(command, 'deno');

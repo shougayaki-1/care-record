@@ -28,7 +28,7 @@ function readWorkspaceHandler() {
   const { outputText } = ts.transpileModule(`const callback = ${matches[0].getText(source)};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   });
-  return compileFunction(`${outputText}\nreturn callback;`, ['supabase', 'observeMcpTool']);
+  return compileFunction(`${outputText}\nreturn callback;`, ['supabase', 'observeMcpTool', 'connectionError']);
 }
 
 const alpha = { id: '00000000-0000-4000-8000-000000000001', name: '合成事業所 A' };
@@ -65,3 +65,25 @@ for (const [label, data, workspaces] of fixtures) {
     assert.deepEqual(JSON.parse(result.content[0].text), { workspaces });
   });
 }
+
+test('list_workspaces: an RPC failure never masquerades as an empty list, and a later call can recover', async () => {
+  const connectionError = '合成の公開接続エラー';
+  const rpcCalls = [];
+  const supabase = {
+    async rpc(...args) {
+      rpcCalls.push(args);
+      return rpcCalls.length === 1
+        ? { data: [alpha], error: new Error('synthetic_internal_diagnostic') }
+        : { data: [beta], error: null };
+    },
+  };
+  const handler = createHandler(supabase, (_tool, run) => run(), connectionError);
+
+  await assert.rejects(handler({}), { message: connectionError });
+  assert.deepEqual(rpcCalls, [['list_mcp_workspaces']], 'a lookup failure must not retry implicitly');
+
+  const result = await handler({});
+  assert.deepEqual(rpcCalls, [['list_mcp_workspaces'], ['list_mcp_workspaces']]);
+  assert.deepEqual(result.structuredContent, { workspaces: [beta] });
+  assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify({ workspaces: [beta] }) }]);
+});
