@@ -214,4 +214,82 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
       await unavailable(name, args, expectedArgs, null, { reject: 'SYNTHETIC_TRANSPORT_DETAIL' });
     }
   });
+
+  await t.test('shift search distinguishes a complete page from an unavailable or incomplete read', async t => {
+    const gateRpc = 'check_mcp_shift_read';
+    const listRpc = 'list_mcp_shifts';
+    const args = { organization_id: organization, start_date: '2026-12-20', end_date: '2026-12-20' };
+    const gate = { name: gateRpc, args: { p_organization_id: organization } };
+    const list = (limit, offset) => ({ name: listRpc, args: {
+      p_organization_id: organization, p_start: args.start_date, p_end: args.end_date,
+      p_client_id: null, p_staff_id: null, p_unassigned: false, p_sync_status: null,
+      p_limit: limit, p_offset: offset,
+    } });
+    const request = (params = {}) => handle(new Request('https://mcp-shift-read.invalid/', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 60, method: 'tools/call',
+        params: { name: 'list_shifts', arguments: { ...args, ...params } } }),
+    }));
+    const empty = { shifts: [], has_more: false, limit: 50, offset: 0 };
+    const populated = {
+      shifts: [{ id: shift, client_name: null, staffs: [], future_field: { label: '合成' } }],
+      has_more: true, limit: 1, offset: 20, future_page_field: 'retained',
+    };
+
+    const shortFinal = { ...populated, has_more: false, limit: 2, offset: 21 };
+    const fullFinal = { ...populated, has_more: false, offset: 22 };
+
+    try {
+      results.set(gateRpc, false);
+      const disabledCount = rpcCalls.length;
+      await assert.rejects(request(), { message: connectionError });
+      assert.deepEqual(rpcCalls.slice(disabledCount), [gate]);
+
+      results.set(gateRpc, true);
+      for (const page of [empty, populated, shortFinal, fullFinal]) {
+        results.set(listRpc, page);
+        const count = rpcCalls.length;
+        const response = await request(page === empty ? {} : { limit: page.limit, offset: page.offset });
+        assert.equal(response.status, 200);
+        const { result } = await response.json();
+        assert.deepEqual(rpcCalls.slice(count), [gate, list(page.limit, page.offset)]);
+        assert.deepEqual(result.structuredContent, page);
+        assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(page) }]);
+      }
+
+      for (const [name, page] of [
+        ['wrong limit', { ...populated, limit: 2, has_more: false }],
+        ['wrong offset', { ...populated, offset: 21 }],
+        ['more rows than requested', { ...populated, has_more: false, shifts: [...populated.shifts, { id: uuid(5) }] }],
+        ['short page claiming there are more rows', { ...populated, shifts: [] }],
+      ]) {
+        await t.test(`rejects a page with ${name}`, async () => {
+          results.set(listRpc, page);
+          const count = rpcCalls.length;
+          await assert.rejects(request({ limit: 1, offset: 20 }), { message: connectionError });
+          assert.deepEqual(rpcCalls.slice(count), [gate, list(1, 20)]);
+        });
+      }
+
+      for (const [data, failure] of [
+        [null], [{ shifts: [] }], [{ ...empty, has_more: 'false' }],
+        [{ ...empty, shifts: [null] }], [{ ...empty, limit: 0 }], [{ ...empty, offset: 10001 }],
+        [null, { error: { message: 'SYNTHETIC_RPC_DETAIL' } }],
+        [null, { reject: 'SYNTHETIC_TRANSPORT_DETAIL' }],
+      ]) {
+        results.set(listRpc, data);
+        if (failure) failures.set(listRpc, failure);
+        const count = rpcCalls.length;
+        try {
+          await assert.rejects(request(), { message: connectionError });
+          assert.deepEqual(rpcCalls.slice(count), [gate, list(50, 0)]);
+        } finally {
+          failures.delete(listRpc);
+        }
+      }
+    } finally {
+      results.delete(gateRpc);
+      results.delete(listRpc);
+    }
+  });
 });

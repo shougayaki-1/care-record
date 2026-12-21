@@ -42,8 +42,16 @@ const recordInput = z.object({
 const appOrigin = Deno.env.get('APP_ORIGIN')?.replace(/\/$/, '');
 const connectionError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
 
-// Both read RPCs have explicit result shapes. A missing shift legitimately
-// returns null; availability always returns a page, even if there are no rows.
+// A successful shift search always returns a page, even for zero rows.
+const shiftSearchPage = z.object({
+  shifts: z.array(z.object({ id: z.guid() })).max(100),
+  has_more: z.boolean(),
+  limit: z.number().int().min(1).max(100),
+  offset: z.number().int().min(0).max(10000),
+});
+
+// A missing shift legitimately returns a null proposal; availability always
+// returns a page, even if there are no candidates.
 const shiftProposalResult = z.object({
   shift_id: z.guid(),
   before: z.record(z.string(), z.unknown()),
@@ -547,12 +555,17 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       if (args.unassigned && args.staff_id) {
         throw new Error('未割当のシフトを検索する場合は、スタッフIDを指定しないでください。');
       }
-      const { data, error } = await supabase.rpc('list_mcp_shifts', {
+      const data = await readShiftToolResult(shiftSearchPage, () => supabase.rpc('list_mcp_shifts', {
         p_organization_id: args.organization_id, p_start: args.start_date, p_end: args.end_date,
         p_client_id: args.client_id ?? null, p_staff_id: args.staff_id ?? null, p_unassigned: args.unassigned,
         p_sync_status: args.sync_status ?? null, p_limit: args.limit, p_offset: args.offset,
-      });
-      if (error) throw new Error(connectionError);
+      }));
+      // The existing RPC echoes the requested page and drops a single look-ahead row.
+      const rowCount = data.shifts.length;
+      if (data.limit !== args.limit || data.offset !== args.offset ||
+          rowCount > args.limit || (data.has_more && rowCount !== args.limit)) {
+        throw new Error(connectionError);
+      }
       return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
     }));
 
