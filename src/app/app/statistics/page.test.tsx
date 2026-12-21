@@ -9,6 +9,18 @@ const mocks = vi.hoisted(() => ({
     lastDeferred: undefined as unknown,
 }));
 
+const aggregateCalls = vi.hoisted(() => vi.fn());
+vi.mock('@/utils/overtimeReferenceDisplay', async importOriginal => {
+    const actual = await importOriginal<typeof import('@/utils/overtimeReferenceDisplay')>();
+    return {
+        ...actual,
+        aggregateStatisticsForDisplay: (...args: Parameters<typeof actual.aggregateStatisticsForDisplay>) => {
+            aggregateCalls(...args);
+            return actual.aggregateStatisticsForDisplay(...args);
+        },
+    };
+});
+
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/WorkspaceContext', () => ({
     useWorkspace: () => ({ currentOrg: { id: mocks.org }, loading: false }),
@@ -153,6 +165,48 @@ describe('statistics CSV UI snapshot', () => {
         expect(files[0].name).toBe('稼働集計_2027-02_スタッフ別.csv');
         expect(await bytes(files[0].blob)).toBe(expectedCsv('新しい月の職員'));
     });
+    it('reuses the same aggregate across tabs without changing access to CSV or refetching', async () => {
+        aggregateCalls.mockClear();
+        mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A', '2026-12', true));
+        render(<StatisticsPage />);
+        await screen.findAllByText('職員A');
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        const selectTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+        const downloadClient = async () => {
+            await screen.findAllByText('利用者A');
+            await waitFor(() => expect(exportButton().disabled).toBe(false));
+            fireEvent.click(exportButton());
+            expect(files.at(-1)?.name).toBe('稼働集計_2026-12_利用者別.csv');
+            return bytes(files.at(-1)!.blob);
+        };
+
+        const initialAggregations = aggregateCalls.mock.calls.length;
+        selectTab('利用者別');
+        const clientWithoutPreview = await downloadClient();
+        expect(clientWithoutPreview).toBe(expectedCsv('利用者A'));
+        selectTab('スタッフ別');
+        await screen.findAllByText('職員A');
+        expect(aggregateCalls).toHaveBeenCalledTimes(initialAggregations);
+
+        fireEvent.click(screen.getByRole('button', { name: '職員ID別の試算' }));
+        await screen.findAllByText('職員A');
+        expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
+        const aggregationsAfterPreview = aggregateCalls.mock.calls.length;
+        expect(aggregationsAfterPreview).toBeGreaterThan(initialAggregations);
+
+        selectTab('利用者別');
+        expect(await downloadClient()).toBe(clientWithoutPreview);
+        selectTab('シフト差異');
+        await screen.findAllByRole('link', { name: '実績作成' });
+        expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
+        selectTab('スタッフ別');
+        await screen.findAllByText('職員A');
+        expect(screen.getByRole('button', { name: '職員ID別の試算' }).getAttribute('aria-pressed')).toBe('true');
+        expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
+        expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
+        expect(aggregateCalls).toHaveBeenCalledTimes(aggregationsAfterPreview);
+    });
+
     it('keeps the optional staff-ID view non-exportable and waits for the legacy view on exit', async () => {
         mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A', '2026-12', true));
         const page = render(<StatisticsPage />);

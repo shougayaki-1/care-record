@@ -85,7 +85,10 @@ export default function StatisticsPage() {
     const currentSource = snapshot?.scope === scope ? snapshot.source : null;
     const loading = fetching || currentSource === null;
     const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords, staffIdentityPreviewEnabled } = currentSource ?? initialStatisticsSourceData;
-    const showStaffIdentityPreview = tabIndex === 0 && staffIdentityPreviewEnabled && staffIdentityPreview;
+    // The preview only affects the staff aggregate. Its screen visibility
+    // follows the tab, but moving between tabs does not change the aggregates.
+    const staffIdentityPreviewActive = staffIdentityPreviewEnabled && staffIdentityPreview;
+    const showStaffIdentityPreview = tabIndex === 0 && staffIdentityPreviewActive;
 
     const displayByTab = useMemo(() => aggregateStatisticsForDisplay({
         rawShifts,
@@ -93,8 +96,8 @@ export default function StatisticsPage() {
         internalWorkRecords,
         targetMonth,
         premiumTypes,
-        staffIdentityPreview: showStaffIdentityPreview,
-    }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes, showStaffIdentityPreview]);
+        staffIdentityPreview: staffIdentityPreviewActive,
+    }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes, staffIdentityPreviewActive]);
 
     const display = tabIndex === 0 ? displayByTab.byStaff : displayByTab.byClient;
     const deferredDisplay = useDeferredValue(display);
