@@ -89,6 +89,29 @@ test('opt-in check rejects generated or unknown additions, link updates, and mar
   assert.equal(readFileSync(join(cwd, unknown), 'utf8'), fixtureBody);
 });
 
+test('comparison rejects cleanup of unreviewed state while allowing the known candidates', (t) => {
+  const { cwd, git, write, run } = fixture(t);
+  const unknown = 'supabase/.temp/unclassified';
+  write(unknown);
+  write(branchState);
+  git('add', '-f', '--', unknown, branchState);
+  const cleanupBase = git('write-tree');
+
+  git('rm', '--cached', '--', unknown, branchState, generated);
+  const index = git('write-tree');
+  const result = run('--check', cleanupBase);
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    `D review required	"${unknown}"`,
+    `D local branch state	"${branchState}"`,
+  ]);
+  assert.equal(git('write-tree'), index);
+  for (const path of [unknown, branchState, generated, marker, archive, manual]) {
+    assert.equal(readFileSync(join(cwd, path), 'utf8'), fixtureBody);
+  }
+});
+
 test('CI-style comparison catches newly committed CLI state even when the index is clean', (t) => {
   const { git, write, run } = fixture(t);
   const commit = (message) => git('-c', 'user.name=Synthetic', '-c', 'user.email=synthetic@example.invalid',

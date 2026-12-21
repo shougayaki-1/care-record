@@ -63,7 +63,7 @@ if (args.length === 0) {
   ]);
   for (let index = 0; index < changes.length; index += 2) {
     const [status, path] = changes.slice(index, index + 2);
-    const allowed = path === releaseMarker ? status === 'M' : status === 'D';
+    const allowed = path === releaseMarker ? status === 'M' : status === 'D' && cachePaths.includes(path);
     if (!allowed) {
       report(`${status} ${classify(path)}`, path);
       process.exitCode = 1;
