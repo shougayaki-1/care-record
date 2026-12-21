@@ -131,7 +131,7 @@ const report = (id: string, startAt: string) => ({
   data: {
     id,
     start_at: startAt,
-    end_at: '2026-07-19T10:00:00.000Z',
+    end_at: new Date(Date.parse(startAt) + 3_600_000).toISOString(),
     status: 'draft',
     current_version: 1,
     segment_id: null,

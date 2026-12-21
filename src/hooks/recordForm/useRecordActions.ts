@@ -9,7 +9,7 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
+import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
@@ -41,7 +41,7 @@ export function useRecordActions({
   const { showToast } = useToast();
   const [invalidSubmission, setInvalidSubmission] = useState(0);
   const { run, isRunning, attemptKey, finishAttempt } = actions;
-  const { currentReportId, currentStatus, isDirty, submitting: imageSubmitting } = ui;
+  const { currentReportId, currentStatus, isDirty, openCloseDialog, submitting: imageSubmitting } = ui;
   const {
     answers, unresolvedHelperNames, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, hasAiDraftSource, selectableStaffs, template,
@@ -78,8 +78,8 @@ export function useRecordActions({
     };
   }), [actualStaffs, getTravelExpense, selectableStaffs]);
 
-  const validate = useCallback(() => {
-    const ne: Record<string, string> = {};
+  const validate = useCallback((dateErrors: ReturnType<typeof getRecordDateErrors>) => {
+    const ne: Record<string, string> = { ...dateErrors };
     if (!isServiceTimeEntered(serviceTime)) ne['serviceTime'] = '必須項目です';
     if (actualStaffs.length === 0) ne['helpers'] = '担当スタッフを選択してください';
     if (unresolvedHelperNames.length > 0 && actualStaffs.length > 0) {
@@ -151,7 +151,13 @@ export function useRecordActions({
           showToast('記録を作成する前にサービス区間を選択してください', 'warning');
           return false;
         }
-        if (!skipValidation && !validate()) {
+        const dateErrors = getRecordDateErrors(startDateTime, endDateTime);
+        const invalidDraftDates = skipValidation && Object.keys(dateErrors).length > 0;
+        if (invalidDraftDates) {
+          // Return to the annotated form instead of trapping the user in the close dialog.
+          applyUi({ errors: dateErrors, ...(openCloseDialog ? { openCloseDialog: false } : {}) });
+        }
+        if (invalidDraftDates || (!skipValidation && !validate(dateErrors))) {
           setInvalidSubmission((previous) => previous + 1);
           showToast('入力不備があります', 'error');
           return false;
@@ -166,7 +172,7 @@ export function useRecordActions({
     });
     if (outcome.ok && outcome.value && savedUrl) router.replace(savedUrl);
     return outcome.ok && outcome.value;
-  }, [actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
+  }, [actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
 
   const handleDraftSave = useCallback(() => saveReport('draft', true, { message: '下書きを保存しました' }), [saveReport]);
   const handleSubmit = useCallback(async () => {

@@ -27,6 +27,16 @@ export const ServiceDates: Story = {
   },
 };
 
+export const InvalidServiceDateRange: Story = {
+  args: { endDateTime: '2026-10-02T09:00', errors: { endDateTime: '終了日時は開始日時より後にしてください' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const end = canvas.getByLabelText('終了日時', { exact: true });
+    await expect(end).toHaveAttribute('aria-invalid', 'true');
+    await expect(end).toHaveAccessibleDescription('終了日時は開始日時より後にしてください');
+  },
+};
+
 export const ScreenWidths: Story = {
   render: (args) => <div data-testid="form-width"><RecordMetaForm {...args} /></div>,
   play: async ({ canvasElement }) => {
