@@ -51,7 +51,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
         helper:profiles!reports_helper_id_fkey (name),
         report_values (data),
         actual_service_type:service_types(name),
-        report_actual_staffs(staff:staffs(name)),
+        report_actual_staffs(staff:staffs(id, name)),
         report_shifts (shift_id)
       `)
       .eq('clients.organization_id', organizationId)

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/mui';
 import type { Dispatch, SetStateAction } from 'react';
 import type { LaborPremiumType } from '@/utils/laborPremium';
 import type { OvertimeReferenceView } from '@/utils/overtimeReferenceDisplay';
-import type { AggregatedData, StaffDetailItem } from '@/utils/statisticsAggregation';
+import { getStatisticsRowKey, type AggregatedData, type StaffDetailItem } from '@/utils/statisticsAggregation';
 import { Box, Chip, Collapse, Divider, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
 import { AppButton } from '@/components/ui';
 import EditNoteIcon from '@mui/icons-material/EditNote';
@@ -55,25 +55,27 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
               <TableBody>
                   {visibleAggregatedData.rows.length === 0 ? <TableRow><TableCell colSpan={6 + (tabIndex === 0 ? premiumTypes.length : 0)} align="center" sx={{ py: 5, color: 'text.secondary' }}>データがありません</TableCell></TableRow> : (
                       visibleAggregatedData.rows.map((row) => {
+                          const key = getStatisticsRowKey(row);
                           const diff = row.actualHours - row.plannedHours;
-                          const premiumDiff = premiumTypes.some(t => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[t.id]?.diff ?? 0) >= 1);
-                          const hasDiff = Math.abs(diff) >= 0.01 || premiumDiff;
-                          const isExpanded = Boolean(expandedRows[row.name]);
+                          const premiumDiff = premiumTypes.some(t => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id]?.diff ?? 0) >= 1);
+                          const canExpand = Math.abs(diff) >= 0.01 || premiumDiff
+                              || (!!row.staffIdentity && (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0);
+                          const isExpanded = Boolean(expandedRows[key]);
                           const isAlert = diff < -2 || diff > 2 || premiumDiff;
                           return (
-                              <React.Fragment key={row.name}>
+                              <React.Fragment key={key}>
                                   <TableRow hover>
                                       <TableCell sx={{ fontWeight: 'bold' }}>
                                           <Stack direction="row" spacing={0.5} alignItems="center">
                                               <IconButton
                                                   size="small"
-                                                  disabled={!hasDiff}
-                                                  onClick={() => setExpandedRows(prev => ({ ...prev, [row.name]: !prev[row.name] }))}
-                                                  aria-label={isExpanded ? '差異詳細を閉じる' : '差異詳細を開く'}
+                                                  disabled={!canExpand}
+                                                  onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
+                                                  aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}`}
                                               >
                                                   {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
                                               </IconButton>
-                                              <Typography fontWeight="bold">{row.name}</Typography>
+                                              <Typography fontWeight="bold">{row.name}{row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}</Typography>
                                           </Stack>
                                       </TableCell>
                                       <TableCell align="right">{row.plannedHours.toFixed(2)}</TableCell>
@@ -94,9 +96,10 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           </Stack>
                                       </TableCell>
                                       {tabIndex === 0 && premiumTypes.map(t => {
-                                          const premium = visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
+                                          if (row.staffIdentity === 'unresolved') return <TableCell key={t.id} align="right">—</TableCell>;
+                                          const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
                                           const diffHours = premium.diff / 60;
-                                          const reference = overtimeReference?.byStaff.get(row.name)?.get(t.id);
+                                          const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
                                           return (
                                               <TableCell key={t.id} align="right" sx={{ color: Math.abs(diffHours) >= 0.1 ? 'error.main' : 'inherit' }}>
                                                   {(premium.planned / 60).toFixed(1)} / {(premium.actual / 60).toFixed(1)} / {diffHours >= 0 ? '+' : ''}{diffHours.toFixed(1)}
@@ -111,7 +114,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                               <Box sx={{ px: 3, py: 2, bgcolor: 'background.tint' }}>
                                                   <Typography variant="subtitle2" fontWeight="bold" mb={1}>差異対象シフト・実績</Typography>
                                                   <Stack spacing={1}>
-                                                      {(visibleAggregatedData.detailItemsPerStaff[row.name] ?? []).map(item => {
+                                                      {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map(item => {
                                                           const recordHref = getDetailRecordHref(item);
                                                           const shiftHref = getDetailShiftHref(item);
                                                           return (
@@ -119,6 +122,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                                                   <Chip size="small" label={item.kind === 'planned' ? '予定' : item.kind === 'internal' ? '内勤' : '実績'} color={item.kind === 'planned' ? 'default' : item.kind === 'internal' ? 'default' : 'primary'} variant={item.kind === 'planned' ? 'outlined' : 'filled'} />
                                                                   <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
                                                                       {item.clientName} {formatDetailDateTime(item.startAt)} - {formatDetailDateTime(item.endAt)}
+                                                                      {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
                                                                       {item.isMonthClipped && <Chip size="small" label="月内分" variant="outlined" sx={{ ml: 1 }} />}
                                                                   </Typography>
                                                                   <Typography variant="body2" align="right">{item.hours.toFixed(2)}h</Typography>
@@ -152,24 +156,26 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
       <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' }, p: 1.5 }}>
           {visibleAggregatedData.rows.length === 0 ? (
               <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>データがありません</Box>
-          ) : visibleAggregatedData.rows.map((row, i) => {
+          ) : visibleAggregatedData.rows.map((row) => {
+              const key = getStatisticsRowKey(row);
               const diff = row.actualHours - row.plannedHours;
-              const premiumDiff = premiumTypes.some(t => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[t.id]?.diff ?? 0) >= 1);
-              const hasDiff = Math.abs(diff) >= 0.01 || premiumDiff;
-              const isExpanded = Boolean(expandedRows[row.name]);
+              const premiumDiff = premiumTypes.some(t => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id]?.diff ?? 0) >= 1);
+              const canExpand = Math.abs(diff) >= 0.01 || premiumDiff
+                  || (!!row.staffIdentity && (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0);
+              const isExpanded = Boolean(expandedRows[key]);
               const isAlert = diff < -2 || diff > 2 || premiumDiff;
               return (
-                  <Box key={i} sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
+                  <Box key={key} sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
                       <Stack direction="row" alignItems="center" spacing={0.5}>
                           <IconButton
                               size="small"
-                              disabled={!hasDiff}
-                              onClick={() => setExpandedRows(prev => ({ ...prev, [row.name]: !prev[row.name] }))}
-                              aria-label={isExpanded ? '差異詳細を閉じる' : '差異詳細を開く'}
+                              disabled={!canExpand}
+                              onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
+                              aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}`}
                           >
                               {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
                           </IconButton>
-                          <Typography fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{row.name}</Typography>
+                          <Typography fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{row.name}{row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}</Typography>
                       </Stack>
                       <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={1} mt={1.5}>
                           <Box>
@@ -196,10 +202,12 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       </Stack>
                       {tabIndex === 0 && premiumTypes.length > 0 && (
                           <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
-                              {premiumTypes.map(t => {
-                                  const premium = visibleAggregatedData.premiumComparisonPerStaff[row.name]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
+                              {row.staffIdentity === 'unresolved'
+                                ? <Typography variant="caption" color="text.secondary">割増：未確定</Typography>
+                                : premiumTypes.map(t => {
+                                  const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
                                   const diffHours = premium.diff / 60;
-                                  const reference = overtimeReference?.byStaff.get(row.name)?.get(t.id);
+                                  const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
                                   const chip = (
                                       <Chip
                                           key={t.id}
@@ -221,7 +229,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       <Collapse in={isExpanded} timeout="auto" unmountOnExit>
                           <Divider sx={{ my: 1.5 }} />
                           <Stack spacing={1}>
-                              {(visibleAggregatedData.detailItemsPerStaff[row.name] ?? []).map(item => {
+                              {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map(item => {
                                   const recordHref = getDetailRecordHref(item);
                                   const shiftHref = getDetailShiftHref(item);
                                   return (
@@ -235,6 +243,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           </Stack>
                                           <Typography variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
                                               {item.clientName} {formatDetailDateTime(item.startAt)} - {formatDetailDateTime(item.endAt)}
+                                              {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
                                           </Typography>
                                           {(recordHref || shiftHref) && (
                                               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" mt={1}>
