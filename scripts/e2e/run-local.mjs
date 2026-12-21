@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLocalSupabaseEnvironment } from './local-environment.mjs';
-import { localMobilePilotArguments, playwrightArguments } from './playwright-arguments.mjs';
+import { githubMobilePilotArguments, localMobilePilotArguments, playwrightArguments } from './playwright-arguments.mjs';
 import { configureLocalE2E } from './local-config.mjs';
 import { e2eApiPath, e2eAppOrigin } from './rewrites.mjs';
 
@@ -15,7 +15,9 @@ const sourceSupabaseDir = resolve(repoRoot, 'supabase');
 const requestedSuite = process.argv[2] ?? 'critical';
 const requestedFiles = process.argv.slice(3);
 
-const pilotArgs = localMobilePilotArguments(process.argv.slice(2), process.env);
+const githubPilotArgs = githubMobilePilotArguments(process.argv.slice(2), process.env,
+  () => JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')));
+const pilotArgs = githubPilotArgs ?? localMobilePilotArguments(process.argv.slice(2), process.env);
 const playwrightArgs = pilotArgs ?? playwrightArguments(requestedSuite, requestedFiles, process.env.E2E_PROJECT);
 
 assertLocalSupabaseEnvironment(process.env, { requireApi: false });
@@ -56,6 +58,8 @@ function initializePilotEnv() {
     NEXT_TELEMETRY_DISABLED: '1',
     npm_config_offline: 'true',
     npm_config_update_notifier: 'false',
+    // Match the standard Actions path without propagating runner variables.
+    ...(githubPilotArgs ? { SUPABASE_INTERNAL_IMAGE_REGISTRY: 'ghcr.io' } : {}),
   };
   const options = { env, timeout: 5_000, omitDetails: true };
   const context = run('docker', ['context', 'show'], options).trim();

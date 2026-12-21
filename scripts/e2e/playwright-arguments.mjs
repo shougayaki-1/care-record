@@ -25,17 +25,52 @@ export function playwrightArguments(suite, files = [], project) {
 
 // Deliberately outside the required all/critical runs. Both sides of the
 // experiment use the same full Mobile project, one worker, and CI retry count.
+function mobilePilotArguments(args) {
+  return [...playwrightArguments('all', [], 'mobile-chrome'), '--workers=1', '--retries=1', '--reporter=json',
+    ...(args[1] === 'baseline' ? [] : ['--shard=' + args[1]])];
+}
+
+function requireMobilePilotSample(args) {
+  if (args.length !== 2 || !['baseline', '1/2', '2/2'].includes(args[1])) {
+    throw new Error('The Mobile pilot requires exactly one sample: baseline, 1/2, or 2/2.');
+  }
+}
+
 export function localMobilePilotArguments(args, env) {
   if (args[0] !== '--local-mobile-pilot') return null;
-  if (args.length !== 2 || !['baseline', '1/2', '2/2'].includes(args[1])) {
-    throw new Error('Use --local-mobile-pilot with baseline, 1/2, or 2/2 only.');
-  }
+  requireMobilePilotSample(args);
   if (env.CI || env.GITHUB_ACTIONS || env.VERCEL || env.DOCKER_HOST || env.DOCKER_CONTEXT || env.DOCKER_CONFIG
     || (env.APP_ENV && !['local', 'test'].includes(env.APP_ENV))
     || (env.E2E_PROJECT !== undefined && env.E2E_PROJECT !== 'mobile-chrome')) {
     throw new Error('The Mobile shard pilot requires a local shell and the current local Docker context.');
   }
+  return mobilePilotArguments(args);
+}
 
-  return [...playwrightArguments('all', [], 'mobile-chrome'), '--workers=1', '--retries=1', '--reporter=json',
-    ...(args[1] === 'baseline' ? [] : ['--shard=' + args[1]])];
+// The isolated public-VM experiment is a different entry point, limited to one
+// opened event for one Draft in this repository. It is not a reusable job.
+export function githubMobilePilotArguments(args, env, readEvent) {
+  if (args[0] !== '--github-mobile-pilot') return null;
+  requireMobilePilotSample(args);
+  const repo = 'shougayaki-1/care-record';
+  const branch = 'dots/issue-395-mobile-ab-20261221';
+  const restriction = 'Hosted Mobile pilot requires the exact approved public Draft opened event.';
+  if (env.GITHUB_ACTIONS !== 'true' || env.CI !== 'true' || env.GITHUB_EVENT_NAME !== 'pull_request'
+    || env.GITHUB_REPOSITORY !== repo || env.GITHUB_HEAD_REF !== branch || env.GITHUB_BASE_REF !== 'main'
+    || env.GITHUB_RUN_ATTEMPT !== '1' || env.DOCKER_HOST || env.DOCKER_CONTEXT || env.DOCKER_CONFIG) {
+    throw new Error(restriction);
+  }
+  let event;
+  try {
+    event = readEvent();
+  } catch {
+    throw new Error(restriction);
+  }
+  const pr = event?.pull_request;
+  if (event?.action !== 'opened' || event.repository?.full_name !== repo || event.repository?.private !== false
+    || pr?.draft !== true || pr?.head?.ref !== branch || pr?.head?.repo?.full_name !== repo
+    || pr?.head?.repo?.private !== false || pr?.base?.ref !== 'main' || pr?.base?.repo?.full_name !== repo) {
+    throw new Error(restriction);
+  }
+  return mobilePilotArguments(args);
 }

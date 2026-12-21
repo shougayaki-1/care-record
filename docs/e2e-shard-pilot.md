@@ -38,3 +38,7 @@ node scripts/testing/e2e-shard-evidence.mjs \
 ```sh
 node --test scripts/ci/e2e-shard-evidence.test.mjs scripts/e2e/local-mobile-pilot.test.mjs
 ```
+
+## 12/21の承認済み比較（この試験ブランチのみ）
+
+この試験のDraftはマージ対象外です。専用workflowは、この公開リポジトリの指定Draftを開いた初回だけ実行します。GitHubの標準Ubuntu runner 3台で同じ不変のマージ候補・Node 24.12.0・Supabase CLI 2.108.0・Playwright 1.61.1を使い、baseline、1/2、2/2をそれぞれ独立に起動します。キャッシュは共有せず、失敗や不足時は比較不成立とし、自動で再実行しません。必須CIは従来どおり別に動作します。専用workflowは生ログ・Playwright結果・トレースをアップロードせず、個々のケース識別子・状態と時間の検証に必要な項目だけを出力します。

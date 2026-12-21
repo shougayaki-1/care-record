@@ -170,3 +170,30 @@ test('invalid or redirected pilot exits before the mocked stack; all remains uns
   assert.deepEqual(normalPlaywright.args, ['--no-install', 'playwright', 'test', '--project=chromium']);
   assert.equal(normalPlaywright.output, undefined);
 });
+
+test('exact hosted pilot flag launches only the full Mobile shard under an approved synthetic event', { skip }, t => {
+  const mocks = mockCommands(t);
+  const repo = { full_name: 'shougayaki-1/care-record', private: false };
+  const branch = 'dots/issue-395-mobile-ab-20261221';
+  const eventPath = join(mocks.root, 'synthetic-pr-event.json');
+  const event = {
+    action: 'opened', repository: repo, pull_request: {
+      draft: true, head: { ref: branch, repo }, base: { ref: 'main', repo },
+    },
+  };
+  const env = {
+    CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_REPOSITORY: repo.full_name, GITHUB_HEAD_REF: branch, GITHUB_BASE_REF: 'main',
+    GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_PATH: eventPath,
+  };
+  writeFileSync(eventPath, JSON.stringify({ ...event, action: 'reopened' }));
+  assert.equal(mocks.run(['--github-mobile-pilot', '2/2'], env).status, 1);
+  assert.deepEqual(mocks.trace(), []);
+  writeFileSync(eventPath, JSON.stringify(event));
+  const result = mocks.run(['--github-mobile-pilot', '2/2'], env);
+  assert.equal(result.status, 0, result.stderr);
+  const call = mocks.trace().find(row => row.tool === 'npx');
+  assert.deepEqual(call.args, ['--no-install', 'playwright', 'test', '--project=mobile-chrome',
+    '--workers=1', '--retries=1', '--reporter=json', '--shard=2/2']);
+  assert.equal(JSON.parse(readFileSync(call.output, 'utf8')).config.shard.current, 2);
+});

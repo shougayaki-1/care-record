@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { localMobilePilotArguments, playwrightArguments } from './playwright-arguments.mjs';
+import { githubMobilePilotArguments, localMobilePilotArguments, playwrightArguments } from './playwright-arguments.mjs';
 
 test('critical stays Chromium-only including file selections', () => {
   assert.deepEqual(playwrightArguments('critical'), ['test', '--project=chromium',
@@ -39,7 +39,7 @@ test('Mobile pilot rejects partial suites, fake/surplus options, and hosted or r
     ['--local-mobile-pilot'], ['--local-mobile-pilot', '0/2'], ['--local-mobile-pilot', '1/3'],
     ['--local-mobile-pilot', '1/2', 'tests/auth.spec.ts'], ['--local-mobile-pilot', '--list'],
   ]) {
-    assert.throws(() => localMobilePilotArguments(args, {}), /baseline, 1\/2, or 2\/2 only/);
+    assert.throws(() => localMobilePilotArguments(args, {}), /baseline, 1\/2, or 2\/2/);
   }
   for (const env of [
     { CI: 'true' }, { GITHUB_ACTIONS: 'true' }, { VERCEL: '1' }, { APP_ENV: 'staging' },
@@ -48,4 +48,31 @@ test('Mobile pilot rejects partial suites, fake/surplus options, and hosted or r
   ]) {
     assert.throws(() => localMobilePilotArguments(['--local-mobile-pilot', '1/2'], env), /requires a local shell/);
   }
+});
+
+
+test('hosted pilot is a distinct one-shot exact public Draft event with no other sample or retry', () => {
+  const repository = { full_name: 'shougayaki-1/care-record', private: false };
+  const headRef = 'dots/issue-395-mobile-ab-20261221';
+  const env = {
+    GITHUB_ACTIONS: 'true', CI: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REPOSITORY: repository.full_name,
+    GITHUB_HEAD_REF: headRef, GITHUB_BASE_REF: 'main', GITHUB_RUN_ATTEMPT: '1',
+  };
+  const event = {
+    action: 'opened', repository, pull_request: {
+      draft: true, head: { ref: headRef, repo: repository }, base: { ref: 'main', repo: repository },
+    },
+  };
+  const args = ['--github-mobile-pilot', '1/2'];
+  const golden = ['test', '--project=mobile-chrome', '--workers=1', '--retries=1', '--reporter=json', '--shard=1/2'];
+  assert.deepEqual(githubMobilePilotArguments(args, env, () => event), golden);
+  const unknownEnv = { ...env, GITHUB_RUN_ATTEMPT: '2' };
+  assert.throws(() => githubMobilePilotArguments(args, unknownEnv, () => assert.fail('no event read')), /exact approved/);
+  assert.throws(() => githubMobilePilotArguments(args, env, () => ({ ...event, action: 'synchronize' })), /exact approved/);
+  const privateRepo = { ...repository, private: true };
+  assert.throws(() => githubMobilePilotArguments(args, env, () => ({ ...event, repository: privateRepo })), /exact approved/);
+  const fork = { ...event.pull_request, head: { ref: headRef, repo: { ...repository, full_name: 'fixture/fork' } } };
+  assert.throws(() => githubMobilePilotArguments(args, env, () => ({ ...event, pull_request: fork })), /exact approved/);
+  assert.equal(githubMobilePilotArguments(['all'], env, () => assert.fail('no event read')), null);
+  assert.throws(() => githubMobilePilotArguments(['--github-mobile-pilot', '3/3'], env, () => event), /baseline, 1\/2, or 2\/2/);
 });
