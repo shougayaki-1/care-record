@@ -563,14 +563,22 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
       }
       if (JSON.stringify(payload).length > 100000) throw new Error('読み取り結果が大きすぎます');
-      const { data, error } = await supabase.rpc('submit_mcp_candidate', {
-        p_organization_id: organization_id,
-        p_source_file_name: source_file_name ?? '',
-        p_payload: payload,
-      });
-      if (error || !data) throw new Error(connectionError);
+      let candidateId: string | undefined;
+      try {
+        const { data, error } = await supabase.rpc('submit_mcp_candidate', {
+          p_organization_id: organization_id,
+          p_source_file_name: source_file_name ?? '',
+          p_payload: payload,
+        });
+        if (error === null) candidateId = uuid.safeParse(data).data;
+      } catch {
+        // Transport can fail after the insert. Do not repeat this non-idempotent write.
+      }
+      if (candidateId === undefined) {
+        throw new Error('送信結果を確認できませんでした。再送信する前に、CareRecordの「自分の履歴」で送信済みか確認してください。');
+      }
       const result = {
-        candidate_id: data,
+        candidate_id: candidateId,
         status: 'submitted',
         review_url: appOrigin ? `${appOrigin}/app/ai-candidates` : null,
         message: 'AI読み取り記録を送信しました。管理者の確認待ちです。',

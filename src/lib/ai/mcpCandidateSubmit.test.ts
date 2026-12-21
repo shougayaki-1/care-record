@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { compileFunction } from 'node:vm';
 import ts from 'typescript';
+import { z } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 import template from '../../../supabase/functions/_shared/default-form-template.json';
 import { prepareImportCandidate, type CandidateInput } from '../../../supabase/functions/_shared/prepare-import-candidate';
@@ -43,14 +44,14 @@ function registeredCallback() {
   });
   // Evaluate only the tracked callback; never start the Edge server or load a client.
   return compileFunction(`${outputText}\nreturn candidateCallback;`, [
-    'supabase', 'observeMcpTool', 'prepareImportCandidate', 'template', 'appOrigin', 'connectionError',
+    'supabase', 'observeMcpTool', 'prepareImportCandidate', 'template', 'appOrigin', 'connectionError', 'uuid',
   ]);
 }
 
 function handlerWith(rpc: Rpc, appOrigin?: string) {
   const observe = vi.fn(async (_tool: string, run: () => Promise<CandidateResult>) => run());
   const handler = registeredCallback()(
-    { rpc }, observe, prepareImportCandidate, template, appOrigin, 'synthetic RPC error',
+    { rpc }, observe, prepareImportCandidate, template, appOrigin, 'synthetic RPC error', z.uuid(),
   ) as (args: CandidateArgs) => Promise<CandidateResult>;
   return { handler, observe };
 }
@@ -106,6 +107,36 @@ describe('MCP single record import candidate confirmation', () => {
       status: 'submitted', candidate_id: fakeCandidate, review_url: null,
     });
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
+  });
+
+  it.each([{ candidate_id: fakeCandidate }, 'not-a-candidate-id', null])(
+    'does not claim submission or retry when the candidate RPC does not return a UUID',
+    async (data) => {
+      const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data, error: null });
+      const { handler } = handlerWith(rpc);
+
+      await expect(handler({ organization_id: fakeOrg, record: record(), send_anyway: false }))
+        .rejects.toThrow('再送信する前に');
+      expect(rpc).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('asks for a history check rather than retrying when submission loses the reply', async () => {
+    const rpc = vi.fn<Rpc>().mockRejectedValueOnce(new Error('synthetic upstream details'));
+    const { handler } = handlerWith(rpc);
+
+    await expect(handler({ organization_id: fakeOrg, record: record(), send_anyway: true }))
+      .rejects.toThrow('送信結果を確認できませんでした。再送信する前に');
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('never claims submission when the RPC returns an error alongside an ID', async () => {
+    const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: fakeCandidate, error: { message: 'synthetic RPC details' } });
+    const { handler } = handlerWith(rpc);
+
+    await expect(handler({ organization_id: fakeOrg, record: record(), send_anyway: false }))
+      .rejects.toThrow('再送信する前に');
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it('sends a complete form to the candidate RPC once and returns a review link', async () => {
