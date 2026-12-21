@@ -45,18 +45,21 @@ function pickReportValues(data: Json): Json {
   };
 }
 
-// Before transporting the response to the browser, keep only the attributes
-// the statistics consumers use. Keep the relation cardinality and legacy data
-// coercion as before; this does not change any PostgREST projections or filters.
-export function projectStatisticsReport<T extends { report_values: StatisticsReportValuesRelation }>(
+type SelectedValues = { _helpers: Json; service_time: Json; travel_time: Json };
+function wrapValues(row: SelectedValues | { data: Json }) {
+  return { data: pickReportValues('data' in row ? row.data : row) };
+}
+
+// Restore the existing action shape for projected rows and legacy fixtures.
+export function projectStatisticsReport<T extends { report_values: StatisticsReportValuesRelation | SelectedValues | SelectedValues[] }>(
   report: T,
 ): Omit<T, 'report_values'> & { report_values: StatisticsReportValuesRelation } {
   const values = report.report_values;
   return {
     ...report,
     report_values: values === null ? null : Array.isArray(values)
-      ? values.map(value => ({ data: pickReportValues(value.data) }))
-      : { data: pickReportValues(values.data) },
+      ? values.map(wrapValues)
+      : wrapValues(values),
   };
 }
 

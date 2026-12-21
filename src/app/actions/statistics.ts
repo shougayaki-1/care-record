@@ -21,6 +21,9 @@ export async function getStatisticsData(
   });
 }
 
+// Keep JSON types (including helper arrays) across all three report paths.
+const values = 'report_values(_helpers:data->_helpers,service_time:data->service_time,travel_time:data->travel_time)';
+
 async function loadStatisticsData(organizationId: string, startAt: string, endAt: string) {
   const sessionClient = await createSessionClient();
   const staffIdentityPreviewEnabled = process.env.CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED === 'true';
@@ -33,12 +36,12 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
         id, start_at, end_at, status, client_id,
         clients (name),
         shift_staffs (staff_id, staffs(name)),
-        report_shifts (is_primary, reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, report_values(data), actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))),
+        report_shifts (is_primary, reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, ${values}, actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))),
         shift_segments (
           id, start_at, end_at, sort_order,
           service_type:service_types(name),
           shift_segment_staffs(staff_id, staff:staffs(name)),
-          reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, report_values(data), actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))
+          reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, ${values}, actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))
         )
       `)
       .eq('organization_id', organizationId)
@@ -52,7 +55,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
         id, start_at, end_at, status, client_id, segment_id, actual_service_type_id,
         clients!inner (id, name, organization_id),
         helper:profiles!reports_helper_id_fkey (name),
-        report_values (data),
+        ${values},
         actual_service_type:service_types(name),
         report_actual_staffs(staff:staffs(${reportStaffFields})),
         report_shifts (shift_id)

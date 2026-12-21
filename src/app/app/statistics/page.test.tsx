@@ -5,13 +5,13 @@ import type { getStatisticsData } from '@/app/actions/statistics';
 
 const mocks = vi.hoisted(() => ({
     getStatisticsData: vi.fn<typeof getStatisticsData>(),
-    holdDeferred: false,
+    org: 'org-a', holdDeferred: false,
     lastDeferred: undefined as unknown,
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/WorkspaceContext', () => ({
-    useWorkspace: () => ({ currentOrg: { id: 'org-a' }, loading: false }),
+    useWorkspace: () => ({ currentOrg: { id: mocks.org }, loading: false }),
 }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/app/actions/statistics', () => ({ getStatisticsData: mocks.getStatisticsData }));
@@ -71,7 +71,7 @@ const bytes = (blob: Blob) => new Promise<string>((resolve, reject) => {
 
 let files: Array<{ name: string; blob: Blob }>;
 beforeEach(() => {
-    files = [];
+    mocks.org = 'org-a'; files = [];
     mocks.holdDeferred = false;
     mocks.lastDeferred = undefined;
     mocks.getStatisticsData.mockReset();
@@ -176,4 +176,27 @@ describe('statistics CSV UI snapshot', () => {
         fireEvent.click(exportButton());
         expect(await bytes(files[0].blob)).toBe(expectedCsv('職員A'));
     });
+});
+
+it('keeps a late workspace response out of both the current table and its CSV', async () => {
+    const previous = deferredReply();
+    const current = deferredReply();
+    mocks.getStatisticsData.mockImplementationOnce(() => previous.promise)
+        .mockImplementationOnce(() => current.promise);
+    const page = render(<StatisticsPage />);
+    await waitFor(() => expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1));
+    mocks.org = 'org-b';
+    page.rerender(<StatisticsPage />);
+    await waitFor(() => expect(mocks.getStatisticsData).toHaveBeenCalledTimes(2));
+    expect(mocks.getStatisticsData.mock.calls.map(([org]) => org)).toEqual(['org-a', 'org-b']);
+    expect(exportButton().disabled).toBe(true);
+    await act(async () => current.resolve(fixture('現職員', '現利用者')));
+    await screen.findAllByText('現職員');
+    await act(async () => previous.resolve(fixture('旧職員', '旧利用者')));
+    expect(screen.queryAllByText('旧職員')).toHaveLength(0);
+    fireEvent.click(exportButton());
+    expect(files).toHaveLength(1);
+    const csv = await bytes(files[0].blob);
+    expect(csv).toContain('現職員');
+    expect(csv).not.toContain('旧職員');
 });
