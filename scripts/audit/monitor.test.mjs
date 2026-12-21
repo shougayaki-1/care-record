@@ -15,9 +15,9 @@ function run(body, status = 200, notificationStatus = 204) {
     DISCORD_ALERT_WEBHOOK_URL:'https://discord.com/api/webhooks/synthetic', EVIDENCE_URL:'https://github.com/example/repo/actions/runs/123',
   }});
 }
-test('successful independent health observation exits zero without a notification', () => {
-  const result=run(JSON.stringify({ok:true,critical:false,category:'archive_current'}));
-  assert.equal(result.status,0); assert.equal(result.stdout,''); assert.equal(result.stderr,'');
+test('successful independent health observation prints only a fixed local status and exits zero without a notification', () => {
+  const result=run(JSON.stringify({ok:true,critical:false,category:'archive_current',details:'synthetic-private-value'}));
+  assert.equal(result.status,0); assert.equal(result.stdout,'archive_current\n'); assert.equal(result.stderr,'');
 });
 test('stale/incomplete/unavailable send only a fixed classification and environment/run link', () => {
   for (const category of ['archive_stale','archive_incomplete','private-ID-secret']) {

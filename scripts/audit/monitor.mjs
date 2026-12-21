@@ -29,23 +29,30 @@ try {
     }
   } finally { await reader.cancel(); }
   const result = JSON.parse(Buffer.concat(chunks).toString());
-  if (response.status === 200 && result?.ok === true && result.critical === false && result.category === 'archive_current') process.exit(0);
-  if (response.status === 503 && result?.ok === false && result.critical === true
+  if (response.status === 200 && result?.ok === true && result.critical === false && result.category === 'archive_current') category = 'archive_current';
+  else if (response.status === 503 && result?.ok === false && result.critical === true
     && ['archive_stale', 'archive_incomplete'].includes(result.category)) category = result.category;
 } catch { /* Fixed category only. */ }
-try {
-  if (!webhook || !['staging', 'production'].includes(environment)) throw new Error();
-  const url = new URL(webhook);
-  const link = new URL(evidence);
-  if (url.protocol !== 'https:' || url.hostname !== 'discord.com' || !url.pathname.startsWith('/api/webhooks/')
-    || link.origin !== 'https://github.com' || !/^\/[^/]+\/[^/]+\/actions\/runs\/\d+$/.test(link.pathname)
-    || link.search || link.hash) throw new Error();
-  const response = await fetch(url, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: `Critical | ${environment} | ${category} | ${link.href}`, allowed_mentions: { parse: [] } }),
-  });
-  if (!response.ok) throw new Error();
-} catch { console.error('audit_monitor_notification_failed'); }
-console.error(category);
-process.exitCode = 1;
+
+if (category === 'archive_current') {
+  // Let stdout drain normally when a scheduler captures the output.
+  process.stdout.write('archive_current\n');
+  process.exitCode = 0;
+} else {
+  try {
+    if (!webhook || !['staging', 'production'].includes(environment)) throw new Error();
+    const url = new URL(webhook);
+    const link = new URL(evidence);
+    if (url.protocol !== 'https:' || url.hostname !== 'discord.com' || !url.pathname.startsWith('/api/webhooks/')
+      || link.origin !== 'https://github.com' || !/^\/[^/]+\/[^/]+\/actions\/runs\/\d+$/.test(link.pathname)
+      || link.search || link.hash) throw new Error();
+    const response = await fetch(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: `Critical | ${environment} | ${category} | ${link.href}`, allowed_mentions: { parse: [] } }),
+    });
+    if (!response.ok) throw new Error();
+  } catch { console.error('audit_monitor_notification_failed'); }
+  console.error(category);
+  process.exitCode = 1;
+}
