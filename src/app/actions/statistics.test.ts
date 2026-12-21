@@ -83,7 +83,7 @@ describe('statistics server action payload', () => {
     const report = {
       ...actual, client_id: 'client', clients: { id: 'client', name: '利用者A', organization_id: 'fixture-org' },
       helper: { name: '旧担当者' }, report_shifts: [{ shift_id: 'shift' }],
-      report_values: { data: { _helpers: ['職員A'], service_time: 1, travel_time: '0.5', note } },
+      report_values: { _helpers: ['職員A'], service_time: 1, travel_time: '0.5', note },
     };
     const shift = {
       id: 'shift', start_at: actual.start_at, end_at: actual.end_at, status: 'published', client_id: 'client',
@@ -93,12 +93,15 @@ describe('statistics server action payload', () => {
         id: 'segment', start_at: actual.start_at, end_at: actual.end_at, sort_order: 0,
         service_type: null, shift_segment_staffs: [],
         reports: [{ ...actual, id: 'segment-report', segment_id: 'segment',
-          report_values: [{ data: { _helpers: ['職員A'], service_time: 1, travel_time: '0.5', note } }] }],
+          report_values: [{ _helpers: ['職員A'], service_time: 1, travel_time: '0.5', note }] }],
       }],
     };
     mocks.dataFor.mockImplementation(table => table === 'shifts' ? [shift] : table === 'reports' ? [report] : []);
 
     const result = await load();
+    const projections = mocks.select.mock.calls.flatMap(([, fields]) =>
+      [...String(fields).matchAll(/report_values\s*\(([^)]+)\)/g)].map(match => match[1]));
+    expect(projections).toEqual(Array(3).fill('_helpers:data->_helpers,service_time:data->service_time,travel_time:data->travel_time'));
     expect(result).not.toHaveProperty('shifts');
     expect(result.shiftsWithLinks[0].report_shifts[1].reports).toBeNull();
     expect(JSON.stringify(result)).not.toContain('SYNTHETIC_UNUSED_DETAIL_');
