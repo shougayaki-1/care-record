@@ -63,6 +63,34 @@ export function compareSyntheticOrdinaryOvertime(input: SyntheticWeek): Syntheti
     return { status: 'incomplete', reason: 'day-boundaries' };
   }
 
+  const work: AttributedSyntheticSpan[] = [];
+  for (const day of days) {
+    const dayWork = [...day.work];
+    if (dayWork.some((span) =>
+      !Number.isSafeInteger(span.startSecond) || !Number.isSafeInteger(span.endSecond)
+      || span.startSecond < day.startSecond || span.endSecond > day.startSecond + DAY_SECONDS
+      || span.startSecond >= span.endSecond
+    )) return { status: 'incomplete', reason: 'work-intervals' };
+    dayWork.sort((a, b) => a.startSecond - b.startSecond);
+    let previousEnd = day.startSecond;
+    for (const span of dayWork) {
+      if (span.startSecond < previousEnd) return { status: 'incomplete', reason: 'work-intervals' };
+      previousEnd = span.endSecond;
+      work.push({ ...span, workdayStartSecond: day.startSecond, comparisonWeekStartSecond: startSecond });
+    }
+  }
+  return measureAttributedSyntheticOvertime(work, dailyLimitSeconds, weeklyLimitSeconds);
+}
+
+export type AttributedSyntheticSpan = SyntheticSpan & Readonly<{
+  workdayStartSecond: number;
+  comparisonWeekStartSecond: number;
+}>;
+
+/** For offline fixtures only. Callers validate thresholds, coverage and ascending, non-overlapping work. */
+export function measureAttributedSyntheticOvertime(
+  work: readonly AttributedSyntheticSpan[], dailyLimitSeconds: number, weeklyLimitSeconds: number,
+): Extract<SyntheticComparison, { status: 'comparison-only' }> {
   const worked: SyntheticSpan[] = [];
   const daily: SyntheticSpan[] = [];
   const independentWeekly: SyntheticSpan[] = [];
@@ -70,40 +98,30 @@ export function compareSyntheticOrdinaryOvertime(input: SyntheticWeek): Syntheti
   const dailyWeeklyUnion: SyntheticSpan[] = [];
   const additionalWeekly: SyntheticSpan[] = [];
   const ordinaryOvertimeCandidate: SyntheticSpan[] = [];
-  let weekWork = 0;
-  let weekExcludingDaily = 0;
+  const dayWork = new Map<number, number>();
+  const weekWork = new Map<number, number>();
+  const weekExcludingDaily = new Map<number, number>();
 
-  for (const day of days) {
-    const work = [...day.work];
-    if (work.some((span) =>
-      !Number.isSafeInteger(span.startSecond) || !Number.isSafeInteger(span.endSecond)
-      || span.startSecond < day.startSecond || span.endSecond > day.startSecond + DAY_SECONDS
-      || span.startSecond >= span.endSecond
-    )) return { status: 'incomplete', reason: 'work-intervals' };
-    work.sort((a, b) => a.startSecond - b.startSecond);
-    let dayWork = 0;
-    let previousEnd = day.startSecond;
-    for (const { startSecond: start, endSecond: end } of work) {
-      // Unresolved overlaps are not guessed (and are never counted twice).
-      if (start < previousEnd) return { status: 'incomplete', reason: 'work-intervals' };
-      previousEnd = end;
-      const length = end - start;
-      const dailyStart = start + Math.min(length, Math.max(0, dailyLimitSeconds - dayWork));
-      const independentStart = start + Math.min(length, Math.max(0, weeklyLimitSeconds - weekWork));
-      const eligibleLength = dailyStart - start;
-      const additionalStart = start + Math.min(eligibleLength, Math.max(0, weeklyLimitSeconds - weekExcludingDaily));
-      append(worked, start, end);
-      append(daily, dailyStart, end);
-      append(independentWeekly, independentStart, end);
-      append(dailyWeeklyIntersection, Math.max(dailyStart, independentStart), end);
-      append(dailyWeeklyUnion, Math.min(dailyStart, independentStart), end);
-      append(additionalWeekly, additionalStart, dailyStart);
-      append(ordinaryOvertimeCandidate, additionalStart, dailyStart);
-      append(ordinaryOvertimeCandidate, dailyStart, end);
-      dayWork += length;
-      weekWork += length;
-      weekExcludingDaily += eligibleLength;
-    }
+  for (const { startSecond: start, endSecond: end, workdayStartSecond, comparisonWeekStartSecond } of work) {
+    const dayUsed = dayWork.get(workdayStartSecond) ?? 0;
+    const weekUsed = weekWork.get(comparisonWeekStartSecond) ?? 0;
+    const weekReconciled = weekExcludingDaily.get(comparisonWeekStartSecond) ?? 0;
+    const length = end - start;
+    const dailyStart = start + Math.min(length, Math.max(0, dailyLimitSeconds - dayUsed));
+    const independentStart = start + Math.min(length, Math.max(0, weeklyLimitSeconds - weekUsed));
+    const eligibleLength = dailyStart - start;
+    const additionalStart = start + Math.min(eligibleLength, Math.max(0, weeklyLimitSeconds - weekReconciled));
+    append(worked, start, end);
+    append(daily, dailyStart, end);
+    append(independentWeekly, independentStart, end);
+    append(dailyWeeklyIntersection, Math.max(dailyStart, independentStart), end);
+    append(dailyWeeklyUnion, Math.min(dailyStart, independentStart), end);
+    append(additionalWeekly, additionalStart, dailyStart);
+    append(ordinaryOvertimeCandidate, additionalStart, dailyStart);
+    append(ordinaryOvertimeCandidate, dailyStart, end);
+    dayWork.set(workdayStartSecond, dayUsed + length);
+    weekWork.set(comparisonWeekStartSecond, weekUsed + length);
+    weekExcludingDaily.set(comparisonWeekStartSecond, weekReconciled + eligibleLength);
   }
 
   return {

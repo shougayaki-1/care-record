@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-283-boundary-comparison": false,
       "dots/issue-324-required-cli-tracking": false,
       "dots/issue-322-single-offline-toolchain": false,
       "dots/issue-330-export-displayed-period": false,
