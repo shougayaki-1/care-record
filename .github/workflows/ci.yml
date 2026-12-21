@@ -308,7 +308,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install dependencies while fetching local Supabase images
+        run: bash scripts/ci/install-local-e2e-dependencies.sh
       - uses: supabase/setup-cli@v1
         with:
           version: 2.108.0
