@@ -24,18 +24,20 @@ describe('MyShiftsPage action states', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('displays staff-not-linked as a persistent state with the shared recovery form', async () => {
-    mocks.load.mockResolvedValue({ ok: false, error: {
+  it('shows the staff-link setup guidance and lets the user retry after it is fixed without logging out', async () => {
+    mocks.load.mockResolvedValueOnce({ ok: false, error: {
       code: 'STAFF_NOT_LINKED', message: 'スタッフアカウントが紐付いていません。事業所設定を確認してください。',
-    } });
+    } }).mockResolvedValue({ ok: true, data: [] });
     render(<MyShiftsPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('スタッフアカウントが紐付いていません');
     expect(screen.queryByText('この月のシフトはありません')).toBeNull();
-    const form = screen.getByRole('button', { name: 'ログアウトしてやり直す' }).closest('form');
-    expect(form?.getAttribute('action')).toBe('/api/auth/recover');
-    expect(form?.getAttribute('method')).toBe('post');
+    expect(screen.getByText('この事業所にスタッフとして紐付いていません。管理者に確認してください。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
     expect(document.body.textContent).not.toContain('441');
     expect(mocks.toast).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    expect(await screen.findByText('この月のシフトはありません')).toBeTruthy();
+    expect(mocks.load).toHaveBeenCalledTimes(2);
   });
 
   it.each(['Minified React error #441', 'synthetic internal details'])(
@@ -52,12 +54,22 @@ describe('MyShiftsPage action states', () => {
   );
 });
 
-it.each(['FORBIDDEN', 'SESSION_EXPIRED'])('shows %s as a result and offers recovery only for a session failure', async code => {
-  mocks.load.mockResolvedValue({ ok: false, error: { code, message: '安全な状態表示' } });
-  render(<MyShiftsPage />);
-  expect((await screen.findByRole('alert')).textContent).toContain('安全な状態表示');
-  expect(screen.queryByText('この月のシフトはありません')).toBeNull();
-  const recovery = screen.queryByRole('button', { name: 'ログアウトしてやり直す' });
-  if (code === 'SESSION_EXPIRED') expect(recovery?.closest('form')?.getAttribute('action')).toBe('/api/auth/recover');
-  else expect(recovery).toBeNull();
-});
+it.each([['FORBIDDEN', false], ['SESSION_EXPIRED', true], ['UNAUTHENTICATED', true]] as const)(
+  'shows %s with exactly the relevant next action', async (code, shouldRecover) => {
+    mocks.load.mockResolvedValue({ ok: false, error: { code, message: '安全な状態表示' } });
+    render(<MyShiftsPage />);
+    expect((await screen.findByRole('alert')).textContent).toContain('安全な状態表示');
+    expect(screen.queryByText('この月のシフトはありません')).toBeNull();
+    const recovery = screen.queryByRole('button', { name: 'ログアウトしてやり直す' });
+    const retry = screen.queryByRole('button', { name: '再試行' });
+    if (shouldRecover) {
+      const form = recovery?.closest('form');
+      expect(form?.getAttribute('action')).toBe('/api/auth/recover');
+      expect(form?.getAttribute('method')).toBe('post');
+      expect(retry).toBeNull();
+    } else {
+      expect(recovery).toBeNull();
+      expect(retry).toBeTruthy();
+    }
+  },
+);
