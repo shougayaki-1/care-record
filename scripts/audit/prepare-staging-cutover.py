@@ -199,16 +199,23 @@ def main():
         datetime.now(timezone.utc),
     )
     if args.execution_approval:
-        check_execution_approval(read_bounded(args.execution_approval), sql, release_sha)
+        approval = read_cli_metadata(
+            args.execution_approval, "staging_audit_recovery_execution_approval_input_unavailable",
+        )
+        check_execution_approval(approval, sql, release_sha)
     # Standard output without approval is a review candidate only. Even an
     # exact approval must come from an independently authenticated approver.
     sys.stdout.buffer.write(sql)
 
 
-if __name__ == "__main__":
+def run_cli():
     try:
         main()
     except MetadataInputUnavailable as error:
         sys.exit(str(error))
     except (ValueError, TypeError, AttributeError, OSError, KeyError):
         sys.exit("staging_audit_recovery_compile_rejected")
+
+
+if __name__ == "__main__":
+    run_cli()
