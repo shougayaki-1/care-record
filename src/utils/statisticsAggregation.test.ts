@@ -191,6 +191,27 @@ describe('buildShiftVarianceRows', () => {
     expect(rows[0]).toMatchObject({ hasStaffMismatch: expected, staffNames: '同名', actualStaffNames: actualName });
   });
 
+  it('uses the same eligible whole-shift reports for hours and actual display', () => {
+    const times = { start_at: '2026-07-01T10:00:00+09:00', end_at: '2026-07-01T11:00:00+09:00' };
+    const excluded = {
+      ...times, id: 'excluded', status: 'approved', report_values: [{ data: { service_time: 3 } }],
+      actual_service_type: { name: 'Excluded' }, report_actual_staffs: [{ staff: { id: 'staff-2', name: '同名' } }],
+    };
+    const reports = [
+      { ...excluded, deleted_at: times.end_at },
+      { ...excluded, id: 'draft', status: 'draft' },
+      { ...excluded, id: 'segment-report', segment_id: 'segment' },
+      { ...excluded, id: 'eligible', report_values: [{ data: { service_time: 1 } }],
+        actual_service_type: { name: 'Eligible' }, report_actual_staffs: [{ staff: { id: 'staff-1', name: '同名' } }] },
+    ];
+    const rows = buildShiftVarianceRows({ targetMonth: '2026-07', rawReports: [], rawShiftsWithLinks: [{
+      ...times, id: 'shift', client_id: 'client', clients: null,
+      shift_staffs: [{ staff_id: 'staff-1', staffs: { name: '同名' } }],
+      report_shifts: reports.map(report => ({ is_primary: false, reports: report })),
+    }] });
+    expect(rows[0]).toMatchObject({ reportId: 'eligible', actualH: 1, actualServiceTypeName: 'Eligible', hasStaffMismatch: false });
+  });
+
   it('builds segment variance, detects mismatches, and emits only truly unplanned reports', () => {
     const linkedReport = {
       id: 'report-linked',

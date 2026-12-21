@@ -604,15 +604,13 @@ export function buildShiftVarianceRows({
       monthStart,
       monthEnd,
     );
-    const linked = shift.report_shifts ?? [];
-    const actualMs = linked.reduce((sum, reportShift) => {
-      const report = reportShift.reports;
-      if (
-        !report
-        || report.deleted_at
-        || report.segment_id
-        || !['pending', 'approved', 'remanded'].includes(report.status)
-      ) return sum;
+    const linkedReports = (shift.report_shifts ?? [])
+      .map(link => link.reports)
+      .filter((report): report is ReportForVariance => Boolean(
+        report && !report.deleted_at && !report.segment_id
+        && ['pending', 'approved', 'remanded'].includes(report.status),
+      ));
+    const actualMs = linkedReports.reduce((sum, report) => {
       linkedReportIds.add(report.id);
       const dataObj = report.report_values?.[0]?.data ?? null;
       return sum + getReportHours(
@@ -625,9 +623,7 @@ export function buildShiftVarianceRows({
     }, 0);
     const actualH = actualMs > 0 ? actualMs / 3600000 : null;
     const diffH = actualH != null ? actualH - plannedH : null;
-    const firstReport = linked
-      .map((reportShift) => reportShift.reports)
-      .find((report) => report != null && !report.segment_id) ?? null;
+    const firstReport = linkedReports[0] ?? null;
     const actualStaffNames = firstReport
       ? getReportHelperNames(
         firstReport.report_values?.[0]?.data ?? null,
