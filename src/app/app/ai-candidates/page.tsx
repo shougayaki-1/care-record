@@ -17,7 +17,7 @@ import { RawExtractionResponseSchema } from '@/lib/ai/mcpCandidateSchema';
 import { normalizeExtraction } from '@/lib/ai/normalizeExtraction';
 import { checkManagementPermission } from '@/utils/permissions';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
-import { InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
+import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { RecordListFilterBar } from '@/components/record/RecordListFilterBar';
 
 type Candidate = {
@@ -38,6 +38,7 @@ export default function AiCandidatesPage() {
   const [templatesByClient, setTemplatesByClient] = useState<Record<string, FormItem[]>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     if (!currentOrg) {
@@ -106,9 +107,13 @@ export default function AiCandidatesPage() {
       setRows(nextRows);
       setLoading(false);
     };
-    void load();
+    void load().catch(() => {
+      if (!active) return;
+      setLoadError('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
+      setLoading(false);
+    });
     return () => { active = false; };
-  }, [currentOrg]);
+  }, [currentOrg, loadAttempt]);
 
   const handleRowChange = useCallback((id: string, changes: Partial<ReviewRow>) => {
     if (isRunning()) return;
@@ -185,7 +190,14 @@ export default function AiCandidatesPage() {
         <Alert severity="warning">
           職員がAIから送信した記録です。原本とAIの読み取り結果を照合し、必要な修正と交通費の確認を行ってから承認してください。
         </Alert>
-        {!currentOrg ? <Alert severity="info">事業所を選択してください。</Alert> : loading ? <CircularProgress /> : loadError ? <Alert severity="error">{loadError}</Alert> : !canReview ? (
+        {!currentOrg ? <Alert severity="info">事業所を選択してください。</Alert> : loading ? <CircularProgress /> : loadError ? (
+          <Alert
+            severity="error"
+            action={<AppButton size="small" variant="text" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>再読み込み</AppButton>}
+          >
+            {loadError}
+          </Alert>
+        ) : !canReview ? (
           <Alert severity="info">{rows.length > 0 ? `AIから送信済みの記録が ${rows.length} 件あります。管理者の確認をお待ちください。` : 'この事業所には確認待ちのAI送信がありません。'}</Alert>
         ) : (
           <AiImportReviewTable
