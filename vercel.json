@@ -87,6 +87,7 @@
       "codex/issue-50-a11y-input": false,
       "codex/issue-70-worker-self-repair": false,
       "dots/overnight-codex-315": false,
+      "dots/issue-290-synthetic-reconciliation": false,
       "codex/enable-worker-status": false,
       "codex/controller-idle-heartbeat": false,
       "codex/status-fixed-script-download": false,
