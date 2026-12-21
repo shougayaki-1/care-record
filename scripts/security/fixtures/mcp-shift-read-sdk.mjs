@@ -8,6 +8,7 @@ export const readOperations = new Map([
 ]);
 export const rpcCalls = [];
 export const results = new Map();
+export const failures = new Map();
 export const wiring = [];
 
 export class McpServer {
@@ -42,8 +43,11 @@ export function withSupabase(options, handler) {
   wiring.push('user-adapter');
   return request => handler(request, { supabase: Object.freeze({
     rpc(name, args) {
-      assert.ok(results.has(name), 'unconfigured RPC is outside the synthetic read flow');
+      assert.ok(results.has(name) || failures.has(name), 'unconfigured RPC is outside the synthetic read flow');
       rpcCalls.push({ name, args });
+      const failure = failures.get(name);
+      if (failure?.reject) return Promise.reject(new Error(failure.reject));
+      if (failure?.error) return { data: results.get(name), error: failure.error };
       return { data: results.get(name), error: null };
     },
   }) });

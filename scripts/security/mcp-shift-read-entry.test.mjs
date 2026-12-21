@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { readOperations, results, rpcCalls, wiring } from './fixtures/mcp-shift-read-sdk.mjs';
+import { failures, readOperations, results, rpcCalls, wiring } from './fixtures/mcp-shift-read-sdk.mjs';
 
 const uuid = suffix => '00000000-0000-4000-8000-' + String(suffix).padStart(12, '0');
 const organization = uuid(1);
@@ -64,6 +64,28 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
 
   const common = { organization_id: organization, start_at: start, end_at: end };
   const commonRpc = { p_organization_id: organization, p_start: start, p_end: end };
+  const availabilityRpc = { ...commonRpc, p_client_id: null, p_limit: 50, p_offset: 0 };
+  const proposalArgs = { ...common, shift_id: shift, staff_id: staff };
+  const proposalRpc = { ...commonRpc, p_shift_id: shift, p_staff_id: staff };
+  const connectionError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
+
+  async function unavailable(name, args, expectedArgs, data, failure) {
+    const rpcName = readOperations.get(name);
+    const count = rpcCalls.length;
+    results.set(rpcName, data);
+    if (failure) failures.set(rpcName, failure);
+    try {
+      await assert.rejects(handle(new Request('https://mcp-shift-read.invalid/', {
+        method: 'POST',
+        body: JSON.stringify({ jsonrpc: '2.0', id: count + 1, method: 'tools/call',
+          params: { name, arguments: args } }),
+      })), { message: connectionError });
+      assert.deepEqual(rpcCalls.slice(count), [{ name: rpcName, args: expectedArgs }]);
+    } finally {
+      failures.delete(rpcName);
+    }
+  }
+
   await t.test('availability defaults and the unresolved suitability fields are preserved', async () => {
     const availability = {
       candidates: [{ staff_id: staff, name: '合成スタッフ', overlap: false, assigned_to_client: null,
@@ -88,6 +110,23 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
       };
       await call('propose_shift_change', { ...common, shift_id: shift, staff_id: staff },
         proposal, { ...commonRpc, p_shift_id: shift, p_staff_id: staff }, { proposal });
+    }
+  });
+  await t.test('a missing shift remains an explicit null proposal', async () => {
+    await call('propose_shift_change', proposalArgs, null, proposalRpc, { proposal: null });
+  });
+  await t.test('a malformed response is not a successful read or an empty availability page', async () => {
+    await unavailable('list_staff_availability', common, availabilityRpc, null);
+    await unavailable('list_staff_availability', common, availabilityRpc, {});
+    await unavailable('propose_shift_change', proposalArgs, proposalRpc, {});
+  });
+  await t.test('both RPC errors and rejected calls use the same message without retrying', async () => {
+    for (const [name, args, expectedArgs] of [
+      ['list_staff_availability', common, availabilityRpc],
+      ['propose_shift_change', proposalArgs, proposalRpc],
+    ]) {
+      await unavailable(name, args, expectedArgs, null, { error: { message: 'SYNTHETIC_RPC_DETAIL' } });
+      await unavailable(name, args, expectedArgs, null, { reject: 'SYNTHETIC_TRANSPORT_DETAIL' });
     }
   });
 });

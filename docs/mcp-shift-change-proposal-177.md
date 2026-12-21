@@ -33,6 +33,7 @@ Context7 は利用枠上限のため、2026-10-29 に Supabase の [DB関数](ht
 二つの読み取りコールバックのみを実行する[回帰試験](../scripts/security/mcp-shift-read-entry.test.mjs)を追加した。
 空き時間の既定ページと対象利用者を指定したページ、変更なしの候補確認・重複ありの候補確認について、タイムゾーンを
 含む引数、構造化応答とテキスト応答、要確認事項がそのまま渡ることを確かめる。書き込み用のRPCを呼ばないことも
-確認する。実OAuth・実DB・Google同期・配備済みクライアントの証跡ではなく、DBの判定自体は既存pgTAPが担当する。
+確認する。対象がない場合の `proposal: null` と、正常に取得した空の候補ページをそのまま返す。
+RPCエラー・通信の失敗・契約と異なる応答は、接続エラーとして扱い、自動再試行はしない。実OAuth・実DB・Google同期・配備済みクライアントの証跡ではなく、DBの判定自体は既存pgTAPが担当する。
 
     node --test scripts/security/mcp-shift-read-entry.test.mjs
