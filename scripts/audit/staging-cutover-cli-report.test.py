@@ -60,10 +60,19 @@ class CutoverCliReportTest(unittest.TestCase):
             "staging_audit_recovery_compile_rejected",
         )
 
-    def test_help_is_still_available(self):
+    def test_help_explains_candidate_vs_approval_vs_execution(self):
         result = self.cli("--help")
         self.assertEqual(result.returncode, 0)
-        self.assertIn(b"--execution-approval", result.stdout)
+        help_text = b" ".join(result.stdout.split())
+        for statement in (
+            b"--execution-approval",
+            b"isolated Staging only, not Production",
+            b"Without an approval file, stdout is a review candidate only.",
+            b"checks it against the exact release and candidate",
+            b"does not authenticate the independent approver",
+            b"never connects to a database or executes SQL",
+        ):
+            self.assertIn(statement, help_text)
         self.assertEqual(result.stderr, b"")
 
 
