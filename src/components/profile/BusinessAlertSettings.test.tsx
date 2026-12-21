@@ -112,3 +112,40 @@ it('ignores a late retry response after changing organizations', async () => {
   expect(mocks.get.mock.calls).toEqual([['org-a'], ['org-a'], ['org-b']]);
   expect(mocks.set).not.toHaveBeenCalled();
 });
+
+it.each(['SESSION_EXPIRED', 'UNAUTHENTICATED'])('offers explicit recovery after a failed save (%s)', async code => {
+  mocks.set.mockResolvedValueOnce({ ok: false, error: { code, message: 'ログインし直してください。' } });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+
+  const weekly = await screen.findByRole('radio', { name: '毎週' });
+  fireEvent.click(weekly);
+  fireEvent.click(screen.getByRole('button', { name: '通知設定を保存' }));
+
+  expect(await screen.findByText('ログインし直してください。')).toBeTruthy();
+  const recovery = screen.getByRole('button', { name: 'ログアウトしてやり直す' });
+  expect(recovery.closest('form')?.getAttribute('action')).toBe('/api/auth/recover');
+  expect(recovery.closest('form')?.getAttribute('method')).toBe('post');
+  expect(screen.getByText('再ログインすると、保存前の変更は引き継がれません。')).toBeTruthy();
+  expect((weekly as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByText('通知設定を保存しました。')).toBeNull();
+  expect(screen.queryByRole('button', { name: '通知設定を再取得' })).toBeNull();
+  expect(mocks.get.mock.calls).toEqual([['org']]);
+  expect(mocks.set.mock.calls).toEqual([['org', { ...initial, frequency: 'weekly' }]]);
+});
+
+it('keeps the usual edit and save flow after a non-session save error', async () => {
+  const changed = { ...initial, frequency: 'weekly' };
+  mocks.set.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '選択した通知を受け取る権限がありません' } })
+    .mockResolvedValueOnce({ ok: true, data: changed });
+  render(<BusinessAlertSettings organizationId="org" organizationName="事業所 A" />);
+  const weekly = await screen.findByRole('radio', { name: '毎週' });
+  fireEvent.click(weekly);
+  const submit = screen.getByRole('button', { name: '通知設定を保存' });
+  fireEvent.click(submit);
+  expect(await screen.findByText('選択した通知を受け取る権限がありません')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
+  expect((weekly as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(submit);
+  expect(await screen.findByText('通知設定を保存しました。')).toBeTruthy();
+  expect(mocks.set.mock.calls).toEqual([['org', changed], ['org', changed]]);
+});

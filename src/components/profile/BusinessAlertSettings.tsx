@@ -17,7 +17,7 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   const [value, setValue] = useState<Preferences | null>(null);
   const [loadFailure, setLoadFailure] = useState<{ cause: unknown } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [saveFailure, setSaveFailure] = useState<{ message: string; needsRecovery: boolean } | null>(null);
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -34,20 +34,25 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   function update(next: Preferences) {
     if (saving) return;
     setValue(next);
-    setError(null);
+    setSaveFailure(null);
     setSuccess(false);
   }
   async function save() {
     if (!value || saving || categoriesMissing) return;
-    setError(null); setSuccess(false); setSaving(true);
+    setSaveFailure(null); setSuccess(false); setSaving(true);
     try { setValue(await readActionResult(setBusinessAlertPreferences(organizationId, value))); setSuccess(true); }
-    catch (err) { setError(getActionErrorMessage(err)); }
+    catch (err) { setSaveFailure({ message: getActionErrorMessage(err), needsRecovery: needsActionRecovery(err) }); }
     finally { setSaving(false); }
   }
   return <Box component="section" aria-label="業務通知の設定" sx={{ p: 4, borderRadius: 1 }}><Stack spacing={2}>
     <Typography variant="h6">業務通知の設定</Typography>
     <Typography>事業所: {organizationName}。あなたのアプリ内通知に、権限のある確認待ちだけを届けます。個別の利用者名や記録本文は通知に含みません。</Typography>
-    {error && <Alert severity="error">{error}</Alert>}
+    {saveFailure && (
+      <Alert severity="error" action={saveFailure.needsRecovery ? <RecoveryLogoutButton /> : undefined}>
+        {saveFailure.message}
+        {saveFailure.needsRecovery && <Typography variant="body2">再ログインすると、保存前の変更は引き継がれません。</Typography>}
+      </Alert>
+    )}
     {success && <Alert severity="success">通知設定を保存しました。</Alert>}
     {!value ? (
       loadFailure === null ? <CircularProgress aria-label="通知設定を読み込み中" /> : (
