@@ -1,5 +1,5 @@
 'use client';
-import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
+import { ActionResultError, getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
@@ -49,6 +49,11 @@ function getHelperNames(report: Report): string {
 }
 
 const EMPTY_CLIENTS: ClientData[] = [];
+const ROSTER_LOAD_FAILED = '利用者の読み込みに失敗しました';
+
+function requiresClientRosterRecovery(error: unknown) {
+  return needsActionRecovery(error) || (error instanceof ActionResultError && error.code === 'FORBIDDEN');
+}
 
 const logReportError = (error: unknown) => console.error(error);
 
@@ -58,14 +63,27 @@ export default function ReportsClientPage() {
 
   const loadClients = useCallback(async () => {
     if (!organizationId) return EMPTY_CLIENTS;
-    const { data, error } = await supabase.from('clients').select('id, name').eq('organization_id', organizationId).is('deleted_at', null);
-    if (error) throw error;
+    const query = supabase.from('clients').select('id, name').eq('organization_id', organizationId).is('deleted_at', null);
+    const { data, error, status } = await Promise.resolve(query).catch(() => { throw new Error(ROSTER_LOAD_FAILED); });
+    if (error) {
+      // WorkspaceContext recognizes the same structured session error codes.
+      // Neither raw provider messages nor transport exceptions prove a session failure.
+      if (status === 401 || error.code === 'PGRST301' || error.code === 'PGRST302') {
+        throw new ActionResultError('SESSION_EXPIRED', 'セッションを確認できませんでした。再度ログインしてください。');
+      }
+      if (status === 403 || error.code === '42501') {
+        throw new ActionResultError('FORBIDDEN', '利用者の一覧を取得する権限がありません');
+      }
+      throw new Error(ROSTER_LOAD_FAILED);
+    }
     return (data as ClientData[]) || EMPTY_CLIENTS;
   }, [organizationId]);
   const { data: clients, loading: clientsLoading, error: clientsError, refresh: fetchClients } = useRecordQuery({
     organizationId, queryKey: `report-clients/${userId}`, load: loadClients, empty: EMPTY_CLIENTS, onError: logReportError,
+    retainErrorUntilSuccess: requiresClientRosterRecovery,
   });
-  const filters = useReportFilters({ userId, organizationId, clients: clientsError != null || (clientsLoading && clients === EMPTY_CLIENTS) ? undefined : clients });
+  const clientOptions = clientsError != null || (clientsLoading && clients === EMPTY_CLIENTS) ? undefined : clients;
+  const filters = useReportFilters({ userId, organizationId, clients: clientOptions });
 
   const loadAiCount = useCallback(() => organizationId ? loadReportAiCount(organizationId) : Promise.resolve(0), [organizationId]);
   const { data: aiSentCount } = useRecordQuery({
@@ -73,18 +91,25 @@ export default function ReportsClientPage() {
     queryKey: `report-ai-count/${userId}`, load: loadAiCount, empty: 0, onError: logReportError,
   });
 
-  if (clientsError != null) return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(clientsError) ? <RecoveryLogoutButton /> : <AppButton intent="secondary" onClick={() => void fetchClients()}>再試行</AppButton>}>{getActionErrorMessage(clientsError, '利用者の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
+  if (clientsError != null && (!filters.ready || requiresClientRosterRecovery(clientsError))) {
+    return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(clientsError)
+      ? <RecoveryLogoutButton />
+      : <AppButton intent="secondary" disabled={clientsLoading} onClick={() => void fetchClients()}>再試行</AppButton>
+    }>{getActionErrorMessage(clientsError, ROSTER_LOAD_FAILED)}</Alert></PageBody></PageLayout>;
+  }
   if (wsLoading || !currentOrg || !filters.ready) return <TablePageSkeleton />;
   const { filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy, isExportView } = filters;
   const scope = JSON.stringify([userId, currentOrg.id, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy, isExportView]);
   // A new filter/identity resets pagination and selection, while next/previous
   // pages in the same scope preserve the complete selection.
-  return <ScopedReports key={scope} currentOrg={currentOrg} clients={clients} filters={filters} aiSentCount={aiSentCount} />;
+  return <ScopedReports key={scope} currentOrg={currentOrg} clients={clientOptions} clientsError={clientsError} retryClients={fetchClients} filters={filters} aiSentCount={aiSentCount} />;
 }
 
-function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
+function ScopedReports({ currentOrg, clients, clientsError, retryClients, filters, aiSentCount }: {
   currentOrg: NonNullable<ReturnType<typeof useWorkspace>['currentOrg']>;
-  clients: ClientData[];
+  clients?: ClientData[];
+  clientsError: unknown;
+  retryClients: () => Promise<void>;
   filters: ReturnType<typeof useReportFilters>;
   aiSentCount: number;
 }) {
@@ -284,10 +309,13 @@ function ScopedReports({ currentOrg, clients, filters, aiSentCount }: {
            }>
              AIから送信された記録が {aiSentCount} 件、管理者の確認を待っています。
            </Alert>}
+           {clientsError != null && <Alert severity="warning" sx={{ mb: 2 }} action={<Button onClick={() => void retryClients()}>利用者一覧を再試行</Button>}>
+             利用者の絞り込みを読み込めませんでした。他の絞り込みは使えます。
+           </Alert>}
            <RecordListFilterBar source="reports" canViewReports>
-                    <TextField select label="利用者" size="small" value={filterClientId} onChange={(e) => setFilterClientId(e.target.value)} sx={{ minWidth: { xs: 0, md: 150 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
+                    <TextField select label="利用者" size="small" value={filterClientId} disabled={!clients} helperText={!clients && clientsError == null ? "利用者一覧を読み込み中" : undefined} onChange={(e) => setFilterClientId(e.target.value)} sx={{ minWidth: { xs: 0, md: 150 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
                         <MenuItem value="all">全員</MenuItem>
-                        {clients.map(c => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
+                        {clients?.map(c => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
                     </TextField>
                     <TextField select label="ステータス" size="small" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} sx={{ minWidth: { xs: 0, md: 120 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
                         <MenuItem value="all">全て</MenuItem><MenuItem value="pending">{getReportStatusLabel('pending')}</MenuItem><MenuItem value="approved">{getReportStatusLabel('approved')}</MenuItem><MenuItem value="remanded">{getReportStatusLabel('remanded')}</MenuItem>

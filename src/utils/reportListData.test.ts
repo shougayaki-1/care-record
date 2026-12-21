@@ -30,6 +30,9 @@ const rows = Array.from({ length: 501 }, (_, i) => ({
 const respond = (items: typeof rows, from: number, total: number) => new Response(JSON.stringify(items), {
   headers: { 'Content-Type': 'application/json', 'Content-Range': `${from}-${from + items.length - 1}/${total}` },
 });
+const rangeError = (total: number) => new Response(JSON.stringify({ code: 'PGRST103' }), {
+  status: 416, headers: { 'Content-Type': 'application/json', 'Content-Range': `*/${total}` },
+});
 const callUrl = (index = 0) => new URL(String(transport.mock.calls[index][0]));
 const offsetOf = (input: Parameters<typeof fetch>[0]) => Number(new URL(String(input)).searchParams.get('offset'));
 
@@ -53,6 +56,33 @@ describe('report list PostgREST contract', () => {
     expect(url.searchParams.get('offset')).toBe('500');
     expect(url.searchParams.get('limit')).toBe('50');
     expect(new Headers(transport.mock.calls[0][1]?.headers).get('Prefer')).toBe('count=exact');
+  });
+
+  it('reads the real matching total if the last page disappears instead of reporting zero', async () => {
+    transport.mockResolvedValueOnce(rangeError(500)).mockResolvedValueOnce(respond(rows.slice(0, 1), 0, 500));
+    const scoped = { ...filters, filterClientId: 'client', filterShiftId: 'shift', filterStatus: 'approved' };
+    await expect(loadReportPage(scoped, 10)).resolves.toEqual({ reports: [], total: 500 });
+    const original = callUrl(0).searchParams;
+    const recovery = callUrl(1).searchParams;
+    expect(original.get('offset')).toBe('500');
+    expect(recovery.get('offset')).toBe('0');
+    expect(recovery.get('limit')).toBe('1');
+    for (const key of ['select', 'clients.organization_id', 'client_id', 'matching_shift.shift_id', 'deleted_at', 'status', 'order']) {
+      expect(recovery.getAll(key)).toEqual(original.getAll(key));
+    }
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries the requested page once if it becomes valid again during recovery', async () => {
+    transport.mockResolvedValueOnce(rangeError(500)).mockResolvedValueOnce(respond(rows.slice(0, 1), 0, 501));
+    await expect(loadReportPage(filters, 10)).resolves.toEqual({ reports: rows.slice(500), total: 501 });
+    expect(transport.mock.calls.map(([input]) => offsetOf(input))).toEqual([500, 0, 500]);
+  });
+
+  it('does not treat a failed total recovery as an empty search', async () => {
+    transport.mockResolvedValueOnce(rangeError(500)).mockResolvedValueOnce(new Response(JSON.stringify({ code: 'SERVER_ERROR' }), { status: 500 }));
+    await expect(loadReportPage(filters, 10)).rejects.toMatchObject({ code: 'SERVER_ERROR' });
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 
   it('retains established filters and uses a shift relation instead of a limited list of IDs', async () => {

@@ -24,6 +24,7 @@
       "dots/issue-322-single-offline-toolchain": false,
       "dots/issue-330-export-displayed-period": false,
       "dots/issue-282-record-form-save": false,
+      "dots/issue-329-out-of-range-recovery": false,
       "dots/issue-314-candidate-result": false,
       "dots/issue-330-trim-statistics-response": false,
       "dots/issue-329-real-pdf-501": false,

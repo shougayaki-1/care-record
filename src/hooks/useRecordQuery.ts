@@ -6,13 +6,15 @@ import { subscribeRecordFeed } from '@/utils/recordFeedUpdates';
 /** Replace authoritative snapshots; ignore responses from old filters/workspaces.
  * Keep load/onError callbacks and the empty value stable between renders.
  */
-export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onError, refreshInterval }: {
+export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onError, refreshInterval, retainErrorUntilSuccess }: {
   organizationId?: string;
   queryKey: string;
   load: () => Promise<T>;
   empty: T;
   onError: (error: unknown) => void;
   refreshInterval?: number;
+  /** Keep a confirmed blocker across refresh/pending and unclassified failures in this scope only. */
+  retainErrorUntilSuccess?: (error: unknown) => boolean;
 }) {
   const key = `${organizationId ?? ''}:${queryKey}`;
   const generation = useRef(0);
@@ -20,17 +22,23 @@ export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onErr
   const refresh = useCallback(async () => {
     if (!organizationId) return;
     const request = ++generation.current;
-    setSnapshot((previous) => ({ key, data: previous.key === key ? previous.data : empty, loading: true, error: null }));
+    setSnapshot((previous) => ({
+      key, data: previous.key === key ? previous.data : empty, loading: true,
+      error: previous.key === key && retainErrorUntilSuccess?.(previous.error) ? previous.error : null,
+    }));
     try {
       const data = await load();
       if (request === generation.current) setSnapshot({ key, data, loading: false, error: null });
     } catch (error) {
       if (request === generation.current) {
-        setSnapshot({ key, data: empty, loading: false, error });
+        setSnapshot((previous) => ({
+          key, data: empty, loading: false,
+          error: !retainErrorUntilSuccess?.(error) && previous.key === key && retainErrorUntilSuccess?.(previous.error) ? previous.error : error,
+        }));
         onError(error);
       }
     }
-  }, [organizationId, key, empty, load, onError]);
+  }, [organizationId, key, empty, load, onError, retainErrorUntilSuccess]);
 
   const cancel = useCallback(() => { ++generation.current; }, []);
 
