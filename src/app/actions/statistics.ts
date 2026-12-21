@@ -6,6 +6,7 @@ import { withActionResult } from '@/utils/errors';
 import { requireActionResult, sanitizeDbError } from '@/utils/errors';
 import { assertOrgPermission, createSessionClient } from '@/utils/supabase/auth';
 import { listInternalWorkRecordsForStatistics } from '@/app/actions/internalWork';
+import { projectStatisticsReport } from '@/utils/statisticsSource';
 
 export type StatisticsData = Awaited<ReturnType<typeof loadStatisticsData>>;
 
@@ -75,9 +76,20 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
   if (premiumTypesError) throw sanitizeDbError(premiumTypesError, 'action.statistics.premiumTypes');
 
   return {
-    shifts: shiftsWithLinks ?? [],
-    reports: reports ?? [],
-    shiftsWithLinks: shiftsWithLinks ?? [],
+    reports: (reports ?? []).map(projectStatisticsReport),
+    // Send the same shift graph once. Its root and nested relations drive the
+    // planned and variance views without new queries or changed row filters.
+    shiftsWithLinks: (shiftsWithLinks ?? []).map(shift => ({
+      ...shift,
+      report_shifts: shift.report_shifts.map(link => ({
+        ...link,
+        reports: link.reports ? projectStatisticsReport(link.reports) : null,
+      })),
+      shift_segments: shift.shift_segments.map(segment => ({
+        ...segment,
+        reports: segment.reports.map(projectStatisticsReport),
+      })),
+    })),
     internalWorkRecords,
     premiumTypes: premiumTypes ?? [],
     ...(staffIdentityPreviewEnabled && { staffIdentityPreviewEnabled: true as const }),

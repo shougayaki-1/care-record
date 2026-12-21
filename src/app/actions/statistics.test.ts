@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readActionResult } from '@/utils/actionResult';
 import { ExpectedActionError } from '@/utils/errors';
 import { toStatisticsSource } from '@/utils/statisticsSource';
+import { buildShiftVarianceRows, buildStatisticsCsv } from '@/utils/statisticsAggregation';
+import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
 
 const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   select: vi.fn(),
   scope: vi.fn(),
+  dataFor: vi.fn<(table: string) => unknown[]>(),
   from: vi.fn((table: string) => {
     const query = {
       select: (fields: string) => { mocks.select(table, fields); return query; },
@@ -18,7 +21,7 @@ const mocks = vi.hoisted(() => ({
       gte: () => query,
       lte: () => query,
       order: () => query,
-      then: (resolve: (data: { data: []; error: null }) => unknown) => resolve({ data: [], error: null }),
+      then: (resolve: (data: { data: unknown[]; error: null }) => unknown) => resolve({ data: mocks.dataFor(table), error: null }),
     };
     return query;
   }),
@@ -37,7 +40,7 @@ import { getStatisticsData } from './statistics';
 const load = () => readActionResult(getStatisticsData('fixture-org', '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z'));
 const selectedReports = () => mocks.select.mock.calls.find(([table]) => table === 'reports')?.[1];
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); mocks.dataFor.mockReturnValue([]); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('staff ID statistics preview read boundary', () => {
@@ -64,5 +67,57 @@ describe('staff ID statistics preview read boundary', () => {
     mocks.assertPermission.mockRejectedValueOnce(new ExpectedActionError('FORBIDDEN', 'この事業所へのアクセス権がありません'));
     await expect(load()).rejects.toThrow();
     expect(mocks.from).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('statistics server action payload', () => {
+  it('keeps CSV bytes and linked/segmented rows while omitting the duplicate graph and unrelated JSON', async () => {
+    vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
+    const note = 'SYNTHETIC_UNUSED_DETAIL_'.repeat(100);
+    const actual = {
+      id: 'report', start_at: '2026-12-04T01:00:00Z', end_at: '2026-12-04T03:00:00Z',
+      status: 'pending', deleted_at: null, segment_id: null, actual_service_type_id: null,
+      actual_service_type: null, report_actual_staffs: [],
+    };
+    const report = {
+      ...actual, client_id: 'client', clients: { id: 'client', name: '利用者A', organization_id: 'fixture-org' },
+      helper: { name: '旧担当者' }, report_shifts: [{ shift_id: 'shift' }],
+      report_values: { data: { _helpers: ['職員A'], service_time: 1, travel_time: '0.5', note } },
+    };
+    const shift = {
+      id: 'shift', start_at: actual.start_at, end_at: actual.end_at, status: 'published', client_id: 'client',
+      clients: { name: '利用者A' }, shift_staffs: [{ staff_id: 'staff', staffs: { name: '職員A' } }],
+      report_shifts: [{ is_primary: true, reports: report }, { is_primary: false, reports: null }],
+      shift_segments: [{
+        id: 'segment', start_at: actual.start_at, end_at: actual.end_at, sort_order: 0,
+        service_type: null, shift_segment_staffs: [],
+        reports: [{ ...actual, id: 'segment-report', segment_id: 'segment',
+          report_values: [{ data: { _helpers: ['職員A'], service_time: 1, travel_time: '0.5', note } }] }],
+      }],
+    };
+    mocks.dataFor.mockImplementation(table => table === 'shifts' ? [shift] : table === 'reports' ? [report] : []);
+
+    const result = await load();
+    expect(result).not.toHaveProperty('shifts');
+    expect(result.shiftsWithLinks[0].report_shifts[1].reports).toBeNull();
+    expect(JSON.stringify(result)).not.toContain('SYNTHETIC_UNUSED_DETAIL_');
+    expect(mocks.assertPermission).toHaveBeenCalledWith('fixture-org', 'reports');
+    expect(mocks.from.mock.calls.map(([table]) => table).sort()).toEqual(['labor_premium_types', 'reports', 'shifts']);
+    const source = toStatisticsSource(result);
+    expect(source.rawShifts[0]).not.toHaveProperty('shift_segments');
+    expect(source.rawShiftsWithLinks[0].report_shifts[0].reports?.report_values?.[0].data.service_time).toBe(1);
+    expect(buildShiftVarianceRows({ ...source, targetMonth: '2026-12' })).toEqual([
+      expect.objectContaining({ segmentId: 'segment', reportId: 'segment-report', plannedH: 2, actualH: 1.5, actualStaffNames: '職員A' }),
+      expect.objectContaining({ isUnplanned: true, reportId: 'report', plannedH: null, actualH: 1.5, actualStaffNames: '職員A' }),
+    ]);
+    const display = aggregateStatisticsForDisplay({ ...source, targetMonth: '2026-12' });
+    for (const [tab, label, data] of [[0, '職員A', display.byStaff.data], [1, '利用者A', display.byClient.data]] as const) {
+      expect(data.rows).toEqual([expect.objectContaining({ actualHours: 1.5, plannedHours: 2 })]);
+      expect(buildStatisticsCsv(data.rows, data.premiumComparisonPerStaff, source.premiumTypes, tab)).toBe(
+        '\uFEFF氏名,予定時間(h),実績時間(h),サービス(h),移動(h),内勤(h),差異(h),承認待ち件数,差戻し件数\n'
+        + `"${label}",2.00,1.50,1.00,0.50,0.00,-0.50,1,0`,
+      );
+    }
   });
 });
