@@ -3,27 +3,27 @@ import { aggregatePremiumMinutes, getNightMinutes, getOvertimeMinutes, type Labo
 
 describe('getNightMinutes', () => {
   it('counts minutes in 22:00-01:00 (crosses midnight)', () => {
-    expect(getNightMinutes(new Date('2026-01-01T22:00:00'), new Date('2026-01-02T01:00:00'), 22, 5)).toBe(180);
+    expect(getNightMinutes(new Date('2026-01-01T22:00:00+09:00'), new Date('2026-01-02T01:00:00+09:00'), 22, 5)).toBe(180);
   });
   it('counts no minutes for daytime shift', () => {
-    expect(getNightMinutes(new Date('2026-01-01T09:00:00'), new Date('2026-01-01T17:00:00'), 22, 5)).toBe(0);
+    expect(getNightMinutes(new Date('2026-01-01T09:00:00+09:00'), new Date('2026-01-01T17:00:00+09:00'), 22, 5)).toBe(0);
   });
 });
 
 describe('getOvertimeMinutes', () => {
   it('returns 0 when within daily threshold', () => {
-    const slots = [{ start: new Date('2026-01-01T09:00:00'), end: new Date('2026-01-01T16:00:00') }];
+    const slots = [{ start: new Date('2026-01-01T09:00:00+09:00'), end: new Date('2026-01-01T16:00:00+09:00') }];
     expect(getOvertimeMinutes(slots, 8, null)).toBe(0);
   });
   it('returns excess above daily threshold', () => {
-    const slots = [{ start: new Date('2026-01-01T08:00:00'), end: new Date('2026-01-01T18:00:00') }];
+    const slots = [{ start: new Date('2026-01-01T08:00:00+09:00'), end: new Date('2026-01-01T18:00:00+09:00') }];
     expect(getOvertimeMinutes(slots, 8, null)).toBe(120);
   });
   it('uses variable working hours threshold when enabled', () => {
-    const daySlots = [{ start: new Date('2026-01-03T09:00:00'), end: new Date('2026-01-03T17:00:00') }];
+    const daySlots = [{ start: new Date('2026-01-03T09:00:00+09:00'), end: new Date('2026-01-03T17:00:00+09:00') }];
     const weekSlots = [
-      { start: new Date('2026-01-01T09:00:00'), end: new Date('2026-01-01T19:00:00') },
-      { start: new Date('2026-01-02T09:00:00'), end: new Date('2026-01-02T19:00:00') },
+      { start: new Date('2026-01-01T09:00:00+09:00'), end: new Date('2026-01-01T19:00:00+09:00') },
+      { start: new Date('2026-01-02T09:00:00+09:00'), end: new Date('2026-01-02T19:00:00+09:00') },
       ...daySlots,
     ];
     expect(getOvertimeMinutes(daySlots, 8, 40, weekSlots, {
@@ -64,12 +64,12 @@ describe('aggregatePremiumMinutes', () => {
 
   it('can compare planned and actual premium minutes', () => {
     const planned = aggregatePremiumMinutes(types, [
-      { start_at: '2026-01-01T09:00:00', end_at: '2026-01-01T17:00:00' },
-      { start_at: '2026-01-01T22:00:00', end_at: '2026-01-02T00:00:00' },
+      { start_at: '2026-01-01T09:00:00+09:00', end_at: '2026-01-01T17:00:00+09:00' },
+      { start_at: '2026-01-01T22:00:00+09:00', end_at: '2026-01-02T00:00:00+09:00' },
     ]);
     const actual = aggregatePremiumMinutes(types, [
-      { start_at: '2026-01-01T09:00:00', end_at: '2026-01-01T19:00:00' },
-      { start_at: '2026-01-01T22:00:00', end_at: '2026-01-02T01:00:00' },
+      { start_at: '2026-01-01T09:00:00+09:00', end_at: '2026-01-01T19:00:00+09:00' },
+      { start_at: '2026-01-01T22:00:00+09:00', end_at: '2026-01-02T01:00:00+09:00' },
     ]);
 
     expect(planned.night).toBe(120);
@@ -79,14 +79,26 @@ describe('aggregatePremiumMinutes', () => {
   });
 
   const slot = (date: string, start: string, end: string) => ({
-    start_at: `${date}T${start.length === 5 ? `${start}:00` : start}Z`,
-    end_at: `${date}T${end.length === 5 ? `${end}:00` : end}Z`,
-  });
-  const localSlot = (date: string, start: string, end: string) => ({
-    start_at: new Date(`${date}T${start}:00`).toISOString(),
-    end_at: new Date(`${date}T${end}:00`).toISOString(),
+    start_at: `${date}T${start.length === 5 ? `${start}:00` : start}+09:00`,
+    end_at: `${date}T${end.length === 5 ? `${end}:00` : end}+09:00`,
   });
   const overtime = types[1];
+
+  it('uses Japan midnight, Monday and month start for absolute timestamps', () => {
+    // A UTC Sunday afternoon can already be Monday and June in Japan.
+    const shifts = [
+      { start_at: '2026-05-31T10:00:00Z', end_at: '2026-05-31T15:00:00Z' },
+      { start_at: '2026-05-31T15:00:00Z', end_at: '2026-05-31T20:00:00Z' },
+    ];
+    const weekly = { ...overtime, overtime_daily_threshold_hours: null, overtime_weekly_threshold_hours: 8 };
+    const monthly = {
+      ...overtime, variable_working_hours_enabled: true,
+      variable_overtime_period: 'month' as const, variable_overtime_threshold_hours: 8,
+    };
+    expect(aggregatePremiumMinutes([overtime, { ...weekly, id: 'weekly' }, { ...monthly, id: 'monthly' }], shifts))
+      .toEqual({ overtime: 0, weekly: 0, monthly: 0 });
+    expect(aggregatePremiumMinutes([types[0]], shifts)).toEqual({ night: 420 });
+  });
 
   it('counts the day excess only once from multiple shifts and resets for a new day', () => {
     const shifts = [
@@ -101,9 +113,9 @@ describe('aggregatePremiumMinutes', () => {
   it('counts excess only once in an ISO week and starts over on Monday', () => {
     const weekly = { ...overtime, overtime_daily_threshold_hours: null, overtime_weekly_threshold_hours: 8 };
     expect(aggregatePremiumMinutes([weekly], [
-      localSlot('2026-01-03', '08:00', '13:00'),
-      localSlot('2026-01-04', '08:00', '13:00'),
-      localSlot('2026-01-05', '08:00', '13:00'),
+      slot('2026-01-03', '08:00', '13:00'),
+      slot('2026-01-04', '08:00', '13:00'),
+      slot('2026-01-05', '08:00', '13:00'),
     ]).overtime).toBe(120);
   });
 
@@ -159,10 +171,10 @@ describe('aggregatePremiumMinutes', () => {
       variable_overtime_threshold_hours: 8,
     };
     const shifts = [
-      localSlot('2026-01-29', '14:00', '20:00'),
-      localSlot('2026-01-30', '14:00', '20:00'),
-      localSlot('2026-02-01', '14:00', '19:00'), // Sunday belongs to the same week, but a new month.
-      localSlot('2026-02-02', '14:00', '19:00'),
+      slot('2026-01-29', '14:00', '20:00'),
+      slot('2026-01-30', '14:00', '20:00'),
+      slot('2026-02-01', '14:00', '19:00'), // Sunday belongs to the same week, but a new month.
+      slot('2026-02-02', '14:00', '19:00'),
     ];
     expect(aggregatePremiumMinutes([{ ...variable, variable_overtime_period: 'week' }], shifts).overtime).toBe(540);
     expect(aggregatePremiumMinutes([{ ...variable, variable_overtime_period: 'month' }], shifts).overtime).toBe(360);
