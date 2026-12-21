@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LaborPremiumType } from '@/utils/laborPremium';
 
@@ -13,7 +13,7 @@ vi.mock('@/app/actions/laborPremium', () => ({
   createLaborPremiumType: mocks.create,
   disableLaborPremiumType: mocks.disable,
 }));
-vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
+vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => <button type="button">ログアウトしてやり直す</button> }));
 
 import LaborPremiumSettings from './LaborPremiumSettings';
 
@@ -153,5 +153,131 @@ describe('勤務ルール設定の編集', () => {
     save(dialog);
 
     await waitFor(() => expect(mocks.update).toHaveBeenCalledExactlyOnceWith('org', 'overtime', { name: '既存設定（名称更新）' }));
+  });
+});
+
+describe('勤務ルールの保存失敗', () => {
+  it('編集時の保存拒否をダイアログ内に表示し、同じ入力を直して再送できる', async () => {
+    mocks.update.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR', message: '合成テスト: 種別名を確認してください。' },
+    });
+    const dialog = await openEditor();
+    change(dialog, '種別名', '合成・変更後');
+    save(dialog);
+
+    const alert = await dialog.findByRole('alert');
+    expect(alert.textContent).toContain('合成テスト: 種別名を確認してください。');
+    expect((dialog.getByLabelText('種別名') as HTMLInputElement).value).toBe('合成・変更後');
+    expect(mocks.get).not.toHaveBeenCalled();
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith('org', 'overtime', { name: '合成・変更後' });
+
+    change(dialog, '種別名', '合成・修正済み');
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.update).toHaveBeenNthCalledWith(2, 'org', 'overtime', { name: '合成・修正済み' });
+    expect(mocks.get).toHaveBeenCalledExactlyOnceWith('org');
+  });
+
+  it('追加失敗の技術情報を表示せず、次に開いたフォームにエラーを残さない', async () => {
+    mocks.create.mockRejectedValueOnce(new Error('synthetic-internal-error-do-not-display'));
+    render(<LaborPremiumSettings orgId="org" initialLaborPremiumTypes={[overtime]} />);
+    const open = () => fireEvent.click(screen.getByRole('button', { name: '種別を追加' }));
+    open();
+    const dialog = within(await screen.findByRole('dialog'));
+    change(dialog, '種別名', '合成・新規');
+    fireEvent.click(dialog.getByRole('button', { name: '追加' }));
+
+    expect((await dialog.findByRole('alert')).textContent).toContain('処理に失敗しました。');
+    expect(document.body.textContent).not.toContain('synthetic-internal-error-do-not-display');
+    expect((dialog.getByLabelText('種別名') as HTMLInputElement).value).toBe('合成・新規');
+    expect(mocks.get).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    open();
+    const reopened = within(await screen.findByRole('dialog'));
+    expect(reopened.queryByRole('alert')).toBeNull();
+    expect((reopened.getByLabelText('種別名') as HTMLInputElement).value).toBe('');
+  });
+
+  it('セッション切れの場合は開いている編集ダイアログから復帰できる', async () => {
+    mocks.update.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'SESSION_EXPIRED', message: 'セッションの期限が切れました。' },
+    });
+    const dialog = await openEditor();
+    change(dialog, '種別名', '合成・セッション切れ');
+    save(dialog);
+
+    expect((await dialog.findByRole('alert')).textContent).toContain('セッションの期限が切れました。');
+    expect(dialog.getByRole('button', { name: 'ログアウトしてやり直す' })).toBeTruthy();
+    expect(mocks.get).not.toHaveBeenCalled();
+  });
+
+
+  it.each([
+    ['edit', 'edit'],
+    ['edit', 'add'],
+    ['add', 'add'],
+  ] as const)('古い%sの成功・一覧再取得は新しい%sの入力・フォーカス・失敗表示を変えない', async (submittedMode, reopenedMode) => {
+    const finish = submittedMode === 'edit' ? mocks.update : mocks.create;
+    const next = reopenedMode === 'edit' ? mocks.update : mocks.create;
+    let resolveSave!: (value: { ok: true; data: undefined }) => void;
+    let resolveLoad!: (value: { ok: true; data: LaborPremiumType[] }) => void;
+    finish.mockReturnValueOnce(new Promise(resolve => { resolveSave = resolve; }));
+    mocks.get.mockReturnValueOnce(new Promise(resolve => { resolveLoad = resolve; }));
+    render(<LaborPremiumSettings orgId="org" initialLaborPremiumTypes={[overtime]} />);
+
+    const open = async (mode: 'edit' | 'add') => {
+      const button = mode === 'edit'
+        ? screen.getAllByRole('button', { name: '編集' })[0]
+        : screen.getByRole('button', { name: '種別を追加' });
+      fireEvent.click(button);
+      return within(await screen.findByRole('dialog'));
+    };
+    const submit = (dialog: ReturnType<typeof within>, mode: 'edit' | 'add') =>
+      fireEvent.click(dialog.getByRole('button', { name: mode === 'edit' ? '保存' : '追加' }));
+    const submitted = await open(submittedMode);
+    change(submitted, '種別名', '合成・先に送信');
+    submit(submitted, submittedMode);
+    fireEvent.click(submitted.getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const reopened = await open(reopenedMode);
+    const field = reopened.getByLabelText('種別名') as HTMLInputElement;
+    change(reopened, '種別名', '合成・新しい入力');
+    field.focus();
+    await act(async () => resolveSave({ ok: true, data: undefined }));
+
+    expect(mocks.get).toHaveBeenCalledExactlyOnceWith('org');
+    expect(screen.getByRole('dialog').contains(field)).toBe(true);
+    expect(document.activeElement).toBe(field);
+    await act(async () => resolveLoad({ ok: true, data: [overtime] }));
+    expect(field.value).toBe('合成・新しい入力');
+    expect(document.activeElement).toBe(field);
+
+    next.mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '合成・新しい失敗' } });
+    submit(reopened, reopenedMode);
+    expect((await reopened.findByRole('alert')).textContent).toContain('合成・新しい失敗');
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('閉じた編集の遅い失敗を開き直した別フォーム内に付けず一覧へ出す', async () => {
+    let rejectPending!: (error: unknown) => void;
+    mocks.update.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectPending = reject; }));
+    const dialog = await openEditor();
+    change(dialog, '種別名', '合成・閉じた編集');
+    save(dialog);
+    fireEvent.click(dialog.getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getAllByRole('button', { name: '編集' })[0]);
+    const reopened = within(await screen.findByRole('dialog'));
+
+    await act(async () => rejectPending(new Error('synthetic late failure')));
+    expect(reopened.queryByRole('alert')).toBeNull();
+    fireEvent.click(reopened.getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toContain('処理に失敗しました。');
   });
 });
