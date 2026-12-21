@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@/components/ui/mui';
+import { AppButton } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { supabase } from '@/lib/supabase';
 import Link from 'next/link';
@@ -11,20 +12,35 @@ type Grant = { client: { id: string; name: string; uri: string }; scopes: string
 export default function AiConnectionsPage() {
   const confirm = useConfirm();
   const [grants, setGrants] = useState<Grant[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [busyClient, setBusyClient] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void supabase.auth.oauth.listGrants().then((result) => {
-      if (!active) return;
-      setError(result.error ? '接続一覧を取得できませんでした' : null);
-      setGrants((result.data ?? []) as Grant[]);
-      setLoading(false);
-    });
+    async function loadList() {
+      try {
+        const result = await supabase.auth.oauth.listGrants();
+        if (!active) return;
+        if (result.error) {
+          setListStatus('error');
+          return;
+        }
+        setGrants((result.data ?? []) as Grant[]);
+        setListStatus('ready');
+      } catch {
+        if (active) setListStatus('error');
+      }
+    }
+    void loadList();
     return () => { active = false; };
-  }, []);
+  }, [loadAttempt]);
+
+  function retryList() {
+    setListStatus('loading');
+    setLoadAttempt(attempt => attempt + 1);
+  }
 
   const revoke = async (grant: Grant) => {
     const approved = await confirm({ message: `${grant.client.name} との接続を解除しますか？` });
@@ -51,7 +67,9 @@ export default function AiConnectionsPage() {
         発行済みアクセストークンの有効・無効は、この画面では確認できません。
       </Alert>
       {error && <Alert severity="error">{error}</Alert>}
-      {loading ? <CircularProgress /> : grants.length === 0 ? <Alert severity="info">接続中のAIアプリはありません。</Alert> : grants.map((grant) => (
+      {listStatus === 'error' && <Alert severity="error" action={<AppButton intent="secondary" variant="text" onClick={retryList}>再試行</AppButton>}>接続一覧を取得できませんでした</Alert>}
+      {listStatus === 'loading' && <CircularProgress aria-label="接続一覧を読み込み中" />}
+      {listStatus === 'ready' && (grants.length === 0 ? <Alert severity="info">接続中のAIアプリはありません。</Alert> : grants.map((grant) => (
         <Box key={grant.client.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
             <Box>
@@ -61,7 +79,7 @@ export default function AiConnectionsPage() {
             <Button color="error" variant="outlined" disabled={busyClient === grant.client.id} onClick={() => void revoke(grant)}>接続を解除</Button>
           </Stack>
         </Box>
-      ))}
+      )))}
     </Stack>
   </Box>;
 }
