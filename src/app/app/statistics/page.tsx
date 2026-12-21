@@ -24,6 +24,7 @@ import {
     type ShiftVarianceRow,
 } from '@/utils/statisticsAggregation';
 import { useFetchData } from '@/hooks/useFetchData';
+import { downloadBlob } from '@/utils/downloadBlob';
 import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
 import { OvertimeReferenceSummary } from '@/components/statistics/OvertimeReferenceValues';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
@@ -192,12 +193,7 @@ export default function StatisticsPage() {
         const { rows: aggRows, premiumComparisonPerStaff } = visibleAggregatedData;
         const csvContent = buildStatisticsCsv(aggRows, premiumComparisonPerStaff, premiumTypes, tabIndex);
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.setAttribute('download', `稼働集計_${targetMonth}_${tabIndex === 0 ? 'スタッフ別' : '利用者別'}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        downloadBlob(blob, `稼働集計_${targetMonth}_${tabIndex === 0 ? 'スタッフ別' : '利用者別'}.csv`);
     };
 
     if (loadError != null) return <Box p={3}><Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <Button onClick={() => void retryStatistics()}>再試行</Button>}>{getActionErrorMessage(loadError)}</Alert></Box>;
