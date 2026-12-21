@@ -101,6 +101,7 @@ describe('RecordSelectPage', () => {
 
   it.each([
     { failure: Promise.resolve({ ok: false, error: { code: 'STAFF_NOT_LINKED', message: 'スタッフ未紐付け' } }), message: 'スタッフ未紐付け' },
+    { failure: Promise.resolve({ ok: false, error: { code: 'FORBIDDEN', message: 'synthetic forbidden detail' } }), message: '今日のシフトを取得できませんでした。' },
     { failure: null, message: '今日のシフトを取得できませんでした。' },
   ])('keeps clients and drafts available and retries only failed shifts ($message)', async ({ failure, message }) => {
     if (failure) mocks.shifts.mockReturnValueOnce(failure);
@@ -110,11 +111,27 @@ describe('RecordSelectPage', () => {
     expect(await screen.findByText(message)).toBeTruthy();
     expect(await screen.findByRole('button', { name: /合成利用者/ })).toBeTruthy();
     expect(await screen.findByText('下書きはありません。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
+    expect(screen.queryByText('synthetic forbidden detail')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'シフトを再取得' }));
 
     expect(await screen.findByText('今日の自分のシフトはありません。')).toBeTruthy();
     expect(mocks.shifts).toHaveBeenCalledTimes(2);
     expect(mocks.query.mock.calls).toEqual([['clients'], ['reports']]);
+  });
+
+  it.each(['SESSION_EXPIRED', 'UNAUTHENTICATED'])('offers recovery instead of shift retry for %s', async code => {
+    const message = 'セッションを確認できません。ログインし直してください。';
+    mocks.shifts.mockResolvedValueOnce({ ok: false, error: { code, message: 'synthetic auth detail' } });
+    render(<RecordSelectPage />);
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText('synthetic auth detail')).toBeNull();
+    const recovery = screen.getByRole('button', { name: 'ログアウトしてやり直す' });
+    expect(recovery.closest('form')?.getAttribute('action')).toBe('/api/auth/recover');
+    expect(recovery.closest('form')?.getAttribute('method')).toBe('post');
+    expect(screen.queryByRole('button', { name: 'シフトを再取得' })).toBeNull();
+    expect(mocks.shifts).toHaveBeenCalledTimes(1);
   });
 
   it('keeps shifts visible when clients fail, then starts drafts after a successful client retry', async () => {

@@ -20,7 +20,8 @@ import { checkRecordPermission, checkShiftPermission } from '@/utils/permissions
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { buildRecordPath } from '@/utils/recordNavigation';
-import { ActionResultError, readActionResult } from '@/utils/actionResult';
+import { ActionResultError, needsActionRecovery, readActionResult } from '@/utils/actionResult';
+import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 
 type Client = { id: string; name: string; };
 type DraftReport = { id: string; created_at: string; };
@@ -136,7 +137,11 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
 
             <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 } }}>
                 {canViewShifts && (
-                    shiftsError ? <LoadError
+                    needsActionRecovery(shiftsError) ? (
+                        <Alert severity="error" sx={{ mb: 2 }} action={<RecoveryLogoutButton />}>
+                            セッションを確認できません。ログインし直してください。
+                        </Alert>
+                    ) : shiftsError ? <LoadError
                         message={shiftsError instanceof ActionResultError && shiftsError.code === 'STAFF_NOT_LINKED'
                             ? shiftsError.message : '今日のシフトを取得できませんでした。'}
                         retryLabel="シフトを再取得"
