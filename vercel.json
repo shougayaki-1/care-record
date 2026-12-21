@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-286-attendance-mcp-consent-contract": false,
       "dots/issue-285-attendance-access-contract": false,
       "dots/issue-284-effective-setting-resolution": false,
       "dots/integrate-care-record-wave3-edge-source": false,
