@@ -337,6 +337,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  e2e-desktop-1:
+    name: Desktop full E2E 1/2
+    needs: scope
+    if: needs.scope.outputs.e2eAll == 'true'
+    uses: ./.github/workflows/ci-mobile-e2e.yml
+    with:
+      project: chromium
+      shard: '1'
+
+  e2e-desktop-2:
+    name: Desktop full E2E 2/2
+    needs: scope
+    if: needs.scope.outputs.e2eAll == 'true'
+    uses: ./.github/workflows/ci-mobile-e2e.yml
+    with:
+      project: chromium
+      shard: '2'
+
   e2e-mobile-1:
     name: Mobile full E2E 1/2
     needs: scope
@@ -392,7 +410,7 @@ jobs:
 
   final:
     name: CI
-    needs: [scope, lint-security, typecheck, unit, build, database, database-upgrade, ui, e2e, e2e-mobile-1, e2e-mobile-2, dependencies, secret-scan]
+    needs: [scope, lint-security, typecheck, unit, build, database, database-upgrade, ui, e2e, e2e-desktop-1, e2e-desktop-2, e2e-mobile-1, e2e-mobile-2, dependencies, secret-scan]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -416,7 +434,8 @@ jobs:
             and (.scope.outputs.e2eAll == "true" or .scope.outputs.e2eAll == "false")
             and (.scope.outputs.e2eCritical == "true" or .scope.outputs.e2eCritical == "false")
             and (.scope.outputs.e2eAll != "true" or (
-              .["e2e-mobile-1"].result == "success" and .["e2e-mobile-2"].result == "success"
+              .["e2e-desktop-1"].result == "success" and .["e2e-desktop-2"].result == "success"
+              and .["e2e-mobile-1"].result == "success" and .["e2e-mobile-2"].result == "success"
             ))
             and (.scope.outputs.dependencies != "true" or .dependencies.result == "success")
             and (.scope.outputs.secretScan != "true" or .["secret-scan"].result == "success")
@@ -433,6 +452,16 @@ jobs:
         env:
           MOBILE_SHARD_ONE: ${{ needs.e2e-mobile-1.outputs.receipt }}
           MOBILE_SHARD_TWO: ${{ needs.e2e-mobile-2.outputs.receipt }}
+        run: |
+          set -e
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/e2e/mobile-shard-evidence.mjs
+      - name: Require full Desktop coverage from both shards
+        if: needs.scope.outputs.e2eAll == 'true'
+        env:
+          SHARD_PROJECT: chromium
+          MOBILE_SHARD_ONE: ${{ needs.e2e-desktop-1.outputs.receipt }}
+          MOBILE_SHARD_TWO: ${{ needs.e2e-desktop-2.outputs.receipt }}
         run: |
           set -e
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

@@ -118,3 +118,17 @@ test('the exact final CI command returns success only with both current receipts
   assert.match(bad.stderr, /Mobile E2E coverage rejected/);
   assert.doesNotMatch(bad.stderr, /hidden malformed input/);
 });
+
+test('Desktop gate rejects Mobile evidence even from the same run', () => {
+  const path = fileURLToPath(new URL('./mobile-shard-evidence.mjs', import.meta.url));
+  const [left, right] = pair();
+  const check = () => spawnSync(process.execPath, [path], {
+    env: { ...env, SHARD_PROJECT: 'chromium',
+      MOBILE_SHARD_ONE: JSON.stringify(left), MOBILE_SHARD_TWO: JSON.stringify(right) },
+  }).status;
+  assert.equal(check(), 1);
+  left.schema = 2;
+  assert.equal(check(), 1);
+  right.schema = 2;
+  assert.equal(check(), 0);
+});

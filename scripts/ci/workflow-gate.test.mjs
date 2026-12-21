@@ -80,3 +80,16 @@ test('both Mobile receipts are checked by the fixed CI context only for full E2E
     assert.doesNotMatch(caller, /secrets|continue-on-error/);
   }
 });
+
+test('Desktop A/B requires both independent Chromium jobs for full runs only', () => {
+  for (const shard of [1, 2]) {
+    const job = 'e2e-desktop-' + shard;
+    assert.equal(result({ [job]: 'skipped' }), false);
+    assert.equal(result({ [job]: 'skipped' }, { e2eAll: 'false', e2eCritical: 'true' }), true);
+    const caller = workflow.split('  ' + job + ':\n')[1].split('\n\n')[0];
+    assert.match(caller, /project: chromium/);
+    assert.match(caller, new RegExp("shard: '" + shard + "'"));
+    assert.doesNotMatch(caller, /secrets|continue-on-error/);
+    assert.ok(workflow.includes('needs.' + job + '.outputs.receipt'));
+  }
+});
