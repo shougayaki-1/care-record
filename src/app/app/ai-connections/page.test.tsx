@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ listGrants: vi.fn(), revokeGrant: vi.fn(), confirm: vi.fn() }));
@@ -78,4 +78,24 @@ it('shows how to reconnect a removed AI app without reconnecting it automaticall
   expect(mocks.confirm).toHaveBeenCalledWith({ message: 'テストAIアプリ との接続を解除しますか？' });
   expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: 'synthetic-client' });
   expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+});
+
+it('guides a first-time connection without starting authorization or changing an existing grant', async () => {
+  vi.clearAllMocks();
+  mocks.listGrants.mockResolvedValueOnce({ error: null, data: [] });
+  render(<AiConnectionsPage />);
+
+  expect(await screen.findByText('接続中のAIアプリはありません。')).toBeTruthy();
+  const setup = screen.getByRole('region', { name: 'AIアプリとの接続手順' });
+  expect(within(setup).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    '利用するAIアプリの連携設定に、CareRecordの接続先を登録して接続を開始します。',
+    'CareRecordで本人確認を行い、そのAIアプリへの接続を許可します。',
+    'この画面に許可したAIアプリが表示されることを確認します。',
+  ]);
+  expect(within(setup).getByText(/接続済みでも、使える機能は事業所の設定と本人の権限によって異なります/)).toBeTruthy();
+  expect(within(setup).queryByRole('button')).toBeNull();
+  expect(within(setup).queryByRole('link')).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(1);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.revokeGrant).not.toHaveBeenCalled();
 });

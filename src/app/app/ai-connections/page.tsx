@@ -60,8 +60,17 @@ export default function AiConnectionsPage() {
     <Stack spacing={2}>
       <Typography variant="h5" fontWeight="bold">AIアプリとの接続</Typography>
       <Button component={Link} href="/app/profile" variant="text" sx={{ alignSelf: 'flex-start' }}>アカウント設定に戻る</Button>
+      <Box component="section" aria-labelledby="ai-connection-setup-heading">
+        <Typography id="ai-connection-setup-heading" component="h2" variant="subtitle1" fontWeight="bold">AIアプリとの接続手順</Typography>
+        <Box component="ol" sx={{ pl: 3, my: 1 }}>
+          <Typography component="li" variant="body2">利用するAIアプリの連携設定に、CareRecordの接続先を登録して接続を開始します。</Typography>
+          <Typography component="li" variant="body2">CareRecordで本人確認を行い、そのAIアプリへの接続を許可します。</Typography>
+          <Typography component="li" variant="body2">この画面に許可したAIアプリが表示されることを確認します。</Typography>
+        </Box>
+        <Typography variant="body2" color="text.secondary">接続先が分からない場合は、事業所の管理者に確認してください。この画面は接続の確認・解除用です。接続済みでも、使える機能は事業所の設定と本人の権限によって異なります。</Typography>
+      </Box>
       <Alert severity="info">
-        接続したAIアプリは、所属事業所とフォームを参照し、読み取り候補を送信できます。紙やPDFは接続先のAIサービスへ渡されます。
+        紙やPDFをAIアプリに添付すると、接続先のAIサービスへ渡されます。
         解除は選んだAIアプリの接続が対象です。もう一度使うには、AIアプリ側からCareRecordへの接続を開始してください。
         CareRecordで本人確認を行い、接続を許可してください。
         発行済みアクセストークンの有効・無効は、この画面では確認できません。
