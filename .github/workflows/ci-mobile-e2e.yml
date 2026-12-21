@@ -37,7 +37,22 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install dependencies while fetching local Supabase images
+        shell: bash
+        run: |
+          # Match apps/cli-go/pkg/config/templates/Dockerfile at CLI v2.108.0.
+          # Only warm the local image store. The isolated CLI still selects and starts services.
+          images=(
+            postgres:17.6.1.139 storage-api:v1.61.3 realtime:v2.108.0
+            gotrue:v2.191.0 kong:2.8.1 postgrest:v14.13 mailpit:v1.30.2 imgproxy:v3.8.0
+          )
+          printf '%s\n' "${images[@]}" | xargs -P 4 -I % docker pull -q ghcr.io/supabase/% &
+          pull_pid=$!
+          npm ci
+          echo "npm ci completed in ${SECONDS}s"
+          if ! wait "$pull_pid"; then
+            echo "::warning::Incomplete prefetch. Supabase CLI will fetch missing images."
+          fi
       - uses: supabase/setup-cli@v1
         with:
           version: 2.108.0
