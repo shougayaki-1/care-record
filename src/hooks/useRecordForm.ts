@@ -374,6 +374,12 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
   });
 
+  const linkPreviewKey = !loading && currentReportId && readyLoad
+    ? JSON.stringify([recordScopeKey, currentReportId, readyLoad.generation, linksReload])
+    : null;
+  const [linkPreview, setLinkPreview] = useState<{ key: string; rows: LinkedShift[] } | null>(null);
+  const linkedShiftsPreview = linkedLoadError == null && linkPreview?.key === linkPreviewKey ? linkPreview.rows : null;
+
   // Report values and older autosaves still have their display-name array.
   // Only actualStaffs (roster/linked IDs) determines selection or attribution.
   const staffNamesById = useMemo(() => getStaffNamesById(linkedStaffNames, selectableStaffs), [linkedStaffNames, selectableStaffs]);
@@ -520,18 +526,28 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   }, [isDirty]);
 
   useEffect(() => {
-    if (loading || !currentReportId || !currentOrg) return;
+    if (!linkPreviewKey || !currentReportId || !currentOrg) return;
     let cancelled = false;
+    let failed = false;
+    const linkedRequest = readActionResult(getLinkedShifts(currentReportId)).then((linked) => {
+      if (!cancelled && !failed) setLinkPreview({ key: linkPreviewKey, rows: linked as LinkedShift[] });
+      return linked;
+    });
+    // Display confirmed links read-only while suggestions finish. The
+    // existing joint success gate still controls suggestion and link edits.
     void Promise.all([
-      readActionResult(getLinkedShifts(currentReportId)),
+      linkedRequest,
       readActionResult(getShiftSuggestions(currentOrg.id, currentReportId)),
     ]).then(([linked, suggestions]) => {
       if (cancelled) return;
+      setLinkPreview(null);
       setLinksFailure(previous => previous?.scope === recordScopeKey ? null : previous);
       setLinkedShifts(linked as LinkedShift[]);
       setShiftSuggestions(suggestions);
     }).catch((error) => {
+      failed = true;
       if (!cancelled) {
+        setLinkPreview(null);
         console.error('Failed to load linked shifts or suggestions', error);
         setLinksFailure({ scope: recordScopeKey, cause: error });
       }
@@ -539,7 +555,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     return () => {
       cancelled = true;
     };
-  }, [loading, currentReportId, currentOrg, linksReload, recordScopeKey, setLinkedShifts, setShiftSuggestions]);
+  }, [linkPreviewKey, currentReportId, currentOrg, recordScopeKey, setLinkedShifts, setShiftSuggestions]);
 
   const handleChange = useCallback((setter: (val: string) => void, val: string) => {
     setter(val);
@@ -704,7 +720,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
-    shiftSuggestions, linkedShifts, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
+    shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     setShiftSuggestions, setLinkedShifts, setSelectedSegmentId, dismissShiftSuggestion,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
     setServiceTime, setTravelTime, setTravelExpenses,
