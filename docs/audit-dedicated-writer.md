@@ -103,3 +103,19 @@ Vercel の専用 Project で Root Directory を `audit-writer` にし、ルー�
 既存の認証付きハンドラに到達する。試験中は定期実行を登録しない。
 保全開始の承認と旧経路の停止・drain を確認してから、書込を許可する配備でのみ
 `AUDIT_WRITER_PUBLISH_ENABLED=true` を設定する。
+
+## 認証失敗の診断
+
+Cron 認証通過後に専用 WIF 経路で例外が起きた場合、サーバーの
+`[audit-writer] failure` に続く固定名を確認する。API 応答は従来の分類を維持する。
+入力値、ヘッダー、トークン、例外本文、保存先や識別子をログに追加しない。
+
+- `archive_config` は保全設定、`settings` と `runtime` は書込設定と実行環境、
+  `git_ref` と `git_sha` は配備元、`account` と `bucket` は接続先の照合。
+- `oidc_missing` はリクエストのトークン欠落、他の `oidc_*` は形式、ヘッダー、
+  発行元、宛先、主体、所属情報、時刻項目または有効期間の検査。
+- `sts` と `iam` は各トークン交換、`storage_scope` は保存先の許可範囲。
+  詳細分類がない場合は処理段階（writer_setup、control_read、health、publish）を記録する。
+
+認証前の拒否や通常の未保全判定では出力しない。分類だけで原因を断定せず、
+配備設定と照合する。認証要件や許可先は緩めない。
