@@ -24,7 +24,7 @@ test('required CI gate accepts successful checks and rejects failures and cancel
   }
 });
 test('selected jobs cannot be silently skipped', () => {
-  for (const job of jobs) assert.equal(result({ [job]: 'skipped' }), false, job);
+  for (const job of jobs) assert.equal(result({ [job]: 'skipped' }), job === 'e2e', job);
 });
 test('documentation-only runs accept unselected skipped jobs', () => {
   const overrides = Object.fromEntries(jobs.filter(job => !['scope', 'secret-scan'].includes(job)).map(job => [job, 'skipped']));
@@ -68,8 +68,8 @@ test('both Mobile receipts are checked by the fixed CI context only for full E2E
   const section = workflow.split('  final:\n')[1];
   assert.match(section, /name: CI\n/);
   assert.match(section, /Require full Mobile coverage from both shards\n\s+if: needs.scope.outputs.e2eAll == 'true'/);
-  assert.match(section, /MOBILE_SHARD_ONE: .*needs\.e2e-mobile-1\.outputs\.receipt/);
-  assert.match(section, /MOBILE_SHARD_TWO: .*needs\.e2e-mobile-2\.outputs\.receipt/);
+  assert.match(section, /E2E_SHARD_ONE: .*needs\.e2e-mobile-1\.outputs\.receipt/);
+  assert.match(section, /E2E_SHARD_TWO: .*needs\.e2e-mobile-2\.outputs\.receipt/);
   assert.match(section, /node scripts\/e2e\/mobile-shard-evidence\.mjs/);
   assert.doesNotMatch(section, /continue-on-error/);
   for (const shard of [1, 2]) {
@@ -78,5 +78,18 @@ test('both Mobile receipts are checked by the fixed CI context only for full E2E
     assert.match(caller, /uses: \.\/\.github\/workflows\/ci-mobile-e2e\.yml/);
     assert.match(caller, new RegExp("shard: '" + shard + "'"));
     assert.doesNotMatch(caller, /secrets|continue-on-error/);
+  }
+});
+
+test('Desktop sharding requires both independent Chromium jobs for full runs only', () => {
+  for (const shard of [1, 2]) {
+    const job = 'e2e-desktop-' + shard;
+    assert.equal(result({ [job]: 'skipped' }), false);
+    assert.equal(result({ [job]: 'skipped' }, { e2eAll: 'false', e2eCritical: 'true' }), true);
+    const caller = workflow.split('  ' + job + ':\n')[1].split('\n\n')[0];
+    assert.match(caller, /project: chromium/);
+    assert.match(caller, new RegExp("shard: '" + shard + "'"));
+    assert.doesNotMatch(caller, /secrets|continue-on-error/);
+    assert.ok(workflow.includes('needs.' + job + '.outputs.receipt'));
   }
 });

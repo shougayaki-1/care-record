@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { playwrightArguments } from './playwright-arguments.mjs';
 
-const projectName = 'mobile-chrome';
+const projectName = process.env.SHARD_PROJECT ?? 'mobile-chrome';
+if (!['chromium', 'mobile-chrome'].includes(projectName)) throw new Error('Invalid shard project');
+const receiptSchema = projectName === 'chromium' ? 2 : 1;
 const caseId = /^[0-9a-f]{20}-[0-9a-f]{20}$/;
 const version = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 const maxCases = 800;
@@ -110,7 +112,7 @@ export function createMobileReceipt(inventoryReport, runReport, shard, env) {
       'Mobile case or skip differs from unsharded discovery');
   }
   return {
-    schema: 1,
+    schema: receiptSchema,
     ...currentRun(env),
     shard,
     playwright: executed.playwright,
@@ -130,7 +132,7 @@ export function runMobileShard({ shard, workdir, cwd, env }) {
       // Reports, traces and child diagnostics stay in the disposable workspace.
       stdio: 'ignore',
     });
-    console.log('[e2e:mobile-' + mode + '] ' + ((performance.now() - started) / 1000).toFixed(1) + 's');
+    console.log('[e2e:' + projectName + '-' + mode + '] ' + ((performance.now() - started) / 1000).toFixed(1) + 's');
     if (mode === 'execution' && result.status !== 0) {
       try {
         const failed = readReport(output)?.stats?.unexpected;
@@ -171,7 +173,7 @@ function parseReceipt(encoded, shard, run) {
   } catch {
     throw new MobileEvidenceError('invalid Mobile receipt');
   }
-  requireEvidence(receipt && receipt.schema === 1 && receipt.shard === shard
+  requireEvidence(receipt && receipt.schema === receiptSchema && receipt.shard === shard
     && receipt.sha === run.sha && receipt.runId === run.runId && receipt.attempt === run.attempt
     && typeof receipt.playwright === 'string' && version.test(receipt.playwright)
     && Object.keys(receipt).length === 8, 'unexpected shard, receipt schema, commit, run, or attempt');
@@ -218,12 +220,12 @@ function isCliEntry(entry) {
 if (isCliEntry(process.argv[1])) {
   try {
     const { cases, passed, skipped, flaky } = verifyMobileCoverage(
-      process.env.MOBILE_SHARD_ONE, process.env.MOBILE_SHARD_TWO, process.env,
+      process.env.E2E_SHARD_ONE, process.env.E2E_SHARD_TWO, process.env,
     );
-    console.log('Full Mobile E2E coverage verified: ' + cases + ' cases (' + passed + ' passed, ' + skipped
+    console.log('Full ' + projectName + ' E2E coverage verified: ' + cases + ' cases (' + passed + ' passed, ' + skipped
       + ' declared skips, ' + flaky + ' passed on retry).');
   } catch (error) {
-    console.error('Mobile E2E coverage rejected: ' + (error instanceof MobileEvidenceError ? error.message : 'invalid evidence'));
+    console.error(projectName + ' E2E coverage rejected: ' + (error instanceof MobileEvidenceError ? error.message : 'invalid evidence'));
     process.exitCode = 1;
   }
 }

@@ -108,13 +108,27 @@ test('the exact final CI command returns success only with both current receipts
   const path = realpathSync(fileURLToPath(new URL('./mobile-shard-evidence.mjs', import.meta.url)));
   const [left, right] = pair();
   const run = (one, two) => spawnSync(process.execPath, [path], {
-    encoding: 'utf8', env: { ...env, MOBILE_SHARD_ONE: one, MOBILE_SHARD_TWO: two },
+    encoding: 'utf8', env: { ...env, E2E_SHARD_ONE: one, E2E_SHARD_TWO: two },
   });
   const good = run(JSON.stringify(left), JSON.stringify(right));
   assert.equal(good.status, 0, good.stderr);
   assert.match(good.stdout, /coverage verified: 3 cases/);
   const bad = run('raw hidden malformed input', JSON.stringify(right));
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /Mobile E2E coverage rejected/);
+  assert.match(bad.stderr, /mobile-chrome E2E coverage rejected/);
   assert.doesNotMatch(bad.stderr, /hidden malformed input/);
+});
+
+test('Desktop gate rejects Mobile evidence even from the same run', () => {
+  const path = fileURLToPath(new URL('./mobile-shard-evidence.mjs', import.meta.url));
+  const [left, right] = pair();
+  const check = () => spawnSync(process.execPath, [path], {
+    env: { ...env, SHARD_PROJECT: 'chromium',
+      E2E_SHARD_ONE: JSON.stringify(left), E2E_SHARD_TWO: JSON.stringify(right) },
+  }).status;
+  assert.equal(check(), 1);
+  left.schema = 2;
+  assert.equal(check(), 1);
+  right.schema = 2;
+  assert.equal(check(), 0);
 });
