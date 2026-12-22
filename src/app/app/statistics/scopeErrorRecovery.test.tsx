@@ -1,19 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { getStatisticsData } from '@/app/actions/statistics';
 
 const fixture = vi.hoisted(() => ({
   read: vi.fn<typeof getStatisticsData>(),
   toast: vi.fn(),
+  download: vi.fn(),
+  organization: 'synthetic-org-a',
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ currentOrg: { id: 'synthetic-org' }, loading: false }),
+  useWorkspace: () => ({ currentOrg: { id: fixture.organization }, loading: false }),
 }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: fixture.toast }) }));
 vi.mock('@/app/actions/statistics', () => ({ getStatisticsData: fixture.read }));
+vi.mock('@/utils/downloadBlob', () => ({ downloadBlob: fixture.download }));
 
 import StatisticsPage from './page';
 
@@ -43,6 +46,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-15T06:00:00Z'));
   fixture.read.mockReset();
   fixture.toast.mockClear();
+  fixture.download.mockClear();
+  fixture.organization = 'synthetic-org-a';
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -94,6 +99,48 @@ describe('statistics error recovery without stale rows', () => {
     expect(csvButton().disabled).toBe(true);
     resolve(view('2026-12', '合成利用者'));
     await waitFor(() => expect(csvButton().disabled).toBe(false));
+  });
+
+  it('drops an old workspace retry while the newly-selected workspace is loading', async () => {
+    let resolveOld!: (value: Reply) => void;
+    let resolveCurrent!: (value: Reply) => void;
+    const oldRetry = new Promise<Reply>(done => { resolveOld = done; });
+    const currentRead = new Promise<Reply>(done => { resolveCurrent = done; });
+    fixture.read.mockResolvedValueOnce(view('2026-12', '旧事業所の元の合成利用者'))
+      .mockResolvedValueOnce(failure)
+      .mockImplementationOnce(() => oldRetry)
+      .mockImplementationOnce(() => currentRead);
+
+    const { rerender } = render(<StatisticsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: '利用者別' }));
+    await screen.findAllByText('旧事業所の元の合成利用者');
+    expect(csvButton().disabled).toBe(false);
+    chooseMonth('2027-01');
+    fireEvent.click(await screen.findByRole('button', { name: '再試行' }));
+    await waitFor(() => expect(fixture.read).toHaveBeenCalledTimes(3));
+
+    fixture.organization = 'synthetic-org-b';
+    rerender(<StatisticsPage />);
+    await waitFor(() => expect(fixture.read).toHaveBeenCalledTimes(4));
+    expect(fixture.read.mock.calls.map(call => call[0])).toEqual([
+      'synthetic-org-a', 'synthetic-org-a', 'synthetic-org-a', 'synthetic-org-b',
+    ]);
+    expect(screen.getByLabelText('対象月')).toHaveProperty('value', '2027-01');
+    expect(screen.getByRole('tab', { name: '利用者別' }).getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => resolveOld(view('2027-01', '旧事業所の遅い合成利用者')));
+    expect(screen.queryAllByText('旧事業所の元の合成利用者')).toHaveLength(0);
+    expect(screen.queryAllByText('旧事業所の遅い合成利用者')).toHaveLength(0);
+    expect(csvButton().disabled).toBe(true);
+    fireEvent.click(csvButton());
+    expect(fixture.download).not.toHaveBeenCalled();
+
+    await act(async () => resolveCurrent(view('2027-01', '現在事業所の合成利用者')));
+    await screen.findAllByText('現在事業所の合成利用者');
+    expect(screen.queryAllByText('旧事業所の遅い合成利用者')).toHaveLength(0);
+    expect(csvButton().disabled).toBe(false);
+    fireEvent.click(csvButton());
+    expect(fixture.download).toHaveBeenCalledTimes(1);
   });
 
   it('keeps authentication recovery separate from statistical controls', async () => {
