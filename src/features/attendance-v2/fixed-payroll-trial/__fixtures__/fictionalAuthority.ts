@@ -8,9 +8,10 @@ const site = { organizationId: id(1), employerId: id(2), officeId: id(3) };
 const period = { from: '2026-12-01', until: '2027-01-01' };
 const worker = { ...site, period, kind: 'worker', groupId: id(4), staffId: id(5), personId: id(6),
   employmentContractId: id(7), payrollContractId: id(8), assignmentId: id(9) } as const satisfies AttendancePrivilegeScope;
-const targetCanonical = { employer: 21, staff: 22, employment: 23, payroll: 24, assignment: 25, account: null, incident: null, binding: 30 };
+const targetCanonical = { employer: 21, staff: 22, employment: 23, payroll: 24, assignment: 25, account: null,
+  accountAuthority: null, incident: null, binding: 30 };
 const actor = (n: number): AttendancePrivilegeActor => ({ ...site, actorId: id(n), personId: id(n + 1), identityVersion: n,
-  canonical: { ...targetCanonical, account: n, binding: n }, active: true, officeMembership: true });
+  canonical: { ...targetCanonical, account: n, accountAuthority: n + 1, binding: n }, active: true, officeMembership: true });
 const reviewer = actor(51);
 const holder = actor(60);
 const session = { id: reviewer.actorId, sessionId: id(70) };
@@ -38,7 +39,7 @@ export function makeFictionalPayrollTrial<Values>(trialKind: FixedPayrollTrialKi
   const stamp = (stampId: string, version: number) => ({ id: stampId, version, ...period, registeredAt: '2026-11-21T03:00:00Z', approvedAt: '2026-11-21T03:01:00Z' });
   const identity = { scope: { organizationId: worker.organizationId, employerId: worker.employerId, staffId: worker.staffId,
     employmentContractId: worker.employmentContractId, payrollContractId: worker.payrollContractId, assignmentId: worker.assignmentId,
-    date: period.from }, authorizationDate: '2026-12-22', personId: worker.personId, actorId: subjectAccountActorId,
+    date: period.from }, authorizationDate: '2026-12-22', personId: worker.personId, actorId: subjectAccountActorId, actorAuthorityVersion: 38,
   incidentVersion: null, legacyStaffId: id(121), employer: stamp(worker.employerId, targetCanonical.employer),
   staff: stamp(worker.staffId, targetCanonical.staff), employment: stamp(worker.employmentContractId, targetCanonical.employment),
   payroll: stamp(worker.payrollContractId, targetCanonical.payroll), assignment: stamp(worker.assignmentId, targetCanonical.assignment),

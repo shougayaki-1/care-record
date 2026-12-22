@@ -88,14 +88,19 @@ function unchangedSession(left: BrowserSession, right: BrowserSession) {
 }
 
 function sameWorkerFacts(calculation: AttendancePrivilegeReceipt, disclosure: AttendancePrivilegeReceipt) {
+  const sourceBasis = disclosure.simulationBasis;
   return samePrivilegeScope(calculation.scope, disclosure.scope) && calculation.actorId === disclosure.actorId
     && calculation.actorPersonId === disclosure.actorPersonId && calculation.actorIdentityVersion === disclosure.actorIdentityVersion
+    && calculation.authorizationDate === disclosure.authorizationDate
     && calculation.targetIdentityVersion === disclosure.targetIdentityVersion && calculation.relation === disclosure.relation
     && samePrivilegeCanonicalPin(calculation.targetCanonical, disclosure.targetCanonical)
     && samePrivilegeCanonicalPin(calculation.actorCanonical, disclosure.actorCanonical)
     && calculation.projection === disclosure.projection
     && calculation.modeVersion === disclosure.modeVersion && calculation.resultVersion === disclosure.resultVersion
-    && calculation.grantId !== disclosure.grantId && calculation.grantVersion === disclosure.simulationGrantVersion;
+    && calculation.grantId !== disclosure.grantId && calculation.grantId === disclosure.simulationGrantId
+    && calculation.grantVersion === disclosure.simulationGrantVersion && !!sourceBasis
+    && calculation.basis.kind === sourceBasis.kind && calculation.basis.designationVersion === sourceBasis.designationVersion
+    && calculation.basis.delegationVersion === sourceBasis.delegationVersion && calculation.basis.ratificationVersion === sourceBasis.ratificationVersion;
 }
 
 async function observe(selection: AuthorizedSelection, readers: FixedPayrollTrialReaders, previous?: Observation)

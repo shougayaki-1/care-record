@@ -119,6 +119,26 @@ describe('fixed fictional #303 allocation preview', () => {
     expect(port.readCurrentAuthority).toHaveBeenCalledTimes(1);
   });
 
+  it('withholds the old result after the actor authority ledger advances, even with the same session and account version', async () => {
+    const port = readers();
+    const actor = { ...current.calculation.actor, canonical: { ...current.calculation.actor.canonical, accountAuthority: 800 } };
+    const calculation = { ...current.calculation, actor, grant: { ...calculationGrant, grantee: actor } };
+    const disclosure = { ...current.disclosure, actor, grant: { ...disclosureGrant, grantee: actor },
+      simulation: { ...proof, currentGrant: calculation.grant } };
+    port.readCurrentAuthority.mockResolvedValueOnce(current).mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...current, calculation, disclosure });
+    await expect(runFixedAllocationTrial(selected, port)).resolves.toEqual(unavailable);
+    expect(port.readCurrentAuthority).toHaveBeenCalledTimes(3);
+  });
+
+  it('withholds the old result after a new subject account-authority epoch even with the same employee and binding', async () => {
+    const port = readers();
+    port.readCurrentAuthority.mockResolvedValueOnce(current).mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...current, subjectIdentity: { ...identity, actorAuthorityVersion: 380 } });
+    await expect(runFixedAllocationTrial(selected, port)).resolves.toEqual(unavailable);
+    expect(port.readCurrentAuthority).toHaveBeenCalledTimes(3);
+  });
+
   it('holds for OFF transitions while reading assumptions and for a source exception without distinguishing causes', async () => {
     const port = readers();
     port.readFixedAssumption.mockImplementationOnce(async () => { vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false'); return fixed; });
