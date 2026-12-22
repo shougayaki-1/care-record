@@ -49,12 +49,25 @@ describe('offline punch reconciliation (#297)', () => {
     const retried = reconcilePunchSync(uncertain, begin(punch, 1)).ledger;
     expect(retried.entries[0]).toMatchObject({ punch, phase: 'in_flight', attempt: 2 });
     expect(reconcilePunchSync(retried, begin(punch, 1))).toEqual({ status: 'unchanged', ledger: retried });
-    for (const stale of [acknowledge(punch, 1), fail(punch, 1)]) {
+    for (const stale of [acknowledge(punch, 1), fail(punch, 1), fail(punch, 1, 'manual_review')]) {
       expect(reconcilePunchSync(retried, stale)).toEqual({ status: 'stale', ledger: retried });
     }
     const complete = reconcilePunchSync(retried, acknowledge(punch, 2)).ledger;
     expect(complete.entries[0]).toMatchObject({ phase: 'acknowledged', attempt: 2, punch });
     expect(reconcilePunchSync(complete, begin(punch, 2))).toEqual({ status: 'stale', ledger: complete });
+  });
+
+  it('lets a later manual-review response supersede uncertainty for the same attempt only', () => {
+    const flight = reconcilePunchSync(queued(), begin()).ledger;
+    const uncertain = reconcilePunchSync(flight, fail()).ledger;
+    const escalated = reconcilePunchSync(uncertain, fail(punch, 1, 'manual_review'));
+    expect(escalated.status).toBe('applied');
+    expect(escalated.ledger.entries[0]).toMatchObject({ phase: 'review_required', attempt: 1, punch });
+    const held = escalated.ledger;
+    expect(reconcilePunchSync(held, fail(punch, 1, 'manual_review'))).toEqual({ status: 'unchanged', ledger: held });
+    for (const wouldDowngrade of [fail(punch, 1), begin(punch, 1), acknowledge()]) {
+      expect(reconcilePunchSync(held, wouldDowngrade)).toEqual({ status: 'stale', ledger: held });
+    }
   });
 
   it('a late ack can settle the uncertain attempt before retry; relabeling its punch cannot', () => {

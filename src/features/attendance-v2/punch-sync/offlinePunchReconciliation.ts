@@ -87,7 +87,10 @@ export function reconcilePunchSync(ledger: PunchSyncLedger, command: Command): R
     if (command.outcome !== 'uncertain' && command.outcome !== 'manual_review') return keep('invalid');
     const phase = command.outcome === 'uncertain' ? 'retryable' : 'review_required';
     if (old.phase === phase) return keep('unchanged');
-    if (old.phase !== 'in_flight') return keep('stale');
+    // A definitive hold for this same attempt supersedes uncertainty while a retry is still pending.
+    // The earlier attempt check and terminal hold state prevent older outcomes and downgrades.
+    const escalatesUncertainty = old.phase === 'retryable' && phase === 'review_required';
+    if (old.phase !== 'in_flight' && !escalatesUncertainty) return keep('stale');
     return replace({ punch: old.punch, phase, attempt: old.attempt });
   }
 
