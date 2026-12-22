@@ -5,21 +5,18 @@ const mocks = vi.hoisted(() => ({ auth:vi.fn(),session:vi.fn(),profile:vi.fn(),r
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser:mocks.auth,createSessionClient:mocks.session }));
 
 const id = (n: number) => `a2840000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-const [organizationId,actorId,targetId,other] = [1,2,3,4].map(id);
+const [organizationId,actorId,other] = [1,2,4].map(id);
 const date = '2026-12-22';
 const choice = {
-  organizationId,actorId,targetId,axis:'employment-contract',key:'contractMinutes',
+  organizationId,actorId,axis:'workplace',label:'schedule-rules',
   modeVersion:11,grantVersion:12,headVersion:13,
 };
-const head = {
-  ...choice, onDate:date,mode:'comparison',version:14,ruleVersion:id(5),contextVersion:id(6),
-  coverageFrom:'2026-01-01',coverageUntil:null,valueKind:'integer',allowedLayers:['organization'],
-  expectedCandidates:1,expectedPriorities:0,
-};
-const row = { sourceId:id(7),revisionId:id(8),layer:'organization',from:'2026-01-01',until:null,local:{ kind:'set',value:0 } };
+const head = { ...choice,onDate:date,mode:'comparison',version:14 };
+const origins = [{ layer:'organization',from:'2026-01-01',until:null }];
+const evidence = { head,state:'comparison-only',value:0,origins };
 const native = (name: string) => {
   if (name === 'list_attendance_v2_setting_comparison_selections') return { data:[choice],error:null };
-  if (name === 'read_attendance_v2_setting_comparison_snapshot') return { data:{ head,entries:[row],priorities:[] },error:null };
+  if (name === 'read_attendance_v2_setting_comparison_value') return { data:evidence,error:null };
   if (name === 'read_attendance_v2_setting_comparison_head') return { data:head,error:null };
   throw new Error('Unexpected RPC');
 };
@@ -44,13 +41,13 @@ describe('read-only comparison settings date page', () => {
   it('connects real stored resolver with fresh listed scope and exposes no UUIDs or revisions', async () => {
     const view = await readSettingComparisonPage(date);
     expect(view).toEqual({
-      kind:'ready',date,rows:[{ key:choice.key,axisLabel:'雇用契約',value:'0',
+      kind:'ready',date,rows:[{ key:'勤務予定のルール',axisLabel:'勤務先',value:'0',
         source:[{ layer:'法人共通',from:'2026-01-01',until:null }] }],
     });
     expect(JSON.stringify(view)).not.toContain('a2840000-');
     expect(mocks.rpc).toHaveBeenNthCalledWith(1,'list_attendance_v2_setting_comparison_selections',{ p_organization_id:organizationId });
-    expect(mocks.rpc).toHaveBeenNthCalledWith(2,'read_attendance_v2_setting_comparison_snapshot',{
-      p_organization_id:organizationId,p_axis:'employment-contract',p_target_id:targetId,p_item_key:choice.key,p_on_date:date,
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2,'read_attendance_v2_setting_comparison_value',{
+      p_organization_id:organizationId,p_selection:choice.grantVersion,p_on_date:date,
     });
     expect(mocks.rpc).toHaveBeenNthCalledWith(3,'read_attendance_v2_setting_comparison_head',expect.objectContaining({ p_on_date:date }));
     expect(mocks.rpc).toHaveBeenNthCalledWith(4,'list_attendance_v2_setting_comparison_selections',{ p_organization_id:organizationId });
@@ -72,21 +69,21 @@ describe('read-only comparison settings date page', () => {
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
   });
   it('holds over-limit selection sets without truncating or reading contents', async () => {
-    mocks.rpc.mockResolvedValueOnce({ data:Array.from({ length:13 },(_,i)=>({ ...choice,targetId:id(70+i) })),error:null });
+    mocks.rpc.mockResolvedValueOnce({ data:Array.from({ length:13 },(_,i)=>({ ...choice,grantVersion:70+i })),error:null });
     await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'held',date });
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
   it('holds selections of the same item and axis whose targets cannot be distinguished without PII', async () => {
-    mocks.rpc.mockResolvedValue({ data:[choice,{ ...choice,targetId:other }],error:null });
+    mocks.rpc.mockResolvedValue({ data:[choice,{ ...choice,grantVersion:41 }],error:null });
     await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'ready',date,rows:[
-      { key:choice.key,axisLabel:'雇用契約',held:'複数の対象があります。この画面では区別できません。' },
+      { key:'勤務予定のルール',axisLabel:'勤務先',held:'複数の対象があります。この画面では区別できません。' },
     ] });
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
   });
   it('suppresses prior data when a head version changes after the item was read', async () => {
     mocks.rpc.mockImplementation(async name=>native(name))
       .mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
-      .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_snapshot'))
+      .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_value'))
       .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_head'))
       .mockResolvedValueOnce({ data:[{ ...choice,headVersion:20 }],error:null });
     await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'held',date });
@@ -97,12 +94,11 @@ describe('read-only comparison settings date page', () => {
     await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'hidden' });
   });
   it('keeps free text from persisted sources out of all browser-bound values',async ()=>{
-    const typed = { ...head,valueKind:'text' };
     mocks.rpc.mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
-      .mockResolvedValueOnce({ data:{ head:typed,entries:[{ ...row,local:{ kind:'set',value:'synthetic person' } }],priorities:[] },error:null })
-      .mockResolvedValueOnce({ data:typed,error:null });
+      .mockResolvedValueOnce({ data:{ head,state:'projection-held' },error:null })
+      .mockResolvedValueOnce({ data:head,error:null });
     const out=await readSettingComparisonPage(date);
-    expect(out).toMatchObject({ kind:'ready',rows:[{ held:'この種類の設定値はこの画面で表示しません。' }] });
-    expect(JSON.stringify(out)).not.toContain('synthetic person');
+    expect(out).toMatchObject({ kind:'ready',rows:[{ held:'この設定値は表示対象外です。' }] });
+    expect(JSON.stringify(out)).not.toContain('a2840000');
   });
 });

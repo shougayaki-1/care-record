@@ -3529,11 +3529,11 @@ export type Database = {
         Returns: Json
       }
       read_attendance_v2_setting_comparison_head: {
-        Args: { p_organization_id: string; p_axis: string; p_target_id: string; p_item_key: string; p_on_date: string }
+        Args: { p_organization_id: string; p_selection: number; p_on_date: string }
         Returns: Json
       }
-      read_attendance_v2_setting_comparison_snapshot: {
-        Args: { p_organization_id: string; p_axis: string; p_target_id: string; p_item_key: string; p_on_date: string }
+      read_attendance_v2_setting_comparison_value: {
+        Args: { p_organization_id: string; p_selection: number; p_on_date: string }
         Returns: Json
       }
       read_attendance_v2_self_context: {

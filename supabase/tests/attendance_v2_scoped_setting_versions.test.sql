@@ -1,26 +1,26 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(31);
+select plan(38);
 
 select ok((select count(*)=5 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
   where oid in ('private.attendance_v2_setting_view_grants'::regclass,'private.attendance_v2_setting_versions'::regclass,
     'private.attendance_v2_setting_heads'::regclass,'private.attendance_v2_setting_entries'::regclass,
     'private.attendance_v2_setting_group_priorities'::regclass)), 'all five tables force RLS');
-select ok((select count(*)=2 and bool_and(not prosecdef) from pg_proc
-  where oid in ('public.read_attendance_v2_setting_comparison_head(uuid,text,uuid,text,date)'::regprocedure,
-    'public.read_attendance_v2_setting_comparison_snapshot(uuid,text,uuid,text,date)'::regprocedure)), 'both RPCs use invoker rights');
+select ok((select count(*)=3 and bool_and(not prosecdef) from pg_proc
+  where oid in ('public.read_attendance_v2_setting_comparison_head(uuid,bigint,date)'::regprocedure,
+    'public.read_attendance_v2_setting_comparison_value(uuid,bigint,date)'::regprocedure,
+    'public.list_attendance_v2_setting_comparison_selections(uuid)'::regprocedure)), 'all public facades are invoker-only');
 select ok((select bool_and(not has_function_privilege(r,n,'EXECUTE')) from unnest(array['anon','service_role','mcp_import']) roles(r)
-  cross join unnest(array['public.read_attendance_v2_setting_comparison_head(uuid,text,uuid,text,date)',
-    'public.read_attendance_v2_setting_comparison_snapshot(uuid,text,uuid,text,date)']) funcs(n)),
-  'non-browser roles have no RPC ACL');
-select ok((select bool_and(not has_function_privilege(role,'public.list_attendance_v2_setting_comparison_selections(uuid)','EXECUTE'))
-  from unnest(array['anon','service_role','mcp_import']) r(role)), 'only browser runtime can enumerate its own comparison selection');
+  cross join unnest(array['public.read_attendance_v2_setting_comparison_head(uuid,bigint,date)',
+    'public.read_attendance_v2_setting_comparison_value(uuid,bigint,date)',
+    'public.list_attendance_v2_setting_comparison_selections(uuid)']) funcs(n)), 'non-browser roles have no RPC ACL');
+select ok(to_regproc('public.read_attendance_v2_setting_comparison_snapshot') is null,'no raw setting snapshot facade exists');
 select ok((select bool_and(not has_table_privilege(r,n,'INSERT,UPDATE,DELETE,TRUNCATE'))
   from unnest(array['anon','authenticated','service_role','mcp_import']) roles(r)
   cross join unnest(array['private.attendance_v2_setting_view_grants','private.attendance_v2_setting_versions',
     'private.attendance_v2_setting_heads','private.attendance_v2_setting_entries',
-    'private.attendance_v2_setting_group_priorities']) relations(n)), 'runtime roles cannot write settings, grants, or heads');
+    'private.attendance_v2_setting_group_priorities']) relations(n)), 'runtime cannot mutate grants, versions, or heads');
 
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
  ('a2840000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','v2-setting-a@example.invalid','x',now(),now()),
@@ -45,96 +45,196 @@ insert into private.attendance_v2_self_read_grants(organization_id,actor_id,memb
   values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','a2840000-0000-4000-8000-000000000030');
 with a as (
   insert into private.attendance_v2_setting_versions
-    (organization_id,axis,target_id,item_key,covered_from,covered_until,rule_version,context_version,value_kind,
+    (organization_id,axis,target_id,item_key,covered_from,covered_until,rule_version,context_version,value_kind,comparison_display,comparison_label,
     allowed_layers,expected_candidates,expected_priorities,sealed)
-  values ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-01','2027-01-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','integer',
-    array['organization','workplace','group','staff'],3,2,true)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token','2026-12-01','2027-01-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','integer','approved-non-sensitive','schedule-rules',
+    array['organization','workplace','group','staff'],5,2,true)
   returning version
 ) select set_config('test.v2_setting_version',(select version::text from a),true);
-select ok(not (select sealed from private.attendance_v2_setting_versions where version=current_setting('test.v2_setting_version')::bigint), 'cannot insert version already sealed');
+select ok(not (select sealed from private.attendance_v2_setting_versions where version=current_setting('test.v2_setting_version')::bigint),'cannot insert sealed');
 insert into private.attendance_v2_setting_entries
   (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,effective_until,behavior,value_integer) values
-  ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000061','organization','a2840000-0000-4000-8000-000000000010','2026-01-01',null,'set',0),
-  ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000062','group','a2840000-0000-4000-8000-000000000071','2026-07-01',null,'set',1500),
-  ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000063','staff','a2840000-0000-4000-8000-000000000030','2026-12-22',null,'inherit',null);
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000061','organization','a2840000-0000-4000-8000-000000000010','2026-01-01',null,'set',0),
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000062','group','a2840000-0000-4000-8000-000000000071','2026-12-22',null,'set',1300),
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000063','group','a2840000-0000-4000-8000-000000000072','2026-12-22',null,'set',1500),
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000064','staff','a2840000-0000-4000-8000-000000000030','2026-12-20','2026-12-22','set',98765),
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000065','staff','a2840000-0000-4000-8000-000000000030','2026-12-22',null,'inherit',null);
 insert into private.attendance_v2_setting_group_priorities
   (organization_id,axis,target_id,item_key,version,source_id,standard_rank,item_rank) values
-  ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000071',0,1),
-  ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000072',1,0);
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000071',0,1),
+  ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000072',1,0);
 insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,item_key,version,mode_version)
-  values ('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'explicit self-read alone does not authorize setting evidence');
-select ok(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010') is null,'self read does not enumerate any settings selection');
+select ok(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010') is null,'self read does not enumerate comparable settings');
 reset role;
-
 with a as (
   insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key)
-    values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage') returning grant_version
+    values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token') returning grant_version
 ) select set_config('test.v2_setting_grant',(select grant_version::text from a),true);
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select ok(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null, 'grant and head do not expose an unsealed snapshot');
+select ok(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22') is null,'grant and head do not expose unsealed metadata');
 reset role;
-
 update private.attendance_v2_setting_versions set sealed=true where version=current_setting('test.v2_setting_version')::bigint;
+
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is not null,'exact comparison with live session, explicit grant and complete sealed bundle is available');
-select is(jsonb_array_length(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010')),1,'explicit view grant enumerates only its own selection');
-select is(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010')#>>'{0,key}','baseWage','selection output is only an internal item descriptor');
-select is(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->'head',public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22'),'body and fresh head represent the same exact rule and context');
-select is(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->>'ruleVersion','a2840000-0000-4000-8000-000000000051'::text,'returns opaque rule source version');
-select is(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')#>'{entries,0,local,value}','0'::jsonb,'keeps explicit zero at the organization layer');
-select is(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')#>'{entries,2,local}','{"kind":"inherit"}'::jsonb,'inherit is distinct from a typed zero or false');
-select is(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')#>'{priorities,0,itemRank}','1'::jsonb,'version preserves item-specific rank independent of overall rank');
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2027-01-01') is null,'effective-date coverage end is exclusive');
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','otherItem','2026-12-22') is null,'an exact item grant cannot read another item');
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000041','baseWage','2026-12-22') is null,'an exact assignment axis target cannot read another');
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','employment-contract','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'an exact setting axis does not grant another axis');
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000011','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'neighbor workspace is outside the grant');
-select set_config('test.v2_setting_head',(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->>'headVersion'),true);
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')#>'{value}','1500'::jsonb,'item exception beats standard rank; inherit uses the lower group');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-19')#>'{value}','0'::jsonb,'explicit lower zero before group effective dates stays zero');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-21')#>'{value}','98765'::jsonb,'finite staff setting applies only on its own date');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')->'head',public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22'),'projection and separate opaque receipt have the same generation');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')->'origins','[{"layer":"group","from":"2026-12-22","until":null}]'::jsonb,
+  'only chosen effective dates/layer are visible, not its source IDs');
+select ok(not (public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')::text like '%98765%' or public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')::text like '%1300%'
+  or public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')::text like '%internal-synthetic-token%' or public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')::text like '%000000000072%'),
+  'inactive history, losing candidates and internal keys are absent from the raw authenticated response');
+select is(jsonb_array_length(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010')),1,'only one exact granted selection is listed');
+select ok(not ((public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010')->0) ?| array['targetId','key','ruleVersion','sourceId','revisionId']),
+  'direct listing gives no internal selection or provenance IDs');
+select ok(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2027-01-01') is null,'coverage end is exclusive');
+select ok(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint+1,'2026-12-22') is null,'cannot guess the next grant to read another selection');
+select ok(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000011',current_setting('test.v2_setting_grant')::bigint,'2026-12-22') is null,'cannot read cross-organization selection');
+select set_config('test.v2_setting_head',(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')->>'headVersion'),true);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000002","role":"authenticated","session_id":"v2-setting-b"}',true);
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'legacy owner does not imply an item grant');
-select ok(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010') is null,'legacy owner does not enumerate another actor’s settings selection');
-select is((select count(*) from private.attendance_v2_setting_entries),0::bigint,'private-table RLS cannot see another assignment');
+select ok(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22') is null and public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010') is null,'legacy owner cannot read any other actor comparison');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a","client_id":"synthetic-oauth"}',true);
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'legacy OAuth browser role is not a V2 settings reader');
+select ok(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22') is null,'OAuth/browser role is not the admitted browser session');
 reset role;
 
+select ok((select comparison_label is not null from private.attendance_v2_setting_versions
+  where version=current_setting('test.v2_setting_version')::bigint),
+  'explicitly classified display rules require a non-user-typed display label');
+
+select throws_ok(format('delete from private.attendance_v2_setting_entries where version=%s',current_setting('test.v2_setting_version')::bigint),
+  '23514','attendance_v2_setting_history_retained','sealed history children are retained even from privileged delete');
+select throws_ok(format('delete from private.attendance_v2_setting_versions where version=%s',current_setting('test.v2_setting_version')::bigint),
+  '23514','attendance_v2_setting_history_retained','sealed historical version cannot be deleted');
+select throws_ok('truncate private.attendance_v2_setting_entries',
+  '23514','attendance_v2_setting_history_retained','history cannot be removed by TRUNCATE');
+
 update private.attendance_v2_setting_heads set version=null
-  where organization_id='a2840000-0000-4000-8000-000000000010' and axis='contract-and-work-condition' and target_id='a2840000-0000-4000-8000-000000000040' and item_key='baseWage';
+  where organization_id='a2840000-0000-4000-8000-000000000010' and axis='workplace' and target_id='a2840000-0000-4000-8000-000000000040' and item_key='internal-synthetic-token';
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'a held head does not read any old rule snapshot');
+select ok(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22') is null,'held head never reads a historical version');
 reset role;
 update private.attendance_v2_setting_heads set version=current_setting('test.v2_setting_version')::bigint
-  where organization_id='a2840000-0000-4000-8000-000000000010' and axis='contract-and-work-condition' and target_id='a2840000-0000-4000-8000-000000000040' and item_key='baseWage';
+  where organization_id='a2840000-0000-4000-8000-000000000010' and axis='workplace' and target_id='a2840000-0000-4000-8000-000000000040' and item_key='internal-synthetic-token';
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select cmp_ok((public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->>'headVersion')::bigint,'>',current_setting('test.v2_setting_head')::bigint,'returning to same snapshot has a new distinct head');
+select cmp_ok((public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22')->>'headVersion')::bigint,'>',current_setting('test.v2_setting_head')::bigint,'return to same source still emits a new head epoch');
 reset role;
 delete from private.attendance_v2_setting_view_grants where actor_id='a2840000-0000-4000-8000-000000000001';
 insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key,grant_version)
-  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage',current_setting('test.v2_setting_grant')::bigint);
+  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_grant')::bigint);
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select cmp_ok((public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->>'grantVersion')::bigint,'>',current_setting('test.v2_setting_grant')::bigint,'removing then reissuing a grant never revives an old reader receipt');
+select ok(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_setting_grant')::bigint,'2026-12-22') is null,'old selector cannot read after grant reissue');
 reset role;
-delete from private.attendance_v2_setting_group_priorities where version=current_setting('test.v2_setting_version')::bigint and source_id='a2840000-0000-4000-8000-000000000072';
+
+-- Approved workplace false, unclassified value, classified text, and salary
+-- are deliberately represented as separate authorized actors’ exact selectors.
+
+with v as (insert into private.attendance_v2_setting_versions
+  (organization_id,axis,target_id,item_key,covered_from,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000081','safeBoolean','2026-12-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','boolean','approved-non-sensitive','display-rules',array['organization'],1,0) returning version)
+  select set_config('test.v2_alt_version',(select version::text from v),true);
+insert into private.attendance_v2_setting_entries
+  (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,behavior,value_boolean)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000081','safeBoolean',current_setting('test.v2_alt_version')::bigint,'a2840000-0000-4000-8000-000000000096','organization','a2840000-0000-4000-8000-000000000010','2026-12-01','set',false);
+update private.attendance_v2_setting_versions set sealed=true where version=current_setting('test.v2_alt_version')::bigint;
+insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,item_key,version,mode_version)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000081','safeBoolean',current_setting('test.v2_alt_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+with g as (insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key)
+  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','workplace','a2840000-0000-4000-8000-000000000081','safeBoolean') returning grant_version)
+  select set_config('test.v2_alt_grant',(select grant_version::text from g),true);
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'complete marker with missing child rows is not a complete snapshot');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22')->>'state','comparison-only','safeBoolean exposes only the approved safe comparison state');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22')->'value','false'::jsonb,'explicit false is not absence');
 reset role;
-update private.attendance_v2_office_controls set mode='formal' where organization_id='a2840000-0000-4000-8000-000000000010';
+
+with v as (insert into private.attendance_v2_setting_versions
+  (organization_id,axis,target_id,item_key,covered_from,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000082','unclassified','2026-12-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','integer','held',null,array['organization'],1,0) returning version)
+  select set_config('test.v2_alt_version',(select version::text from v),true);
+insert into private.attendance_v2_setting_entries
+  (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,behavior,value_integer)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000082','unclassified',current_setting('test.v2_alt_version')::bigint,'a2840000-0000-4000-8000-000000000097','organization','a2840000-0000-4000-8000-000000000010','2026-12-01','set',75432);
+update private.attendance_v2_setting_versions set sealed=true where version=current_setting('test.v2_alt_version')::bigint;
+insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,item_key,version,mode_version)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000082','unclassified',current_setting('test.v2_alt_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+with g as (insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key)
+  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','workplace','a2840000-0000-4000-8000-000000000082','unclassified') returning grant_version)
+  select set_config('test.v2_alt_grant',(select grant_version::text from g),true);
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
-select ok(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'comparison authority cannot read in formal mode as a payroll or workspace settings user');
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22')->>'state','projection-held','unclassified exposes only the approved safe comparison state');
+select ok(not (public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22') ?| array['value','origins']),'unclassified exposes no raw or inferred value');
+reset role;
+
+with v as (insert into private.attendance_v2_setting_versions
+  (organization_id,axis,target_id,item_key,covered_from,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000083','privateText','2026-12-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','text','approved-non-sensitive','effective-conditions',array['organization'],1,0) returning version)
+  select set_config('test.v2_alt_version',(select version::text from v),true);
+insert into private.attendance_v2_setting_entries
+  (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,behavior,value_text)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000083','privateText',current_setting('test.v2_alt_version')::bigint,'a2840000-0000-4000-8000-000000000098','organization','a2840000-0000-4000-8000-000000000010','2026-12-01','set','restricted person history');
+update private.attendance_v2_setting_versions set sealed=true where version=current_setting('test.v2_alt_version')::bigint;
+insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,item_key,version,mode_version)
+  values ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000083','privateText',current_setting('test.v2_alt_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+with g as (insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key)
+  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','workplace','a2840000-0000-4000-8000-000000000083','privateText') returning grant_version)
+  select set_config('test.v2_alt_grant',(select grant_version::text from g),true);
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22')->>'state','projection-held','privateText exposes only the approved safe comparison state');
+select ok(not (public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22') ?| array['value','origins']),'privateText exposes no raw or inferred value');
+reset role;
+
+with v as (insert into private.attendance_v2_setting_versions
+  (organization_id,axis,target_id,item_key,covered_from,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities)
+  values ('a2840000-0000-4000-8000-000000000010','payroll-contract','a2840000-0000-4000-8000-000000000084','salary','2026-12-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','integer','approved-non-sensitive','schedule-rules',array['organization'],1,0) returning version)
+  select set_config('test.v2_alt_version',(select version::text from v),true);
+insert into private.attendance_v2_setting_entries
+  (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,behavior,value_integer)
+  values ('a2840000-0000-4000-8000-000000000010','payroll-contract','a2840000-0000-4000-8000-000000000084','salary',current_setting('test.v2_alt_version')::bigint,'a2840000-0000-4000-8000-000000000099','organization','a2840000-0000-4000-8000-000000000010','2026-12-01','set',12000);
+update private.attendance_v2_setting_versions set sealed=true where version=current_setting('test.v2_alt_version')::bigint;
+insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,item_key,version,mode_version)
+  values ('a2840000-0000-4000-8000-000000000010','payroll-contract','a2840000-0000-4000-8000-000000000084','salary',current_setting('test.v2_alt_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+with g as (insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key)
+  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','payroll-contract','a2840000-0000-4000-8000-000000000084','salary') returning grant_version)
+  select set_config('test.v2_alt_grant',(select grant_version::text from g),true);
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22')->>'state','projection-held','salary exposes only the approved safe comparison state');
+select ok(not (public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22') ?| array['value','origins']),'salary exposes no raw or inferred value');
+reset role;
+
+with v as (insert into private.attendance_v2_setting_versions
+  (organization_id,axis,target_id,item_key,covered_from,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities)
+  values ('a2840000-0000-4000-8000-000000000010','employment-contract','a2840000-0000-4000-8000-000000000085','contract','2026-12-01','a2840000-0000-4000-8000-000000000051','a2840000-0000-4000-8000-000000000052','boolean','approved-non-sensitive','display-rules',array['organization'],1,0) returning version)
+  select set_config('test.v2_alt_version',(select version::text from v),true);
+insert into private.attendance_v2_setting_entries
+  (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,behavior,value_boolean)
+  values ('a2840000-0000-4000-8000-000000000010','employment-contract','a2840000-0000-4000-8000-000000000085','contract',current_setting('test.v2_alt_version')::bigint,'a2840000-0000-4000-8000-000000000100','organization','a2840000-0000-4000-8000-000000000010','2026-12-01','set',true);
+update private.attendance_v2_setting_versions set sealed=true where version=current_setting('test.v2_alt_version')::bigint;
+insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,item_key,version,mode_version)
+  values ('a2840000-0000-4000-8000-000000000010','employment-contract','a2840000-0000-4000-8000-000000000085','contract',current_setting('test.v2_alt_version')::bigint,current_setting('test.v2_setting_mode')::bigint);
+with g as (insert into private.attendance_v2_setting_view_grants(organization_id,actor_id,membership_id,axis,target_id,item_key)
+  values ('a2840000-0000-4000-8000-000000000010','a2840000-0000-4000-8000-000000000001','a2840000-0000-4000-8000-000000000020','employment-contract','a2840000-0000-4000-8000-000000000085','contract') returning grant_version)
+  select set_config('test.v2_alt_grant',(select grant_version::text from g),true);
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
+select is(public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22')->>'state','projection-held','contract exposes only the approved safe comparison state');
+select ok(not (public.read_attendance_v2_setting_comparison_value('a2840000-0000-4000-8000-000000000010',current_setting('test.v2_alt_grant')::bigint,'2026-12-22') ?| array['value','origins']),'contract exposes no raw or inferred value');
 reset role;
 
 select * from finish();

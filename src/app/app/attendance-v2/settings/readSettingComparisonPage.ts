@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
-import { readPersistedAttendanceSettingComparison } from '@/features/attendance-v2/settings-resolution/readPersistedSettingComparison';
+import { AttendanceV2SettingDisplayLabel, readPersistedAttendanceSettingComparison } from '@/features/attendance-v2/settings-resolution/readPersistedSettingComparison';
 import { isAttendanceCivilDate } from '@/features/attendance-v2/settings-resolution/resolveAttendanceSetting';
 import { createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 
@@ -19,11 +19,16 @@ const labels = {
 const axis = z.enum(['employer-staff','employment-contract','payroll-contract',
   'contract-and-work-condition','workplace','permission-scope']);
 const choices = z.array(z.strictObject({
-  organizationId: uuid, actorId: uuid, targetId: uuid, modeVersion: version, grantVersion: version,
-  headVersion: version.nullable(), axis,
-  key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/),
+  organizationId: uuid, actorId: uuid, modeVersion: version, grantVersion: version,
+  headVersion:version.nullable(),axis,label:AttendanceV2SettingDisplayLabel.nullable(),
 })).min(1).max(13);
 
+const displayLabels = {
+  'source-selection':'入力元',
+  'schedule-rules':'勤務予定のルール',
+  'display-rules':'勤怠の表示',
+  'effective-conditions':'適用条件',
+} as const;
 const layers = {
   organization: '法人共通', workplace: '事業所', group: 'グループ', staff: '職員',
 } as const;
@@ -64,23 +69,22 @@ async function listing() {
   const { error,data } = await db.rpc('list_attendance_v2_setting_comparison_selections',{ p_organization_id:organizationId });
   const found = choices.safeParse(data);
   if (error || !found.success || found.data.some(c => c.actorId !== actorId || c.organizationId !== organizationId)) return null;
-  const IDs = found.data.map(c => JSON.stringify([c.axis,c.key,c.targetId]));
+  const IDs = found.data.map(c => c.grantVersion);
   return new Set(IDs).size === found.data.length ? { actorId,organizationId,rows:found.data } : null;
 }
 
 async function view(row: Choice,date: string): Promise<DisplayRow> {
-  const { key,axis,organizationId,targetId } = row;
-  const label = { key, axisLabel:labels[axis] };
+  const { axis,organizationId,grantVersion } = row;
+  const label = { key:row.label ? displayLabels[row.label] : '比較設定',axisLabel:labels[axis] };
   if (row.headVersion === null) return { ...label, held:'比較に使える版がまだありません。' };
-  const result = await readPersistedAttendanceSettingComparison({ key,axis,organizationId,targetId,onDate:date });
+  const result = await readPersistedAttendanceSettingComparison({ organizationId,grantVersion,onDate:date });
   if (result.status !== 'comparison-only') {
-    const isConflict = result.status === 'unresolved' && (result.reason === 'group-priority' || result.reason === 'group-conflict');
-    return { ...label, held: isConflict ? 'グループの優先順位を確認してください。' : 'この日の設定値を確認できません。' };
+    const cause = result.status === 'unresolved' ? result.reason : null;
+    return { ...label, held: cause==='priority-held' ? 'グループの優先順位を確認してください。'
+      : cause==='projection-held' ? 'この設定値は表示対象外です。' : 'この日の設定値を確認できません。' };
   }
-  // Arbitrary text and source identifiers are not a browser output contract.
-  if (typeof result.value === 'string') return { ...label, held:'この種類の設定値はこの画面で表示しません。' };
   const value = typeof result.value === 'boolean' ? result.value ? '有効' : '無効' : result.value.toLocaleString('ja-JP');
-  const origins = result.origins.map(o => ({ layer:layers[o.layer],from:o.effective.from,until:o.effective.until }));
+  const origins = result.origins.map(o => ({ layer:layers[o.layer],from:o.from,until:o.until }));
   const source = Array.from(new Map(origins.map(o => [JSON.stringify(o),o])).values());
   return { ...label, value, source };
 }
@@ -97,7 +101,7 @@ export async function readSettingComparisonPage(rawDate?: unknown): Promise<Comp
     const duplicateLabels = new Set<string>();
     const firstByLabel = new Map<string,Choice>();
     for (const row of before.rows) {
-      const label = JSON.stringify([row.axis,row.key]);
+      const label = `${row.axis}:${row.label ?? 'held'}`;
       if (firstByLabel.has(label)) duplicateLabels.add(label);
       else firstByLabel.set(label,row);
     }
@@ -106,7 +110,7 @@ export async function readSettingComparisonPage(rawDate?: unknown): Promise<Comp
     const entries = [...firstByLabel];
     for (let i=0; i<entries.length; i+=3) {
       const group = await Promise.all(entries.slice(i,i+3).map(([key,row]) => duplicateLabels.has(key)
-        ? { key:row.key,axisLabel:labels[row.axis],held:'複数の対象があります。この画面では区別できません。' }
+        ? { key:row.label ? displayLabels[row.label] : '比較設定',axisLabel:labels[row.axis],held:'複数の対象があります。この画面では区別できません。' }
         : view(row,date)));
       results.push(...group);
     }

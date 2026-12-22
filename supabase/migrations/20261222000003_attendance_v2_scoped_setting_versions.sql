@@ -14,7 +14,7 @@ create table private.attendance_v2_setting_view_grants (
 );
 
 create table private.attendance_v2_setting_versions (
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete restrict,
   axis text not null check (axis in ('employer-staff','employment-contract','payroll-contract',
     'contract-and-work-condition','workplace','permission-scope')),
   target_id uuid not null,
@@ -25,6 +25,10 @@ create table private.attendance_v2_setting_versions (
   rule_version uuid not null,
   context_version uuid not null,
   value_kind text not null check (value_kind in ('integer','boolean','text')),
+  -- No operator/writer exists in this change, and unclassified items are held.
+  comparison_display text not null default 'held' check (comparison_display in ('held','approved-non-sensitive')),
+  comparison_label text check (comparison_label in ('source-selection','schedule-rules','display-rules','effective-conditions')),
+  check ((comparison_display='approved-non-sensitive')=(comparison_label is not null)),
   allowed_layers text[] not null check (
     cardinality(allowed_layers) between 1 and 4 and array_ndims(allowed_layers)=1
       and array_position(allowed_layers,null) is null
@@ -132,6 +136,23 @@ begin
 end;
 $$;
 
+create function private.protect_attendance_v2_setting_history()
+returns trigger language plpgsql security invoker set search_path='' as $$
+begin
+  if tg_op='TRUNCATE' then
+    raise exception 'attendance_v2_setting_history_retained' using errcode='23514';
+  end if;
+  if tg_table_name='attendance_v2_setting_versions' then
+    if old.sealed then raise exception 'attendance_v2_setting_history_retained' using errcode='23514'; end if;
+  elsif exists (select 1 from private.attendance_v2_setting_versions v
+    where (v.organization_id,v.axis,v.target_id,v.item_key,v.version)
+      =(old.organization_id,old.axis,old.target_id,old.item_key,old.version) and v.sealed) then
+    raise exception 'attendance_v2_setting_history_retained' using errcode='23514';
+  end if;
+  return old;
+end;
+$$;
+
 create trigger attendance_v2_setting_grant_revision before insert or update on private.attendance_v2_setting_view_grants
   for each row execute function private.assign_attendance_v2_grant_version();
 create trigger attendance_v2_setting_version_revision before insert or update on private.attendance_v2_setting_versions
@@ -143,8 +164,27 @@ create trigger attendance_v2_setting_entry_guard before insert or update on priv
 create trigger attendance_v2_setting_priority_guard before insert or update on private.attendance_v2_setting_group_priorities
   for each row execute function private.guard_attendance_v2_setting_child_write();
 
+create trigger attendance_v2_setting_versions_retain_delete
+  before delete on private.attendance_v2_setting_versions for each row
+  execute function private.protect_attendance_v2_setting_history();
+create trigger attendance_v2_setting_versions_retain_truncate
+  before truncate on private.attendance_v2_setting_versions for each statement
+  execute function private.protect_attendance_v2_setting_history();
+create trigger attendance_v2_setting_entries_retain_delete
+  before delete on private.attendance_v2_setting_entries for each row
+  execute function private.protect_attendance_v2_setting_history();
+create trigger attendance_v2_setting_entries_retain_truncate
+  before truncate on private.attendance_v2_setting_entries for each statement
+  execute function private.protect_attendance_v2_setting_history();
+create trigger attendance_v2_setting_group_priorities_retain_delete
+  before delete on private.attendance_v2_setting_group_priorities for each row
+  execute function private.protect_attendance_v2_setting_history();
+create trigger attendance_v2_setting_group_priorities_retain_truncate
+  before truncate on private.attendance_v2_setting_group_priorities for each statement
+  execute function private.protect_attendance_v2_setting_history();
+
 revoke all on function private.assign_attendance_v2_setting_version(),private.assign_attendance_v2_setting_head(),
-  private.guard_attendance_v2_setting_child_write() from public,anon,authenticated,service_role,mcp_import;
+  private.guard_attendance_v2_setting_child_write(), private.protect_attendance_v2_setting_history() from public,anon,authenticated,service_role,mcp_import;
 
 alter table private.attendance_v2_setting_view_grants enable row level security;
 alter table private.attendance_v2_setting_view_grants force row level security;
@@ -155,7 +195,7 @@ grant select (organization_id,actor_id,axis,target_id,item_key,grant_version)
 alter table private.attendance_v2_setting_versions enable row level security;
 alter table private.attendance_v2_setting_versions force row level security;
 revoke all on table private.attendance_v2_setting_versions from public,anon,authenticated,service_role,mcp_import;
-grant select (organization_id,axis,target_id,item_key,version,covered_from,covered_until,rule_version,context_version,value_kind,allowed_layers,expected_candidates,expected_priorities,sealed)
+grant select (organization_id,axis,target_id,item_key,version,covered_from,covered_until,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities,sealed)
   on private.attendance_v2_setting_versions to authenticated;
 
 alter table private.attendance_v2_setting_heads enable row level security;
@@ -231,22 +271,21 @@ on private.attendance_v2_setting_group_priorities for select to authenticated us
         attendance_v2_setting_group_priorities.target_id,attendance_v2_setting_group_priorities.item_key,attendance_v2_setting_group_priorities.version))
 );
 
+-- The selector is an opaque, regenerated grant generation, not an internal
+-- assignment/user ID. These facades are the only browser Data API signatures.
 create function public.read_attendance_v2_setting_comparison_head(
-  p_organization_id uuid,p_axis text,p_target_id uuid,p_item_key text,p_on_date date
+  p_organization_id uuid,p_selection bigint,p_on_date date
 ) returns jsonb language sql stable security invoker set search_path='' as $$
 select pg_catalog.jsonb_build_object(
-  'organizationId',h.organization_id,'actorId',g.actor_id,'axis',h.axis,'targetId',h.target_id,'key',h.item_key,
+  'organizationId',h.organization_id,'actorId',g.actor_id,'axis',h.axis,
+  'label',case when v.axis='workplace' and v.comparison_display='approved-non-sensitive' and v.value_kind<>'text' then v.comparison_label end,
   'onDate',pg_catalog.to_char(p_on_date,'YYYY-MM-DD'),'mode','comparison','modeVersion',h.mode_version,
-  'grantVersion',g.grant_version,'headVersion',h.head_version,'version',v.version,
-  'ruleVersion',v.rule_version,'contextVersion',v.context_version,
-  'coverageFrom',pg_catalog.to_char(v.covered_from,'YYYY-MM-DD'),'coverageUntil',pg_catalog.to_char(v.covered_until,'YYYY-MM-DD'),
-  'valueKind',v.value_kind,'allowedLayers',v.allowed_layers,
-  'expectedCandidates',v.expected_candidates,'expectedPriorities',v.expected_priorities
+  'grantVersion',g.grant_version,'headVersion',h.head_version,'version',v.version
 )
 from private.attendance_v2_setting_heads h
 join private.attendance_v2_setting_versions v using (organization_id,axis,target_id,item_key,version)
 join private.attendance_v2_setting_view_grants g using (organization_id,axis,target_id,item_key)
-where h.organization_id=p_organization_id and h.axis=p_axis and h.target_id=p_target_id and h.item_key=p_item_key
+where h.organization_id=p_organization_id and g.grant_version=p_selection
   and g.actor_id=(select auth.uid())
   and p_on_date between date '0001-01-01' and date '9999-12-31'
   and p_on_date>=v.covered_from and (v.covered_until is null or p_on_date<v.covered_until)
@@ -258,54 +297,95 @@ where h.organization_id=p_organization_id and h.axis=p_axis and h.target_id=p_ta
       =(h.organization_id,h.axis,h.target_id,h.item_key,h.version));
 $$;
 
-create function public.read_attendance_v2_setting_comparison_snapshot(
-  p_organization_id uuid,p_axis text,p_target_id uuid,p_item_key text,p_on_date date
+create function public.read_attendance_v2_setting_comparison_value(
+  p_organization_id uuid,p_selection bigint,p_on_date date
 ) returns jsonb language sql stable security invoker set search_path='' as $$
-with own as materialized (
-  select public.read_attendance_v2_setting_comparison_head(p_organization_id,p_axis,p_target_id,p_item_key,p_on_date) as f
+with proof as materialized (
+  select public.read_attendance_v2_setting_comparison_head(p_organization_id,p_selection,p_on_date) as f
+), bundle as materialized (
+  select v.*
+  from proof
+  join private.attendance_v2_setting_view_grants g on g.organization_id=p_organization_id
+    and g.actor_id=(select auth.uid()) and g.grant_version=p_selection
+  join private.attendance_v2_setting_versions v on (v.organization_id,v.axis,v.target_id,v.item_key,v.version)
+    =(g.organization_id,g.axis,g.target_id,g.item_key,(proof.f->>'version')::bigint)
+  where proof.f is not null
+), candidates as materialized (
+  select e.layer,e.source_id,e.effective_from,e.effective_until,e.behavior,
+    case e.layer when 'staff' then 1 when 'group' then 2 when 'workplace' then 3 else 4 end as priority,
+    coalesce(pg_catalog.to_jsonb(e.value_integer),pg_catalog.to_jsonb(e.value_boolean)) as val,
+    coalesce(p.item_rank,p.standard_rank) as group_rank
+  from bundle v
+  join private.attendance_v2_setting_entries e using (organization_id,axis,target_id,item_key,version)
+  left join private.attendance_v2_setting_group_priorities p using (organization_id,axis,target_id,item_key,version,source_id)
+  where e.effective_from<=p_on_date and (e.effective_until is null or p_on_date<e.effective_until)
+    and v.value_kind in ('integer','boolean')
+    and v.axis='workplace' and v.comparison_display='approved-non-sensitive'
+), highest_layer as (
+  select min(priority) as priority from candidates where behavior='set'
+), ranking as (
+  select pg_catalog.count(*) as n,min(c.group_rank) as min_rank,
+    pg_catalog.count(*) filter (where c.group_rank is null) as unranked,
+    pg_catalog.count(distinct c.val) as different
+  from candidates c join highest_layer h using (priority)
+  where c.behavior='set'
+), selected as materialized (
+  select c.val,c.layer,c.effective_from,c.effective_until
+  from candidates c join highest_layer h using (priority) cross join ranking k
+  where c.behavior='set' and (c.layer<>'group' or k.n=1
+    or (k.unranked>0 and k.different=1) or (k.unranked=0 and c.group_rank=k.min_rank))
+), disposition as (
+  select case
+    when v.value_kind='text' or v.axis<>'workplace' or v.comparison_display<>'approved-non-sensitive' then 'projection-held'
+    when cardinality(v.allowed_layers) <> (select pg_catalog.count(distinct x) from unnest(v.allowed_layers) x) then 'configuration-held'
+    when exists(select 1 from candidates c where c.layer<>all(v.allowed_layers) or (c.behavior='set' and c.val is null))
+      or exists(select 1 from candidates c group by c.layer,case when c.layer='group' then c.source_id else null end
+        having pg_catalog.count(*)>1) then 'configuration-held'
+    when h.priority is null then 'unset'
+    when h.priority=2 and k.n>1 and k.unranked>0 and k.different>1 then 'priority-held'
+    when pg_catalog.count(distinct s.val)>1 then 'priority-held'
+    when pg_catalog.count(s.val)=0 then 'configuration-held'
+    else 'comparison-only'
+  end as state
+  from bundle v cross join highest_layer h cross join ranking k left join selected s on true
+  group by v.value_kind,v.axis,v.comparison_display,v.allowed_layers,h.priority,k.n,k.unranked,k.different
 )
-select pg_catalog.jsonb_build_object('head',own.f,'entries',coalesce((
-  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'revisionId',e.revision_id,'layer',e.layer,'sourceId',e.source_id,
-    'from',pg_catalog.to_char(e.effective_from,'YYYY-MM-DD'),'until',pg_catalog.to_char(e.effective_until,'YYYY-MM-DD'),
-    'local',case e.behavior when 'inherit' then pg_catalog.jsonb_build_object('kind','inherit')
-      else pg_catalog.jsonb_build_object('kind','set','value',coalesce(pg_catalog.to_jsonb(e.value_integer),
-        pg_catalog.to_jsonb(e.value_boolean),pg_catalog.to_jsonb(e.value_text))) end
-  ) order by e.revision_id)
-  from private.attendance_v2_setting_entries e where (e.organization_id,e.axis,e.target_id,e.item_key,e.version)
-    =(p_organization_id,p_axis,p_target_id,p_item_key,(own.f->>'version')::bigint)
-),'[]'::jsonb),'priorities',coalesce((
-  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('sourceId',p.source_id,
-    'standardRank',p.standard_rank,'itemRank',p.item_rank) order by p.source_id)
-  from private.attendance_v2_setting_group_priorities p where (p.organization_id,p.axis,p.target_id,p.item_key,p.version)
-    =(p_organization_id,p_axis,p_target_id,p_item_key,(own.f->>'version')::bigint)
-),'[]'::jsonb)) from own where own.f is not null;
+select pg_catalog.jsonb_build_object('head',proof.f,'state',d.state)||case d.state when 'comparison-only' then
+  pg_catalog.jsonb_build_object('value',(select val from selected limit 1),'origins',(
+    select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('layer',s.layer,
+      'from',pg_catalog.to_char(s.effective_from,'YYYY-MM-DD'),
+      'until',pg_catalog.to_char(s.effective_until,'YYYY-MM-DD'))
+      order by s.layer,s.effective_from,s.effective_until)
+    from (select distinct layer,effective_from,effective_until from selected) s
+  )) else '{}'::jsonb end
+from proof cross join disposition d where proof.f is not null;
 $$;
 
-revoke all on function public.read_attendance_v2_setting_comparison_head(uuid,text,uuid,text,date),
-  public.read_attendance_v2_setting_comparison_snapshot(uuid,text,uuid,text,date)
+revoke all on function public.read_attendance_v2_setting_comparison_head(uuid,bigint,date),
+  public.read_attendance_v2_setting_comparison_value(uuid,bigint,date)
   from public,anon,authenticated,service_role,mcp_import;
-grant execute on function public.read_attendance_v2_setting_comparison_head(uuid,text,uuid,text,date),
-  public.read_attendance_v2_setting_comparison_snapshot(uuid,text,uuid,text,date) to authenticated;
+grant execute on function public.read_attendance_v2_setting_comparison_head(uuid,bigint,date),
+  public.read_attendance_v2_setting_comparison_value(uuid,bigint,date) to authenticated;
 
--- Internal screen navigation: exactly one already selected workspace. This
--- enumerates only the caller's explicit active view grants, never an employee
--- directory or arbitrary item search. The extra row is an overflow sentinel.
+-- Internal to the server screen, but safe even if invoked directly: does not
+-- disclose assignment IDs, values, versions of source rows, or history.
 create function public.list_attendance_v2_setting_comparison_selections(p_organization_id uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$
 select case when pg_catalog.count(*)=0 then null else pg_catalog.jsonb_agg(
   pg_catalog.jsonb_build_object(
     'organizationId',g.organization_id,'actorId',g.actor_id,'modeVersion',g.state_version,
-    'axis',g.axis,'targetId',g.target_id,'key',g.item_key,'grantVersion',g.grant_version,'headVersion',g.head_version
-  ) order by g.axis,g.item_key,g.target_id
+    'axis',g.axis,'grantVersion',g.grant_version,'headVersion',g.head_version,'label',g.label
+  ) order by g.axis,g.item_key,g.grant_version
 ) end
 from (
-  select g.organization_id,g.actor_id,c.state_version,g.axis,g.item_key,g.target_id,g.grant_version,h.head_version
+  select g.organization_id,g.actor_id,c.state_version,g.axis,g.item_key,g.grant_version,h.head_version,
+    case when v.axis='workplace' and v.comparison_display='approved-non-sensitive' and v.value_kind<>'text' then v.comparison_label end as label
   from private.attendance_v2_setting_view_grants g
   join private.attendance_v2_office_controls c using (organization_id)
   left join private.attendance_v2_setting_heads h using (organization_id,axis,target_id,item_key)
+  left join private.attendance_v2_setting_versions v using (organization_id,axis,target_id,item_key,version)
   where g.organization_id=p_organization_id and g.actor_id=(select auth.uid()) and c.mode='comparison'
-  order by g.axis,g.item_key,g.target_id
+  order by g.axis,g.item_key,g.grant_version
   limit 13
 ) g;
 $$;
