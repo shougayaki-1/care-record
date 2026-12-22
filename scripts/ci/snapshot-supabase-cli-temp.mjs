@@ -105,10 +105,22 @@ function run(command, argument) {
   for (const path of data.files) {
     const source = childPath(out, path, { privateDirectories: true });
     if (!source) throw new Error('Snapshot is incomplete.');
-    const bytes = readSmallFile(source, true);
+    let bytes;
+    if (command === 'verify') {
+      const stat = lstatSync(source);
+      if (!stat.isFile() || !privateEntry(stat) || (stat.mode & 0o400) === 0 || stat.size > maxBytes) {
+        throw new Error('Unsupported snapshot entry.');
+      }
+    } else {
+      bytes = readSmallFile(source, true);
+    }
     const destination = childPath(repo, path);
     if (destination && statIfPresent(destination)) skipped += 1;
     else pending.set(path, bytes);
+  }
+  if (command === 'verify') {
+    console.log('Snapshot layout verified: ' + pending.size + ' missing destination(s); ' + skipped + ' existing destination(s) kept.');
+    return;
   }
   for (const [path, bytes] of pending) {
     writeFileSync(childPath(repo, path, { create: true }), bytes, { flag: 'wx', mode: 0o600 });
@@ -117,8 +129,8 @@ function run(command, argument) {
 }
 
 const [command, argument, ...extra] = process.argv.slice(2);
-if (!['save', 'restore'].includes(command) || !argument || extra.length) {
-  console.error('Usage: node scripts/ci/snapshot-supabase-cli-temp.mjs <save|restore> <private-directory>');
+if (!['save', 'verify', 'restore'].includes(command) || !argument || extra.length) {
+  console.error('Usage: node scripts/ci/snapshot-supabase-cli-temp.mjs <save|verify|restore> <private-directory>');
   process.exitCode = 2;
 } else {
   try {

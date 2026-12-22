@@ -117,3 +117,43 @@ test('rejects unsafe, incomplete, or out-of-scope snapshots before restoring any
   }
   assert.equal(existsSync(join(repo, rootCache)), false);
 });
+
+test('verify checks a private snapshot without writing back or changing the index', posix, t => {
+  const { repo, backup, git, run, write } = fixture(t);
+  write(marker, 'keep release marker');
+  write(rootCache, synthetic);
+  write(nested, synthetic);
+  git('add', '--', marker, rootCache, nested);
+  const tree = git('write-tree');
+  assert.equal(run('save').status, 0);
+
+  rmSync(join(repo, rootCache));
+  write(nested, 'new synthetic state');
+  const stored = join(backup, rootCache);
+  const stats = statSync(stored);
+  const verified = run('verify');
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.equal(verified.stdout.trim(), 'Snapshot layout verified: 1 missing destination(s); 1 existing destination(s) kept.');
+  assert.equal(existsSync(join(repo, rootCache)), false);
+  assert.equal(readFileSync(join(repo, nested), 'utf8'), 'new synthetic state');
+  assert.equal(readFileSync(join(repo, marker), 'utf8'), 'keep release marker');
+  assert.equal(statSync(stored).mtimeMs, stats.mtimeMs);
+  assert.equal(git('write-tree'), tree);
+});
+
+test('verify rejects missing or unsafe snapshot entries without exposing paths or creating destinations', posix, t => {
+  const { repo, backup, run, write } = fixture(t);
+  write(rootCache, synthetic);
+  assert.equal(run('save').status, 0);
+  rmSync(join(repo, rootCache));
+  const saved = join(backup, rootCache);
+  chmodSync(saved, 0o000);
+  assert.equal(run('verify').status, 1);
+  chmodSync(saved, 0o644);
+  assert.equal(run('verify').status, 1);
+  rmSync(saved);
+  const rejected = run('verify');
+  assert.equal(rejected.status, 1);
+  assert.doesNotMatch(rejected.stdout + rejected.stderr, /linked-project\.json|care-record-cli-snapshot/);
+  assert.equal(existsSync(join(repo, rootCache)), false);
+});

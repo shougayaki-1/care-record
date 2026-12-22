@@ -4,8 +4,14 @@ import { cachePaths, marker as releaseMarker } from './supabase-cli-temp-paths.m
 
 const repositoryIgnoreRules = 'supabase/.gitignore';
 const cachePathspecs = [
-  ':(top,glob)supabase/**/.temp/**',
-  ':(top,glob)supabase/**/.branches/**',
+  ':(top,icase,glob)supabase/**/.temp',
+  ':(top,icase,glob)supabase/**/.temp/**',
+  ':(top,icase,glob)supabase/**/.branches',
+  ':(top,icase,glob)supabase/**/.branches/**',
+];
+const aiOutputPathspecs = [
+  ':(top,icase,glob)ai_context_output',
+  ':(top,icase,glob)ai_context_output/**',
 ];
 const linkStateNames = new Set(['linked-project.json', 'pooler-url', 'project-ref']);
 const generatedNames = new Set([
@@ -87,6 +93,19 @@ if (args.length === 0) {
   if (!process.exitCode) console.log(`Cleanup inventory verified: ${cachePaths.length} candidates; release marker retained.`);
 } else if (args.length === 2 && args[0] === '--check' && args[1]) {
   const base = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${args[1]}^{tree}`], gitOptions).trim();
+  // Test tracked paths, not generated file contents, and do not disclose file names.
+  // Case variants and files/symlinks at the root itself are covered as well as descendants.
+  const output = spawnSync('git', ['ls-files', '--cached', '--full-name', '-z', '--', ...aiOutputPathspecs], {
+    env: gitOptions.env, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024,
+  });
+  if (output.error || output.status !== 0) {
+    console.error('Unable to verify generated AI context tracking.');
+    process.exitCode = 1;
+  } else if (output.stdout.length > 0) {
+    console.error('Generated AI context output must not be tracked.');
+    process.exitCode = 1;
+  }
+
   const changes = gitFields([
     'diff', '--cached', '--no-renames', '--no-relative', '--no-ext-diff', '--no-textconv', '--name-status', '-z',
     base, '--', ...cachePathspecs,
