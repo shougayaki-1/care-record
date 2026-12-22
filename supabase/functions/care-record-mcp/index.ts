@@ -73,6 +73,15 @@ const staffAvailabilityResult = z.object({
   unverified: z.array(z.string()),
 });
 
+const shiftDetail = z.object({
+  id: z.guid(),
+  organization_id: z.guid(),
+  client_id: z.guid(),
+  start_at: z.iso.datetime({ offset: true }),
+  end_at: z.iso.datetime({ offset: true }),
+  status: z.string().nullable(),
+}).nullable();
+
 function assertShiftReadWindow(startAt: string, endAt: string): void {
   // PostgreSQL retains finer precision than Date.parse. Leave those boundary
   // cases (and any timestamp JS cannot compare) to the existing database rule.
@@ -575,10 +584,12 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id, shift_id }) => observeMcpTool('get_shift', async () => {
-      const { data: enabled, error: checkError } = await supabase.rpc('check_mcp_shift_read', { p_organization_id: organization_id });
-      if (checkError || enabled !== true) throw new Error(connectionError);
-      const { data, error } = await supabase.rpc('get_mcp_shift', { p_organization_id: organization_id, p_shift_id: shift_id });
-      if (error) throw new Error(connectionError);
+      await readShiftToolResult(z.literal(true), () =>
+        supabase.rpc('check_mcp_shift_read', { p_organization_id: organization_id }));
+      const data = await readShiftToolResult(shiftDetail, () =>
+        supabase.rpc('get_mcp_shift', { p_organization_id: organization_id, p_shift_id: shift_id }));
+      if (data !== null && (data.id.toLowerCase() !== shift_id.toLowerCase() ||
+          data.organization_id.toLowerCase() !== organization_id.toLowerCase())) throw new Error(connectionError);
       const result = { shift: data };
       return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
     }));
