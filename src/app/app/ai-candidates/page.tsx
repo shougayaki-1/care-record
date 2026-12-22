@@ -4,8 +4,8 @@ import { needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, CircularProgress, Stack } from '@/components/ui/mui';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -17,7 +17,7 @@ import { RawExtractionResponseSchema } from '@/lib/ai/mcpCandidateSchema';
 import { normalizeExtraction } from '@/lib/ai/normalizeExtraction';
 import { checkManagementPermission } from '@/utils/permissions';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
-import { InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
+import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { RecordListFilterBar } from '@/components/record/RecordListFilterBar';
 
 type Candidate = {
@@ -26,6 +26,11 @@ type Candidate = {
   payload: unknown;
 };
 type NamedId = { id: string; name: string };
+type CandidateLoad =
+  | { orgId: string; phase: 'loading'; message: string | null }
+  | { orgId: string; phase: 'failed'; message: string }
+  | { orgId: string; phase: 'ready'; message: null };
+const CANDIDATE_LIST_LIMIT = 100;
 
 export default function AiCandidatesPage() {
   const { currentOrg } = useWorkspace();
@@ -33,33 +38,61 @@ export default function AiCandidatesPage() {
   const { pending: saving, error: actionError, errorCause: actionErrorCause, run, isRunning } = useAsyncRecordAction(currentOrg?.id);
   const confirm = useConfirm();
   const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [limitReachedOrgId, setLimitReachedOrgId] = useState<string | null>(null);
+  const limitReached = Boolean(currentOrg && limitReachedOrgId === currentOrg.id);
   const [clients, setClients] = useState<NamedId[]>([]);
   const [helpers, setHelpers] = useState<NamedId[]>([]);
   const [templatesByClient, setTemplatesByClient] = useState<Record<string, FormItem[]>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<CandidateLoad | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const retryFocus = useRef<{ orgId: string; attempt: number; control: HTMLButtonElement } | null>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const scopedLoad = loadState?.orgId === currentOrg?.id ? loadState : null;
+  const loading = !scopedLoad || scopedLoad.phase === 'loading';
+  const loadError = scopedLoad?.message ?? null;
+
+  const retryLoad = (event: MouseEvent<HTMLButtonElement>) => {
+    if (!currentOrg || loading || !loadError) return;
+    retryFocus.current = { orgId: currentOrg.id, attempt: loadAttempt + 1, control: event.currentTarget };
+    setLoadState({ orgId: currentOrg.id, phase: 'loading', message: loadError });
+    setLoadAttempt((attempt) => attempt + 1);
+  };
 
   useEffect(() => {
     if (!currentOrg) {
       return;
     }
     let active = true;
+    const takeRetryControl = () => {
+      const retry = retryFocus.current;
+      if (retry?.orgId !== currentOrg.id || retry.attempt !== loadAttempt) return null;
+      retryFocus.current = null;
+      return retry.control;
+    };
+    const publishFailure = (message: string) => {
+      if (!active) return;
+      takeRetryControl();
+      setLoadState({ orgId: currentOrg.id, phase: 'failed', message });
+    };
     const load = async () => {
-      setLoading(true);
-      setLoadError(null);
+      setLoadState((previous) => ({
+        orgId: currentOrg.id,
+        phase: 'loading',
+        message: previous?.orgId === currentOrg.id ? previous.message : null,
+      }));
       const [candidateResult, clientResult, helperResult] = await Promise.all([
         supabase.from('ai_import_candidates')
           .select('id, source_file_name, payload')
           .eq('organization_id', currentOrg.id)
           .order('created_at', { ascending: false })
-          .limit(100),
+          .order('id', { ascending: true })
+          .limit(CANDIDATE_LIST_LIMIT),
         supabase.from('clients').select('id, name').eq('organization_id', currentOrg.id).is('archived_at', null).order('name'),
         supabase.from('staffs').select('id, name').eq('organization_id', currentOrg.id).is('deleted_at', null).order('name'),
       ]);
       if (!active) return;
       if (candidateResult.error || clientResult.error || helperResult.error) {
-        setLoadError('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
-        setLoading(false);
+        publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
         return;
       }
       const clientRows = (clientResult.data ?? []) as NamedId[];
@@ -69,8 +102,7 @@ export default function AiCandidatesPage() {
         : { data: [], error: null };
       if (!active) return;
       if (templateError) {
-        setLoadError('記録フォームを読み込めませんでした。');
-        setLoading(false);
+        publishFailure('記録フォームを読み込めませんでした。');
         return;
       }
       const templates = Object.fromEntries((templateRows ?? []).filter((item) => Array.isArray(item.schema))
@@ -104,11 +136,17 @@ export default function AiCandidatesPage() {
         };
       });
       setRows(nextRows);
-      setLoading(false);
+      setLimitReachedOrgId(nextRows.length >= CANDIDATE_LIST_LIMIT ? currentOrg.id : null);
+      // Move focus before the successful render removes the retry control.
+      const control = takeRetryControl();
+      if (control?.isConnected && document.activeElement === control && document.hasFocus()) {
+        listHeading.current?.focus({ preventScroll: true });
+      }
+      setLoadState({ orgId: currentOrg.id, phase: 'ready', message: null });
     };
-    void load();
+    void load().catch(() => publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。'));
     return () => { active = false; };
-  }, [currentOrg]);
+  }, [currentOrg, loadAttempt]);
 
   const handleRowChange = useCallback((id: string, changes: Partial<ReviewRow>) => {
     if (isRunning()) return;
@@ -185,8 +223,32 @@ export default function AiCandidatesPage() {
         <Alert severity="warning">
           職員がAIから送信した記録です。原本とAIの読み取り結果を照合し、必要な修正と交通費の確認を行ってから承認してください。
         </Alert>
-        {!currentOrg ? <Alert severity="info">事業所を選択してください。</Alert> : loading ? <CircularProgress /> : loadError ? <Alert severity="error">{loadError}</Alert> : !canReview ? (
-          <Alert severity="info">{rows.length > 0 ? `AIから送信済みの記録が ${rows.length} 件あります。管理者の確認をお待ちください。` : 'この事業所には確認待ちのAI送信がありません。'}</Alert>
+        <Typography component="h2" variant="h6" tabIndex={-1} ref={listHeading}>AI取込候補一覧</Typography>
+        {canReview && limitReached && !loading && !loadError && (
+          <Alert severity="info">
+            直近の読み込みは表示上限の{CANDIDATE_LIST_LIMIT}件に達しました。古い候補が表示されていない場合があります。
+          </Alert>
+        )}
+        {currentOrg && loadError && (
+          <Alert
+            severity="error"
+            action={
+              // Keep keyboard focus across a retry; retryLoad enforces aria-disabled.
+              <AppButton size="small" variant="text" aria-disabled={loading} onClick={retryLoad}>再読み込み</AppButton>
+            }
+          >
+            {loadError}
+          </Alert>
+        )}
+        {!currentOrg ? <Alert severity="info">事業所を選択してください。</Alert> : loading ? (
+          <Stack direction="row" alignItems="center" spacing={1} role="status">
+            <CircularProgress size={20} aria-hidden="true" />
+            <Typography variant="body2">
+              {loadError ? 'AI取込候補を再読み込み中です。' : 'AI取込候補を読み込み中です。'}
+            </Typography>
+          </Stack>
+        ) : loadError ? null : !canReview ? (
+          <Alert severity="info">{rows.length > 0 ? `AIから送信済みの記録が ${rows.length}件${limitReached ? '以上' : ''}あります。管理者の確認をお待ちください。` : 'この事業所には確認待ちのAI送信がありません。'}</Alert>
         ) : (
           <AiImportReviewTable
             rows={rows}
