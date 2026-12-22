@@ -79,9 +79,11 @@ async function readCorrection(reviewKey: string, kind: 'own' | 'review'): Promis
   if (!isAttendanceV2CorrectionPermitted() || !uuid.safeParse(reviewKey).success) return null;
   try {
     await getAuthedUser();
+    if (!isAttendanceV2CorrectionPermitted()) return null;
     const db = await createSessionClient() as unknown as CorrectionRpc;
+    if (!isAttendanceV2CorrectionPermitted()) return null;
     const { data, error } = await db.rpc('read_attendance_v2_correction', { p_review_key: reviewKey, p_kind: kind });
-    return error ? null : data;
+    return error || !isAttendanceV2CorrectionPermitted() ? null : data;
   } catch {
     return null;
   }
@@ -104,9 +106,13 @@ async function sendCorrection(args: WriteArgs): Promise<AnyResult> {
   if (!isAttendanceV2CorrectionPermitted()) return unavailable;
   try {
     await getAuthedUser();
+    if (!isAttendanceV2CorrectionPermitted()) return unavailable;
     const db = await createSessionClient() as unknown as CorrectionRpc;
+    if (!isAttendanceV2CorrectionPermitted()) return unavailable;
     const { data, error } = await db.rpc('write_attendance_v2_correction', args);
-    if (error) return unknown; // The outcome can't be implied by a transport failure.
+    // Stopping the app does not cancel a dispatched transaction. Do not
+    // return a possibly stale receipt or invite a retry at the same version.
+    if (error || !isAttendanceV2CorrectionPermitted()) return unknown;
     if (data === null) return unavailable;
     const knownChange = changed.safeParse(data);
     if (knownChange.success) return knownChange.data;

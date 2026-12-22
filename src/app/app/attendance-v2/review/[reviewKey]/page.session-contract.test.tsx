@@ -55,6 +55,73 @@ describe('#291 real review UI, server action and RPC adapter with synthetic auth
     },
   );
 
+  it.each(['auth', 'createSession'] as const)(
+    'stops starting a review read when access is stopped during %s', async barrier => {
+      const switchOff = () => vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_CORRECTION_ENABLED', 'false');
+      if (barrier === 'auth') fakes.auth.mockImplementationOnce(async () => {
+        switchOff();
+        return { id: 'synthetic-actor' };
+      });
+      else fakes.createSession.mockImplementationOnce(async () => {
+        switchOff();
+        return { rpc: fakes.rpc };
+      });
+      fakes.rpc.mockResolvedValueOnce({ data: review, error: null });
+
+      await expect(AttendanceCorrectionReviewPage(params())).rejects.toThrow('synthetic_not_found');
+      expect(fakes.rpc).not.toHaveBeenCalled();
+      if (barrier === 'auth') expect(fakes.createSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it('discards a review readback resolved after stopping even with an authorized receipt', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: review, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'synthetic uncertain transport' } });
+    render(await AttendanceCorrectionReviewPage(params()));
+    fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'この版を承認' })));
+    fireEvent.click(screen.getByRole('button', { name: '最新状態を読み直す' }));
+    expect(fakes.refresh).toHaveBeenCalledOnce();
+
+    const started = Promise.withResolvers<void>();
+    const readback = Promise.withResolvers<{ data: typeof review; error: null }>();
+    fakes.rpc.mockImplementationOnce(() => {
+      started.resolve();
+      return readback.promise;
+    });
+    const refreshedPage = AttendanceCorrectionReviewPage(params());
+    const stopped = expect(refreshedPage).rejects.toThrow('synthetic_not_found');
+    await started.promise;
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+    readback.resolve({ data: review, error: null });
+    await stopped;
+    expect(fakes.rpc.mock.calls.map(([name]) => name)).toEqual([
+      'read_attendance_v2_correction', 'write_attendance_v2_correction', 'read_attendance_v2_correction',
+    ]);
+  });
+
+  it('holds a sent approval as uncertain after stopping and does not retry that version', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: review, error: null }).mockImplementationOnce(async (_, args) => {
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_CORRECTION_ENABLED', 'false');
+      return { data: { status: 'confirmed', action: args.p_operation, reviewKey: args.p_review_key,
+        expectedRevision: String(args.p_expected_version), assignmentVersion: args.p_assignment_version, requestId: args.p_request_id },
+      error: null };
+    });
+    const panel = render(await AttendanceCorrectionReviewPage(params()));
+    fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'この版を承認' })));
+    expect(screen.getByRole('alert').textContent).toContain('再送せず');
+    expect(screen.getByRole('alert').textContent).not.toContain('この版の承認を確認しました');
+
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_CORRECTION_ENABLED', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '最新状態を読み直す' }));
+    fakes.rpc.mockResolvedValueOnce({ data: review, error: null });
+    panel.rerender(await AttendanceCorrectionReviewPage(params()));
+    expect((screen.getByRole('button', { name: '承認を確認' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '差戻しを確認' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fakes.rpc.mock.calls.filter(([operation]) => operation === 'write_attendance_v2_correction')).toHaveLength(1);
+  });
+
   it('double activation still submits one exact review command; success is the matched receipt only', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: review, error: null }).mockImplementationOnce(async (_, args) => ({
       data: { status: 'confirmed', action: args.p_operation, reviewKey: args.p_review_key,

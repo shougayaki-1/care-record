@@ -71,6 +71,28 @@ describe('#291 native own correction route through the actual Action and RPC ada
     expect(fakes.rpc.mock.calls.every(([op]) => op === 'read_attendance_v2_correction')).toBe(true);
   });
 
+  it.each(['auth', 'createSession'] as const)(
+    'does not dispatch an owner request when stopped during %s', async barrier => {
+      fakes.rpc.mockResolvedValueOnce({ data: view, error: null });
+      render(await route());
+      enterReason();
+      fireEvent.click(screen.getByRole('button', { name: '申請を確認' }));
+      if (barrier === 'auth') fakes.auth.mockImplementationOnce(async () => {
+        vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+        return { id: 'synthetic-own-actor' };
+      });
+      else fakes.createSession.mockImplementationOnce(async () => {
+        vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_CORRECTION_ENABLED', 'false');
+        return { rpc: fakes.rpc };
+      });
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'この版を申請' })));
+      expect(screen.getByRole('alert').textContent).not.toContain('この版の訂正を申請しました');
+      expect(fakes.rpc.mock.calls).toEqual([['read_attendance_v2_correction', { p_review_key: reviewKey, p_kind: 'own' }]]);
+      if (barrier === 'auth') expect(fakes.createSession).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('sends one pinned owner request without passing contact details or browser durations', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: view, error: null }).mockImplementationOnce(async (_, args) => ({
       data: { status: 'confirmed', reviewKey: args.p_review_key, expectedRevision: String(args.p_expected_version),
