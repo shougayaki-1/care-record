@@ -38,6 +38,27 @@ function git(args, cwd, maxBuffer = 32 * 1024 * 1024) {
   return execFileSync('git', args, { cwd, maxBuffer });
 }
 
+function assertOutputUntracked(root, commit) {
+  // Read only path metadata, never a staged/exported blob or the cache itself.
+  // Git spelling is case-sensitive even on a case-insensitive worktree.
+  const listPaths = (args) => execFileSync('git', args, {
+    cwd: root, stdio: 'pipe', maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' },
+  }).toString('utf8').split('\0');
+  const matchesOutputRoot = (filePath) => filePath.split('/', 1)[0].toLowerCase() === OUTPUT_ROOT;
+  let tracked;
+  try {
+    // A staged deletion does not change HEAD. Check each source separately.
+    tracked = listPaths(['ls-tree', '-z', '--name-only', commit]).some(matchesOutputRoot)
+      || listPaths(['ls-files', '--cached', '--full-name', '-z']).some(matchesOutputRoot);
+  } catch {
+    throw new Error('Unable to verify whether AI snapshot output is tracked. No snapshot was written.');
+  }
+  if (tracked) {
+    throw new Error('Generated AI snapshot paths are tracked in HEAD or the Git index. Review the tracking before exporting.');
+  }
+}
+
 function entriesAt(root, commit, options) {
   const entries = git(['ls-tree', '-lrz', commit], root).toString('utf8').split('\0');
   return entries.flatMap((entry) => {
@@ -82,6 +103,7 @@ function main(args) {
   const options = parseArgs(args);
   const root = git(['rev-parse', '--show-toplevel'], process.cwd()).toString().trimEnd();
   const commit = git(['rev-parse', '--verify', 'HEAD^{commit}'], root).toString().trim();
+  assertOutputUntracked(root, commit);
   const entries = entriesAt(root, commit, options);
 
   if (options.dryRun) {
