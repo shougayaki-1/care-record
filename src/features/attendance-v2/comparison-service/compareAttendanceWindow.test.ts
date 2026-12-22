@@ -6,6 +6,7 @@ import {
   type AttendanceComparisonSnapshot,
 } from './compareAttendanceWindow';
 
+const unavailable = { status: 'unavailable' };
 const at = (jst: string) => Date.parse(jst + ':00+09:00') / 1_000;
 const span = (start: string, end: string) => ({ startSecond: at(start), endSecond: at(end) });
 const selection: AttendanceComparisonSelection = {
@@ -44,6 +45,7 @@ function fixture(duties: readonly Duty[] = splitDay) {
       target: { tenantMatches: true, sameOffice: true, isSelf: false },
     },
     dependencies,
+    grantVersion: 8,
     employerCoverage: 'verified_for_this_single_office',
     dutyInventory: duties.map(({ id, revision, span }) => ({ id, revision, span })),
     calendar: { employerId: selection.subject.employerId, workerId: selection.subject.staffId,
@@ -184,7 +186,6 @@ describe('authorized read-only attendance comparison service', () => {
   it('does not transfer an earlier successful gate after a new state generation, inventory, or read failure', async () => {
     const { authority, snapshot } = fixture();
     for (const second of [
-      { ...authority, access: { ...authority.access, modeVersion: 9 } },
       { ...authority, dutyInventory: authority.dutyInventory.map(entry => ({ ...entry, revision: 'new' })) },
     ]) {
       const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockResolvedValue(second);
@@ -194,6 +195,42 @@ describe('authorized read-only attendance comparison service', () => {
     const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockRejectedValue(new Error('private failing adapter'));
     await expect(compareAttendanceWindow(selection, { readCurrent, readScopedSnapshot: async () => snapshot }))
       .resolves.toStrictEqual({ status: 'unavailable' });
+  });
+
+  it('rechecks the active grant before exposing incomplete calendar, stale snapshot, or duty hold reasons', async () => {
+    const { authority, snapshot } = fixture();
+    const lostGrant = { ...authority, access: { ...authority.access,
+      actor: { ...authority.access.actor, grants: ['view-own'] } },
+    } satisfies AttendanceComparisonAuthority;
+    for (const source of [
+      { ...snapshot, calendar: { ...snapshot.calendar, days: [] } },
+      { ...snapshot, actual: { ...snapshot.actual, duties: [] } },
+      { ...snapshot, dependencies: { ...dependencies, evidence: [] } },
+    ]) {
+      const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockResolvedValue(lostGrant);
+      const readScopedSnapshot = vi.fn().mockResolvedValue(source);
+      await expect(compareAttendanceWindow(selection, { readCurrent, readScopedSnapshot })).resolves.toStrictEqual(unavailable);
+      expect(readScopedSnapshot).toHaveBeenCalledTimes(1);
+      expect(readCurrent).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('fails closed if independently authenticated grant or mode generations are stale, restored or missing', async () => {
+    const { authority, snapshot } = fixture();
+    const readScopedSnapshot = vi.fn().mockResolvedValue(snapshot);
+    for (const refreshed of [
+      { ...authority, grantVersion: 9 },
+      { ...authority, grantVersion: 0 },
+      { ...authority, access: { ...authority.access, modeVersion: 9 } },
+    ]) {
+      const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockResolvedValue(refreshed);
+      await expect(compareAttendanceWindow(selection, { readCurrent, readScopedSnapshot })).resolves.toStrictEqual(unavailable);
+    }
+    const count = readScopedSnapshot.mock.calls.length;
+    await expect(compareAttendanceWindow(selection, {
+      readCurrent: async () => ({ ...authority, grantVersion: 0 }), readScopedSnapshot,
+    })).resolves.toStrictEqual(unavailable);
+    expect(readScopedSnapshot).toHaveBeenCalledTimes(count);
   });
 
   it('uses explicit complete empty coverage only; missing or out-of-work V1 evidence remains unavailable', async () => {

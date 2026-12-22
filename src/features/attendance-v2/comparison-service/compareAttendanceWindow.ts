@@ -1,3 +1,5 @@
+import 'server-only';
+
 import { checkAttendanceReadAccess, type AttendanceReadSelection, type ResolveAttendanceReadEvidence } from '../access/readAccess';
 import { classifyHolidayAtMinute } from '../holidays/holidayCalendar';
 import { assessRecalculationReadiness } from '../../../lib/attendance/recalculation/contract';
@@ -26,6 +28,10 @@ type DutyRead = DutyPin & Readonly<{ subject: Subject; evidence: NormalizationIn
 export type AttendanceComparisonAuthority = Readonly<{
   selection: AttendanceComparisonSelection;
   access: AccessEvidence;
+  // Match the #285 grant version shape, but the independent administrator
+  // provider must issue it for this exact binding. Never revive a generation
+  // across a revoke/regrant or infer administrator authority from self-read.
+  grantVersion: number;
   dependencies: Coverage;
   // A single-office detailed read cannot imply complete employer working time.
   employerCoverage: 'verified_for_this_single_office' | 'unresolved';
@@ -155,21 +161,36 @@ function sameInventory(a: readonly DutyPin[], b: readonly DutyPin[], window: Spa
 }
 
 function sameWeekRule(a: AttendanceComparisonAuthority['workRule'], b: AttendanceComparisonAuthority['workRule']): boolean {
-  return a.kind === 'ordinary' && b.kind === 'ordinary'
-    && a.input.weekStartsOn === b.input.weekStartsOn
+  if (a.kind !== 'ordinary' || b.kind !== 'ordinary') return a.kind === b.kind;
+  return a.input.weekStartsOn === b.input.weekStartsOn
     && a.input.nightWindow.startHour === b.input.nightWindow.startHour
     && a.input.nightWindow.endHour === b.input.nightWindow.endHour
     && a.input.dailyLimitSeconds === b.input.dailyLimitSeconds
     && a.input.weeklyLimitSeconds === b.input.weeklyLimitSeconds;
 }
 
+function sameAuthorizationGeneration(before: AttendanceComparisonAuthority, after: AttendanceComparisonAuthority) {
+  return before.grantVersion === after.grantVersion && before.access.modeVersion === after.access.modeVersion
+    && before.access.resultVersion === after.access.resultVersion;
+}
+
+function sameDependencyDescription(a: Coverage, b: Coverage): boolean {
+  const fields = ['input', 'rule', 'calculation', 'output', 'stateEpoch'] as const;
+  const proofs = (snapshot: Coverage) => snapshot.evidence.map(proof =>
+    JSON.stringify([proof.key, proof.kind, proof.kind === 'complete' ? proof.revision : null])).sort();
+  const sameOrdered = (x: readonly string[], y: readonly string[]) =>
+    x.length === y.length && x.every((value, i) => value === y[i]);
+  return a.targetKey === b.targetKey && fields.every(field => a.version[field] === b.version[field])
+    && sameOrdered([...a.requiredKeys].sort(), [...b.requiredKeys].sort())
+    && sameOrdered(proofs(a), proofs(b));
+}
+
 function readStillCurrent(before: AttendanceComparisonAuthority, after: AttendanceComparisonAuthority): boolean {
-  return before.access.modeVersion === after.access.modeVersion && before.access.resultVersion === after.access.resultVersion
-    && after.employerCoverage === 'verified_for_this_single_office'
+  return before.employerCoverage === after.employerCoverage
     && before.legacyRevision === after.legacyRevision && sameWeekRule(before.workRule, after.workRule)
-    && calendarKeys.every(k => before.calendar[k] === after.calendar[k])
+    && calendarKeys.every(k => before.calendar?.[k] === after.calendar?.[k])
     && sameInventory(before.dutyInventory, after.dutyInventory, before.selection.window)
-    && currentDependencies(after.dependencies, before.dependencies, before.selection.read.scopeKey);
+    && sameDependencyDescription(before.dependencies, after.dependencies);
 }
 
 function prepareActual(selection: AttendanceComparisonSelection, current: AttendanceComparisonAuthority,
@@ -252,9 +273,39 @@ async function authorize(selection: AttendanceComparisonSelection,
   const resolved = await readCurrent(selection);
   if (!resolved) return null;
   const facts = structuredClone(resolved);
-  if (!sameSelection(selection, facts.selection) || facts.access.mode !== 'comparison') return null;
+  if (!sameSelection(selection, facts.selection)
+    || !Number.isSafeInteger(facts.grantVersion) || facts.grantVersion < 1
+    || facts.access.mode !== 'comparison') return null;
   const check = await checkAttendanceReadAccess(selection.read, async () => facts.access);
   return check.status === 'policy-passes' && check.projection === 'existing-scope' ? facts : null;
+}
+
+async function compareAuthorizedSnapshot(
+  selection: AttendanceComparisonSelection,
+  before: AttendanceComparisonAuthority,
+  readScopedSnapshot: AttendanceComparisonPorts['readScopedSnapshot'],
+): Promise<AttendanceComparisonResult> {
+  if (before.employerCoverage !== 'verified_for_this_single_office'
+    || !currentDependencies(before.dependencies, before.dependencies, selection.read.scopeKey)) return held('coverage-unproved');
+  if (before.workRule.kind !== 'ordinary') return held('rule-unresolved');
+  if (before.calendar?.employerId !== selection.subject.employerId
+    || before.calendar?.workerId !== selection.subject.staffId
+    || before.calendar?.ruleRevision !== before.dependencies.version.rule) return held('calendar-unresolved');
+
+  const read = await readScopedSnapshot(selection);
+  if (!read || !sameSelection(selection, read.selection)) return unavailable;
+  if (!currentDependencies(before.dependencies, read.dependencies, selection.read.scopeKey)) return held('snapshot-stale');
+  if (read.calendar?.state !== 'approved'
+    || !calendarKeys.every(k => isKey(before.calendar[k]) && before.calendar[k] === read.calendar.scope?.[k])) {
+    return held('calendar-unresolved');
+  }
+  const parts = prepareActual(selection, before, read);
+  if (typeof parts === 'string') return held(parts);
+  const actual = compareDutyBoundaries({
+    ...before.workRule.input, coverage: 'complete', window: selection.window, parts,
+  });
+  if (actual.status !== 'comparison-only') return held('week-comparison-unavailable');
+  return { status: 'comparison-only', actual, legacy: reference(before, read, actual), formalUse: 'not-evaluated' };
 }
 
 /** Read-only application comparison service. The unwired server adapter must
@@ -270,32 +321,17 @@ export async function compareAttendanceWindow(input: AttendanceComparisonSelecti
     const selection = detachSelection(input);
     const before = await authorize(selection, ports.readCurrent);
     if (!before) return unavailable;
-    if (before.employerCoverage !== 'verified_for_this_single_office'
-      || !currentDependencies(before.dependencies, before.dependencies, selection.read.scopeKey)) return held('coverage-unproved');
-    if (before.workRule.kind !== 'ordinary') return held('rule-unresolved');
-    if (before.calendar?.employerId !== selection.subject.employerId
-      || before.calendar?.workerId !== selection.subject.staffId
-      || before.calendar?.ruleRevision !== before.dependencies.version.rule) return held('calendar-unresolved');
 
-    const read = await ports.readScopedSnapshot(selection);
-    if (!read || !sameSelection(selection, read.selection)) return unavailable;
-    if (!currentDependencies(before.dependencies, read.dependencies, selection.read.scopeKey)) return held('snapshot-stale');
-    if (read.calendar?.state !== 'approved'
-      || !calendarKeys.every(k => isKey(before.calendar[k]) && before.calendar[k] === read.calendar.scope?.[k])) {
-      return held('calendar-unresolved');
-    }
-    const parts = prepareActual(selection, before, read);
-    if (typeof parts === 'string') return held(parts);
-    const actual = compareDutyBoundaries({
-      ...before.workRule.input, coverage: 'complete', window: selection.window, parts,
-    });
-    if (actual.status !== 'comparison-only') return held('week-comparison-unavailable');
-    const legacy = reference(before, read, actual);
+    const outcome = await compareAuthorizedSnapshot(selection, before, ports.readScopedSnapshot);
+    if (outcome.status === 'unavailable') return unavailable;
 
+    // Even a denial caused by missing work or calendar facts is business data.
+    // Never return such a hint (or a successful candidate) after losing the exact
+    // grant or mode epoch, including revoke/regrant during an asynchronous read.
     const after = await authorize(selection, ports.readCurrent);
-    if (!after) return unavailable;
+    if (!after || !sameAuthorizationGeneration(before, after)) return unavailable;
     if (!readStillCurrent(before, after)) return held('snapshot-stale');
-    return { status: 'comparison-only', actual, legacy, formalUse: 'not-evaluated' };
+    return outcome;
   } catch {
     return unavailable; // read errors and malformed unexpected provider objects reveal no internal details
   }
