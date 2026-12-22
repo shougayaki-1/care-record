@@ -171,3 +171,18 @@ test('missing, ambiguous or unfinished step evidence cannot locate a failure bou
   assert.equal(result.failedBeforeFinal, null);
   assert.deepEqual(result.jobs.map(job => job.stepFailure.state), ['none_observed', 'unavailable', 'unavailable']);
 });
+
+test('a zero-job stopped run is accounted for outside the per-job sample', () => {
+  assert.throws(
+    () => summarizeCiEvidence(makeRun({ conclusion: 'cancelled' }), { total_count: 0, jobs: [] }, head),
+    /Missing or unsupported job count/,
+  );
+});
+
+test('identical timestamps do not imply causal ordering relative to the final gate', () => {
+  const failed = makeJob(1, 'Check', 1, 3, 8, { conclusion: 'failure' });
+  const gate = makeJob(2, 'CI', 1, 6, 8, { conclusion: 'failure' });
+  const result = summarizeCiEvidence(makeRun({ conclusion: 'failure' }), page(failed, gate), head);
+  assert.deepEqual(result.failedBeforeFinal, [1]);
+  assert.deepEqual(result.earliestObservedFailedCompletionJobIds, [1]);
+});
