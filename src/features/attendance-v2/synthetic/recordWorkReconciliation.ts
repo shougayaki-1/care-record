@@ -1,12 +1,20 @@
 // #290 synthetic projection only. Source records stay separate; there are no writes or financial decisions.
 type VersionedQuantity = Readonly<{ revision: string; seconds: number | null }>;
 type BillingQuantity = VersionedQuantity & Readonly<{ status: 'approved' | 'unconfirmed' }>;
+type NonBillableEvidence = Readonly<{
+  kind: 'verified_office_burden' | 'verified_other';
+  providedRevision: string;
+  billingRevision: string;
+  providedSeconds: number;
+  billableSeconds: number;
+}>;
 export type SyntheticRecordWork = Readonly<{
   provided: VersionedQuantity;
   billing: BillingQuantity;
   ancillary: VersionedQuantity;
   intervals: 'verified_disjoint' | 'unresolved';
-  nonBillableReason: 'verified_office_burden' | 'verified_other' | 'unresolved';
+  // A reason by itself is not confirmation. The synthetic proof is scoped to both source versions and quantities.
+  nonBillableEvidence: NonBillableEvidence | null;
 }>;
 
 type ReconciliationState = 'aligned' | 'ancillary_work' | 'confirmed_non_billable' | 'review_needed' | 'conflict';
@@ -25,13 +33,17 @@ export function reconcileSyntheticRecordWork(input: SyntheticRecordWork) {
   const confirmedWorkSeconds = combined !== null && Number.isSafeInteger(combined) ? combined : null;
   const discrepancySeconds = providedSeconds !== null && confirmedBillableSeconds !== null
     ? providedSeconds - confirmedBillableSeconds : null;
+  const evidence = input.nonBillableEvidence;
+  const confirmation = evidence && (evidence.kind === 'verified_office_burden' || evidence.kind === 'verified_other')
+    && evidence.providedRevision === input.provided.revision && evidence.billingRevision === input.billing.revision
+    && evidence.providedSeconds === providedSeconds && evidence.billableSeconds === confirmedBillableSeconds ? evidence : null;
   let classification: ReconciliationState;
   if (discrepancySeconds !== null && discrepancySeconds < 0) classification = 'conflict';
   else if (discrepancySeconds === null || confirmedWorkSeconds === null) classification = 'review_needed';
-  else if (discrepancySeconds > 0) classification = input.nonBillableReason === 'unresolved' ? 'review_needed' : 'confirmed_non_billable';
+  else if (discrepancySeconds > 0) classification = confirmation === null ? 'review_needed' : 'confirmed_non_billable';
   else classification = ancillarySeconds ? 'ancillary_work' : 'aligned';
   const confirmedOfficeBurdenSeconds = classification === 'confirmed_non_billable'
-    && input.nonBillableReason === 'verified_office_burden' ? discrepancySeconds : null;
+    && confirmation?.kind === 'verified_office_burden' ? discrepancySeconds : null;
   return {
     revisions: { provided: input.provided.revision, billing: input.billing.revision, ancillary: input.ancillary.revision },
     providedSeconds, confirmedBillableSeconds, ancillarySeconds, confirmedWorkSeconds,
