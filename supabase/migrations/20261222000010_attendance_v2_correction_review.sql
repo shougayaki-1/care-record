@@ -180,6 +180,49 @@ as $$
   from current_candidates cc;
 $$;
 
+-- This owner-only projection reads the case row already locked after scope
+-- admission. It describes the current application decision, not formal attendance
+-- or closing. Invalid pointers must never allow a pending request to be replaced.
+create function private.attendance_v2_correction_owner_state(p_case private.attendance_v2_correction_cases)
+returns text language plpgsql stable security invoker set search_path = ''
+as $$
+declare
+  v_request private.attendance_v2_correction_events%rowtype;
+  v_last private.attendance_v2_correction_events%rowtype;
+begin
+  if p_case.application_event is null then
+    if p_case.last_event is null and p_case.approval_event is null then return 'not-submitted'; end if;
+    return null;
+  end if;
+
+  select * into v_request from private.attendance_v2_correction_events e
+    where e.review_key=p_case.review_key and e.organization_id=p_case.organization_id
+      and e.event_key=p_case.application_event and e.operation='request-own-correction'
+      and e.actor_id=p_case.subject_actor_id and e.subject_actor_id=p_case.subject_actor_id
+      and e.assignment_version=p_case.assignment_version;
+  if not found then return null; end if;
+
+  if p_case.last_event=v_request.event_key then
+    if p_case.approval_event is not distinct from v_request.prior_approval_event then return 'pending'; end if;
+    return null;
+  end if;
+
+  select * into v_last from private.attendance_v2_correction_events e
+    where e.review_key=v_request.review_key and e.organization_id=v_request.organization_id
+      and e.event_key=p_case.last_event and e.prior_application_event=v_request.event_key
+      and e.subject_actor_id=v_request.subject_actor_id and e.actor_id<>v_request.actor_id
+      and e.assignment_version=v_request.assignment_version and e.candidate_key=v_request.candidate_key
+      and e.input_revision=v_request.input_revision and e.rule_revision=v_request.rule_revision
+      and e.prior_approval_event is not distinct from v_request.prior_approval_event;
+  if not found then return null; end if;
+
+  if v_last.operation='approve' and p_case.approval_event=v_last.event_key then return 'approved'; end if;
+  if v_last.operation='remand' and p_case.approval_event is not distinct from v_request.prior_approval_event
+    then return 'returned'; end if;
+  return null;
+end;
+$$;
+
 create function private.guard_attendance_v2_correction_append_only() returns trigger
 language plpgsql security invoker set search_path = ''
 as $$
@@ -212,7 +255,8 @@ revoke all on table private.attendance_v2_correction_controls, private.attendanc
   private.attendance_v2_correction_events from public, anon, authenticated, service_role, mcp_import;
 revoke all on function private.guard_attendance_v2_correction_case(),
   private.guard_attendance_v2_correction_append_only(), private.advance_attendance_v2_correction_candidate_version(),
-  private.attendance_v2_correction_selectable_candidates(uuid,uuid,uuid)
+  private.attendance_v2_correction_selectable_candidates(uuid,uuid,uuid),
+  private.attendance_v2_correction_owner_state(private.attendance_v2_correction_cases)
   from public, anon, authenticated, service_role, mcp_import;
 
 -- Called only inside explicitly granted, statically qualified wrappers. Lock
@@ -291,6 +335,7 @@ declare
   v_previous bigint;
   v_own_candidates jsonb;
   v_state text;
+  v_source_current boolean;
 begin
   if p_kind is null or p_kind not in ('own','review') then return null; end if;
   select * into v_scope from private.attendance_v2_correction_scope(p_review_key,
@@ -305,13 +350,17 @@ begin
     and c.subject_actor_id=v_scope.subject_actor_id and c.assignment_version=v_scope.assignment_version for share;
   if not found or not private.is_session_active() then return null; end if;
   if p_kind='own' then
-    -- No current producer or an ambiguous set must not become a fabricated candidate.
-    v_own_candidates := private.attendance_v2_correction_selectable_candidates(
-      p_review_key,v_case.input_revision,v_case.rule_revision);
+    v_state := private.attendance_v2_correction_owner_state(v_case);
+    if v_state is null then return null; end if;
+    -- Do not make a replacement selectable while the prior request is pending.
+    -- A later input/rule version does not silently terminate the earlier request.
+    v_own_candidates := case when v_state='pending' then '[]'::jsonb else
+      private.attendance_v2_correction_selectable_candidates(
+      p_review_key,v_case.input_revision,v_case.rule_revision) end;
     return pg_catalog.jsonb_build_object('kind','own','reviewKey',p_review_key,'expectedRevision',v_case.state_version::text,
       'modeVersion',v_scope.mode_version,'controlVersion',v_scope.control_version,'grantVersion',v_scope.grant_version,
       'assignmentVersion',v_scope.assignment_version,
-      'workDate',pg_catalog.to_char(v_case.work_date,'YYYY-MM-DD'),'candidates',v_own_candidates);
+      'workDate',pg_catalog.to_char(v_case.work_date,'YYYY-MM-DD'),'applicationState',v_state,'candidates',v_own_candidates);
   end if;
 
   select * into v_request from private.attendance_v2_correction_events e
@@ -331,15 +380,20 @@ begin
       where c.review_key=p_review_key and c.candidate_key=v_approved.candidate_key;
   end if;
   v_state := case v_last.operation when 'approve' then 'approved' when 'remand' then 'returned' else 'pending' end;
+  v_source_current := v_candidate.input_revision=v_case.input_revision and v_candidate.rule_revision=v_case.rule_revision
+    and v_request.input_revision=v_case.input_revision and v_request.rule_revision=v_case.rule_revision
+    and (v_state<>'pending' or v_request.prior_approval_event is not distinct from v_case.approval_event);
+  -- Keep a valid authorized review visible, but do not offer an operation
+  -- the writer has to reject because the application's source is no longer current.
   return pg_catalog.jsonb_build_object('kind','review','reviewKey',p_review_key,'expectedRevision',v_case.state_version::text,
     'modeVersion',v_scope.mode_version,'controlVersion',v_scope.control_version,
     'assignmentVersion',v_scope.assignment_version,'viewGrantVersion',v_scope.grant_version,
-    'approveGrantVersion',case when v_request.actor_id<>v_scope.actor_id then v_approve end,
-    'remandGrantVersion',case when v_request.actor_id<>v_scope.actor_id then v_remand end,
+    'approveGrantVersion',case when v_state='pending' and v_source_current and v_request.actor_id<>v_scope.actor_id then v_approve end,
+    'remandGrantVersion',case when v_state='pending' and v_source_current and v_request.actor_id<>v_scope.actor_id then v_remand end,
     'state',v_state,'subjectLabel',v_scope.subject_label,'workDate',pg_catalog.to_char(v_case.work_date,'YYYY-MM-DD'),
     'reason',v_request.reason,'previousApprovedSeconds',v_previous,'proposedSeconds',v_candidate.worked_seconds,
-    'evidence',case when v_candidate.complete and v_candidate.input_revision=v_case.input_revision
-      and v_candidate.rule_revision=v_case.rule_revision then 'complete' else 'incomplete' end);
+    'evidence',case when not v_source_current then 'source-changed'
+      when v_candidate.complete then 'complete' else 'incomplete' end);
 end;
 $$;
 
@@ -407,6 +461,11 @@ begin
   else
     if v_case.state_version is distinct from p_expected_version then return pg_catalog.jsonb_build_object('status','changed'); end if;
     if p_operation='request-own-correction' then
+      -- This case is already locked. Exact acknowledged replay was checked above
+      -- and never inserts again. New requests cannot replace an undecided one.
+      if coalesce(private.attendance_v2_correction_owner_state(v_case),'pending')='pending' then
+        return pg_catalog.jsonb_build_object('status','changed');
+      end if;
       v_candidate_key := p_candidate_key;
       -- Do not trust the application allowlist. Re-evaluate exactly the same
       -- current, complete, distinct, bounded and unsubmitted set inside this write.

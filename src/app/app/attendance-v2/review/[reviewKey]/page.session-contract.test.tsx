@@ -12,10 +12,11 @@ const fakes = vi.hoisted(() => ({
   auth: vi.fn(),
   createSession: vi.fn(),
   rpc: vi.fn(),
+  refresh: vi.fn(),
   notFound: vi.fn((): never => { throw new Error('synthetic_not_found'); }),
 }));
 vi.mock('@/utils/supabase/auth', () => ({ createSessionClient: fakes.createSession, getAuthedUser: fakes.auth }));
-vi.mock('next/navigation', () => ({ notFound: fakes.notFound }));
+vi.mock('next/navigation', () => ({ notFound: fakes.notFound, useRouter: () => ({ refresh: fakes.refresh }) }));
 
 const reviewKey = 'b0100000-0000-4000-8000-000000000001';
 const otherKey = 'b0100000-0000-4000-8000-000000000002';
@@ -28,7 +29,7 @@ const review = {
   previousApprovedSeconds: 7200, proposedSeconds: 3600, reason: '架空の申請理由です。',
 };
 const owner = { kind: 'own', reviewKey, expectedRevision: '112', modeVersion: 2, controlVersion: 16, assignmentVersion: 84, grantVersion: 22 };
-const ownerView = { ...owner, workDate: '2026-12-20', candidates: [{ key: candidateKey, proposedSeconds: 3600 }] };
+const ownerView = { ...owner, workDate: '2026-12-20', applicationState: 'not-submitted', candidates: [{ key: candidateKey, proposedSeconds: 3600 }] };
 
 const params = () => ({ params: Promise.resolve({ reviewKey }) });
 
@@ -95,6 +96,45 @@ describe('#291 real review UI, server action and RPC adapter with synthetic auth
       p_operation: 'remand', p_grant_version: 19, p_view_grant_version: 17, p_reason: '架空の再確認です。',
     }]);
     expect(fakes.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('readback hides revoked controls and does not reopen the attempted review at the same version', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: review, error: null })
+      .mockRejectedValueOnce(new Error('synthetic uncertain transport'));
+    const panel = render(await AttendanceCorrectionReviewPage(params()));
+    fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'この版を承認' })));
+    expect(screen.getByRole('alert').textContent).toContain('再送せず');
+    fireEvent.click(screen.getByRole('button', { name: '最新状態を読み直す' }));
+    expect(fakes.refresh).toHaveBeenCalledExactlyOnceWith();
+
+    fakes.rpc.mockResolvedValueOnce({ data: { ...review, approveGrantVersion: null, remandGrantVersion: null }, error: null });
+    panel.rerender(await AttendanceCorrectionReviewPage(params()));
+    expect(screen.queryByRole('button', { name: '承認を確認' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '差戻しを確認' })).toBeNull();
+    expect(screen.queryByText(/この版の承認を確認しました/)).toBeNull();
+
+    fakes.rpc.mockResolvedValueOnce({ data: review, error: null });
+    panel.rerender(await AttendanceCorrectionReviewPage(params()));
+    expect(screen.getByText(/この版は再送せず/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: '承認を確認' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '差戻しを確認' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fakes.rpc.mock.calls.filter(([name]) => name === 'write_attendance_v2_correction')).toHaveLength(1);
+
+    fakes.rpc.mockResolvedValueOnce({ data: null, error: null });
+    await expect(AttendanceCorrectionReviewPage(params())).rejects.toThrow('synthetic_not_found');
+  });
+
+  it('renders a changed-source hold without submitting any decision', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: {
+      ...review, evidence: 'source-changed', approveGrantVersion: null, remandGrantVersion: null,
+    }, error: null }).mockResolvedValueOnce({ data: { ...review, evidence: 'source-changed' }, error: null });
+    render(await AttendanceCorrectionReviewPage(params()));
+    expect(screen.getByRole('alert').textContent).toContain('申請の根拠となる版が変わった');
+    expect(screen.queryByRole('button', { name: '承認を確認' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '差戻しを確認' })).toBeNull();
+    await expect(AttendanceCorrectionReviewPage(params())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.rpc.mock.calls.every(([operation]) => operation === 'read_attendance_v2_correction')).toBe(true);
   });
 
   it('withholds missing, wrong-target or overbroad review payloads', async () => {

@@ -1,13 +1,14 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 
 import { AppButton } from '@/components/ui/AppButton';
 import { AppDialog } from '@/components/ui/AppDialog';
 import { AppTextField } from '@/components/ui/Fields';
 import { Alert, FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, Stack, Typography } from '@/components/ui/mui';
 
-import type { OwnCorrectionCommand, OwnCorrectionResult } from './correctionServer';
+import { CorrectionReadbackButton, type CorrectionAttemptLock, useCorrectionAttemptLock } from './CorrectionReadback';
+import type { OwnCorrectionApplicationState, OwnCorrectionCommand, OwnCorrectionResult } from './correctionServer';
 
 type Candidate = Readonly<{ key: string; proposedSeconds: number }>;
 type Props = Readonly<{
@@ -15,7 +16,9 @@ type Props = Readonly<{
   expectedRevision: string;
   workDate: string;
   candidates: readonly Candidate[];
+  applicationState: OwnCorrectionApplicationState;
   submitRequestAction: (command: OwnCorrectionCommand) => Promise<OwnCorrectionResult>;
+  routeReadback?: boolean;
 }>;
 
 const messages = {
@@ -25,6 +28,12 @@ const messages = {
   unknown: '申請結果を確認できません。再送せず、最新の申請状況を確認してください。',
 } as const;
 type ResultStatus = keyof typeof messages;
+const applicationLabels: Record<OwnCorrectionApplicationState, string> = {
+  'not-submitted': '未申請',
+  pending: '審査待ち',
+  approved: '申請承認済み（勤怠の確定とは別）',
+  returned: '差戻し済み',
+};
 
 function duration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -33,24 +42,24 @@ function duration(seconds: number): string {
   return `${h}時間${m}分${s ? `${s}秒` : ''}`;
 }
 
-function OwnRequestBody({ reviewKey, expectedRevision, workDate, candidates, submitRequestAction }: Props) {
+function OwnRequestBody({ reviewKey, expectedRevision, workDate, candidates, applicationState, submitRequestAction, routeReadback, attempt }: Props & {
+  attempt: CorrectionAttemptLock;
+}) {
   const [choice, setChoice] = useState(candidates.length === 1 ? candidates[0].key : '');
   const [reason, setReason] = useState('');
   const [confirm, showConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ResultStatus | null>(null);
-  const inFlight = useRef(false);
   const title = useId();
   const candidateLabel = useId();
   const dialogTitle = useId();
   const candidate = candidates.find(item => item.key === choice);
   const normalized = reason.trim();
   const validReason = normalized.length > 0 && [...normalized].length <= 500 && new TextEncoder().encode(normalized).length <= 2_000;
-  const ready = Boolean(candidate && validReason && !submitting && result === null);
+  const ready = Boolean(applicationState !== 'pending' && candidate && validReason && !submitting && !attempt.attempted && result === null);
 
   async function submit() {
-    if (inFlight.current || !confirm || !candidate || !ready) return;
-    inFlight.current = true;
+    if (!confirm || !candidate || !ready || !attempt.begin()) return;
     setSubmitting(true);
     showConfirm(false);
     try {
@@ -77,7 +86,10 @@ function OwnRequestBody({ reviewKey, expectedRevision, workDate, candidates, sub
     <Stack component="section" aria-labelledby={title} spacing={2}>
       <Typography component="h2" variant="h6" id={title}>申請する訂正候補</Typography>
       <Typography>勤務日：<time dateTime={workDate}>{workDate}</time></Typography>
-      {candidates.length === 0 ? (
+      <Typography>前回読込時の申請状況：{applicationLabels[applicationState]}</Typography>
+      {applicationState === 'pending' ? (
+        <Alert severity="info">審査が終わるまで、この案件の別の訂正候補は申請できません。</Alert>
+      ) : candidates.length === 0 ? (
         <Alert severity="info">表示できる訂正候補がまだ準備されていません。ここからは申請できません。</Alert>
       ) : (
         <>
@@ -87,14 +99,14 @@ function OwnRequestBody({ reviewKey, expectedRevision, workDate, candidates, sub
               <FormLabel id={candidateLabel}>実働候補を選択</FormLabel>
               <RadioGroup aria-labelledby={candidateLabel} value={choice} onChange={(_, value) => setChoice(value)}>
                 {candidates.map((item, index) => (
-                  <FormControlLabel key={item.key} value={item.key} control={<Radio disabled={submitting || result !== null} />}
+                  <FormControlLabel key={item.key} value={item.key} control={<Radio disabled={submitting || attempt.attempted || result !== null} />}
                     label={`候補 ${index + 1}：${duration(item.proposedSeconds)}`} />
                 ))}
               </RadioGroup>
             </FormControl>
           )}
           <AppTextField label="訂正理由" required multiline minRows={2} value={reason}
-            slotProps={{ htmlInput: { maxLength: 500 } }} disabled={submitting || result !== null}
+            slotProps={{ htmlInput: { maxLength: 500 } }} disabled={submitting || attempt.attempted || result !== null}
             onChange={event => setReason(event.target.value)} />
           <Stack direction="row">
             <AppButton disabled={!ready} onClick={() => showConfirm(true)}>申請を確認</AppButton>
@@ -102,6 +114,12 @@ function OwnRequestBody({ reviewKey, expectedRevision, workDate, candidates, sub
           {submitting && <Typography role="status">申請を送信しています。</Typography>}
           {result && <Alert severity={result === 'confirmed' ? 'success' : 'warning'}>{messages[result]}</Alert>}
         </>
+      )}
+      {routeReadback && attempt.attempted && !submitting && result === null && (
+        <Typography role="status">この版は再送せず、最新の状態を読み直してください。</Typography>
+      )}
+      {routeReadback && (attempt.attempted || applicationState === 'pending') && !submitting && (
+        <Stack direction="row"><CorrectionReadbackButton /></Stack>
       )}
       {confirm && ready && (
         <AppDialog open onClose={() => showConfirm(false)}
@@ -118,7 +136,12 @@ function OwnRequestBody({ reviewKey, expectedRevision, workDate, candidates, sub
   );
 }
 
+function OwnCorrectionRevision(props: Props) {
+  const attempt = useCorrectionAttemptLock();
+  const presentationKey = JSON.stringify([props.applicationState, props.candidates.map(candidate => [candidate.key, candidate.proposedSeconds])]);
+  return <OwnRequestBody key={presentationKey} {...props} attempt={attempt} />;
+}
+
 export function OwnCorrectionRequestPanel(props: Props) {
-  const key = JSON.stringify([props.reviewKey, props.expectedRevision, props.candidates.map(candidate => candidate.key)]);
-  return <OwnRequestBody key={key} {...props} />;
+  return <OwnCorrectionRevision key={JSON.stringify([props.reviewKey, props.expectedRevision])} {...props} />;
 }

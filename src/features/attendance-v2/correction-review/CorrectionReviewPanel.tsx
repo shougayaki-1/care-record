@@ -1,10 +1,12 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { AppButton } from '@/components/ui/AppButton';
 import { AppDialog } from '@/components/ui/AppDialog';
 import { AppTextField } from '@/components/ui/Fields';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
+
+import { CorrectionReadbackButton, type CorrectionAttemptLock, useCorrectionAttemptLock } from './CorrectionReadback';
 
 type Decision = 'approve' | 'remand';
 
@@ -12,7 +14,7 @@ type CorrectionReviewRecord = Readonly<{
   reviewKey: string;
   expectedRevision: string;
   state: 'pending' | 'approved' | 'returned';
-  evidence: 'complete' | 'incomplete';
+  evidence: 'complete' | 'incomplete' | 'source-changed';
   subjectLabel: string;
   workDate: string;
   previousApprovedSeconds: number | null;
@@ -43,6 +45,7 @@ type ReviewProps = Readonly<{
   // Optional only while the authority/atomic writer is not wired. The UI must
   // never stand in for authorization, idempotency, or an audit receipt.
   submitDecisionAction?: (command: CorrectionReviewCommand) => Promise<CorrectionReviewResult>;
+  routeReadback?: boolean;
 }>;
 
 type ReviewState =
@@ -92,23 +95,22 @@ function statusAfterSubmit(result: CorrectionReviewResult, command: CorrectionRe
   return 'unknown';
 }
 
-function CorrectionReviewBody({ record, submitDecisionAction }: ReviewProps) {
+function CorrectionReviewBody({ record, submitDecisionAction, routeReadback, attempt }: ReviewProps & {
+  attempt: CorrectionAttemptLock;
+}) {
   const heading = useId();
   const dialogTitle = useId();
   const [dialog, setDialog] = useState<Decision | null>(null);
   const [remandReason, setRemandReason] = useState('');
   const [review, setReview] = useState<ReviewState>({ state: 'ready' });
-  // Prevents duplicates only in this mounted UI. A real writer must perform
-  // atomic idempotency and supply a readback before any retry after uncertainty.
-  const submitted = useRef(false);
   const previous = record.previousApprovedSeconds;
   const proposed = record.proposedSeconds;
   const delta = validSeconds(previous) && validSeconds(proposed) ? proposed - previous : null;
   const mayReview = Boolean(submitDecisionAction && record.state === 'pending' && keyIsPresent(record.reviewKey)
     && keyIsPresent(record.expectedRevision) && keyIsPresent(record.subjectLabel) && knownWorkDate(record.workDate));
   const mayApprove = mayReview && record.reviewOperations?.approve === true && record.evidence === 'complete' && validSeconds(proposed);
-  const mayRemand = mayReview && record.reviewOperations?.remand === true;
-  const active = review.state === 'ready';
+  const mayRemand = mayReview && record.reviewOperations?.remand === true && record.evidence !== 'source-changed';
+  const active = review.state === 'ready' && !attempt.attempted;
   const busy = review.state === 'submitting';
 
   function open(action: Decision) {
@@ -118,9 +120,8 @@ function CorrectionReviewBody({ record, submitDecisionAction }: ReviewProps) {
   }
 
   async function submit() {
-    if (!dialog || !submitDecisionAction || !active || submitted.current ||
-      (dialog === 'approve' ? !mayApprove : !mayRemand || !remandReason.trim())) return;
-    submitted.current = true;
+    if (!dialog || !submitDecisionAction || !active ||
+      (dialog === 'approve' ? !mayApprove : !mayRemand || !remandReason.trim()) || !attempt.begin()) return;
     setReview({ state: 'submitting' });
     try {
       const base = {
@@ -159,12 +160,21 @@ function CorrectionReviewBody({ record, submitDecisionAction }: ReviewProps) {
         <Typography component="dt" fontWeight="bold">申請理由</Typography>
         <Typography component="dd" sx={{ whiteSpace: 'pre-wrap' }}>{record.reason.trim() || '表示できる理由がありません。'}</Typography>
       </Box>
-      {record.state === 'pending' && record.evidence !== 'complete' &&
+      {record.state === 'pending' && record.evidence === 'source-changed' && (
+        <Alert severity="warning">申請の根拠となる版が変わったため、この画面では承認も差戻しもできません。解消手順を確認してください。</Alert>
+      )}
+      {record.state === 'pending' && record.evidence === 'incomplete' &&
         <Alert severity="warning">根拠がそろっていないため、この版を承認できません。</Alert>}
       {review.state === 'settled' && (
         <Alert severity={review.status === 'approved' || review.status === 'returned' ? 'success' : 'warning'}>
           {resultMessages[review.status]}
         </Alert>
+      )}
+      {routeReadback && attempt.attempted && review.state === 'ready' && record.state === 'pending' && (
+        <Typography role="status">この版は再送せず、最新の状態を読み直してください。</Typography>
+      )}
+      {routeReadback && attempt.attempted && !busy && (
+        <Box><CorrectionReadbackButton /></Box>
       )}
       {(mayApprove || mayRemand) && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -199,7 +209,8 @@ function CorrectionReviewBody({ record, submitDecisionAction }: ReviewProps) {
   );
 }
 
-export function CorrectionReviewPanel(props: ReviewProps) {
+function CorrectionReviewRevision(props: ReviewProps) {
+  const attempt = useCorrectionAttemptLock();
   const { record, submitDecisionAction } = props;
   // Candidate/state changes or operation revocation unmount the old control;
   // a late completion then cannot surface a success in the replacement view.
@@ -209,5 +220,9 @@ export function CorrectionReviewPanel(props: ReviewProps) {
     record.reviewOperations?.approve === true, record.reviewOperations?.remand === true,
     Boolean(submitDecisionAction),
   ]);
-  return <CorrectionReviewBody key={presentationKey} {...props} />;
+  return <CorrectionReviewBody key={presentationKey} {...props} attempt={attempt} />;
+}
+
+export function CorrectionReviewPanel(props: ReviewProps) {
+  return <CorrectionReviewRevision key={JSON.stringify([props.record.reviewKey, props.record.expectedRevision])} {...props} />;
 }

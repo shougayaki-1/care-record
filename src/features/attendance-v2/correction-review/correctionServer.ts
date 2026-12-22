@@ -16,20 +16,22 @@ const reviewBindingSchema = z.strictObject({
   ...identity, viewGrantVersion: version, approveGrantVersion: version.nullable(), remandGrantVersion: version.nullable(),
 });
 const ownerBindingSchema = z.strictObject({ ...identity, kind: z.literal('own'), grantVersion: version });
+const ownerApplicationState = z.enum(['not-submitted', 'pending', 'approved', 'returned']);
 const ownerSchema = z.strictObject({
-  ...ownerBindingSchema.shape, workDate: z.iso.date(),
+  ...ownerBindingSchema.shape, workDate: z.iso.date(), applicationState: ownerApplicationState,
   candidates: z.array(z.strictObject({
     key: uuid, proposedSeconds: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   })).max(20).refine(items => new Set(items.map(item => item.key)).size === items.length
     && new Set(items.map(item => item.proposedSeconds)).size === items.length),
-});
+}).refine(view => view.applicationState !== 'pending' || view.candidates.length === 0);
 const reviewSchema = z.strictObject({
   ...reviewBindingSchema.shape, kind: z.literal('review'),
-  state: z.enum(['pending', 'approved', 'returned']), evidence: z.enum(['complete', 'incomplete']),
+  state: z.enum(['pending', 'approved', 'returned']), evidence: z.enum(['complete', 'incomplete', 'source-changed']),
   subjectLabel: z.string().trim().min(1).max(400), workDate: z.iso.date(), reason,
   previousApprovedSeconds: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
   proposedSeconds: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-});
+}).refine(view => view.evidence !== 'source-changed'
+  || (view.approveGrantVersion === null && view.remandGrantVersion === null));
 const commandBase = { reviewKey: uuid, expectedRevision: decimalVersion, requestId: uuid };
 const decisionSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...commandBase, action: z.literal('approve') }),
@@ -48,6 +50,7 @@ type OwnBinding = Readonly<z.infer<typeof ownerBindingSchema>>;
 type OwnView = Readonly<z.infer<typeof ownerSchema>>;
 type ReviewView = Readonly<z.infer<typeof reviewSchema>>;
 export type OwnCorrectionCommand = Readonly<z.infer<typeof ownCommand>>;
+export type OwnCorrectionApplicationState = z.infer<typeof ownerApplicationState>;
 type Receipt = Readonly<z.infer<typeof receipt>>;
 type OwnReceipt = Readonly<Omit<Receipt, 'assignmentVersion'> & { action: 'request-own-correction' }>;
 export type OwnCorrectionResult = OwnReceipt | Readonly<{ status: 'unavailable' | 'unknown' | 'changed' }>;

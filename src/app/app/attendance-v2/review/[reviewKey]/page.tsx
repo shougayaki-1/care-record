@@ -36,7 +36,7 @@ export default async function AttendanceCorrectionReviewPage({ params }: { param
           workDate: result.workDate, previousApprovedSeconds: result.previousApprovedSeconds,
           proposedSeconds: result.proposedSeconds, reason: result.reason,
           reviewOperations: { approve: approveGrantVersion !== null, remand: remandGrantVersion !== null },
-        }} submitDecisionAction={submitDecisionAction} />
+        }} routeReadback submitDecisionAction={submitDecisionAction} />
       </PageBody>
     </PageLayout>
   );

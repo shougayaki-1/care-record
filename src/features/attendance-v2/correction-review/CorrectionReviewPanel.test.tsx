@@ -44,6 +44,15 @@ describe('CorrectionReviewPanel (#291)', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it('withholds both operations when a prior application source has changed', () => {
+    const submit = vi.fn(async (command: CorrectionReviewCommand) => confirm(command));
+    render(<CorrectionReviewPanel record={{ ...record, evidence: 'source-changed' }} submitDecisionAction={submit} />);
+    expect(screen.getByRole('alert').textContent).toContain('この画面では承認も差戻しもできません');
+    expect(screen.queryByRole('button', { name: '承認を確認' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '差戻しを確認' })).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('withholds both decisions if the confirmed subject or date is missing', () => {
     const submit = vi.fn(async (command: CorrectionReviewCommand) => confirm(command));
     const view = render(<CorrectionReviewPanel record={{ ...record, subjectLabel: '' }} submitDecisionAction={submit} />);
