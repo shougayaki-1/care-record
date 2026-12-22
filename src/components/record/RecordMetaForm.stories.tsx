@@ -27,6 +27,16 @@ export const ServiceDates: Story = {
   },
 };
 
+export const InvalidServiceDateRange: Story = {
+  args: { endDateTime: '2026-10-02T09:00', errors: { endDateTime: '終了日時は開始日時より後にしてください' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const end = canvas.getByLabelText('終了日時', { exact: true });
+    await expect(end).toHaveAttribute('aria-invalid', 'true');
+    await expect(end).toHaveAccessibleDescription('終了日時は開始日時より後にしてください');
+  },
+};
+
 export const ScreenWidths: Story = {
   render: (args) => <div data-testid="form-width"><RecordMetaForm {...args} /></div>,
   play: async ({ canvasElement }) => {
@@ -92,6 +102,32 @@ export const StaffIdentityKeyboard: Story = {
     await userEvent.keyboard('{ArrowDown}{ArrowDown}');
     await expect(staffField).toHaveAttribute('aria-activedescendant', second.id);
     await userEvent.keyboard('{Enter}');
+    await expect(args.onStaffChange).toHaveBeenCalledTimes(1);
+    await expect(args.onStaffChange).toHaveBeenCalledWith(['staff-2']);
+  },
+};
+
+const visuallySameStaffs = [
+  { id: 'staff-1', name: '佐藤 花子', defaultTravelCostYen: null },
+  { id: 'staff-2', name: '佐藤  花子', defaultTravelCostYen: null },
+];
+
+export const StaffIdentityWithCollapsedWhitespace: Story = {
+  args: {
+    selectableStaffs: visuallySameStaffs,
+    staffNamesById: new Map(visuallySameStaffs.map(({ id, name }) => [id, name])),
+    onStaffChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const list = within(document.body);
+    const staffField = canvas.getByRole('combobox', { name: '担当スタッフ' });
+    await userEvent.click(staffField);
+    await expect(await list.findByRole('option', { name: '佐藤 花子（職員ID: staff-1）' })).toBeVisible();
+    await expect(list.getByRole('option', { name: '佐藤 花子（職員ID: staff-2）' })).toBeVisible();
+    await userEvent.type(staffField, '佐藤  花子');
+    await expect(list.queryByRole('option', { name: '佐藤 花子（職員ID: staff-1）' })).not.toBeInTheDocument();
+    await userEvent.click(list.getByRole('option', { name: '佐藤 花子（職員ID: staff-2）' }));
     await expect(args.onStaffChange).toHaveBeenCalledTimes(1);
     await expect(args.onStaffChange).toHaveBeenCalledWith(['staff-2']);
   },

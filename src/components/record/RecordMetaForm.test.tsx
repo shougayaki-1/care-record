@@ -70,12 +70,15 @@ describe('RecordMetaForm service dates', () => {
 });
 
 describe('RecordMetaForm staff identity', () => {
-  it('distinguishes same-name staff only and passes the exact ID in a single selection', () => {
+  it.each([
+    { kind: 'exact same name', firstName: '同名', secondName: '同名', visibleName: '同名' },
+    { kind: 'visually same name', firstName: '佐藤 花子', secondName: '佐藤  花子', visibleName: '佐藤 花子' },
+  ])('distinguishes staff with a $kind and passes the exact ID in a single selection', ({ firstName, secondName, visibleName }) => {
     const onStaffChange = vi.fn();
     const onConfirmStaff = vi.fn();
     const staffs = [
-      { id: 'staff-1', name: '同名', defaultTravelCostYen: null },
-      { id: 'staff-2', name: '同名', defaultTravelCostYen: null },
+      { id: 'staff-1', name: firstName, defaultTravelCostYen: null },
+      { id: 'staff-2', name: secondName, defaultTravelCostYen: null },
       { id: 'staff-3', name: '別の担当者', defaultTravelCostYen: null },
     ];
     const form = <RecordMetaForm
@@ -92,12 +95,19 @@ describe('RecordMetaForm staff identity', () => {
     />;
     const { rerender } = render(form);
     expect(screen.getByText('未確認の氏名（職員ID未確定）：旧記録の氏名')).toBeTruthy();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '担当スタッフ' }));
-    expect(screen.getByRole('option', { name: '同名（職員ID: staff-1）' })).toBeTruthy();
+    const field = screen.getByRole('combobox', { name: '担当スタッフ' });
+    fireEvent.focus(field);
+    fireEvent.mouseDown(field);
+    expect(screen.getByRole('option', { name: `${visibleName}（職員ID: staff-1）` })).toBeTruthy();
     expect(screen.getByRole('option', { name: '別の担当者' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: '旧記録の氏名' })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
-    fireEvent.click(screen.getByRole('option', { name: '同名（職員ID: staff-2）' }));
+    if (firstName !== secondName) {
+      // Existing search still uses raw names; the additional ID suffix is visual only.
+      fireEvent.change(field, { target: { value: secondName } });
+      expect(screen.queryByRole('option', { name: `${visibleName}（職員ID: staff-1）` })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole('option', { name: `${visibleName}（職員ID: staff-2）` }));
     expect(onStaffChange).toHaveBeenCalledExactlyOnceWith(['staff-2']);
     expect(onConfirmStaff).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '選択した担当スタッフで確定' })).toBeNull();

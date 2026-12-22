@@ -20,6 +20,18 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/merge-stage2-existing-ui-20261222": false,
+      "dots/issue-282-progressive-linked-shifts": false,
+      "dots/issue-278-record-staff-label": false,
+      "dots/issue-330-avoid-tab-reaggregation": false,
+      "dots/issue-155-my-shifts-recovery": false,
+      "dots/issue-316-control-status": false,
+      "dots/issue-315-notifications-read-recovery": false,
+      "dots/issue-314-candidate-list-recovery": false,
+      "dots/issue-312-mcp-connection-retry": false,
+      "dots/mcp-saved-corrections-read-retry": false,
+      "dots/issue-279-reports-display-jst": false,
+      "dots/issue-449-labor-premium-dialog-errors": false,
       "dots/issue-395-chromium-preflight-summary": false,
       "dots/issue-324-cli-cleanup-allowlist": false,
       "dots/integration-ci-tooling-20261222": false,

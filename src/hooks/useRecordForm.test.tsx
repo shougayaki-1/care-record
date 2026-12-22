@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Deferred<T> = {
@@ -63,7 +63,10 @@ vi.mock('@/app/actions/reports', () => ({
   transitionReports: vi.fn(),
   uploadReportImage: vi.fn(),
 }));
+vi.mock('@/app/actions/mcpReportTransition', () => ({ getMcpReportRemandReason: vi.fn() }));
 vi.mock('@/app/actions/reportShifts', () => ({
+  addShiftLink: vi.fn(),
+  removeShiftLink: vi.fn(),
   getLinkedShifts: vi.fn().mockResolvedValue({ ok: true, data: [] }),
   getShiftSuggestions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
 }));
@@ -113,6 +116,8 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { useRecordForm } from './useRecordForm';
+import RecordDetailPage from '@/app/app/record/[clientId]/page';
+import { addShiftLink, getLinkedShifts, getShiftSuggestions, removeShiftLink } from '@/app/actions/reportShifts';
 import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, saveReportAutosave, transitionReports } from '@/app/actions/reports';
 afterEach(cleanup);
 
@@ -126,7 +131,7 @@ const report = (id: string, startAt: string) => ({
   data: {
     id,
     start_at: startAt,
-    end_at: '2026-07-19T10:00:00.000Z',
+    end_at: new Date(Date.parse(startAt) + 3_600_000).toISOString(),
     status: 'draft',
     current_version: 1,
     segment_id: null,
@@ -141,6 +146,8 @@ describe('useRecordForm', () => {
     vi.clearAllMocks();
     vi.mocked(auditReportView).mockReset().mockResolvedValue({ ok: true, data: undefined });
     vi.mocked(getReportImages).mockReset().mockResolvedValue({ ok: true, data: [] });
+    vi.mocked(getLinkedShifts).mockReset().mockResolvedValue({ ok: true, data: [] });
+    vi.mocked(getShiftSuggestions).mockReset().mockResolvedValue({ ok: true, data: [] });
     vi.mocked(getReportImageUploadReviewCount).mockReset().mockResolvedValue({ ok: true, data: { count: 0 } });
     vi.mocked(uploadReportImage).mockReset();
     vi.mocked(reconcileReportImageUpload).mockReset();
@@ -165,6 +172,125 @@ describe('useRecordForm', () => {
     testState.requestedReports = [];
     testState.requestedShifts = [];
     testState.requestedClients = [];
+  });
+
+  const linkedFixture = (name: string) => [{
+    shift_id: `synthetic-linked-${name}`, is_primary: false,
+    shifts: { id: `synthetic-linked-${name}`, title: '合成シフト',
+      start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z',
+      shift_staffs: [{ staffs: { name } }],
+    },
+  }];
+  const openExistingRecordPage = () => {
+    testState.tableResults.set('form_templates', Promise.resolve({
+      data: { schema: [{ id: 'note', label: '合成メモ', type: 'textarea' }] }, error: null,
+    }));
+    testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-19T09:00:00Z'));
+    return render(<RecordDetailPage />);
+  };
+
+  it('shows the linked shift read-only before optional proposals and keeps normal draft save available', async () => {
+    const suggestions = deferred<Awaited<ReturnType<typeof getShiftSuggestions>>>();
+    const audit = deferred<Awaited<ReturnType<typeof auditReportView>>>();
+    vi.mocked(auditReportView).mockReturnValueOnce(audit.promise);
+    vi.mocked(getShiftSuggestions).mockReturnValueOnce(suggestions.promise);
+    vi.mocked(getLinkedShifts).mockResolvedValueOnce({ ok: true, data: linkedFixture('確認済み担当') });
+    openExistingRecordPage();
+    await waitFor(() => expect(auditReportView).toHaveBeenCalledWith('organization-1', 'report-a'));
+    expect(getLinkedShifts).not.toHaveBeenCalled();
+    expect(getShiftSuggestions).not.toHaveBeenCalled();
+    expect(screen.queryByText(/確認済み担当/)).toBeNull();
+    await act(async () => audit.resolve({ ok: true, data: undefined }));
+    expect(await screen.findByText(/確認済み担当/)).toBeTruthy();
+    expect(screen.queryByTestId('CancelIcon')).toBeNull();
+    expect(screen.queryByRole('button', { name: '紐付ける' })).toBeNull();
+    expect(addShiftLink).not.toHaveBeenCalled();
+    expect(removeShiftLink).not.toHaveBeenCalled();
+
+    const note = screen.getByRole('textbox', { name: '合成メモ' });
+    fireEvent.change(note, { target: { value: '提案を待たずに編集' } });
+    vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+      success: true, reportId: 'report-a', revisionId: 'revision', version: 2, replayed: false,
+    } });
+    fireEvent.click(screen.getByRole('button', { name: '下書き' }));
+    await waitFor(() => expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      reportId: 'report-a', expectedVersion: 1, status: 'draft', values: expect.objectContaining({ note: '提案を待たずに編集' }),
+    })));
+    await act(async () => { suggestions.resolve({ ok: true, data: [{
+      id: 'candidate', title: '合成候補', start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z', staffName: '候補担当',
+    }] }); });
+    expect(await screen.findByRole('button', { name: '紐付ける' })).toBeTruthy();
+    expect(screen.getByTestId('CancelIcon')).toBeTruthy();
+    expect((note as HTMLInputElement).value).toBe('提案を待たずに編集');
+  });
+
+  it.each(['FORBIDDEN', 'UNAUTHENTICATED', 'SESSION_EXPIRED', 'UNEXPECTED_ERROR'] as const)(
+    'clears read-only labels on %s and preserves the existing error-specific recovery', async code => {
+      const suggestions = deferred<Awaited<ReturnType<typeof getShiftSuggestions>>>();
+      vi.mocked(getShiftSuggestions).mockReturnValueOnce(suggestions.promise);
+      vi.mocked(getLinkedShifts).mockResolvedValueOnce({ ok: true, data: linkedFixture('確認済み担当') });
+      openExistingRecordPage();
+      expect(await screen.findByText(/確認済み担当/)).toBeTruthy();
+      await act(async () => suggestions.resolve({ ok: false, error: { code, message: '合成の候補読み込みエラー' } }));
+      expect(await screen.findByText('合成の候補読み込みエラー')).toBeTruthy();
+      expect(screen.queryByText(/確認済み担当/)).toBeNull();
+      const sessionError = code === 'UNAUTHENTICATED' || code === 'SESSION_EXPIRED';
+      expect(Boolean(screen.queryByRole('button', { name: 'ログアウトしてやり直す' }))).toBe(sessionError);
+      expect(Boolean(screen.queryByRole('button', { name: '再試行' }))).toBe(!sessionError);
+      expect((screen.getByRole('button', { name: '下書き' }) as HTMLButtonElement).disabled).toBe(false);
+    },
+  );
+
+  it('does not show proposals or link controls when the linked-shift read is denied', async () => {
+    const linked = deferred<Awaited<ReturnType<typeof getLinkedShifts>>>();
+    vi.mocked(getLinkedShifts).mockReturnValueOnce(linked.promise);
+    vi.mocked(getShiftSuggestions).mockResolvedValueOnce({ ok: true, data: [{
+      id: 'candidate', title: '合成候補', start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z', staffName: '候補担当',
+    }] });
+    openExistingRecordPage();
+    await waitFor(() => expect(getShiftSuggestions).toHaveBeenCalledOnce());
+    expect(screen.queryByText(/候補担当/)).toBeNull();
+    await act(async () => linked.resolve({ ok: false, error: { code: 'FORBIDDEN', message: '合成のリンク読み込み拒否' } }));
+    expect(await screen.findByText('合成のリンク読み込み拒否')).toBeTruthy();
+    expect(screen.queryByText(/候補担当|担当シフト/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '紐付ける' })).toBeNull();
+  });
+
+  it('does not publish a first linked-shift response after retry begins', async () => {
+    const oldLinked = deferred<Awaited<ReturnType<typeof getLinkedShifts>>>();
+    const newLinked = deferred<Awaited<ReturnType<typeof getLinkedShifts>>>();
+    const newSuggestions = deferred<Awaited<ReturnType<typeof getShiftSuggestions>>>();
+    vi.mocked(getLinkedShifts).mockReturnValueOnce(oldLinked.promise).mockReturnValueOnce(newLinked.promise);
+    vi.mocked(getShiftSuggestions)
+      .mockResolvedValueOnce({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '候補取得失敗' } })
+      .mockReturnValueOnce(newSuggestions.promise);
+    openExistingRecordPage();
+    await screen.findByText('候補取得失敗');
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    await waitFor(() => expect(getLinkedShifts).toHaveBeenCalledTimes(2));
+    await act(async () => oldLinked.resolve({ ok: true, data: linkedFixture('過去の担当') }));
+    expect(screen.queryByText(/過去の担当/)).toBeNull();
+    await act(async () => newLinked.resolve({ ok: true, data: linkedFixture('新しい担当') }));
+    expect(await screen.findByText(/新しい担当/)).toBeTruthy();
+    expect(screen.queryByTestId('CancelIcon')).toBeNull();
+  });
+
+  it('never carries a partial linked label or a delayed proposal to a different workspace and record', async () => {
+    const oldSuggestions = deferred<Awaited<ReturnType<typeof getShiftSuggestions>>>();
+    vi.mocked(getShiftSuggestions).mockReturnValueOnce(oldSuggestions.promise);
+    vi.mocked(getLinkedShifts).mockResolvedValueOnce({ ok: true, data: linkedFixture('事業所A担当') });
+    const view = openExistingRecordPage();
+    expect(await screen.findByText(/事業所A担当/)).toBeTruthy();
+    testState.workspace = { ...testState.workspace, currentOrg: { ...testState.workspace.currentOrg, id: 'organization-2' } };
+    testState.search = 'reportId=report-b&draftKey=other-draft';
+    testState.reports.get('report-b')!.resolve(report('report-b', '2026-07-19T09:00:00Z'));
+    view.rerender(<RecordDetailPage />);
+    expect(screen.queryByText(/事業所A担当/)).toBeNull();
+    await waitFor(() => expect(getShiftSuggestions).toHaveBeenLastCalledWith('organization-2', 'report-b'));
+    await act(async () => oldSuggestions.resolve({ ok: true, data: [{
+      id: 'old-proposal', title: '古い候補', start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z', staffName: '事業所A候補',
+    }] }));
+    expect(screen.queryByText(/事業所A候補|事業所A担当/)).toBeNull();
   });
 
   it('starts report loading while base data is still pending', async () => {

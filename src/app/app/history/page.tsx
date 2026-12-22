@@ -22,12 +22,36 @@ import type { RecordFeedItem } from '@/utils/recordFeed';
 import { RecordFeedCard } from '@/components/record/RecordFeedCard';
 
 const EMPTY_FEED: RecordFeedItem[] = [];
+const jstDate = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const jstTime = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function jstDateKey(date: Date): string {
+    const parts = jstDate.formatToParts(date);
+    const part = (type: 'year' | 'month' | 'day') => parts.find((value) => value.type === type)!.value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
+}
 const logFeedError = (error: unknown) => console.error('Failed to load own record history', error);
 
 // 簡易カレンダーコンポーネント
 const SimpleCalendar = ({ year, month, events, onSelect }: { year: number, month: number, events: RecordFeedItem[], onSelect: (report: RecordFeedItem) => void }) => {
-    const firstDay = new Date(year, month, 1).getDay(); // 0: Sun, 1: Mon...
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    // UTC is used only for arithmetic on calendar labels, not for classifying records.
+    const firstDay = new Date(Date.UTC(year, month, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const today = jstDateKey(new Date());
+    const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const eventsByDate = new Map<string, RecordFeedItem[]>();
+    for (const event of events) {
+        const instant = new Date(event.startAt);
+        if (!Number.isFinite(instant.getTime())) continue;
+        const day = jstDateKey(instant);
+        const sameDay = eventsByDate.get(day) ?? [];
+        sameDay.push(event);
+        eventsByDate.set(day, sameDay);
+    }
     
     // カレンダーのマス目作成
     const days: (number | null)[] = [];
@@ -41,7 +65,8 @@ const SimpleCalendar = ({ year, month, events, onSelect }: { year: number, month
                 <Grid size={{ xs: 12/7 }} key={d} textAlign="center" fontWeight="bold" fontSize={12} color="text.secondary" sx={{ py: 1 }}>{d}</Grid>
             ))}
             {days.map((d, i) => {
-                const dayEvents = d ? events.filter(e => new Date(e.startAt).getDate() === d) : [];
+                const dateKey = d === null ? undefined : `${monthKey}-${String(d).padStart(2, '0')}`;
+                const dayEvents = dateKey ? eventsByDate.get(dateKey) ?? EMPTY_FEED : EMPTY_FEED;
                 return (
                     <Grid size={{ xs: 12/7 }} key={i}>
                         <Box 
@@ -53,12 +78,12 @@ const SimpleCalendar = ({ year, month, events, onSelect }: { year: number, month
                         >
                             {d && (
                                 <>
-                                    <Typography variant="caption" fontWeight="bold" color={new Date().getDate() === d && year === new Date().getFullYear() && month === new Date().getMonth() ? 'primary' : 'textSecondary'}>
+                                    <Typography component="time" dateTime={dateKey} aria-current={dateKey === today ? 'date' : undefined} variant="caption" fontWeight="bold" color={dateKey === today ? 'primary' : 'textSecondary'}>
                                         {d}
                                     </Typography>
                                     <Box sx={{ flexGrow: 1, overflowY: 'auto', '::-webkit-scrollbar': {width:0} }}>
                                         {dayEvents.map(ev => (
-                                            <Tooltip key={`${ev.kind}:${ev.id}`} title={`${new Date(ev.startAt).getHours()}:${String(new Date(ev.startAt).getMinutes()).padStart(2,'0')} ${ev.title}`}>
+                                            <Tooltip key={`${ev.kind}:${ev.id}`} title={`${jstTime.format(new Date(ev.startAt))} ${ev.title}`}>
                                                 <Box 
                                                     onClick={() => onSelect(ev)}
                                                     sx={{ 
@@ -88,16 +113,29 @@ export default function HistoryPage() {
     const { currentOrg, loading: wsLoading } = useWorkspace();
     const [viewMode, setViewMode] = useState(0); // 0: List, 1: Calendar
     const [filterDate, setFilterDate] = useState('');
-    const [currentMonth, setCurrentMonth] = useState(new Date());
-    const startAt = viewMode === 0 ? (filterDate ? `${filterDate}T00:00:00+09:00` : undefined) : new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1).toISOString();
-    const endAt = viewMode === 0 ? (filterDate ? new Date(Date.parse(`${filterDate}T00:00:00+09:00`) + 86400000).toISOString() : undefined) : new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1).toISOString();
+    const [currentMonth, setCurrentMonth] = useState(() => {
+        const [year, month] = jstDateKey(new Date()).split('-').map(Number);
+        return Date.UTC(year, month - 1, 1);
+    });
+    const calendarMonth = new Date(currentMonth);
+    const year = calendarMonth.getUTCFullYear();
+    const month = calendarMonth.getUTCMonth();
+    const jstMonthStart = (offset: number) => {
+        const firstDay = new Date(Date.UTC(year, month + offset, 1)).toISOString().slice(0, 10);
+        return new Date(`${firstDay}T00:00:00+09:00`).toISOString();
+    };
+    const startAt = viewMode === 0 ? (filterDate ? `${filterDate}T00:00:00+09:00` : undefined) : jstMonthStart(0);
+    const endAt = viewMode === 0 ? (filterDate ? new Date(Date.parse(`${filterDate}T00:00:00+09:00`) + 86400000).toISOString() : undefined) : jstMonthStart(1);
     const organizationId = currentOrg?.id;
     const load = useCallback(() => readActionResult(getMyRecordFeed(organizationId!, { startAt, endAt })), [organizationId, startAt, endAt]);
     const { data: records, loading, error: loadError, refresh } = useRecordQuery({ organizationId: wsLoading ? undefined : organizationId, queryKey: `${startAt ?? ''}/${endAt ?? ''}`, load, empty: EMPTY_FEED, onError: logFeedError, refreshInterval: 30000 });
     const handleEdit = (record: RecordFeedItem) => { if (record.href) router.push(record.href); };
 
     const handleMonthChange = (diff: number) => {
-        setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + diff, 1));
+        setCurrentMonth((previous) => {
+            const date = new Date(previous);
+            return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + diff, 1);
+        });
     };
 
     if (wsLoading || !currentOrg) return <CalendarPageSkeleton />;
@@ -141,16 +179,16 @@ export default function HistoryPage() {
                 {viewMode === 1 && !loading && loadError == null && (
                     <Paper sx={{ p: 2, height: '100%', display: 'flex', flexDirection: 'column' }}>
                         <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
-                            <IconButton onClick={() => handleMonthChange(-1)}><ChevronLeftIcon /></IconButton>
+                            <IconButton aria-label="前の月" onClick={() => handleMonthChange(-1)}><ChevronLeftIcon /></IconButton>
                             <Typography variant="h6" fontWeight="bold">
-                                {currentMonth.getFullYear()}年 {currentMonth.getMonth() + 1}月
+                                {year}年 {month + 1}月
                             </Typography>
-                            <IconButton onClick={() => handleMonthChange(1)}><ChevronRightIcon /></IconButton>
+                            <IconButton aria-label="次の月" onClick={() => handleMonthChange(1)}><ChevronRightIcon /></IconButton>
                         </Box>
                         <Divider sx={{ mb: 2 }} />
                         <SimpleCalendar 
-                            year={currentMonth.getFullYear()} 
-                            month={currentMonth.getMonth()} 
+                            year={year}
+                            month={month}
                             events={records}
                             onSelect={handleEdit} 
                         />

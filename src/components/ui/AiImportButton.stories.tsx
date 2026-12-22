@@ -21,4 +21,30 @@ export const OverwriteConfirmation: Story = { args: { hasExistingValues: true },
   await userEvent.click(within(dialog).getByRole('button', { name: '処理開始' }));
   await waitFor(() => expect(body.getByRole('dialog', { name: '確認' })).toBeVisible());
 } };
+export const CancelStalledReading: Story = { args: { onProcessingChange: fn() }, play: async ({ args, canvasElement }) => {
+  const body = within(canvasElement.ownerDocument.body);
+  const original = globalThis.fetch;
+  let cancelledSignal: AbortSignal | null | undefined;
+  globalThis.fetch = (input, init) => {
+    if (typeof input === 'string' && input === '/api/ai/extract?organizationId=org-1') {
+      cancelledSignal = init?.signal;
+      return new Promise<Response>(() => {});
+    }
+    return original(input, init);
+  };
+  try {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'AIで読み取り' }));
+    const dialog = body.getByRole('dialog', { name: 'AIで記録を読み取る' });
+    await userEvent.upload(within(dialog).getByLabelText('記録ファイル'), new File(['fixture'], 'record.pdf', { type: 'application/pdf' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: '処理開始' }));
+    await expect(within(dialog).getByRole('button', { name: /読み取り中/ })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(body.queryByRole('dialog', { name: 'AIで記録を読み取る' })).toBeNull());
+    await expect(cancelledSignal?.aborted).toBe(true);
+    await expect(args.onProcessingChange).toHaveBeenLastCalledWith(false);
+    await expect(args.onExtracted).not.toHaveBeenCalled();
+  } finally {
+    globalThis.fetch = original;
+  }
+} };
 export const Disabled: Story = { args: { disabled: true } };

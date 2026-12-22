@@ -54,9 +54,12 @@ function McpPersonSearchSettingsForOrg({ organizationId }: { organizationId: str
     setSaving(true);
     try {
       await readActionResult(setMcpPersonSearchControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AI人物検索を有効にしました' : 'AI人物検索を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

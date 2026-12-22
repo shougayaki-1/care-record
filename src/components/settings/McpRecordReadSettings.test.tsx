@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock('@/app/actions/mcpRecordReadControl', () => ({ getMcpRecordReadControl: mocks.get, setMcpRecordReadControl: mocks.set }));
@@ -9,6 +9,7 @@ import { McpRecordReadSettings } from './McpRecordReadSettings';
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.get.mockReset();
   mocks.get.mockResolvedValue({ ok: true, data: { enabled: false, conditions: null, confirmed_at: null } });
   mocks.set.mockResolvedValue({ ok: true, data: { enabled: true } });
   mocks.confirm.mockResolvedValue(true);
@@ -36,6 +37,67 @@ describe('MCP settings confirmation', () => {
     expect(await screen.findByText(/設定を取得できませんでした/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
   });
+  it.each(['returned failure', 'rejected read'] as const)('retries only the current record-read settings after a %s', async (failure) => {
+    if (failure === 'returned failure') {
+      mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: '合成エラーの内部情報' } });
+    } else {
+      mocks.get.mockRejectedValueOnce(new Error('合成エラーの内部情報'));
+    }
+    let resolveRetry!: (value: unknown) => void;
+    mocks.get.mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve; }));
+    render(<McpRecordReadSettings organizationId="same-office" />);
+    expect(await screen.findByText(/設定を取得できませんでした/)).toBeTruthy();
+    expect(screen.queryByText('合成エラーの内部情報')).toBeNull();
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI記録参照を停止' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'AI記録参照の設定取得を再試行' }));
+    expect(screen.getByRole('progressbar', { name: 'AI記録参照の設定を読み込み中' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'AI記録参照の設定取得を再試行' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI記録参照を停止' })).toBeNull();
+    await act(async () => resolveRetry({ ok: true, data: { enabled: true, conditions: null, confirmed_at: null } }));
+    expect(await screen.findByRole('button', { name: 'AI記録参照を停止' })).toBeTruthy();
+    expect(screen.queryByText(/設定を取得できませんでした/)).toBeNull();
+    expect(mocks.get.mock.calls).toEqual([['same-office'], ['same-office']]);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it('keeps setup and stop hidden when the same-organization retry fails too', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('合成の初回失敗'));
+    mocks.get.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '合成の再試行失敗' } });
+    render(<McpRecordReadSettings organizationId="same-office" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'AI記録参照の設定取得を再試行' }));
+    expect(await screen.findByRole('button', { name: 'AI記録参照の設定取得を再試行' })).toBeTruthy();
+    expect(screen.queryByText('合成の再試行失敗')).toBeNull();
+    expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI記録参照を停止' })).toBeNull();
+    expect(mocks.get.mock.calls).toEqual([['same-office'], ['same-office']]);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it('never shows a late result from an old organization read retry', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('合成の取得エラー'));
+    let resolveOld!: (value: unknown) => void;
+    mocks.get.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+    const view = render(<McpRecordReadSettings organizationId="office-old" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'AI記録参照の設定取得を再試行' }));
+    view.rerender(<McpRecordReadSettings organizationId="office-new" />);
+    expect(await screen.findByRole('button', { name: '確認して有効化' })).toBeTruthy();
+    await act(async () => resolveOld({ ok: true, data: { enabled: true, conditions: {
+      provider: '合成の旧事業所', processing: '', region: '', retention: '', secondary_use: '', notice: '',
+    }, confirmed_at: null } }));
+    expect(screen.getByRole('button', { name: '確認して有効化' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'AI記録参照を停止' })).toBeNull();
+    expect(screen.queryByDisplayValue('合成の旧事業所')).toBeNull();
+    expect(mocks.get.mock.calls).toEqual([['office-old'], ['office-old'], ['office-new']]);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
   it('clears the previous organization while the next status is loading', async () => {
     mocks.get.mockResolvedValueOnce({ ok: true, data: { enabled: true, conditions: { provider: 'previous', processing: 'a', region: 'b', retention: 'c', secondary_use: 'd', notice: 'e' }, confirmed_at: null } });
     let resolveNext!: (value: unknown) => void;

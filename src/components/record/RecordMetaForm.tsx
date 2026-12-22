@@ -6,6 +6,7 @@ import PersonIcon from '@mui/icons-material/Person';
 
 import { DateTimeField, MultiSelectField, UnitAdornment } from '@/components/ui';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@/components/ui/mui';
+import { getRecordDateErrors } from '@/hooks/recordForm/recordFieldValidation';
 import type { ActualStaffInput, HelperProfile, ServiceTypeOption, StaffRoleOption, TravelExpense } from '@/hooks/useRecordForm';
 
 type RecordMetaFormProps = {
@@ -36,6 +37,18 @@ type RecordMetaFormProps = {
   onTravelExpenseChange: (staffId: string, expense: TravelExpense) => void;
 };
 
+// Match the ordinary collapsible whitespace in the displayed option text.
+// Keep the original name for the existing search and record data.
+const displayedNameKey = (name: string) => name.replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, '');
+
+function staffLabel(name: string, id: string, sameNameIds: readonly string[]) {
+  if (sameNameIds.length < 2) return name;
+  const shortId = id.slice(-8);
+  // Use a longer label when an abbreviated ID still collides.
+  const uniqueSuffix = !sameNameIds.some(other => other !== id && other.slice(-8) === shortId);
+  return `${name}（職員ID: ${uniqueSuffix ? shortId : id}）`;
+}
+
 export function RecordMetaForm(props: RecordMetaFormProps) {
   const {
     actualServiceTypeId, serviceTypes, unresolvedHelperNames, staffNamesById, selectableStaffs, actualStaffs,
@@ -44,26 +57,32 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
     aiFilledFields, disabled, onServiceTypeChange, onStaffChange, onConfirmStaff, onActualStaffsChange,
     onStartChange, onEndChange, onServiceTimeChange, onTravelTimeChange, onTravelExpenseChange,
   } = props;
+  // Clear a displayed error as soon as its input (or the paired date) is corrected.
+  const dateErrors = errors.startDateTime || errors.endDateTime ? getRecordDateErrors(startDateTime, endDateTime) : {};
+  const startError = errors.startDateTime ? dateErrors.startDateTime : undefined;
+  const endError = errors.endDateTime ? dateErrors.endDateTime : undefined;
   const selectedIds = actualStaffs.map(staff => staff.staff_id);
   // Retain already linked, unavailable staff as display values. They are not
   // offered as new choices once removed. Only the authorized roster adds IDs.
   const optionIds = Array.from(new Set([...selectableStaffs.map(staff => staff.id), ...selectedIds]));
   const getStaffName = (id: string) => staffNamesById.get(id) ?? '名簿で確認できない担当スタッフ';
   const idsByName = new Map<string, string[]>();
+  const idsByDisplayedName = new Map<string, string[]>();
   for (const id of optionIds) {
     const name = getStaffName(id);
-    const group = idsByName.get(name);
-    if (group) group.push(id);
-    else idsByName.set(name, [id]);
+    for (const [groups, key] of [[idsByName, name], [idsByDisplayedName, displayedNameKey(name)]] as const) {
+      const group = groups.get(key);
+      if (group) group.push(id);
+      else groups.set(key, [id]);
+    }
   }
+  const getStaffSearchLabel = (id: string) => {
+    const name = getStaffName(id);
+    return staffLabel(name, id, idsByName.get(name) ?? []);
+  };
   const getStaffLabel = (id: string) => {
     const name = getStaffName(id);
-    const sameNameIds = idsByName.get(name) ?? [];
-    if (sameNameIds.length < 2) return name;
-    const shortId = id.slice(-8);
-    // Use a longer label when an abbreviated ID still collides.
-    const uniqueSuffix = !sameNameIds.some(other => other !== id && other.slice(-8) === shortId);
-    return `${name}（職員ID: ${uniqueSuffix ? shortId : id}）`;
+    return staffLabel(name, id, idsByDisplayedName.get(displayedNameKey(name)) ?? []);
   };
 
   return (
@@ -82,7 +101,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}>
             <PersonIcon fontSize="small" /> 担当スタッフ <Typography component="span" color="error">*</Typography>
           </Typography>
-          <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
+          <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffSearchLabel} getOptionDisplayLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
           {unresolvedHelperNames.length > 0 && (
             <Box mt={1}>
               <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
@@ -119,9 +138,9 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           {(aiFilledFields.has('startDateTime') || aiFilledFields.has('endDateTime')) && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}><CalendarTodayIcon fontSize="small" /> サービス日時</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }}>
-            <DateTimeField label="開始日時" value={startDateTime} onChange={(event) => onStartChange(event.target.value)} disabled={disabled} />
+            <DateTimeField data-record-invalid={startError ? '' : undefined} error={Boolean(startError)} helperText={startError} label="開始日時" value={startDateTime} onChange={(event) => onStartChange(event.target.value)} disabled={disabled} />
             <Typography color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>～</Typography>
-            <DateTimeField label="終了日時" value={endDateTime} onChange={(event) => onEndChange(event.target.value)} disabled={disabled} />
+            <DateTimeField data-record-invalid={endError ? '' : undefined} error={Boolean(endError)} helperText={endError} label="終了日時" value={endDateTime} onChange={(event) => onEndChange(event.target.value)} disabled={disabled} />
           </Stack>
         </Box>
 

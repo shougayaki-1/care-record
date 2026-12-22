@@ -1,11 +1,11 @@
 'use client';
-import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
+import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { useState, useCallback, useTransition } from 'react';
 import { 
   Box, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Button, Stack, Divider,
-  IconButton, Tooltip, CircularProgress, LinearProgress, Chip
+  IconButton, Tooltip, CircularProgress, LinearProgress, Chip, Alert
 } from '@/components/ui/mui';
 import BadgeIcon from '@mui/icons-material/Badge';
 import AddIcon from '@mui/icons-material/Add';
@@ -25,6 +25,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { AppButton, AppDialog, AppTextField, InnerPageHeader, MultiSelectField, PageBody, PageLayout, PageToolbar, SelectField } from '@/components/ui';
 import { useFetchData } from '@/hooks/useFetchData';
+import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import {
   deleteStaffPositionPreset,
   getStaffPositionPresets,
@@ -125,12 +126,12 @@ export default function StaffPage() {
 
   const {
     data: staffPageData,
+    error: loadError,
     loading: isFetching,
     refetch: fetchData,
     setData: setStaffPageData,
-  } = useFetchData(fetchStaffData, initialStaffPageData, !wsLoading && Boolean(currentOrg), (message) => {
-    showToast(`データの取得に失敗しました: ${message}`, 'error');
-  }, currentOrg?.id);
+  } = useFetchData(fetchStaffData, initialStaffPageData, !wsLoading && Boolean(currentOrg), undefined, currentOrg?.id);
+  const needsSignIn = needsActionRecovery(loadError);
   const { staffList, accountList, positionPresets } = staffPageData;
 
   const handleSave = async () => {
@@ -264,7 +265,15 @@ export default function StaffPage() {
                 </Stack>
             </PageToolbar>
 
-            {isMobile && (
+            {loadError != null && (
+                <Alert severity="error" action={needsSignIn
+                    ? <RecoveryLogoutButton />
+                    : <AppButton size="small" intent="secondary" onClick={() => void fetchData()}>名簿を再試行</AppButton>}>
+                    {needsSignIn ? 'スタッフ名簿を確認するには、再ログインしてください。' : 'スタッフ名簿を読み込めませんでした。'}
+                </Alert>
+            )}
+
+            {loadError == null && isMobile && (
                 <Stack divider={<Divider />} sx={{ borderTop: 1, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
                     {isFetching ? (
                         <Box sx={{ py: 4, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} /></Box>
@@ -322,7 +331,7 @@ export default function StaffPage() {
                 </Stack>
             )}
 
-            <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
+            {loadError == null && <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
                 <Table>
                     <TableHead sx={{ bgcolor: 'background.tint' }}>
                         <TableRow>
@@ -405,7 +414,7 @@ export default function StaffPage() {
                         )}
                     </TableBody>
                 </Table>
-            </TableContainer>
+            </TableContainer>}
       </PageBody>
 
       <AppDialog open={openModal} onClose={() => setModalOpen(false)} maxWidth="xs" title={editId ? 'スタッフの編集' : 'スタッフの追加'} actions={<><AppButton variant="text" intent="secondary" onClick={() => setModalOpen(false)}>キャンセル</AppButton><AppButton onClick={handleSave} disabled={!staffName.trim()}>保存</AppButton></>}>
