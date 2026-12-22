@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { compileFunction } from 'node:vm';
 import ts from 'typescript';
+import { z } from 'zod';
 
 function readWorkspaceHandler() {
   const source = ts.createSourceFile(
@@ -28,7 +29,7 @@ function readWorkspaceHandler() {
   const { outputText } = ts.transpileModule(`const callback = ${matches[0].getText(source)};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   });
-  return compileFunction(`${outputText}\nreturn callback;`, ['supabase', 'observeMcpTool', 'connectionError']);
+  return compileFunction(`${outputText}\nreturn callback;`, ['supabase', 'observeMcpTool', 'connectionError', 'z']);
 }
 
 const alpha = { id: '00000000-0000-4000-8000-000000000001', name: '合成事業所 A' };
@@ -53,7 +54,7 @@ for (const [label, data, workspaces] of fixtures) {
     const handler = createHandler(supabase, (tool, run) => {
       observedTools.push(tool);
       return run();
-    });
+    }, undefined, z);
 
     const result = await handler({});
     assert.deepEqual(rpcCalls, [['list_mcp_workspaces']]);
@@ -77,7 +78,7 @@ test('list_workspaces: an RPC failure never masquerades as an empty list, and a 
         : { data: [beta], error: null };
     },
   };
-  const handler = createHandler(supabase, (_tool, run) => run(), connectionError);
+  const handler = createHandler(supabase, (_tool, run) => run(), connectionError, z);
 
   await assert.rejects(handler({}), { message: connectionError });
   assert.deepEqual(rpcCalls, [['list_mcp_workspaces']], 'a lookup failure must not retry implicitly');
