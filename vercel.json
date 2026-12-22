@@ -111,6 +111,7 @@
       "dots/issue-154-super-admin-boundary": false,
       "dots/issue-246-nextjs-disposition": false,
       "dots/issue-246-runtime-audit-deps": false,
+      "dots/issue-308-export-approval": false,
       "dots/deps-bundle-analyzer-ws7": false,
       "dots/issue-100-labor-time-inventory": false,
       "dots/issue-102-legacy-branch-inventory": false,
