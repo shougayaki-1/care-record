@@ -3524,6 +3524,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_self_context: {
+        Args: { p_organization_id: string; p_projection: string }
+        Returns: Json
+      }
       read_audit_archive: {
         Args: { p_cursor?: Json; p_run: string }
         Returns: Json
