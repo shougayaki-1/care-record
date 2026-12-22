@@ -245,6 +245,8 @@ describe('#510 disclosure and controlled channels', () => {
   it('holds a stale canonical component even if a publisher accidentally reused its envelope version', () => {
     const prior=allowed(baseline);
     const changed={...baseline.target,canonical:{...baseline.target.canonical,employment:125}};
+    const malformed={...baseline.actor,canonical:{...baseline.actor.canonical,accountAuthority:1}};
+    expect(evaluateAttendancePrivilegeUse({ ...baseline,actor:malformed,grant:{...direct,grantee:malformed} })).toEqual(unavailable);
     const rebound={...baseline.actor,canonical:{...baseline.actor.canonical,accountAuthority:150}};
     expect(evaluateAttendancePrivilegeUse({ ...baseline,phase:'execute',actor:rebound,
       grant:{...direct,grantee:rebound} },prior)).toEqual(unavailable);
