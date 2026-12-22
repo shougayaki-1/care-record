@@ -131,3 +131,43 @@ test('CLI reads synthetic files only, prints JSON on success and no evidence on 
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('separates an observed scanner step from runner setup and final gate failure', () => {
+  const step = (number, name, conclusion = 'failure') => ({ number, name, status: 'completed', conclusion });
+  const scanner = makeJob(2, 'Secret scan', 7, 12, 55, { conclusion: 'failure', steps: [
+    step(7, 'a synthetic post-run error with private diagnostic text'),
+    step(1, 'Set up job', 'success'),
+    step(4, 'Run gitleaks/gitleaks-action@v2'),
+  ] });
+  const runner = makeJob(3, 'Build', 7, 12, 48, { conclusion: 'failure', steps: [
+    step(1, 'Set up job'),
+    step(2, 'Build', 'skipped'),
+  ] });
+  const missing = makeJob(4, 'Lint', 7, null, null, { conclusion: 'startup_failure' });
+  const gate = makeJob(5, 'CI', 55, 57, 62, { conclusion: 'failure', steps: [step(2, 'Require selected CI checks')] });
+  const result = summarizeCiEvidence(makeRun({ conclusion: 'failure' }), page(scanner, runner, missing, gate), head);
+
+  assert.deepEqual(result.earliestObservedFailedCompletionJobIds, [3]);
+  assert.deepEqual(result.failedBeforeFinal, [3, 2]);
+  assert.deepEqual(result.jobs.map(job => job.stepFailure), [
+    { state: 'observed', firstFailedStep: { number: 4, conclusion: 'failure', boundary: 'secret_scan_step' } },
+    { state: 'observed', firstFailedStep: { number: 1, conclusion: 'failure', boundary: 'runner_setup_step' } },
+    { state: 'unavailable', firstFailedStep: null },
+    { state: 'observed', firstFailedStep: { number: 2, conclusion: 'failure', boundary: 'other_step' } },
+  ]);
+  assert.deepEqual(result.finalJob, { id: 5, conclusion: 'failure' });
+  assert.doesNotMatch(JSON.stringify(result), /gitleaks|selected CI checks|private diagnostic text/);
+});
+
+test('missing, ambiguous or unfinished step evidence cannot locate a failure boundary', () => {
+  const extra = { number: 1, name: 'Set up job', status: 'in_progress', conclusion: null };
+  const makeFailed = (id, steps) => makeJob(id, `job-${id}`, 2, 3, 10, { conclusion: 'failure', steps });
+  const result = summarizeCiEvidence(makeRun({ conclusion: 'failure' }), page(
+    makeFailed(1, [extra]),
+    makeFailed(2, [{ ...extra, status: 'completed', conclusion: 'failure' }, extra]),
+    makeFailed(3, null),
+  ), head);
+  assert.deepEqual(result.earliestObservedFailedCompletionJobIds, [1, 2, 3]);
+  assert.equal(result.failedBeforeFinal, null);
+  assert.deepEqual(result.jobs.map(job => job.stepFailure.state), ['none_observed', 'unavailable', 'unavailable']);
+});

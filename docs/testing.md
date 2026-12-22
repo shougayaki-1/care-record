@@ -212,3 +212,9 @@ node scripts/ci/summarize-ci-evidence.mjs "$EXPECTED_HEAD" RUN.json JOB_PAGES.js
 ```
 
 `firstAttemptCreatedToFinalMs` は初回のみのrun作成→最終job終了。再実行・最終jobなし・skipなら `null` です。`jobCreatedToStart` は実測できたjobの作成→開始の最近順位p50/p90/最大（未観測件数は別）、`observedJobWallMsSum` は開始→終了が分かるjobの和です。skipを0秒の観測として含めず、失敗・取消も成功へ置き換えません。最終判定前に完了した最も遅いjobはDAGのクリティカルパスの証明ではなく、runner時間の和も課金額ではありません。失敗・取消・再試行は成功初回の基準と別集計にします。
+
+原因調査では各jobに任意で `steps`（`number`・`name`・`status`・`conclusion` のみ）を残せます。
+失敗jobごとに、失敗を観測した最小のステップ番号と、runnerセットアップ／秘密検査の既知ステップ／
+その他の種別を表示します。ステップ名やログ本文は出力しません。ステップが欠落・重複・非完了なら
+観測できた範囲だけを報告し、runner障害、検出、スキャン開始前の失敗などを推測で区別しません。
+最終 `CI` の失敗と、その前に終了した他jobの失敗は別表示です。終了時刻が最も早い失敗jobが根本原因だとは扱いません。

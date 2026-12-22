@@ -12,6 +12,7 @@ const conclusions = new Set([
   'action_required', 'cancelled', 'failure', 'neutral', 'skipped', 'stale',
   'startup_failure', 'success', 'timed_out',
 ]);
+const failed = new Set(['action_required', 'failure', 'startup_failure', 'timed_out']);
 
 function requireEvidence(condition, message) {
   if (!condition) throw new Error(message);
@@ -47,6 +48,34 @@ function metric(values, sampleSize) {
     p50Ms: nearestRank(available, 0.5),
     p90Ms: nearestRank(available, 0.9),
     maxMs: available.length ? Math.max(...available) : null,
+  };
+}
+
+function failedStepMetadata(job, workflow) {
+  if (!failed.has(job.conclusion)) return null;
+  const unavailable = { state: 'unavailable', firstFailedStep: null };
+  if (!Array.isArray(job.steps)) return unavailable;
+
+  const stepNumbers = new Set();
+  let first = null;
+  for (const step of job.steps) {
+    if (!step || !id(step.number) || stepNumbers.has(step.number)
+      || typeof step.name !== 'string' || typeof step.status !== 'string'
+      || (step.conclusion != null && !conclusions.has(step.conclusion))) return unavailable;
+    stepNumbers.add(step.number);
+    if (step.status === 'completed' && failed.has(step.conclusion)
+      && (!first || step.number < first.number)) first = step;
+  }
+  if (!first) return { state: 'none_observed', firstFailedStep: null };
+
+  let boundary = 'other_step';
+  if (first.name === 'Set up job') boundary = 'runner_setup_step';
+  if (workflow.kind === 'required' && job.name === 'Secret scan'
+    && first.name === 'Run gitleaks/gitleaks-action@v2') boundary = 'secret_scan_step';
+  // No raw step names, error bodies, or speculative cause labels leave the summary.
+  return {
+    state: 'observed',
+    firstFailedStep: { number: first.number, conclusion: first.conclusion, boundary },
   };
 }
 
@@ -92,6 +121,7 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
       conclusion: job.conclusion,
       createdToStartMs: !skipped && created !== null && started !== null ? started - created : null,
       elapsedMs: !skipped && started !== null && completed !== null ? completed - started : null,
+      stepFailure: failedStepMetadata(job, workflow),
       finish: skipped ? null : completed,
     };
   });
@@ -107,6 +137,11 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
     job => job.id !== final.id && job.finish <= final.finish,
   );
   const latestPreFinal = preFinal.at(-1);
+  const observedNonFinalFailures = completedInOrder.filter(
+    job => job.id !== final?.id && failed.has(job.conclusion),
+  );
+  const earliest = observedNonFinalFailures[0]?.finish;
+  const failedBeforeFinal = preFinal.filter(job => failed.has(job.conclusion)).map(job => job.id);
   return {
     kind: workflow.kind,
     event: run.event,
@@ -115,6 +150,9 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
     head: expectedHead,
     observedConclusion: run.conclusion,
     finalJob: final ? { id: final.id, conclusion: final.conclusion } : null,
+    earliestObservedFailedCompletionJobIds: observedNonFinalFailures
+      .filter(job => job.finish === earliest).map(job => job.id),
+    failedBeforeFinal: final && failed.has(final.conclusion) ? failedBeforeFinal : null,
     // Run created_at is the first trigger, not the creation of a retry.
     firstAttemptCreatedToFinalMs: run.run_attempt === 1 && final?.finish != null ? final.finish - runCreated : null,
     observedJobWallMsSum: runnerKnown.reduce((total, job) => total + job.elapsedMs, 0),
