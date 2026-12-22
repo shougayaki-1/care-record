@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-278-record-staff-label": false,
       "dots/issue-330-avoid-tab-reaggregation": false,
       "dots/issue-155-my-shifts-recovery": false,
       "dots/issue-316-control-status": false,
