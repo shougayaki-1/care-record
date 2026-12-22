@@ -3,9 +3,8 @@
 import { getActionErrorMessage, needsActionRecovery } from '@/utils/actionResult';
 import { McpRemandReason } from '@/components/record/McpRemandReason';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { markRecordBodyVisible } from '@/utils/recordLoadTiming';
-import { supabase } from '@/lib/supabase';
 
 import { Alert, Box, Button, IconButton, Stack, Typography } from '@/components/ui/mui';
 import SendIcon from '@mui/icons-material/Send';
@@ -20,6 +19,7 @@ import { MonthSplitTabs } from '@/components/record/MonthSplitTabs';
 import { RecordDynamicSections } from '@/components/record/RecordDynamicSections';
 import { RecordImagePicker } from '@/components/record/RecordImagePicker';
 import { RecordMetaForm } from '@/components/record/RecordMetaForm';
+import { RecordProvenanceNotice } from '@/components/record/RecordProvenanceNotice';
 import { ShiftSuggestions } from '@/components/record/ShiftSuggestions';
 import { useRecordForm } from '@/hooks/useRecordForm';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
@@ -46,17 +46,6 @@ export default function RecordPage() {
     handleAiExtracted, handleAiProcessingChange, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
   } = useRecordForm({ imageRecoveryEnabled: reportImageRecoveryEnabled });
-  const [mcpProvenance, setMcpProvenance] = useState<{ reportId: string; found: boolean } | null>(null);
-  const hasMcpProvenance = Boolean(currentReportId && mcpProvenance?.reportId === currentReportId && mcpProvenance.found);
-  useEffect(() => {
-    let active = true;
-    if (!currentReportId) return;
-    void supabase.from('ai_import_provenance').select('report_id')
-      .eq('report_id', currentReportId).maybeSingle().then(({ data }) => {
-        if (active) setMcpProvenance({ reportId: currentReportId, found: Boolean(data) });
-      });
-    return () => { active = false; };
-  }, [currentReportId]);
   useEffect(() => {
     if (loading || loadError != null) return;
     const frame = requestAnimationFrame(markRecordBodyVisible);
@@ -111,10 +100,8 @@ export default function RecordPage() {
             )}
             {currentStatus === 'remanded' && currentOrg?.id && currentReportId &&
               <McpRemandReason key={`${currentOrg.id}:${currentReportId}`} organizationId={currentOrg.id} reportId={currentReportId} />}
-            {hasMcpProvenance && (
-              <Alert severity="warning">
-                AIが紙の記録から作成した下書きです。送信・承認前に原本と照合し、特に日付・チェック・丸印・特記事項を確認してください。
-              </Alert>
+            {currentOrg?.id && currentReportId && (
+              <RecordProvenanceNotice key={`${currentOrg.id}:${currentReportId}`} reportId={currentReportId} />
             )}
             {currentReportId && actualStaffs.some((staff) => !travelExpenses[staff.staff_id]) && <Alert severity="warning">この記録にはスタッフ別の交通費がありません。精算前に確認してください。</Alert>}
             
