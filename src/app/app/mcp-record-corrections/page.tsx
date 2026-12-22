@@ -14,6 +14,7 @@ const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone:
 
 function CorrectionList({ organizationId }: { organizationId: string }) {
   const [offset, setOffset] = useState(0);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -23,15 +24,31 @@ function CorrectionList({ organizationId }: { organizationId: string }) {
       .catch(err => { if (active) { setPage(null); setError(getActionErrorMessage(err)); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [organizationId, offset]);
-  function move(next: number) { setLoading(true); setPage(null); setOffset(next); }
+  }, [organizationId, offset, readAttempt]);
+
+  function prepareRead() {
+    setLoading(true);
+    setPage(null);
+    setError(null);
+  }
+  function move(next: number) {
+    prepareRead();
+    setOffset(next);
+  }
+  function retryRead() {
+    prepareRead();
+    setReadAttempt(attempt => attempt + 1);
+  }
+
   return <Stack spacing={2}>
-    {error && <Alert severity="error">{error}</Alert>}
+    {error && <Alert severity="error" action={<AppButton size="small" variant="text" intent="secondary" onClick={retryRead}>再試行</AppButton>}>{error}</Alert>}
     {loading ? <CircularProgress aria-label="読み込み中" /> : page && (page.proposals.length ? page.proposals.map(item => <Stack key={item.id} spacing={1}>
       <Typography>利用者: {item.client_name} ／ 確認日時: {dateTime(item.confirmed_at)}（日本時間）</Typography>
       <Typography>元の記録 ID: {item.report_id} ／ 元の版: {item.base_version}</Typography>
       <AppButton component={Link} href={`/app/mcp-record-edit/${item.id}`} variant="outlined">訂正案を確認</AppButton>
-    </Stack>) : <Typography>保存した訂正案はありません。</Typography>)}
+    </Stack>) : <Typography>{offset === 0
+      ? '保存した訂正案はありません。'
+      : 'このページに表示できる訂正案はありません。前のページに戻って確認してください。'}</Typography>)}
     <Stack direction="row" spacing={1}>
       <AppButton variant="outlined" disabled={loading || offset === 0} onClick={() => move(Math.max(0, offset - 20))}>前へ</AppButton>
       <AppButton variant="outlined" disabled={loading || !page?.has_more} onClick={() => move(offset + 20)}>次へ</AppButton>
