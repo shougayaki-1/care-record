@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-294-finalized-schedule-ledger": false,
       "dots/issue-293-normalized-duty-fixtures": false,
       "dots/issue-289-synthetic-exceptions": false,
       "dots/issue-288-synthetic-actual-source": false,
