@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-283-boundary-comparison": false,
       "dots/issue-455-recalculation-contract": false,
       "dots/issue-296-holiday-calendar-classification": false,
       "dots/issue-295-period-comparison": false,
