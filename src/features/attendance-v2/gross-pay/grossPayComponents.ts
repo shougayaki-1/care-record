@@ -32,6 +32,7 @@ type HoldReason =
   | 'snapshot-mismatch'
   | 'invalid-source'
   | 'unresolved-rate'
+  | 'rate-conflict'
   | 'unit-mismatch'
   | 'invalid-quantity'
   | 'invalid-amount'
@@ -107,6 +108,7 @@ function roundedYen(amount: bigint, rounding: RoundAtTotal): string | null {
  * A future authorized producer must supply a complete, unique, independently resolved set
  * from one scope-bound snapshot. This checks the supplied pins, not source authenticity,
  * worker eligibility, rate precedence, overlapping work or which amounts should be included.
+ * Each rate ref/version identifies an individual resolved rate, not a multi-rate policy.
  * No quantity, display, line or export rounding is performed. Optional one-time rounding
  * applies solely to the total; exact line and total amounts always remain available.
  */
@@ -131,6 +133,7 @@ export function computeGrossPayDraft(input: Readonly<{
   if (duplicate) return { status: 'held', reason: 'duplicate-line', lineId: duplicate.id }
 
   const breakdown: BreakdownLine[] = []
+  const resolvedRates = new Map<string, Map<string, { unit: QuantityUnit; amount: bigint }>>()
   let total = ZERO
   for (const line of ordered) {
     const hold = (reason: HoldReason): GrossPayDraft => ({ status: 'held', reason, lineId: line.id })
@@ -153,6 +156,13 @@ export function computeGrossPayDraft(input: Readonly<{
       if (unit === undefined || quantity.unit !== unit) return hold('unit-mismatch')
       const amount = exactDecimal(rate.yen)
       if (amount === null) return hold('invalid-amount')
+      const versions = resolvedRates.get(rate.ref) ?? new Map<string, { unit: QuantityUnit; amount: bigint }>()
+      const prior = versions.get(rate.version)
+      if (prior && (prior.unit !== unit || prior.amount !== amount)) return hold('rate-conflict')
+      if (!prior) {
+        versions.set(rate.version, { unit, amount })
+        resolvedRates.set(rate.ref, versions)
+      }
       const scaled = amount * BigInt(quantity.value) * (rate.unit === 'hour' ? ONE : SECONDS_PER_HOUR)
       total += scaled
       breakdown.push({

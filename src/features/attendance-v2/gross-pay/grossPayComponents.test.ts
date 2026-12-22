@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { computeGrossPayDraft, type GrossPayComponentInput } from './grossPayComponents'
 
 type Calculated = Extract<GrossPayComponentInput, { kind: 'calculated' }>
+type ResolvedCalculation = Calculated & { quantity: NonNullable<Calculated['quantity']>; rate: NonNullable<Calculated['rate']> }
 type Supplied = Extract<GrossPayComponentInput, { kind: 'supplied' }>
 
 function calculated(
@@ -10,7 +11,7 @@ function calculated(
   rateUnit: NonNullable<Calculated['rate']>['unit'],
   quantityUnit: NonNullable<Calculated['quantity']>['unit'],
   value: number,
-): Calculated {
+): ResolvedCalculation {
   return {
     id,
     component: id,
@@ -148,6 +149,42 @@ describe('unconnected gross-pay draft components', () => {
     })
     expect(evaluate([line, calculated('mismatch', '50', 'day', 'visit', 2)])).toEqual({
       status: 'held', reason: 'unit-mismatch', lineId: 'mismatch',
+    })
+  })
+
+  it('holds if a resolved rate ref and version identify different exact amounts', () => {
+    const first = calculated('first', '10', 'visit', 'visit', 1)
+    const second = {
+      ...calculated('second', '10.000000000000000001', 'visit', 'visit', 1),
+      rate: { ...first.rate, yen: '10.000000000000000001' },
+    }
+    const expected = { status: 'held', reason: 'rate-conflict', lineId: 'second' }
+    expect(evaluate([first, second])).toEqual(expected)
+    expect(evaluate([second, first])).toEqual(expected)
+  })
+
+  it('holds if a resolved rate ref and version are reused for a different unit', () => {
+    const first = calculated('first', '10', 'visit', 'visit', 1)
+    const second = {
+      ...calculated('second', '10', 'hour', 'second', 3600),
+      rate: { ...first.rate, unit: 'hour' as const },
+    }
+    expect(evaluate([first, second])).toEqual({ status: 'held', reason: 'rate-conflict', lineId: 'second' })
+  })
+
+  it('allows equivalent decimal encodings and keeps unrelated refs or versions independent', () => {
+    const first = calculated('first', '10', 'visit', 'visit', 1)
+    const second = {
+      ...calculated('second', '10.000', 'visit', 'visit', 2),
+      rate: { ...first.rate, yen: '10.000' },
+    }
+    const nextVersion = {
+      ...calculated('third', '20', 'visit', 'visit', 1),
+      rate: { ...first.rate, version: 'rate-v8', yen: '20' },
+    }
+    const differentRate = calculated('fourth', '35', 'hour', 'second', 3600)
+    expect(evaluate([first, second, nextVersion, differentRate])).toMatchObject({
+      status: 'draft', exactTotalYen: { numerator: '85', denominator: '1' },
     })
   })
 
