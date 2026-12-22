@@ -56,8 +56,11 @@ export async function readCanonicalAttendanceIdentity(
     const last = validateCanonicalIdentityReceipt(
       await deps.readScopedIdentity(scope, session), scope, session.actorId, authorizationDate,
     );
-    return enabled(deps) && jstCivilDate(deps.now()) === authorizationDate &&
-      last.status === 'available' && sameCanonicalIdentity(first.receipt, last.receipt) ? last : noIdentity;
+    if (!enabled(deps) || last.status !== 'available' || !sameCanonicalIdentity(first.receipt, last.receipt)) return noIdentity;
+    const finalSession = await deps.currentSession();
+    return enabled(deps) && sessionIsUsable(finalSession) &&
+      finalSession.actorId === session.actorId && finalSession.sessionVersion === session.sessionVersion &&
+      jstCivilDate(deps.now()) === authorizationDate ? last : noIdentity;
   } catch {
     return noIdentity;
   }

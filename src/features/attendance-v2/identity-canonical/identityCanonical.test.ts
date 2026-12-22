@@ -96,6 +96,17 @@ describe('server-internal receipt protection', () => {
       .mockResolvedValueOnce({ actorId: id(9), sessionVersion: 28, channel: 'web' });
     expect((await readCanonicalAttendanceIdentity(r.scope, d)).status).toBe('unavailable');
   });
+  it('rechecks the session after the final provider completes', async () => {
+    const r = fixture();
+    const d = deps();
+    d.readScopedIdentity.mockResolvedValueOnce(r).mockImplementationOnce(async () => {
+      d.currentSession.mockResolvedValueOnce({ actorId: r.actorId, sessionVersion: 77, channel: 'web' });
+      return r;
+    });
+    expect((await readCanonicalAttendanceIdentity(r.scope, d)).status).toBe('unavailable');
+    expect(d.currentSession).toHaveBeenCalledTimes(3);
+    expect(d.readScopedIdentity).toHaveBeenCalledTimes(2);
+  });
   it('returns exact identity twice and suppresses midflight OFF', async () => {
     const r = fixture();
     const d = deps();
@@ -168,8 +179,17 @@ describe('former viewer server projection', () => {
   it('uses independent receipt and does not expose authorization pins or values', async () => {
     const { d, scope } = fixtureRead();
     expect(await readFormerAttendancePublication(scope, d)).toEqual({ status: 'available', viewUntilExclusive: '2026-10-02' });
-    expect(d.readLiveWebSession).toHaveBeenCalledTimes(2);
+    expect(d.readLiveWebSession).toHaveBeenCalledTimes(3);
     expect(d.readEntitlement).toHaveBeenCalledTimes(2);
+  });
+  it('denies session loss occurring during the final scoped-mode check', async () => {
+    const { d, mode, scope } = fixtureRead();
+    d.readScopedMode.mockResolvedValueOnce(mode).mockImplementationOnce(async () => {
+      d.readLiveWebSession.mockResolvedValueOnce({ actorId: id(17), sessionVersion: 7 });
+      return mode;
+    });
+    expect(await readFormerAttendancePublication(scope, d)).toEqual({ status: 'unavailable' });
+    expect(d.readLiveWebSession).toHaveBeenCalledTimes(3);
   });
   it('denies OFF/expired/disabling and loss of receipt before projection', async () => {
     const { d, evidence, mode, scope } = fixtureRead();

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(33);
+select plan(41);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
@@ -149,8 +149,9 @@ create function pg_temp.former509(o integer, e integer, s integer, a integer) re
 as $$ select private.read_attendance_v2_former_entitlement(pg_temp.i509(o),pg_temp.i509(e),pg_temp.i509(s),pg_temp.i509(a),pg_temp.i509(131),12) $$;
 select ok(pg_temp.former509(1,31,51,22) is null,'A13 former scope never exposes an unpublished result');
 insert into private.attendance_v2_identity_releases (
- release_id,sealed_basis_version,kind,released_at,released_by,release_basis_id)
-select pg_temp.i509(131),version,'payroll-statement',now()-interval '1 day',pg_temp.i509(23),pg_temp.i509(151)
+ release_id,sealed_basis_version,kind,released_at,released_by,release_basis_id,incident_version)
+select pg_temp.i509(131),basis509.version,'payroll-statement',now()-interval '1 day',pg_temp.i509(23),pg_temp.i509(151),
+ (select max(i.version) from private.attendance_v2_identity_incidents i where i.state = 'cleared')
 from basis509;
 select ok(pg_temp.former509(1,31,51,22) is null,'A36 delayed release itself does not extend viewing');
 create function pg_temp.submit509(p_staff integer, p_actor integer, p_request integer) returns bigint language sql volatile as $$
@@ -179,18 +180,58 @@ select is((select result_version from private.attendance_v2_identity_sealed_basi
 insert into private.attendance_v2_identity_former_grants (
  grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
  first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,
- extension_until,extension_approved_at,extension_basis_id,replaces_version)
+ extension_until,extension_approved_at,extension_basis_id,
+ correction_from,correction_until,correction_basis_id,replaces_version)
 select grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
  first_former_date,viewer_days,business_revoked_at,now()-interval '1 day',pg_temp.i509(23),pg_temp.i509(152),
- pg_temp.today509()+3,now()-interval '1 day',pg_temp.i509(153),version
+ pg_temp.today509()+3,now()-interval '1 day',pg_temp.i509(153),
+ correction_from,correction_until,correction_basis_id,version
 from private.attendance_v2_identity_former_grants where grant_id=pg_temp.i509(130) and replaces_version is not null;
 select is(pg_temp.former509(1,31,51,22)->>'untilExclusive',(pg_temp.today509()+3)::text,
   'A36 independent explicit extension admits exact previously released result while in window');
 select ok(pg_temp.former509(3,32,52,21) is null and pg_temp.former509(1,31,51,21) is null,
   'former grant cannot cross business employer or allow the old actor');
+insert into private.attendance_v2_identity_incidents (
+ incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id)
+values (pg_temp.i509(122),pg_temp.i509(31),pg_temp.i509(51),pg_temp.today509()-20,pg_temp.today509()-10,'blocked',
+  now()-interval '8 hours',now()-interval '8 hours',pg_temp.i509(23),pg_temp.i509(160));
+select ok(pg_temp.former509(1,31,51,22) is null, 'a new incident stops a previously available exact release');
+insert into private.attendance_v2_identity_incidents (
+ incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select incident_id,employer_id,staff_id,impact_from,impact_until,'cleared',now()-interval '4 hours',now()-interval '4 hours',
+ pg_temp.i509(23),pg_temp.i509(161),version from private.attendance_v2_identity_incidents where incident_id=pg_temp.i509(122);
+select ok(pg_temp.former509(1,31,51,22) is null, 'A35 incident clearance alone cannot replay a pre-incident publication');
+insert into private.attendance_v2_identity_releases (
+ release_id,sealed_basis_version,kind,released_at,released_by,release_basis_id,incident_version,replaces_version)
+select release_id,sealed_basis_version,kind,now()-interval '1 hour',pg_temp.i509(23),pg_temp.i509(162),
+ (select max(i.version) from private.attendance_v2_identity_incidents i where i.state = 'cleared'),version
+from private.attendance_v2_identity_releases where release_id=pg_temp.i509(131);
+select is(pg_temp.former509(1,31,51,22)->>'untilExclusive',(pg_temp.today509()+3)::text,
+  'reviewed publication pins new incident version; past evidence stays unchanged');
 select ok(pg_temp.read509(3,32,52,83,62,72,21,pg_temp.today509()) is not null
  and pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()) is null,
   'A12 retirement only revokes business eligibility in the ended employer');
+-- An incorrect simultaneous actor link cannot be hidden by a staff selector.
+insert into private.attendance_v2_identity_people
+values (pg_temp.i509(42),now()-interval '120 days',now()-interval '100 days',pg_temp.i509(23),pg_temp.i509(163));
+insert into private.attendance_v2_identity_staff
+values (pg_temp.i509(53),pg_temp.i509(31),pg_temp.i509(42),now()-interval '120 days',now()-interval '100 days',pg_temp.i509(23),pg_temp.i509(164));
+insert into private.attendance_v2_identity_revisions (
+ kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+values ('staff',pg_temp.i509(53),pg_temp.i509(31),pg_temp.i509(53),null,'approved',pg_temp.today509()-10,null,
+ now()-interval '30 minutes',now()-interval '30 minutes',pg_temp.i509(23),pg_temp.i509(165)),
+ ('account',pg_temp.i509(94),pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(22),'approved',pg_temp.today509()-10,null,
+ now()-interval '30 minutes',now()-interval '30 minutes',pg_temp.i509(23),pg_temp.i509(166));
+select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22)) is null
+  and private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(22)) is null,
+  'same-employer simultaneous actor bindings deny both anti-self proofs');
+select ok(pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()-6) is null,
+  'same-employer actor ambiguity rejects the full identity reader');
+select ok(pg_temp.former509(1,31,51,22) is null, 'same-employer actor ambiguity rejects former viewing');
+select throws_ok($$select pg_temp.submit509(51,22,167)$$, '23514',
+  'former worker correction request not eligible', 'same-employer actor ambiguity rejects correction admission');
+select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(21)) is not null,
+  'guard does not scan or modify affiliation outside the selected employer');
 select ok((select bool_and(c.relrowsecurity and c.relforcerowsecurity and
  not pg_catalog.has_table_privilege(r.oid,c.oid,'SELECT')) from pg_catalog.pg_class c
  join pg_catalog.pg_namespace n on c.relnamespace=n.oid cross join pg_catalog.pg_roles r

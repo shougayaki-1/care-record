@@ -164,6 +164,7 @@ create table private.attendance_v2_identity_releases (
   released_at timestamptz not null,
   released_by uuid not null,
   release_basis_id uuid not null,
+  incident_version bigint references private.attendance_v2_identity_incidents(version),
   revoked_at timestamptz,
   replaces_version bigint unique references private.attendance_v2_identity_releases(version)
 );
@@ -312,23 +313,21 @@ begin
           where e.kind = 'employment' and e.version = g.ended_employment_version
             and e.effective_from <= new.target_from and e.effective_until = g.first_former_date
         )
-        and 1 = (
-          select pg_catalog.count(*)
-          from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,new.submitted_at) a
-          where a.kind = 'account' and a.actor_id = g.actor_id
-            and a.effective_from <= (new.submitted_at at time zone 'Asia/Tokyo')::date
-            and (a.effective_until is null or a.effective_until > (new.submitted_at at time zone 'Asia/Tokyo')::date)
-        )
         and exists (
-          select 1 from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,new.submitted_at) a
-          where a.kind = 'account' and a.actor_id = g.actor_id and a.version = g.account_version
-            and a.effective_from <= (new.submitted_at at time zone 'Asia/Tokyo')::date
-            and (a.effective_until is null or a.effective_until > (new.submitted_at at time zone 'Asia/Tokyo')::date)
+          select 1 from private.attendance_v2_identity_actor_account(
+            g.employer_id,g.actor_id,new.submitted_at,(new.submitted_at at time zone 'Asia/Tokyo')::date) a
+          where a.staff_id = g.staff_id and a.version = g.account_version
         )
         and not exists (
           select 1 from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,new.submitted_at) e
           where e.kind = 'employment' and e.effective_from <= (new.submitted_at at time zone 'Asia/Tokyo')::date
             and (e.effective_until is null or e.effective_until > (new.submitted_at at time zone 'Asia/Tokyo')::date)
+        )
+        and 2 = (
+          select pg_catalog.count(*)
+          from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,new.submitted_at) l
+          where l.kind in ('employer','staff') and l.effective_from <= new.target_from
+            and (l.effective_until is null or l.effective_until >= new.target_until)
         )
         and not (
           select blocked from private.attendance_v2_identity_incident_state(
@@ -342,7 +341,12 @@ begin
   elsif tg_table_name = 'attendance_v2_identity_releases' then
     if not exists (
       select 1 from private.attendance_v2_identity_sealed_basis b
+      cross join lateral private.attendance_v2_identity_incident_state(
+        b.employer_id, b.staff_id, b.period_from, b.period_until, new.released_at
+      ) effective
       where b.version = new.sealed_basis_version and b.finalized_at <= new.released_at
+        and ((new.revoked_at is not null and new.replaces_version is not null) or
+             (not effective.blocked and new.incident_version is not distinct from effective.version))
     ) then
       raise check_violation using message = 'invalid publication basis';
     end if;
@@ -404,6 +408,27 @@ language sql stable security invoker set search_path = '' as $$
       where n.replaces_version = r.version and n.approved_at <= p_at
     );
 $$;
+-- Narrow by one verified employer and actor before looking across its staff
+-- links. Apparent person identity is unavailable if parallel approved links
+-- exist in this employer, even when the caller asks for only one of those links.
+create function private.attendance_v2_identity_actor_account(
+  p_employer uuid, p_actor uuid, p_at timestamptz, p_today date
+)
+returns setof private.attendance_v2_identity_revisions
+language sql stable security invoker set search_path = '' as $$
+  with matched as materialized (
+    select r.* from private.attendance_v2_identity_revisions r
+    where r.kind = 'account' and (r.employer_id,r.actor_id) = (p_employer,p_actor)
+      and r.approved_at <= p_at and r.state = 'approved'
+      and r.effective_from <= p_today and (r.effective_until is null or r.effective_until > p_today)
+      and not exists (
+        select 1 from private.attendance_v2_identity_revisions n
+        where n.replaces_version = r.version and n.approved_at <= p_at
+      )
+  )
+  select * from matched where (select pg_catalog.count(*) from matched) = 1;
+$$;
+
 create function private.attendance_v2_identity_stamp(p private.attendance_v2_identity_revisions)
 returns jsonb language sql immutable strict security invoker set search_path = '' as $$
   select pg_catalog.jsonb_build_object('id', p.entity_id, 'version', p.version,
@@ -444,7 +469,8 @@ returns jsonb language sql volatile security invoker set search_path = '' as $$
     select p_actor actor_id, s.person_id, account.version account_version, x.version incident_version
     from clock c
     join private.attendance_v2_identity_staff s on (s.employer_id,s.staff_id) = (p_employer,p_staff)
-    join live account on account.kind = 'account' and account.actor_id = p_actor
+    join lateral private.attendance_v2_identity_actor_account(p_employer,p_actor,c.at,c.today) account
+      on account.staff_id = p_staff
     cross join lateral private.attendance_v2_identity_incident_state(p_employer,p_staff,c.today,c.today+1,c.at) x
     where not x.blocked
       and exists (select 1 from live e where e.kind = 'employer')
@@ -468,9 +494,9 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     select r.* from clock c,
       lateral private.attendance_v2_identity_live_revisions(p_employer, p_staff, c.at) r
   ), accounts as (
-    select r.* from live r, clock c
-    where r.kind = 'account' and r.actor_id = p_actor
-      and r.effective_from <= c.auth_date and (r.effective_until is null or r.effective_until > c.auth_date)
+    select r.* from clock c,
+      lateral private.attendance_v2_identity_actor_account(p_employer,p_actor,c.at,c.auth_date) r
+    where r.staff_id = p_staff
   ), facts as (
     select * from live r
     where r.kind <> 'account'
@@ -532,9 +558,8 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     from clock c
     join private.attendance_v2_identity_former_grants g
       on (g.organization_id, g.employer_id, g.staff_id, g.actor_id) = (p_organization, p_employer, p_staff, p_actor)
-    join live account on account.kind = 'account' and account.version = g.account_version
-      and account.actor_id = p_actor and account.effective_from <= c.today
-      and (account.effective_until is null or account.effective_until > c.today)
+    join lateral private.attendance_v2_identity_actor_account(p_employer,p_actor,c.at,c.today) account
+      on account.staff_id = g.staff_id and account.version = g.account_version
     join live ended on ended.kind = 'employment' and ended.version = g.ended_employment_version
       and ended.effective_until = g.first_former_date
     join private.attendance_v2_identity_sealed_basis b
@@ -547,14 +572,17 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     where not x.blocked and c.today >= g.first_former_date and g.business_revoked_at <= c.at
       and g.granted_at <= c.at and g.revoked_at is null
       and r.released_at <= c.at and r.revoked_at is null
+      and r.incident_version is not distinct from x.version
+      and 2 = (
+        select pg_catalog.count(*) from live l where l.kind in ('employer','staff')
+          and l.effective_from <= b.period_from and (l.effective_until is null or l.effective_until >= b.period_until)
+      )
       and not exists (select 1 from private.attendance_v2_identity_former_grants newer
                       where newer.replaces_version = g.version and newer.granted_at <= c.at)
       and not exists (select 1 from private.attendance_v2_identity_releases newer
                       where newer.replaces_version = r.version and newer.released_at <= c.at)
       and not exists (select 1 from live l where l.kind = 'employment'
                       and l.effective_from <= c.today and (l.effective_until is null or l.effective_until > c.today))
-      and (select pg_catalog.count(*) from live l where l.kind = 'account' and l.actor_id = p_actor
-           and l.effective_from <= c.today and (l.effective_until is null or l.effective_until > c.today)) = 1
       and exists (select 1 from public.organizations o where o.id = p_organization and o.deleted_at is null)
       and exists (select 1 from auth.users u where u.id = p_actor)
   ), available as (
@@ -569,6 +597,7 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
 $$;
 
 revoke all on function private.attendance_v2_identity_live_revisions(uuid,uuid,timestamptz),
+  private.attendance_v2_identity_actor_account(uuid,uuid,timestamptz,date),
   private.attendance_v2_identity_stamp(private.attendance_v2_identity_revisions),
   private.attendance_v2_identity_incident_state(uuid,uuid,date,date,timestamptz),
   private.resolve_attendance_v2_identity_person(uuid,uuid,uuid),

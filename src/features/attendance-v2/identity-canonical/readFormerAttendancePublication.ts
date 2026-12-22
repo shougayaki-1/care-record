@@ -69,10 +69,13 @@ export async function readFormerAttendancePublication(
     const last = sqlEntitlementSchema.safeParse(await deps.readEntitlement(scope, session));
     if (deps.isEnabled() !== true || !last.success || !sameEntitlement(first.data, last.data)) return unavailable;
     const lastMode = await deps.readScopedMode(scope.organizationId, session);
-    const today = jstCivilDate(deps.now());
     if (deps.isEnabled() !== true || !validMode(lastMode, scope.organizationId) ||
-      lastMode.name !== firstMode.name || lastMode.version !== firstMode.version ||
-      today === null || today >= last.data.untilExclusive) return unavailable;
+      lastMode.name !== firstMode.name || lastMode.version !== firstMode.version) return unavailable;
+    const finalSession = await deps.readLiveWebSession();
+    const today = jstCivilDate(deps.now());
+    if (deps.isEnabled() !== true || finalSession?.actorId !== session.actorId ||
+      finalSession.sessionVersion !== session.sessionVersion || today === null ||
+      today >= last.data.untilExclusive) return unavailable;
     // Never serialize any account, employer, grant, release, or basis ID.
     return { status: 'available', viewUntilExclusive: last.data.untilExclusive };
   } catch {
