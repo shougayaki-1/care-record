@@ -10,18 +10,31 @@ const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   select: vi.fn(),
   scope: vi.fn(),
+  filter: vi.fn(),
   dataFor: vi.fn<(table: string) => unknown[]>(),
   from: vi.fn((table: string) => {
+    let selected = '';
     const query = {
-      select: (fields: string) => { mocks.select(table, fields); return query; },
+      select: (fields: string) => { selected = fields; mocks.select(table, fields); return query; },
       eq: (column: string, value: string) => { mocks.scope(table, column, value); return query; },
       neq: () => query,
-      is: () => query,
+      is: (name: string, value: unknown) => { mocks.filter(table, 'is', name, value); return query; },
       in: () => query,
-      gte: () => query,
-      lte: () => query,
-      order: () => query,
-      then: (resolve: (data: { data: unknown[]; error: null }) => unknown) => resolve({ data: mocks.dataFor(table), error: null }),
+      gte: (name: string, value: string) => { mocks.filter(table, 'gte', name, value); return query; },
+      lte: (name: string, value: string) => { mocks.filter(table, 'lte', name, value); return query; },
+      order: (name: string, options?: unknown) => { mocks.filter(table, 'order', name, options); return query; },
+      then: (resolve: (data: { data: unknown[]; error: null }) => unknown) => {
+        const data = mocks.dataFor(table);
+        // Exercise the real internal-work Action and model its scalar/nested
+        // projection; other fixtures model the database response directly.
+        const columns = selected.split(',').map(key => key.trim().replace(/^staffs\(name\)$/, 'staffs'));
+        return resolve({
+          data: table === 'internal_work_records'
+            ? data.map(row => Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([key]) => columns.includes(key))))
+            : data,
+          error: null,
+        });
+      },
     };
     return query;
   }),
@@ -30,9 +43,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/utils/supabase/auth', () => ({
   assertOrgPermission: mocks.assertPermission,
   createSessionClient: async () => ({ from: mocks.from }),
-}));
-vi.mock('@/app/actions/internalWork', () => ({
-  listInternalWorkRecordsForStatistics: async () => ({ ok: true, data: [] }),
 }));
 
 import { getStatisticsData } from './statistics';
@@ -106,7 +116,7 @@ describe('statistics server action payload', () => {
     expect(result.shiftsWithLinks[0].report_shifts[1].reports).toBeNull();
     expect(JSON.stringify(result)).not.toContain('SYNTHETIC_UNUSED_DETAIL_');
     expect(mocks.assertPermission).toHaveBeenCalledWith('fixture-org', 'reports');
-    expect(mocks.from.mock.calls.map(([table]) => table).sort()).toEqual(['labor_premium_types', 'reports', 'shifts']);
+    expect(mocks.from.mock.calls.map(([table]) => table).sort()).toEqual(['internal_work_records', 'labor_premium_types', 'reports', 'shifts']);
     const source = toStatisticsSource(result);
     expect(source.rawShifts[0]).not.toHaveProperty('shift_segments');
     expect(source.rawShiftsWithLinks[0].report_shifts[0].reports?.report_values?.[0].data.service_time).toBe(1);
@@ -122,5 +132,52 @@ describe('statistics server action payload', () => {
         + `"${label}",2.00,1.50,1.00,0.50,0.00,-0.50,1,0`,
       );
     }
+  });
+});
+
+
+describe('statistics internal work projection', () => {
+  it('reads only the eight aggregate fields while keeping the scoped request and the exact CSV of the full fixture', async () => {
+    vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
+    const projected = {
+      id: 'synthetic-work', staff_id: 'synthetic-staff', title: '合成内勤',
+      start_at: '2026-12-04T01:00:00.000Z', end_at: '2026-12-04T02:15:00.000Z',
+      work_hours: 1.25, status: 'pending', staffs: { name: '合成職員' },
+    };
+    const full = {
+      ...projected,
+      organization_id: 'fixture-org', work_type: 'meeting', note: '合成自由記入'.repeat(40),
+    };
+    mocks.dataFor.mockImplementation(table => table === 'internal_work_records' ? [full] : []);
+
+    const result = await load();
+    expect(mocks.select).toHaveBeenCalledWith(
+      'internal_work_records', 'id, staff_id, title, start_at, end_at, work_hours, status, staffs(name)',
+    );
+    expect(mocks.assertPermission.mock.calls).toEqual([['fixture-org', 'reports'], ['fixture-org', 'reports']]);
+    expect(mocks.from.mock.calls.filter(([table]) => table === 'internal_work_records')).toHaveLength(1);
+    expect(mocks.scope).toHaveBeenCalledWith('internal_work_records', 'organization_id', 'fixture-org');
+    expect(mocks.filter.mock.calls.filter(([table]) => table === 'internal_work_records')).toEqual([
+      ['internal_work_records', 'is', 'deleted_at', null],
+      ['internal_work_records', 'gte', 'end_at', '2026-12-01T00:00:00Z'],
+      ['internal_work_records', 'lte', 'start_at', '2026-12-31T00:00:00Z'],
+      ['internal_work_records', 'order', 'start_at', { ascending: true }],
+    ]);
+    expect(result.internalWorkRecords).toEqual([projected]);
+    expect(Buffer.byteLength(JSON.stringify([full]))).toBe(1005);
+    expect(Buffer.byteLength(JSON.stringify(result.internalWorkRecords))).toBe(221);
+    expect(JSON.stringify(result)).not.toContain('合成自由記入');
+
+    const source = toStatisticsSource(result);
+    const sourceWithFullRecord = toStatisticsSource({ ...result, internalWorkRecords: [full] });
+    const actual = aggregateStatisticsForDisplay({ ...source, targetMonth: '2026-12' }).byStaff.data;
+    const before = aggregateStatisticsForDisplay({ ...sourceWithFullRecord, targetMonth: '2026-12' }).byStaff.data;
+    expect(actual).toEqual(before);
+    expect(actual.detailItemsPerStaff['合成職員']).toEqual([
+      expect.objectContaining({ id: 'internal-synthetic-work', hours: 1.25, clientName: '合成内勤' }),
+    ]);
+    const exportCsv = (d: typeof actual) => buildStatisticsCsv(d.rows, d.premiumComparisonPerStaff, [], 0);
+    expect(exportCsv(actual)).toBe(exportCsv(before));
+    expect(exportCsv(actual)).toContain('"合成職員",0.00,1.25,0.00,0.00,1.25,1.25,1,0');
   });
 });
