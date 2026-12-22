@@ -13,15 +13,12 @@ const office = 'a3040000-0000-4000-8000-000000000010';
 const staff = 'a3040000-0000-4000-8000-000000000040';
 const actor = 'a3040000-0000-4000-8000-000000000001';
 const input = { office, staff, month: '2032-02' };
-const facts = { organizationId: office, staffId: staff, actorId: actor, periodStart: '2032-02-01',
-  mode: 'formal', modeVersion: 18, grantVersion: 16, sealed: { headVersion: 21, resultVersion: 20 } };
-
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'true');
   mocks.auth.mockResolvedValue({ id: actor, sessionId: 'fixture-session' });
   mocks.client.mockResolvedValue({ rpc: mocks.rpc });
-  mocks.rpc.mockResolvedValue({ data: facts, error: null });
+  mocks.rpc.mockResolvedValue({ data: true, error: null });
 });
 afterEach(() => {
   cleanup();
@@ -38,14 +35,14 @@ describe('actual admin payroll trial URL (#304)', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('withholds amounts even with validated active authentication, exact scope and a sealed receipt', async () => {
+  it('withholds amounts after admission and does not ask SQL about any month', async () => {
     render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
     expect(mocks.auth).toHaveBeenCalledTimes(1);
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('read_attendance_v2_payroll_trial_context', {
-      p_organization_id: office, p_staff_id: staff, p_period_start: '2032-02-01',
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('can_attendance_v2_payroll_trial', {
+      p_organization_id: office, p_staff_id: staff,
     });
     expect(screen.getByRole('status').textContent).toContain('試算保留');
-    expect(screen.getByText(/適用単価と元データの版を照合できない/)).toBeTruthy();
+    expect(screen.getByText(/正式な実働・単価の読み取りに接続していません/)).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/a304|fixture-/)).toBeNull();
   });
@@ -57,20 +54,18 @@ describe('actual admin payroll trial URL (#304)', () => {
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { organizationId: actor }, { staffId: actor }, { actorId: staff }, { periodStart: '2032-03-01' },
-    { mode: 'comparison' }, { grantVersion: 0 }, { sealed: { ...facts.sealed, workedSeconds: 36000 } },
-  ])('accepts neither unrelated receipt scope nor unsupported payloads: %o', async (patch) => {
-    mocks.rpc.mockResolvedValue({ data: { ...facts, ...patch }, error: null });
-    expect(await readPayrollTrialRouteContext(input)).toEqual({ state: 'unavailable' });
-  });
+  it.each([false, null, undefined, 'true', 1, {}, { state: 'admitted' }])(
+    'requires an exact trusted Boolean true from the RPC: %o', async data => {
+      mocks.rpc.mockResolvedValue({ data, error: null });
+      expect(await readPayrollTrialRouteContext(input)).toEqual({ state: 'unavailable' });
+    },
+  );
 
-  it('distinguishes admitted scope from a denied or missing receipt without returning sensitive data', async () => {
-    mocks.rpc.mockResolvedValueOnce({ data: { ...facts, mode: 'comparison', sealed: null }, error: null });
-    expect(await readPayrollTrialRouteContext(input)).toEqual({ state: 'admitted', sealed: 'absent' });
-    mocks.rpc.mockResolvedValueOnce({ data: null, error: null });
-    expect(await readPayrollTrialRouteContext(input)).toEqual({ state: 'unavailable' });
-    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'fixture internal DB error' } });
+  it('rechecks the process switch before returning an admitted projection', async () => {
+    mocks.rpc.mockImplementationOnce(async () => {
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+      return { data: true, error: null };
+    });
     expect(await readPayrollTrialRouteContext(input)).toEqual({ state: 'unavailable' });
   });
 });
@@ -97,8 +92,8 @@ describe('trial target picker entry', () => {
 
   it('submits a picker value only through a fresh exact-scope call', async () => {
     render(await PayrollTrialPage({ searchParams: Promise.resolve({ target: `${office}.${staff}`, month: '2032-02' }) }));
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('read_attendance_v2_payroll_trial_context', {
-      p_organization_id: office, p_staff_id: staff, p_period_start: '2032-02-01',
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('can_attendance_v2_payroll_trial', {
+      p_organization_id: office, p_staff_id: staff,
     });
     expect(screen.getByRole('status').textContent).toContain('試算保留');
     expect(screen.getByRole('link', { name: '別の対象・月を選ぶ' })).toBeTruthy();
@@ -135,16 +130,21 @@ describe('trial target picker entry', () => {
     expect(await readPayrollTrialTargets()).toBeNull();
   });
 
-  it('does not say an unconfirmed month is finalized', async () => {
-    mocks.rpc.mockResolvedValue({ data: { ...facts, sealed: null }, error: null });
-    render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
-    expect(screen.getByText(/この対象月の現在の確定実績を確認できない/)).toBeTruthy();
-    expect(screen.queryByText(/確定版は確認できました/)).toBeNull();
+  it('renders the same hold state for the UI month choices with no month-dependent backend call', async () => {
+    const display = render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
+    const initial = screen.getByRole('status').textContent;
+    display.rerender(await PayrollTrialPage({ searchParams: Promise.resolve({ ...input, month: '2032-03' }) }));
+    expect(screen.getByRole('status').textContent).toBe(initial);
+    expect(screen.queryByText(/確定版は確認できました|この対象月の現在の確定実績/)).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(mocks.rpc.mock.calls).toEqual([
+      ['can_attendance_v2_payroll_trial', { p_organization_id: office, p_staff_id: staff }],
+      ['can_attendance_v2_payroll_trial', { p_organization_id: office, p_staff_id: staff }],
+    ]);
   });
 
   it('rechecks a selected target instead of using the rendered list as a grant', async () => {
-    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    mocks.rpc.mockResolvedValue({ data: false, error: null });
     render(await PayrollTrialPage({ searchParams: Promise.resolve({ target: `${office}.${staff}`, month: '2032-02' }) }));
     expect(screen.getByRole('status').textContent).toContain('給与の試算は表示できません');
     expect(screen.queryByRole('combobox')).toBeNull();

@@ -1,25 +1,19 @@
 -- #304: explicit browser-only, staff-scoped payroll simulation admission.
--- No rows, grant writers, V1 fallbacks, amount/working-time columns, or result
--- publication. Pending authoritative rate/source adapters keep the UI on hold.
+-- No rows, grant writers, V1 fallbacks, or reads of payroll/attendance closing.
+-- This Boolean gate is not a data permission or a formal freshness receipt.
 create table private.attendance_v2_payroll_trial_grants (
   organization_id uuid not null references public.organizations(id) on delete cascade,
   actor_id uuid not null references auth.users(id) on delete cascade,
   membership_id uuid not null references public.organization_members(id) on delete cascade,
   staff_id uuid not null references public.staffs(id) on delete cascade,
-  grant_version bigint not null check (grant_version between 1 and 9007199254740991),
   revoked_at timestamptz,
   primary key (organization_id, actor_id, staff_id)
 );
 
--- Reuse the shared monotonic allocation; supplied generations are ignored.
-create trigger attendance_v2_payroll_trial_grant_revision
-  before insert or update on private.attendance_v2_payroll_trial_grants
-  for each row execute function private.assign_attendance_v2_grant_version();
-
 alter table private.attendance_v2_payroll_trial_grants enable row level security;
 alter table private.attendance_v2_payroll_trial_grants force row level security;
 revoke all on table private.attendance_v2_payroll_trial_grants from public, anon, authenticated, service_role, mcp_import;
-grant select (organization_id, actor_id, staff_id, grant_version)
+grant select (organization_id, actor_id, staff_id)
   on private.attendance_v2_payroll_trial_grants to authenticated;
 
 create policy attendance_v2_read_own_payroll_trial_grant
@@ -61,73 +55,25 @@ using (
   )
 );
 
--- Only the current, exact finalized *metadata* can be joined by the invoker.
--- No time/amount/approval fields or direct calls to #292's private reader.
-grant select (organization_id, staff_id, close_kind, period_start, period_end_exclusive, state,
-  head_version, active_result_version) on private.attendance_v2_close_heads to authenticated;
-grant select (organization_id, staff_id, close_kind, period_start, period_end_exclusive,
-  result_version, mode_version) on private.attendance_v2_sealed_results to authenticated;
-
-create policy attendance_v2_read_scoped_payroll_trial_head_metadata
-on private.attendance_v2_close_heads for select to authenticated
-using (
-  close_kind = 'attendance' and state = 'finalized' and exists (
-    select 1 from private.attendance_v2_payroll_trial_grants g
-    join private.attendance_v2_office_controls c using (organization_id)
-    where g.organization_id = attendance_v2_close_heads.organization_id
-      and g.staff_id = attendance_v2_close_heads.staff_id
-      and g.actor_id = (select auth.uid()) and c.mode = 'formal'
-  )
-);
-
-create policy attendance_v2_read_scoped_payroll_trial_result_metadata
-on private.attendance_v2_sealed_results for select to authenticated
-using (
-  close_kind = 'attendance' and exists (
-    select 1 from private.attendance_v2_close_heads h
-    join private.attendance_v2_office_controls c using (organization_id)
-    where h.organization_id = attendance_v2_sealed_results.organization_id
-      and h.staff_id = attendance_v2_sealed_results.staff_id
-      and h.close_kind = attendance_v2_sealed_results.close_kind
-      and h.period_start = attendance_v2_sealed_results.period_start
-      and h.period_end_exclusive = attendance_v2_sealed_results.period_end_exclusive
-      and h.active_result_version = attendance_v2_sealed_results.result_version
-      and h.state = 'finalized' and c.mode = 'formal'
-      and c.state_version = attendance_v2_sealed_results.mode_version
-  )
-);
-
-create function public.read_attendance_v2_payroll_trial_context(
-  p_organization_id uuid, p_staff_id uuid, p_period_start date
-) returns jsonb language sql stable security invoker set search_path = ''
+-- Exact scope only, without any payroll/attendance result or shared revision
+-- projection. A draft trial month is a UI assumption and does not reach SQL.
+create function public.can_attendance_v2_payroll_trial(p_organization_id uuid, p_staff_id uuid)
+returns boolean language sql stable security invoker set search_path = ''
 as $$
-  select pg_catalog.jsonb_build_object(
-    'organizationId', g.organization_id, 'staffId', g.staff_id, 'actorId', g.actor_id,
-    'periodStart', p_period_start, 'mode', c.mode, 'modeVersion', c.state_version, 'grantVersion', g.grant_version,
-    'sealed', case when r.result_version is null then null else pg_catalog.jsonb_build_object(
-      'headVersion', h.head_version, 'resultVersion', r.result_version
-    ) end
-  )
-  from private.attendance_v2_payroll_trial_grants g
-  join private.attendance_v2_office_controls c using (organization_id)
-  left join private.attendance_v2_close_heads h
-    on c.mode = 'formal' and h.organization_id = g.organization_id and h.staff_id = g.staff_id
-      and h.close_kind = 'attendance' and h.state = 'finalized' and h.period_start = p_period_start
-  left join private.attendance_v2_sealed_results r
-    on r.organization_id = h.organization_id and r.staff_id = h.staff_id and r.close_kind = h.close_kind
-      and r.period_start = h.period_start and r.period_end_exclusive = h.period_end_exclusive
-      and r.result_version = h.active_result_version and r.mode_version = c.state_version
-  where g.organization_id = p_organization_id and g.staff_id = p_staff_id
-    and g.actor_id = (select auth.uid()) and (select auth.role()) = 'authenticated'
-    and (select auth.jwt() ->> 'client_id') is null and (select private.is_session_active())
-    and c.mode in ('comparison','formal')
-    and p_period_start >= date '1000-01-01' and p_period_start < date '10000-01-01'
-    and extract(day from p_period_start) = 1;
+  select exists (
+    select 1
+    from private.attendance_v2_payroll_trial_grants g
+    join private.attendance_v2_office_controls c using (organization_id)
+    where g.organization_id = p_organization_id and g.staff_id = p_staff_id
+      and g.actor_id = (select auth.uid()) and (select auth.role()) = 'authenticated'
+      and (select auth.jwt() ->> 'client_id') is null and (select private.is_session_active())
+      and c.mode in ('comparison','formal')
+  );
 $$;
 
-revoke all on function public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)
+revoke all on function public.can_attendance_v2_payroll_trial(uuid,uuid)
   from public, anon, authenticated, service_role, mcp_import;
-grant execute on function public.read_attendance_v2_payroll_trial_context(uuid,uuid,date) to authenticated;
+grant execute on function public.can_attendance_v2_payroll_trial(uuid,uuid) to authenticated;
 
 -- Browser landing page picker. Drive the query from the RLS-filtered grants,
 -- never the regular staff list. The existing organization/staff read policies

@@ -6,12 +6,12 @@ select no_plan();
 select is((select count(*) from private.attendance_v2_payroll_trial_grants),0::bigint,'no dedicated grants are seeded');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='private.attendance_v2_payroll_trial_grants'::regclass),
   'dedicated grant storage forces RLS');
-select ok((select not prosecdef from pg_proc where oid='public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)'::regprocedure),
+select ok((select not prosecdef from pg_proc where oid='public.can_attendance_v2_payroll_trial(uuid,uuid)'::regprocedure),
   'public admission RPC uses invoker privileges');
-select ok(has_function_privilege('authenticated','public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)','EXECUTE')
-  and not has_function_privilege('anon','public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)','EXECUTE')
-  and not has_function_privilege('mcp_import','public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)','EXECUTE')
-  and not has_function_privilege('service_role','public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)','EXECUTE'),
+select ok(has_function_privilege('authenticated','public.can_attendance_v2_payroll_trial(uuid,uuid)','EXECUTE')
+  and not has_function_privilege('anon','public.can_attendance_v2_payroll_trial(uuid,uuid)','EXECUTE')
+  and not has_function_privilege('mcp_import','public.can_attendance_v2_payroll_trial(uuid,uuid)','EXECUTE')
+  and not has_function_privilege('service_role','public.can_attendance_v2_payroll_trial(uuid,uuid)','EXECUTE'),
   'no anonymous, MCP or service-role execution');
 select ok((select not prosecdef from pg_proc where oid='public.list_attendance_v2_payroll_trial_targets()'::regprocedure)
   and has_function_privilege('authenticated','public.list_attendance_v2_payroll_trial_targets()','EXECUTE')
@@ -24,10 +24,34 @@ select ok(not has_table_privilege(
     'private.attendance_v2_payroll_trial_grants',
     'INSERT,UPDATE,DELETE,TRUNCATE'
   )
-  and not has_column_privilege('authenticated','private.attendance_v2_sealed_results','confirmed_worked_seconds','SELECT')
-  and not has_column_privilege('authenticated','private.attendance_v2_sealed_results','source_revision','SELECT')
-  and not has_function_privilege('authenticated','private.read_attendance_v2_sealed_attendance_result(uuid,uuid,date)','EXECUTE'),
-  'no grant write, attendance result value, source evidence or private raw reader');
+  and not has_column_privilege(
+    'authenticated',
+    'private.attendance_v2_close_heads',
+    'head_version',
+    'SELECT'
+  )
+  and not has_column_privilege(
+    'authenticated',
+    'private.attendance_v2_sealed_results',
+    'result_version',
+    'SELECT'
+  )
+  and not has_column_privilege(
+    'authenticated',
+    'private.attendance_v2_sealed_results',
+    'confirmed_worked_seconds',
+    'SELECT'
+  )
+  and not has_function_privilege(
+    'authenticated',
+    'private.read_attendance_v2_sealed_attendance_result(uuid,uuid,date)',
+    'EXECUTE'
+  ),
+  'no grant writes, closing metadata, attendance result values or private reader access');
+select ok(to_regprocedure('public.read_attendance_v2_payroll_trial_context(uuid,uuid,date)') is null
+  and (select prorettype='boolean'::regtype and pronargs=2
+       from pg_proc where oid='public.can_attendance_v2_payroll_trial(uuid,uuid)'::regprocedure),
+  'no public month-specific receipt; exact office/staff returns a boolean only');
 
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
  ('a3040000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','trial-a@example.invalid','x',now(),now()),
@@ -61,15 +85,13 @@ insert into private.attendance_v2_close_heads(organization_id, staff_id, close_k
 select organization_id,staff_id,close_kind,period_start,period_end_exclusive,'finalized',result_version
 from private.attendance_v2_sealed_results;
 
--- Common expression for pgTAP assertions, execution remains invoker.
-create function pg_temp.trial_context()
-returns jsonb language sql as $$
-  select public.read_attendance_v2_payroll_trial_context(
-    'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031','2032-02-01');
-$$;
+-- Use the public RPC directly as authenticated. CI revokes default
+-- function EXECUTE, including on test-only pg_temp functions.
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a3040000-0000-4000-8000-000000000002","role":"authenticated","session_id":"trial-b"}',true);
-select ok(pg_temp.trial_context() is null,'legacy owner + own explicit self-read does not authorize simulation');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+),'legacy owner + own explicit self-read does not authorize simulation');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb,
   'legacy owner and self grant do not populate the trial selector');
 reset role;
@@ -77,84 +99,94 @@ reset role;
 insert into private.attendance_v2_payroll_trial_grants(organization_id,actor_id,membership_id,staff_id) values
  ('a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000001',
   'a3040000-0000-4000-8000-000000000020','a3040000-0000-4000-8000-000000000031');
-select set_config('test.a304_first_grant',(select grant_version::text from private.attendance_v2_payroll_trial_grants),true);
 
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a3040000-0000-4000-8000-000000000001","role":"authenticated","session_id":"trial-a"}',true);
 select is(public.list_attendance_v2_payroll_trial_targets(),
   '{"actorId":"a3040000-0000-4000-8000-000000000001","targets":[{"organizationId":"a3040000-0000-4000-8000-000000000010","staffId":"a3040000-0000-4000-8000-000000000031","organizationLabel":"Synthetic payroll trial A","staffLabel":"Synthetic subject B"}]}'::jsonb,
   'exact permitted target and labels only, no own/other staff, external ids, source values or revisions');
-select is(pg_temp.trial_context()->>'actorId','a3040000-0000-4000-8000-000000000001','session actor is the granted actor');
-select is(pg_temp.trial_context()->>'staffId','a3040000-0000-4000-8000-000000000031','explicitly selected staff only');
-select ok(jsonb_typeof(pg_temp.trial_context()->'sealed')='object'
-  and (select array_agg(k order by k) from jsonb_object_keys(pg_temp.trial_context()->'sealed') k)
-      = array['headVersion','resultVersion']::text[], 'receipt contains only sealed versions, not worked seconds or rates');
-select ok(public.read_attendance_v2_payroll_trial_context(
-  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000030','2032-02-01') is null,
+select ok(public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'exact current browser grant gives the Boolean admission');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000030'),
   'another staff in the same office is not granted');
-select ok(public.read_attendance_v2_payroll_trial_context(
-  'a3040000-0000-4000-8000-000000000011','a3040000-0000-4000-8000-000000000031','2032-02-01') is null,
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000011','a3040000-0000-4000-8000-000000000031'),
   'another organization is not granted');
-select ok(public.read_attendance_v2_payroll_trial_context(
-  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031','2032-02-02') is null,
-  'mid-month selector is invalid');
-select is(public.read_attendance_v2_payroll_trial_context(
-  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031','2032-03-01')->'sealed',
-  'null'::jsonb,'no result for the allowed staff in a different month');
 select ok(public.read_attendance_v2_self_context('a3040000-0000-4000-8000-000000000010','current') is null,
   'a dedicated trial grant does not produce a self attendance grant');
 select set_config('request.jwt.claims','{"sub":"a3040000-0000-4000-8000-000000000001","role":"authenticated","session_id":"trial-a","client_id":"synthetic-oauth"}',true);
-select ok(pg_temp.trial_context() is null,'browser-marked OAuth connection cannot admit trial');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+),'browser-marked OAuth connection cannot admit trial');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'OAuth cannot discover any target');
 select set_config('request.jwt.claims','{"sub":"a3040000-0000-4000-8000-000000000001","role":"authenticated","session_id":"missing"}',true);
-select ok(pg_temp.trial_context() is null,'inactive app session denied');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+),'inactive app session denied');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'inactive session cannot discover any target');
 reset role;
 select set_config('request.jwt.claims','{"sub":"a3040000-0000-4000-8000-000000000001","role":"authenticated","session_id":"trial-a"}',true);
 
-update private.attendance_v2_payroll_trial_grants set revoked_at=now(),grant_version=1;
+update private.attendance_v2_payroll_trial_grants set revoked_at=now();
 set local role authenticated;
-select ok(pg_temp.trial_context() is null,'revoked explicit grant denied');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+),'revoked explicit grant denied');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'revoked grant is absent from the selector');
 reset role;
-update private.attendance_v2_payroll_trial_grants set revoked_at=null,grant_version=1;
+update private.attendance_v2_payroll_trial_grants set revoked_at=null;
 set local role authenticated;
-select cmp_ok((pg_temp.trial_context()->>'grantVersion')::bigint,'>',current_setting('test.a304_first_grant')::bigint,
-  'regrant does not reuse an earlier generation');
+select ok(public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'still-current explicit grant after fixture regrant only reports yes');
 reset role;
 update public.staffs set archived_at=now() where id='a3040000-0000-4000-8000-000000000031';
 set local role authenticated;
-select ok(pg_temp.trial_context() is null, 'archived target is denied independently of the actor');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'archived target is denied independently of the actor');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'archived target is absent from the selector');
 reset role;
 update public.staffs set archived_at=null where id='a3040000-0000-4000-8000-000000000031';
 update private.attendance_v2_office_controls set mode='normal-stop';
 set local role authenticated;
-select ok(pg_temp.trial_context() is null, 'normal stop does not allow a new trial');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'normal stop does not allow a new trial');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'normal stop has no trial targets');
 reset role;
 update private.attendance_v2_office_controls set mode='emergency-stop';
 set local role authenticated;
-select ok(pg_temp.trial_context() is null, 'emergency stop denies every trial context');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'emergency stop denies every trial context');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'emergency stop has no trial targets');
 reset role;
 update private.attendance_v2_office_controls set mode='comparison';
 set local role authenticated;
-select is(pg_temp.trial_context()->'sealed', 'null'::jsonb, 'comparison context cannot see formal receipt metadata');
+select ok(public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'comparison mode has exactly the same admitted boolean as formal');
 select is(jsonb_array_length(public.list_attendance_v2_payroll_trial_targets()->'targets'),1,
   'comparison mode still allows selecting explicitly granted targets');
 
 reset role;
 update private.attendance_v2_office_controls set mode='formal';
 set local role authenticated;
-select is(pg_temp.trial_context()->'sealed', 'null'::jsonb, 'resumption does not revive an old formal receipt generation');
+select ok(public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+), 'resumed formal has the same boolean without a formal-source receipt');
 reset role;
 
 delete from public.organization_members where id='a3040000-0000-4000-8000-000000000020';
 insert into public.organization_members(id,organization_id,user_id,role) values
  ('a3040000-0000-4000-8000-000000000022','a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000001','owner');
 set local role authenticated;
-select ok(pg_temp.trial_context() is null,'legacy role and membership rejoin do not revive revoked membership scope');
+select ok(not public.can_attendance_v2_payroll_trial(
+  'a3040000-0000-4000-8000-000000000010','a3040000-0000-4000-8000-000000000031'
+),'legacy role and membership rejoin do not revive revoked membership scope');
 select is(public.list_attendance_v2_payroll_trial_targets()->'targets','[]'::jsonb, 'new membership does not restore old target labels');
 reset role;
 

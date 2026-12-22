@@ -18,13 +18,10 @@ export default async function PayrollTrialPage({ searchParams }: {
 
   const context = await readPayrollTrialRouteContext(search);
   // The selector is not a grant. This fresh, exact RLS read gates the page.
-  // Sealed metadata cannot replace the independent current source/rate data.
+  // No business source is connected here; all admitted targets see one hold state.
   return (
     <Stack spacing={2}>
-      <PayrollTrialContent view={context.state === 'admitted' ? {
-        state: 'held',
-        reason: context.sealed === 'present' ? 'missing-authoritative-sources' : 'missing-finalized',
-      } : { state: 'unavailable' }} />
+      <PayrollTrialContent view={{ state: context.state === 'admitted' ? 'held' : 'unavailable' }} />
       {context.state === 'admitted' && <AppButton href={payrollTrialPath} intent="secondary" sx={{ alignSelf: 'flex-start' }}>
         別の対象・月を選ぶ
       </AppButton>}

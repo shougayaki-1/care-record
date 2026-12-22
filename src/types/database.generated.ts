@@ -2933,6 +2933,10 @@ export type Database = {
         Args: { p_destination: string; p_digest: string; p_ordinal: string }
         Returns: undefined
       }
+      can_attendance_v2_payroll_trial: {
+        Args: { p_organization_id: string; p_staff_id: string }
+        Returns: boolean
+      }
       check_mcp_shift_read: {
         Args: { p_organization_id: string }
         Returns: boolean
@@ -3522,14 +3526,6 @@ export type Database = {
           p_organization_id: string
           p_staff_id: string
           p_start: string
-        }
-        Returns: Json
-      }
-      read_attendance_v2_payroll_trial_context: {
-        Args: {
-          p_organization_id: string
-          p_period_start: string
-          p_staff_id: string
         }
         Returns: Json
       }
