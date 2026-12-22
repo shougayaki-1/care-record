@@ -125,6 +125,16 @@ function sameBinding(value: Binding, expected: Binding): boolean {
     && sameEvidence(value.artifact, expected.artifact) && sameEvidence(value.destination, expected.destination)
 }
 
+/** Reuse the same logical delivery pin in read-only receiving comparison.
+ * Matching pins do not attest their origin or imply permission or delivery.
+ */
+export function matchesPayrollDeliveryBinding(value: unknown, expected: unknown): boolean {
+  if (value === null || expected === null || typeof value !== 'object' || typeof expected !== 'object') return false
+  const left = value as Binding
+  const right = expected as Binding
+  return validBinding(left) && validBinding(right) && sameBinding(left, right)
+}
+
 function approvedAuthority(value: Authority | null): value is Authority {
   return value != null && id(value.actorRef) && id(value.grantVersion) && value.externalSend === 'allowed'
 }
