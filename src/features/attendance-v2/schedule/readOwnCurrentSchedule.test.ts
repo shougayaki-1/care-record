@@ -60,6 +60,24 @@ describe('V2 self current-schedule read through the existing session RLS', () =>
     expect(doubles.client).not.toHaveBeenCalled();
   });
 
+  it('never starts the shifts SELECT when OFF arrives during admission, session auth, or client setup', async () => {
+    const read = client({ data: [row], error: null, count: 1 });
+    const stopRuntime = () => doubles.runtime.mockReturnValue(false);
+    doubles.context.mockImplementationOnce(async () => { stopRuntime(); return authorized; });
+    await expect(readSelected()).resolves.toStrictEqual(unavailable);
+    expect(doubles.actor).not.toHaveBeenCalled();
+
+    doubles.runtime.mockReturnValue(true);
+    doubles.actor.mockImplementationOnce(async () => { stopRuntime(); return { id: actorId }; });
+    await expect(readSelected()).resolves.toStrictEqual(unavailable);
+    expect(doubles.client).not.toHaveBeenCalled();
+
+    doubles.runtime.mockReturnValue(true);
+    doubles.client.mockImplementationOnce(async () => { stopRuntime(); return { from: read.from }; });
+    await expect(readSelected()).resolves.toStrictEqual(unavailable);
+    expect(read.from).not.toHaveBeenCalled();
+  });
+
   it('requests current visibility only and returns own segments, separately labelled from original and formal schedule', async () => {
     const data = [row, { ...row, id: uuid(20), status: 'cancelled',
       shift_segments: [{ ...row.shift_segments[0], id: uuid(21) }] }];
@@ -159,7 +177,8 @@ describe('V2 self current-schedule read through the existing session RLS', () =>
     await expect(readOwnAttendanceV2CurrentSchedule(window, { actorId, organizationId, readCurrent }))
       .resolves.toStrictEqual(unavailable);
     expect(readCurrent).toHaveBeenCalledTimes(1);
-    expect(doubles.runtime).toHaveBeenCalledTimes(1);
+    expect(doubles.runtime.mock.invocationCallOrder.at(-1)).toBeGreaterThan(readCurrent.mock.invocationCallOrder[0]);
+    expect(doubles.runtime).toHaveLastReturnedWith(false);
   });
 
   it('does not treat RLS-visible emptiness as certified absence or a historical version', async () => {

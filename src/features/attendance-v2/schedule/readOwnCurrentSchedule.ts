@@ -119,6 +119,7 @@ export async function readOwnAttendanceV2CurrentSchedule(input: Readonly<{
   untilDateJstExclusive: string;
 }>, selectedWorkspace: BoundWorkspace): Promise<OwnCurrentScheduleWindow> {
   try {
+    if (!isAttendanceV2RuntimePermitted()) return unavailable;
     const parsed = inputSchema.safeParse(input);
     if (!parsed.success) return unavailable;
     const selection = parsed.data;
@@ -132,10 +133,12 @@ export async function readOwnAttendanceV2CurrentSchedule(input: Readonly<{
     const before = await readAttendanceV2SelfContext(request);
     if (before.status !== 'available-context' || before.organizationId !== request.organizationId
       || before.projection !== 'current' || before.mode !== 'formal'
-      || before.actorId !== selectedActorId || before.organizationId !== selectedOrganizationId) return unavailable;
+      || before.actorId !== selectedActorId || before.organizationId !== selectedOrganizationId
+      || !isAttendanceV2RuntimePermitted()) return unavailable;
     const actor = await getAuthedUser();
-    if (actor.id !== before.actorId) return unavailable;
+    if (actor.id !== before.actorId || !isAttendanceV2RuntimePermitted()) return unavailable;
     const db = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return unavailable;
 
     const { data, error, count } = await db.from('shifts')
       .select(selectSelfSchedule, { count: 'exact' })
