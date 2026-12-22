@@ -20,6 +20,11 @@ Vercel Functionのリクエストコンテキストにある `x-vercel-oidc-toke
 読み、環境変数からのトークン、共有静的鍵、ADCにはフォールバックしない。
 以前のGCS設定値は他経路のため残せるが、この専用経路では利用しない。
 
+本番 Function の OIDC トークンは [Vercel の有効期間の仕様](https://vercel.com/docs/oidc/reference)
+に合わせて発行から失効まで最大 7,200 秒とする。未来の発行・有効開始時刻、
+残り 30 秒以下、時刻の逆転は拒否する。Google STS の応答は最大 3,600 秒、
+IAM への要求は 600 秒のまま。開発用トークンやビルド時の環境変数は使用しない。
+
 ## プロバイダ側の条件 (未設定・未検証)
 
 チーム固有issuer `https://oidc.vercel.com/<team>`、許可audience
@@ -74,13 +79,61 @@ WIFの成員指定は単一のexact subjectを指定し、pool全体やteam全�
   保全を維持し、適用後は独立読戻しを維持したV2対応配備へ前進修正する。
   gzipを書いた運用では圧縮対応の読取版を維持する。
 - Cold start、STSとIAMの2経路、GCSのmetadataと本文、固定control・baseline、
-  実サイズの履歴と新規分、DB処理を**同じ**制限内で実測する。現在はSTS/IAM
-  合計最大約10秒、control読戻しに最大約20秒、writerの個別予算40秒を
-  個々に設定しており、これはFunction上限60秒以内を保証しない。healthにも
-  個別予算20秒があり、監視の30秒制限に収まると未確認。冷間の実測と十分な
-  余裕、または全工程で伝播する締切・取消しの確認まで有効化しない。
+  実サイズの履歴と新規分、DB処理を**同じ**制限内で実測する。専用経路は認証後から
+  health 24秒、保存50秒の共通締切を設け、STS/IAM、GCS、DBの通信に
+  取消しを伝播する。個別制限は維持する。応答直前にも期限を照合し、
+  期限超過後に成功を返さない。起動時間は含まないため、実配備で
+  Function上限60秒、監視30秒に対する余裕または締切と取消しの伝播を
+  確認するまで有効化しない。
   HTTP timeoutを未コミットの証明とせず、既存手順でin-flight終了と
   外部receiptを読戻してから再開する。制限を延長して通さない。
 
 固定分類: 不正な選択・pin・環境条件は `not_configured`、認証先からの拒否・
 不明応答は `unavailable` とし、いずれも成功や旧資格の再試行にしない。
+
+## 監査専用プロジェクトのビルド（#151）
+
+Vercel の専用 Project で Root Directory を `audit-writer` にし、ルート外の
+ソースをビルド対象に含める。依存関係はリポジトリ直下で `npm ci` する。
+専用 package の Next.js / React のバージョンは直下と揃える。
+`npm run build -- audit-writer` の業務ルートが
+`/api/cron/archive-audit-v2` だけであることを確認する。
+本体の vercel.json と Cron は引き継がない。Git の自動配備は無効。
+レビュー済みの main の SHA を指定した Git 配備だけを使用する。
+
+初期状態では外部連携を無効にし、専用ルートが 503 で停止することを確認する。
+本番の認証・監視試験時は上記の条件と固定済み control を照合し、
+`APP_ENV=production`、`EXTERNAL_INTEGRATIONS_ENABLED=true`、
+`AUDIT_ARCHIVE_STORAGE_AUTH=vercel-wif` を指定する。
+`AUDIT_WRITER_PUBLISH_ENABLED` が未設定なら `?mode=health` だけが
+既存の認証付きハンドラに到達する。試験中は定期実行を登録しない。
+保全開始の承認と旧経路の停止・drain を確認してから、書込を許可する配備でのみ
+`AUDIT_WRITER_PUBLISH_ENABLED=true` を設定する。
+
+## 認証失敗の診断
+
+Cron 認証通過後に専用 WIF 経路で例外が起きた場合、サーバーの
+`[audit-writer] failure` に続く固定名を確認する。API 応答は従来の分類を維持する。
+入力値、ヘッダー、トークン、例外本文、保存先や識別子をログに追加しない。
+
+- `archive_config` は保全設定、`settings` と `runtime` は書込設定と実行環境、
+  `git_ref` と `git_sha` は配備元、`account` と `bucket` は接続先の照合。
+- `oidc_missing` はリクエストのトークン欠落、他の `oidc_*` は形式、ヘッダー、
+  発行元、宛先、主体、所属情報、時刻項目または有効期間の検査。
+- `sts` と `iam` は各トークン交換、`storage_scope` は保存先の許可範囲。
+  詳細分類がない場合は処理段階（writer_setup、control_read、health、publish）を記録する。
+
+認証前の拒否や通常の未保全判定では出力しない。分類だけで原因を断定せず、
+配備設定と照合する。認証要件や許可先は緩めない。
+
+## 初回保存前の独立読取試験
+
+`audit-monitor-preflight.yml` は GitHub ホストからの手動試験専用。main のみに
+制限した専用 Environment `production-audit-preflight` に試験用配備と同じ
+一時認証値を `AUDIT_PREFLIGHT_SECRET` として設定する。通常の Cron 認証値は使わない。
+レビュー済み main の SHA をリポジトリ変数 `AUDIT_PREFLIGHT_REVIEWED_SHA` と
+入力 `reviewed_sha` の両方に指定する。配備の SHA と書込停止を実施者が照合する。
+試験後に一時シークレットと変数を解除する。スキップは成功に含めない。
+
+成功は固定 HTTPS 宛先で認証済みの未完了応答を確認できたことだけを示す。
+保存完了、Vercel Cron の実入口、毎時監視、通知到達は別途検証する。

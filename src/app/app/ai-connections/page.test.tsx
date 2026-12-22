@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ listGrants: vi.fn(), revokeGrant: vi.fn(), confirm: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { oauth: {
@@ -11,15 +11,56 @@ vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => mocks.conf
 
 import AiConnectionsPage from './page';
 
+const grant = {
+  client: { id: 'synthetic-client', name: 'テストAIアプリ', uri: 'https://client.invalid' },
+  scopes: [],
+  granted_at: '2026-12-21T00:00:00Z',
+};
+const emptyMessage = '接続中のAIアプリはありません。';
+
+beforeEach(() => { vi.resetAllMocks(); });
 afterEach(cleanup);
+
+it('keeps a failed read distinct from an empty list and loads it on one explicit retry', async () => {
+  const success = { error: null, data: [grant] };
+  let finish!: (result: typeof success) => void;
+  mocks.listGrants.mockResolvedValueOnce({ error: { message: 'synthetic read failure' }, data: [] })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+
+  render(<AiConnectionsPage />);
+  expect(await screen.findByText('接続一覧を取得できませんでした')).toBeTruthy();
+  expect(screen.queryByText(emptyMessage)).toBeNull();
+  expect(screen.queryByText('synthetic read failure')).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+  await act(async () => finish(success));
+
+  expect(await screen.findByText('テストAIアプリ')).toBeTruthy();
+  expect(screen.queryByText('接続一覧を取得できませんでした')).toBeNull();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.revokeGrant).not.toHaveBeenCalled();
+});
+
+it('lets a rejected read recover and shows the empty message only after a successful empty result', async () => {
+  mocks.listGrants.mockRejectedValueOnce(new Error('synthetic rejected read'))
+    .mockResolvedValueOnce({ error: null, data: [] });
+  render(<AiConnectionsPage />);
+  expect(await screen.findByText('接続一覧を取得できませんでした')).toBeTruthy();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.queryByText(emptyMessage)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  expect(await screen.findByText(emptyMessage)).toBeTruthy();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+  expect(mocks.revokeGrant).not.toHaveBeenCalled();
+});
 
 it('shows how to reconnect a removed AI app without reconnecting it automatically', async () => {
   mocks.listGrants
-    .mockResolvedValueOnce({ error: null, data: [{
-      client: { id: 'synthetic-client', name: 'テストAIアプリ', uri: 'https://client.invalid' },
-      scopes: [],
-      granted_at: '2026-12-21T00:00:00Z',
-    }] })
+    .mockResolvedValueOnce({ error: null, data: [grant] })
     .mockResolvedValueOnce({ error: null, data: [] });
   mocks.confirm.mockResolvedValueOnce(true);
   mocks.revokeGrant.mockResolvedValueOnce({ error: null });
@@ -37,4 +78,39 @@ it('shows how to reconnect a removed AI app without reconnecting it automaticall
   expect(mocks.confirm).toHaveBeenCalledWith({ message: 'テストAIアプリ との接続を解除しますか？' });
   expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: 'synthetic-client' });
   expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+});
+
+it('guides a first-time connection without starting authorization or changing an existing grant', async () => {
+  vi.clearAllMocks();
+  mocks.listGrants.mockResolvedValueOnce({ error: null, data: [] });
+  render(<AiConnectionsPage />);
+
+  expect(await screen.findByText('接続中のAIアプリはありません。')).toBeTruthy();
+  const setup = screen.getByRole('region', { name: 'AIアプリとの接続手順' });
+  expect(within(setup).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    '利用するAIアプリの連携設定に、CareRecordの接続先を登録して接続を開始します。',
+    'CareRecordで本人確認を行い、そのAIアプリへの接続を許可します。',
+    'この画面に許可したAIアプリが表示されることを確認します。',
+  ]);
+  expect(within(setup).getByText(/接続済みでも、使える機能は事業所の設定と本人の権限によって異なります/)).toBeTruthy();
+  expect(within(setup).queryByRole('button')).toBeNull();
+  expect(within(setup).queryByRole('link')).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(1);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.revokeGrant).not.toHaveBeenCalled();
+});
+
+it('shows a confirmed connection date in JST across the UTC year boundary', async () => {
+  mocks.listGrants.mockResolvedValueOnce({
+    error: null,
+    data: [{ ...grant, granted_at: '2026-12-31T15:05:00Z' }],
+  });
+
+  render(<AiConnectionsPage />);
+
+  expect(await screen.findByText('接続日: 2027/1/1')).toBeTruthy();
+  expect(screen.queryByText('接続日: 2026/12/31')).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(1);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.revokeGrant).not.toHaveBeenCalled();
 });

@@ -3,7 +3,7 @@
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box, Stack, Chip, CircularProgress, Alert,
   Table, TableBody, TableCell, TableHead, TableRow,
@@ -129,6 +129,8 @@ export default function LaborPremiumSettings({
   const [errorCause, setErrorCause] = useState<unknown>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<{ message: string; cause: unknown } | null>(null);
+  const activeDialog = useRef<symbol | null>(null);
 
   // Edit dialog
   const [editTarget, setEditTarget] = useState<PremiumRow | null>(null);
@@ -176,7 +178,30 @@ export default function LaborPremiumSettings({
     }
   };
 
+  const openSaveDialog = () => {
+    activeDialog.current = Symbol();
+    setSaveError(null);
+  };
+
+  const closeSaveDialog = (close: () => void) => {
+    activeDialog.current = null;
+    setSaveError(null);
+    close();
+  };
+
+  const showSaveError = (cause: unknown, fallback: string, submittedDialog: symbol | null) => {
+    const message = getActionErrorMessage(cause, fallback);
+    if (submittedDialog !== null && activeDialog.current === submittedDialog) {
+      setSaveError({ message, cause });
+    } else {
+      // A failure after dismissal still belongs to the list, not to a reopened dialog.
+      setErrorCause(cause);
+      setError(message);
+    }
+  };
+
   const handleEditOpen = (row: PremiumRow) => {
+    openSaveDialog();
     setEditTarget(row);
     setEditState(rowToEditState(row));
     setEditError(null);
@@ -185,7 +210,9 @@ export default function LaborPremiumSettings({
 
   const handleEditSave = async () => {
     if (!editTarget) return;
+    const submittedDialog = activeDialog.current;
     setEditError(null);
+    setSaveError(null);
     let patch: Parameters<typeof updateLaborPremiumType>[2];
     try {
       patch = buildEditPatch(editTarget, editState);
@@ -194,23 +221,30 @@ export default function LaborPremiumSettings({
       return;
     }
     if (Object.keys(patch).length === 0) {
-      setEditOpen(false);
+      closeSaveDialog(() => setEditOpen(false));
       return;
     }
     setSaving(true);
     try {
       await readActionResult(updateLaborPremiumType(orgId, editTarget.id, patch));
-      setEditOpen(false);
+      if (activeDialog.current === submittedDialog) closeSaveDialog(() => setEditOpen(false));
       await load();
     } catch (e) {
-      setErrorCause(e);
-      setError(getActionErrorMessage(e, '更新に失敗しました'));
+      showSaveError(e, '更新に失敗しました', submittedDialog);
     } finally {
       setSaving(false);
     }
   };
 
+  const handleAddOpen = () => {
+    openSaveDialog();
+    setAddState(defaultEditState());
+    setAddOpen(true);
+  };
+
   const handleAddSave = async () => {
+    const submittedDialog = activeDialog.current;
+    setSaveError(null);
     setSaving(true);
     try {
       await readActionResult(createLaborPremiumType(orgId, {
@@ -220,12 +254,13 @@ export default function LaborPremiumSettings({
         night_start_hour: parseInt(addState.night_start_hour),
         night_end_hour: parseInt(addState.night_end_hour),
       }));
-      setAddOpen(false);
-      setAddState(defaultEditState());
+      if (activeDialog.current === submittedDialog) {
+        closeSaveDialog(() => setAddOpen(false));
+        setAddState(defaultEditState());
+      }
       await load();
     } catch (e) {
-      setErrorCause(e);
-      setError(getActionErrorMessage(e, '追加に失敗しました'));
+      showSaveError(e, '追加に失敗しました', submittedDialog);
     } finally {
       setSaving(false);
     }
@@ -243,9 +278,18 @@ export default function LaborPremiumSettings({
     return [daily, weekly].filter(Boolean).join(' / ') || null;
   };
 
+  const saveErrorAlert = saveError && (
+    <Alert severity="error" sx={{ flexBasis: '100%', mb: 1 }}
+      action={needsActionRecovery(saveError.cause) ? <RecoveryLogoutButton /> : undefined}>
+      {saveError.message}
+    </Alert>
+  );
   const errorAlert = error && <Alert severity="error" sx={{ mb: 2 }} action={needsActionRecovery(errorCause) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={() => void load()}>再試行</AppButton>}>{error}</Alert>;
-  if (loadFailed) return <Box>{errorAlert}</Box>;
-  if (loading) return <Box py={3} textAlign="center"><CircularProgress size={24} /></Box>;
+  // The list refresh from an earlier save must not replace a newly opened dialog,
+  // including when that refresh fails. Keep the existing list error/retry outside the dialog.
+  const dialogOpen = editOpen || addOpen;
+  if (loadFailed && !dialogOpen) return <Box>{errorAlert}</Box>;
+  if (loading && !dialogOpen) return <Box py={3} textAlign="center"><CircularProgress size={24} /></Box>;
 
   return (
     <Box>
@@ -337,7 +381,7 @@ export default function LaborPremiumSettings({
       </Stack>
 
       <Box mt={2}>
-        <AppButton variant="outlined" intent="secondary" size="small" onClick={() => { setAddState(defaultEditState()); setAddOpen(true); }} sx={{ width: { xs: '100%', sm: 'auto' } }}>
+        <AppButton variant="outlined" intent="secondary" size="small" onClick={handleAddOpen} sx={{ width: { xs: '100%', sm: 'auto' } }}>
           種別を追加
         </AppButton>
       </Box>
@@ -345,12 +389,14 @@ export default function LaborPremiumSettings({
       {/* Edit Dialog */}
       <AppDialog
         open={editOpen}
-        onClose={() => setEditOpen(false)}
+        onClose={() => closeSaveDialog(() => setEditOpen(false))}
+        actionsSx={saveError ? { flexWrap: 'wrap' } : undefined}
         maxWidth="xs"
         title="割り増し種別を編集"
         actions={(
           <>
-            <AppButton variant="text" intent="secondary" onClick={() => setEditOpen(false)}>キャンセル</AppButton>
+            {saveErrorAlert}
+            <AppButton variant="text" intent="secondary" onClick={() => closeSaveDialog(() => setEditOpen(false))}>キャンセル</AppButton>
             <AppButton onClick={handleEditSave} disabled={saving || !editState.name}>
               {saving ? '保存中...' : '保存'}
             </AppButton>
@@ -468,12 +514,14 @@ export default function LaborPremiumSettings({
       {/* Add Dialog */}
       <AppDialog
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={() => closeSaveDialog(() => setAddOpen(false))}
+        actionsSx={saveError ? { flexWrap: 'wrap' } : undefined}
         maxWidth="xs"
         title="割り増し種別を追加"
         actions={(
           <>
-            <AppButton variant="text" intent="secondary" onClick={() => setAddOpen(false)}>キャンセル</AppButton>
+            {saveErrorAlert}
+            <AppButton variant="text" intent="secondary" onClick={() => closeSaveDialog(() => setAddOpen(false))}>キャンセル</AppButton>
             <AppButton onClick={handleAddSave} disabled={saving || !addState.name}>
               {saving ? '追加中...' : '追加'}
             </AppButton>

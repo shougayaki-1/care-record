@@ -35,11 +35,42 @@ it('keeps failed decisions available for retry and displays only safe errors', a
   expect(state.toast.mock.calls[0][0]).not.toContain('PHI'); expect(state.list).toHaveBeenCalledOnce();
   expect((screen.getByRole('button', { name: '承認' }) as HTMLButtonElement).disabled).toBe(false);
 });
-it('shows a safe persistent fetch error and offers retry', async () => {
-  state.list.mockRejectedValue(new Error('PHI fixture failure')); render(<DeletionRequestsClientPage />);
-  expect((await screen.findByRole('alert')).textContent).not.toContain('PHI');
+it('shows a safe persistent fetch error and offers retry without implying the request is missing', async () => {
+  state.list.mockRejectedValue(new Error('private fixture failure')); render(<DeletionRequestsClientPage />);
+  expect((await screen.findByRole('alert')).textContent).not.toContain('private fixture failure');
+  expect(screen.queryByText('この申請にアクセスできません')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
   state.list.mockResolvedValue({ ok: true, data: [row] }); fireEvent.click(screen.getByRole('button', { name: '再試行' }));
   await screen.findByText('Synthetic request reason');
+});
+
+it.each(['SESSION_EXPIRED', 'UNAUTHENTICATED'] as const)('offers only explicit re-login recovery when list returns %s', async code => {
+  state.list.mockResolvedValue({ ok: false, error: { code, message: '再度ログインしてください' } });
+  render(<DeletionRequestsClientPage />);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('再度ログインしてください');
+  const form = screen.getByRole('button', { name: 'ログアウトしてやり直す' }).closest('form');
+  expect(form?.getAttribute('action')).toBe('/api/auth/recover');
+  expect(form?.getAttribute('method')).toBe('post');
+  expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+  expect(screen.queryByText('この申請にアクセスできません')).toBeNull();
+  expect(state.list).toHaveBeenCalledOnce();
+});
+
+it('preserves the business error and does not offer logout for a permission denial', async () => {
+  state.list.mockResolvedValue({ ok: false, error: { code: 'FORBIDDEN', message: '削除申請を閲覧する権限がありません' } });
+  render(<DeletionRequestsClientPage />);
+  expect((await screen.findByRole('alert')).textContent).toContain('削除申請を閲覧する権限がありません');
+  expect(screen.getByRole('button', { name: '再試行' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
+  expect(screen.queryByText('この申請にアクセスできません')).toBeNull();
+});
+
+it('still renders the targeted empty state after a successful empty result', async () => {
+  state.list.mockResolvedValue({ ok: true, data: [] });
+  render(<DeletionRequestsClientPage />);
+  expect(await screen.findByText('この申請にアクセスできません')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('links an accessible request to its existing report detail', async () => {

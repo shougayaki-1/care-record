@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, AppDialog, AppTextField, DataTable, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { approveDeletionRequest, listDeletionRequests, rejectDeletionRequest } from '@/app/actions/deletionRequests';
-import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
+import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { checkManagementPermission } from '@/utils/permissions';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import type { Database } from '@/types/database.generated';
@@ -24,7 +25,7 @@ export default function DeletionRequestsClientPage() {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const [requests, setRequests] = useState<Request[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [rejecting, setRejecting] = useState<Request | null>(null);
@@ -40,11 +41,11 @@ export default function DeletionRequestsClientPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setRequests([]);
-    setError(null);
+    setLoadError(null);
     void readActionResult(listDeletionRequests(orgId, 'all', requestId)).then(rows => {
       if (!cancelled) setRequests(rows);
     }).catch(cause => {
-      if (!cancelled) setError(getActionErrorMessage(cause, '削除申請を取得できませんでした'));
+      if (!cancelled) setLoadError(cause);
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [orgId, requestId, refresh]);
@@ -72,8 +73,11 @@ export default function DeletionRequestsClientPage() {
     <InnerPageHeader icon={<DeleteOutlineIcon />} title="削除申請" />
     <PageBody>
       <Typography sx={{ mb: 2 }}>本人の申請と、権限のある事業所の申請を確認できます。</Typography>
-      {error && <Alert severity="error" action={<AppButton intent="secondary" onClick={() => setRefresh(value => value + 1)}>再試行</AppButton>}>{error}</Alert>}
-      <DataTable rows={requests} loading={loading} getRowKey={row => row.id} emptyTitle={requestId ? 'この申請にアクセスできません' : '削除申請はありません'} columns={[
+      {loadError != null && <Alert severity="error" action={needsActionRecovery(loadError)
+        ? <RecoveryLogoutButton />
+        : <AppButton intent="secondary" onClick={() => setRefresh(value => value + 1)}>再試行</AppButton>
+      }>{getActionErrorMessage(loadError, '削除申請を取得できませんでした')}</Alert>}
+      {loadError == null && <DataTable rows={requests} loading={loading} getRowKey={row => row.id} emptyTitle={requestId ? 'この申請にアクセスできません' : '削除申請はありません'} columns={[
         { key: 'date', header: '申請日時', render: row => new Date(row.requested_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) },
         { key: 'target', header: '対象記録', render: row => row.clientId ? <AppButton intent="secondary" variant="text" href={buildRecordPath(row.clientId, { reportId: row.resource_id })}>記録を確認</AppButton> : '閲覧できる記録はありません' },
         { key: 'status', header: '状態', render: row => statusLabels[row.status] ?? row.status },
@@ -82,7 +86,7 @@ export default function DeletionRequestsClientPage() {
           <AppButton intent="danger" disabled={processing} onClick={() => void decide(row, 'approve')}>承認</AppButton>
           <AppButton intent="secondary" disabled={processing} onClick={() => { setRejecting(row); setReason(''); }}>却下</AppButton>
         </Stack> : null },
-      ]} />
+      ]} />}
       {!requestId && requests.length === 200 && <Typography>最新の200件を表示しています。</Typography>}
       <AppDialog title="削除申請を却下" open={Boolean(rejecting)} loading={processing} onClose={() => { setRejecting(null); setReason(''); }} actions={<>
         <AppButton intent="secondary" disabled={processing} onClick={() => setRejecting(null)}>キャンセル</AppButton>

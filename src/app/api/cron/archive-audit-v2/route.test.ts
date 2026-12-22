@@ -65,7 +65,8 @@ describe('archive route', () => {
     } });
     expect((await GET(req)).status).toBe(200);
     expect(mocks.writer).toHaveBeenLastCalledWith(mocks.config.mock.results.at(-1)?.value, header);
-    expect(mocks.store).toHaveBeenCalledExactlyOnceWith('test', 'archive/production/', scoped);
+    expect(mocks.store).toHaveBeenCalledExactlyOnceWith('test', 'archive/production/', scoped, expect.any(Function));
+    expect(mocks.source.mock.lastCall?.[2]).toBe(mocks.store.mock.lastCall?.[3]);
     expect(mocks.run.mock.lastCall?.[4]).toEqual({ chunkFormat: 'gzip', gzipApprovedCutoverId: productionCutover });
 
     mocks.source.mockClear(); mocks.run.mockClear(); mocks.store.mockClear();
@@ -81,7 +82,7 @@ describe('archive route', () => {
     const refusedGzip = await GET(req);
     expect(refusedGzip.status).toBe(503);
     expect(await refusedGzip.json()).toEqual({ ok: false, status: 'not_configured' });
-    expect(mocks.store).toHaveBeenCalledExactlyOnceWith('test', 'archive/production/', scoped);
+    expect(mocks.store).toHaveBeenCalledExactlyOnceWith('test', 'archive/production/', scoped, expect.any(Function));
     expect(mocks.source).not.toHaveBeenCalled();
     expect(mocks.run).not.toHaveBeenCalled();
   });
@@ -143,4 +144,37 @@ describe('archive route', () => {
     expect(await response.json()).toEqual({ ok: true, critical: false, category: 'archive_current' });
     expect(mocks.source).not.toHaveBeenCalled(); expect(mocks.run).not.toHaveBeenCalled();
   });
+});
+
+it('logs only a constant stage after authentication and keeps the response generic', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    vi.stubEnv('AUDIT_ARCHIVE_STORAGE_AUTH', 'vercel-wif');
+    mocks.config.mockImplementation(() => { throw new Error('private configuration'); });
+    expect((await GET(request('wrong'))).status).toBe(401);
+    expect(log).not.toHaveBeenCalled();
+    const response = await GET(request());
+    expect(await response.json()).toEqual({ ok: false, status: 'unavailable' });
+    expect(log.mock.calls).toEqual([['[audit-writer] failure', 'archive_config']]);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it('does not report healthy after the shared deadline even if the provider returns success', async () => {
+  useProductionV2();
+  vi.stubEnv('AUDIT_ARCHIVE_STORAGE_AUTH', 'vercel-wif');
+  const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+  try {
+    mocks.health.mockImplementationOnce(async () => {
+      now.mockReturnValue(24100);
+      return { critical: false };
+    });
+    const response = await GET(request('Bearer test-only', 'production', '?mode=health'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ ok: false, status: 'incomplete' });
+    expect(mocks.source).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
 });

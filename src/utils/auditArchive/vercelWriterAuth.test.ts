@@ -4,7 +4,7 @@ import { archiveWriterOptions } from './config';
 import { type Control, type Event, type Source, encode, sha256 } from './contracts';
 import { createArchiveStore } from './gcs';
 import { loadControl, readPreservedArchive, runArchive } from './publisher';
-import { archiveWriterAuthMode, createVercelArchiveWriterAuth } from './vercelWriterAuth';
+import { archiveWriterAuthMode, createVercelArchiveWriterAuth, writerAuthStage } from './vercelWriterAuth';
 
 const clock = Date.parse('2026-12-19T15:00:00Z');
 const seconds = clock / 1000;
@@ -132,10 +132,22 @@ describe('production-only dedicated Vercel archive credential', () => {
     for (const token of [null, jwt({}, { alg: 'none' }), jwt({ iss: 'https://oidc.vercel.com' }),
       jwt({ aud: ['https://vercel.com/fixture'] }), jwt({ sub: subject.replace('production', 'preview') }),
       jwt({ owner_id: 'team_other' }), jwt({ project_id: 'prj_other' }), jwt({ environment: 'preview' }),
-      jwt({ iat: seconds + 1 }), jwt({ nbf: seconds + 1 }), jwt({ exp: seconds + 30 }), jwt({ exp: seconds + 3601 })]) {
+      jwt({ iat: seconds + 1 }), jwt({ nbf: seconds + 1 }), jwt({ exp: seconds + 30 }), jwt({ exp: seconds + 7201 }),
+      jwt({ iat: seconds - 3601, exp: seconds + 3600 }), jwt({ exp: seconds + 43200 })]) {
       expect(() => createVercelArchiveWriterAuth(scope, token, env, send, () => clock)).toThrow('not_configured');
     }
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('accepts a two-hour production Function assertion without extending downstream tokens', async () => {
+    const token = jwt({ exp: seconds + 7200 });
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(ok(stsOK)).mockResolvedValueOnce(ok(iamOK));
+    await expect(auth(send, token)(metadata)).resolves.toEqual({ authorization: 'Bearer fixture-writer' });
+    expect(JSON.parse(String(send.mock.calls[1][1]?.body)).lifetime).toBe('600s');
+
+    const tooLong = vi.fn<typeof fetch>().mockResolvedValueOnce(ok({ ...stsOK, expires_in: 3601 }));
+    await expect(auth(tooLong, token)(metadata)).rejects.toMatchObject({ category: 'unavailable' });
+    expect(tooLong).toHaveBeenCalledTimes(1);
   });
 
   it('exchanges only at fixed endpoints, requests a 600s dedicated identity, and reuses it in the same invocation', async () => {
@@ -251,4 +263,31 @@ describe('production-only dedicated Vercel archive credential', () => {
     expect(readerIdentity).toHaveBeenCalledTimes(2);
   });
 
+});
+
+describe('writer diagnostics', () => {
+  it.each([
+    [null, 'oidc_missing'], ['sensitive input', 'oidc_format'],
+    [jwt({ aud: 'private' }), 'oidc_audience'], [jwt({ nbf: undefined }), 'oidc_time_fields'],
+    [jwt({ exp: seconds }), 'oidc_time_window'], [jwt({ owner_id: 'other' }), 'oidc_identity'],
+  ] as const)('rejects before I/O with a fixed diagnostic #%#', (token, stage) => {
+    const send = vi.fn();
+    expect.assertions(3);
+    try {
+      createVercelArchiveWriterAuth(scope, token, env, send, () => clock);
+    } catch (error) {
+      expect(writerAuthStage(error)).toBe(stage);
+      expect(error).toMatchObject({ message: 'not_configured' });
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(['sts', 'iam'])('classifies %s without forwarding upstream details', async stage => {
+    const send = vi.fn().mockRejectedValue(new Error('private upstream message'));
+    if (stage === 'iam') send.mockResolvedValueOnce(ok(stsOK));
+    const failure = await auth(send)(metadata).catch(error => error);
+    expect(writerAuthStage(failure)).toBe(stage);
+    expect(failure.message).toBe('unavailable');
+    expect(writerAuthStage({ stage: 'private input' })).toBeUndefined();
+  });
 });

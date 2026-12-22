@@ -54,9 +54,12 @@ function McpShiftCancelSettingsForOrg({ organizationId }: { organizationId: stri
     setSaving(true);
     try {
       await readActionResult(setMcpShiftCancelControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AIシフト取消・論理削除を有効にしました' : 'AIシフト取消・論理削除を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

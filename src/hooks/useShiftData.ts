@@ -21,6 +21,14 @@ export type ShiftDateRange = {
     end: Date;
 };
 
+type ShiftListFailure = { scopeKey: string; cause: unknown; range: ShiftDateRange };
+
+function shiftListScope(orgId: string | undefined, tab: TabId, staffId: string, clientId: string, ownStaffId: string | null) {
+    return JSON.stringify([orgId, tab,
+        tab === 'byStaff' ? staffId : tab === 'myShift' ? ownStaffId : null,
+        tab === 'byClient' ? clientId : null]);
+}
+
 type UseShiftDataParams = {
     currentOrg: { id: string; role: string; effectivePermissions: RolePermissions } | null;
     userId: string | null;
@@ -60,6 +68,9 @@ export const useShiftData = ({
 
     const currentUserId = userId ?? '';
     const [currentStaffId, setCurrentStaffId] = useState<string | null>(null);
+    const [failedShiftRead, setFailedShiftRead] = useState<ShiftListFailure | null>(null);
+    const shiftListFailure = failedShiftRead?.scopeKey === shiftListScope(currentOrg?.id, activeTab, selectedStaffId, selectedClientId, currentStaffId)
+        ? failedShiftRead : null;
     const [unsyncedState, setUnsyncedState] = useState<{ orgId?: string; status: ShiftFetchStatus; count: number | null }>({ status: 'loading', count: null });
     const [masterState, setMasterState] = useState<{ orgId?: string; status: ShiftFetchStatus }>({ status: 'loading' });
     const masterDataStatus = masterState.orgId === currentOrg?.id ? masterState.status : 'loading';
@@ -93,6 +104,7 @@ export const useShiftData = ({
             setPatterns([]);
             setRawShifts([]);
             setEvents([]);
+            setFailedShiftRead(null);
             setUnsyncedState({ orgId: currentOrg?.id, status: 'loading', count: null });
             setMasterState({ orgId: currentOrg?.id, status: 'loading' });
         });
@@ -223,6 +235,8 @@ export const useShiftData = ({
         }
         if (!isBackground) setInitialLoading(true);
         setIsFetching(true);
+        setFailedShiftRead(null);
+        const requestedScope = shiftListScope(currentOrg.id, tab, selectedStaffIdRef.current, selectedClientIdRef.current, currentStaffIdRef.current);
 
         // 取得が複数同時に走った際、古い月のレスポンスが後着して
         // 新しい月の表示を上書きしないよう、最新リクエストだけ反映する
@@ -262,7 +276,11 @@ export const useShiftData = ({
         } catch (error) {
             if (isStale()) return;
             console.error(error);
-            showToast(getActionErrorMessage(error, 'データの取得に失敗しました'), 'error');
+            if (tab === 'patterns') {
+                showToast(getActionErrorMessage(error, 'データの取得に失敗しました'), 'error');
+            } else {
+                setFailedShiftRead({ scopeKey: requestedScope, cause: error, range: targetRange });
+            }
         } finally {
             if (!isStale()) {
                 setInitialLoading(false);
@@ -270,6 +288,11 @@ export const useShiftData = ({
             }
         }
     }, [currentOrg, showToast, calendarRef, fetchPatterns, getShiftFilter, fetchUnsyncedCount, isCurrentFetch, nextFetch]);
+
+    const retryShiftList = useCallback(async () => {
+        if (!shiftListFailure || isFetching) return;
+        await fetchData(true, shiftListFailure.range);
+    }, [fetchData, isFetching, shiftListFailure]);
 
     useEffect(() => {
         queueMicrotask(() => {
@@ -311,6 +334,8 @@ export const useShiftData = ({
         unsyncedCount,
         unsyncedCountStatus,
         masterDataStatus,
+        shiftListFailure,
+        retryShiftList,
         setUnsyncedCount,
         fetchData,
         fetchMasterData,

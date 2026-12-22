@@ -1,5 +1,5 @@
 import type { LaborPremiumType } from './laborPremium';
-import { aggregateByTab, type AggregatedData, type PremiumComparison } from './statisticsAggregation';
+import { aggregateByTab, type AggregatedData, type AggregatedRow, type PremiumComparison } from './statisticsAggregation';
 
 export type OvertimeReferenceMinutes = {
   daily: { planned: number; actual: number };
@@ -31,6 +31,36 @@ function isRegularDualThreshold(type: LaborPremiumType): boolean {
       && type.variable_overtime_period);
 }
 
+function withStaffPreviewDisplayOrdinals(data: AggregatedData, enabled: boolean | undefined): AggregatedData {
+  if (!enabled) return data;
+
+  const groups = new Map<string, AggregatedRow[]>();
+  for (const row of data.rows) {
+    if (row.staffIdentity !== 'resolved') continue;
+    // Match ordinary HTML whitespace collapse without changing the name or identity.
+    const displayedName = row.name.replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, '');
+    const group = groups.get(displayedName);
+    if (group) group.push(row);
+    else groups.set(displayedName, [row]);
+  }
+
+  const changedOrdinals = new Map<AggregatedRow, number>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.forEach((row, index) => {
+      if (row.sameNameIndex !== index + 1) changedOrdinals.set(row, index + 1);
+    });
+  }
+  if (changedOrdinals.size === 0) return data;
+  return {
+    ...data,
+    rows: data.rows.map(row => {
+      const sameNameIndex = changedOrdinals.get(row);
+      return sameNameIndex === undefined ? row : { ...row, sameNameIndex };
+    }),
+  };
+}
+
 /**
  * Use the regular period grouping and independent single-threshold calculations
  * for reference display only. Strip the display-only IDs before returning the
@@ -44,7 +74,7 @@ export function aggregateStatisticsForDisplay(input: Parameters<typeof aggregate
   if (regularDualTypes.length === 0) {
     const { byStaff, byClient } = aggregateByTab(input);
     return {
-      byStaff: { data: byStaff, overtimeReference: null },
+      byStaff: { data: withStaffPreviewDisplayOrdinals(byStaff, input.staffIdentityPreview), overtimeReference: null },
       byClient: { data: byClient, overtimeReference: null },
     };
   }
@@ -102,7 +132,7 @@ export function aggregateStatisticsForDisplay(input: Parameters<typeof aggregate
 
   return {
     byStaff: {
-      data: { ...byStaff, premiumComparisonPerStaff },
+      data: { ...withStaffPreviewDisplayOrdinals(byStaff, input.staffIdentityPreview), premiumComparisonPerStaff },
       overtimeReference: { byStaff: byStaffReference, totals },
     },
     byClient: { data: byClient, overtimeReference: null },

@@ -2,7 +2,7 @@
 
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert, Box, Chip, Divider, Stack, TextField, Typography,
   MenuItem,
@@ -24,11 +24,51 @@ import { normalizePermissions } from '@/utils/permissions';
 
 const EMPTY_PAGE: { records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] } = { records: [], staffOptions: [] };
 
+const jstDate = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric',
+});
+const jstStartTime = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', hourCycle: 'h23', hour: 'numeric', minute: '2-digit', second: '2-digit',
+});
+const jstEndTime = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+});
+
+function parseStoredInstant(value: string | null | undefined): Date | null {
+  // Without the stored UTC offset, Date would silently use the device's time zone.
+  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function formatInternalWorkRange(startAt: string, endAt: string): string {
+  const start = parseStoredInstant(startAt);
+  const end = parseStoredInstant(endAt);
+  const startDay = start ? jstDate.format(start) : null;
+  const endDay = end ? jstDate.format(end) : null;
+  const startLabel = start ? `${startDay} ${jstStartTime.format(start)}` : '—';
+  const endLabel = end ? `${startDay === endDay ? '' : `${endDay} `}${jstEndTime.format(end)}` : '—';
+  return `${startLabel} 〜 ${endLabel}`;
+}
+
+function currentJstMonth(): string {
+  const { year, month } = Object.fromEntries(jstDate.formatToParts(new Date()).map(
+    ({ type, value }) => [type, value],
+  ));
+  return `${year}-${month.padStart(2, '0')}`;
+}
+
 function monthRange(month: string) {
-  const [year, mon] = month.split('-').map(Number);
-  const start = new Date(year, mon - 1, 1, 0, 0, 0, 0);
-  const end = new Date(year, mon, 0, 23, 59, 59, 999);
-  return { start: start.toISOString(), end: end.toISOString() };
+  // Do calendar arithmetic in UTC, then interpret the month as Japanese business time.
+  const jstOffsetMs = 9 * 60 * 60 * 1000;
+  const monthStart = new Date(`${month}-01T00:00:00.000Z`);
+  const nextMonthStart = new Date(monthStart);
+  nextMonthStart.setUTCMonth(nextMonthStart.getUTCMonth() + 1);
+  return {
+    start: new Date(monthStart.getTime() - jstOffsetMs).toISOString(),
+    // Preserve the read action's existing inclusive millisecond boundary.
+    end: new Date(nextMonthStart.getTime() - jstOffsetMs - 1).toISOString(),
+  };
 }
 
 function statusChip(status: InternalWorkRecord['status']) {
@@ -40,8 +80,7 @@ function statusChip(status: InternalWorkRecord['status']) {
 export default function InternalWorkPage() {
   const { currentOrg, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
-  const now = useMemo(() => new Date(), []);
-  const [targetMonth, setTargetMonth] = useState(() => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+  const [targetMonth, setTargetMonth] = useState(currentJstMonth);
   const [selectedStaffId, setSelectedStaffId] = useState('all');
   const [openDialog, setOpenDialog] = useState(false);
   const internalWorkPermissions = normalizePermissions(currentOrg?.effectivePermissions).internalWork;
@@ -111,7 +150,7 @@ export default function InternalWorkPage() {
                         {statusChip(record.status)}
                       </Stack>
                       <Typography variant="body2" color="text.secondary">
-                        {new Date(record.start_at).toLocaleString('ja-JP')} 〜 {new Date(record.end_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}
+                        {formatInternalWorkRange(record.start_at, record.end_at)}
                       </Typography>
                       {canViewAll && (
                         <Typography variant="caption" color="text.secondary">

@@ -1,6 +1,8 @@
 'use client';
 
 import { AppButton } from '@/components/ui';
+import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
+import { getActionErrorMessage, needsActionRecovery } from '@/utils/actionResult';
 import { Alert } from '@/components/ui/mui';
 import type { ShiftFetchStatus as FetchStatus } from '@/hooks/useShiftData';
 
@@ -10,10 +12,20 @@ type Props = {
     showCount: boolean;
     onRetryMaster: () => void;
     onRetryCount: () => void;
+    shiftListFailure?: { cause: unknown } | null;
+    onRetryShiftList?: () => void;
 };
 
-export function ShiftFetchStatus({ masterStatus, countStatus, showCount, onRetryMaster, onRetryCount }: Props) {
+export function ShiftFetchStatus({ masterStatus, countStatus, showCount, onRetryMaster, onRetryCount, shiftListFailure, onRetryShiftList }: Props) {
     return <>
+        {shiftListFailure && (
+            <Alert severity="error" sx={{ mb: 2 }} action={needsActionRecovery(shiftListFailure.cause)
+                ? <RecoveryLogoutButton />
+                : <AppButton size="small" intent="secondary" onClick={onRetryShiftList}>シフトを再試行</AppButton>}>
+                シフトを取得できませんでした。最新の予定は未確認です。
+                {getActionErrorMessage(shiftListFailure.cause, '')}
+            </Alert>
+        )}
         {masterStatus !== 'success' && (
             <Alert severity={masterStatus === 'error' ? 'error' : 'info'} sx={{ mb: 2 }}
                 action={masterStatus === 'error' ? <AppButton size="small" intent="secondary" onClick={onRetryMaster}>マスタを再試行</AppButton> : undefined}>

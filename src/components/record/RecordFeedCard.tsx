@@ -12,7 +12,7 @@ export function RecordFeedCard({ item, onSelect }: { item: RecordFeedItem; onSel
     <Box sx={{ minWidth: 0 }}>
       <Box display="flex" alignItems="center" gap={1} mb={0.5} flexWrap="wrap">
         <AccessTimeIcon fontSize="small" color="action" />
-        <Typography variant="body2" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{new Date(item.startAt).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Typography>
+        <Typography variant="body2" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{new Date(item.startAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</Typography>
         <StatusChip label={item.kind === 'ai_submission' ? '送信済み・管理者確認待ち' : getReportStatusLabel(item.status)} tone={getReportStatusChipColor(item.status)} size="small" sx={{ height: 20, fontSize: '0.7rem' }} />
       </Box>
       <Typography variant="h6" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{item.title}</Typography>
