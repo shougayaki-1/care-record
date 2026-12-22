@@ -2,7 +2,10 @@ import 'server-only';
 import { z } from 'zod';
 import { ArchiveFailure, digest, encode, refSchema, requireActive, requireCondition, sha256, type ObjectRef } from '@/utils/auditArchive/contracts';
 import { createArchiveStore } from '@/utils/auditArchive/gcs';
-import type { ScheduledReceiptReviewSources } from './scheduledReceiptService';
+import {
+  reviewScheduledVerificationReceipt, scheduledReceiptReviewApprovalSchema,
+  type ScheduledReceiptReviewOptions, type ScheduledReceiptReviewSources,
+} from './scheduledReceiptService';
 
 const maxProofBytes = 16 * 1024;
 const principal = z.string().regex(/^[a-z][a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/);
@@ -16,6 +19,10 @@ const bindingSchema = z.strictObject({
   issuerPrincipal: principal,
   readerPrincipal: principal,
   approvedCreateEvidenceDigest: digest,
+});
+const combinedApprovalSchema = scheduledReceiptReviewApprovalSchema.extend({
+  ...bindingSchema.shape,
+  version: z.literal('audit-scheduled-gcs-receipt-review:1'),
 });
 const evidenceSchema = bindingSchema.omit({ readerPrincipal: true, approvedCreateEvidenceDigest: true }).extend({
   schema: z.literal('audit-gcs-fresh-create-evidence:1'),
@@ -116,4 +123,43 @@ export function createScheduledGcsReceiptReadback(bindingInput: unknown, authori
       };
     },
   };
+}
+
+type ReviewInputs = Omit<ScheduledReceiptReviewSources, keyof Ports>;
+
+/** Scoped review for a host which already authenticates the complete approval,
+ * the create-only evidence provider, and the independent reader. Bind both halves
+ * of the review to a single approval and an exact attempt; never infer identity or
+ * a successful verification run, provision credentials, or activate an operation. */
+export async function reviewScheduledGcsVerificationReceipt(
+  approvalInput: unknown,
+  inputs: ReviewInputs | undefined,
+  authorities: ReadbackAuthorities | undefined,
+  options?: Pick<ScheduledReceiptReviewOptions, 'signal' | 'budgetMs'>,
+) {
+  const approval = combinedApprovalSchema.safeParse(approvalInput);
+  const notConfigured = { status: 'not_configured', activation: 'not_authorized' } as const;
+  if (!approval.success || !inputs || !authorities) return notConfigured;
+
+  const {
+    environment, cutoverId, bucket, issuerPrincipal, readerPrincipal, runId, attempt, approvedCreateEvidenceDigest,
+    control, recomputeSettings, approvedWindowDigest, approvedHistoryDigest, approvedContextDigest,
+  } = approval.data;
+  if (issuerPrincipal === readerPrincipal || !bucket.includes(`-${environment}-`)) return notConfigured;
+
+  const ports = createScheduledGcsReceiptReadback({
+    environment, cutoverId, bucket, issuerPrincipal, readerPrincipal, runId, attempt, approvedCreateEvidenceDigest,
+  }, authorities);
+
+  return reviewScheduledVerificationReceipt({
+    version: 'audit-scheduled-receipt-review:1',
+    environment, cutoverId, bucket, issuerPrincipal, readerPrincipal, control, recomputeSettings,
+    approvedWindowDigest, approvedHistoryDigest, approvedContextDigest,
+  }, {
+    fetchProof: (kind, signal) => inputs.fetchProof(kind, signal),
+    archive: inputs.archive,
+    snapshot: inputs.snapshot,
+    verifyFreshCreation: ports.verifyFreshCreation,
+    connectIndependentReader: ports.connectIndependentReader,
+  }, { ...options, expectedAttempt: { runId, attempt } });
 }

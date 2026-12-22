@@ -11,7 +11,7 @@ const maxProofBytes = 16 * 1024;
 const maxBudgetMs = 30_000;
 const pin = refSchema.strict();
 const principal = z.string().regex(/^[a-z][a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/);
-const approvalSchema = z.strictObject({
+export const scheduledReceiptReviewApprovalSchema = z.strictObject({
   version: z.literal('audit-scheduled-receipt-review:1'),
   environment: z.enum(['staging', 'production']),
   cutoverId: z.uuid(),
@@ -68,6 +68,12 @@ function samePin(left: ObjectRef, right: ObjectRef) {
     && left.size === right.size && left.digest === right.digest;
 }
 
+export type ScheduledReceiptReviewOptions = {
+  signal?: AbortSignal;
+  budgetMs?: number;
+  expectedAttempt?: Readonly<{ runId: string; attempt: string }>;
+};
+
 const noActivation = { activation: 'not_authorized' } as const;
 const incomplete = { status: 'incomplete', ...noActivation } as const;
 
@@ -77,13 +83,14 @@ const incomplete = { status: 'incomplete', ...noActivation } as const;
  * This service does not authorize activation, provision clients or write data. */
 export async function reviewScheduledVerificationReceipt(
   approvalInput: unknown, sources: ScheduledReceiptReviewSources | undefined,
-  { signal: parent, budgetMs = maxBudgetMs }: { signal?: AbortSignal; budgetMs?: number } = {},
+  { signal: parent, budgetMs = maxBudgetMs, expectedAttempt }: ScheduledReceiptReviewOptions = {},
 ) {
-  const approval = approvalSchema.safeParse(approvalInput);
+  const approval = scheduledReceiptReviewApprovalSchema.safeParse(approvalInput);
   if (!approval.success || !sources || !Number.isInteger(budgetMs) || budgetMs < 2 || budgetMs > maxBudgetMs) {
     return { status: 'not_configured', ...noActivation } as const;
   }
   const approved = approval.data;
+  const attemptPin = expectedAttempt ? { ...expectedAttempt } : undefined;
   const deadline = Date.now() + budgetMs;
   try {
     const result = await withinDeadline(async signal => {
@@ -115,7 +122,8 @@ export async function reviewScheduledVerificationReceipt(
       requireCondition(bytes.equals(encode(context)) && context.run.environment === approved.environment
         && context.cutoverId === approved.cutoverId && samePin(context.control, approved.control)
         && context.bucket === approved.bucket && context.issuerPrincipal === approved.issuerPrincipal
-        && context.readerPrincipal === approved.readerPrincipal);
+        && context.readerPrincipal === approved.readerPrincipal
+        && (!attemptPin || (context.run.runId === attemptPin.runId && context.run.attempt === attemptPin.attempt)));
 
       const checked = await inspectScheduledSuccessEvidence({
         windowProof, historyProof, context, expectedEnvironment: approved.environment, settingsPin: approved.recomputeSettings,

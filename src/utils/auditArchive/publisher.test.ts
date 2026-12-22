@@ -744,9 +744,9 @@ describe('weekly verifier proposed success receipt contract', () => {
     expect(noReceiptWrite).not.toHaveBeenCalled();
   });
 
-  it('connects the review service to the scoped GCS readback adapter with a separately pinned create exchange', async () => {
+  it('reviews a GCS receipt by a single approval which pins the exact attempt and its create exchange', async () => {
     const f = await createScheduledReviewFixture();
-    const { createScheduledGcsReceiptReadback } = await import('@/utils/auditVerification/scheduledGcsReceiptReadback');
+    const { reviewScheduledGcsVerificationReceipt } = await import('@/utils/auditVerification/scheduledGcsReceiptReadback');
     const { environment, cutoverId, bucket, issuerPrincipal, readerPrincipal } = f.approval;
     const { runId, attempt } = f.context.run;
     const { name, generation, size, digest } = f.receipt.ref;
@@ -757,13 +757,14 @@ describe('weekly verifier proposed success receipt contract', () => {
       response: { status: 200, createdAt: f.context.completedAt, ref: { name, generation, size, digest } },
     });
     const authorizer = vi.fn(async () => ({}));
-    const adapter = createScheduledGcsReceiptReadback({
-      environment, cutoverId, runId, attempt, bucket, issuerPrincipal, readerPrincipal,
+    const gcsApproval = {
+      ...f.approval, version: 'audit-scheduled-gcs-receipt-review:1', runId, attempt,
       approvedCreateEvidenceDigest: sha256(createEvidence),
-    }, {
-      async readApprovedCreateEvidence() { return createEvidence; },
-      async openAttestedReader() { return { effectivePrincipal:readerPrincipal, bucket, authorizeRead:authorizer }; },
-    });
+    };
+    const authorities = {
+      readApprovedCreateEvidence: vi.fn(async () => createEvidence),
+      openAttestedReader: vi.fn(async () => ({ effectivePrincipal:readerPrincipal, bucket, authorizeRead:authorizer })),
+    };
     const request = vi.fn(async (input: URL, init: RequestInit) => {
       const url = new URL(input);
       expect(url.origin).toBe('https://storage.googleapis.com');
@@ -784,12 +785,48 @@ describe('weekly verifier proposed success receipt contract', () => {
     });
     vi.stubGlobal('fetch', request);
     try {
-      await expect(f.reviewScheduledVerificationReceipt(f.approval,{ ...f.sources(), ...adapter }))
+      const sources = f.sources();
+      await expect(reviewScheduledGcsVerificationReceipt(gcsApproval,sources,authorities))
         .resolves.toEqual({status:'verified_current_receipt',activation:'not_authorized'});
+      expect(f.runsChecked()).toEqual({snapshotBegins:1,recomputations:2});
+      expect(sources.verifyFreshCreation).not.toHaveBeenCalled();
+      expect(sources.connectIndependentReader).not.toHaveBeenCalled();
+      expect(authorities.readApprovedCreateEvidence).toHaveBeenCalledOnce();
+      expect(authorities.openAttestedReader).toHaveBeenCalledOnce();
       expect(authorizer).toHaveBeenCalled();
       expect(request.mock.calls.some(([url]) => url.pathname.endsWith(encodeURIComponent(name))
         && url.searchParams.get('generation') === generation)).toBe(true);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('does not admit an older approved context for another scheduled attempt', async () => {
+    const f = await createScheduledReviewFixture();
+    const { reviewScheduledGcsVerificationReceipt } = await import('@/utils/auditVerification/scheduledGcsReceiptReadback');
+    const sources = f.sources();
+    const page = vi.spyOn(sources.snapshot,'page');
+    const archiveRead = vi.spyOn(sources.archive,'read');
+    const authorities = { readApprovedCreateEvidence:vi.fn(), openAttestedReader:vi.fn() };
+    await expect(reviewScheduledGcsVerificationReceipt({
+      ...f.approval, version: 'audit-scheduled-gcs-receipt-review:1',
+      runId:f.context.run.runId, attempt:'2', approvedCreateEvidenceDigest:sha256(f.receipt.bytes),
+    }, sources, authorities)).resolves.toEqual({status:'mismatch',activation:'not_authorized'});
+    expect(sources.fetchProof).toHaveBeenCalledTimes(3);
+    expect(page).not.toHaveBeenCalled();
+    expect(archiveRead).not.toHaveBeenCalled();
+    expect(authorities.readApprovedCreateEvidence).not.toHaveBeenCalled();
+    expect(authorities.openAttestedReader).not.toHaveBeenCalled();
+  });
+
+  it('does not consult connectors without a complete approved GCS review scope', async () => {
+    const f = await createScheduledReviewFixture();
+    const { reviewScheduledGcsVerificationReceipt } = await import('@/utils/auditVerification/scheduledGcsReceiptReadback');
+    const sources = f.sources();
+    const authorities = { readApprovedCreateEvidence:vi.fn(), openAttestedReader:vi.fn() };
+    await expect(reviewScheduledGcsVerificationReceipt(f.approval,sources,authorities))
+      .resolves.toEqual({status:'not_configured',activation:'not_authorized'});
+    expect(sources.fetchProof).not.toHaveBeenCalled();
+    expect(authorities.readApprovedCreateEvidence).not.toHaveBeenCalled();
+    expect(authorities.openAttestedReader).not.toHaveBeenCalled();
   });
 
   it('will not make settings, pins, unchecked issuance or an unconfirmed reader count as a success', async () => {
