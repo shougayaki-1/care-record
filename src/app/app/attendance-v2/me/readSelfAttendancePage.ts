@@ -22,14 +22,14 @@ export type CurrentSelfAttendanceScope = Readonly<{
 
 type ScopedSnapshot = Readonly<{
   binding: CurrentSelfAttendanceScope;
-  snapshotVersion: string;
+  snapshotVersion: number;
   snapshot: SelfAttendanceSourceSnapshot;
 }>;
 
 type CurrentReceipt = Readonly<{
   binding: CurrentSelfAttendanceScope;
   period: Request['period'];
-  snapshotVersion: string;
+  snapshotVersion: number;
   currentRevisions: Decision['currentRevisions'];
 }>;
 
@@ -94,7 +94,7 @@ export async function readSelfAttendancePage(
     if (!binding) return unavailable;
     const period = Object.freeze({ ...month.period });
     const response = await reads.readScopedPeriod(binding, period);
-    if (!response || !sameBinding(response.binding, binding) || !validKey(response.snapshotVersion) ||
+    if (!response || !sameBinding(response.binding, binding) || !version(response.snapshotVersion) ||
       !response.snapshot || !samePeriod(response.snapshot.period, period) ||
       !exactScope(response.snapshot.scope, binding.scope)) return unavailable;
 
