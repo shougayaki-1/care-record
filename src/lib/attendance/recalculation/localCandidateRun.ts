@@ -53,6 +53,11 @@ type Disposition = Readonly<{ outcome: Outcome; outputRevision?: string }>;
 const held = (key: string, ...reasons: HeldReason[]): Disposition =>
   ({ outcome: { key, status: 'held', reasons } });
 
+function isDependencyIssue(reason: string): reason is DependencyIssue {
+  return reason === 'missing' || reason === 'contradictory' || reason === 'read-failed' ||
+    reason === 'coverage-unproved' || reason === 'scope-unavailable';
+}
+
 function activeMode(mode: Mode | undefined): mode is ActiveMode {
   return mode === 'comparison' || mode === 'formal';
 }
@@ -110,9 +115,7 @@ async function read(
 
   const readiness = assessRecalculationReadiness({ mode, current, candidate: null });
   if (readiness.state === 'held') {
-    const issues = readiness.reasons.filter((reason): reason is DependencyIssue =>
-      reason === 'missing' || reason === 'contradictory' || reason === 'read-failed' ||
-      reason === 'coverage-unproved' || reason === 'scope-unavailable');
+    const issues = readiness.reasons.filter(isDependencyIssue);
     if (issues.length) return held(key, ...issues);
   }
   return { current };
@@ -169,10 +172,12 @@ async function calculateOne(
   });
   const readiness = assessRecalculationReadiness({ mode, current: after.current, candidate: observed });
   if (continuity.state === 'held' || readiness.state === 'held') {
-    const changed = [continuity, readiness].some((check) =>
-      check.state === 'held' && check.reasons.includes('stale'),
-    );
-    return changed ? { outcome: { key, status: 'stale' } } : held(key, 'coverage-unproved');
+    const reasons = new Set([continuity, readiness].flatMap((check) =>
+      check.state === 'held' ? check.reasons : [],
+    ));
+    if (reasons.has('stale')) return { outcome: { key, status: 'stale' } };
+    const issues = [...reasons].filter(isDependencyIssue).sort();
+    return issues.length ? held(key, ...issues) : held(key, 'coverage-unproved');
   }
   return {
     outcome: {

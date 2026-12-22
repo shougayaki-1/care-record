@@ -177,6 +177,30 @@ describe('local recalculation pass', () => {
     },
   );
 
+  it.each(['missing', 'contradictory', 'read-failed', 'scope-unavailable'] as const)(
+    'preserves %s from the computed candidate even when current evidence is complete',
+    async (kind) => {
+      const result = await runLocalRecalculationCandidates(input(), {
+        readCurrent: async (node) => evidence(node),
+        calculate: async (node) => {
+          const facts = computed(node);
+          if (node.key !== day.key) return facts;
+          const { candidate } = facts;
+          return {
+            ...facts,
+            candidate: {
+              ...candidate,
+              snapshot: { ...candidate.snapshot, evidence: [{ key: 'source', kind }] },
+            },
+          };
+        },
+      });
+      expect(result).toMatchObject({ outcomes: [
+        held(week.key, 'dependency-blocked'), success(anotherDay.key), held(day.key, kind),
+      ] });
+    },
+  );
+
   it('holds provider failures and mismatched scope without handing off the candidate', async () => {
     for (const scenario of ['read-failed', 'scope-unavailable'] as const) {
       const result = await runLocalRecalculationCandidates(input(), {
