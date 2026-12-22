@@ -104,6 +104,9 @@ export default function StatisticsPage() {
     const overtimeReference = tabIndex === 0 && !isAggregatedStale ? deferredDisplay.overtimeReference : null;
     // Wait until the visible rows and current filter/column metadata agree.
     const summaryLoading = loading || isPending || isAggregatedStale;
+    const heldPlannedShiftCount = showStaffIdentityPreview && !summaryLoading
+        ? visibleAggregatedData.heldPlannedShiftCount ?? 0
+        : 0;
     const canExport = tabIndex < 2 && !showStaffIdentityPreview && !summaryLoading
         && visibleAggregatedData.rows.length > 0;
 
@@ -166,7 +169,7 @@ export default function StatisticsPage() {
         item.reportId && item.clientId
             ? `/app/record/${item.clientId}?reportId=${item.reportId}`
             : item.shiftId && item.clientId
-                ? `/app/record/${item.clientId}?shiftId=${item.shiftId}`
+                ? `/app/record/${item.clientId}?shiftId=${item.shiftId}${item.segmentId ? `&segmentId=${encodeURIComponent(item.segmentId)}` : ''}`
                 : null
     );
 
@@ -246,6 +249,13 @@ export default function StatisticsPage() {
                     </Alert>
                 )}
 
+                {heldPlannedShiftCount > 0 && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                        予定を確認できないシフトが{heldPlannedShiftCount}件あります。該当する予定・差異・割増は保留です。
+                        確認できた予定と実績は引き続き表示します。
+                    </Alert>
+                )}
+
                 {tabIndex < 2 && !summaryLoading && (
                     <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 2, boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
                         <Stack direction={{ xs: 'column', md: 'row' }} spacing={{ xs: 1.5, md: 2 }} alignItems={{ xs: 'stretch', md: 'center' }} justifyContent="space-between">
@@ -254,18 +264,18 @@ export default function StatisticsPage() {
                                 <Typography variant="caption" color="text.secondary">選択月に重なる時間だけで集計しています</Typography>
                             </Box>
                             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                                <Chip size="small" color="default" variant="outlined" label={`予定 ${aggregatedTotals.plannedHours.toFixed(2)}h`} />
+                                <Chip size="small" color="default" variant="outlined" label={`予定 ${aggregatedTotals.plannedHours.toFixed(2)}h${heldPlannedShiftCount > 0 ? '（確認済み分）' : ''}`} />
                                 <Chip size="small" color="primary" label={`実績 ${aggregatedTotals.actualHours.toFixed(2)}h`} />
-                                <Chip
+                                {heldPlannedShiftCount === 0 && <Chip
                                     size="small"
                                     color={Math.abs(aggregatedTotals.actualHours - aggregatedTotals.plannedHours) >= 0.01 ? 'warning' : 'default'}
                                     variant="outlined"
                                     label={`差異 ${(aggregatedTotals.actualHours - aggregatedTotals.plannedHours) >= 0 ? '+' : ''}${(aggregatedTotals.actualHours - aggregatedTotals.plannedHours).toFixed(2)}h`}
-                                />
+                                />}
                                 <Chip size="small" variant="outlined" label={`サービス ${aggregatedTotals.serviceHours.toFixed(1)}h`} />
                                 <Chip size="small" variant="outlined" label={`移動 ${aggregatedTotals.travelHours.toFixed(1)}h`} />
                                 {tabIndex === 0 && aggregatedTotals.internalHours > 0 && <Chip size="small" variant="outlined" label={`内勤 ${aggregatedTotals.internalHours.toFixed(1)}h`} />}
-                                {tabIndex === 0 && premiumTypes.map((type) => {
+                                {tabIndex === 0 && heldPlannedShiftCount === 0 && premiumTypes.map((type) => {
                                     const premium = premiumTotals[type.id] ?? { planned: 0, actual: 0, diff: 0 };
                                     return (
                                         <Chip
@@ -279,7 +289,7 @@ export default function StatisticsPage() {
                                 })}
                             </Stack>
                         </Stack>
-                        {overtimeReference && visibleAggregatedData.rows.length > 0 && (
+                        {overtimeReference && heldPlannedShiftCount === 0 && visibleAggregatedData.rows.length > 0 && (
                             <OvertimeReferenceSummary premiumTypes={premiumTypes} totals={overtimeReference.totals} />
                         )}
                     </Paper>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { getStatisticsData } from '@/app/actions/statistics';
 
@@ -250,6 +250,81 @@ describe('statistics CSV UI snapshot', () => {
         expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
         expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
         expect(aggregateCalls).toHaveBeenCalledTimes(aggregationsAfterPreview);
+    });
+
+    it('uses the authorized segment assignment and exact record link only in the staff ID preview', async () => {
+        const initial = fixture('同名', '利用者A', '2026-12', true);
+        if (!initial.ok) throw new Error('synthetic fixture must succeed');
+        const shift = initial.data.shiftsWithLinks[0];
+        shift.end_at = '2026-12-04T07:00:00Z';
+        shift.shift_staffs.push({ staff_id: 'staff-b', staffs: { name: '同名' } });
+        shift.shift_segments = [
+            { id: 'seg-a', sort_order: 0, start_at: shift.start_at, end_at: '2026-12-04T05:00:00Z',
+                service_type: null, shift_segment_staffs: [{ staff_id: 'staff', staff: { name: '同名' } }], reports: [] },
+            { id: 'seg-b', sort_order: 1, start_at: '2026-12-04T05:00:00Z', end_at: shift.end_at,
+                service_type: null, shift_segment_staffs: [{ staff_id: 'staff-b', staff: { name: '同名' } }], reports: [] },
+        ];
+        mocks.getStatisticsData.mockResolvedValue(initial);
+        render(<StatisticsPage />);
+
+        const toggle = await screen.findByRole('button', { name: '職員ID別の試算' });
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        clickExport();
+        const legacyCsv = `﻿${csvHeader}
+"同名",8.00,0.00,0.00,0.00,0.00,-8.00,0,0`;
+        expect(await bytes(files[0].blob)).toBe(legacyCsv);
+
+        fireEvent.click(toggle);
+        expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
+        await screen.findByText('予定 4.00h');
+        for (const [index, segment] of ['seg-a', 'seg-b'].entries()) {
+            const names = await screen.findAllByText(`同名（同名 ${index + 1}）`);
+            expect(names).toHaveLength(2); // Both table and compact card.
+            const cell = names.find(node => node.closest('td'))!.closest('td')!;
+            fireEvent.click(within(cell).getByRole('button', { name: '担当明細を開く' }));
+            const detailLinks = await screen.findAllByRole('link', { name: '実績作成' });
+            expect(detailLinks.some(link => link.getAttribute('href') === `/app/record/client?shiftId=shift&segmentId=${segment}`)).toBe(true);
+            fireEvent.click(within(cell).getByRole('button', { name: '担当明細を閉じる' }));
+            await waitFor(() => expect(screen.queryAllByRole('link', { name: '実績作成' })).toHaveLength(0));
+        }
+
+        fireEvent.click(toggle);
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        clickExport();
+        expect(await bytes(files[1].blob)).toBe(legacyCsv);
+        expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
+    });
+
+    it('labels a malformed segment plan as held without blocking other staff or the legacy CSV', async () => {
+        const initial = fixture('保留職員', '利用者A', '2026-12', true);
+        if (!initial.ok) throw new Error('synthetic fixture must succeed');
+        const shift = initial.data.shiftsWithLinks[0];
+        shift.shift_segments = [{
+            id: 'outside', sort_order: 0, start_at: shift.start_at, end_at: '2026-12-04T06:00:00Z',
+            service_type: null, shift_segment_staffs: [{ staff_id: 'staff', staff: { name: '保留職員' } }], reports: [],
+        }];
+        initial.data.shiftsWithLinks.push({
+            ...shift, id: 'other', shift_segments: [],
+            shift_staffs: [{ staff_id: 'other-staff', staffs: { name: '確認済職員' } }],
+        });
+        mocks.getStatisticsData.mockResolvedValue(initial);
+        render(<StatisticsPage />);
+        const toggle = await screen.findByRole('button', { name: '職員ID別の試算' });
+
+        fireEvent.click(toggle);
+        expect(await screen.findByText(/予定を確認できないシフトが1件/)).toBeTruthy();
+        expect(screen.getAllByText('保留')).toHaveLength(2);
+        expect(screen.getAllByText('確認済職員')).toHaveLength(2);
+        expect(screen.getByText('予定 2.00h（確認済み分）')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('tab', { name: '利用者別' }));
+        expect(await screen.findByText('予定 4.00h')).toBeTruthy();
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        clickExport();
+        expect(await bytes(files[0].blob)).toBe(`﻿${csvHeader}
+"利用者A",4.00,0.00,0.00,0.00,0.00,-4.00,0,0`);
+        expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the optional staff-ID view non-exportable and waits for the legacy view on exit', async () => {
