@@ -182,8 +182,9 @@ create/reconcile後の読戻し、412、応答喪失、GET結果を発行確定�
 サーバー内部の `reviewScheduledGcsVerificationReceipt` は、既存の証跡照合サービスと
 GCS読取りアダプタを、一つの独立承認 `audit-scheduled-gcs-receipt-review:1` で
 組み合わせます。従来どおりの環境・切替・主体・管理参照・3文書のdigestに加え、
-特定run/attemptと新規作成応答の証跡digestが必須です。文脈のrun/attemptが固定値と
-合わないときは、snapshot RPC、ストレージ読取、新規作成証跡の読取前に拒否します。
+特定run/attemptと新規作成応答の証跡digestが必須です。ホストが供給する開始窓・履歴・
+判定文脈の3文書を読み、固定digestを照合します。その文脈のrun/attemptが固定値と合わない
+ときは、snapshot RPC、アーカイブやreceiptのGCS読戻し、新規作成応答の証跡読取に進みません。
 認証済みの承認・証跡・独立主体の供給は引き続きホスト側の責任で、設定なしに資格情報や
 読戻し元を自動取得しません。戻り値に有効化の承認は含まれず、週次runner・運用・Cron、
 データの書き込みには接続していません。
