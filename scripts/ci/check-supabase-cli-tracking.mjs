@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { lstatSync, readFileSync } from 'node:fs';
 import { cachePaths, marker as releaseMarker } from './supabase-cli-temp-paths.mjs';
 
+const repositoryIgnoreRules = 'supabase/.gitignore';
 const cachePathspecs = [
   ':(top,glob)supabase/**/.temp/**',
   ':(top,glob)supabase/**/.branches/**',
@@ -24,6 +26,14 @@ function gitFields(args) {
   return execFileSync('git', args, gitOptions).split('\0').slice(0, -1);
 }
 
+function matchesIndexedIgnoreRules(indexed, worktree) {
+  if (indexed.equals(worktree)) return true;
+  // Permit a normal Git LF-to-CRLF checkout, not arbitrary content/filters.
+  // latin1 maps each byte to one code unit so only the line endings can change.
+  if (indexed.includes(0x0d)) return false;
+  return Buffer.from(indexed.toString('latin1').replaceAll('\n', '\r\n'), 'latin1').equals(worktree);
+}
+
 function report(category, path) {
   console.log(`${category}\t${JSON.stringify(path)}`);
 }
@@ -36,18 +46,38 @@ if (args.length === 0) {
 } else if (args.length === 1 && args[0] === '--check-cleanup-ready') {
   const expected = new Set([releaseMarker, ...cachePaths]);
   const tracked = new Set(gitFields(['ls-files', '--cached', '--full-name', '-z', '--', ...cachePathspecs]));
-  const result = spawnSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], {
+  const indexRules = spawnSync('git', ['show', `:${repositoryIgnoreRules}`], {
+    env: gitOptions.env, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let rulesMatchIndex = false;
+  try {
+    rulesMatchIndex = indexRules.status === 0
+      && lstatSync(repositoryIgnoreRules).isFile()
+      && matchesIndexedIgnoreRules(indexRules.stdout, readFileSync(repositoryIgnoreRules));
+  } catch {
+    // A missing, unreadable or unstable working copy cannot prove portability.
+  }
+  if (!rulesMatchIndex) {
+    console.error('Repository cleanup ignore rules must be tracked and match the index.');
+    process.exitCode = 1;
+  }
+  const result = spawnSync('git', ['check-ignore', '--no-index', '--verbose', '-z', '--stdin'], {
     ...gitOptions, input: cachePaths.join('\0') + '\0',
   });
   if (result.error || ![0, 1].includes(result.status)) {
-    console.error('Unable to check local ignore rules.');
+    console.error('Unable to check cleanup ignore rules.');
     process.exit(1);
   }
-  const ignored = new Set(result.stdout.split('\0').slice(0, -1));
+  const matches = result.stdout.split('\0').slice(0, -1);
+  const ignored = new Set();
+  for (let i = 0; i < matches.length; i += 4) {
+    const [source, line, pattern, path] = matches.slice(i, i + 4);
+    if (source === repositoryIgnoreRules && line && pattern && !pattern.startsWith('!')) ignored.add(path);
+  }
   for (const [label, paths] of [
     ['unexpected tracked path', [...tracked].filter(path => !expected.has(path))],
     ['missing tracked path', [...expected].filter(path => !tracked.has(path))],
-    ['candidate not ignored', cachePaths.filter(path => !ignored.has(path))],
+    ['candidate not ignored by repository rule', cachePaths.filter(path => !ignored.has(path))],
   ]) {
     for (const path of paths) {
       report(label, path);
@@ -63,7 +93,7 @@ if (args.length === 0) {
   ]);
   for (let index = 0; index < changes.length; index += 2) {
     const [status, path] = changes.slice(index, index + 2);
-    const allowed = path === releaseMarker ? status === 'M' : status === 'D';
+    const allowed = path === releaseMarker ? status === 'M' : status === 'D' && cachePaths.includes(path);
     if (!allowed) {
       report(`${status} ${classify(path)}`, path);
       process.exitCode = 1;
