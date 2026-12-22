@@ -43,7 +43,12 @@ export type SelfAttendancePageReads = Readonly<{
   recheckScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<CurrentReceipt | null>;
 }>;
 
-type VisibleView = Extract<SelfAttendanceView, { state: 'ready' }> | Readonly<{ state: 'failed' }>;
+type SourceReady = Extract<SelfAttendanceView, { state: 'ready' }>;
+type ReadyWithoutFormalTotals = Omit<SourceReady, 'attendance'> & Readonly<{
+  attendance: Exclude<SourceReady['attendance'], { state: 'current' }>;
+  requiredApprovalsUnverified?: true;
+}>;
+type VisibleView = ReadyWithoutFormalTotals | Readonly<{ state: 'failed' }>;
 export type SelfAttendancePageResult =
   | Readonly<{ state: 'unavailable' }>
   | Readonly<{ state: 'visible'; month: SelfAttendanceMonth; view: VisibleView }>;
@@ -122,8 +127,15 @@ export async function readSelfAttendancePage(
       },
       snapshot: response.snapshot,
     });
-    // A coherent authorization receipt does not make missing source evidence zero.
-    return { state: 'visible', month, view: view.state === 'ready' ? view : { state: 'failed' } };
+    // A coherent source head is not evidence that every required approval has
+    // completed (#281 §10 Q20). Remove current amounts before serializing the
+    // page; retaining a provisional number under a formal label would be wrong.
+    // Scheduled entries and application status are read independently.
+    if (view.state !== 'ready') return { state: 'visible', month, view: { state: 'failed' } };
+    const safeView: ReadyWithoutFormalTotals = view.attendance.state === 'current'
+      ? { ...view, attendance: { state: 'unavailable' }, requiredApprovalsUnverified: true }
+      : { ...view, attendance: view.attendance };
+    return { state: 'visible', month, view: safeView };
   } catch {
     return unavailable;
   }

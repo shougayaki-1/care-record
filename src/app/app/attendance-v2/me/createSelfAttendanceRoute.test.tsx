@@ -25,7 +25,7 @@ const snapshot: SelfAttendanceSourceSnapshot = {
 const query = Promise.resolve({ month: '2028-02', staffId: 'ignored', actorId: 'ignored', organizationId: 'ignored' });
 
 describe('createSelfAttendanceRoute', () => {
-  it('takes month only and renders from the verified-self current receipt', async () => {
+  it('takes month only and holds totals without completed approval evidence in the verified-self receipt', async () => {
     const resolveCurrentSelfScope = vi.fn(async () => binding);
     const readScopedPeriod = vi.fn<SelfAttendancePageReads['readScopedPeriod']>(async () => ({ binding, snapshotVersion: 17, headVersion: 44, snapshot }));
     const recheckScopedPeriod = vi.fn<SelfAttendancePageReads['recheckScopedPeriod']>(async () => ({
@@ -37,7 +37,9 @@ describe('createSelfAttendanceRoute', () => {
     expect(recheckScopedPeriod).toHaveBeenCalledExactlyOnceWith(binding, period);
     expect(resolveCurrentSelfScope).toHaveBeenCalledExactlyOnceWith();
     expect(screen.getByRole('heading', { name: 'マイ勤怠' })).toBeTruthy();
-    expect(screen.getByText('1時間0分')).toBeTruthy();
+    expect(screen.getByText(/必要な承認がすべて完了したことを確認できない/)).toBeTruthy();
+    expect(screen.queryByText('1時間0分')).toBeNull();
+    expect(screen.queryByText('0時間0分')).toBeNull();
   });
 
   it('returns Next.js not-found without invoking any source reads when not authorized', async () => {

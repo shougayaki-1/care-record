@@ -57,12 +57,28 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     const nav = within(screen.getByRole('navigation', { name: 'マイ勤怠の対象月' }));
     expect(nav.getByRole('link', { name: '前の月' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2026-12');
     expect(nav.getByRole('link', { name: '次の月' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2027-02');
-    expect(screen.getByText('0時間0分')).toBeTruthy();
-    expect(screen.getByText('未確認')).toBeTruthy();
+    expect(serialized).not.toContain('workedSeconds');
+    expect(serialized).not.toContain('overtimeSeconds');
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    expect(screen.getByText(/必要な承認がすべて完了したことを確認できない/)).toBeTruthy();
     expect(screen.getByText(/変更あり/)).toBeTruthy();
     expect(screen.getByText('勤怠訂正：差戻し・要対応')).toBeTruthy();
-    expect(screen.getByText('表示中の勤怠に反映済み')).toBeTruthy();
+    expect(screen.getByText('表示中の勤怠への反映は未確認')).toBeTruthy();
+    expect(screen.queryByText('表示中の勤怠に反映済み')).toBeNull();
     expect(screen.getByText(/^対応期限：/)).toBeTruthy();
+  });
+
+  it('does not confuse a source being recalculated with a current amount lacking all approvals', async () => {
+    const updates: SelfAttendanceSourceSnapshot = {
+      ...snapshot, attendance: { ...snapshot.attendance, summary: { state: 'updating' } },
+    };
+    const page = await readSelfAttendancePage(undefined, now,
+      reads({ readScopedPeriod: async () => ({ ...accepted, snapshot: updates }) }));
+    if (page.state !== 'visible') throw new Error('expected still-authorized page');
+    render(<SelfAttendancePageView page={page} />);
+    expect(screen.getByText(/変更を反映中/)).toBeTruthy();
+    expect(screen.queryByText(/必要な承認がすべて完了したことを確認できない/)).toBeNull();
+    expect(screen.queryByText('0時間0分')).toBeNull();
   });
 
   it.each(['2027-00', '2027-2', '2026-13', ['2027-01', '2027-02']])('rejects invalid month input before any read', async query => {

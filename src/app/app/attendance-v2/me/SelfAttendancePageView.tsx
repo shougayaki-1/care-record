@@ -13,7 +13,7 @@ export function SelfAttendancePageView({ page }: {
   return (
     <PageLayout>
       <PageBody>
-        <PageHeader title="マイ勤怠" description="自分の勤務予定、確認済みの勤怠、申請状況を確認できます。" />
+        <PageHeader title="マイ勤怠" description="自分の勤務予定と申請状況を確認できます。" />
         <Stack spacing={3}>
           <Stack component="nav" aria-label="マイ勤怠の対象月" direction="row" spacing={1} useFlexGap
             sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
@@ -22,6 +22,11 @@ export function SelfAttendancePageView({ page }: {
             {nextMonth && <AppButton variant="text" href={`${pathname}?month=${nextMonth}`}>次の月</AppButton>}
             <AppButton variant="text" href={pathname}>今月</AppButton>
           </Stack>
+          {page.view.state === 'ready' && page.view.requiredApprovalsUnverified && (
+            <Typography role="status" color="text.secondary">
+              必要な承認がすべて完了したことを確認できないため、実働と時間外の表示を保留しています。
+            </Typography>
+          )}
           <SelfAttendanceDashboard view={page.view} />
           {page.view.state === 'failed' && (
             <Stack direction="row">

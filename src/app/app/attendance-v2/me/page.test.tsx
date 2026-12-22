@@ -60,7 +60,8 @@ describe('native /app/attendance-v2/me server page', () => {
 
   it('authorizes only the stored verified workspace and passes the exact admitted context to both reads', async () => {
     render(await SelfAttendancePage(props));
-    expect(screen.getByText('2時間0分')).toBeTruthy();
+    expect(screen.queryByText('2時間0分')).toBeNull();
+    expect(screen.getByText(/実働と時間外の表示を保留しています/)).toBeTruthy();
     expect(mocks.selfContext).toHaveBeenCalledExactlyOnceWith({ organizationId: 'self-workspace', projection: 'current' });
     expect(mocks.snapshot).toHaveBeenCalledExactlyOnceWith(context, period);
     expect(mocks.heads).toHaveBeenCalledExactlyOnceWith(context, period);

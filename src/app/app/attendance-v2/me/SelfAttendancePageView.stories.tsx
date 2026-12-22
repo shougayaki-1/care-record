@@ -17,13 +17,15 @@ const month = {
   previousMonth: '2026-11', nextMonth: '2027-01',
 } as const;
 
-export const ConfirmedSelfAttendance: Story = {
+export const RequiredApprovalEvidenceUnverified: Story = {
+  name: '承認完了の証跡が未確認（表示保留）',
   args: {
     page: {
       state: 'visible', month,
       view: {
         state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
-        attendance: { state: 'current', revision: 'fixture-only', workedSeconds: 347_400, overtimeSeconds: 28_800 },
+        attendance: { state: 'unavailable' },
+        requiredApprovalsUnverified: true,
         upcoming: [
           { key: 'fixture-shift-1', startAt: '2026-12-23T00:00:00Z', endAt: '2026-12-23T03:00:00Z', state: 'scheduled' },
           { key: 'fixture-shift-2', startAt: '2026-12-24T04:00:00Z', endAt: '2026-12-24T07:00:00Z', state: 'changed' },

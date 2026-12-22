@@ -29,6 +29,7 @@ const period = { startDate: '2028-02-01', endDate: '2028-02-29' };
 const scope = { tenantId: organizationId, organizationId, staffId };
 const admission = { organizationId, actorId, staffId, mode: 'formal', projection: 'current', modeVersion: 26, grantVersion: 44 };
 const shiftId = 'f0000001-0000-4000-8000-000000000005';
+const applicationId = 'f0000001-0000-4000-8000-000000000009';
 const currentRevisions = {
   attendance: 'f0000001-0000-4000-8000-000000000006',
   shifts: 'f0000001-0000-4000-8000-000000000007',
@@ -40,11 +41,14 @@ const facts = {
 };
 const snapshot: SelfAttendanceSourceSnapshot = {
   scope, period, complete: true, capturedAt: '2028-02-25T08:00:00Z',
-  attendance: { revision: currentRevisions.attendance, summary: { state: 'current', workedSeconds: 7_200, overtimeSeconds: 0 } },
+  attendance: { revision: currentRevisions.attendance, summary: { state: 'unavailable' } },
   shifts: { revision: currentRevisions.shifts, rows: [
     { sourceKey: shiftId, scope, state: 'scheduled', startAt: '2028-02-25T00:00:00Z', endAt: '2028-02-25T02:00:00Z' },
   ] },
-  applications: { revision: currentRevisions.applications, rows: [] },
+  applications: { revision: currentRevisions.applications, rows: [
+    { sourceKey: applicationId, scope, kind: 'correction', submittedAt: '2028-02-24T08:00:00Z', status: 'approved',
+      attendanceEffect: { state: 'pending' } },
+  ] },
 };
 const props = () => ({ searchParams: Promise.resolve({ month: '2028-02', organizationId: unrelated, userId: unrelated, staffId: unrelated }) });
 
@@ -72,15 +76,23 @@ describe('native MY attendance route through the application adapters; only sess
     expect(fakes.rpc).not.toHaveBeenCalled();
   });
 
-  it('renders only when the real authenticated adapters accept the same scoped snapshot and fresh receipt', async () => {
+  it('renders schedules and application states but no totals when the authenticated source withholds them', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
       .mockResolvedValueOnce({ data: facts, error: null });
     const { container } = render(await SelfAttendancePage(props()));
-    expect(screen.getByText('2時間0分')).toBeTruthy();
-    expect(screen.getByText('0時間0分')).toBeTruthy();
+    expect(screen.queryByText('2時間0分')).toBeNull();
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    expect(screen.getByText('確認済みの勤怠は表示できません。')).toBeTruthy();
+    expect(screen.getByText('勤怠訂正：承認済み')).toBeTruthy();
+    expect(screen.getByText('勤怠への反映待ち')).toBeTruthy();
+    expect(screen.queryByText('表示中の勤怠に反映済み')).toBeNull();
+    // A generic source hold does not independently establish the approval-specific cause.
+    expect(screen.queryByText(/必要な承認がすべて完了したことを確認できない/)).toBeNull();
+    expect(screen.getByRole('heading', { name: '勤務予定・変更' })).toBeTruthy();
     expect(screen.getByText('自分の勤怠・申請')).toBeTruthy();
     expect(container.innerHTML).not.toContain(shiftId);
+    expect(container.innerHTML).not.toContain(applicationId);
     expect(container.innerHTML).not.toContain(currentRevisions.attendance);
     expect(container.innerHTML).not.toContain(staffId);
     expect(fakes.from.mock.calls).toEqual([['profiles'], ['profiles']]);
