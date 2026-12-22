@@ -59,7 +59,7 @@ function hasUnsupportedTextCodePoint(value: string): boolean {
   });
 }
 
-function plainCell(value: unknown): value is string {
+export function isSafePayrollCsvCell(value: unknown): value is string {
   // Keep value and spelling exact; reject unsupported text rather than prepend a character that
   // would change the payroll import. Only one physical line per cell is supported by this slice.
   return typeof value === 'string' && value.length <= 200 && value === value.trim() && value.length > 0
@@ -71,7 +71,7 @@ function token(value: unknown): value is string {
 }
 
 function parseColumn(input: unknown, index: number): Column | Held {
-  if (!record(input) || !plainCell(input.heading)) return hold('invalid_column', index);
+  if (!record(input) || !isSafePayrollCsvCell(input.heading)) return hold('invalid_column', index);
   const { source, heading } = input;
   if (source === 'record_id' || source === 'gross_yen') {
     return exactKeys(input, ['source', 'heading']) ? { heading, source } : hold('invalid_column', index);
@@ -125,7 +125,7 @@ export function formatCanonicalPayrollCsvPreview(templateInput: unknown, row: un
   const layout = inspectCanonicalPayrollCsvTemplate(templateInput);
   if (layout.status === 'held') return layout;
   if (!record(row) || !exactKeys(row, ['id', 'workedSeconds', 'grossYen'])
-    || !plainCell(row.id)
+    || !isSafePayrollCsvCell(row.id)
     || typeof row.workedSeconds !== 'number' || !Number.isSafeInteger(row.workedSeconds) || row.workedSeconds < 0
     || typeof row.grossYen !== 'number' || !Number.isSafeInteger(row.grossYen)) return hold('invalid_preview_row');
 
