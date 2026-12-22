@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-290-synthetic-reconciliation": false,
       "dots/care-record-integration-v2-foundation-20261222": false,
       "dots/issue-310-extended-regime-evidence": false,
       "dots/issue-300-work-gap-evidence": false,
