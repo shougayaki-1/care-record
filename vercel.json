@@ -21,6 +21,7 @@
   "git": {
     "deploymentEnabled": {
       "dots/issue-306-native-self-attendance-clean": false,
+      "dots/issue-455-v2-self-month-validity": false,
       "dots/issue-285-v2-self-read-boundary": false,
       "dots/issue-288-v2-self-month-read": false,
       "dots/issue-288-v2-self-month-source-safe": false,
