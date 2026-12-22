@@ -27,6 +27,10 @@ function fixture(t, options = {}) {
     writeFileSync(stub, [
       '#!/bin/bash',
       `if [[ "$*" != '${expected}' ]]; then exit 90; fi`,
+      'if [[ "$LEADER_WITH_DESCENDANT" == supabase && "$0" == */supabase ]]; then',
+      `  /bin/bash -c 'trap "" INT TERM; : > "$MARKERS/descendant.ready"; while :; do printf . >> "$MARKERS/descendant.heartbeat"; /bin/sleep 0.025; done' &`,
+      '  printf "%s\n" "$!" > "$MARKERS/descendant.pid"',
+      'fi',
       `trap ': > "$MARKERS/${name}.stopped"; exit 143' TERM`,
       `: > "$MARKERS/${name}.started"`,
       'if [[ "$BLOCK" == true ]]; then while :; do /bin/sleep 0.01; done; fi',
@@ -45,7 +49,7 @@ function fixture(t, options = {}) {
     PATH: bin, MARKERS: root, CI: 'true', GITHUB_ACTIONS: options.github ?? 'true',
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: options.attempt ?? '4',
     OVERLAP: options.overlap === false ? 'false' : 'true', BLOCK: options.block === true ? 'true' : 'false',
-    DELAY_PARTNER: options.delayPartner ?? '',
+    DELAY_PARTNER: options.delayPartner ?? '', LEADER_WITH_DESCENDANT: options.leaderWithDescendant ?? '',
   };
   return { cwd: root, env, marker: name => existsSync(join(root, name)) };
 }
@@ -117,6 +121,52 @@ test('termination reaches both subprocess groups before regression cleanup can p
   assert.equal(fx.marker('npm.stopped'), true);
   assert.equal(fx.marker('supabase.finished'), false);
   assert.equal(fx.marker('npm.finished'), false);
+});
+
+test('cancellation waits for and kills an initial-signal-resistant descendant after both leaders exit', {
+  ...posix, timeout: 8_000,
+}, async t => {
+  const fx = fixture(t, { block: true, leaderWithDescendant: 'supabase' });
+  const child = spawn(process.execPath, [target], { cwd: fx.cwd, env: fx.env, stdio: 'ignore' });
+  let syntheticPid;
+  const heartbeat = () => readFileSync(join(fx.cwd, 'descendant.heartbeat')).length;
+  t.after(async () => {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    if (syntheticPid && fx.marker('descendant.heartbeat')) {
+      const before = heartbeat();
+      await delay(80);
+      if (fx.marker('descendant.heartbeat') && heartbeat() > before) {
+        try { process.kill(syntheticPid, 'SIGKILL'); } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
+      }
+    }
+  });
+  const exited = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  });
+  for (let i = 0; i < 150 && !(fx.marker('supabase.started') && fx.marker('npm.started')
+    && fx.marker('descendant.ready') && fx.marker('descendant.pid') && fx.marker('descendant.heartbeat')); i += 1) await delay(10);
+  assert.equal(fx.marker('descendant.ready'), true);
+  syntheticPid = Number(readFileSync(join(fx.cwd, 'descendant.pid'), 'utf8'));
+  assert.ok(Number.isSafeInteger(syntheticPid) && syntheticPid > 1);
+  assert.ok(heartbeat() > 0);
+
+  const started = performance.now();
+  child.kill('SIGTERM');
+  for (let i = 0; i < 100 && !(fx.marker('supabase.stopped') && fx.marker('npm.stopped')); i += 1) await delay(10);
+  assert.equal(fx.marker('supabase.stopped'), true);
+  assert.equal(fx.marker('npm.stopped'), true);
+  assert.equal(child.exitCode, null, 'both leaders have exited without ending the helper');
+  const afterLeaders = heartbeat();
+  await delay(120);
+  assert.ok(heartbeat() > afterLeaders, 'descendant still ran after both leaders stopped');
+  assert.equal(await exited, 143);
+  assert.ok(performance.now() - started >= 2_900, 'waited until the scoped forced-stop deadline');
+  const afterCleanup = heartbeat();
+  await delay(150);
+  assert.equal(heartbeat(), afterCleanup, 'no remaining descendant wrote after the cleanup boundary');
 });
 
 test('mandatory workflow retains order and cleanup, and verification proceeds only after both prerequisites', () => {

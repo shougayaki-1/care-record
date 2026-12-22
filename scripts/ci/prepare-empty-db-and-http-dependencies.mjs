@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 // Both commands formerly ran in the same required Actions job. Refuse a
 // normal development checkout or an incorrectly prepared disposable project.
@@ -14,35 +15,75 @@ function isDisposableJob() {
   return ids.length === 1 && ids[0] === `project_id = "${project}"`;
 }
 
-const children = new Set();
+const groups = new Set();
 let interrupted;
-let forceStop;
+let drainage;
 
-function signalChild(child, signal) {
-  if (!child.pid) return;
-  // Only signal groups we started with detached:true on this runner.
-  try { process.kill(-child.pid, signal); } catch (error) {
-    if (error.code !== 'ESRCH') console.error('Unable to signal one disposable CI prerequisite.');
+function groupExists(group) {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    // Failure to establish absence is not proof of a clean shutdown.
+    return true;
+  }
+}
+
+function forgetAbsentGroups() {
+  for (const group of groups) {
+    if (!groupExists(group)) groups.delete(group);
+  }
+}
+
+function signalGroups(signal) {
+  forgetAbsentGroups();
+  for (const group of groups) {
+    // Each recorded group was made by one of our own detached children.
+    try { process.kill(-group, signal); } catch (error) {
+      if (error.code === 'ESRCH') groups.delete(group);
+      else console.error('Unable to signal one disposable CI prerequisite.');
+    }
+  }
+}
+
+async function groupsExitWithin(ms) {
+  const deadline = performance.now() + ms;
+  while (true) {
+    forgetAbsentGroups();
+    if (!groups.size) return true;
+    if (performance.now() >= deadline) return false;
+    await delay(50);
+  }
+}
+
+async function stopGroups(signal) {
+  signalGroups(signal);
+  if (await groupsExitWithin(3_000)) return;
+  signalGroups('SIGKILL');
+  if (!await groupsExitWithin(1_500)) {
+    // E.g. there may still be a zombie not yet reaped by the runner. Never
+    // report success if we could not establish that the groups are absent.
+    console.error('Unable to confirm that all disposable CI prerequisites stopped.');
   }
 }
 
 function interrupt(signal) {
   if (interrupted) return;
   interrupted = signal;
-  for (const child of children) signalChild(child, signal);
-  forceStop = setTimeout(() => {
-    for (const child of children) signalChild(child, 'SIGKILL');
-  }, 3_000).unref();
+  drainage ??= stopGroups(signal);
 }
 
 function run(label, command, args) {
   return new Promise(resolve => {
     const started = performance.now();
     const child = spawn(command, args, { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
-    children.add(child);
+    if (child.pid) groups.add(child.pid);
     child.on('error', () => console.error(`Unable to start ${label}.`));
     child.once('close', status => {
-      children.delete(child);
+      // The current group can outlive its direct leader. Forget it only
+      // when no process in that group exists.
+      forgetAbsentGroups();
       const outcome = Number.isInteger(status) && status >= 0 ? status : 1;
       console.log(`[empty-db-prep:${label}] ${((performance.now() - started) / 1_000).toFixed(1)}s ${outcome === 0 ? 'ok' : 'failed'}`);
       resolve(outcome);
@@ -62,10 +103,18 @@ try {
     run('supabase-start', 'supabase', ['db', 'start']),
     run('http-dependency-install', 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund']),
   ]);
-  clearTimeout(forceStop);
+  forgetAbsentGroups();
+  const unexpectedDescendants = !interrupted && groups.size > 0;
+  if (unexpectedDescendants) {
+    console.error('A disposable CI prerequisite left running subprocesses.');
+    drainage ??= stopGroups('SIGTERM');
+  }
+  // In particular, don't retire the signal watchdog merely because the two
+  // directly spawned leaders have exited.
+  await drainage;
   process.off('SIGINT', onInterrupt);
   process.off('SIGTERM', onTerminate);
-  process.exitCode = interrupted ? (interrupted === 'SIGINT' ? 130 : 143) : (db || dependencies);
+  process.exitCode = interrupted ? (interrupted === 'SIGINT' ? 130 : 143) : (db || dependencies || Number(unexpectedDescendants));
 } catch {
   console.error('Database preparation requires the dedicated disposable CI project.');
   process.exitCode = 1;
