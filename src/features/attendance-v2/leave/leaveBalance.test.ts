@@ -85,6 +85,22 @@ describe('leave balance (#299, only supplied adjudicated evidence)', () => {
     });
   });
 
+  it('holds gross grants whose prior usage period is outside the declared coverage', () => {
+    const lateCoverage = {
+      ...ready, coverage: { state: 'complete', fromJst: '2027-02-01', throughJst: '2027-12-31' },
+      movements: [use],
+    } satisfies Snapshot;
+    const result = balance(lateCoverage);
+    expect(result).toEqual({ status: 'held', reason: 'incomplete_ledger', asOfDateJst: '2027-02-15' });
+    expect(result).not.toHaveProperty('availableUnits');
+
+    // A grant starting at the coverage boundary is in scope from its first spendable day.
+    const covered = {
+      ...lateCoverage, grants: [{ ...ready.grants[0], availableFromJst: '2027-02-01' }],
+    };
+    expect(balance(covered)).toMatchObject({ status: 'calculated', availableUnits: 8, appliedMovementIds: ['use-1'] });
+  });
+
   it('never mixes statutory/custom, worker/employer, version, or half-day/minute scope', () => {
     const variants: Scope[] = [
       { ...scope, workerId: 'staff-other' }, { ...scope, employerId: 'employer-other' },

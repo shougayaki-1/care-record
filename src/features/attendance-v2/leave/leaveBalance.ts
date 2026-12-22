@@ -136,6 +136,9 @@ export function calculateLeaveBalanceAt(instantMs: number, expected: LeaveScope,
   const lots = new Map<string, { grant: Grant; remaining: number }>();
   for (const grant of snapshot.grants) {
     if (!grant || !validGrant(grant)) return hold('invalid_grant');
+    // A gross grant cannot establish an opening balance if the potentially consuming period
+    // before the coverage window is missing. Canonical opening lots are not accepted here.
+    if (grant.availableFromJst < coverage.fromJst) return hold('incomplete_ledger');
     if (lots.has(grant.id)) return hold('conflicting_evidence');
     lots.set(grant.id, { grant, remaining: grant.units });
   }
