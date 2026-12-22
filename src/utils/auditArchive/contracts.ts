@@ -61,3 +61,16 @@ export function decodeBase64(value: string): Buffer {
   requireCondition(bytes.toString('base64') === value);
   return bytes;
 }
+
+// Share one absolute budget across token exchange, control, storage and DB.
+export function archiveDeadline(request: AbortSignal, milliseconds: number) {
+  const end = Date.now() + milliseconds;
+  const signal = AbortSignal.any([request, AbortSignal.timeout(milliseconds)]);
+  return (local?: AbortSignal) => {
+    if (Date.now() >= end) throw new ArchiveFailure('incomplete');
+    const combined = local ? AbortSignal.any([signal, local]) : signal;
+    requireActive(combined);
+    return combined;
+  };
+}
+export type ArchiveDeadline = ReturnType<typeof archiveDeadline>;
