@@ -287,3 +287,28 @@ revoke all on function public.read_attendance_v2_setting_comparison_head(uuid,te
   from public,anon,authenticated,service_role,mcp_import;
 grant execute on function public.read_attendance_v2_setting_comparison_head(uuid,text,uuid,text,date),
   public.read_attendance_v2_setting_comparison_snapshot(uuid,text,uuid,text,date) to authenticated;
+
+-- Internal screen navigation: exactly one already selected workspace. This
+-- enumerates only the caller's explicit active view grants, never an employee
+-- directory or arbitrary item search. The extra row is an overflow sentinel.
+create function public.list_attendance_v2_setting_comparison_selections(p_organization_id uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+select case when pg_catalog.count(*)=0 then null else pg_catalog.jsonb_agg(
+  pg_catalog.jsonb_build_object(
+    'organizationId',g.organization_id,'actorId',g.actor_id,'modeVersion',g.state_version,
+    'axis',g.axis,'targetId',g.target_id,'key',g.item_key,'grantVersion',g.grant_version,'headVersion',g.head_version
+  ) order by g.axis,g.item_key,g.target_id
+) end
+from (
+  select g.organization_id,g.actor_id,c.state_version,g.axis,g.item_key,g.target_id,g.grant_version,h.head_version
+  from private.attendance_v2_setting_view_grants g
+  join private.attendance_v2_office_controls c using (organization_id)
+  left join private.attendance_v2_setting_heads h using (organization_id,axis,target_id,item_key)
+  where g.organization_id=p_organization_id and g.actor_id=(select auth.uid()) and c.mode='comparison'
+  order by g.axis,g.item_key,g.target_id
+  limit 13
+) g;
+$$;
+revoke all on function public.list_attendance_v2_setting_comparison_selections(uuid)
+  from public,anon,authenticated,service_role,mcp_import;
+grant execute on function public.list_attendance_v2_setting_comparison_selections(uuid) to authenticated;

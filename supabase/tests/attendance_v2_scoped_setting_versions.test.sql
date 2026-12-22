@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(26);
+select plan(31);
 
 select ok((select count(*)=5 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
   where oid in ('private.attendance_v2_setting_view_grants'::regclass,'private.attendance_v2_setting_versions'::regclass,
@@ -14,6 +14,8 @@ select ok((select bool_and(not has_function_privilege(r,n,'EXECUTE')) from unnes
   cross join unnest(array['public.read_attendance_v2_setting_comparison_head(uuid,text,uuid,text,date)',
     'public.read_attendance_v2_setting_comparison_snapshot(uuid,text,uuid,text,date)']) funcs(n)),
   'non-browser roles have no RPC ACL');
+select ok((select bool_and(not has_function_privilege(role,'public.list_attendance_v2_setting_comparison_selections(uuid)','EXECUTE'))
+  from unnest(array['anon','service_role','mcp_import']) r(role)), 'only browser runtime can enumerate its own comparison selection');
 select ok((select bool_and(not has_table_privilege(r,n,'INSERT,UPDATE,DELETE,TRUNCATE'))
   from unnest(array['anon','authenticated','service_role','mcp_import']) roles(r)
   cross join unnest(array['private.attendance_v2_setting_view_grants','private.attendance_v2_setting_versions',
@@ -64,6 +66,7 @@ insert into private.attendance_v2_setting_heads(organization_id,axis,target_id,i
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
 select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'explicit self-read alone does not authorize setting evidence');
+select ok(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010') is null,'self read does not enumerate any settings selection');
 reset role;
 
 with a as (
@@ -79,6 +82,8 @@ update private.attendance_v2_setting_versions set sealed=true where version=curr
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-setting-a"}',true);
 select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is not null,'exact comparison with live session, explicit grant and complete sealed bundle is available');
+select is(jsonb_array_length(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010')),1,'explicit view grant enumerates only its own selection');
+select is(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010')#>>'{0,key}','baseWage','selection output is only an internal item descriptor');
 select is(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->'head',public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22'),'body and fresh head represent the same exact rule and context');
 select is(public.read_attendance_v2_setting_comparison_head('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')->>'ruleVersion','a2840000-0000-4000-8000-000000000051'::text,'returns opaque rule source version');
 select is(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22')#>'{entries,0,local,value}','0'::jsonb,'keeps explicit zero at the organization layer');
@@ -94,6 +99,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2840000-0000-4000-8000-000000000002","role":"authenticated","session_id":"v2-setting-b"}',true);
 select ok(public.read_attendance_v2_setting_comparison_snapshot('a2840000-0000-4000-8000-000000000010','contract-and-work-condition','a2840000-0000-4000-8000-000000000040','baseWage','2026-12-22') is null,'legacy owner does not imply an item grant');
+select ok(public.list_attendance_v2_setting_comparison_selections('a2840000-0000-4000-8000-000000000010') is null,'legacy owner does not enumerate another actor’s settings selection');
 select is((select count(*) from private.attendance_v2_setting_entries),0::bigint,'private-table RLS cannot see another assignment');
 reset role;
 set local role authenticated;

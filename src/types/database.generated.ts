@@ -3333,6 +3333,10 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_v2_setting_comparison_selections: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_mcp_approval_queue: {
         Args: {
           p_end: string
