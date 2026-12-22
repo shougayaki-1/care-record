@@ -325,6 +325,38 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
       await call(name, args, page, rpc, response([projected[0]], 'このページに照合候補が1件あります。'));
       await call(name, args, { ...page, shifts: [] }, rpc, response([], 'このページに照合候補はありません。'));
     });
+    await t.test('keeps valid microsecond shifts and compares the original interval across UTC offsets', async () => {
+      const micro = { ...row, start_at: '2026-12-20T09:00:00.123456+09:00', end_at: '2026-12-20T00:00:00.123457Z' };
+      const { id, start_at, end_at, status } = micro;
+      const expected = response([{ id, start_at, end_at, status }], 'このページに照合候補が1件あります。');
+      await call(name, args, { ...page, shifts: [micro] }, rpc, expected);
+
+      const exactStart = { ...args, start_at: '2026-12-20T00:00:00.123455Z', end_at: '2026-12-20T09:00:00.123457+09:00' };
+      const adjacent = { ...micro, id: uuid(12), end_at: '2026-12-20T09:00:00.123455+09:00',
+        start_at: '2026-12-20T00:00:00.123454Z' };
+      await call(name, exactStart, { ...page, shifts: [adjacent, micro] }, rpc, expected);
+      await unavailable(name, args, rpc, { ...page, shifts: [
+        micro, { ...micro, id: uuid(13), end_at: '2026-12-20T00:00:00.123455Z' },
+      ] });
+      await unavailable(name, args, rpc, { ...page, shifts: [
+        { ...micro, end_at: '2026-12-20T00:00:00.123456Z' },
+      ] });
+    });
+    await t.test('requires a positive window no longer than 24 hours without millisecond rounding', async () => {
+      const from = '2026-12-20T09:00:00.123456+09:00';
+      const until = '2026-12-21T00:00:00.123456Z';
+      await call(name, { ...args, start_at: from, end_at: until }, page, { ...rpc, p_end: '2026-12-21' },
+        response([{ id: shift, start_at: start, end_at: end, status: 'published' }], 'このページに照合候補が1件あります。'));
+      for (const endAt of ['2026-12-21T00:00:00.123457Z', '2026-12-20T00:00:00.123456Z']) {
+        const count = rpcCalls.length;
+        await assert.rejects(handle(new Request('https://mcp-shift-read.invalid/', {
+          method: 'POST',
+          body: JSON.stringify({ jsonrpc: '2.0', id: count + 1, method: 'tools/call',
+            params: { name, arguments: { ...args, start_at: from, end_at: endAt } } }),
+        })), { message: '開始・終了時刻を確認してください' });
+        assert.equal(rpcCalls.length, count, 'invalid intervals must not initiate a read');
+      }
+    });
     await t.test('never presents an empty partial page or a capped search as a complete decision', async () => {
       const cancelledPage = Array.from({ length: 100 }, (_, index) => ({ ...row, id: uuid(300 + index), status: 'cancelled' }));
       await call(name, args, { ...page, shifts: cancelledPage, has_more: true }, rpc,

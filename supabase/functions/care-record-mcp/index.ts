@@ -11,7 +11,8 @@ import { checkRecordQuality } from '../_shared/record-quality.ts';
 import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
-import { importShiftReadGuidance, japanBusinessDate, matchImportShifts } from '../_shared/match-import-shifts.ts';
+import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
+  parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
 
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
@@ -602,13 +603,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('find_import_shift_candidates', async () => {
-      const start = Date.parse(args.start_at), end = Date.parse(args.end_at);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 86400000) throw new Error('開始・終了時刻を確認してください');
+      const start = parseImportShiftInstant(args.start_at), end = parseImportShiftInstant(args.end_at);
+      if (!start || !end || !isImportShiftWindow(start, end)) throw new Error('開始・終了時刻を確認してください');
       const limit = 100;
       // This read RPC verifies current MCP shift access in the database. Its
       // results are matching hints, not authorization to submit a candidate.
       const data = await readShiftToolResult(importShiftReadPage, () => supabase.rpc('list_mcp_shifts', {
-        p_organization_id: args.organization_id, p_start: japanBusinessDate(start), p_end: japanBusinessDate(end),
+        p_organization_id: args.organization_id, p_start: japanBusinessDate(start.wholeSecondMs), p_end: japanBusinessDate(end.wholeSecondMs),
         p_client_id: args.client_id, p_staff_id: null, p_unassigned: false, p_sync_status: null,
         p_limit: limit, p_offset: args.offset,
       }));
@@ -619,15 +620,15 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
           (data.has_more && data.shifts.length !== limit)) throw new Error(connectionError);
       for (const row of data.shifts) {
         const id = row.id.toLowerCase();
-        const rowStart = Date.parse(row.start_at), rowEnd = Date.parse(row.end_at);
         // Don't emit a partial candidate list as though the read were complete.
         if (row.organization_id.toLowerCase() !== organizationId || row.client_id.toLowerCase() !== clientId ||
-            shiftIds.has(id) || !Number.isFinite(rowStart) || !Number.isFinite(rowEnd) || rowEnd <= rowStart) {
+            shiftIds.has(id)) {
           throw new Error(connectionError);
         }
         shiftIds.add(id);
       }
       const candidates = matchImportShifts(data.shifts, start, end);
+      if (candidates === null) throw new Error(connectionError);
       const nextOffset = data.has_more && args.offset + 100 <= 10000 ? args.offset + 100 : null;
       const output = { candidates, has_more: data.has_more, next_offset: nextOffset,
         message: importShiftReadGuidance(candidates.length, data.has_more, nextOffset) };
