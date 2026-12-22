@@ -73,13 +73,23 @@ const staffAvailabilityResult = z.object({
   unverified: z.array(z.string()),
 });
 
-const shiftDetail = z.object({
-  id: z.guid(),
-  organization_id: z.guid(),
-  client_id: z.guid(),
-  start_at: z.iso.datetime({ offset: true }),
-  end_at: z.iso.datetime({ offset: true }),
-  status: z.string().nullable(),
+// Keep the full existing private.mcp_shift_json projection; optional values
+// below are nullable SQL columns, not optional keys. Do not strip extensions.
+const shiftDetailTime = z.iso.datetime({ offset: true });
+const shiftDetailStaff = z.looseObject({ id: z.guid(), name: z.string() });
+const shiftDetailSegment = z.looseObject({
+  id: z.guid(), service_type_id: z.guid().nullable(),
+  start_at: shiftDetailTime, end_at: shiftDetailTime, sort_order: z.number().int(),
+  staffs: z.array(shiftDetailStaff),
+});
+const shiftDetail = z.looseObject({
+  id: z.guid(), organization_id: z.guid(), client_id: z.guid(),
+  client_name: z.string().nullable(), title: z.string().nullable(),
+  start_at: shiftDetailTime, end_at: shiftDetailTime, business_date: z.iso.date(),
+  status: z.string().nullable(), cancel_reason: z.string().nullable(), google_sync_status: z.string().nullable(),
+  report_statuses: z.array(z.looseObject({ id: z.guid(), status: z.string().nullable(), is_primary: z.boolean() })),
+  staffs: z.array(shiftDetailStaff),
+  segments: z.array(shiftDetailSegment),
 }).nullable();
 
 function assertShiftReadWindow(startAt: string, endAt: string): void {

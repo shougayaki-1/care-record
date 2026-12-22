@@ -10,10 +10,21 @@ const args = { organization_id: org.toUpperCase(), shift_id: shift.toUpperCase()
 const gateCall = ['check_mcp_shift_read', { p_organization_id: args.organization_id }];
 const detailCall = ['get_mcp_shift', { p_organization_id: args.organization_id, p_shift_id: args.shift_id }];
 const publicError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
+const fixtureId = suffix => `00000000-0000-4000-8000-00000000000${suffix}`;
+const staff = { id: fixtureId('d'), name: 'Synthetic staff' };
 const row = {
   id: shift, organization_id: org, client_id: client,
-  start_at: '2026-12-20T00:00:00+00:00', end_at: '2026-12-20T01:00:00+00:00',
-  status: 'published', staffs: [], segments: [], client_name: null, future_field: 'kept',
+  client_name: 'Synthetic client', title: 'Synthetic shift',
+  start_at: '2026-12-19T15:00:00.123456+00:00', end_at: '2026-12-19T16:00:00.123456+00:00',
+  business_date: '2026-12-20', status: 'published', cancel_reason: null, google_sync_status: 'synced',
+  report_statuses: [{ id: fixtureId('e'), status: 'approved', is_primary: true }],
+  staffs: [staff],
+  segments: [{
+    id: fixtureId('f'), service_type_id: null,
+    start_at: '2026-12-19T15:00:00.123456+00:00', end_at: '2026-12-19T15:00:00.123457+00:00',
+    sort_order: 0, staffs: [{ ...staff, future_nested_field: 'kept' }],
+  }],
+  future_field: 'kept',
 };
 
 test('the registered Edge shift detail read validates scope and never converts unavailable data into null', async t => {
@@ -64,7 +75,11 @@ test('the registered Edge shift detail read validates scope and never converts u
     }
   });
   await t.test('healthy detail including extension fields, explicit null, and cancellation retain their output', async () => {
-    for (const data of [row, null, { ...row, status: 'cancelled' }, { ...row, status: null }]) {
+    for (const data of [
+      row, null, { ...row, status: 'cancelled', cancel_reason: 'Synthetic cancellation' },
+      { ...row, title: null, client_name: null, status: null, google_sync_status: null,
+        report_statuses: [{ id: fixtureId('e'), status: null, is_primary: false }], staffs: [], segments: [] },
+    ]) {
       const offset = calls.length;
       const transport = await run({ data: true }, { data });
       const { result } = await transport.json();
@@ -78,6 +93,11 @@ test('the registered Edge shift detail read validates scope and never converts u
     for (const outcome of [
       { data: { ...row, id: client } }, { data: { ...row, organization_id: client } },
       { data: { ...row, client_id: undefined } }, { data: { ...row, start_at: 'not-time' } },
+      { data: { ...row, business_date: '2026-02-30' } }, { data: { ...row, end_at: '2026-12-19T16:00:00' } },
+      { data: { ...row, client_name: undefined } }, { data: { ...row, staffs: null } },
+      { data: { ...row, report_statuses: [{ ...row.report_statuses[0], is_primary: null }] } },
+      { data: { ...row, segments: [{ ...row.segments[0], service_type_id: undefined }] } },
+      { data: { ...row, segments: [{ ...row.segments[0], staffs: [{ id: staff.id, name: null }] }] } },
       { data: [] }, {}, { data: null, error: { message: 'synthetic-db-detail' } }, { reject: 'synthetic-transport-detail' },
     ]) {
       const offset = calls.length;
