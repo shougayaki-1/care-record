@@ -41,6 +41,23 @@ import { RecordListTable, type RecordListRow } from '@/components/record/RecordL
 
 type ClientData = { id: string; name: string };
 
+const reportDateTimeInJst = new Intl.DateTimeFormat('en', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function formatReportDateTime(value: string | null | undefined): string {
+  // A missing timestamp is not the Unix epoch.
+  if (typeof value !== 'string' || !value.trim()) return '—';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const { year, month, day, hour, minute } = Object.fromEntries(
+    reportDateTimeInJst.formatToParts(date).map(({ type, value }) => [type, value]),
+  );
+  return `${year}/${month}/${day} ${hour}:${minute}`;
+}
+
 function getHelperNames(report: Report): string {
   const values = Array.isArray(report.report_values) ? report.report_values[0] : report.report_values;
   const helpers = values?.helpers;
@@ -259,10 +276,6 @@ function ScopedReports({ currentOrg, clients, clientsError, retryClients, filter
     }
   };
 
-  const formatReportDateTime = (d: Date) => {
-      return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
-
   const isAbnormalReport = (report: Report) => {
       const start = new Date(report.start_at);
       const end = new Date(report.end_at);
@@ -277,8 +290,8 @@ function ScopedReports({ currentOrg, clients, clientsError, retryClients, filter
       id: report.id,
       status: getReportStatusLabel(report.status),
       statusColor: getReportStatusChipColor(report.status),
-      start: formatReportDateTime(new Date(report.start_at)),
-      end: formatReportDateTime(new Date(report.end_at)),
+      start: formatReportDateTime(report.start_at),
+      end: formatReportDateTime(report.end_at),
       client: report.clients.name,
       helper: getHelperNames(report),
       abnormal,
