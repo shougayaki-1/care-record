@@ -24,11 +24,19 @@ type IdentityVersion = Readonly<{
 type ActorAuthorityPin = Readonly<{
   actorKey: string;
   employerId: string;
-  // #509 actorAuthorityVersion / #510 actorCanonical.accountAuthority.
-  // The same employer/actor's cumulative effective generation. It is
-  // independent of, and not ordered against, the subject's account row.
+  // #510 actorCanonical.account and actorCanonical.accountAuthority are
+  // distinct #509 facts about this actor; neither proves the target's scope.
+  actorAccountVersion: number;
   actorAuthorityVersion: number;
   authorizationDate: string;
+}>;
+
+type WorkerComparisonScopePin = Readonly<{
+  officeId: string;
+  groupId: string | null;
+  bindingVersion: number;
+  from: string;
+  until: string;
 }>;
 
 /** Local adapter, not a DB schema. Resolve these pins together from the
@@ -38,6 +46,7 @@ type ActorAuthorityPin = Readonly<{
 export type ApprovedDutyReadPin = Readonly<{
   subject: AttendanceComparisonSelection['subject'];
   actorAuthority: ActorAuthorityPin;
+  workerScope: WorkerComparisonScopePin;
   employmentContractId: string;
   assignmentId: string;
   identity: Readonly<{
@@ -45,9 +54,8 @@ export type ApprovedDutyReadPin = Readonly<{
     staff: IdentityVersion;
     employment: IdentityVersion;
     assignment: IdentityVersion;
-    // The #509 provider verifies the private binding. This comparison never
-    // uses the underlying person, account ID or payroll contract.
-    accountVersion: number;
+    // The #510 target does not need an account. The authenticated viewer's
+    // account is pinned separately. Neither person IDs nor payroll are read here.
     incidentVersion: number | null;
   }>;
   asOf: string;
@@ -74,11 +82,15 @@ type ApprovedDuty = Readonly<{
 }>;
 type ReadFrame = Readonly<{
   pin: ApprovedDutyReadPin;
+  access: ApprovedDutyAccessPin;
   coverage: 'complete' | 'unproved';
   approvedDuties: readonly ApprovedDuty[];
 }>;
 export type ApprovedDutyAccessPin = ActorAuthorityPin & Readonly<{
   scopeKey: string;
+  operation: 'attendance-view-detail';
+  projection: 'comparison';
+  channel: 'web' | 'api';
   grantVersion: number;
   modeVersion: number;
   resultVersion: number;
@@ -90,11 +102,13 @@ type AuthorizedFrame = Readonly<{
 type ObservedFrame = ReadFrame & Readonly<{ snapshot: Omit<AttendanceComparisonSnapshot, 'actual'> }>;
 export type ApprovedDutyComparisonPorts = Readonly<{
   isRuntimePermitted: () => boolean;
-  // Resolve live #509/#510 scope and independently issued approval snapshot
-  // head. No source records or approval lineage are read at initial admission.
+  // Resolve live scope and approval snapshot head before loading source records.
+  // #510's current formal-only DB candidate is not a comparison grant.
+  // A future private comparison provider must issue this exact worker scope.
   readCurrent: (selection: AttendanceComparisonSelection) => Promise<AuthorizedFrame | null>;
   // These producers must re-check the same active grant and mode generation
-  // with the actual data read under #510; the pin is not itself permission.
+  // with the actual scoped data read and return its binding; the pin itself
+  // is not a permission. Never re-label a formal, aggregate or own receipt.
   readApprovalInventory: (selection: AttendanceComparisonSelection, pin: ApprovedDutyReadPin,
     access: ApprovedDutyAccessPin) => Promise<ReadFrame | null>;
   // Read only authorized current source records. Do not discover broader employer coverage.
@@ -106,7 +120,9 @@ const unavailable = { status: 'unavailable' } as const;
 const subjectKeys = ['tenantId', 'organizationId', 'employerId', 'staffId'] as const;
 const readPinKeys = ['employmentContractId', 'assignmentId', 'asOf', 'approvalSnapshotVersion'] as const;
 const identityAxes = ['employer', 'staff', 'employment', 'assignment'] as const;
-const actorAuthorityKeys = ['actorKey', 'employerId', 'actorAuthorityVersion', 'authorizationDate'] as const;
+const actorAuthorityKeys = ['actorKey', 'employerId', 'actorAccountVersion', 'actorAuthorityVersion', 'authorizationDate'] as const;
+const workerScopeKeys = ['officeId', 'groupId', 'bindingVersion', 'from', 'until'] as const;
+const accessKeys = [...actorAuthorityKeys, 'scopeKey', 'operation', 'projection', 'channel', 'grantVersion', 'modeVersion', 'resultVersion'] as const;
 const componentKeys = ['id', 'version', 'from', 'until', 'registeredAt', 'approvedAt'] as const;
 const isKey = (s: unknown): s is string =>
   typeof s === 'string' && s.length > 0 && s === s.trim();
@@ -117,10 +133,12 @@ const positiveEpoch = (value: unknown) => typeof value === 'number' && Number.is
 const samePin = (expected: ApprovedDutyReadPin, received: ApprovedDutyReadPin) =>
   !!received && sameSubject(expected.subject, received.subject) && readPinKeys.every(key => expected[key] === received[key])
   && !!received.actorAuthority && actorAuthorityKeys.every(key => expected.actorAuthority[key] === received.actorAuthority[key])
-  && !!received.identity && expected.identity.accountVersion === received.identity.accountVersion
-  && expected.identity.incidentVersion === received.identity.incidentVersion
+  && !!received.workerScope && workerScopeKeys.every(key => expected.workerScope[key] === received.workerScope[key])
+  && !!received.identity && expected.identity.incidentVersion === received.identity.incidentVersion
   && identityAxes.every(axis => !!received.identity[axis]
     && componentKeys.every(key => expected.identity[axis][key] === received.identity[axis][key]));
+const sameAccess = (expected: ApprovedDutyAccessPin, received: ApprovedDutyAccessPin) =>
+  !!received && accessKeys.every(key => expected[key] === received[key]);
 
 function instant(value: string): Readonly<{ sortable: string; wholeSecond: number }> | null {
   const parts = typeof value === 'string'
@@ -133,7 +151,7 @@ function instant(value: string): Readonly<{ sortable: string; wholeSecond: numbe
   return { sortable: parts[1] + '.' + (parts[2] ?? '').padEnd(6, '0') + 'Z', wholeSecond };
 }
 function jstMidnight(value: string): number {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return NaN;
   const day = Date.parse(value + 'T00:00:00.000Z');
   return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value ? day / 1_000 - 32_400 : NaN;
 }
@@ -143,10 +161,14 @@ function validPin(pin: ApprovedDutyReadPin, { read, subject, window }: Attendanc
     || ![pin.employmentContractId, pin.assignmentId, pin.approvalSnapshotVersion].every(isKey)
     || !pin.actorAuthority || pin.actorAuthority.actorKey !== read.actorKey
     || pin.actorAuthority.employerId !== subject.employerId
-    || !positiveEpoch(pin.actorAuthority.actorAuthorityVersion)
+    || !positiveEpoch(pin.actorAuthority.actorAccountVersion) || !positiveEpoch(pin.actorAuthority.actorAuthorityVersion)
     || !Number.isFinite(jstMidnight(pin.actorAuthority.authorizationDate))
-    || !pin.identity || !positiveEpoch(pin.identity.accountVersion)
-    || (pin.identity.incidentVersion !== null && !positiveEpoch(pin.identity.incidentVersion))) return false;
+    || !pin.workerScope || !isKey(pin.workerScope.officeId)
+    || (pin.workerScope.groupId !== null && !isKey(pin.workerScope.groupId))
+    || !positiveEpoch(pin.workerScope.bindingVersion)
+    || jstMidnight(pin.workerScope.from) !== window.startSecond
+    || jstMidnight(pin.workerScope.until) !== window.endSecond
+    || !pin.identity || (pin.identity.incidentVersion !== null && !positiveEpoch(pin.identity.incidentVersion))) return false;
   const expected = {
     employer: subject.employerId, staff: subject.staffId,
     employment: pin.employmentContractId, assignment: pin.assignmentId,
@@ -226,28 +248,32 @@ export async function compareApprovedDutyWindow(selection: AttendanceComparisonS
       readCurrent: async (read) => {
         if (ports.isRuntimePermitted() !== true) return null;
         const frame = structuredClone(await ports.readCurrent(read));
-        if (ports.isRuntimePermitted() !== true || !frame || !validPin(frame.pin, read)) return null;
+        if (ports.isRuntimePermitted() !== true || !frame || !validPin(frame.pin, read)
+          || frame.authority.access.target.isSelf !== false
+          || !positiveEpoch(frame.authority.access.modeVersion)
+          || !positiveEpoch(frame.authority.access.resultVersion)) return null;
         if (!expected) expected = frame;
         else if (!samePin(expected.pin, frame.pin)) return null;
         return frame.authority;
       },
       readScopedSnapshot: async (read) => {
-        if (ports.isRuntimePermitted() !== true || !expected) return null;
-        const access = Object.freeze({
-          actorKey: expected.pin.actorAuthority.actorKey,
-          employerId: expected.pin.actorAuthority.employerId,
-          actorAuthorityVersion: expected.pin.actorAuthority.actorAuthorityVersion,
-          authorizationDate: expected.pin.actorAuthority.authorizationDate,
-          scopeKey: read.read.scopeKey,
+        const { channel } = read.read;
+        if (ports.isRuntimePermitted() !== true || !expected || (channel !== 'web' && channel !== 'api')) return null;
+        const { actorKey, employerId, actorAccountVersion, actorAuthorityVersion, authorizationDate } = expected.pin.actorAuthority;
+        const access: ApprovedDutyAccessPin = Object.freeze({
+          actorKey, employerId, actorAccountVersion, actorAuthorityVersion, authorizationDate,
+          scopeKey: read.read.scopeKey, operation: 'attendance-view-detail', projection: 'comparison', channel,
           grantVersion: expected.authority.grantVersion, modeVersion: expected.authority.access.modeVersion,
           resultVersion: expected.authority.access.resultVersion,
         });
         const approved = structuredClone(await ports.readApprovalInventory(read, structuredClone(expected.pin), access));
-        if (ports.isRuntimePermitted() !== true || !approved || !samePin(expected.pin, approved.pin)) return null;
+        if (ports.isRuntimePermitted() !== true || !approved || !samePin(expected.pin, approved.pin)
+          || !sameAccess(access, approved.access)) return null;
         const required = projectInventory(approved, expected.authority);
         if (!required) return null;
         const observed = structuredClone(await ports.readApprovedSnapshot(read, structuredClone(expected.pin), access));
-        if (ports.isRuntimePermitted() !== true || !observed || !samePin(expected.pin, observed.pin)) return null;
+        if (ports.isRuntimePermitted() !== true || !observed || !samePin(expected.pin, observed.pin)
+          || !sameAccess(access, observed.access)) return null;
         const inventory = projectInventory(observed, expected.authority);
         if (!exactInventory(required, inventory)) return null;
         return { ...observed.snapshot, actual: {

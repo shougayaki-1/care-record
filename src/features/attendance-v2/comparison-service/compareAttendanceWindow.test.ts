@@ -436,16 +436,20 @@ function approvedFixture(duties: readonly Duty[] = splitDay) {
   const pin = {
     subject: selection.subject, employmentContractId: 'contract-fixture', assignmentId: 'assignment-fixture',
     actorAuthority: { actorKey: selection.read.actorKey, employerId: selection.subject.employerId,
-      actorAuthorityVersion: 7, authorizationDate: '2028-01-13' },
+      actorAccountVersion: 105, actorAuthorityVersion: 7, authorizationDate: '2028-01-13' },
+    workerScope: { officeId: 'office-exact', groupId: 'group-exact', bindingVersion: 109, from: '2028-01-03', until: '2028-01-10' },
     identity: {
       employer: identityComponent(selection.subject.employerId, 101), staff: identityComponent(selection.subject.staffId, 102),
       employment: identityComponent('contract-fixture', 103), assignment: identityComponent('assignment-fixture', 104),
-      accountVersion: 105, incidentVersion: null,
+      incidentVersion: null,
     },
     asOf: '2028-01-12T00:00:00.000003Z', approvalSnapshotVersion: 'approval-snapshot-fixture',
   };
   const approved = {
     pin, coverage: 'complete' as const,
+    access: { ...pin.actorAuthority, scopeKey: selection.read.scopeKey,
+      operation: 'attendance-view-detail' as const, projection: 'comparison' as const, channel: 'web' as 'web' | 'api',
+      grantVersion: 8, modeVersion: 8, resultVersion: 9 },
     approvedDuties: duties.map(({ id, revision, span }) => ({
       dutyId: id, dutyVersion: revision, assignmentId: pin.assignmentId, employmentContractId: pin.employmentContractId,
       approvalState: 'all-required-approved' as const,
@@ -473,10 +477,10 @@ describe('versioned source and attribution read at the real comparison boundary'
     expect(result).toMatchObject({ status: 'comparison-only', formalUse: 'not-evaluated',
       actual: { worked: { seconds: 36_000 }, startedWeek: { daily: { seconds: 7_200 }, additionalWeekly: { seconds: 0 } } } });
     expect(ports.readCurrent).toHaveBeenCalledTimes(2);
-    const access = { ...approved.pin.actorAuthority, scopeKey: selection.read.scopeKey, grantVersion: 8, modeVersion: 8, resultVersion: 9 };
-    expect(ports.readApprovalInventory).toHaveBeenCalledWith(selection, approved.pin, access);
-    expect(ports.readApprovedSnapshot).toHaveBeenCalledWith(selection, approved.pin, access);
-    expect(JSON.stringify(result)).not.toMatch(/contract-fixture|assignment-fixture|record-first|approval-first|evidence-first|staff-fixture/);
+    expect(ports.readApprovalInventory).toHaveBeenCalledWith(selection, approved.pin, approved.access);
+    expect(ports.readApprovedSnapshot).toHaveBeenCalledWith(selection, approved.pin, approved.access);
+    expect(approved.pin.identity).not.toHaveProperty('accountVersion');
+    expect(JSON.stringify(result)).not.toMatch(/contract-fixture|assignment-fixture|record-first|approval-first|evidence-first|staff-fixture|office-exact|group-exact/);
   });
 
   it('blocks disabled, missing-detail or unrelated scope before the approval manifest or actual records are read', async () => {
@@ -493,6 +497,16 @@ describe('versioned source and attribution read at the real comparison boundary'
       ...current.authority.access, actor: { ...current.authority.access.actor, grants: ['view-own'] },
     } } });
     await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    ports.readCurrent.mockResolvedValueOnce({ ...current, authority: { ...current.authority, access: {
+      ...current.authority.access, target: { ...current.authority.access.target, isSelf: true },
+    } } });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    for (const access of [{ modeVersion: 0 }, { resultVersion: 0 }]) {
+      ports.readCurrent.mockResolvedValueOnce({ ...current, authority: { ...current.authority, access: {
+        ...current.authority.access, ...access,
+      } } });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    }
     expect(ports.readApprovalInventory).not.toHaveBeenCalled();
     expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
   });
@@ -523,9 +537,9 @@ describe('versioned source and attribution read at the real comparison boundary'
   });
 
   it.each([
-    { actorAuthorityVersion: 0 }, { actorAuthorityVersion: undefined },
+    { actorAuthorityVersion: 0 }, { actorAuthorityVersion: undefined }, { actorAccountVersion: 0 },
     { actorKey: 'another-actor' }, { employerId: 'another-employer' }, { authorizationDate: '2028-02-30' },
-  ])('rejects missing, invalid or unscoped actor authority even when subject account and duty are unchanged: %j', async (change) => {
+  ])('rejects missing, invalid or unscoped actor authority even when the worker attribution and duty are unchanged: %j', async (change) => {
     const { ports, current } = approvedFixture();
     const pin = { ...current.pin, actorAuthority: { ...current.pin.actorAuthority, ...change } } as typeof current.pin;
     ports.readCurrent.mockResolvedValue({ ...current, pin });
@@ -547,6 +561,40 @@ describe('versioned source and attribution read at the real comparison boundary'
       expect(ports.readApprovedSnapshot).toHaveBeenCalledOnce();
     },
   );
+
+  it('pins the worker office/group/binding and exact JST period; current workspace alone is not the binding', async () => {
+    const { ports, current, approved, observed } = approvedFixture();
+    for (const change of [{ from: '2028-01-02' }, { until: '2028-01-09' }, { bindingVersion: 0 }, { officeId: '' }]) {
+      ports.readCurrent.mockResolvedValueOnce({ ...current, pin: { ...current.pin, workerScope: { ...current.pin.workerScope, ...change } } });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    }
+    expect(ports.readApprovalInventory).not.toHaveBeenCalled();
+    for (const change of [{ officeId: 'other-office' }, { groupId: null }, { bindingVersion: 110 }]) {
+      const pin = { ...approved.pin, workerScope: { ...approved.pin.workerScope, ...change } };
+      ports.readApprovalInventory.mockResolvedValueOnce({ ...approved, pin });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    }
+    expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
+    ports.readApprovedSnapshot.mockResolvedValueOnce({ ...observed, pin: { ...observed.pin,
+      workerScope: { ...observed.pin.workerScope, groupId: 'other-group' },
+    } });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+  });
+
+  it('rejects proof reused across grant, mode, result or projection even when the work and actor generations are unchanged', async () => {
+    const { ports, approved, observed } = approvedFixture();
+    for (const change of [
+      { grantVersion: 7 }, { modeVersion: 7 }, { resultVersion: 8 }, { scopeKey: 'other-scope' },
+      { projection: 'current' }, { operation: 'attendance-view-own' }, { channel: 'api' },
+    ]) {
+      const access = { ...approved.access, ...change } as typeof approved.access;
+      ports.readApprovalInventory.mockResolvedValueOnce({ ...approved, access });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    }
+    expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
+    ports.readApprovedSnapshot.mockResolvedValueOnce({ ...observed, access: { ...observed.access, grantVersion: 7 } });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+  });
 
   it('rejects missing duties, mismatched source versions/intervals, pending approvals and a different assignment', async () => {
     const { ports, observed } = approvedFixture();
@@ -571,7 +619,8 @@ describe('versioned source and attribution read at the real comparison boundary'
     const changedPins = [
       { ...pin, subject: { ...pin.subject, tenantId: 'other' } },
       { ...pin, identity: { ...pin.identity, employment: { ...pin.identity.employment, version: 98 } } },
-      { ...pin, identity: { ...pin.identity, accountVersion: 106 } },
+      { ...pin, actorAuthority: { ...pin.actorAuthority, actorAccountVersion: 106 } },
+      { ...pin, workerScope: { ...pin.workerScope, bindingVersion: 110 } },
       { ...pin, identity: { ...pin.identity, incidentVersion: 107 } },
       { ...pin, approvalSnapshotVersion: 'other' },
       // Conflict and removal can leave the original account row intact.
