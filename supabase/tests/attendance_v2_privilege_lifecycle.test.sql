@@ -1,0 +1,184 @@
+-- #510 isolated synthetic, rollback on success; no runtime privileges.
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path to public, extensions;
+select plan(30);
+
+create function pg_temp.vi(i int) returns uuid language sql immutable
+as $$select ('15100000-7800-4000-8000-'||pg_catalog.lpad(i::text,12,'0'))::uuid$$;
+create function pg_temp.vday() returns date language sql stable
+as $$select (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date$$;
+create function pg_temp.vactor(i int) returns text language sql volatile
+as $$select pg_catalog.set_config('request.jwt.claims',
+  pg_catalog.jsonb_build_object('sub',pg_temp.vi(i),'role','authenticated','session_id','fixture-510-'||i)::text,true)$$;
+create function pg_temp.vmode() returns bigint language sql stable
+as $$select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.vi(1)$$;
+create function pg_temp.vbind() returns bigint language sql stable
+as $$select version from private.attendance_v2_privilege_bindings where binding_id=pg_temp.vi(111)$$;
+create function pg_temp.vevent(i int) returns bigint language sql stable
+as $$select pg_catalog.max(version) from private.attendance_v2_privilege_events where record_id=pg_temp.vi(i)$$;
+
+select is((select pg_catalog.count(*) from private.attendance_v2_privilege_decisions),0::bigint,'no seeded employer decisions');
+select is((select pg_catalog.count(*) from private.attendance_v2_privilege_events),0::bigint,'no seeded use or issuance rights');
+select ok(not exists(select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='private' and c.relname like 'attendance_v2_privilege_%' and c.relkind='r'
+  and (not c.relrowsecurity or not c.relforcerowsecurity)),'all private lifecycle tables force RLS');
+select ok(not exists(select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+  cross join (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
+  where n.nspname='private' and c.relname like 'attendance_v2_privilege_%' and c.relkind='r'
+  and pg_catalog.has_table_privilege(r.role_name,c.oid,'SELECT,INSERT,UPDATE,DELETE')),'no runtime role table ACL');
+select ok(not exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+  cross join (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
+  where n.nspname='private' and p.proname like 'attendance_v2_privilege_%'
+  and (p.prosecdef or pg_catalog.has_function_privilege(r.role_name,p.oid,'EXECUTE'))),'no definer or runtime execute');
+
+insert into auth.users(id,aud,role,created_at,updated_at)
+select pg_temp.vi(i),'authenticated','authenticated',now(),now() from pg_catalog.generate_series(11,15) i;
+insert into public.organizations(id,name) values (pg_temp.vi(1),'Fixture 510'),(pg_temp.vi(2),'Fixture 510 alternate');
+insert into public.staffs(id,organization_id,name) values(pg_temp.vi(35),pg_temp.vi(1),'Synthetic Subject');
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+select pg_temp.vi(i)::text,'fixture-510-'||i,pg_temp.vi(i),now(),now()+interval '1 hour' from pg_catalog.generate_series(11,15) i;
+insert into private.attendance_v2_office_controls(organization_id,mode) values(pg_temp.vi(1),'formal');
+insert into private.attendance_v2_identity_people
+select pg_temp.vi(i+10),now()-interval '12 days',now()-interval '10 days',pg_temp.vi(11),pg_temp.vi(180)
+from pg_catalog.generate_series(11,15) i;
+insert into private.attendance_v2_identity_employers
+values(pg_temp.vi(5),now()-interval '12 days',now()-interval '10 days',pg_temp.vi(11),pg_temp.vi(181));
+insert into private.attendance_v2_identity_staff
+select pg_temp.vi(i+40),pg_temp.vi(5),pg_temp.vi(i+10),now()-interval '12 days',now()-interval '10 days',pg_temp.vi(11),pg_temp.vi(182)
+from pg_catalog.generate_series(11,15) i;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+  actor_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select k,pg_temp.vi(i),pg_temp.vi(5),pg_temp.vi(s),pg_temp.vi(o),pg_temp.vi(l),pg_temp.vi(a),pg_temp.vi(c),'approved',
+  pg_temp.vday()-10,pg_temp.vday()+30,now()-interval '5 days',now()-interval '4 days',pg_temp.vi(11),pg_temp.vi(183)
+from (values ('employer',5,null::integer,null::integer,null::integer,null::integer,null::integer),('employment',75,55,null,null,null,null),
+  ('assignment',85,55,1,35,null,75),('payroll',95,55,null,null,null,75)) x(k,i,s,o,l,a,c)
+union all
+select k,pg_temp.vi(j),pg_temp.vi(5),pg_temp.vi(i+40),null,null,pg_temp.vi(a),null,'approved',
+  pg_temp.vday()-10,pg_temp.vday()+30,now()-interval '5 days',now()-interval '4 days',pg_temp.vi(11),pg_temp.vi(183)
+from pg_catalog.generate_series(11,15) i cross join lateral(values('staff',i+40,null),('account',i+60,i)) y(k,j,a);
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,staff_id,
+  assignment_version,employment_version,payroll_version,scope_basis_id,valid_from,valid_until,active)
+select pg_temp.vi(111),pg_temp.vi(1),pg_temp.vi(5),pg_temp.vi(6),'worker',pg_temp.vi(55),
+  (select version from private.attendance_v2_identity_revisions where kind='assignment'),
+  (select version from private.attendance_v2_identity_revisions where kind='employment'),
+  (select version from private.attendance_v2_identity_revisions where kind='payroll'),
+  pg_temp.vi(184),pg_temp.vday()-1,pg_temp.vday()+20,true;
+
+create function pg_temp.vchange(i integer, r integer, command text, k text, a integer, t integer, en boolean,
+  op text, rel text, basis bigint default null, prior bigint default null, rats bigint default null, inventory bigint default null)
+returns bigint language plpgsql as $$
+declare v bigint; aproof jsonb; tproof jsonb; subj uuid;
+begin
+  perform pg_temp.vactor(a);
+  aproof:=private.resolve_attendance_v2_identity_person(pg_temp.vi(5),pg_temp.vi(a+40),pg_temp.vi(a));
+  tproof:=private.resolve_attendance_v2_identity_person(pg_temp.vi(5),pg_temp.vi(t+40),pg_temp.vi(t));
+  subj:=case when rel in ('own','other') then pg_temp.vi(25) else null end;
+  insert into private.attendance_v2_privilege_decisions(decision_id,organization_id,employer_id,action,actor_id,actor_staff_id,
+    actor_person_id,actor_account_version,actor_authority_version,actor_incident_version,binding_version,expected_inventory_version,target_record_id,target_actor_id,
+    target_staff_id,target_person_id,target_account_version,target_authority_version,target_incident_version,subject_person_id,operation,relation,
+    independent_source_id,authorization_date,recorded_at,available_at,expires_at,reason)
+  values(pg_temp.vi(i),pg_temp.vi(1),pg_temp.vi(5),command,pg_temp.vi(a),pg_temp.vi(a+40),pg_temp.vi(a+10),
+    (aproof->>'accountVersion')::bigint,(aproof->>'actorAuthorityVersion')::bigint,null,pg_temp.vbind(),inventory,pg_temp.vi(r),pg_temp.vi(t),pg_temp.vi(t+40),pg_temp.vi(t+10),
+    (tproof->>'accountVersion')::bigint,(tproof->>'actorAuthorityVersion')::bigint,null,subj,op,rel,pg_temp.vi(185),pg_temp.vday(),now()-interval '2 minutes',now()-interval '1 minutes',
+    now()+interval '5 minutes','fixture only');
+  insert into private.attendance_v2_privilege_events(record_id,organization_id,employer_id,kind,active,decision_id,holder_actor_id,
+    holder_person_id,holder_staff_id,holder_account_version,holder_authority_version,holder_incident_version,subject_person_id,operation,relation,binding_version,
+    scope_from,scope_until,valid_from,valid_until,issued_by_person_id,basis_version,ratifies_grant_version,replaces_version,mode_version)
+  values(pg_temp.vi(r),pg_temp.vi(1),pg_temp.vi(5),k,en,pg_temp.vi(i),pg_temp.vi(t),pg_temp.vi(t+10),pg_temp.vi(t+40),
+    (tproof->>'accountVersion')::bigint,(tproof->>'actorAuthorityVersion')::bigint,null,subj,op,rel,pg_temp.vbind(),pg_temp.vday(),pg_temp.vday()+8,
+    pg_temp.vday(),pg_temp.vday()+8,pg_temp.vi(a+10),basis,rats,prior,pg_temp.vmode())
+  returning version into v;
+  return v;
+end $$;
+
+create function pg_temp.vread(a int,org int,op text,rel text,m bigint default null, until_offset int default 8, authday date default null)
+returns jsonb language plpgsql as $$
+begin
+  perform pg_temp.vactor(a);
+  return private.attendance_v2_privilege_read_candidate(pg_temp.vi(org),pg_temp.vi(5),pg_temp.vevent(143),pg_temp.vbind(),
+    op,rel,pg_temp.vday(),pg_temp.vday()+until_offset,coalesce(m,pg_temp.vmode()),coalesce(authday,pg_temp.vday()));
+end $$;
+
+select lives_ok($$select pg_temp.vchange(120,141,'initial','responsible',11,12,true,null,null)$$,'explicit first employer responsibility');
+select throws_ok($$select pg_temp.vchange(121,151,'initial','responsible',11,13,true,null,null)$$,
+  '23514','attendance privilege transition unavailable','second initial grant cannot replace existing responsibility');
+select lives_ok($$select pg_temp.vchange(122,142,'delegate','delegation',12,13,true,
+  'attendance-approve','other',pg_temp.vevent(141))$$,'one exact delegable action');
+select throws_ok($$select pg_temp.vchange(123,154,'delegate','delegation',13,14,true,
+  'attendance-approve','other',pg_temp.vevent(142))$$,'23514','attendance privilege transition unavailable','delegates cannot create another delegation');
+select throws_ok($$select pg_temp.vchange(124,155,'issue','grant',13,12,true,
+  'attendance-approve','other',pg_temp.vevent(142))$$,'23514','attendance privilege transition unavailable','indirect self expansion back to issuing responsible');
+select throws_ok($$select pg_temp.vchange(125,156,'issue','grant',13,14,true,
+  'attendance-finalize','other',pg_temp.vevent(142))$$,'23514','attendance privilege transition unavailable','scope is not combined with a separate operation');
+select lives_ok($$select pg_temp.vchange(126,143,'issue','grant',13,14,true,
+  'attendance-approve','other',pg_temp.vevent(142))$$,'exact current delegation can issue a use grant');
+select ok(pg_temp.vread(14,1,'attendance-approve','other') is not null,'exact holder has an internal authority candidate');
+select ok(pg_temp.vread(13,1,'attendance-approve','other') is null and pg_temp.vread(14,2,'attendance-approve','other') is null,
+  'other account and tenant get identical hold');
+select ok(pg_temp.vread(14,1,'attendance-approve','other',null,8,pg_temp.vday()-1) is null,
+  'the same grant and mode do not accept a previous JST authorization date');
+select ok(pg_temp.vread(14,1,'attendance-finalize','other') is null
+  and pg_temp.vread(14,1,'attendance-approve','other',null,9) is null,'other action or effective dates held');
+select lives_ok($$select pg_temp.vchange(127,142,'revoke-delegation','delegation',12,13,false,
+  'attendance-approve','other',pg_temp.vevent(141),pg_temp.vevent(142))$$,'revocation appends and changes the head');
+select ok(pg_temp.vread(14,1,'attendance-approve','other') is null,'existing grant requires independent employer re-evaluation after revoke');
+select throws_ok($$select pg_temp.vchange(128,157,'issue','grant',13,14,true,
+  'attendance-approve','other',(select pg_catalog.min(version) from private.attendance_v2_privilege_events where record_id=pg_temp.vi(142)))$$,
+  '23514','attendance privilege transition unavailable','revoked delegation cannot issue');
+select lives_ok($$select pg_temp.vchange(129,144,'ratify','ratification',12,14,true,
+  'attendance-approve','other',pg_temp.vevent(141),null,pg_temp.vevent(143))$$,'employer can independently record exact existing scope after revocation');
+select ok(pg_temp.vread(14,1,'attendance-approve','other')->>'ratificationVersion' is not null,'ratified current candidate carries the new basis');
+-- A temporary collision for the very same account changes its own authority
+-- history. Clearing the extra account link does not renew an older use grant.
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,
+  effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+values('account',pg_temp.vi(199),pg_temp.vi(5),pg_temp.vi(55),pg_temp.vi(14),'approved',
+  pg_temp.vday(),pg_temp.vday()+5,now()-interval '1 day',now()-interval '1 hour',pg_temp.vi(11),pg_temp.vi(183));
+select ok(pg_temp.vread(14,1,'attendance-approve','other') is null,'same-employer account ambiguity rejects the admitted grant');
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,
+  effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,effective_until,
+  now()-interval '20 minutes',now()-interval '19 minutes',pg_temp.vi(11),pg_temp.vi(183),version
+from private.attendance_v2_identity_revisions where entity_id=pg_temp.vi(199) and state='approved';
+select ok(
+  (private.resolve_attendance_v2_identity_person(pg_temp.vi(5),pg_temp.vi(54),pg_temp.vi(14))->>'accountVersion')::bigint
+    = (select holder_account_version from private.attendance_v2_privilege_events where record_id=pg_temp.vi(143))
+  and (private.resolve_attendance_v2_identity_person(pg_temp.vi(5),pg_temp.vi(54),pg_temp.vi(14))->>'actorAuthorityVersion')::bigint
+    > (select holder_authority_version from private.attendance_v2_privilege_events where record_id=pg_temp.vi(143))
+  and pg_temp.vread(14,1,'attendance-approve','other') is null,
+  'selected account row can return after ambiguity clears, but its old use grant cannot revive');
+select throws_ok($$update private.attendance_v2_privilege_events set active=false where record_id=pg_temp.vi(143)$$,
+  '55000','attendance privilege evidence is append-only','already recorded events cannot be rewritten');
+create temp table old_mode_510 as select pg_temp.vmode() as version;
+update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=pg_temp.vi(1);
+select ok(pg_temp.vread(14,1,'attendance-approve','other',(select version from old_mode_510)) is null
+  and pg_temp.vread(14,1,'attendance-approve','other') is null,'both old pin and newly stopped mode are denied');
+select lives_ok($$select pg_temp.vchange(130,141,'end-responsible','responsible',11,12,false,null,null,
+  null,pg_temp.vevent(141))$$,'a separately proven revocation can remove the last responsible while already stopped');
+update private.attendance_v2_office_controls set mode='formal' where organization_id=pg_temp.vi(1);
+select ok(pg_temp.vread(14,1,'attendance-approve','other') is null,
+  'reopening does not restore authority after last responsible loss');
+select lives_ok($$select pg_temp.vchange(131,145,'recover','responsible',11,13,true,null,null,
+  null,null,null,pg_temp.vevent(141))$$,'independent last-responsible recovery accepts only the current inventory head');
+select ok(pg_temp.vread(13,1,'attendance-approve','other') is null and pg_temp.vread(14,1,'attendance-approve','other') is null,
+  'recovery gives no use privilege and does not revive old payroll or attendance grants');
+select is((select pg_catalog.count(*) from public.audit_events where resource_type='attendance_v2_privilege'),7::bigint,
+  'successful changes produce atomic audit, rejected changes leave no audit event');
+select * from finish();
+rollback;
+
+-- An old snapshot is not interchangeable with the lock-then-fresh-read
+-- protocol. The transition rejects the isolation level before touching data.
+begin isolation level repeatable read;
+do $$
+begin
+  begin
+    insert into private.attendance_v2_privilege_events default values;
+    raise exception 'expected an isolation-level rejection';
+  exception when check_violation then
+    if sqlerrm<>'attendance privilege transition unavailable' then raise; end if;
+  end;
+end
+$$;
+rollback;
