@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  evaluateSyntheticAttendanceAccess,
-  type SyntheticAttendanceRequest,
-} from '../../scripts/testing/attendance-v2-permissions';
+  evaluateAttendanceAccess as evaluateSyntheticAttendanceAccess,
+  type ResolvedAttendanceAccess as SyntheticAttendanceRequest,
+} from '../features/attendance-v2/access/accessPolicy';
 
 const userChannels = ['web', 'api', 'mcp'] as const;
 const officeTarget = { tenantMatches: true, sameOffice: true, isSelf: false };
