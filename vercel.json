@@ -21,6 +21,7 @@
   "git": {
     "deploymentEnabled": {
       "dots/issue-285-v2-self-read-boundary": false,
+      "dots/issue-291-v2-correction-transactions-clean": false,
       "dots/integrate-care-record-wave6-audit-cli": false,
       "dots/issue-151-cutover-cli-help": false,
       "dots/issue-152-schedule-watch-cli-help": false,
