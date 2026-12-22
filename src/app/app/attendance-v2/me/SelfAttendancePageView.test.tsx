@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SelfAttendanceSourceSnapshot } from '@/features/attendance-v2/self-service/projectSelfAttendanceView';
+import { readSelfAttendancePage, type CurrentSelfAttendanceScope, type SelfAttendancePageReads } from './readSelfAttendancePage';
+import { SelfAttendancePageView } from './SelfAttendancePageView';
+
+afterEach(cleanup);
+
+const now = new Date('2026-12-31T15:00:00Z');
+const period = { startDate: '2027-01-01', endDate: '2027-01-31' };
+const scope = { tenantId: 'synthetic-org', organizationId: 'synthetic-org', staffId: 'synthetic-staff' };
+const binding: CurrentSelfAttendanceScope = {
+  actorId: 'synthetic-actor', scope, mode: 'formal', projection: 'current', modeVersion: 2, grantVersion: 5,
+};
+const snapshot: SelfAttendanceSourceSnapshot = {
+  scope, period, complete: true, capturedAt: '2026-12-31T15:05:00Z',
+  attendance: { revision: 'synthetic-actual-revision', summary: { state: 'current', workedSeconds: 0, overtimeSeconds: null } },
+  shifts: { revision: 'synthetic-plan-revision', rows: [
+    { scope, sourceKey: 'synthetic-shift-id', startAt: '2027-01-04T01:00:00Z', endAt: '2027-01-04T02:00:00Z', state: 'changed' },
+  ] },
+  applications: { revision: 'synthetic-application-revision', rows: [
+    { scope, sourceKey: 'synthetic-application-id', kind: 'correction', submittedAt: '2026-12-31T22:00:00Z',
+      status: 'returned', responseDueAt: '2027-01-09T01:00:00Z' },
+    { scope, sourceKey: 'synthetic-application-id-2', kind: 'leave', submittedAt: '2027-01-01T01:00:00Z',
+      status: 'approved', attendanceEffect: { state: 'included', revision: 'synthetic-actual-revision' } },
+  ] },
+};
+const fresh = {
+  binding, period, snapshotVersion: 'snapshot-v1',
+  currentRevisions: { attendance: snapshot.attendance.revision, shifts: snapshot.shifts.revision, applications: snapshot.applications.revision },
+};
+const accepted = { binding, snapshotVersion: 'snapshot-v1', snapshot };
+
+function reads(overrides: Partial<SelfAttendancePageReads> = {}) {
+  return {
+    resolveCurrentSelfScope: vi.fn<SelfAttendancePageReads['resolveCurrentSelfScope']>(async () => binding),
+    readScopedPeriod: vi.fn<SelfAttendancePageReads['readScopedPeriod']>(async () => accepted),
+    recheckScopedPeriod: vi.fn<SelfAttendancePageReads['recheckScopedPeriod']>(async () => fresh),
+    ...overrides,
+  };
+}
+
+describe('self-attendance monthly server read and page view (#306)', () => {
+  it('serves JST January at the UTC New Year boundary and only serializes the projected self view', async () => {
+    const deps = reads();
+    const page = await readSelfAttendancePage(undefined, now, deps);
+    expect(deps.readScopedPeriod).toHaveBeenCalledExactlyOnceWith(binding, period);
+    expect(deps.recheckScopedPeriod).toHaveBeenCalledExactlyOnceWith(binding, period);
+    if (page.state !== 'visible') throw new Error('expected authorized self page');
+    const serialized = JSON.stringify(page);
+    for (const privateValue of [scope.staffId, scope.tenantId, binding.actorId, 'synthetic-actual-revision', 'synthetic-shift-id', 'snapshot-v1']) {
+      expect(serialized).not.toContain(privateValue);
+    }
+    render(<SelfAttendancePageView page={page} />);
+    expect(screen.getByRole('heading', { name: 'マイ勤怠' })).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: 'マイ勤怠の対象月' }));
+    expect(nav.getByRole('link', { name: '前の月' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2026-12');
+    expect(nav.getByRole('link', { name: '次の月' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2027-02');
+    expect(screen.getByText('0時間0分')).toBeTruthy();
+    expect(screen.getByText('未確認')).toBeTruthy();
+    expect(screen.getByText(/変更あり/)).toBeTruthy();
+    expect(screen.getByText('勤怠訂正：差戻し・要対応')).toBeTruthy();
+    expect(screen.getByText('表示中の勤怠に反映済み')).toBeTruthy();
+    expect(screen.getByText(/^対応期限：/)).toBeTruthy();
+  });
+
+  it.each(['2027-00', '2027-2', '2026-13', ['2027-01', '2027-02']])('rejects invalid month input before any read', async query => {
+    const deps = reads();
+    expect(await readSelfAttendancePage(query, now, deps)).toEqual({ state: 'unavailable' });
+    expect(deps.resolveCurrentSelfScope).not.toHaveBeenCalled();
+    expect(deps.readScopedPeriod).not.toHaveBeenCalled();
+  });
+
+  it('does not read a snapshot when no current formal self scope is available', async () => {
+    const deps = reads({ resolveCurrentSelfScope: async () => null });
+    expect(await readSelfAttendancePage(undefined, now, deps)).toEqual({ state: 'unavailable' });
+    expect(deps.readScopedPeriod).not.toHaveBeenCalled();
+    expect(deps.recheckScopedPeriod).not.toHaveBeenCalled();
+  });
+
+  it('rejects a mismatched actor or staff on the snapshot before checking the receipt', async () => {
+    for (const wrong of [{ ...binding, actorId: 'synthetic-other-actor' }, { ...binding, scope: { ...scope, staffId: 'synthetic-other-staff' } }]) {
+      const deps = reads({ readScopedPeriod: async () => ({ ...accepted, binding: wrong }) });
+      expect(await readSelfAttendancePage(undefined, now, deps)).toEqual({ state: 'unavailable' });
+      expect(deps.recheckScopedPeriod).not.toHaveBeenCalled();
+    }
+  });
+
+  it('holds on revocation, version change or a different snapshot before rendering', async () => {
+    for (const receipt of [null, { ...fresh, binding: { ...binding, grantVersion: 6 } },
+      { ...fresh, binding: { ...binding, modeVersion: 3 } }, { ...fresh, snapshotVersion: 'snapshot-v2' }]) {
+      expect(await readSelfAttendancePage(undefined, now, reads({ recheckScopedPeriod: async () => receipt })))
+        .toEqual({ state: 'unavailable' });
+    }
+  });
+
+  it('retains a neutral read error rather than showing empty records or zero for incomplete or stale evidence', async () => {
+    for (const deps of [
+      reads({ readScopedPeriod: async () => ({ ...accepted, snapshot: { ...snapshot, complete: false } }) }),
+      reads({ recheckScopedPeriod: async () => ({ ...fresh, currentRevisions: { ...fresh.currentRevisions, shifts: 'new-revision' } }) }),
+    ]) {
+      const page = await readSelfAttendancePage(undefined, now, deps);
+      if (page.state !== 'visible') throw new Error('expected neutral error on the authorized page');
+      const result = render(<SelfAttendancePageView page={page} />);
+      expect(screen.getByRole('alert').textContent).toContain('勤怠・申請を読み込めませんでした。');
+      expect(screen.queryByText('0時間0分')).toBeNull();
+      expect(screen.queryByText(/表示する申請はありません/)).toBeNull();
+      result.unmount();
+    }
+  });
+});
