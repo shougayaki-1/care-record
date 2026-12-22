@@ -1,0 +1,207 @@
+-- #509 isolated synthetic acceptance slice; no user or organization data.
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path to public, extensions;
+select plan(33);
+create function pg_temp.i509(i integer) returns uuid language sql immutable
+as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
+create function pg_temp.today509() returns date language sql stable
+as $$ select (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date $$;
+
+insert into auth.users (id, aud, role, created_at, updated_at)
+select pg_temp.i509(i), 'authenticated', 'authenticated', now(), now() from (values (21),(22),(23)) v(i);
+insert into public.organizations (id, name) values
+  (pg_temp.i509(1),'fixture-office-one'), (pg_temp.i509(2),'fixture-office-two'), (pg_temp.i509(3),'fixture-office-three');
+insert into public.staffs(id,organization_id,name) values
+  (pg_temp.i509(11),pg_temp.i509(1),'Synthetic Same Name'),
+  (pg_temp.i509(12),pg_temp.i509(2),'Synthetic Same Name'),
+  (pg_temp.i509(13),pg_temp.i509(3),'Synthetic Same Name');
+insert into private.attendance_v2_identity_people
+values (pg_temp.i509(41),now()-interval '120 days',now()-interval '100 days',pg_temp.i509(23),pg_temp.i509(141));
+insert into private.attendance_v2_identity_employers
+select pg_temp.i509(i),now()-interval '120 days',now()-interval '100 days',pg_temp.i509(23),pg_temp.i509(142)
+from (values (31),(32)) x(i);
+insert into private.attendance_v2_identity_staff
+select pg_temp.i509(s),pg_temp.i509(e),pg_temp.i509(41),now()-interval '120 days',now()-interval '100 days',pg_temp.i509(23),pg_temp.i509(143)
+from (values (51,31),(52,32)) x(s,e);
+
+insert into private.attendance_v2_identity_revisions (
+ kind, entity_id, employer_id, staff_id, organization_id, legacy_staff_id, actor_id,
+ employment_contract_id, state, effective_from, effective_until, registered_at, approved_at, approved_by, approval_basis_id
+)
+select kind, pg_temp.i509(i), pg_temp.i509(e), pg_temp.i509(s), pg_temp.i509(o), pg_temp.i509(l),
+ pg_temp.i509(a), pg_temp.i509(c), 'approved', pg_temp.today509()-365, pg_temp.today509()+30,
+ now()-interval '90 days',now()-interval '89 days',pg_temp.i509(23),pg_temp.i509(144)
+from (values
+ ('employer',31,31,null,null,null,null,null), ('employer',32,32,null,null,null,null,null),
+ ('staff',51,31,51,null,null,null,null), ('staff',52,32,52,null,null,null,null),
+ ('employment',61,31,51,null,null,null,null), ('employment',62,32,52,null,null,null,null),
+ ('payroll',71,31,51,null,null,null,61), ('payroll',72,32,52,null,null,null,62),
+ ('assignment',81,31,51,1,11,null,61), ('assignment',82,31,51,2,12,null,61),
+ ('assignment',83,32,52,3,13,null,62), ('account',91,31,51,null,null,21,null),
+ ('account',92,32,52,null,null,21,null)
+) x(kind,i,e,s,o,l,a,c);
+create function pg_temp.read509(o integer, e integer, s integer, a integer, c integer, p integer, u integer, d date)
+returns jsonb language sql stable as $$
+  select private.resolve_attendance_v2_identity(pg_temp.i509(o),pg_temp.i509(e),pg_temp.i509(s),
+    pg_temp.i509(a),pg_temp.i509(c),pg_temp.i509(p),pg_temp.i509(u),d)
+$$;
+select is(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509())->'scope'->>'staffId',pg_temp.i509(51)::text,
+  'canonical staff ID is independent from workplace staff row');
+select is(pg_temp.read509(2,31,51,82,61,71,21,pg_temp.today509())->'scope'->>'staffId',pg_temp.i509(51)::text,
+  'A12 same employer second workplace retains canonical staff identity');
+select ok(pg_temp.read509(1,31,51,82,61,71,21,pg_temp.today509()) is null,
+  'office selector does not widen correct same employer assignment');
+select ok(pg_temp.read509(3,31,51,83,61,71,21,pg_temp.today509()) is null,
+  'A32 shared account cannot move a canonical employer scope');
+select is(pg_temp.read509(3,32,52,83,62,72,21,pg_temp.today509())->'scope'->>'staffId',pg_temp.i509(52)::text,
+  'separately attested employer scope is distinct despite common actor and workplace name');
+select ok(pg_temp.read509(1,31,51,81,61,72,21,pg_temp.today509()) is null,
+  'payroll contract must belong to exact employment');
+select ok(pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()) is null,
+  'unbound account with safe scope cannot read');
+select ok(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()+30) is null,
+  'exclusive date is not effective');
+select ok(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()-300) is not null,
+  'A33 effective date can precede registration, recorded and approved evidence remain explicit');
+select cmp_ok(
+  (pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509())->'assignment'->>'registeredAt')::timestamptz,
+  '<',
+  (pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509())->'assignment'->>'approvedAt')::timestamptz,
+  'registration and approval refer to separate immutable instants');
+
+create temp table basis509 as
+with b as (
+  insert into private.attendance_v2_identity_sealed_basis (
+    organization_id, employer_id, staff_id, record_id, result_version, period_from, period_until,
+    assignment_version, recorded_actor_id, finalized_actor_id, finalized_at, input_version, setting_version,
+    calendar_version, rule_version, rounding_version, approval_version, template_version)
+  select pg_temp.i509(1),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(101),12,
+    pg_temp.today509()-20,pg_temp.today509()-10,version,pg_temp.i509(21),pg_temp.i509(23), now()-interval '9 days',
+    pg_temp.i509(111),pg_temp.i509(112),pg_temp.i509(113),pg_temp.i509(114),pg_temp.i509(115),pg_temp.i509(116),pg_temp.i509(117)
+    from private.attendance_v2_identity_revisions where kind='assignment' and entity_id=pg_temp.i509(81)
+  returning version
+) select version from b;
+create temp table old_pin509 as
+select pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()) as receipt;
+
+insert into private.attendance_v2_identity_incidents (
+ incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id)
+values (pg_temp.i509(121),pg_temp.i509(31),pg_temp.i509(51),pg_temp.today509()-30,pg_temp.today509()+1,
+  'blocked',now()-interval '8 days',now()-interval '8 days',pg_temp.i509(23),pg_temp.i509(145));
+select ok(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()) is null,
+  'A35 exact incident scope is suspended');
+select ok(pg_temp.read509(3,32,52,83,62,72,21,pg_temp.today509()) is not null,
+  'A35 existing independent employer proof is not disabled by another incident');
+insert into private.attendance_v2_identity_revisions (
+ kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version
+)
+select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,effective_until,
+  now()-interval '7 days',now()-interval '7 days',pg_temp.i509(23),pg_temp.i509(146),version
+from private.attendance_v2_identity_revisions where kind='account' and entity_id=pg_temp.i509(91);
+insert into private.attendance_v2_identity_revisions (
+ kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id
+) values (
+ 'account',pg_temp.i509(93),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22),'approved',
+ pg_temp.today509()-7,pg_temp.today509()+30,now()-interval '7 days',now()-interval '7 days',pg_temp.i509(23),pg_temp.i509(147)
+);
+insert into private.attendance_v2_identity_incidents (
+ incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select incident_id,employer_id,staff_id,impact_from,impact_until,'cleared',now()-interval '6 days',now()-interval '6 days',
+ pg_temp.i509(23),pg_temp.i509(148),version from private.attendance_v2_identity_incidents where state='blocked';
+
+select ok(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()) is null, 'A11 old actor loses former link even after incident clears');
+select ok(pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()) is not null, 'A11 verified replacement scoped account is distinct');
+select isnt(pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509())->'account'->>'version',
+  (select receipt->'account'->>'version' from old_pin509), 'A11 new link cannot reuse old identity version');
+select ok((pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509())->>'incidentVersion')::bigint > 0,
+  'cleared incident still changes stale receipt pin');
+select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21)) is null,
+  'private anti-self proof cannot consume a revoked actor');
+select is(
+  private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22))->>'personId',
+  private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(21))->>'personId',
+  'independently attested employer-specific accounts retain the private same-person proof');
+select is((select recorded_actor_id::text from private.attendance_v2_identity_sealed_basis),pg_temp.i509(21)::text,
+  'A14 old actor preserved after rebinding');
+select is((select calendar_version||':'||rule_version||':'||rounding_version from private.attendance_v2_identity_sealed_basis),
+  pg_temp.i509(113)||':'||pg_temp.i509(114)||':'||pg_temp.i509(115), 'A34 sealed settings calendar rule rounding pins survive');
+select throws_ok($$update private.attendance_v2_identity_sealed_basis set recorded_actor_id=pg_temp.i509(22)$$,
+  '23514', 'attendance identity evidence is append-only', 'historical sealed results cannot be rewritten');
+select throws_ok($$truncate private.attendance_v2_identity_sealed_basis cascade$$,
+  '23514', 'attendance identity evidence is append-only', 'historical basis cannot be physically truncated');
+insert into private.attendance_v2_identity_revisions (
+ kind,entity_id,employer_id,staff_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version
+)
+select kind,entity_id,employer_id,staff_id,'approved',effective_from,pg_temp.today509()-5,
+ now()-interval '5 days',now()-interval '5 days',pg_temp.i509(23),pg_temp.i509(149),version
+from private.attendance_v2_identity_revisions where kind='employment' and entity_id=pg_temp.i509(61);
+insert into private.attendance_v2_identity_former_grants (
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id
+)
+select pg_temp.i509(130),pg_temp.i509(1),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22),
+ a.version,e.version,pg_temp.today509()-5,2,now()-interval '5 days',now()-interval '4 days',pg_temp.i509(23),pg_temp.i509(150)
+from private.attendance_v2_identity_revisions a, private.attendance_v2_identity_revisions e
+where a.kind='account' and a.entity_id=pg_temp.i509(93) and e.kind='employment'
+  and e.entity_id=pg_temp.i509(61) and e.replaces_version is not null;
+create function pg_temp.former509(o integer, e integer, s integer, a integer) returns jsonb language sql stable
+as $$ select private.read_attendance_v2_former_entitlement(pg_temp.i509(o),pg_temp.i509(e),pg_temp.i509(s),pg_temp.i509(a),pg_temp.i509(131),12) $$;
+select ok(pg_temp.former509(1,31,51,22) is null,'A13 former scope never exposes an unpublished result');
+insert into private.attendance_v2_identity_releases (
+ release_id,sealed_basis_version,kind,released_at,released_by,release_basis_id)
+select pg_temp.i509(131),version,'payroll-statement',now()-interval '1 day',pg_temp.i509(23),pg_temp.i509(151)
+from basis509;
+select ok(pg_temp.former509(1,31,51,22) is null,'A36 delayed release itself does not extend viewing');
+create function pg_temp.submit509(p_staff integer, p_actor integer, p_request integer) returns bigint language sql volatile as $$
+  insert into private.attendance_v2_identity_correction_requests (
+    request_id,organization_id,employer_id,staff_id,actor_id,grant_version,target_from,target_until,request_basis_id)
+  select pg_temp.i509(p_request),pg_temp.i509(1),pg_temp.i509(31),pg_temp.i509(p_staff),pg_temp.i509(p_actor),
+    max(version),pg_temp.today509()-20,pg_temp.today509()-10,pg_temp.i509(156)
+    from private.attendance_v2_identity_former_grants where grant_id=pg_temp.i509(130) returning version
+$$;
+select throws_ok($$select pg_temp.submit509(51,22,158)$$,'23514',
+  'former worker correction request not eligible','view/retention never imply a correction admission window');
+insert into private.attendance_v2_identity_former_grants (
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,
+ correction_from,correction_until,correction_basis_id,replaces_version)
+select grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,now()-interval '2 days',pg_temp.i509(23),pg_temp.i509(152),
+ pg_temp.today509()-2,pg_temp.today509()+2,pg_temp.i509(155),version
+from private.attendance_v2_identity_former_grants where grant_id=pg_temp.i509(130);
+select ok(pg_temp.submit509(51,22,158) > 0 and pg_temp.former509(1,31,51,22) is null,
+  'independent correction window can retain a request without viewing access');
+select throws_ok($$select pg_temp.submit509(51,21,159)$$,'23514',
+  'former worker correction request not eligible','old actor cannot request a correction after rebind');
+select is((select result_version from private.attendance_v2_identity_sealed_basis),12::bigint,
+  'correction request leaves sealed result unchanged');
+insert into private.attendance_v2_identity_former_grants (
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,
+ extension_until,extension_approved_at,extension_basis_id,replaces_version)
+select grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,now()-interval '1 day',pg_temp.i509(23),pg_temp.i509(152),
+ pg_temp.today509()+3,now()-interval '1 day',pg_temp.i509(153),version
+from private.attendance_v2_identity_former_grants where grant_id=pg_temp.i509(130) and replaces_version is not null;
+select is(pg_temp.former509(1,31,51,22)->>'untilExclusive',(pg_temp.today509()+3)::text,
+  'A36 independent explicit extension admits exact previously released result while in window');
+select ok(pg_temp.former509(3,32,52,21) is null and pg_temp.former509(1,31,51,21) is null,
+  'former grant cannot cross business employer or allow the old actor');
+select ok(pg_temp.read509(3,32,52,83,62,72,21,pg_temp.today509()) is not null
+ and pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()) is null,
+  'A12 retirement only revokes business eligibility in the ended employer');
+select ok((select bool_and(c.relrowsecurity and c.relforcerowsecurity and
+ not pg_catalog.has_table_privilege(r.oid,c.oid,'SELECT')) from pg_catalog.pg_class c
+ join pg_catalog.pg_namespace n on c.relnamespace=n.oid cross join pg_catalog.pg_roles r
+ where c.relkind='r' and n.nspname='private' and c.relname like 'attendance_v2_identity_%'
+ and r.rolname in ('anon','authenticated','service_role','mcp_import')),
+ 'private evidence tables enforce RLS and have no runtime reads');
+select ok((select bool_and(not pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE'))
+  from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on p.pronamespace=n.oid cross join pg_catalog.pg_roles r
+  where n.nspname='private' and (p.proname like 'attendance_v2_identity_%'
+    or p.proname in ('resolve_attendance_v2_identity','resolve_attendance_v2_identity_person','read_attendance_v2_former_entitlement'))
+    and r.rolname in ('anon','authenticated','service_role','mcp_import')),
+  'private identity helpers cannot be called by application runtimes');
+select * from finish();
+rollback;
