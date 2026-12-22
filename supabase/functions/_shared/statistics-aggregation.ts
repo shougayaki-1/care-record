@@ -16,6 +16,7 @@ export type AggregatedRow = {
   staffKey?: string;
   staffIdentity?: 'resolved' | 'unresolved';
   sameNameIndex?: number;
+  staffPlanHeld?: boolean;
   plannedHours: number;
   actualHours: number;
   serviceHours: number;
@@ -34,6 +35,7 @@ export type StaffDetailItem = {
   clientName: string;
   clientId?: string;
   shiftId?: string | null;
+  segmentId?: string;
   reportId?: string | null;
   startAt: string;
   endAt: string;
@@ -53,6 +55,12 @@ export type ShiftDataForAggregation = {
   client_id: string;
   clients: NamedRelation;
   shift_staffs: Array<{ staff_id: string; staffs: NamedRelation }>;
+  shift_segments?: Array<{
+    id: string;
+    start_at: string;
+    end_at: string;
+    shift_segment_staffs: Array<{ staff_id: string; staff?: NamedRelation }>;
+  }>;
 };
 
 export type ReportDataForAggregation = {
@@ -83,6 +91,7 @@ export type AggregatedData = {
   rows: AggregatedRow[];
   premiumComparisonPerStaff: Record<string, PremiumComparison>;
   detailItemsPerStaff: Record<string, StaffDetailItem[]>;
+  heldPlannedShiftCount?: number;
 };
 
 /** Totals use the selected tab's rows, including its existing attribution rules. */
@@ -161,7 +170,8 @@ export type ShiftVarianceRow = {
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-function getJstMonthBounds(targetMonth: string): { monthStart: Date; monthEnd: Date } {
+/** Half-open calendar month bounds: [monthStart, monthEnd) in JST. */
+export function getJstMonthBounds(targetMonth: string): { monthStart: Date; monthEnd: Date } {
   const [yearStr, monthStr] = targetMonth.split('-');
   const year = parseInt(yearStr, 10);
   const monthIndex = parseInt(monthStr, 10) - 1;
@@ -281,6 +291,111 @@ function byVerifiedStaff(source: StaffSource, staffId: string | null | undefined
   return { key: `unresolved:${source}`, name: unresolvedLabels[source], identity: 'unresolved' } satisfies StatisticsGroup;
 }
 
+type PlannedSlot = {
+  start_at: string;
+  end_at: string;
+  segmentId?: string;
+  staffs: Array<{ staff_id: string; staffs?: NamedRelation }>;
+};
+
+function previewStaffName(relation: NamedRelation | undefined): string | undefined {
+  return Array.isArray(relation) ? (relation.length === 1 ? relation[0]?.name : undefined) : relation?.name;
+}
+
+function staffPreviewPlannedSlots(shifts: ShiftDataForAggregation[], monthStart: Date, monthEnd: Date) {
+  const heldShapes = new Set<ShiftDataForAggregation>();
+  const affectedShifts = new Set<ShiftDataForAggregation>();
+  const heldStaff = new Map<string, StatisticsGroup>();
+  const byShift = new Map<ShiftDataForAggregation, PlannedSlot[]>();
+  const segmentOwners = new Map<string, ShiftDataForAggregation>();
+  const byStaff = new Map<string, Array<{ shift: ShiftDataForAggregation; group: StatisticsGroup; start: number; end: number }>>();
+  const holdStaff = (group: StatisticsGroup) => {
+    if (group.identity === 'resolved') heldStaff.set(group.key, group);
+  };
+
+  for (const shift of shifts) {
+    const start = Date.parse(shift.start_at);
+    const end = Date.parse(shift.end_at);
+    // An explicit empty relationship has the same non-segmented meaning as
+    // the scoped comparison source. Missing relationship data does not.
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end
+      || !Array.isArray(shift.shift_segments) || !Array.isArray(shift.shift_staffs)) {
+      heldShapes.add(shift);
+      continue;
+    }
+    const slots: PlannedSlot[] = [];
+    if (shift.shift_segments.length === 0) {
+      slots.push({ start_at: shift.start_at, end_at: shift.end_at, staffs: shift.shift_staffs });
+    }
+    for (const segment of shift.shift_segments) {
+      if (!segment || typeof segment.id !== 'string' || !segment.id.trim()) {
+        heldShapes.add(shift);
+        continue;
+      }
+      const previousOwner = segmentOwners.get(segment.id);
+      if (previousOwner) {
+        heldShapes.add(previousOwner);
+        heldShapes.add(shift);
+      }
+      segmentOwners.set(segment.id, shift);
+      const segmentStart = Date.parse(segment.start_at);
+      const segmentEnd = Date.parse(segment.end_at);
+      if (!Number.isFinite(segmentStart) || !Number.isFinite(segmentEnd)
+        || segmentStart >= segmentEnd || segmentStart < start || segmentEnd > end
+        || !Array.isArray(segment.shift_segment_staffs)) {
+        heldShapes.add(shift);
+        continue;
+      }
+      slots.push({
+        start_at: segment.start_at, end_at: segment.end_at, segmentId: segment.id,
+        staffs: segment.shift_segment_staffs.map(link => ({ staff_id: link.staff_id, staffs: link.staff })),
+      });
+    }
+    byShift.set(shift, slots);
+    for (const slot of slots) {
+      const from = Math.max(Date.parse(slot.start_at), monthStart.getTime());
+      const until = Math.min(Date.parse(slot.end_at), monthEnd.getTime());
+      if (from >= until) continue;
+      const seen = new Set<string>();
+      for (const link of slot.staffs) {
+        const group = byVerifiedStaff('planned', link.staff_id, previewStaffName(link.staffs));
+        if (group.identity !== 'resolved' || seen.has(group.key)) continue;
+        seen.add(group.key);
+        const intervals = byStaff.get(group.key) ?? [];
+        intervals.push({ shift, group, start: from, end: until });
+        byStaff.set(group.key, intervals);
+      }
+    }
+  }
+
+  for (const shift of heldShapes) {
+    affectedShifts.add(shift);
+    for (const link of Array.isArray(shift.shift_staffs) ? shift.shift_staffs : []) {
+      holdStaff(byVerifiedStaff('planned', link?.staff_id, previewStaffName(link?.staffs)));
+    }
+    for (const segment of Array.isArray(shift.shift_segments) ? shift.shift_segments : []) {
+      for (const link of Array.isArray(segment?.shift_segment_staffs) ? segment.shift_segment_staffs : []) {
+        holdStaff(byVerifiedStaff('planned', link?.staff_id, previewStaffName(link?.staff)));
+      }
+    }
+  }
+
+  for (const intervals of byStaff.values()) {
+    let latestEnd: typeof intervals[number] | undefined;
+    intervals.sort((a, b) => a.start - b.start);
+    for (const interval of intervals) {
+      if (latestEnd && interval.start < latestEnd.end) {
+        affectedShifts.add(latestEnd.shift);
+        affectedShifts.add(interval.shift);
+        holdStaff(interval.group);
+      }
+      if (!latestEnd || interval.end > latestEnd.end) latestEnd = interval;
+    }
+  }
+
+  return { byShift, heldShapes, affectedShifts, heldStaff };
+}
+
 export function aggregateByTab({
   rawShifts,
   rawReports,
@@ -306,6 +421,9 @@ export function aggregateByTab({
     }
 
     const { monthStart, monthEnd } = getJstMonthBounds(targetMonth);
+    const previewPlan = targetTabIndex === 0 && staffIdentityPreview
+      ? staffPreviewPlannedSlots(rawShifts, monthStart, monthEnd)
+      : null;
 
     const statsMap = new Map<string, AggregatedRow>();
     const staffShiftsMap: Record<string, Array<{ start_at: string; end_at: string }>> = {};
@@ -362,61 +480,65 @@ export function aggregateByTab({
     };
 
     rawShifts.forEach((shift) => {
-      const shiftStart = new Date(shift.start_at);
-      const shiftEnd = new Date(shift.end_at);
-      const hours = getOverlappingHours(shiftStart, shiftEnd, monthStart, monthEnd);
-      const clipped = clipSlotToMonth(shift.start_at, shift.end_at, monthStart, monthEnd);
-      const isClipped = isSlotClipped(shift.start_at, shift.end_at, clipped);
-
-      if (hours <= 0) return;
       const clientName = Array.isArray(shift.clients) ? shift.clients[0]?.name : shift.clients?.name;
-      if (targetTabIndex === 1 && clientName) addHours(byName(clientName), 'planned', hours);
-      if (targetTabIndex !== 0) return;
+      // The parent assignment is a union, not evidence of each segment's staff.
+      if (previewPlan?.heldShapes.has(shift)) return;
+      const slots: PlannedSlot[] = previewPlan
+        ? previewPlan.byShift.get(shift) ?? []
+        : [{ start_at: shift.start_at, end_at: shift.end_at, staffs: shift.shift_staffs }];
 
-      if (shift.shift_staffs && shift.shift_staffs.length > 0) {
-        const seen = new Set<string>();
-        shift.shift_staffs.forEach((staff, index) => {
-          const staffName = Array.isArray(staff.staffs) ? staff.staffs[0]?.name : staff.staffs?.name;
-          const previewName = Array.isArray(staff.staffs) && staff.staffs.length !== 1 ? undefined : staffName;
-          const group = staffIdentityPreview
-            ? byVerifiedStaff('planned', staff.staff_id, previewName)
-            : byName(staffName || '未設定(スタッフ名なし)');
-          if (group.identity === 'resolved') {
-            if (seen.has(group.key)) return;
-            seen.add(group.key);
-          }
-          addHours(group, 'planned', hours);
-          if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
-          addDetailItem(group.key, {
-            id: `planned-${shift.id}-${staffIdentityPreview ? index : group.key}`,
-            ...(group.identity === 'unresolved' && hasVisibleStaffName(previewName) && { unresolvedStaffName: previewName }),
-            kind: 'planned',
-            clientName: clientName ?? '—',
-            clientId: shift.client_id,
-            shiftId: shift.id,
-            startAt: clipped?.start_at ?? shift.start_at,
-            endAt: clipped?.end_at ?? shift.end_at,
-            hours,
-            status: shift.status,
-            isMonthClipped: isClipped,
-          });
-        });
-      } else {
-        const group = staffIdentityPreview ? byVerifiedStaff('planned', null, undefined) : byName('未設定(シフト担当者なし)');
-        addHours(group, 'planned', hours);
-        if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
-        addDetailItem(group.key, {
-          id: `planned-${shift.id}-unassigned`,
-          kind: 'planned',
+      for (const slot of slots) {
+        const start = new Date(slot.start_at);
+        const end = new Date(slot.end_at);
+        const hours = getOverlappingHours(start, end, monthStart, monthEnd);
+        if (hours <= 0) continue;
+        if (targetTabIndex === 1) {
+          if (clientName) addHours(byName(clientName), 'planned', hours);
+          continue;
+        }
+        const clipped = clipSlotToMonth(slot.start_at, slot.end_at, monthStart, monthEnd);
+        const detail = {
+          kind: 'planned' as const,
           clientName: clientName ?? '—',
           clientId: shift.client_id,
           shiftId: shift.id,
-          startAt: clipped?.start_at ?? shift.start_at,
-          endAt: clipped?.end_at ?? shift.end_at,
+          ...(slot.segmentId && { segmentId: slot.segmentId }),
+          startAt: clipped?.start_at ?? slot.start_at,
+          endAt: clipped?.end_at ?? slot.end_at,
           hours,
           status: shift.status,
-          isMonthClipped: isClipped,
-        });
+          isMonthClipped: isSlotClipped(slot.start_at, slot.end_at, clipped),
+        };
+        const detailPrefix = `planned-${shift.id}${slot.segmentId ? `-segment-${slot.segmentId}` : ''}`;
+
+        if (slot.staffs && slot.staffs.length > 0) {
+          const seen = new Set<string>();
+          slot.staffs.forEach((staff, index) => {
+            const staffName = Array.isArray(staff.staffs) ? staff.staffs[0]?.name : staff.staffs?.name;
+            const previewName = previewStaffName(staff.staffs);
+            const group = staffIdentityPreview
+              ? byVerifiedStaff('planned', staff.staff_id, previewName)
+              : byName(staffName || '未設定(スタッフ名なし)');
+            if (group.identity === 'resolved') {
+              if (seen.has(group.key) || previewPlan?.heldStaff.has(group.key)) return;
+              seen.add(group.key);
+            }
+            addHours(group, 'planned', hours);
+            if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
+            addDetailItem(group.key, {
+              ...detail,
+              id: `${detailPrefix}-${staffIdentityPreview ? index : group.key}`,
+              ...(group.identity === 'unresolved' && hasVisibleStaffName(previewName) && { unresolvedStaffName: previewName }),
+            });
+          });
+        } else {
+          // A visible segment without confirmed staff stays unassigned; do not
+          // borrow names or IDs from its parent shift.
+          const group = staffIdentityPreview ? byVerifiedStaff('planned', null, undefined) : byName('未設定(シフト担当者なし)');
+          addHours(group, 'planned', hours);
+          if (clipped) addStaffSlot(staffShiftsMap, group.key, clipped.start_at, clipped.end_at);
+          addDetailItem(group.key, { ...detail, id: `${detailPrefix}-unassigned` });
+        }
       }
     });
 
@@ -518,6 +640,11 @@ export function aggregateByTab({
       });
     }
 
+    for (const group of previewPlan?.heldStaff.values() ?? []) {
+      addHours(group, 'planned', 0);
+      const row = statsMap.get(group.key);
+      if (row) row.staffPlanHeld = true;
+    }
     const rows = [...statsMap.values()].sort((a, b) => a.name.localeCompare(b.name)
       || getStatisticsRowKey(a).localeCompare(getStatisticsRowKey(b)));
     if (targetTabIndex === 0 && staffIdentityPreview) {
@@ -536,7 +663,7 @@ export function aggregateByTab({
     const premiumComparisonPerStaff: Record<string, PremiumComparison> = {};
     if (targetTabIndex === 0) {
       for (const [staffName, row] of statsMap) {
-        if (row.staffIdentity === 'unresolved') continue;
+        if (row.staffIdentity === 'unresolved' || row.staffPlanHeld) continue;
         const planned = aggregatePremiumMinutes(premiumTypes, staffShiftsMap[staffName] ?? []);
         const actual = aggregatePremiumMinutes(premiumTypes, staffReportsMap[staffName] ?? []);
         premiumComparisonPerStaff[staffName] = {};
@@ -552,7 +679,10 @@ export function aggregateByTab({
       }
     }
 
-    return { rows, premiumComparisonPerStaff, detailItemsPerStaff };
+    return {
+      rows, premiumComparisonPerStaff, detailItemsPerStaff,
+      ...(previewPlan?.affectedShifts.size && { heldPlannedShiftCount: previewPlan.affectedShifts.size }),
+    };
   };
 
   return {
