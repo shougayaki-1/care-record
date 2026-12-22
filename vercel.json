@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-312-mcp-connection-retry": false,
       "dots/mcp-saved-corrections-read-retry": false,
       "dots/issue-279-reports-display-jst": false,
       "dots/issue-449-labor-premium-dialog-errors": false,
