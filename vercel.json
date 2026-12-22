@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-306-self-attendance-dashboard": false,
       "dots/issue-305-formal-output-evidence": false,
       "dots/issue-304-synthetic-payroll-trial": false,
       "dots/issue-302-premium-overlap": false,
