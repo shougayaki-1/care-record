@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-297-offline-punch-reconciliation": false,
       "dots/issue-292-synthetic-finalization": false,
       "dots/issue-291-synthetic-approval": false,
       "dots/issue-290-synthetic-reconciliation": false,
