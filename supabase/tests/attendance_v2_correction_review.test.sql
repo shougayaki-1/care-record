@@ -40,12 +40,14 @@ grant execute on function pg_temp.apply(text,integer,text,integer,text,integer) 
 insert into auth.users (id,aud,role,email,created_at,updated_at) values
   (pg_temp.x(1),'authenticated','authenticated','synthetic-a@example.test',now(),now()),
   (pg_temp.x(2),'authenticated','authenticated','synthetic-b@example.test',now(),now()),
-  (pg_temp.x(3),'authenticated','authenticated','synthetic-c@example.test',now(),now());
+  (pg_temp.x(3),'authenticated','authenticated','synthetic-c@example.test',now(),now()),
+  (pg_temp.x(4),'authenticated','authenticated','synthetic-d@example.test',now(),now());
 insert into public.organizations(id,name) values (pg_temp.x(10),'synthetic correction workspace');
 insert into public.organization_members(id,organization_id,user_id,role) values
   (pg_temp.x(11),pg_temp.x(10),pg_temp.x(1),'member'),
   (pg_temp.x(12),pg_temp.x(10),pg_temp.x(2),'member'),
-  (pg_temp.x(13),pg_temp.x(10),pg_temp.x(3),'owner');
+  (pg_temp.x(13),pg_temp.x(10),pg_temp.x(3),'owner'),
+  (pg_temp.x(14),pg_temp.x(10),pg_temp.x(4),'member');
 insert into public.staffs(id,organization_id,user_id,name) values
   (pg_temp.x(20),pg_temp.x(10),pg_temp.x(1),'Synthetic Worker A'),
   (pg_temp.x(21),pg_temp.x(10),pg_temp.x(3),'Synthetic Worker C');
@@ -222,8 +224,9 @@ select is(pg_temp.apply('review1',63,'remand',null,'Synthetic review needed'),nu
 reset role;
 -- Re-link away, un-enroll, then re-link the same user with a new attestation.
 -- The V1 fields can return to their previous values; the approved published
--- assignment generation may not. No actual publisher is installed by this patch.
-update public.staffs set user_id=pg_temp.x(3) where id=pg_temp.x(20);
+-- assignment generation may not. A separate member with no other staff link
+-- preserves the active-user uniqueness constraint. No actual publisher is installed.
+update public.staffs set user_id=pg_temp.x(4) where id=pg_temp.x(20);
 set local role authenticated;
 do $$begin perform pg_temp.actor(1); end$$;
 select is(public.read_attendance_v2_correction(pg_temp.x(30),'own'),null::jsonb,'stale published binding cannot override the live staff user');
