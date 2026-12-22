@@ -6,6 +6,7 @@ import PersonIcon from '@mui/icons-material/Person';
 
 import { DateTimeField, MultiSelectField, UnitAdornment } from '@/components/ui';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@/components/ui/mui';
+import { getRecordDateErrors } from '@/hooks/recordForm/recordFieldValidation';
 import type { ActualStaffInput, HelperProfile, ServiceTypeOption, StaffRoleOption, TravelExpense } from '@/hooks/useRecordForm';
 
 type RecordMetaFormProps = {
@@ -56,6 +57,10 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
     aiFilledFields, disabled, onServiceTypeChange, onStaffChange, onConfirmStaff, onActualStaffsChange,
     onStartChange, onEndChange, onServiceTimeChange, onTravelTimeChange, onTravelExpenseChange,
   } = props;
+  // Clear a displayed error as soon as its input (or the paired date) is corrected.
+  const dateErrors = errors.startDateTime || errors.endDateTime ? getRecordDateErrors(startDateTime, endDateTime) : {};
+  const startError = errors.startDateTime ? dateErrors.startDateTime : undefined;
+  const endError = errors.endDateTime ? dateErrors.endDateTime : undefined;
   const selectedIds = actualStaffs.map(staff => staff.staff_id);
   // Retain already linked, unavailable staff as display values. They are not
   // offered as new choices once removed. Only the authorized roster adds IDs.
@@ -133,9 +138,9 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           {(aiFilledFields.has('startDateTime') || aiFilledFields.has('endDateTime')) && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}><CalendarTodayIcon fontSize="small" /> サービス日時</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }}>
-            <DateTimeField label="開始日時" value={startDateTime} onChange={(event) => onStartChange(event.target.value)} disabled={disabled} />
+            <DateTimeField data-record-invalid={startError ? '' : undefined} error={Boolean(startError)} helperText={startError} label="開始日時" value={startDateTime} onChange={(event) => onStartChange(event.target.value)} disabled={disabled} />
             <Typography color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>～</Typography>
-            <DateTimeField label="終了日時" value={endDateTime} onChange={(event) => onEndChange(event.target.value)} disabled={disabled} />
+            <DateTimeField data-record-invalid={endError ? '' : undefined} error={Boolean(endError)} helperText={endError} label="終了日時" value={endDateTime} onChange={(event) => onEndChange(event.target.value)} disabled={disabled} />
           </Stack>
         </Box>
 
