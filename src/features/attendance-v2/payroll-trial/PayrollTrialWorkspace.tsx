@@ -38,7 +38,7 @@ export async function PayrollTrialWorkspace({ selection, adapters }: {
 export function PayrollTrialContent({ view }: { view: PayrollTrialView }) {
   if (view.state === 'unavailable') return <EmptyState title="給与の試算は表示できません" />;
   if (view.state === 'held') return <EmptyState title="試算保留"
-    description="この画面は正式な実働・単価の読み取りに接続していません。金額は表示しません。" />;
+    description="この画面は正式な実働・単価の読み取りに接続していません。実データに基づく金額は表示しません。" />;
   const rows = [
     { label: '確定実績分', value: view.actual },
     ...(view.forecast ? [

@@ -2,6 +2,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { Stack } from '@/components/ui/mui';
 import { PayrollTrialContent } from '@/features/attendance-v2/payroll-trial/PayrollTrialWorkspace';
 import { PayrollTrialTargetPicker, payrollTrialPath } from '@/features/attendance-v2/payroll-trial/PayrollTrialTargetPicker';
+import { SyntheticPayrollTrialExamples } from '@/features/attendance-v2/payroll-trial/SyntheticPayrollTrialExamples';
 import { readPayrollTrialRouteContext, readPayrollTrialTargets } from '@/features/attendance-v2/payroll-trial/readPayrollTrialRouteContext';
 
 export const dynamic = 'force-dynamic';
@@ -22,9 +23,10 @@ export default async function PayrollTrialPage({ searchParams }: {
   return (
     <Stack spacing={2}>
       <PayrollTrialContent view={{ state: context.state === 'admitted' ? 'held' : 'unavailable' }} />
-      {context.state === 'admitted' && <AppButton href={payrollTrialPath} intent="secondary" sx={{ alignSelf: 'flex-start' }}>
-        別の対象・月を選ぶ
-      </AppButton>}
+      {context.state === 'admitted' && <>
+        <AppButton href={payrollTrialPath} intent="secondary" sx={{ alignSelf: 'flex-start' }}>別の対象・月を選ぶ</AppButton>
+        <SyntheticPayrollTrialExamples />
+      </>}
     </Stack>
   );
 }

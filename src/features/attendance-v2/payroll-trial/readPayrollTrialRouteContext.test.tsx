@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PayrollTrialPage, { dynamic } from '@/app/app/attendance-v2/payroll/preview/page';
@@ -31,6 +31,7 @@ describe('actual admin payroll trial URL (#304)', () => {
     expect(dynamic).toBe('force-dynamic');
     render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
     expect(screen.getByRole('status').textContent).toContain('給与の試算は表示できません');
+    expect(screen.queryByRole('region', { name: '架空データの基本給試算デモ' })).toBeNull();
     expect(mocks.auth).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
@@ -45,6 +46,38 @@ describe('actual admin payroll trial URL (#304)', () => {
     expect(screen.getByText(/正式な実働・単価の読み取りに接続していません/)).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/a304|fixture-/)).toBeNull();
+  });
+
+  it('operates on fixed fictional examples only and stays disconnected from the selected worker', async () => {
+    render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
+    const demo = screen.getByRole('region', { name: '架空データの基本給試算デモ' });
+    expect(demo).not.toBeNull();
+    expect(demo.innerHTML).not.toMatch(/a304|fixture-session|2032-02|demo-worker/);
+    expect(demo.querySelector('input, textarea, form, a')).toBeNull();
+    expect(within(demo).queryByRole('status')).toBeNull();
+
+    const first = within(demo).getByRole('button', { name: '時給差 +100円・残り予定あり' });
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    const value = () => within(demo).getByRole('status', { name: '架空の試算結果' }).textContent;
+    expect(value()).toContain('架空の実働分：+1,000円');
+    expect(value()).toContain('架空の残り予定分：+200円');
+    expect(value()).toContain('架空の月見込み：+1,200円');
+
+    fireEvent.click(within(demo).getByRole('button', { name: '時給差 +100円・残り予定不明' }));
+    expect(first.getAttribute('aria-pressed')).toBe('false');
+    expect(value()).toContain('架空の実働分：+1,000円');
+    expect(value()).toContain('架空の月見込み：残り予定が不明のため保留');
+    expect(value()).not.toContain('+1,200円');
+
+    fireEvent.click(within(demo).getByRole('button', { name: '1秒分の円未満' }));
+    expect(value()).toContain('架空の実働分：+1/3600円');
+    expect(value()).not.toContain('+1,000円');
+    expect(screen.getByText(/実データに基づく金額は表示しません/)).toBeTruthy();
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('can_attendance_v2_payroll_trial', {
+      p_organization_id: office, p_staff_id: staff,
+    });
+    expect(mocks.auth).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -149,5 +182,6 @@ describe('trial target picker entry', () => {
     expect(screen.getByRole('status').textContent).toContain('給与の試算は表示できません');
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('region', { name: '架空データの基本給試算デモ' })).toBeNull();
   });
 });
