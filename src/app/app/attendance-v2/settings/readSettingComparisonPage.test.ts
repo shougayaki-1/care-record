@@ -93,6 +93,38 @@ describe('read-only comparison settings date page', () => {
       .mockResolvedValueOnce({ data:{ last_organization_id:null },error:null });
     await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'hidden' });
   });
+  it('does not disclose an item if both item reads agree but disagree with the listed head',async()=>{
+    const wrongHead = { ...head,headVersion:97 };
+    mocks.rpc.mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
+      .mockResolvedValueOnce({ data:{ ...evidence,head:wrongHead,value:987 },error:null })
+      .mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'));
+    const result = await readSettingComparisonPage(date);
+    expect(result).toMatchObject({ kind:'ready',rows:[{ held:'この日の設定値を確認できません。' }] });
+    expect(JSON.stringify(result)).not.toContain('987');
+  });
+  it('hides a mixed mode-generation listing without reading any values',async()=>{
+    mocks.rpc.mockResolvedValueOnce({ data:[choice,{ ...choice,modeVersion:34,grantVersion:23 }],error:null });
+    await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'hidden' });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+  it('reports a verified date with no applicable comparison value separately from a numeric zero',async()=>{
+    mocks.rpc.mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
+      .mockResolvedValueOnce({ data:{ head,state:'unset' },error:null })
+      .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_head'));
+    expect(await readSettingComparisonPage(date)).toMatchObject({
+      kind:'ready',rows:[{ held:'この日に適用される比較値はありません。' }],
+    });
+  });
+  it('withholds the whole page if the feature changes to OFF during the last authorized listing',async()=>{
+    mocks.rpc.mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
+      .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_value'))
+      .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_head'))
+      .mockImplementationOnce(async()=>{
+        vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+        return native('list_attendance_v2_setting_comparison_selections');
+      });
+    await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'hidden' });
+  });
   it('keeps free text from persisted sources out of all browser-bound values',async ()=>{
     mocks.rpc.mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
       .mockResolvedValueOnce({ data:{ head,state:'projection-held' },error:null })

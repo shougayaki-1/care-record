@@ -59,9 +59,13 @@ function pickDate(raw: unknown, today: string): string | null {
 }
 
 async function listing() {
+  if (!isAttendanceV2RuntimePermitted()) return null;
   const { id: actorId } = await getAuthedUser();
+  if (!isAttendanceV2RuntimePermitted()) return null;
   const db = await createSessionClient();
+  if (!isAttendanceV2RuntimePermitted()) return null;
   const profile = await db.from('profiles').select('last_organization_id').eq('id',actorId).maybeSingle();
+  if (!isAttendanceV2RuntimePermitted()) return null;
   const selection = uuid.safeParse(profile.data?.last_organization_id);
   // The stored preference is not authorization and is neither guessed nor replaced.
   if (profile.error || !selection.success) return null;
@@ -70,18 +74,22 @@ async function listing() {
   const found = choices.safeParse(data);
   if (error || !found.success || found.data.some(c => c.actorId !== actorId || c.organizationId !== organizationId)) return null;
   const IDs = found.data.map(c => c.grantVersion);
-  return new Set(IDs).size === found.data.length ? { actorId,organizationId,rows:found.data } : null;
+  if (new Set(IDs).size !== found.data.length || found.data.some(c=>c.modeVersion!==found.data[0].modeVersion)) return null;
+  return { actorId,organizationId,rows:found.data };
 }
 
 async function view(row: Choice,date: string): Promise<DisplayRow> {
   const { axis,organizationId,grantVersion } = row;
   const label = { key:row.label ? displayLabels[row.label] : '比較設定',axisLabel:labels[axis] };
   if (row.headVersion === null) return { ...label, held:'比較に使える版がまだありません。' };
-  const result = await readPersistedAttendanceSettingComparison({ organizationId,grantVersion,onDate:date });
+  const result = await readPersistedAttendanceSettingComparison({ organizationId,grantVersion,onDate:date }, {
+    actorId:row.actorId,axis,label:row.label,modeVersion:row.modeVersion,headVersion:row.headVersion,
+  });
   if (result.status !== 'comparison-only') {
     const cause = result.status === 'unresolved' ? result.reason : null;
     return { ...label, held: cause==='priority-held' ? 'グループの優先順位を確認してください。'
-      : cause==='projection-held' ? 'この設定値は表示対象外です。' : 'この日の設定値を確認できません。' };
+      : cause==='projection-held' ? 'この設定値は表示対象外です。'
+      : cause==='unset' ? 'この日に適用される比較値はありません。' : 'この日の設定値を確認できません。' };
   }
   const value = typeof result.value === 'boolean' ? result.value ? '有効' : '無効' : result.value.toLocaleString('ja-JP');
   const origins = result.origins.map(o => ({ layer:layers[o.layer],from:o.from,until:o.until }));
@@ -95,7 +103,7 @@ export async function readSettingComparisonPage(rawDate?: unknown): Promise<Comp
   const date = pickDate(rawDate,today);
   try {
     const before = await listing();
-    if (!before) return hidden;
+    if (!before || !isAttendanceV2RuntimePermitted()) return hidden;
     if (date === null) return { kind:'invalid-date',date:today };
     if (before.rows.length > 12) return { kind:'held',date };
     const duplicateLabels = new Set<string>();
@@ -119,7 +127,7 @@ export async function readSettingComparisonPage(rawDate?: unknown): Promise<Comp
     // release the page accumulated before the change.
     if (!isAttendanceV2RuntimePermitted()) return hidden;
     const after = await listing();
-    if (!after) return hidden;
+    if (!after || !isAttendanceV2RuntimePermitted()) return hidden;
     if (before.actorId !== after.actorId || before.organizationId !== after.organizationId
       || JSON.stringify(before.rows) !== JSON.stringify(after.rows)) return { kind:'held',date };
     return { kind:'ready',date,rows:results };

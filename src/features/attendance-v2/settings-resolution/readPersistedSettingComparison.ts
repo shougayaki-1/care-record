@@ -18,6 +18,9 @@ const headSchema = z.strictObject({
   ...selector.shape, actorId:uuid, axis, label:AttendanceV2SettingDisplayLabel.nullable(), mode:z.literal('comparison'),
   modeVersion:version, headVersion:version, version,
 });
+const listedHeadSchema = headSchema.pick({
+  actorId:true,axis:true,label:true,modeVersion:true,headVersion:true,
+});
 const origin = z.strictObject({
   layer:z.enum(['organization','workplace','group','staff']), from:civilDate, until:civilDate.nullable(),
 }).refine(o=>o.until===null||o.from<o.until);
@@ -32,6 +35,7 @@ const comparison = z.union([
 type Head = z.infer<typeof headSchema>;
 type Hold = z.infer<typeof holdState>;
 export type AttendanceV2SettingComparisonSelection = Readonly<z.infer<typeof selector>>;
+type ListedHead = Readonly<z.infer<typeof listedHeadSchema>>;
 export type PersistedAttendanceSettingComparison =
   | Readonly<{ status:'off' }>
   | Readonly<{ status:'unresolved';reason:Hold | 'invalid-input' | 'read-failed' | 'authorization' | 'snapshot-mismatch' }>
@@ -59,27 +63,40 @@ function sameHead(a:Head,b:Head) {
  */
 export async function readPersistedAttendanceSettingComparison(
   input: AttendanceV2SettingComparisonSelection,
+  listedHead?: ListedHead,
 ): Promise<PersistedAttendanceSettingComparison> {
   if (!isAttendanceV2RuntimePermitted()) return off;
   try {
     const parsed=selector.safeParse(input);
-    if(!parsed.success) return { status:'unresolved',reason:'invalid-input' };
+    const expected = listedHead === undefined ? null : listedHeadSchema.safeParse(listedHead);
+    if(!parsed.success || (expected && !expected.success)) return { status:'unresolved',reason:'invalid-input' };
     const selected=parsed.data;
     const args={ p_organization_id:selected.organizationId,p_selection:selected.grantVersion,p_on_date:selected.onDate };
     const actor=await getAuthedUser();
+    if(!isAttendanceV2RuntimePermitted()) return off;
     const db=await createSessionClient();
+    if(!isAttendanceV2RuntimePermitted()) return off;
     const initial=await db.rpc('read_attendance_v2_setting_comparison_value',args);
+    if(!isAttendanceV2RuntimePermitted()) return off;
     if(initial.error||initial.data===null) return unauthorized;
     const decoded=comparison.safeParse(initial.data);
     if(!decoded.success) return unreadable;
     const value=decoded.data;
-    if(!exactHead(value.head,selected,actor.id) || (value.state==='comparison-only'&&(value.head.axis!=='workplace'||value.head.label===null)))
-      return stale;
+    if(!exactHead(value.head,selected,actor.id)) return stale;
+    if(expected?.success && (
+      value.head.actorId!==expected.data.actorId || value.head.axis!==expected.data.axis || value.head.label!==expected.data.label
+      || value.head.modeVersion!==expected.data.modeVersion || value.head.headVersion!==expected.data.headVersion
+    )) return stale;
+    if(value.state==='comparison-only' && (value.head.axis!=='workplace' || value.head.label===null
+      || value.origins.some(o=>o.from>selected.onDate || (o.until!==null && selected.onDate>=o.until)))) return stale;
 
     if(!isAttendanceV2RuntimePermitted()) return off;
     if((await getAuthedUser()).id!==actor.id) return unauthorized;
+    if(!isAttendanceV2RuntimePermitted()) return off;
     const freshDb=await createSessionClient();
+    if(!isAttendanceV2RuntimePermitted()) return off;
     const fresh=await freshDb.rpc('read_attendance_v2_setting_comparison_head',args);
+    if(!isAttendanceV2RuntimePermitted()) return off;
     if(fresh.error) return unauthorized;
     const reread=headSchema.safeParse(fresh.data);
     if(!reread.success||!sameHead(value.head,reread.data)) return stale;

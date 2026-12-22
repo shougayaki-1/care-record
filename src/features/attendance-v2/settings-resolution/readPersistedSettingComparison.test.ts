@@ -61,6 +61,30 @@ describe('persisted comparison minimal API',()=>{
     mock.rpc.mockResolvedValueOnce({ data:evidence,error:null }).mockResolvedValueOnce({ data:{ ...head,...change },error:null });
     await expect(readPersistedAttendanceSettingComparison(selection)).resolves.toEqual(stale);
   });
+  it.each([
+    { headVersion:20 },{ modeVersion:20 },{ actorId:id(8) },{ axis:'employment-contract' as const },
+    { label:'display-rules' as const },
+  ])('holds values from a different verified listing even if the item is internally consistent: %j',async delta=>{
+    const expected = { actorId:id(3),axis:'workplace' as const,label:'schedule-rules' as const,modeVersion:1,headVersion:3 };
+    await expect(readPersistedAttendanceSettingComparison(selection,{ ...expected,...delta })).resolves.toEqual(stale);
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { from:'2026-12-23',until:null },{ from:'2026-12-01',until:'2026-12-22' },
+  ])('does not publish a number when any effective source is outside the selected day: %j',async range=>{
+    mock.rpc.mockResolvedValueOnce({ data:{ ...evidence,origins:[origins[0],{ layer:'group',...range }] },error:null });
+    await expect(readPersistedAttendanceSettingComparison(selection)).resolves.toEqual(stale);
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+  });
+  it('includes the first effective day and rejects an in-flight result after OFF',async()=>{
+    mock.rpc.mockResolvedValueOnce({ data:{ ...evidence,origins:[{ layer:'group',from:selection.onDate,until:'2026-12-23' }] },error:null });
+    await expect(readPersistedAttendanceSettingComparison(selection)).resolves.toMatchObject({ status:'comparison-only',value:0 });
+    mock.rpc.mockResolvedValueOnce({ data:evidence,error:null }).mockImplementationOnce(async()=>{
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+      return { data:head,error:null };
+    });
+    await expect(readPersistedAttendanceSettingComparison(selection)).resolves.toEqual({ status:'off' });
+  });
   it('holds unauthorized data and never reuses earlier grant after actor changes',async()=>{
     mock.rpc.mockResolvedValueOnce({ data:null,error:null });
     await expect(readPersistedAttendanceSettingComparison(selection)).resolves.toEqual({ status:'unresolved',reason:'authorization' });
