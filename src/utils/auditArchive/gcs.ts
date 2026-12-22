@@ -1,4 +1,5 @@
 import 'server-only';
+import type { ArchiveDeadline } from './contracts';
 import { getStorage } from '@/utils/gcs/upload';
 import { GZIP_CHUNK_SUFFIX } from './chunk-codec.mjs';
 import { ArchiveFailure, MAX_BYTES, decimal, requireActive, sha256, type Store, type ObjectRef } from './contracts';
@@ -24,8 +25,9 @@ export async function boundedBody(response: Response): Promise<Buffer> {
 type ArchiveAuth = (url: URL, signal?: AbortSignal) => Promise<HeadersInit>;
 type ArchiveStorageAuth = { authClient: { getRequestHeaders(url: string): Promise<HeadersInit> } };
 
-export function createArchiveStore(bucket: string, writablePrefix: string | null, storage: ArchiveStorageAuth | ArchiveAuth = getStorage()): Store {
+export function createArchiveStore(bucket: string, writablePrefix: string | null, storage: ArchiveStorageAuth | ArchiveAuth = getStorage(), deadline?: ArchiveDeadline): Store {
   async function request(url: URL, init?: RequestInit, signal?: AbortSignal) {
+    signal = deadline?.(signal) ?? signal;
     requireActive(signal);
     const auth = typeof storage === 'function' ? await storage(url, signal) : await storage.authClient.getRequestHeaders(url.toString());
     // The SDK header lookup cannot accept a signal, so check again before I/O.
