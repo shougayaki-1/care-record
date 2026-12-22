@@ -22,8 +22,9 @@ export default async function AttendanceV2SettingComparisonPage(
             <Box component="form" method="get" aria-label="適用日で検索"
               sx={{ display:'flex',gap:2,alignItems:{ xs:'stretch',sm:'flex-start' },flexDirection:{ xs:'column',sm:'row' } }}>
               <DateTimeField kind="date" label="適用日（日本時間）" name="date" defaultValue={view.date} required
+                sx={{ '& .MuiInputBase-input':{ minHeight:{ xs:44,sm:40 },boxSizing:'border-box' } }}
                 slotProps={{ htmlInput:{ min:'0001-01-01',max:'9999-12-31' } }} />
-              <AppButton type="submit" sx={{ flexShrink:0 }}>表示する</AppButton>
+              <AppButton type="submit" sx={{ flexShrink:0,minHeight:{ xs:44,sm:40 } }}>表示する</AppButton>
             </Box>
           </PageSection>
           {view.kind === 'invalid-date' && <Alert severity="warning">有効な日付を選んでください。</Alert>}
