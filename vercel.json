@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-315-notifications-read-recovery": false,
       "dots/issue-314-candidate-list-recovery": false,
       "dots/issue-312-mcp-connection-retry": false,
       "dots/mcp-saved-corrections-read-retry": false,
