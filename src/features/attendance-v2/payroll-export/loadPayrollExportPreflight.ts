@@ -1,8 +1,8 @@
 import 'server-only';
 
 import { evaluateAttendanceAccess, type ResolvedAttendanceAccess } from '../access/accessPolicy';
-import { formatCanonicalPayrollCsvPreview, inspectCanonicalPayrollCsvTemplate } from './csvTemplatePreview';
-import { compareFinalPayrollRows, type PayrollOutputRow } from './finalOutputRows';
+import { checkPayrollCsvParity } from './checkPayrollCsvParity';
+import type { PayrollOutputRow } from './finalOutputRows';
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
 
 type Scope = Readonly<{ workspaceId: string; officeId: string; periodKey: string }>;
@@ -125,20 +125,7 @@ export async function loadPayrollExportPreflight(
         output.approvalRevision !== pins.formalApproval || webFinal.rows === output.rows) {
       return { state: 'held', reason: 'stale-or-incomplete' };
     }
-    const rows = compareFinalPayrollRows(webFinal.rows, output.rows);
-    if (!rows) return { state: 'held', reason: 'unmatched-rows' };
-
-    const layout = inspectCanonicalPayrollCsvTemplate(candidate?.template);
-    if (layout.status !== 'layout_checked' || layout.template.templateId !== templateId || layout.template.revision !== pins.template) {
-      return { state: 'held', reason: 'unsupported-template' };
-    }
-    for (const row of rows) {
-      if (formatCanonicalPayrollCsvPreview(layout.template, row).status !== 'preview_only') {
-        return { state: 'held', reason: 'formatting' };
-      }
-    }
-    // No rows, amounts, IDs, versions, file content or raw failures leave the service.
-    return { state: 'checked', kind: 'canonical_csv_preflight', rowCount: rows.length, encoding: layout.template.encoding };
+    return checkPayrollCsvParity(webFinal.rows, output.rows, candidate?.template, { id: templateId, revision: pins.template });
   } catch {
     return unavailable;
   }
