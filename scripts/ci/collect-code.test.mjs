@@ -169,3 +169,65 @@ test('only the exact root boundary is checked; tracked team examples and guidanc
   assert.equal(git(root, 'write-tree'), before);
   assert.equal(existsSync(path.join(root, 'ai_context_output')), false);
 });
+
+test('holds a case-aliased generated directory in the Git index without disclosing names or contents', (t) => {
+  const { root } = fixture(t);
+  const tracked = 'AI_CONTEXT_OUTPUT/fixture\nAO.json';
+  const file = path.join(root, tracked);
+  mkdirSync(path.dirname(file));
+  writeFileSync(file, 'synthetic export content');
+  git(root, 'add', '-f', '--', tracked);
+  const before = git(root, 'write-tree');
+  const result = run(root, '--split-only');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Generated AI snapshot paths are tracked/);
+  assert.doesNotMatch(result.stdout + result.stderr, /AO\.json|synthetic export content/);
+  assert.equal(readFileSync(file, 'utf8'), 'synthetic export content');
+  assert.deepEqual(readdirSync(path.dirname(file)), [path.basename(file)]);
+  assert.equal(git(root, 'write-tree'), before);
+});
+
+test('holds a case-aliased root from HEAD even when its removal is staged', (t) => {
+  const { root } = fixture(t);
+  const tracked = 'Ai_Context_Output';
+  const file = path.join(root, tracked);
+  writeFileSync(file, 'synthetic tracked root fixture\n');
+  git(root, 'add', '-f', '--', tracked);
+  git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'synthetic case alias');
+  git(root, 'rm', '--cached', '--', tracked);
+  const before = git(root, 'write-tree');
+  const result = run(root, '--dry-run');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Generated AI snapshot paths are tracked/);
+  assert.equal(readFileSync(file, 'utf8'), 'synthetic tracked root fixture\n');
+  assert.equal(git(root, 'write-tree'), before);
+});
+
+test('NUL-separated names do not misidentify lookalike, nested or newline-bearing team paths', (t) => {
+  const { root } = fixture(t);
+  const fixtures = ['AI_CONTEXT_OUTPUT_EXAMPLES/sample.md', 'docs/AI_CONTEXT_OUTPUT/example.md', 'team\nAI_CONTEXT_OUTPUT/example.md'];
+  for (const file of fixtures) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), 'synthetic non-output fixture\n');
+  }
+  git(root, 'add', '--', ...fixtures);
+  const before = git(root, 'write-tree');
+  const result = run(root, '--dry-run');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(root, 'write-tree'), before);
+  assert.equal(existsSync(path.join(root, 'ai_context_output')), false);
+});
+
+test('an inventory Git error stops before writing and does not expose Git diagnostics', (t) => {
+  const { root } = fixture(t);
+  const index = path.join(root, '.git', 'index');
+  const expected = 'synthetic invalid index content';
+  writeFileSync(index, expected);
+  const result = run(root, '--split-only');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Unable to verify whether AI snapshot output is tracked/);
+  assert.doesNotMatch(result.stdout + result.stderr, /fatal:|synthetic invalid index content/);
+  assert.equal(readFileSync(index, 'utf8'), expected);
+  assert.equal(existsSync(path.join(root, 'ai_context_output')), false);
+});

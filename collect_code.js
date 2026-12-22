@@ -40,10 +40,21 @@ function git(args, cwd, maxBuffer = 32 * 1024 * 1024) {
 
 function assertOutputUntracked(root, commit) {
   // Read only path metadata, never a staged/exported blob or the cache itself.
-  // Check the pin and index separately: a staged deletion does not change HEAD.
-  const committed = git(['--literal-pathspecs', 'ls-tree', '-z', '--name-only', commit, '--', OUTPUT_ROOT], root);
-  const staged = git(['--literal-pathspecs', 'ls-files', '--cached', '-z', '--', OUTPUT_ROOT], root);
-  if (committed.length || staged.length) {
+  // Git spelling is case-sensitive even on a case-insensitive worktree.
+  const listPaths = (args) => execFileSync('git', args, {
+    cwd: root, stdio: 'pipe', maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' },
+  }).toString('utf8').split('\0');
+  const matchesOutputRoot = (filePath) => filePath.split('/', 1)[0].toLowerCase() === OUTPUT_ROOT;
+  let tracked;
+  try {
+    // A staged deletion does not change HEAD. Check each source separately.
+    tracked = listPaths(['ls-tree', '-z', '--name-only', commit]).some(matchesOutputRoot)
+      || listPaths(['ls-files', '--cached', '--full-name', '-z']).some(matchesOutputRoot);
+  } catch {
+    throw new Error('Unable to verify whether AI snapshot output is tracked. No snapshot was written.');
+  }
+  if (tracked) {
     throw new Error('Generated AI snapshot paths are tracked in HEAD or the Git index. Review the tracking before exporting.');
   }
 }
