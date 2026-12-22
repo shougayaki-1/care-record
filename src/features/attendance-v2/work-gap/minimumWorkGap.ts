@@ -18,53 +18,60 @@ type GapPolicy = Readonly<{
   endDateExclusiveJst: string;
   minimumGapMinutes: number;
 }>;
-type DutyEnvelope = Readonly<{
+type DutyEvidence = Readonly<{
   scope: Scope;
   evidence: EvidenceKind;
   status: 'verified_duty_envelope' | 'unverified';
   dutyId: string;
   dutyRevision: string;
-  startMinute: number;
-  endMinute: number;
 }>;
-type EvidenceSnapshot = Readonly<{
+type DutyEnvelope = DutyEvidence & Readonly<{ startMinute: number; endMinute: number }>;
+type SecondDutyEnvelope = DutyEvidence & Readonly<{ startSecond: number; endSecond: number }>;
+type EvidenceCoverage = Readonly<{
   scope: Scope;
   evidence: EvidenceKind;
   revision: string;
   coverage: 'verified_complete' | 'incomplete' | 'unknown';
+}>;
+type EvidenceSnapshot = EvidenceCoverage & Readonly<{
   coveredFromMinute: number;
   coveredUntilMinute: number;
-  duties: readonly DutyEnvelope[];
+  duties: readonly DutyEnvelope[] | null;
 }>;
-type GapWarning = Readonly<{
+type SecondEvidenceSnapshot = EvidenceCoverage & Readonly<{
+  coveredFromSecond: number;
+  coveredUntilSecond: number;
+  duties: readonly SecondDutyEnvelope[] | null;
+}>;
+type GapWarning<Unit extends 'gapMinutes' | 'gapSeconds'> = Readonly<{
   previous: Readonly<{ dutyId: string; dutyRevision: string }>;
   next: Readonly<{ dutyId: string; dutyRevision: string }>;
-  gapMinutes: number;
-}>;
+}> & Readonly<Record<Unit, number>>;
 type HoldReason = 'invalid_day' | 'unverified_policy' | 'stale_evidence' | 'insufficient_coverage' | 'unverified_duty' | 'conflicting_duties';
-type LaneResult =
+type LaneResult<Unit extends 'gapMinutes' | 'gapSeconds'> =
   | Readonly<{ status: 'held'; reason: HoldReason }>
   | Readonly<{ status: 'no_duty_start_on_date'; evidenceRevision: string }>
-  | Readonly<{ status: 'checked'; evidenceRevision: string; checkedDutyStarts: number; warnings: readonly GapWarning[] }>;
-type GapResult = Readonly<{
+  | Readonly<{ status: 'checked'; evidenceRevision: string; checkedDutyStarts: number; warnings: readonly GapWarning<Unit>[] }>;
+type GapResult<Unit extends 'gapMinutes' | 'gapSeconds'> = Readonly<{
   startDateJst: string;
   policyRevision: string;
-  actual: LaneResult;
-  scheduled: LaneResult;
+  actual: LaneResult<Unit>;
+  scheduled: LaneResult<Unit>;
 }>;
 
-const MINUTES_PER_DAY = 1_440;
-const JST_OFFSET_MINUTES = 540;
-const DATE_LIMIT_MINUTES = 144_000_000_000 - MINUTES_PER_DAY;
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_DAY = 86_400;
+const JST_OFFSET_SECONDS = 32_400;
+const DATE_LIMIT_SECONDS = 8_640_000_000_000 - SECONDS_PER_DAY;
 
-function isMinute(minute: number): boolean {
-  return Number.isSafeInteger(minute) && Math.abs(minute) <= DATE_LIMIT_MINUTES;
+function isSecond(second: number): boolean {
+  return Number.isSafeInteger(second) && Math.abs(second) <= DATE_LIMIT_SECONDS;
 }
 
 function midnight(dateJst: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateJst)) return null;
-  const minute = Date.parse(dateJst + 'T00:00:00+09:00') / 60_000;
-  return isMinute(minute) && new Date((minute + JST_OFFSET_MINUTES) * 60_000).toISOString().split('T')[0] === dateJst ? minute : null;
+  const second = Date.parse(dateJst + 'T00:00:00+09:00') / 1_000;
+  return isSecond(second) && new Date((second + JST_OFFSET_SECONDS) * 1_000).toISOString().split('T')[0] === dateJst ? second : null;
 }
 
 function sameScope(expected: Scope, observed: Scope): boolean {
@@ -72,32 +79,37 @@ function sameScope(expected: Scope, observed: Scope): boolean {
     && expected.employerId === observed.employerId && expected.workerId === observed.workerId;
 }
 
-function held(reason: HoldReason): LaneResult {
+function held(reason: HoldReason): Readonly<{ status: 'held'; reason: HoldReason }> {
   return { status: 'held', reason };
 }
 
 function checkLane(
-  scope: Scope, evidence: EvidenceKind, revision: string, snapshot: EvidenceSnapshot | null,
-  dayStart: number, requiredMinutes: number,
-): LaneResult {
+  scope: Scope, evidence: EvidenceKind, revision: string, snapshot: SecondEvidenceSnapshot | null,
+  dayStart: number, requiredSeconds: number,
+): LaneResult<'gapSeconds'> {
   if (!snapshot) return held('insufficient_coverage');
   if (!revision?.trim() || !sameScope(scope, snapshot.scope) || snapshot.evidence !== evidence || snapshot.revision !== revision) {
     return held('stale_evidence');
   }
-  const until = dayStart + MINUTES_PER_DAY;
-  const requiredFrom = dayStart - requiredMinutes;
-  if (snapshot.coverage !== 'verified_complete' || !isMinute(requiredFrom) || !isMinute(until)
-    || !isMinute(snapshot.coveredFromMinute) || !isMinute(snapshot.coveredUntilMinute)
-    || snapshot.coveredFromMinute > requiredFrom || snapshot.coveredUntilMinute < until) {
+  const until = dayStart + SECONDS_PER_DAY;
+  const requiredFrom = dayStart - requiredSeconds;
+  if (snapshot.coverage !== 'verified_complete' || !isSecond(requiredFrom) || !isSecond(until)
+    || !isSecond(snapshot.coveredFromSecond) || !isSecond(snapshot.coveredUntilSecond)
+    || snapshot.coveredFromSecond > requiredFrom || snapshot.coveredUntilSecond < until) {
     return held('insufficient_coverage');
   }
 
-  const duties: DutyEnvelope[] = [];
+  // An unloaded list is not an attested empty list. Inspect it only after the
+  // policy, scope, revision and completeness checks have passed.
+  const rows = snapshot.duties;
+  if (!Array.isArray(rows)) return held('unverified_duty');
+  const duties: SecondDutyEnvelope[] = [];
   const dutyIds = new Set<string>();
-  for (const duty of snapshot.duties) {
+  for (const duty of rows) {
+    if (!duty?.scope) return held('unverified_duty');
     if (!sameScope(scope, duty.scope)) continue;
-    if (!isMinute(duty.startMinute) || !isMinute(duty.endMinute) || duty.startMinute >= duty.endMinute) return held('unverified_duty');
-    if (duty.endMinute <= requiredFrom || duty.startMinute >= until) continue;
+    if (!isSecond(duty.startSecond) || !isSecond(duty.endSecond) || duty.startSecond >= duty.endSecond) return held('unverified_duty');
+    if (duty.endSecond <= requiredFrom || duty.startSecond >= until) continue;
     if (duty.status !== 'verified_duty_envelope' || duty.evidence !== evidence || !duty.dutyId?.trim() || !duty.dutyRevision?.trim()) {
       return held('unverified_duty');
     }
@@ -105,22 +117,22 @@ function checkLane(
     dutyIds.add(duty.dutyId);
     duties.push(duty);
   }
-  duties.sort((a, b) => a.startMinute - b.startMinute || a.endMinute - b.endMinute);
-  const warnings: GapWarning[] = [];
+  duties.sort((a, b) => a.startSecond - b.startSecond || a.endSecond - b.endSecond);
+  const warnings: GapWarning<'gapSeconds'>[] = [];
   let checkedDutyStarts = 0;
-  let previous: DutyEnvelope | undefined;
+  let previous: SecondDutyEnvelope | undefined;
   for (const duty of duties) {
-    if (previous && duty.startMinute < previous.endMinute) return held('conflicting_duties');
-    if (duty.startMinute >= dayStart) {
+    if (previous && duty.startSecond < previous.endSecond) return held('conflicting_duties');
+    if (duty.startSecond >= dayStart) {
       checkedDutyStarts++;
       // If no predecessor intersects the covered lookback, the minimum available gap is known,
       // but the exact elapsed rest (and any duty outside this narrow window) is unknown.
       if (previous) {
-        const gapMinutes = duty.startMinute - previous.endMinute;
-        if (gapMinutes < requiredMinutes) warnings.push({
+        const gapSeconds = duty.startSecond - previous.endSecond;
+        if (gapSeconds < requiredSeconds) warnings.push({
           previous: { dutyId: previous.dutyId, dutyRevision: previous.dutyRevision },
           next: { dutyId: duty.dutyId, dutyRevision: duty.dutyRevision },
-          gapMinutes,
+          gapSeconds,
         });
       }
     }
@@ -131,10 +143,12 @@ function checkLane(
     : { status: 'no_duty_start_on_date', evidenceRevision: revision };
 }
 
-export function checkMinimumWorkGap(
+/** Whole-second observations are compared to the existing approved minutes
+ * threshold without rounding either boundary or inventing a new policy. */
+export function checkMinimumWorkGapInSeconds(
   request: GapRequest, policy: GapPolicy | null,
-  evidence: Readonly<Record<EvidenceKind, EvidenceSnapshot | null>>,
-): GapResult {
+  evidence: Readonly<Record<EvidenceKind, SecondEvidenceSnapshot | null>>,
+): GapResult<'gapSeconds'> {
   const summary = { startDateJst: request.startDateJst, policyRevision: request.policyRevision };
   const dayStart = midnight(request.startDateJst);
   if (dayStart === null) return { ...summary, actual: held('invalid_day'), scheduled: held('invalid_day') };
@@ -146,9 +160,51 @@ export function checkMinimumWorkGap(
     || !Number.isSafeInteger(policy.minimumGapMinutes) || policy.minimumGapMinutes <= 0) {
     return { ...summary, actual: held('unverified_policy'), scheduled: held('unverified_policy') };
   }
+  const requiredSeconds = policy.minimumGapMinutes * SECONDS_PER_MINUTE;
   return {
     ...summary,
-    actual: checkLane(request.scope, 'actual', request.evidenceRevisions.actual, evidence.actual, dayStart, policy.minimumGapMinutes),
-    scheduled: checkLane(request.scope, 'scheduled', request.evidenceRevisions.scheduled, evidence.scheduled, dayStart, policy.minimumGapMinutes),
+    actual: checkLane(request.scope, 'actual', request.evidenceRevisions.actual, evidence.actual, dayStart, requiredSeconds),
+    scheduled: checkLane(request.scope, 'scheduled', request.evidenceRevisions.scheduled, evidence.scheduled, dayStart, requiredSeconds),
   };
+}
+
+function snapshotInSeconds(snapshot: EvidenceSnapshot | null): SecondEvidenceSnapshot | null {
+  if (!snapshot) return null;
+  // Preserve the minute contract: fractional-minute input is invalid, even
+  // if it happens to multiply to a whole second. Use the seconds API instead.
+  const seconds = (minutes: number) => Number.isSafeInteger(minutes) ? minutes * SECONDS_PER_MINUTE : NaN;
+  return {
+    get scope() { return snapshot.scope; },
+    get evidence() { return snapshot.evidence; },
+    get revision() { return snapshot.revision; },
+    get coverage() { return snapshot.coverage; },
+    get coveredFromSecond() { return seconds(snapshot.coveredFromMinute); },
+    get coveredUntilSecond() { return seconds(snapshot.coveredUntilMinute); },
+    get duties() {
+      const rows = snapshot.duties;
+      if (!Array.isArray(rows) || rows.some(duty => !duty)) return null;
+      return (rows as readonly DutyEnvelope[]).map(({ startMinute, endMinute, ...duty }) => ({
+        ...duty, startSecond: seconds(startMinute), endSecond: seconds(endMinute),
+      }));
+    },
+  };
+}
+
+function laneInMinutes(result: LaneResult<'gapSeconds'>): LaneResult<'gapMinutes'> {
+  if (result.status !== 'checked') return result;
+  return { ...result, warnings: result.warnings.map(({ gapSeconds, ...warning }) => ({
+    ...warning, gapMinutes: gapSeconds / SECONDS_PER_MINUTE,
+  })) };
+}
+
+/** Existing whole-minute interface; both callers use the same interval logic. */
+export function checkMinimumWorkGap(
+  request: GapRequest, policy: GapPolicy | null,
+  evidence: Readonly<Record<EvidenceKind, EvidenceSnapshot | null>>,
+): GapResult<'gapMinutes'> {
+  const result = checkMinimumWorkGapInSeconds(request, policy, {
+    get actual() { return snapshotInSeconds(evidence.actual); },
+    get scheduled() { return snapshotInSeconds(evidence.scheduled); },
+  });
+  return { ...result, actual: laneInMinutes(result.actual), scheduled: laneInMinutes(result.scheduled) };
 }
