@@ -143,19 +143,26 @@ function validateTerminalToolPage(result) {
   fail('tools_pagination_changed');
 }
 
+async function requireHttpSuccess(response) {
+  if (response.ok) return;
+  // The status alone says nothing about business permissions or workspace membership.
+  await response.body?.cancel().catch(() => {});
+  fail(response.status === 401 ? 'authentication_required'
+    : response.status === 403 ? 'access_forbidden' : 'http_failure');
+}
+
 async function readResponse(response, id) {
-  if (!response.ok) fail(response.status === 401 ? 'authentication_required' : 'http_failure');
   if (!response.body) fail('missing_response');
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
   let text = ''; let bytes = 0;
   try {
     while (true) {
-      const item = await reader.read();
+      const item = await reader.read().catch(() => fail('transport_failure'));
       if (item.done) break;
       bytes += item.value.byteLength;
       if (bytes > maximumResponseBytes) fail('response_too_large');
-      text += decoder.decode(item.value, { stream: true });
+      try { text += decoder.decode(item.value, { stream: true }); } catch { fail('invalid_response'); }
       // SSE servers may keep the stream open; stop after the matching response.
       if (response.headers.get('content-type')?.includes('text/event-stream')) {
         const messages = text.replace(/\r\n/g, '\n').split('\n\n');
@@ -165,12 +172,12 @@ async function readResponse(response, id) {
           if (!data) continue;
           let parsed;
           try { parsed = JSON.parse(data); } catch { fail('invalid_response'); }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) fail('invalid_response');
           if (parsed.id === id) return parsed;
         }
       }
     }
-    text += decoder.decode();
-    try { return JSON.parse(text); } catch { fail('invalid_response'); }
+    try { return JSON.parse(text + decoder.decode()); } catch { fail('invalid_response'); }
   } finally { await reader.cancel().catch(() => {}); }
 }
 
@@ -181,15 +188,17 @@ export async function checkMcpContract({ endpoint = stagingEndpoint, token, fetc
   let session; let protocol;
   const request = async (method, params, id) => {
     const response = await fetchImpl(endpoint, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10_000),
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream', ...(session ? { 'Mcp-Session-Id': session } : {}),
         ...(protocol ? { 'MCP-Protocol-Version': protocol } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', method, ...(id ? { id } : {}), ...(params ? { params } : {}) }),
     }).catch(() => fail('transport_failure'));
-    if (!id) { await response.body?.cancel(); if (!response.ok) fail('http_failure'); return; }
+    await requireHttpSuccess(response);
+    if (!id) { await response.body?.cancel().catch(() => {}); return; }
     const message = await readResponse(response, id);
-    if (message.jsonrpc !== '2.0' || message.id !== id || message.error || !message.result) fail('protocol_failure');
+    if (!message || typeof message !== 'object' || Array.isArray(message)
+      || message.jsonrpc !== '2.0' || message.id !== id || Object.hasOwn(message, 'error') || !message.result) fail('protocol_failure');
     session = response.headers.get('mcp-session-id') ?? session;
     return message.result;
   };
