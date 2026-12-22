@@ -135,6 +135,7 @@
       "dots/issue-324-generated-snapshots": false,
       "dots/issue-150-staging-manual-adapter": false,
       "dots/issue-150-monitor-response-contract": false,
+      "dots/issue-297-offline-punch-reconciliation": false,
       "dots/issue-395-mobile-shards": false,
       "dots/issue-395-draft-ci-shadow": false,
       "codex/batch-merge-20261221": false,
