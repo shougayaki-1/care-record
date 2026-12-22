@@ -66,13 +66,14 @@ type LegacyResult =
   }>;
 
 type Hold = 'coverage-unproved' | 'snapshot-stale' | 'actual-unresolved' | 'calendar-unresolved' |
-  'statutory-holiday-unsupported' | 'rule-unresolved' | 'week-comparison-unavailable';
+  'rule-unresolved' | 'week-comparison-unavailable';
 export type AttendanceComparisonResult =
   | Readonly<{ status: 'unavailable' }>
   | Readonly<{ status: 'held'; reason: Hold }>
   | Readonly<{
     status: 'comparison-only';
     actual: CompareResult;
+    calendarEvidence: Readonly<{ basis: 'approved-current-versions'; historicalVersion: 'unavailable' }>;
     legacy: LegacyResult;
     // Successful shadow calculation, matching numbers or a complete empty
     // window are never a decision to cut over or to pay.
@@ -86,7 +87,6 @@ const calendarKeys = ['employerId', 'workerId', 'calendarRevision', 'ruleRevisio
 const SECONDS_PER_DAY = 86_400;
 const SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY;
 const MAX_COMPARISON_WINDOW = 53 * SECONDS_PER_WEEK;
-const JST_OFFSET = 9 * 3_600;
 
 function isKey(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v === v.trim();
@@ -200,7 +200,6 @@ function prepareActual(selection: AttendanceComparisonSelection, current: Attend
     || read.actual.duties.length !== inventory.size) return 'actual-unresolved';
   const observed = new Set<string>();
   const parts: BoundaryInput['parts'][number][] = [];
-  const checkedDates = new Map<number, boolean>();
   const duties = [...read.actual.duties].sort((a, b) => a.span.startSecond - b.span.startSecond);
   for (const [index, duty] of duties.entries()) {
     if (!sameSubject(selection.subject, duty.subject) || observed.has(duty.id)) return 'actual-unresolved';
@@ -213,20 +212,6 @@ function prepareActual(selection: AttendanceComparisonSelection, current: Attend
     for (const part of normalized.parts) {
       const { kind, startSecond, endSecond, dutyStartSecond } = part;
       if (kind === 'unknown') return 'actual-unresolved';
-      if (kind === 'work') {
-        const startDay = Math.floor((startSecond + JST_OFFSET) / SECONDS_PER_DAY);
-        const lastDay = Math.floor((endSecond - 1 + JST_OFFSET) / SECONDS_PER_DAY);
-        for (let date = startDay; date <= lastDay; date++) {
-          if (!checkedDates.has(date)) {
-            const day = classifyHolidayAtMinute((date * SECONDS_PER_DAY - JST_OFFSET) / 60, current.calendar, read.calendar);
-            if (day.status !== 'classified') return 'calendar-unresolved';
-            checkedDates.set(date, day.statutoryHoliday);
-          }
-          // The kernel is an ordinary comparison, not statutory holiday or 36
-          // calculation. Do not label holiday hours as ordinary D/U, or as break.
-          if (checkedDates.get(date)) return 'statutory-holiday-unsupported';
-        }
-      }
       parts.push({ kind, startSecond, endSecond, dutyId, dutyStartSecond });
     }
   }
@@ -254,7 +239,7 @@ function reference(current: AttendanceComparisonAuthority, read: AttendanceCompa
   const comparable = read.legacy;
   if (!isKey(current.legacyRevision) || comparable?.revision !== current.legacyRevision
     || comparable.inputRevision !== current.dependencies.version.input) return unavailable;
-  const rows = coalesceOvertime(comparable.overtime, actual.startedWeek.worked.intervals);
+  const rows = coalesceOvertime(comparable.overtime, actual.worked.intervals);
   if (!rows) return unavailable;
   const relation = (other: readonly Span[]) =>
     rows.length === other.length && rows.every((row, i) => sameSpan(row, other[i])) ? 'equal' : 'different';
@@ -303,9 +288,19 @@ async function compareAuthorizedSnapshot(
   if (typeof parts === 'string') return held(parts);
   const actual = compareDutyBoundaries({
     ...before.workRule.input, coverage: 'complete', window: selection.window, parts,
+    classifyHolidayOnJstDay: (midnightSecond) => {
+      const day = classifyHolidayAtMinute(midnightSecond / 60, before.calendar, read.calendar);
+      return day.status === 'classified' ? day.kind : null;
+    },
   });
-  if (actual.status !== 'comparison-only') return held('week-comparison-unavailable');
-  return { status: 'comparison-only', actual, legacy: reference(before, read, actual), formalUse: 'not-evaluated' };
+  if (actual.status !== 'comparison-only') {
+    return held(actual.reason === 'holiday-calendar' ? 'calendar-unresolved' : 'week-comparison-unavailable');
+  }
+  return {
+    status: 'comparison-only', actual,
+    calendarEvidence: { basis: 'approved-current-versions', historicalVersion: 'unavailable' },
+    legacy: reference(before, read, actual), formalUse: 'not-evaluated',
+  };
 }
 
 /** Read-only application comparison service. The unwired server adapter must

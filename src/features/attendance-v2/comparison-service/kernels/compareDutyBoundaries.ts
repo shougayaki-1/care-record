@@ -8,6 +8,8 @@ export type DutyPart = OvertimeSpan & Readonly<{
   kind: 'work' | 'confirmed-break';
 }>;
 
+type HolidayKind = 'statutory_holiday' | 'scheduled_holiday' | 'workday';
+
 type Input = Readonly<{
   coverage: 'complete' | 'incomplete';
   window: OvertimeSpan;
@@ -16,6 +18,9 @@ type Input = Readonly<{
   nightWindow: Readonly<{ startHour: number; endHour: number }>;
   dailyLimitSeconds: number;
   weeklyLimitSeconds: number;
+  // Optional for legacy synthetic callers. Production comparison requires an
+  // approved, scope/version-bound classifier and treats unknown dates as held.
+  classifyHolidayOnJstDay?: (midnightSecond: number) => HolidayKind | null;
 }>;
 type CalendarPart = GeneratorYield<ReturnType<typeof splitJstBoundaries>>;
 type GeneratorYield<T> = T extends Generator<infer Value, unknown> ? Value : never;
@@ -24,6 +29,7 @@ type DutyCalendarPart = CalendarPart & Readonly<{
   kind: DutyPart['kind'];
   workdayStartSecond: number;
   startedWeekStartSecond: number;
+  holidayKind?: HolidayKind;
 }>;
 type MonthResult = {
   year: number;
@@ -59,11 +65,29 @@ function overlapReader(intervals: readonly OvertimeSpan[]) {
   };
 }
 
+/** Measures on physical time, independent of either overtime-attribution candidate. */
+function physicalDuration(parts: readonly DutyCalendarPart[], include: (part: DutyCalendarPart) => boolean) {
+  const intervals: OvertimeSpan[] = [];
+  let seconds = 0;
+  for (const part of parts) {
+    if (!include(part)) continue;
+    const { startSecond, endSecond } = part;
+    const previous = intervals.at(-1);
+    if (previous?.endSecond === startSecond) {
+      intervals[intervals.length - 1] = { startSecond: previous.startSecond, endSecond };
+    } else {
+      intervals.push({ startSecond, endSecond });
+    }
+    seconds += endSecond - startSecond;
+  }
+  return { seconds, intervals };
+}
+
 /** The caller must establish complete, whole JST weeks for both candidates and include the beginning
  * and all sections of each duty. An unknown gap does not become a confirmed break.
  */
 export function compareDutyBoundaries(input: Input) {
-  const incomplete = (reason: 'coverage' | 'window' | 'thresholds' | 'work-intervals' | 'duty' | 'calendar') =>
+  const incomplete = (reason: 'coverage' | 'window' | 'thresholds' | 'work-intervals' | 'duty' | 'calendar' | 'holiday-calendar') =>
     ({ status: 'incomplete', reason } as const);
   if (input.coverage !== 'complete') return incomplete('coverage');
   if (!isValidSpan(input.window)) return incomplete('window');
@@ -106,17 +130,45 @@ export function compareDutyBoundaries(input: Input) {
     } else parts.push(part);
   }
 
-  const dutyParts: DutyCalendarPart[] = parts.flatMap((part) => {
+  const dutyParts: DutyCalendarPart[] = [];
+  const holidayByDay = new Map<number, HolidayKind>();
+  for (const part of parts) {
     const duty = duties.get(part.dutyId)!;
-    return [...splitJstBoundaries(part, input)].map((calendarPart) => ({
-      ...calendarPart, dutyId: part.dutyId, kind: part.kind, workdayStartSecond: duty.workday,
-      startedWeekStartSecond: duty.startedWeek,
-    }));
-  });
+    for (const calendarPart of splitJstBoundaries(part, input)) {
+      const item = {
+        ...calendarPart, dutyId: part.dutyId, kind: part.kind, workdayStartSecond: duty.workday,
+        startedWeekStartSecond: duty.startedWeek,
+      };
+      if (part.kind !== 'work' || !input.classifyHolidayOnJstDay) {
+        dutyParts.push(item);
+        continue;
+      }
+      const day = calendarPart.calendarDayStartSecond;
+      let holidayKind = holidayByDay.get(day);
+      if (holidayKind === undefined) {
+        const found = input.classifyHolidayOnJstDay(day);
+        if (found !== 'statutory_holiday' && found !== 'scheduled_holiday' && found !== 'workday') {
+          return incomplete('holiday-calendar');
+        }
+        holidayKind = found;
+        holidayByDay.set(day, holidayKind);
+      }
+      dutyParts.push({ ...item, holidayKind });
+    }
+  }
   const work = dutyParts.filter((part) => part.kind === 'work');
+  // H never consumes the ordinary D/W/U thresholds. A scheduled holiday is
+  // still eligible for ordinary comparison. N overlays both without changing either.
+  const ordinary = work.filter(part => part.holidayKind !== 'statutory_holiday');
+  const holidays = input.classifyHolidayOnJstDay ? {
+    status: 'comparison-only' as const,
+    statutory: physicalDuration(work, part => part.holidayKind === 'statutory_holiday'),
+    scheduled: physicalDuration(work, part => part.holidayKind === 'scheduled_holiday'),
+    statutoryNightOverlap: physicalDuration(work, part => part.holidayKind === 'statutory_holiday' && part.isNight),
+  } : { status: 'not-classified' as const };
   const compare = <T extends 'comparison-started-week' | 'comparison-calendar-week'>(ruleId: T) => {
     const workedByWeek = new Map<number, number>();
-    const attributed = work.map((part) => {
+    const attributed = ordinary.map((part) => {
       const comparisonWeekStartSecond = ruleId === 'comparison-started-week'
         ? part.startedWeekStartSecond : part.calendarWeekStartSecond;
       const previous = workedByWeek.get(comparisonWeekStartSecond) ?? 0;
@@ -151,5 +203,6 @@ export function compareDutyBoundaries(input: Input) {
       month.calendarWeekAdditionalSeconds += calendarAdditional(part);
     }
   }
-  return { status: 'comparison-only' as const, dutyParts, startedWeek, calendarWeek, months: [...months.values()] };
+  return { status: 'comparison-only' as const, dutyParts, startedWeek, calendarWeek, months: [...months.values()],
+    worked: physicalDuration(work, () => true), night: physicalDuration(work, part => part.isNight), holidays };
 }

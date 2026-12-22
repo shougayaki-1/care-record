@@ -169,9 +169,100 @@ describe('authorized read-only attendance comparison service', () => {
     await expect(run({ ...snapshot.calendar, scope: { ...snapshot.calendar.scope, ruleRevision: 'old' } }))
       .resolves.toStrictEqual({ status: 'held', reason: 'calendar-unresolved' });
     await expect(run({ ...snapshot.calendar, days: snapshot.calendar.days.map(day => ({ ...day, statutoryHoliday: true })) }))
-      .resolves.toStrictEqual({ status: 'held', reason: 'statutory-holiday-unsupported' });
+      .resolves.toMatchObject({ status: 'comparison-only', formalUse: 'not-evaluated',
+        calendarEvidence: { basis: 'approved-current-versions', historicalVersion: 'unavailable' },
+        actual: { worked: { seconds: 36000 }, holidays: { statutory: { seconds: 36000 } },
+          startedWeek: { worked: { seconds: 0 }, daily: { seconds: 0 } } },
+        legacy: { status: 'reference-only', overtimeSeconds: 7200, relation: { startedWeek: 'different', calendarWeek: 'different' } },
+      });
+    await expect(run({ ...snapshot.calendar, state: 'draft' }))
+      .resolves.toStrictEqual({ status: 'held', reason: 'calendar-unresolved' });
     await expect(run({ ...snapshot.calendar, days: snapshot.calendar.days.map(day => ({ ...day, scheduledHoliday: true })) }))
       .resolves.toMatchObject({ status: 'comparison-only', actual: { startedWeek: { daily: { seconds: 7200 } } } });
+  });
+
+  it('keeps H and H∩N separate from ordinary D/W/U (T30–T31)', async () => {
+    const shiftWithBreak = duty('holiday-duty', '2028-01-03T09:00', '2028-01-03T19:00');
+    const breakSpan = span('2028-01-03T12:00', '2028-01-03T13:00');
+    const nightShift = duty('night-duty', '2028-01-03T20:00', '2028-01-04T00:00');
+    for (const [duties, workMinutes, nightMinutes, expectedNight] of [
+      [[{ ...shiftWithBreak, evidence: [...shiftWithBreak.evidence, {
+        ...breakSpan, reference: 'private-break', kind: 'confirmed-break' as const,
+      }] }], 540, 0, []],
+      [[nightShift], 240, 120, [span('2028-01-03T22:00', '2028-01-04T00:00')]],
+    ] as const) {
+      const { authority, snapshot } = fixture(duties);
+      const calendar = { ...snapshot.calendar,
+        days: [{ ...snapshot.calendar.days[0], statutoryHoliday: true }] };
+      await expect(compareAttendanceWindow(selection, {
+        readCurrent: async () => authority, readScopedSnapshot: async () => ({ ...snapshot, calendar }),
+      })).resolves.toMatchObject({ status: 'comparison-only', formalUse: 'not-evaluated', actual: {
+        worked: { seconds: workMinutes * 60 }, night: { seconds: nightMinutes * 60, intervals: expectedNight },
+        holidays: { statutory: { seconds: workMinutes * 60 }, statutoryNightOverlap: { seconds: nightMinutes * 60, intervals: expectedNight } },
+        startedWeek: { daily: { seconds: 0 }, independentWeekly: { seconds: 0 }, additionalWeekly: { seconds: 0 } },
+        calendarWeek: { daily: { seconds: 0 }, independentWeekly: { seconds: 0 }, additionalWeekly: { seconds: 0 } },
+      } });
+    }
+  });
+
+  it('counts a scheduled day with 40h+8h normally without using public holiday, office holiday or special premium flags (T32–T33)', async () => {
+    const days = ['03', '04', '05', '06', '07', '08'];
+    const duties = days.map(day => duty(`fixture-${day}`, `2028-01-${day}T09:00`, `2028-01-${day}T17:00`));
+    const { authority, snapshot } = fixture(duties);
+    for (const statutoryHoliday of [true, false]) {
+      const calendar = { ...snapshot.calendar, days: days.map(day => ({
+        ...snapshot.calendar.days[0], dateJst: `2028-01-${day}`, evidenceRef: `calendar-proof-${day}`,
+        statutoryHoliday: day === '08' && statutoryHoliday, scheduledHoliday: day === '08' && !statutoryHoliday,
+        publicHoliday: day === '08', officeHoliday: day === '08', specialPremiumDay: day === '08',
+      })) };
+      const result = await compareAttendanceWindow(selection, {
+        readCurrent: async () => authority, readScopedSnapshot: async () => ({ ...snapshot, calendar }),
+      });
+      const extra = statutoryHoliday ? 0 : 8 * 3600;
+      expect(result).toMatchObject({ status: 'comparison-only', actual: {
+        worked: { seconds: 48 * 3600 },
+        holidays: { statutory: { seconds: statutoryHoliday ? 8 * 3600 : 0 }, scheduled: { seconds: extra } },
+        startedWeek: { daily: { seconds: 0 }, additionalWeekly: { seconds: extra } },
+        calendarWeek: { daily: { seconds: 0 }, additionalWeekly: { seconds: extra } },
+      } });
+      expect(JSON.stringify(result)).not.toMatch(/private-|calendar-proof-|office-fixture|staff-fixture/);
+    }
+  });
+
+  it('splits H at JST midnight without resetting the duty or dropping the rest of the night (R06)', async () => {
+    const duties = [duty('overnight-holiday', '2028-01-03T23:00', '2028-01-04T02:00')];
+    const { authority, snapshot } = fixture(duties);
+    const firstHoliday = { ...snapshot.calendar.days[0], statutoryHoliday: true };
+    const calendar = { ...snapshot.calendar, days: [firstHoliday, snapshot.calendar.days[1]] };
+    const run = (calendar: AttendanceComparisonSnapshot['calendar']) => compareAttendanceWindow(selection, {
+      readCurrent: async () => authority, readScopedSnapshot: async () => ({ ...snapshot, calendar }),
+    });
+    const result = await run(calendar);
+    expect(result).toMatchObject({ status: 'comparison-only', actual: {
+      worked: { seconds: 10800 }, night: { seconds: 10800 },
+      holidays: { statutory: { seconds: 3600, intervals: [span('2028-01-03T23:00', '2028-01-04T00:00')] },
+        statutoryNightOverlap: { seconds: 3600 } },
+      startedWeek: { worked: { seconds: 7200 }, daily: { seconds: 0 } },
+      calendarWeek: { worked: { seconds: 7200 }, daily: { seconds: 0 } },
+      dutyParts: [
+        { dutyId: 'duty-0', holidayKind: 'statutory_holiday', workdayStartSecond: at('2028-01-03T00:00') },
+        { dutyId: 'duty-0', holidayKind: 'workday', workdayStartSecond: at('2028-01-03T00:00') },
+      ],
+    } });
+    await expect(run({ ...calendar, days: [firstHoliday] }))
+      .resolves.toStrictEqual({ status: 'held', reason: 'calendar-unresolved' });
+  });
+
+  it('never claims historical calendar replay and drops current holiday intervals if a rule or calendar version changes mid-read', async () => {
+    const { authority, snapshot } = fixture();
+    const calendar = { ...snapshot.calendar, days: snapshot.calendar.days.map(day => ({ ...day, statutoryHoliday: true })) };
+    for (const field of ['calendarRevision', 'ruleRevision', 'scheduleRevision'] as const) {
+      const latest = { ...authority, calendar: { ...authority.calendar, [field]: 'replacement-version' } };
+      const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockResolvedValueOnce(latest);
+      const result = await compareAttendanceWindow(selection, { readCurrent, readScopedSnapshot: async () => ({ ...snapshot, calendar }) });
+      expect(result).toStrictEqual({ status: 'held', reason: 'snapshot-stale' });
+      expect(readCurrent).toHaveBeenCalledTimes(2);
+    }
   });
 
   it('does not reinterpret unknown rearranged/variable policies as an ordinary workweek', async () => {
