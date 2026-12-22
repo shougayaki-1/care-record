@@ -197,3 +197,18 @@ npm run test:ci-scope
 - ジョブの要約は現行分類の再計算と影の候補を並べるだけです。ベース・head・mergeの組が一致しない、差分が不明／空、または分類されないパスが含まれる場合は、候補を全量にします。renameは旧・新の両パスを読みます。旧方式のGitパス引用が変わり得る名称（非ASCII文字・引用符・バックスラッシュ等）は比較不能として候補を全量にします。比較対象は通常CIの分類出力のみで、独立したEdge等のワークフローの検査は変更しません。候補を必須CIの入力にはしません。
 - 狭く列挙したCLI一時ファイルの保守スクリプトのみ（文書とVercel設定はそれぞれの扱いを維持）で重いジョブの絞り込みを提案します。Vercel設定チェックは残します。マイグレーション、CLIの追跡ファイル本体、アプリ、権限、監査、E2E、他のCI変更との混在は絞り込み対象外です。
 - 既存の12本の基準値に対し、速報と必須CIを別々に集計します。待機（run作成からjob開始まで）、実行、総runner分、選択の差分を記録し、同一条件で再試験します。この段階は精査用の併走なので、必須CIに時間短縮効果が出るとは扱いません。
+
+### 保存済みActions証跡からの時間集計
+
+`scripts/ci/summarize-ci-evidence.mjs` は上記の継続集計を再現するローカル用CLIです。
+入力はGitHub Actionsの既存実行のメタデータJSONのみです。ワークフロー、設定、必須チェック、成果物を変更せず、APIやネットワークに接続しません。複数件の分析では条件ごとに外側で集計し、速報と必須CIを混ぜません。
+
+- `RUN.json` は [指定attemptのrun](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt) のレスポンス。必要な項目は `repository.full_name`・`path`・`id`・`run_attempt`・`head_sha`・`event`・`status`・`conclusion`・`created_at` です。
+- `JOB_PAGES.json` は [同じattemptの全job](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt) です。全 `total_count`・`jobs` の1ページJSON、または全ページを包む配列を使います。各jobは `id`・`name`・`run_id`・`run_attempt`・`head_sha`・`status`・`conclusion`・`created_at`・`started_at`・`completed_at` のみ必要です。ログ本文、トークン、runner名、設定は不要です。
+- `EXPECTED_HEAD` は対象PRの保存済み完全head SHA（mainなら対象pushのSHA）。別リポジトリ/ワークフロー/実行/attemptの混在、ページの欠落や重複、不正な時刻を拒否します。PRのテストに使った合成merge SHA、必須チェックapp、保護設定、実行時の機能フラグやキャッシュ、ケース集合は別証跡で照合します。
+
+```sh
+node scripts/ci/summarize-ci-evidence.mjs "$EXPECTED_HEAD" RUN.json JOB_PAGES.json
+```
+
+`firstAttemptCreatedToFinalMs` は初回のみのrun作成→最終job終了。再実行・最終jobなし・skipなら `null` です。`jobCreatedToStart` は実測できたjobの作成→開始の最近順位p50/p90/最大（未観測件数は別）、`observedJobWallMsSum` は開始→終了が分かるjobの和です。skipを0秒の観測として含めず、失敗・取消も成功へ置き換えません。最終判定前に完了した最も遅いjobはDAGのクリティカルパスの証明ではなく、runner時間の和も課金額ではありません。失敗・取消・再試行は成功初回の基準と別集計にします。

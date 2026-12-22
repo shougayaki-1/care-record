@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { summarizeCiEvidence } from './summarize-ci-evidence.mjs';
+
+const head = 'a'.repeat(40);
+const otherHead = 'b'.repeat(40);
+const asTime = seconds => new Date(Date.UTC(2026, 11, 22, 0, 0, seconds)).toISOString();
+const makeRun = (override = {}) => ({
+  id: 101,
+  repository: { full_name: 'shougayaki-1/care-record' },
+  run_attempt: 1,
+  head_sha: head,
+  event: 'pull_request',
+  path: '.github/workflows/ci.yml',
+  status: 'completed',
+  conclusion: 'success',
+  created_at: asTime(0),
+  ...override,
+});
+const makeJob = (id, name, created, started, finished, override = {}) => ({
+  id,
+  name,
+  run_id: 101,
+  run_attempt: 1,
+  head_sha: head,
+  status: 'completed',
+  conclusion: 'success',
+  created_at: created === null ? null : asTime(created),
+  started_at: started === null ? null : asTime(started),
+  completed_at: finished === null ? null : asTime(finished),
+  ...override,
+});
+const page = (...jobs) => ({ total_count: jobs.length, jobs });
+
+test('reports overlapping job elapsed separately from workflow wall, and excludes skipped jobs', () => {
+  const scope = makeJob(1, 'Select checks', 1, 3, 7);
+  const build = makeJob(2, 'Build', 7, 12, 55);
+  const unit = makeJob(3, 'Unit', 7, 16, 64);
+  const skip = makeJob(4, 'DB upgrade', 1, 1, 15, { conclusion: 'skipped' });
+  const gate = makeJob(5, 'CI', 64, 66, 69);
+  const summary = summarizeCiEvidence(makeRun(), [
+    { total_count: 5, jobs: [scope, build] },
+    { total_count: 5, jobs: [unit, skip, gate] },
+  ], head);
+  assert.equal(summary.kind, 'required');
+  assert.equal(summary.firstAttemptCreatedToFinalMs, 69_000);
+  assert.equal(summary.observedJobWallMsSum, 98_000);
+  assert.deepEqual(summary.jobCreatedToStart, { observed: 4, missing: 0, p50Ms: 2_000, p90Ms: 9_000, maxMs: 9_000 });
+  assert.equal(summary.skippedJobs, 1);
+  assert.equal(summary.jobs[3].elapsedMs, null);
+  assert.deepEqual(summary.latestObservedFinishBeforeFinal, { id: 3, name: 'Unit', elapsedMs: 48_000 });
+  assert.deepEqual(summary.finalJob, { id: 5, conclusion: 'success' });
+});
+
+test('a Draft advisory result is never labeled as the required workflow', () => {
+  const run = makeRun({ path: '.github/workflows/draft-fast-check.yml' });
+  const advisory = makeJob(1, 'Draft advisory (not required)', 0, 2, 20);
+  const summary = summarizeCiEvidence(run, page(advisory), head);
+  assert.equal(summary.kind, 'advisory');
+  assert.equal(summary.firstAttemptCreatedToFinalMs, 20_000);
+  assert.equal(summary.finalJob.conclusion, 'success');
+});
+
+test('retry wall is unavailable and no prior-attempt job can fill missing work', () => {
+  const run = makeRun({ run_attempt: 2 });
+  const gate = makeJob(1, 'CI', 300, 305, 320, { run_attempt: 2 });
+  assert.equal(summarizeCiEvidence(run, page(gate), head).firstAttemptCreatedToFinalMs, null);
+  assert.throws(() => summarizeCiEvidence(run, page(gate, makeJob(2, 'Typecheck', 5, 8, 20)), head), /different run, head or attempt/);
+});
+
+test('cancelled and failed jobs are retained and absent final job is not assigned a success', () => {
+  const run = makeRun({ conclusion: 'cancelled' });
+  const cancelled = makeJob(1, 'Unit', 1, null, 3, { conclusion: 'cancelled' });
+  const failure = makeJob(2, 'Build', null, 2, 3, { conclusion: 'failure' });
+  const summary = summarizeCiEvidence(run, page(cancelled, failure), head);
+  assert.equal(summary.observedConclusion, 'cancelled');
+  assert.equal(summary.finalJob, null);
+  assert.equal(summary.firstAttemptCreatedToFinalMs, null);
+  assert.equal(summary.observedJobWallMsSum, 1000);
+  assert.equal(summary.missingJobWallSamples, 1);
+  assert.equal(summary.jobCreatedToStart.missing, 2);
+  assert.deepEqual(summary.jobs.map(job => job.conclusion), ['cancelled', 'failure']);
+});
+
+test('wrong head, run, workflow, pending and malformed timestamp evidence fail closed', () => {
+  const job = makeJob(1, 'CI', 1, 3, 7);
+  for (const [run, evidence, expected, error] of [
+    [makeRun(), page(job), otherHead, /expected SHA/],
+    [makeRun(), page({ ...job, run_id: 202 }), head, /different run/],
+    [makeRun(), page({ ...job, head_sha: otherHead }), head, /different run/],
+    [makeRun({ repository: { full_name: 'fork/care-record' } }), page(job), head, /not from/],
+    [makeRun({ path: '.github/workflows/edge-contract.yml' }), page(job), head, /Not the required/],
+    [makeRun({ status: 'in_progress', conclusion: null }), page(job), head, /not completed/],
+    [makeRun(), page({ ...job, status: 'in_progress' }), head, /unfinished/],
+    [makeRun(), page({ ...job, started_at: '2026-02-30T00:00:00Z' }), head, /invalid job started/],
+    [makeRun(), page({ ...job, started_at: asTime(10) }), head, /inconsistent timestamps/],
+    [makeRun(), page({ ...job, completed_at: null }), head, /lacks timing evidence/],
+  ]) assert.throws(() => summarizeCiEvidence(run, evidence, expected), error);
+});
+
+test('partial and duplicated pages or ambiguous aggregators do not produce a summary', () => {
+  const gate = makeJob(1, 'CI', 1, 3, 7);
+  const run = makeRun();
+  assert.throws(() => summarizeCiEvidence(run, { total_count: 3, jobs: [gate] }, head), /incomplete/);
+  assert.throws(() => summarizeCiEvidence(run, page(gate, gate), head), /Duplicate/);
+  assert.throws(() => summarizeCiEvidence(run, page(gate, { ...gate, id: 2 }), head), /Multiple final jobs/);
+  assert.throws(() => summarizeCiEvidence(run, [page(gate), { total_count: 2, jobs: [] }], head), /inconsistent/);
+});
+
+test('CLI reads synthetic files only, prints JSON on success and no evidence on invalid input', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'ci-evidence-synthetic-'));
+  try {
+    const program = fileURLToPath(new URL('./summarize-ci-evidence.mjs', import.meta.url));
+    const runFile = join(scratch, 'run.json');
+    const jobsFile = join(scratch, 'jobs.json');
+    writeFileSync(runFile, JSON.stringify(makeRun()));
+    writeFileSync(jobsFile, JSON.stringify(page(makeJob(1, 'CI', 1, 3, 7))));
+    const ok = spawnSync(process.execPath, [program, head, runFile, jobsFile], { encoding: 'utf8' });
+    assert.equal(ok.status, 0);
+    assert.equal(JSON.parse(ok.stdout).firstAttemptCreatedToFinalMs, 7000);
+    const badHead = spawnSync(process.execPath, [program, otherHead, runFile, jobsFile], { encoding: 'utf8' });
+    assert.equal(badHead.status, 1);
+    assert.equal(badHead.stdout, '');
+    assert.match(badHead.stderr, /expected SHA/);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
