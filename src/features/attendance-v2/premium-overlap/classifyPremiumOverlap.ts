@@ -38,8 +38,17 @@ type ApprovedMatrix = Readonly<{
   rules: readonly OverlapRule[]
 }>
 
+type EvidenceInventory = Readonly<{
+  scope: Scope
+  source: Evidence
+  components: readonly Component[]
+  segments: readonly Segment[]
+}>
+
 export type PremiumOverlapInput = Readonly<{
   scope: Scope
+  expectedInventorySource: Evidence
+  inventory: EvidenceInventory | null
   expectedMatrixRevision: string
   matrix: ApprovedMatrix | null
   componentEvidence: 'complete' | 'unknown'
@@ -51,6 +60,8 @@ type HoldReason =
   | 'invalid-scope'
   | 'matrix-not-pinned'
   | 'matrix-mismatch'
+  | 'inventory-not-pinned'
+  | 'inventory-mismatch'
   | 'invalid-matrix'
   | 'incomplete-evidence'
   | 'invalid-component'
@@ -65,6 +76,7 @@ type Result =
     status: 'synthetic-breakdown'
     scope: Scope
     matrixRevision: string
+    inventorySource: Evidence
     approvalSource: Evidence
     components: readonly Component[]
     segments: readonly (Omit<Segment, 'componentIds'> & Readonly<{
@@ -82,6 +94,7 @@ const held = (reason: HoldReason): Result => ({ status: 'held', reason })
 const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)
 const validEvidence = (value: Evidence): boolean => value != null && validId(value.ref) && validId(value.version)
+const sameEvidence = (a: Evidence, b: Evidence): boolean => a?.ref === b?.ref && a?.version === b?.version
 const copyEvidence = (value: Evidence): Evidence => ({ ref: value.ref, version: value.version })
 const validInteger = (value: number): boolean => Number.isSafeInteger(value) && value >= 0
 const allowedKind = (kind: ComponentKind): boolean =>
@@ -100,21 +113,66 @@ function sameScope(a: Scope, b: Scope): boolean {
     && a.startSecond === b.startSecond && a.endSecond === b.endSecond
 }
 
+function matchesInventory(
+  inventory: EvidenceInventory,
+  components: readonly Component[],
+  segments: readonly Segment[],
+): boolean {
+  if (!Array.isArray(inventory.components) || !Array.isArray(inventory.segments)
+    || inventory.components.length !== components.length || inventory.segments.length !== segments.length) return false
+
+  const expectedComponents = new Map<string, Component>()
+  for (const evidence of inventory.components) {
+    if (evidence == null || expectedComponents.has(evidence.id)) return false
+    expectedComponents.set(evidence.id, evidence)
+  }
+  for (const component of components) {
+    const expected = expectedComponents.get(component.id)
+    if (!expected || expected.kind !== component.kind || !sameEvidence(expected.source, component.source)) return false
+    if (component.kind === 'discretionary-fixed'
+      && (expected.kind !== 'discretionary-fixed' || expected.syntheticYen !== component.syntheticYen)) return false
+  }
+
+  const expectedSegments = new Map<string, Segment>()
+  for (const evidence of inventory.segments) {
+    if (evidence == null || expectedSegments.has(evidence.id)) return false
+    expectedSegments.set(evidence.id, evidence)
+  }
+  for (const segment of segments) {
+    const expected = expectedSegments.get(segment.id)
+    if (!expected || expected.startSecond !== segment.startSecond || expected.endSecond !== segment.endSecond
+      || !sameEvidence(expected.source, segment.source) || !Array.isArray(expected.componentIds)
+      || expected.componentIds.length !== segment.componentIds.length) return false
+    const expectedIds = [...expected.componentIds].sort(byId)
+    const actualIds = [...segment.componentIds].sort(byId)
+    if (expectedIds.some((id, index) => id !== actualIds[index])) return false
+  }
+  return true
+}
+
 /**
  * Unwired reconciliation for one supplied duty, within a pinned calculation window.
  * Timestamp seconds and component categories arrive already normalized. Gaps can be
  * valid; label assignment/completeness, approval provenance and any statutory
  * judgment remain with a trusted producer, not this typed calculator.
+ * An independently loaded current inventory and its expected pin must come from
+ * the trusted read side, not be derived from the candidate being compared. Shape
+ * and pin equality alone do not establish that upstream authority or freshness.
  * Temporal pairs need rules on simultaneous segments. A fixed extra can affect the
  * whole duty, so every pair involving one also needs a rule across separate segments.
  * Only explicitly approved maximum groups of synthetic fixed extras are collapsed.
  */
 export function classifyPremiumOverlap(input: PremiumOverlapInput): Result {
-  const { scope, matrix } = input
+  const { scope, matrix, inventory } = input
   if (!validScope(scope)) return held('invalid-scope')
   if (matrix == null || !validId(input.expectedMatrixRevision) || !validId(matrix.revision)
     || !validEvidence(matrix.approvalSource) || !validScope(matrix.scope)) return held('matrix-not-pinned')
   if (matrix.revision !== input.expectedMatrixRevision || !sameScope(scope, matrix.scope)) return held('matrix-mismatch')
+  if (inventory == null || !validEvidence(input.expectedInventorySource)
+    || !validEvidence(inventory.source) || !validScope(inventory.scope)) return held('inventory-not-pinned')
+  if (!sameScope(scope, inventory.scope) || !sameEvidence(input.expectedInventorySource, inventory.source)) {
+    return held('inventory-mismatch')
+  }
   if (!Array.isArray(matrix.catalog) || !Array.isArray(matrix.rules)) return held('invalid-matrix')
   if (input.componentEvidence !== 'complete' || !Array.isArray(input.segments) || input.segments.length === 0
     || !Array.isArray(input.components)) return held('incomplete-evidence')
@@ -181,6 +239,7 @@ export function classifyPremiumOverlap(input: PremiumOverlapInput): Result {
     })
   }
   if (encountered.size !== components.length) return held('incomplete-evidence')
+  if (!matchesInventory(inventory, components, orderedSegments)) return held('inventory-mismatch')
   for (const component of fixed) {
     for (const other of components) if (component.id !== other.id) requiredRules.add(pairKey(component.id, other.id))
   }
@@ -238,6 +297,7 @@ export function classifyPremiumOverlap(input: PremiumOverlapInput): Result {
       snapshotVersion: scope.snapshotVersion, startSecond: scope.startSecond, endSecond: scope.endSecond,
     },
     matrixRevision: matrix.revision,
+    inventorySource: copyEvidence(inventory.source),
     approvalSource: copyEvidence(matrix.approvalSource),
     components: components.map(component => {
       const identity = { id: component.id, source: copyEvidence(component.source) }

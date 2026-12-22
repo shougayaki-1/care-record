@@ -26,9 +26,14 @@ const max = (left: string, right: string, group: string): Rule => ({
 const segment = (id: string, startSecond: number, endSecond: number, ...componentIds: string[]) =>
   ({ id, startSecond, endSecond, source: evidence(`fixture-segment-${id}`), componentIds })
 
-function fixture(components: readonly Component[], rules: readonly Rule[], segments: PremiumOverlapInput['segments']): PremiumOverlapInput & { matrix: Matrix } {
+function fixture(components: readonly Component[], rules: readonly Rule[], segments: PremiumOverlapInput['segments']): PremiumOverlapInput & { matrix: Matrix; inventory: NonNullable<PremiumOverlapInput['inventory']> } {
   return {
     scope,
+    expectedInventorySource: evidence('fixture-inventory'),
+    inventory: {
+      scope: { ...scope }, source: evidence('fixture-inventory'),
+      components: structuredClone(components), segments: structuredClone(segments),
+    },
     expectedMatrixRevision: 'matrix-v2',
     componentEvidence: 'complete',
     components,
@@ -59,6 +64,7 @@ describe('synthetic premium overlap for a single duty', () => {
     expect(result).toMatchObject({
       status: 'synthetic-breakdown',
       syntheticFixedExtrasYen: 500,
+      inventorySource: evidence('fixture-inventory'),
       includedFixedIds: ['extra-three', 'extra-two'],
       maxGroups: [{ group: 'approved-maximum', included: 'extra-two', excluded: ['extra-one'] }],
     })
@@ -148,7 +154,9 @@ describe('synthetic premium overlap for a single duty', () => {
   })
 
   it('holds equal maximal amounts rather than arbitrarily choosing the winning evidence', () => {
-    expect(classifyPremiumOverlap({ ...x11, components: [fixed('extra-one', 200), fixed('extra-two', 200), fixed('extra-three', 300)] }))
+    expect(classifyPremiumOverlap(fixture(
+      [fixed('extra-one', 200), fixed('extra-two', 200), fixed('extra-three', 300)], x11.matrix.rules, x11.segments,
+    )))
       .toEqual({ status: 'held', reason: 'unresolved-max-tie' })
   })
 
@@ -171,6 +179,44 @@ describe('synthetic premium overlap for a single duty', () => {
       .toMatchObject({ status: 'synthetic-breakdown', components: [], syntheticFixedExtrasYen: 0 })
     expect(classifyPremiumOverlap({ ...x11, segments: [segment('wrong', scope.startSecond, scope.endSecond, 'unknown')] }))
       .toEqual({ status: 'held', reason: 'invalid-component' })
+  })
+
+  it('holds a stale same-duty extra rather than accepting an old amount under the same matrix', () => {
+    const replaced = x11.components.map(component => component.id === 'extra-two' && component.kind === 'discretionary-fixed'
+      ? { ...component, source: { ref: component.source.ref, version: 'stale-evidence' }, syntheticYen: 900 }
+      : component)
+    expect(classifyPremiumOverlap({ ...x11, components: replaced }))
+      .toEqual({ status: 'held', reason: 'inventory-mismatch' })
+  })
+
+  it('holds same-duty values and intervals that disagree with a pinned independent inventory', () => {
+    const a = x11.segments[0]
+    const b = x11.segments[1]
+    for (const variant of [
+      { components: x11.components.map(component => component.id === 'extra-one' && component.kind === 'discretionary-fixed'
+        ? { ...component, syntheticYen: 101 } : component) },
+      { components: x11.components.map(component => component.id === 'extra-three'
+        ? { ...component, source: evidence('different-source-ref') } : component) },
+      { segments: [a, { ...b, id: 'replacement-id' }] },
+      { segments: [a, { ...b, startSecond: b.startSecond + 1 }] },
+      { segments: [a, { ...b, source: { ...b.source, version: 'stale-segment' } }] },
+      { segments: [{ ...a, componentIds: ['extra-one'] }, b] },
+    ]) {
+      expect(classifyPremiumOverlap({ ...x11, ...variant })).toEqual({ status: 'held', reason: 'inventory-mismatch' })
+    }
+  })
+
+  it('requires the current independent inventory reference, version, and exact scope', () => {
+    expect(classifyPremiumOverlap({ ...x11, inventory: null })).toEqual({ status: 'held', reason: 'inventory-not-pinned' })
+    for (const patch of [
+      { source: evidence('other-inventory') },
+      { source: { ...x11.inventory.source, version: 'stale-inventory' } },
+      { scope: { ...scope, snapshotVersion: 'different-snapshot' } },
+      { segments: [...x11.inventory.segments, x11.inventory.segments[0]] },
+    ]) {
+      expect(classifyPremiumOverlap({ ...x11, inventory: { ...x11.inventory, ...patch } }))
+        .toEqual({ status: 'held', reason: 'inventory-mismatch' })
+    }
   })
 
   it('holds an amount that is non-integral, negative or an unsupported exact sum, without partial amounts', () => {
