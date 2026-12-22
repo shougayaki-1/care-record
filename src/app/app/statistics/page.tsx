@@ -83,7 +83,8 @@ export default function StatisticsPage() {
     }, scope);
     // The fetch hook clears state in an effect. Do not consume a result from the
     // previous organization/month in the render before the new effect runs.
-    const currentSource = snapshot?.scope === scope ? snapshot.source : null;
+    const hasLoadError = loadError != null;
+    const currentSource = !hasLoadError && snapshot?.scope === scope ? snapshot.source : null;
     const loading = fetching || currentSource === null;
     const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords, staffIdentityPreviewEnabled } = currentSource ?? initialStatisticsSourceData;
     // The preview only affects the staff aggregate. Its screen visibility
@@ -196,7 +197,7 @@ export default function StatisticsPage() {
         downloadBlob(blob, `稼働集計_${targetMonth}_${tabIndex === 0 ? 'スタッフ別' : '利用者別'}.csv`);
     };
 
-    if (loadError != null) return <Box p={3}><Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <Button onClick={() => void retryStatistics()}>再試行</Button>}>{getActionErrorMessage(loadError)}</Alert></Box>;
+    if (hasLoadError && needsActionRecovery(loadError)) return <Box p={3}><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError)}</Alert></Box>;
     if (wsLoading || !currentOrg) return <TablePageSkeleton />;
 
     return (
@@ -288,6 +289,13 @@ export default function StatisticsPage() {
                     </Paper>
                 )}
 
+                {hasLoadError ? (
+                    <Alert severity="error" action={
+                        <Button color="inherit" size="small" onClick={() => void retryStatistics()} sx={{ whiteSpace: 'nowrap' }}>再試行</Button>
+                    }>
+                        {getActionErrorMessage(loadError)}
+                    </Alert>
+                ) : (
                 <Paper sx={{ p: 0, minHeight: 400, borderRadius: 1, overflow: 'hidden', boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
                     {(tabIndex < 2 ? summaryLoading : loading) ? <Box display="flex" justifyContent="center" alignItems="center" height={300}><CircularProgress /></Box> : (
                         tabIndex < 2 ? (
@@ -312,6 +320,7 @@ export default function StatisticsPage() {
                         )
                     )}
                 </Paper>
+                )}
             </Box>
         </Box>
     );
