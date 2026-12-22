@@ -164,7 +164,9 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
     latestObservedFinishBeforeFinal: latestPreFinal ? {
       id: latestPreFinal.id, name: latestPreFinal.name, elapsedMs: latestPreFinal.elapsedMs,
     } : null,
-    jobs: jobs.map(({ finish: _finish, ...job }) => job),
+    jobs: jobs.map(({ id, name, conclusion, createdToStartMs, elapsedMs, stepFailure }) => ({
+      id, name, conclusion, createdToStartMs, elapsedMs, stepFailure,
+    })),
   };
 }
 
