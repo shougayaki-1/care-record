@@ -161,7 +161,8 @@ export type ShiftVarianceRow = {
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-function getJstMonthBounds(targetMonth: string): { monthStart: Date; monthEnd: Date } {
+/** Half-open calendar month bounds: [monthStart, monthEnd) in JST. */
+export function getJstMonthBounds(targetMonth: string): { monthStart: Date; monthEnd: Date } {
   const [yearStr, monthStr] = targetMonth.split('-');
   const year = parseInt(yearStr, 10);
   const monthIndex = parseInt(monthStr, 10) - 1;
