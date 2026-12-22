@@ -238,9 +238,10 @@ as $$
   join private.attendance_v2_self_month_snapshots s using (organization_id,staff_id,month_start,snapshot_version)
   where (own.c->>'mode') = 'formal'
     and (own.c->>'modeVersion')::bigint = p_mode_version and (own.c->>'grantVersion')::bigint = p_grant_version
-    and p_start_date between date '0001-01-01' and date '9999-12-01'
-    and extract(day from p_start_date) = 1
-    and p_end_date = (p_start_date + interval '1 month' - interval '1 day')::date
+    and case when p_start_date between date '0001-01-01' and date '9999-12-01'
+                 and extract(day from p_start_date) = 1
+      then p_end_date = (p_start_date + interval '1 month' - interval '1 day')::date
+      else false end
     and s.expected_shifts = (
       select pg_catalog.count(*) from private.attendance_v2_self_month_shifts w
       where (w.organization_id,w.staff_id,w.month_start,w.snapshot_version)
