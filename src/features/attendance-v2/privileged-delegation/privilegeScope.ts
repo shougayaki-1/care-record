@@ -9,6 +9,7 @@ export type CanonicalPrivilegePin = Readonly<{
   payroll: number | null;
   assignment: number | null;
   account: number | null;
+  /** Independent accrued issuance history through the authorization day. Equality only. */
   accountAuthority: number | null;
   incident: number | null;
   binding: number;
@@ -91,7 +92,7 @@ export function isPrivilegeCanonicalPin(pin: CanonicalPrivilegePin | undefined, 
     || !canonicalKeys.every(key => pin[key] === null || privilegeVersion(pin[key]))) return false;
   if (!worker && !actor) return [pin.staff, pin.employment, pin.payroll, pin.assignment, pin.account, pin.accountAuthority, pin.incident].every(v => v === null);
   return privilegeVersion(pin.staff) && privilegeVersion(pin.employment) && privilegeVersion(pin.assignment)
-    && (actor ? privilegeVersion(pin.account) && privilegeVersion(pin.accountAuthority) && pin.accountAuthority >= pin.account
+    && (actor ? privilegeVersion(pin.account) && privilegeVersion(pin.accountAuthority)
       : pin.account === null && pin.accountAuthority === null);
 }
 
