@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-288-synthetic-actual-source": false,
       "dots/issue-287-policy-semantic-review": false,
       "dots/issue-286-attendance-mcp-consent-contract": false,
       "dots/issue-285-attendance-access-contract": false,
