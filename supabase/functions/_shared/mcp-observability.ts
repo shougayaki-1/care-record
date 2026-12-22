@@ -3,25 +3,37 @@ type ObservationOptions = { now?: () => number; traceId?: () => string; emit?: (
 
 /** Operational counters only. Never serialize tool arguments, results or exceptions. */
 export async function observeMcpTool<T>(tool: ToolName, operation: () => Promise<T>, options: ObservationOptions = {}): Promise<T> {
-  const now = options.now ?? (() => performance.now());
-  const started = now();
-  const traceId = (options.traceId ?? (() => crypto.randomUUID()))();
-  let outcome = 'error';
+  let timing: { now: () => number; started: number; traceId: string } | undefined;
+  try {
+    const now = options.now ?? (() => performance.now());
+    const started = now();
+    const traceId = (options.traceId ?? (() => crypto.randomUUID()))();
+    timing = { now, started, traceId };
+  } catch { /* no reliable diagnostics for this call */ }
+
+  let completed: { result: T } | undefined;
   try {
     const result = await operation();
-    const object = result !== null && typeof result === 'object' ? result as Record<string, unknown> : {};
-    const structured = object.structuredContent !== null && typeof object.structuredContent === 'object'
-      ? object.structuredContent as Record<string, unknown> : {};
-    outcome = object.isError === true ? 'error' : structured.status === 'needs_clarification' ? 'needs_clarification' : 'success';
+    completed = { result };
     return result;
   } finally {
-    const elapsed = now() - started;
-    const event = {
-      event: 'mcp.tool.completed', tool, outcome, trace_id: traceId,
-      duration_ms: Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed)) : 0,
-    };
-    // Telemetry is separate from the atomic business audit. A log transport
-    // failure must not turn an already committed candidate into a false failure.
-    try { (options.emit ?? console.info)(JSON.stringify(event)); } catch { /* delivery is unverified */ }
+    if (timing) {
+      // Timing, classification and emission are best effort. None can mask the
+      // business outcome or turn an already committed candidate into a failure.
+      try {
+        const result = completed?.result;
+        const object = result !== null && typeof result === 'object' ? result as Record<string, unknown> : {};
+        const structured = object.structuredContent !== null && typeof object.structuredContent === 'object'
+          ? object.structuredContent as Record<string, unknown> : {};
+        const outcome = !completed || object.isError === true ? 'error'
+          : structured.status === 'needs_clarification' ? 'needs_clarification' : 'success';
+        const elapsed = timing.now() - timing.started;
+        const event = {
+          event: 'mcp.tool.completed', tool, outcome, trace_id: timing.traceId,
+          duration_ms: Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed)) : 0,
+        };
+        (options.emit ?? console.info)(JSON.stringify(event));
+      } catch { /* delivery is unverified */ }
+    }
   }
 }
