@@ -308,7 +308,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install dependencies while fetching local Supabase images
+        run: bash scripts/ci/install-local-e2e-dependencies.sh
       - uses: supabase/setup-cli@v1
         with:
           version: 2.108.0
@@ -417,6 +418,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require the selected checks to pass
+        id: require_selected_checks
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
@@ -442,6 +444,48 @@ jobs:
             and (.scope.outputs.dependencies != "true" or .dependencies.result == "success")
             and (.scope.outputs.secretScan != "true" or .["secret-scan"].result == "success")
           '
+      - name: Summarize rejected required checks
+        if: ${{ failure() && steps.require_selected_checks.outcome == 'failure' }}
+        env:
+          # Pass only fixed dependency statuses, never their outputs.
+          CHECK_RESULTS: |
+            scope=${{ needs.scope.result }}
+            lint-security=${{ needs.lint-security.result }}
+            typecheck=${{ needs.typecheck.result }}
+            unit=${{ needs.unit.result }}
+            build=${{ needs.build.result }}
+            database=${{ needs.database.result }}
+            database-upgrade=${{ needs.database-upgrade.result }}
+            ui=${{ needs.ui.result }}
+            e2e=${{ needs.e2e.result }}
+            e2e-desktop-1=${{ needs.e2e-desktop-1.result }}
+            e2e-desktop-2=${{ needs.e2e-desktop-2.result }}
+            e2e-mobile-1=${{ needs.e2e-mobile-1.result }}
+            e2e-mobile-2=${{ needs.e2e-mobile-2.result }}
+            dependencies=${{ needs.dependencies.result }}
+            secret-scan=${{ needs.secret-scan.result }}
+        run: |
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            {
+              printf '%s\n' '### Required checks did not pass'
+              found=false
+              while IFS='=' read -r job result; do
+                case "$job" in
+                  scope|lint-security|typecheck|unit|build|database|database-upgrade|ui|e2e|e2e-desktop-1|e2e-desktop-2|e2e-mobile-1|e2e-mobile-2|dependencies|secret-scan) ;;
+                  *) continue ;;
+                esac
+                case "$result" in
+                  failure|cancelled)
+                    printf -- '- `%s`: `%s`\n' "$job" "$result"
+                    found=true
+                    ;;
+                esac
+              done <<< "$CHECK_RESULTS"
+              if [[ "$found" == false ]]; then
+                printf '%s\n' 'No prerequisite reported failure or cancellation. Open the required CI job to check for skipped or missing checks.'
+              fi
+            } 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || :
+          fi
       - uses: actions/checkout@v5
         if: needs.scope.outputs.e2eAll == 'true'
       - uses: actions/setup-node@v5

@@ -15,4 +15,15 @@ runs:
         done
     - name: Install headless Chromium and operating system dependencies
       shell: bash
-      run: npx playwright install --with-deps --only-shell chromium
+      run: |
+        npx playwright install --with-deps --only-shell chromium || {
+          install_status=$?
+          # Only the diagnostics are best effort. Keep the original failure
+          # and never copy installer output into the annotation or summary.
+          message='Playwright could not install headless Chromium or its operating system dependencies. E2E did not start in this job; see the failing install step.'
+          printf '::error title=Chromium setup failed::%s\n' "$message" || :
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            printf '%s\n' '### Chromium setup failed before E2E' "$message" >> "$GITHUB_STEP_SUMMARY" || :
+          fi
+          exit "$install_status"
+        }
