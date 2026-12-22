@@ -23,6 +23,7 @@ export type CurrentSelfAttendanceScope = Readonly<{
 type ScopedSnapshot = Readonly<{
   binding: CurrentSelfAttendanceScope;
   snapshotVersion: number;
+  headVersion: number;
   snapshot: SelfAttendanceSourceSnapshot;
 }>;
 
@@ -30,6 +31,7 @@ type CurrentReceipt = Readonly<{
   binding: CurrentSelfAttendanceScope;
   period: Request['period'];
   snapshotVersion: number;
+  headVersion: number;
   currentRevisions: Decision['currentRevisions'];
 }>;
 
@@ -58,7 +60,7 @@ function validKey(value: unknown): value is string {
 }
 
 function version(value: number): boolean {
-  return Number.isSafeInteger(value) && value >= 0;
+  return Number.isSafeInteger(value) && value > 0;
 }
 
 function snapshotBinding(input: CurrentSelfAttendanceScope | null): CurrentSelfAttendanceScope | null {
@@ -100,14 +102,14 @@ export async function readSelfAttendancePage(
       const current = await reads.resolveCurrentSelfScope();
       return sameBinding(current, binding) ? { state: 'visible', month, view: { state: 'failed' } } : unavailable;
     }
-    if (!sameBinding(response.binding, binding) || !version(response.snapshotVersion) ||
+    if (!sameBinding(response.binding, binding) || !version(response.snapshotVersion) || !version(response.headVersion) ||
       !response.snapshot || !samePeriod(response.snapshot.period, period) ||
       !exactScope(response.snapshot.scope, binding.scope)) return unavailable;
 
     // Do not return a view after a scope, feature, permission, or source-head change.
     const receipt = await reads.recheckScopedPeriod(binding, period);
     if (!receipt || !sameBinding(receipt.binding, binding) || !samePeriod(receipt.period, period) ||
-      receipt.snapshotVersion !== response.snapshotVersion) return unavailable;
+      receipt.snapshotVersion !== response.snapshotVersion || receipt.headVersion !== response.headVersion) return unavailable;
     const view = projectSelfAttendanceView({
       currentReadEnabled: true,
       request: { scope: binding.scope, period },

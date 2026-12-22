@@ -27,9 +27,9 @@ const query = Promise.resolve({ month: '2028-02', staffId: 'ignored', actorId: '
 describe('createSelfAttendanceRoute', () => {
   it('takes month only and renders from the verified-self current receipt', async () => {
     const resolveCurrentSelfScope = vi.fn(async () => binding);
-    const readScopedPeriod = vi.fn<SelfAttendancePageReads['readScopedPeriod']>(async () => ({ binding, snapshotVersion: 17, snapshot }));
+    const readScopedPeriod = vi.fn<SelfAttendancePageReads['readScopedPeriod']>(async () => ({ binding, snapshotVersion: 17, headVersion: 44, snapshot }));
     const recheckScopedPeriod = vi.fn<SelfAttendancePageReads['recheckScopedPeriod']>(async () => ({
-      binding, period, snapshotVersion: 17, currentRevisions: { attendance: 'a-1', shifts: 's-1', applications: 'r-1' },
+      binding, period, snapshotVersion: 17, headVersion: 44, currentRevisions: { attendance: 'a-1', shifts: 's-1', applications: 'r-1' },
     }));
     const route = createSelfAttendanceRoute({ resolveCurrentSelfScope, readScopedPeriod, recheckScopedPeriod });
     render(await route({ searchParams: query }));

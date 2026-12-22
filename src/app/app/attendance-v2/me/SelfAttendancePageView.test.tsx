@@ -27,10 +27,10 @@ const snapshot: SelfAttendanceSourceSnapshot = {
   ] },
 };
 const fresh = {
-  binding, period, snapshotVersion: 17,
+  binding, period, snapshotVersion: 17, headVersion: 44,
   currentRevisions: { attendance: snapshot.attendance.revision, shifts: snapshot.shifts.revision, applications: snapshot.applications.revision },
 };
-const accepted = { binding, snapshotVersion: 17, snapshot };
+const accepted = { binding, snapshotVersion: 17, headVersion: 44, snapshot };
 
 function reads(overrides: Partial<SelfAttendancePageReads> = {}) {
   return {
@@ -49,7 +49,7 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     expect(deps.recheckScopedPeriod).toHaveBeenCalledExactlyOnceWith(binding, period);
     if (page.state !== 'visible') throw new Error('expected authorized self page');
     const serialized = JSON.stringify(page);
-    for (const privateValue of [scope.staffId, scope.tenantId, binding.actorId, 'synthetic-actual-revision', 'synthetic-shift-id', 'snapshotVersion']) {
+    for (const privateValue of [scope.staffId, scope.tenantId, binding.actorId, 'synthetic-actual-revision', 'synthetic-shift-id', 'snapshotVersion', 'headVersion']) {
       expect(serialized).not.toContain(privateValue);
     }
     render(<SelfAttendancePageView page={page} />);
@@ -89,7 +89,7 @@ describe('self-attendance monthly server read and page view (#306)', () => {
 
   it('holds on revocation, version change or a different snapshot before rendering', async () => {
     for (const receipt of [null, { ...fresh, binding: { ...binding, grantVersion: 6 } },
-      { ...fresh, binding: { ...binding, modeVersion: 3 } }, { ...fresh, snapshotVersion: 18 }]) {
+      { ...fresh, binding: { ...binding, modeVersion: 3 } }, { ...fresh, snapshotVersion: 18 }, { ...fresh, headVersion: 45 }]) {
       expect(await readSelfAttendancePage(undefined, now, reads({ recheckScopedPeriod: async () => receipt })))
         .toEqual({ state: 'unavailable' });
     }
