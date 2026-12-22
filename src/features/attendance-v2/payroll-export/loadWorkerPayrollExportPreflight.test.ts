@@ -18,7 +18,7 @@ const scope = { kind: 'worker', ...site, period, groupId: null, staffId: id(15),
 const canonical = { employer: 21, staff: 22, employment: 23, payroll: 24, assignment: 25, account: null,
   accountAuthority: null, incident: null, binding: 31 };
 const holder = (n: number): AttendancePrivilegeActor => ({ ...site, actorId: id(n), personId: id(n + 1), identityVersion: n,
-  canonical: { ...canonical, account: n, accountAuthority: n + 1, binding: n }, active: true, officeMembership: true });
+  canonical: { ...canonical, account: n, accountAuthority: 1, binding: n }, active: true, officeMembership: true });
 const reviewer = holder(41);
 const issuer = holder(45);
 const subjectActorId = id(49);
@@ -33,7 +33,7 @@ const pins = { subjectRowId: '00042', publishedWebVersion: 71, rulesVersion: 72,
 const artifact = { scope, formalApprovalVersion: pins.formalApprovalVersion, resultVersion: pins.resultVersion,
   templateVersion: pins.templateVersion, artifactVersion: pins.artifactVersion, current: true };
 const stamp = (value: string, version: number) => ({ id: value, version, ...period, registeredAt: '2026-11-28T01:00:00Z', approvedAt: '2026-11-28T02:00:00Z' });
-const subjectIdentity = { actorId: subjectActorId, personId: scope.personId, legacyStaffId: id(77), authorizationDate: '2026-12-22', actorAuthorityVersion: 88,
+const subjectIdentity = { actorId: subjectActorId, personId: scope.personId, legacyStaffId: id(77), authorizationDate: '2026-12-22', actorAuthorityVersion: 1,
   scope: { organizationId: scope.organizationId, employerId: scope.employerId, staffId: scope.staffId, assignmentId: scope.assignmentId,
     employmentContractId: scope.employmentContractId, payrollContractId: scope.payrollContractId, date: period.from },
   incidentVersion: null, employer: stamp(scope.employerId, canonical.employer), staff: stamp(scope.staffId, canonical.staff),
