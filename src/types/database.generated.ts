@@ -3528,6 +3528,26 @@ export type Database = {
         Args: { p_organization_id: string; p_projection: string }
         Returns: Json
       }
+      read_attendance_v2_self_month_heads: {
+        Args: {
+          p_end_date: string
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_start_date: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_self_month_snapshot: {
+        Args: {
+          p_end_date: string
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_start_date: string
+        }
+        Returns: Json
+      }
       read_audit_archive: {
         Args: { p_cursor?: Json; p_run: string }
         Returns: Json
