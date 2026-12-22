@@ -100,8 +100,10 @@ function adjustmentValid(change: Adjustment, scope: Scope, original: KnownDay, r
       && change.decidedAtMinute < Math.min(originalMidnight, replacementMidnight);
   }
   if (change.kind !== 'retroactive_rest') return false;
+  // This contract classifies whole JST dates only. If any portion of the replacement date passed
+  // before the original duty ended, leave both dates held rather than infer partial-day rest.
   return isMinute(change.originalDutyEndedAtMinute) && change.originalDutyEndedAtMinute > originalMidnight
-    && change.originalDutyEndedAtMinute <= change.decidedAtMinute && originalMidnight < replacementMidnight;
+    && change.originalDutyEndedAtMinute <= change.decidedAtMinute && change.originalDutyEndedAtMinute <= replacementMidnight;
 }
 
 export function classifyHolidayAtMinute(instantMinute: number, expected: Scope, snapshot: CalendarSnapshot): Classification {

@@ -87,6 +87,41 @@ describe('holiday calendar classification (#296)', () => {
     });
   });
 
+  it.each([
+    ['entirely elapsed', '2027-02-01'],
+    ['partly occupied by the original duty', '2027-02-02'],
+  ])('holds both dates when the compensatory rest date %s', (_, restDate) => {
+    const original = '2027-01-31';
+    const independent = '2027-02-03';
+    const calendar: Calendar = {
+      ...approved,
+      days: [day(original, { statutoryHoliday: true }), day(restDate), day(independent, { scheduledHoliday: true })],
+      adjustments: [{
+        ...transfer, kind: 'retroactive_rest',
+        originalDateJst: original, replacementDateJst: restDate,
+        originalDayRef: 'evidence-' + original, replacementDayRef: 'evidence-' + restDate,
+        originalDutyEndedAtMinute: at('2027-02-02', '06'), decidedAtMinute: at('2027-02-02', '07'),
+      }],
+    };
+    for (const dateJst of [original, restDate]) {
+      expect(classify(dateJst, calendar)).toEqual({ status: 'held', dateJst, reason: 'unverified_adjustment' });
+    }
+    expect(classify(independent, calendar)).toMatchObject({ status: 'classified', kind: 'scheduled_holiday', adjustment: null });
+  });
+
+  it('supports an entire compensatory rest date beginning exactly when the prior duty ends', () => {
+    const rest: Calendar = { ...approved, adjustments: [{
+      ...transfer, kind: 'retroactive_rest',
+      originalDutyEndedAtMinute: at(replacementDate), decidedAtMinute: at(replacementDate, '01'),
+    }] };
+    expect(classify(originalDate, rest)).toMatchObject({
+      kind: 'statutory_holiday', adjustment: { kind: 'retroactive_rest', role: 'original' },
+    });
+    expect(classify(replacementDate, rest)).toMatchObject({
+      kind: 'workday', adjustment: { kind: 'retroactive_rest', role: 'replacement' },
+    });
+  });
+
   it('holds instead of substituting on late, unverified, wrong-scope, stale, or missing counterpart evidence', () => {
     const invalid = [
       { ...transfer, decidedAtMinute: at(originalDate) }, { ...transfer, verification: 'unverified' as const },
