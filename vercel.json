@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integration-wave5-v2-workflow-output": false,
       "dots/issue-311-effective-date-rehearsal": false,
       "dots/issue-308-export-approval": false,
       "dots/issue-307-support-capacity": false,
