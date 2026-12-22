@@ -127,6 +127,87 @@ describe('authorized read-only attendance comparison service', () => {
     }
   });
 
+  it('shows the anonymous overlap evidence for 08–13 and 11–16 without double work or treating distinct work as a duplicate', async () => {
+    const base = duty('combined', '2028-01-03T08:00', '2028-01-03T16:00');
+    const first = { ...span('2028-01-03T08:00', '2028-01-03T13:00'),
+      kind: 'confirmed-task' as const, reference: 'private-original-first' };
+    const second = { ...span('2028-01-03T11:00', '2028-01-03T16:00'),
+      kind: 'confirmed-task' as const, reference: 'private-original-second' };
+    const run = async (evidence: Duty['evidence']) => {
+      const { authority, snapshot } = fixture([{ ...base, evidence }]);
+      return compareAttendanceWindow(selection, {
+        readCurrent: async () => authority, readScopedSnapshot: async () => snapshot,
+      });
+    };
+    const original = await run([first, second]);
+    expect(await run([second, { ...first }, first])).toStrictEqual(original);
+    expect(original).toMatchObject({ status: 'comparison-only', formalUse: 'not-evaluated', actual: {
+      startedWeek: { worked: { seconds: 480 * 60 }, daily: { seconds: 0 } },
+    }, dutyEvidence: [{
+      dutyKey: 'duty-0', normalizedWorkedSeconds: 480 * 60, confirmedBreakSeconds: 0,
+      officeWorkTime: 'not-evaluated', allocationStatus: 'held-unattributed-overlap',
+      overlappingConfirmedTaskSeconds: 120 * 60, interruptedConfirmedBreakSeconds: 0,
+      unconfirmedPlannedBreakSeconds: 0,
+      reviewIntervals: [{ ...span('2028-01-03T11:00', '2028-01-03T13:00'), tags: ['confirmed-tasks-overlap'] }],
+    }] });
+    expect(JSON.stringify(original)).not.toMatch(/private-|calendar-proof-|combined|staff-fixture/);
+    expect(JSON.stringify(original)).not.toMatch(/"officeWorkSeconds"|"allocatedSeconds"/);
+    await expect(run([first, { ...second, reference: first.reference }]))
+      .resolves.toStrictEqual({ status: 'held', reason: 'actual-unresolved' });
+  });
+
+  it('keeps a call-out during a confirmed break as work and flags separately a planned break without confirmation', async () => {
+    const base = duty('call-out', '2028-01-03T09:00', '2028-01-03T18:00');
+    const called = span('2028-01-03T12:15', '2028-01-03T12:30');
+    const planned = span('2028-01-03T14:00', '2028-01-03T14:30');
+    const { authority, snapshot } = fixture([{ ...base, evidence: [...base.evidence,
+      { ...span('2028-01-03T12:00', '2028-01-03T13:00'), reference: 'private-break', kind: 'confirmed-break' },
+      { ...called, reference: 'private-call', kind: 'confirmed-task' },
+      { ...planned, reference: 'private-plan', kind: 'planned-break' },
+    ] }]);
+    const result = await compareAttendanceWindow(selection, {
+      readCurrent: async () => authority, readScopedSnapshot: async () => snapshot,
+    });
+    expect(result).toMatchObject({ status: 'comparison-only', dutyEvidence: [{
+      dutyKey: 'duty-0', normalizedWorkedSeconds: 495 * 60, confirmedBreakSeconds: 45 * 60,
+      officeWorkTime: 'not-evaluated', allocationStatus: 'not-evaluated',
+      overlappingConfirmedTaskSeconds: 0, interruptedConfirmedBreakSeconds: 15 * 60,
+      unconfirmedPlannedBreakSeconds: 30 * 60, reviewIntervals: [
+        { ...called, tags: ['confirmed-break-interrupted'] },
+        { ...planned, tags: ['planned-break-unconfirmed'] },
+      ],
+    }] });
+    const revoked = vi.fn().mockResolvedValueOnce(authority).mockResolvedValue({
+      ...authority, grantVersion: authority.grantVersion + 1,
+    });
+    await expect(compareAttendanceWindow(selection, { readCurrent: revoked, readScopedSnapshot: async () => snapshot }))
+      .resolves.toStrictEqual(unavailable);
+  });
+
+  it('keeps one duty across midnight in the service and holds an unsupported overlap of separate duty IDs', async () => {
+    const base = duty('overnight', '2028-01-03T20:00', '2028-01-04T07:00');
+    const rest = { ...span('2028-01-04T01:00', '2028-01-04T02:00'), reference: 'private-rest', kind: 'confirmed-break' } as const;
+    const whole = { ...base, evidence: [...base.evidence, rest] };
+    const split = { ...base, evidence: [rest,
+      { ...base.evidence[0], ...span('2028-01-03T20:00', '2028-01-04T00:00') },
+      { ...base.evidence[0], reference: 'private-after', ...span('2028-01-04T00:00', '2028-01-04T07:00') },
+    ] };
+    const run = async (duties: readonly Duty[]) => {
+      const { authority, snapshot } = fixture(duties);
+      return compareAttendanceWindow(selection, {
+        readCurrent: async () => authority, readScopedSnapshot: async () => snapshot,
+      });
+    };
+    const normal = await run([whole]);
+    expect(await run([split])).toStrictEqual(normal);
+    expect(normal).toMatchObject({ status: 'comparison-only', dutyEvidence: [{
+      dutyKey: 'duty-0', normalizedWorkedSeconds: 600 * 60, confirmedBreakSeconds: 60 * 60,
+      officeWorkTime: 'not-evaluated', allocationStatus: 'not-evaluated',
+    }], actual: { startedWeek: { daily: { seconds: 120 * 60 } }, months: [{ nightSeconds: 360 * 60 }] } });
+    await expect(run([whole, duty('unresolved-overlap', '2028-01-03T22:00', '2028-01-03T23:00')]))
+      .resolves.toStrictEqual({ status: 'held', reason: 'week-comparison-unavailable' });
+  });
+
   it('rejects partial evidence, a stale dependency, and an incomplete employer mapping before comparing', async () => {
     const { authority, snapshot } = fixture();
     const readScopedSnapshot = vi.fn().mockResolvedValue(snapshot);

@@ -5,6 +5,7 @@ import { classifyHolidayAtMinute } from '../holidays/holidayCalendar';
 import { assessRecalculationReadiness } from '../../../lib/attendance/recalculation/contract';
 import { compareDutyBoundaries } from './kernels/compareDutyBoundaries';
 import { normalizeDuty } from './kernels/normalizeDuty';
+import { projectDutyEvidence, type ComparisonDutyEvidence } from './projectDutyEvidence';
 
 type AccessEvidence = NonNullable<Awaited<ReturnType<ResolveAttendanceReadEvidence>>>;
 type Coverage = Parameters<typeof assessRecalculationReadiness>[0]['current'];
@@ -73,6 +74,8 @@ export type AttendanceComparisonResult =
   | Readonly<{
     status: 'comparison-only';
     actual: CompareResult;
+    // Ephemeral scope-limited reasons for reconciling the confirmed intervals.
+    dutyEvidence: readonly ComparisonDutyEvidence[];
     calendarEvidence: Readonly<{ basis: 'approved-current-versions'; historicalVersion: 'unavailable' }>;
     legacy: LegacyResult;
     // Successful shadow calculation, matching numbers or a complete empty
@@ -193,13 +196,19 @@ function readStillCurrent(before: AttendanceComparisonAuthority, after: Attendan
     && sameDependencyDescription(before.dependencies, after.dependencies);
 }
 
+type PreparedActual = Readonly<{
+  parts: BoundaryInput['parts'];
+  dutyEvidence: readonly ComparisonDutyEvidence[];
+}>;
+
 function prepareActual(selection: AttendanceComparisonSelection, current: AttendanceComparisonAuthority,
-  read: AttendanceComparisonSnapshot): BoundaryInput['parts'] | Hold {
+  read: AttendanceComparisonSnapshot): PreparedActual | Hold {
   const inventory = pins(current.dutyInventory, selection.window);
   if (!inventory || read.actual?.state !== 'confirmed_actual_only' || !Array.isArray(read.actual.duties)
     || read.actual.duties.length !== inventory.size) return 'actual-unresolved';
   const observed = new Set<string>();
   const parts: BoundaryInput['parts'][number][] = [];
+  const dutyEvidence: ComparisonDutyEvidence[] = [];
   const duties = [...read.actual.duties].sort((a, b) => a.span.startSecond - b.span.startSecond);
   for (const [index, duty] of duties.entries()) {
     if (!sameSubject(selection.subject, duty.subject) || observed.has(duty.id)) return 'actual-unresolved';
@@ -209,13 +218,14 @@ function prepareActual(selection: AttendanceComparisonSelection, current: Attend
     const dutyId = `duty-${index}`; // response-local marker; not a source or employee ID
     const normalized = normalizeDuty({ ...duty.span, dutyId, coverage: 'complete', evidence: duty.evidence });
     if (normalized.status !== 'comparison-only' || normalized.unknownSeconds !== 0) return 'actual-unresolved';
+    dutyEvidence.push(projectDutyEvidence(normalized));
     for (const part of normalized.parts) {
       const { kind, startSecond, endSecond, dutyStartSecond } = part;
       if (kind === 'unknown') return 'actual-unresolved';
       parts.push({ kind, startSecond, endSecond, dutyId, dutyStartSecond });
     }
   }
-  return parts;
+  return { parts, dutyEvidence };
 }
 
 function coalesceOvertime(rows: readonly Span[], worked: readonly Span[]): Span[] | null {
@@ -284,10 +294,10 @@ async function compareAuthorizedSnapshot(
     || !calendarKeys.every(k => isKey(before.calendar[k]) && before.calendar[k] === read.calendar.scope?.[k])) {
     return held('calendar-unresolved');
   }
-  const parts = prepareActual(selection, before, read);
-  if (typeof parts === 'string') return held(parts);
+  const prepared = prepareActual(selection, before, read);
+  if (typeof prepared === 'string') return held(prepared);
   const actual = compareDutyBoundaries({
-    ...before.workRule.input, coverage: 'complete', window: selection.window, parts,
+    ...before.workRule.input, coverage: 'complete', window: selection.window, parts: prepared.parts,
     classifyHolidayOnJstDay: (midnightSecond) => {
       const day = classifyHolidayAtMinute(midnightSecond / 60, before.calendar, read.calendar);
       return day.status === 'classified' ? day.kind : null;
@@ -297,7 +307,7 @@ async function compareAuthorizedSnapshot(
     return held(actual.reason === 'holiday-calendar' ? 'calendar-unresolved' : 'week-comparison-unavailable');
   }
   return {
-    status: 'comparison-only', actual,
+    status: 'comparison-only', actual, dutyEvidence: prepared.dutyEvidence,
     calendarEvidence: { basis: 'approved-current-versions', historicalVersion: 'unavailable' },
     legacy: reference(before, read, actual), formalUse: 'not-evaluated',
   };
