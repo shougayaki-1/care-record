@@ -191,7 +191,11 @@
       "dots/issue-395-mobile-shards": false,
       "dots/issue-395-draft-ci-shadow": false,
       "codex/batch-merge-20261221": false,
-      "dots/issue-395-e2e-shard-evidence": false
+      "dots/issue-395-e2e-shard-evidence": false,
+      "dots/issue-279-statistics-jst-fetch": false,
+      "dots/issue-278-segment-staff-preview": false,
+      "dots/issue-330-trim-internal-statistics-payload": false,
+      "dots/issue-282-provenance-read-feedback": false
     }
   }
 }
