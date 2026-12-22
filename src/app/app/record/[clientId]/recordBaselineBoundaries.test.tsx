@@ -2,6 +2,21 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const START_UTC = '2026-12-14T00:00:00.000Z'; // 09:00 JST
+const STANDARD_END_UTC = '2026-12-14T01:00:00.000Z'; // 10:00 JST
+const LONG_END_UTC = '2026-12-14T01:30:00.000Z'; // 10:30 JST
+
+// datetime-local controls render the worker's local clock, which is UTC in CI.
+// The input/display check adapts to that clock; the expected save payload stays pinned to UTC.
+function formLocalTime(instant: string): string {
+  const fields = new Intl.DateTimeFormat('en-US', {
+    calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(instant));
+  const { year, month, day, hour, minute } = Object.fromEntries(fields.map(({ type, value }) => [type, value]));
+  return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
 const fixture = vi.hoisted(() => ({
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   confirm: vi.fn(),
@@ -48,7 +63,7 @@ vi.mock('@/lib/supabase', () => ({
         service_types: [], staff_roles: [], assignments: [],
         reports: {
           id: 'record-fixture', status: 'draft', current_version: 2,
-          start_at: '2026-12-14T00:00:00.000Z', end_at: '2026-12-14T01:00:00.000Z',
+          start_at: START_UTC, end_at: STANDARD_END_UTC,
         },
         report_values: { data: {
           note: '訪問メモ', service_time: '1', travel_time: '0.5',
@@ -88,8 +103,8 @@ async function openExistingForm() {
   const end = screen.getByLabelText('終了日時', { exact: true }) as HTMLInputElement;
   const service = screen.getByLabelText('サービス提供') as HTMLInputElement;
   await waitFor(() => expect(fixture.suggestShifts).toHaveBeenCalledExactlyOnceWith('org-fixture', 'record-fixture'));
-  expect(start.value).toBe('2026-12-14T09:00');
-  expect(end.value).toBe('2026-12-14T10:00');
+  expect(start.value).toBe(formLocalTime(START_UTC));
+  expect(end.value).toBe(formLocalTime(STANDARD_END_UTC));
   expect(service.value).toBe('1');
   expect(screen.getByLabelText('移動')).toHaveProperty('value', '0.5');
   expect(screen.queryByLabelText(/直行|直帰|支給枠|請求/)).toBeNull();
@@ -97,15 +112,15 @@ async function openExistingForm() {
 }
 
 describe.each([
-  { name: 'route-neutral, zero reimbursement', endTime: '2026-12-14T10:00', endUtc: '2026-12-14T01:00:00.000Z', hours: '1' },
-  { name: 'X01 provision duration only (no quota input)', endTime: '2026-12-14T10:30', endUtc: '2026-12-14T01:30:00.000Z', hours: '1.5' },
-])('$name', ({ endTime, endUtc, hours }) => {
+  { name: 'route-neutral, zero reimbursement', endUtc: STANDARD_END_UTC, hours: '1' },
+  { name: 'X01 provision duration only (no quota input)', endUtc: LONG_END_UTC, hours: '1.5' },
+])('$name', ({ endUtc, hours }) => {
   it.each([
     { button: '下書き', status: 'draft', feedback: '下書きを保存しました', confirms: 0 },
     { button: '送信', status: 'pending', feedback: '記録を送信しました', confirms: 1 },
   ])('passes the original form data to $status while optional shift suggestions are pending', async ({ button, status, feedback, confirms }) => {
     const { end, service } = await openExistingForm();
-    fireEvent.change(end, { target: { value: endTime } });
+    fireEvent.change(end, { target: { value: formLocalTime(endUtc) } });
     fireEvent.change(service, { target: { value: hours } });
     fireEvent.click(screen.getByRole('button', { name: button }));
 
@@ -113,7 +128,7 @@ describe.each([
     expect(fixture.confirm).toHaveBeenCalledTimes(confirms);
     expect(fixture.save).toHaveBeenCalledExactlyOnceWith({
       organizationId: 'org-fixture', reportId: 'record-fixture', clientId: 'client-fixture',
-      startAt: '2026-12-14T00:00:00.000Z', endAt: endUtc, status,
+      startAt: START_UTC, endAt: endUtc, status,
       shiftId: null, segmentId: null, actualServiceTypeId: null,
       actualStaffs: [{ staff_id: 'staff-fixture', staff_role_id: null }],
       values: {
