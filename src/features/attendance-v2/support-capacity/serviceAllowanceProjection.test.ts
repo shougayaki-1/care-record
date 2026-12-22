@@ -16,10 +16,15 @@ const scope = {
 const pin: ServiceAllowanceReadPin = {
   scope, asOfJstDate: '2026-12-22', allowanceRevision: 'limit-1', activityRevision: 'activity-1',
 };
+const firstReconciliation = {
+  scope, visitId: 'visit-1', visitRevision: 'reconciled-1', reconciliationRevision: 'reconciliation-1',
+  provisionRevision: 'provided-1', providedSeconds: 5_400, claimRevision: 'claim-1', approvedClaimSeconds: 3_600,
+} as const;
 const realized = {
   scope, activityRevision: pin.activityRevision, visitId: 'visit-1', sourceRevision: 'reconciled-1',
   serviceJstDate: pin.asOfJstDate, state: 'realized', providedSeconds: 5_400, postedDebitSeconds: 3_600,
-  confirmedOfficeBurden: { sourceRevision: 'reconciled-1', seconds: 1_800 },
+  currentReconciliation: firstReconciliation,
+  confirmedOfficeBurden: { base: firstReconciliation, seconds: 1_800 },
 } as const;
 const planned = {
   scope, activityRevision: pin.activityRevision, visitId: 'visit-2', sourceRevision: 'schedule-1',
@@ -54,16 +59,24 @@ describe('projectServiceAllowance', () => {
 
   it('recomputes a correction, realization and cancellation from the latest full snapshot only', () => {
     const next = { ...pin, asOfJstDate: '2026-12-23', activityRevision: 'activity-2' };
+    const updatedReconciliation = {
+      ...firstReconciliation, visitRevision: 'reconciled-2', reconciliationRevision: 'reconciliation-2',
+      provisionRevision: 'provided-2', providedSeconds: 6_300,
+    };
     const updated = {
       ...realized, activityRevision: next.activityRevision, sourceRevision: 'reconciled-2',
-      providedSeconds: 6_300, postedDebitSeconds: 3_600,
-      confirmedOfficeBurden: { sourceRevision: 'reconciled-2', seconds: 2_700 },
+      providedSeconds: 6_300, postedDebitSeconds: 3_600, currentReconciliation: updatedReconciliation,
+      confirmedOfficeBurden: { base: updatedReconciliation, seconds: 2_700 },
+    };
+    const completedReconciliation = {
+      scope, visitId: planned.visitId, visitRevision: 'reconciled-3', reconciliationRevision: 'reconciliation-3',
+      provisionRevision: 'provided-3', providedSeconds: 600, claimRevision: 'claim-3', approvedClaimSeconds: 600,
     };
     const completed = {
       ...realized, activityRevision: next.activityRevision, visitId: planned.visitId,
       serviceJstDate: planned.serviceJstDate, sourceRevision: 'reconciled-3',
-      providedSeconds: 600, postedDebitSeconds: 600,
-      confirmedOfficeBurden: { sourceRevision: 'reconciled-3', seconds: 0 },
+      providedSeconds: 600, postedDebitSeconds: 600, currentReconciliation: completedReconciliation,
+      confirmedOfficeBurden: { base: completedReconciliation, seconds: 0 },
     };
     const edited: ServiceAllowanceEvidence = {
       ...forecastInput, pin: next, visits: [updated, completed],
@@ -108,6 +121,51 @@ describe('projectServiceAllowance', () => {
     expect(noDebit.forecast).toEqual(noDebit.posted);
     expect(noDebit.provided).toEqual({ state: 'known', value: 5_400 });
     expect(noDebit.confirmedOfficeBurden).toEqual({ state: 'known', value: 1_800 });
+  });
+
+  it('holds stale verified burden even when the outer visit revision did not change', () => {
+    const before = projectServiceAllowance(pin, forecastInput);
+    const after = projectServiceAllowance(pin, {
+      ...forecastInput, visits: [{ ...realized, providedSeconds: 6_300 }, planned],
+    });
+    expect(after.posted).toEqual(before.posted);
+    expect(after.forecast).toEqual(before.forecast);
+    expect(after.provided).toEqual({ state: 'known', value: 6_300 });
+    expect(after.confirmedOfficeBurden).toEqual({ state: 'held', reason: 'unknown_quantity' });
+  });
+
+  it('requires the exact underlying provision and approved claim evidence, even with the same difference', () => {
+    const before = projectServiceAllowance(pin, forecastInput);
+    const reissued = {
+      ...firstReconciliation, provisionRevision: 'provided-2', providedSeconds: 6_300,
+      claimRevision: 'claim-2', approvedClaimSeconds: 4_500,
+    };
+    for (const currentReconciliation of [
+      null,
+      { ...firstReconciliation, scope: { ...scope, officeId: 'other-office' } },
+      { ...firstReconciliation, visitId: 'other-visit' },
+      { ...firstReconciliation, reconciliationRevision: 'other-reconciliation' },
+      { ...firstReconciliation, provisionRevision: 'provided-2' },
+      { ...firstReconciliation, claimRevision: 'claim-2' },
+      { ...firstReconciliation, approvedClaimSeconds: 3_500 },
+      reissued,
+    ]) {
+      const result = projectServiceAllowance(pin, { ...forecastInput, visits: [{
+        ...realized, currentReconciliation, providedSeconds: currentReconciliation?.providedSeconds ?? realized.providedSeconds,
+      }, planned] });
+      expect(result.confirmedOfficeBurden).toEqual({ state: 'held', reason: 'unknown_quantity' });
+      expect(result.posted).toEqual(before.posted);
+      expect(result.forecast).toEqual(before.forecast);
+    }
+
+    const confirmed = projectServiceAllowance(pin, { ...forecastInput, visits: [{
+      ...realized, providedSeconds: reissued.providedSeconds, currentReconciliation: reissued,
+      // Keep the ledger debit at 3,600, unlike this independently approved claim of 4,500.
+      confirmedOfficeBurden: { base: reissued, seconds: 1_200 },
+    }, planned] });
+    expect(confirmed.confirmedOfficeBurden).toEqual({ state: 'known', value: 1_200 });
+    expect(confirmed.posted).toEqual(before.posted);
+    expect(confirmed.forecast).toEqual(before.forecast);
   });
 
   it('holds incomplete, absent or mismatched scope and revisions without returning other scope data', () => {

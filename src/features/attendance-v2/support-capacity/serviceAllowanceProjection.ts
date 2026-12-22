@@ -26,23 +26,37 @@ type VisitRef = Readonly<{
   serviceJstDate: string;
 }>;
 
-type AllowanceVisit = VisitRef & (
-  | Readonly<{
-      state: 'realized';
-      providedSeconds: number | null;
-      // Supplied allowance debit, not inferred from provision, claims, or remaining capacity.
-      postedDebitSeconds: number | null;
-      confirmedOfficeBurden: Readonly<{ sourceRevision: string; seconds: number }> | null;
-    }>
-  | Readonly<{
-      state: 'planned';
-      // A supplied estimate, kept out of posted utilization until actually realized.
-      estimatedDebitSeconds: number | null;
-    }>
-  // The adapter has confirmed that no service was provided and no debit was posted.
-  // Reversing a realized visit is not represented as a planned cancellation.
-  | Readonly<{ state: 'cancelled_unrealized' }>
-);
+// These pins are from the trusted reconciliation input/confirmation, not the allowance ledger.
+type ReconciliationPin = Readonly<{
+  scope: AllowanceScope;
+  visitId: string;
+  visitRevision: string;
+  reconciliationRevision: string;
+  provisionRevision: string;
+  providedSeconds: number;
+  claimRevision: string;
+  approvedClaimSeconds: number;
+}>;
+
+type RealizedVisit = VisitRef & Readonly<{
+  state: 'realized';
+  providedSeconds: number | null;
+  // Supplied allowance debit, not inferred from provision, claims, or remaining capacity.
+  postedDebitSeconds: number | null;
+  currentReconciliation: ReconciliationPin | null;
+  confirmedOfficeBurden: Readonly<{ base: ReconciliationPin; seconds: number }> | null;
+}>;
+
+type PlannedVisit = VisitRef & Readonly<{
+  state: 'planned';
+  // A supplied estimate, kept out of posted utilization until actually realized.
+  estimatedDebitSeconds: number | null;
+}>;
+
+// The adapter has confirmed that no service was provided and no debit was posted.
+// Reversing a realized visit is not represented as a planned cancellation.
+type CancelledVisit = VisitRef & Readonly<{ state: 'cancelled_unrealized' }>;
+type AllowanceVisit = RealizedVisit | PlannedVisit | CancelledVisit;
 
 export type ServiceAllowanceEvidence = Readonly<{
   pin: ServiceAllowanceReadPin;
@@ -120,6 +134,25 @@ function headroom(limit: number, used: number): Headroom {
   return { remainingSeconds: Math.max(0, limit - used), excessSeconds: Math.max(0, used - limit) };
 }
 
+function confirmedBurdenSeconds(visit: RealizedVisit): number | null {
+  const current = visit.currentReconciliation;
+  const proof = visit.confirmedOfficeBurden;
+  if (current === null || proof === null || !sameScope(current.scope, visit.scope)
+      || current.visitId !== visit.visitId || current.visitRevision !== visit.sourceRevision
+      || ![current.reconciliationRevision, current.provisionRevision, current.claimRevision].every(validKey)
+      || !validSeconds(visit.providedSeconds) || current.providedSeconds !== visit.providedSeconds
+      || !validSeconds(current.approvedClaimSeconds) || !validSeconds(proof.seconds)) return null;
+
+  const { base } = proof;
+  if (!sameScope(base.scope, current.scope) || base.visitId !== current.visitId || base.visitRevision !== current.visitRevision
+      || base.reconciliationRevision !== current.reconciliationRevision
+      || base.provisionRevision !== current.provisionRevision || base.providedSeconds !== current.providedSeconds
+      || base.claimRevision !== current.claimRevision || base.approvedClaimSeconds !== current.approvedClaimSeconds) return null;
+
+  // The difference is only an upper bound on supplied evidence; it is never emitted as an inferred burden.
+  return proof.seconds <= current.providedSeconds - current.approvedClaimSeconds ? proof.seconds : null;
+}
+
 export function projectServiceAllowance(
   expected: ServiceAllowanceReadPin,
   evidence: ServiceAllowanceEvidence | null,
@@ -154,11 +187,7 @@ export function projectServiceAllowance(
       case 'realized': {
         postedSeconds = addSeconds(postedSeconds, visit.postedDebitSeconds);
         providedSeconds = addSeconds(providedSeconds, visit.providedSeconds);
-        const proof = visit.confirmedOfficeBurden;
-        const amount = proof !== null && proof.sourceRevision === visit.sourceRevision
-          && validSeconds(visit.providedSeconds) && validSeconds(proof.seconds) && proof.seconds <= visit.providedSeconds
-          ? proof.seconds : null;
-        burdenSeconds = addSeconds(burdenSeconds, amount);
+        burdenSeconds = addSeconds(burdenSeconds, confirmedBurdenSeconds(visit));
         break;
       }
       default:
