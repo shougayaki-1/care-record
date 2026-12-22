@@ -54,9 +54,12 @@ function McpKpiSettingsForOrg({ organizationId }: { organizationId: string }) {
     setSaving(true);
     try {
       await readActionResult(setMcpKpiControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AI集計参照を有効にしました' : 'AI集計参照を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

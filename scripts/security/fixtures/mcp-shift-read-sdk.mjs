@@ -1,10 +1,11 @@
-// This transport only dispatches two read-only synthetic callbacks. It never
+// This transport only dispatches read-only synthetic callbacks. It never
 // starts an HTTP server or creates an SDK, database, or authentication client.
 import assert from 'node:assert/strict';
 
 export const readOperations = new Map([
   ['list_staff_availability', 'list_mcp_staff_availability'],
   ['propose_shift_change', 'propose_mcp_shift_change'],
+  ['list_shifts', 'list_mcp_shifts'],
 ]);
 export const rpcCalls = [];
 export const results = new Map();

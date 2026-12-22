@@ -32,7 +32,7 @@ export default function RecordPage() {
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
-    shiftSuggestions, linkedShifts, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
+    shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     dismissShiftSuggestion, setShiftSuggestions, setLinkedShifts,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
     setTravelTime,
@@ -159,11 +159,11 @@ export default function RecordPage() {
 
             {linkedLoadError != null && <Alert severity="error" action={needsActionRecovery(linkedLoadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryLinkedShifts}>再試行</AppButton>}>{getActionErrorMessage(linkedLoadError)}</Alert>}
             <ShiftSuggestions
-              disabled={submitting}
+              disabled={submitting || linkedShiftsPreview !== null}
               organizationId={currentOrg?.id}
               reportId={currentReportId}
-              suggestions={shiftSuggestions}
-              linkedShifts={linkedShifts}
+              suggestions={linkedShiftsPreview !== null ? [] : shiftSuggestions}
+              linkedShifts={linkedShiftsPreview ?? linkedShifts}
               dismissedSuggestions={dismissedSuggestions}
               onDismiss={dismissShiftSuggestion}
               onSuggestionsChange={setShiftSuggestions}

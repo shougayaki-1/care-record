@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { useMemo, useRef } from 'react';
+import { ThemeProvider } from '@/components/ui/mui';
+import { ShiftFetchStatus } from '@/components/shifts/ShiftFetchStatus';
+import theme from '@/theme';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Deferred<T> = {
@@ -62,6 +66,7 @@ beforeEach(() => {
   testState.clients.clear();
   testState.responses = { clients: [], staffs: [], shifts: [] };
   vi.clearAllMocks();
+  vi.mocked(getShifts).mockReset().mockResolvedValue({ ok: true, data: [] });
 });
 afterEach(cleanup);
 
@@ -262,4 +267,76 @@ it.each(['master', 'count'] as const)('keeps the latest %s success when an older
   await act(async () => { old.resolve({ data: null, count: null, error: {} }); await pending; });
   expect(lane === 'master' ? result.current.masterDataStatus : result.current.unsyncedCountStatus).toBe('success');
   if (lane === 'count') expect(result.current.unsyncedCount).toBe(0);
+});
+
+const calendarRange = { start: new Date('2026-12-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') };
+const calendarToast = vi.fn();
+
+function ShiftCalendarReadHarness({ orgId, staffId = 'synthetic-staff' }: { orgId: string; staffId?: string }) {
+  const currentOrg = useMemo(() => organization(orgId), [orgId]);
+  const calendarRef = useRef(null);
+  const { fetchData, shiftListFailure, retryShiftList, isFetching, events } = useShiftData({
+    currentOrg, userId: null, showToast: calendarToast, calendarRef,
+    activeTab: 'byStaff', selectedStaffId: staffId, selectedClientId: 'all',
+  });
+  return <ThemeProvider theme={theme}>
+    <button type="button" onClick={() => void fetchData(false, calendarRange)}>合成のシフト取得</button>
+    <ShiftFetchStatus
+      masterStatus="success" countStatus="success" showCount={false}
+      onRetryMaster={vi.fn()} onRetryCount={vi.fn()}
+      shiftListFailure={shiftListFailure} onRetryShiftList={retryShiftList}
+    />
+    {!shiftListFailure && !isFetching && events.length === 0 && <p>予定はありません</p>}
+  </ThemeProvider>;
+}
+
+it('separates a failed shift read from an empty result and retries the same organization, range and filter', async () => {
+  vi.mocked(getShifts).mockResolvedValueOnce({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '合成の読み込み失敗' } });
+  render(<ShiftCalendarReadHarness orgId="org-a" />);
+  fireEvent.click(screen.getByRole('button', { name: '合成のシフト取得' }));
+
+  expect((await screen.findByRole('alert')).textContent).toContain('シフトを取得できませんでした');
+  expect(screen.queryByText('予定はありません')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBeNull();
+  const retry = screen.getByRole('button', { name: 'シフトを再試行' });
+  expect(getShifts).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry);
+  expect(await screen.findByText('予定はありません')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(vi.mocked(getShifts).mock.calls).toEqual([
+    ['org-a', calendarRange.start.toISOString(), calendarRange.end.toISOString(), { staffId: 'synthetic-staff' }],
+    ['org-a', calendarRange.start.toISOString(), calendarRange.end.toISOString(), { staffId: 'synthetic-staff' }],
+  ]);
+});
+
+it('offers only the existing explicit re-login flow for a typed session failure', async () => {
+  vi.mocked(getShifts).mockResolvedValueOnce({ ok: false, error: { code: 'SESSION_EXPIRED', message: '合成ログインの期限切れ' } });
+  render(<ShiftCalendarReadHarness orgId="org-a" />);
+  fireEvent.click(screen.getByRole('button', { name: '合成のシフト取得' }));
+
+  expect((await screen.findByRole('alert')).textContent).toContain('合成ログインの期限切れ');
+  const recovery = screen.getByRole('button', { name: 'ログアウトしてやり直す' });
+  expect(recovery.closest('form')?.getAttribute('action')).toBe('/api/auth/recover');
+  expect(recovery.closest('form')?.getAttribute('method')).toBe('post');
+  expect(screen.queryByRole('button', { name: 'シフトを再試行' })).toBeNull();
+  expect(getShifts).toHaveBeenCalledTimes(1);
+});
+
+it('does not carry a failure across a staff filter switch or an old organization response', async () => {
+  const old = deferred<Awaited<ReturnType<typeof getShifts>>>();
+  vi.mocked(getShifts).mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '合成の閲覧エラー' } })
+    .mockImplementationOnce(() => old.promise);
+  const view = render(<ShiftCalendarReadHarness orgId="org-a" />);
+  fireEvent.click(screen.getByRole('button', { name: '合成のシフト取得' }));
+  expect(await screen.findByRole('button', { name: 'シフトを再試行' })).toBeTruthy();
+  view.rerender(<ShiftCalendarReadHarness orgId="org-a" staffId="other-staff" />);
+  expect(screen.queryByRole('button', { name: 'シフトを再試行' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '合成のシフト取得' }));
+  view.rerender(<ShiftCalendarReadHarness orgId="org-b" />);
+  fireEvent.click(screen.getByRole('button', { name: '合成のシフト取得' }));
+  await screen.findByText('予定はありません');
+  await act(async () => { old.resolve({ ok: false, error: { code: 'SESSION_EXPIRED', message: '旧事業所の期限切れ' } }); });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(getShifts).toHaveBeenCalledTimes(3);
 });

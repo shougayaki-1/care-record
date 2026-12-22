@@ -54,9 +54,12 @@ function McpShiftUpdateSettingsForOrg({ organizationId }: { organizationId: stri
     setSaving(true);
     try {
       await readActionResult(setMcpShiftUpdateControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AIシフト変更を有効にしました' : 'AIシフト変更を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 

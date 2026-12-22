@@ -26,6 +26,8 @@ export interface MultiSelectFieldProps<T> {
   value: readonly T[];
   onChange: (value: T[]) => void;
   getOptionLabel: (option: T) => string;
+  /** Optional rendered text, without changing the label used for filtering. */
+  getOptionDisplayLabel?: (option: T) => string;
   getOptionValue: (option: T) => string | number;
   required?: boolean;
   disabled?: boolean;
@@ -42,6 +44,7 @@ export function MultiSelectField<T>({
   value,
   onChange,
   getOptionLabel,
+  getOptionDisplayLabel = getOptionLabel,
   getOptionValue,
   required,
   disabled,
@@ -74,14 +77,14 @@ export function MultiSelectField<T>({
               fontSize="small"
               sx={{ mr: 1, p: '9px', boxSizing: 'content-box', color: state.selected ? 'primary.main' : 'text.secondary' }}
             />
-            {getOptionLabel(option)}
+            {getOptionDisplayLabel(option)}
           </li>
         );
       }}
       renderValue={(selected, getItemProps) =>
         selected.map((option, index) => {
           const { key, ...itemProps } = getItemProps({ index });
-          return <Chip key={key} label={getOptionLabel(option)} {...itemProps} />;
+          return <Chip key={key} label={getOptionDisplayLabel(option)} {...itemProps} />;
         })
       }
       renderInput={(params) => (

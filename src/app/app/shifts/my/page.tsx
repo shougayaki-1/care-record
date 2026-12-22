@@ -179,6 +179,7 @@ export default function MyShiftsPage() {
   const monthLabel = `${year}年${month}月`;
 
   const calendarEvents = convertToCalendarEvents(shifts, true);
+  const needsSessionRecovery = loadError?.code === 'UNAUTHENTICATED' || loadError?.code === 'SESSION_EXPIRED';
 
   if (wsLoading || !currentOrg) return <CalendarPageSkeleton />;
 
@@ -222,8 +223,9 @@ export default function MyShiftsPage() {
             {loadError.code === 'STAFF_NOT_LINKED' && (
               <Typography>この事業所にスタッフとして紐付いていません。管理者に確認してください。</Typography>
             )}
-            <AppButton intent="secondary" onClick={() => void fetchShifts(currentMonth)}>再試行</AppButton>
-            {['STAFF_NOT_LINKED', 'UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(loadError.code) && <RecoveryLogoutButton />}
+            {needsSessionRecovery ? <RecoveryLogoutButton /> : (
+              <AppButton intent="secondary" onClick={() => void fetchShifts(currentMonth)}>再試行</AppButton>
+            )}
           </Stack>
         ) : viewMode === 'list' ? (
           <Stack spacing={1.5} maxWidth={600} mx="auto">

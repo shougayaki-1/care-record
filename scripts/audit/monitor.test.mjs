@@ -16,8 +16,10 @@ function run(body, status = 200, notificationStatus = 204) {
   }});
 }
 test('successful independent health observation exits zero without a notification', () => {
-  const result=run(JSON.stringify({ok:true,critical:false,category:'archive_current'}));
-  assert.equal(result.status,0); assert.equal(result.stdout,''); assert.equal(result.stderr,'');
+  const result=run(JSON.stringify({ok:true,critical:false,category:'archive_current',details:'synthetic-private'}));
+  assert.equal(result.status,0);
+  assert.equal(result.stdout,'archive_current\n');
+  assert.equal(result.stderr,'');
 });
 test('stale/incomplete/unavailable send only a fixed classification and environment/run link', () => {
   for (const category of ['archive_stale','archive_incomplete','private-ID-secret']) {
