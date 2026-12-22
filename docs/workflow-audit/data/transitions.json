@@ -1,0 +1,4145 @@
+{
+  "schemaVersion": "1.0.0",
+  "edges": [
+    {
+      "id": "WT-001",
+      "from": "WR-AUTH",
+      "to": "WR-APP",
+      "trigger": "ログイン完了",
+      "mechanism": "auth",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/auth/AuthForm.tsx",
+          "line": 135,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/AuthForm.tsx#L135"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-002",
+      "from": "WR-AUTH",
+      "to": "WR-FORGOT",
+      "trigger": "パスワードを忘れた",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "AUTH",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "メール送信後に案内",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/auth/AuthForm.tsx",
+          "line": 259,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/AuthForm.tsx#L259"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-003",
+      "from": "WR-FORGOT",
+      "to": "WR-RECOVERY",
+      "trigger": "回復メールのリンク",
+      "mechanism": "email",
+      "scope": "main",
+      "currentReturn": "none",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "リンク不正/期限は安全な画面",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/auth/recover/route.ts",
+          "line": 29,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/auth/recover/route.ts#L29"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-004",
+      "from": "WR-RECOVERY",
+      "to": "WR-RESET",
+      "trigger": "回復メール確認",
+      "mechanism": "server redirect",
+      "scope": "main",
+      "currentReturn": "AUTH",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "期限切れ・別セッション",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/auth/recovery-callback/route.ts",
+          "line": 26,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/recovery-callback/route.ts#L26"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-005",
+      "from": "WR-RESET",
+      "to": "WR-AUTH",
+      "trigger": "新パスワード保存後",
+      "mechanism": "location",
+      "scope": "main",
+      "currentReturn": "AUTH",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "エラー画面から再試行",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/auth/PasswordRecoveryForm.tsx",
+          "line": 45,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/PasswordRecoveryForm.tsx#L45"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-006",
+      "from": "WR-APP",
+      "to": "WR-REC",
+      "trigger": "所属が正常",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "none",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REC"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "所属なしはsetup・失効は認証入口",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/utils/workspaceNavigation.ts",
+          "line": 5,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/utils/workspaceNavigation.ts#L5"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-007",
+      "from": "WR-APP",
+      "to": "WR-SETUP",
+      "trigger": "未所属と確定",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "通信不明と未所属を分ける",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/utils/workspaceNavigation.ts",
+          "line": 4,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/utils/workspaceNavigation.ts#L4"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-008",
+      "from": "WR-APP",
+      "to": "WR-AUTH",
+      "trigger": "セッション失効",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "AUTH",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [
+        "organization",
+        "member",
+        "filters",
+        "queue",
+        "selection",
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "再ログインで権限再計算",
+      "findingIds": [
+        "WF-F10"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/page.tsx",
+          "line": 17,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/page.tsx#L17"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-009",
+      "from": "WR-JOIN",
+      "to": "WR-SETUP",
+      "trigger": "有効な招待を今のセッションで開く",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "SETUP",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-SETUP"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "招待の不正・期限を保留",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/join/page.tsx",
+          "line": 47,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/join/page.tsx#L47"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-010",
+      "from": "WR-SETUP",
+      "to": "WR-APP",
+      "trigger": "セットアップの完了・続行",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": "workspace再探索",
+      "onFailure": "失敗時は同じ案内",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/setup/page.tsx",
+          "line": 247,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/setup/page.tsx#L247"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-011",
+      "from": "WR-SHELL",
+      "to": "WR-APP",
+      "trigger": "事業所の切替",
+      "mechanism": "full-document",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REC"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "member",
+        "date",
+        "tab",
+        "search",
+        "filters",
+        "sort",
+        "page",
+        "scroll",
+        "selection",
+        "expanded",
+        "focus",
+        "queue"
+      ],
+      "completion": "サーバ側選択後に全体再構成",
+      "onFailure": "切替失敗は既存範囲、復帰テスト未確認",
+      "findingIds": [
+        "WF-F07"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/context/WorkspaceContext.tsx",
+          "line": 275,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/context/WorkspaceContext.tsx#L275"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-012",
+      "from": "WR-REC",
+      "to": "WR-REC-FORM",
+      "trigger": "利用者／シフト／下書きから開く",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REC"
+      },
+      "preservedContext": [
+        "organization",
+        "member",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": "未確定draftKeyをURL発行",
+      "onFailure": "読込失敗はフォーム再試行",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/record/(entry)/page.tsx",
+          "line": 164,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/record/(entry)/page.tsx#L164"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-013",
+      "from": "WR-HISTORY",
+      "to": "WR-REC-FORM",
+      "trigger": "過去の記録を確認",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-HISTORY"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": "供給済みdetail URLへ",
+      "onFailure": "移動不可は抑止",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/history/page.tsx",
+          "line": 132,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/history/page.tsx#L132"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-014",
+      "from": "WR-REPORTS",
+      "to": "WR-REC-FORM",
+      "trigger": "管理者の帳票一覧から詳細",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history or REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "page",
+        "selection",
+        "scroll",
+        "focus"
+      ],
+      "completion": "draftKey付きでオープン",
+      "onFailure": "詳細で読込再試行",
+      "findingIds": [
+        "WF-F02",
+        "WF-F11"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 286,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L286"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-015",
+      "from": "WR-EXPORT",
+      "to": "WR-REC-FORM",
+      "trigger": "帳票出力ビューから詳細",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history or REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-EXPORT"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "page",
+        "selection",
+        "scroll",
+        "focus"
+      ],
+      "completion": "draftKey付きでオープン",
+      "onFailure": "同上",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 286,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L286"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-016",
+      "from": "WR-SHIFTS",
+      "to": "WR-REC-FORM",
+      "trigger": "管理シフトの区間から記録作成",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history or REC",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-SHIFTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "filters",
+        "scroll"
+      ],
+      "completion": "shiftId/区間指定",
+      "onFailure": "利用者未選択なら遷移しない",
+      "findingIds": [
+        "WF-F01",
+        "WF-F02",
+        "WF-F08"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/shifts/manage/page.tsx",
+          "line": 167,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx#L167"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-017",
+      "from": "WR-MY-SHIFTS",
+      "to": "WR-REC-FORM",
+      "trigger": "自分のシフトから記録",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history or REC",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-MY-SHIFTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "scroll"
+      ],
+      "completion": "取消シフトには進まない",
+      "onFailure": "取消・権限に従う",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/shifts/my/page.tsx",
+          "line": 166,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/my/page.tsx#L166"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-018",
+      "from": "WR-MY-SHIFTS",
+      "to": "WR-REPORTS",
+      "trigger": "シフトに紐づく提供記録を参照",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-MY-SHIFTS"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "filters"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "scroll"
+      ],
+      "completion": "shiftIdで絞込",
+      "onFailure": "確定済みかは帳票側",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/shifts/my/page.tsx",
+          "line": 175,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/my/page.tsx#L175"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-019",
+      "from": "WR-REC-FORM",
+      "to": "WR-REC-FORM",
+      "trigger": "下書き／確認済みの変更保存",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REC-FORM"
+      },
+      "preservedContext": [
+        "organization",
+        "member",
+        "unsaved"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "date"
+      ],
+      "completion": "初回だけ報告ID付きURLに置換、通知とdirty解除",
+      "onFailure": "版競合・失敗は入力保持",
+      "findingIds": [
+        "WF-F07"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 137,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L137"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-020",
+      "from": "WR-REC-FORM",
+      "to": "WR-REC",
+      "trigger": "記録を送信",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "REC",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-REC"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "filters",
+        "page",
+        "scroll",
+        "selection",
+        "focus",
+        "queue"
+      ],
+      "completion": "確認→保存→作成入口",
+      "onFailure": "失敗時はフォームと入力保持",
+      "findingIds": [
+        "WF-F01"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 181,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L181"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-021",
+      "from": "WR-REC-FORM",
+      "to": "WR-REPORTS",
+      "trigger": "詳細の承認",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "page",
+        "scroll",
+        "selection",
+        "focus",
+        "queue"
+      ],
+      "completion": "確認/確定/通知/固定一覧",
+      "onFailure": "失敗は詳細・汎用再試行",
+      "findingIds": [
+        "WF-F01",
+        "WF-F04"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 188,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L188"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-022",
+      "from": "WR-REC-FORM",
+      "to": "WR-REPORTS",
+      "trigger": "承認済みを差し戻す",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "page",
+        "scroll",
+        "selection",
+        "focus",
+        "queue"
+      ],
+      "completion": "確認/確定/通知/固定一覧",
+      "onFailure": "失敗は詳細・汎用再試行",
+      "findingIds": [
+        "WF-F01"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 197,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L197"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-023",
+      "from": "WR-REC-FORM",
+      "to": "WR-BROWSER",
+      "trigger": "詳細を閉じる／破棄",
+      "mechanism": "router.back",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "unsaved"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "focus"
+      ],
+      "completion": "未保存時は確認して保持/破棄/下書き",
+      "onFailure": "直接URLで業務用fallbackなし",
+      "findingIds": [
+        "WF-F03",
+        "WF-F07"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 207,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L207"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-024",
+      "from": "WR-REC-FORM",
+      "to": "WR-REC-FORM",
+      "trigger": "版競合／保存失敗",
+      "mechanism": "guard",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REC-FORM"
+      },
+      "preservedContext": [
+        "organization",
+        "member",
+        "unsaved"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "トーストで再読み込み・差分確認を示す",
+      "onFailure": "比較表示・新旧選択の直接経路を確認できず",
+      "findingIds": [
+        "WF-F06"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 172,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L172"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-025",
+      "from": "WR-BROWSER",
+      "to": "WR-HISTORY",
+      "trigger": "元が自分の履歴でBack",
+      "mechanism": "browser route",
+      "scope": "main",
+      "currentReturn": "HISTORY",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-HISTORY"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "date",
+        "tab",
+        "scroll",
+        "selection",
+        "focus"
+      ],
+      "completion": "情報を再取得",
+      "onFailure": "コンポーネント再マウント時保持の契約なし",
+      "findingIds": [
+        "WF-F02"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/history/page.tsx",
+          "line": 114,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/history/page.tsx#L114"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-026",
+      "from": "WR-REPORTS",
+      "to": "WR-REPORTS",
+      "trigger": "月・状態・絞込変更",
+      "mechanism": "url + storage",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "filters",
+        "sort"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "page",
+        "scroll",
+        "selection",
+        "focus"
+      ],
+      "completion": "URL canonical/URL優先/ユーザ組織別設定",
+      "onFailure": "query要件外・失効は適用しない",
+      "findingIds": [
+        "WF-F02",
+        "WF-F11"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/useReportFilters.ts",
+          "line": 98,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/useReportFilters.ts#L98"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-027",
+      "from": "WR-REPORTS",
+      "to": "WR-REPORTS",
+      "trigger": "複数の承認・差戻し・削除",
+      "mechanism": "dialog + action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "filters",
+        "sort",
+        "page"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "selection",
+        "focus"
+      ],
+      "completion": "選択版再照会・確認・再取得・選択解除",
+      "onFailure": "失敗時は同じ画面、失効は再ログイン",
+      "findingIds": [
+        "WF-F04"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 232,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L232"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-028",
+      "from": "WR-REPORTS",
+      "to": "WR-AI",
+      "trigger": "AI由来の承認待ちへの確認",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "page",
+        "scroll",
+        "selection",
+        "focus",
+        "queue"
+      ],
+      "completion": "AI別画面",
+      "onFailure": "未取得と0は別扱い",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 321,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L321"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-029",
+      "from": "WR-REPORTS",
+      "to": "WR-DELETE-REQUEST",
+      "trigger": "削除申請へ",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "page",
+        "selection",
+        "focus"
+      ],
+      "completion": "専用一覧",
+      "onFailure": "再試行/再ログイン",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 318,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L318"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-030",
+      "from": "WR-DELETE-REQUEST",
+      "to": "WR-REC-FORM",
+      "trigger": "削除申請から原本を確認",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "history or REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-DELETE-REQUEST"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "selection",
+        "focus"
+      ],
+      "completion": "draftKeyつき詳細",
+      "onFailure": "対象不明なら詳細不可",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/deletion-requests/DeletionRequestsClientPage.tsx",
+          "line": 82,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/deletion-requests/DeletionRequestsClientPage.tsx#L82"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-031",
+      "from": "WR-DELETE-REQUEST",
+      "to": "WR-DELETE-REQUEST",
+      "trigger": "承認／却下",
+      "mechanism": "dialog + action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-DELETE-REQUEST"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "selection",
+        "focus"
+      ],
+      "completion": "確認と一覧再取得",
+      "onFailure": "エラー時残留、同時確定はserver結果で判断",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/deletion-requests/DeletionRequestsClientPage.tsx",
+          "line": 45,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/deletion-requests/DeletionRequestsClientPage.tsx#L45"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-032",
+      "from": "WR-REPORTS",
+      "to": "WR-CORRECT-LIST",
+      "trigger": "保存した訂正案の一覧",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "APP or history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "page",
+        "scroll",
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "失敗時は独立再取得",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 319,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L319"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-033",
+      "from": "WR-CORRECT-LIST",
+      "to": "WR-CORRECT",
+      "trigger": "訂正案の差分確認",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "CORRECT-LIST or APP",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CORRECT-LIST"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "page",
+        "scroll",
+        "queue",
+        "focus"
+      ],
+      "completion": "詳細に対象版を表示",
+      "onFailure": "版が違えば確認不可",
+      "findingIds": [
+        "WF-F06"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-corrections/page.tsx",
+          "line": 48,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-corrections/page.tsx#L48"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-034",
+      "from": "WR-CORRECT",
+      "to": "WR-CORRECT-LIST",
+      "trigger": "保存した訂正案を確認",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "CORRECT-LIST",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CORRECT-LIST"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "page",
+        "scroll",
+        "queue",
+        "focus"
+      ],
+      "completion": "一覧再読込、次候補自動遷移なし",
+      "onFailure": "キャンセルと差分の復帰別",
+      "findingIds": [
+        "WF-F04"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-edit/[id]/page.tsx",
+          "line": 114,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-edit/[id]/page.tsx#L114"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-035",
+      "from": "WR-CORRECT",
+      "to": "WR-APP",
+      "trigger": "戻ると表示されたリンク",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-CORRECT"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "page",
+        "scroll",
+        "focus"
+      ],
+      "completion": "業務外地点へ",
+      "onFailure": "開き方で戻り先を分けない",
+      "findingIds": [
+        "WF-F03"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-edit/[id]/page.tsx",
+          "line": 115,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-edit/[id]/page.tsx#L115"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-036",
+      "from": "WR-TRANSITION",
+      "to": "WR-REC-FORM",
+      "trigger": "MCP承認候補から原本記録",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "history or REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-TRANSITION"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": "reportId付き、事前draftKeyなし",
+      "onFailure": "直接/戻る履歴は実ルート未確認",
+      "findingIds": [
+        "WF-F01"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-transition/[id]/page.tsx",
+          "line": 50,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition/[id]/page.tsx#L50"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-037",
+      "from": "WR-TRANSITION-BATCH",
+      "to": "WR-REC-FORM",
+      "trigger": "MCP一括候補から1記録",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "history or REPORTS",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-TRANSITION-BATCH"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "selection",
+        "focus"
+      ],
+      "completion": "一括対象1件の原本を開く",
+      "onFailure": "版競合時は確定不可",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-transition-batch/[id]/page.tsx",
+          "line": 42,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition-batch/[id]/page.tsx#L42"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-038",
+      "from": "WR-IMPORT",
+      "to": "WR-BROWSER",
+      "trigger": "取込途中で閉じる",
+      "mechanism": "router.back",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-IMPORT"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": "未保存時の確認、閉じる",
+      "onFailure": "直接入場時のfallbackなし",
+      "findingIds": [
+        "WF-F03",
+        "WF-F07"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/ai-import/page.tsx",
+          "line": 48,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-import/page.tsx#L48"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-039",
+      "from": "WR-IMPORT",
+      "to": "WR-IMPORT",
+      "trigger": "ファイル→修正→選択保存",
+      "mechanism": "dialog + action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-IMPORT"
+      },
+      "preservedContext": [
+        "organization",
+        "queue",
+        "unsaved"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "行別結果、成功済みは再送しない",
+      "onFailure": "部分失敗を保持、組織変更時隔離",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/aiImport/useAiImportReview.ts",
+          "line": 28,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/aiImport/useAiImportReview.ts#L28"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-040",
+      "from": "WR-AI",
+      "to": "WR-AI",
+      "trigger": "記録確認と意思決定",
+      "mechanism": "dialog + action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AI"
+      },
+      "preservedContext": [
+        "organization",
+        "queue",
+        "unsaved"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "再取得/行更新、次の対象の自動選択なし",
+      "onFailure": "保存失敗は入力保持、失効は再ログイン",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/ai-candidates/page.tsx",
+          "line": 173,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-candidates/page.tsx#L173"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-041",
+      "from": "WR-SHIFTS",
+      "to": "WR-SHIFTS",
+      "trigger": "登録・変更・取消",
+      "mechanism": "modal + action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-SHIFTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member",
+        "date",
+        "tab",
+        "filters"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "カレンダー内でモーダル→再取得",
+      "onFailure": "取得失敗は別表示、未保存フラグ範囲は未確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/shifts/manage/page.tsx",
+          "line": 156,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx#L156"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-042",
+      "from": "WR-SHIFTS",
+      "to": "WR-SETTINGS",
+      "trigger": "勤務・記録ルールを開く",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-SHIFTS"
+      },
+      "preservedContext": [
+        "organization",
+        "tab"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "date",
+        "filters",
+        "scroll",
+        "focus"
+      ],
+      "completion": "rulesタブに直接",
+      "onFailure": "権限不一致は案内",
+      "findingIds": [
+        "WF-F08"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/shifts/manage/page.tsx",
+          "line": 195,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx#L195"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-043",
+      "from": "WR-SHIFTS",
+      "to": "WR-MY-SHIFTS",
+      "trigger": "全員表示権限なし",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "MY-SHIFTS",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-MY-SHIFTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "date",
+        "tab",
+        "filters",
+        "focus"
+      ],
+      "completion": "自己範囲へ",
+      "onFailure": "未許可管理の表示なし",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/shifts/manage/page.tsx",
+          "line": 135,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx#L135"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-044",
+      "from": "WR-SHIFT-CREATE",
+      "to": "WR-APP",
+      "trigger": "候補を確認後に「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-SHIFT-CREATE"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "date",
+        "tab",
+        "filters",
+        "queue",
+        "focus"
+      ],
+      "completion": "確認Actionは候補画面内、戻るはホーム",
+      "onFailure": "失効・変更は保留",
+      "findingIds": [
+        "WF-F08"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-confirmation/[id]/page.tsx",
+          "line": 49,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-confirmation/[id]/page.tsx#L49"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-045",
+      "from": "WR-SHIFT-UPDATE",
+      "to": "WR-APP",
+      "trigger": "変更候補後に「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-SHIFT-UPDATE"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "date",
+        "tab",
+        "filters",
+        "queue",
+        "focus"
+      ],
+      "completion": "同候補内で結果",
+      "onFailure": "競合は停止",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-update/[id]/page.tsx",
+          "line": 86,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update/[id]/page.tsx#L86"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-046",
+      "from": "WR-SHIFT-CANCEL",
+      "to": "WR-APP",
+      "trigger": "取消候補後に「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-SHIFT-CANCEL"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "date",
+        "tab",
+        "filters",
+        "queue",
+        "focus"
+      ],
+      "completion": "同候補内で結果",
+      "onFailure": "競合は停止",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-cancel/[id]/page.tsx",
+          "line": 63,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-cancel/[id]/page.tsx#L63"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-047",
+      "from": "WR-SHIFT-BATCH",
+      "to": "WR-APP",
+      "trigger": "一括変更候補後に「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-SHIFT-BATCH"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "date",
+        "tab",
+        "filters",
+        "queue",
+        "focus"
+      ],
+      "completion": "複数候補確認、戻るは固定",
+      "onFailure": "部分処理/再確認の路は別受入",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-update-batch/[id]/page.tsx",
+          "line": 100,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update-batch/[id]/page.tsx#L100"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-048",
+      "from": "WR-TRANSITION",
+      "to": "WR-APP",
+      "trigger": "記録承認候補の「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-TRANSITION"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [
+        "WF-F03"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-transition/[id]/page.tsx",
+          "line": 56,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition/[id]/page.tsx#L56"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-049",
+      "from": "WR-TRANSITION-BATCH",
+      "to": "WR-APP",
+      "trigger": "一括承認候補の「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-TRANSITION-BATCH"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-transition-batch/[id]/page.tsx",
+          "line": 47,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition-batch/[id]/page.tsx#L47"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-050",
+      "from": "WR-MASTER",
+      "to": "WR-APP",
+      "trigger": "マスタ変更候補の「戻る」",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "APP",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-MASTER"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-master-edit/[id]/page.tsx",
+          "line": 50,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-master-edit/[id]/page.tsx#L50"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-051",
+      "from": "WR-STATS",
+      "to": "WR-REC-FORM",
+      "trigger": "差異から提供記録を確認／作成",
+      "mechanism": "router.push or link",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-STATS"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "filters"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "expanded",
+        "scroll",
+        "focus"
+      ],
+      "completion": "提供記録の識別条件へ",
+      "onFailure": "比較モード・対象無しは経路なし",
+      "findingIds": [
+        "WF-F01",
+        "WF-F02"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/components/statistics/ShiftVarianceView.tsx",
+          "line": 57,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/statistics/ShiftVarianceView.tsx#L57"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-052",
+      "from": "WR-STATS",
+      "to": "WR-STATS",
+      "trigger": "統計取得エラー後の再試行",
+      "mechanism": "same-document retry",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-STATS"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "tab"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "取得中はコントロール非表示、成功後戻る",
+      "onFailure": "月変更しながら回復不可、失効は再ログイン",
+      "findingIds": [
+        "WF-F05"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/statistics/page.tsx",
+          "line": 199,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/statistics/page.tsx#L199"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-053",
+      "from": "WR-CLIENTS",
+      "to": "WR-CLIENT",
+      "trigger": "既存利用者の詳細を開く",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CLIENTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "filters",
+        "scroll",
+        "focus"
+      ],
+      "completion": "編集対象を取得",
+      "onFailure": "権限・削除と不明は区別",
+      "findingIds": [
+        "WF-F11"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/clients/page.tsx",
+          "line": 142,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/page.tsx#L142"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-054",
+      "from": "WR-CLIENTS",
+      "to": "WR-CLIENT",
+      "trigger": "作成後の初期設定",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CLIENTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "filters",
+        "scroll",
+        "focus"
+      ],
+      "completion": "setup=1でガイド表示",
+      "onFailure": "送信失敗は一覧側",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/clients/page.tsx",
+          "line": 91,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/page.tsx#L91"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-055",
+      "from": "WR-CLIENT",
+      "to": "WR-BROWSER",
+      "trigger": "利用者設定の矢印",
+      "mechanism": "router.back",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CLIENTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "focus"
+      ],
+      "completion": "履歴は業務コンテキストではない",
+      "onFailure": "直接URLでは業務的復帰なし",
+      "findingIds": [
+        "WF-F03"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/clients/[id]/page.tsx",
+          "line": 428,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/[id]/page.tsx#L428"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-056",
+      "from": "WR-CLIENT",
+      "to": "WR-CLIENT",
+      "trigger": "初期設定の完了",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CLIENTS"
+      },
+      "preservedContext": [
+        "organization",
+        "member"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "setupパラメータを外す",
+      "onFailure": "同期済み版は別",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/clients/[id]/page.tsx",
+          "line": 447,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/[id]/page.tsx#L447"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-057",
+      "from": "WR-SETTINGS",
+      "to": "WR-SETTINGS",
+      "trigger": "設定タブを切替",
+      "mechanism": "router.replace",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-SETTINGS"
+      },
+      "preservedContext": [
+        "organization",
+        "tab"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "URL tab維持・scroll false",
+      "onFailure": "許可タブに限定",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/settings/page.tsx",
+          "line": 81,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/page.tsx#L81"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-058",
+      "from": "WR-ACCOUNTS",
+      "to": "WR-ACCOUNTS",
+      "trigger": "管理者指定の確認・再認証",
+      "mechanism": "reauth & resume",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-ACCOUNTS"
+      },
+      "preservedContext": [
+        "organization",
+        "selection",
+        "origin"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "sessionStorage actor/org/target一致後のみ再開",
+      "onFailure": "不一致・失効で古候補なし",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/accounts/useOwnerAddFlow.tsx",
+          "line": 34,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/accounts/useOwnerAddFlow.tsx#L34"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-059",
+      "from": "WR-ROLES",
+      "to": "WR-ROLES",
+      "trigger": "既存ロールの変更",
+      "mechanism": "same-document action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-ROLES"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "画面内通知／再取得",
+      "onFailure": "基盤の実ロール確認なし",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/settings/roles/page.tsx",
+          "line": 7,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/roles/page.tsx#L7"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-060",
+      "from": "WR-PROFILE",
+      "to": "WR-AUTH",
+      "trigger": "アドレス変更後のセッション処理",
+      "mechanism": "full-document",
+      "scope": "main",
+      "currentReturn": "AUTH",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "focus"
+      ],
+      "completion": "認証入口へ安全遷移",
+      "onFailure": "対象ロール適用は実環境未検証",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/profile/page.tsx",
+          "line": 183,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/profile/page.tsx#L183"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-061",
+      "from": "WR-EXPORT",
+      "to": "WR-SETTINGS",
+      "trigger": "帳票出力先の設定",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-EXPORT"
+      },
+      "preservedContext": [
+        "organization",
+        "tab"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "filters",
+        "selection",
+        "focus"
+      ],
+      "completion": "googleタブの直接表示",
+      "onFailure": "権限不十分なら表示しない",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "line": 315,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L315"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-062",
+      "from": "WR-SHELL",
+      "to": "WR-NOTICES",
+      "trigger": "通知を開く",
+      "mechanism": "popover",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization",
+        "origin",
+        "date",
+        "filters",
+        "focus"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": "同一画面ポップオーバー",
+      "onFailure": "失効時は開き先を保留",
+      "findingIds": [
+        "WF-F10"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 261,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L261"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-063",
+      "from": "WR-NOTICES",
+      "to": "WR-EXACT-NOTICE-TARGET",
+      "trigger": "通知から業務へ",
+      "mechanism": "router.push",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": "既読後リンク・必要時所属再読込",
+      "onFailure": "所属/権限失敗は画面内エラー",
+      "findingIds": [
+        "WF-F10"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/NotificationsController.tsx",
+          "line": 44,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/NotificationsController.tsx#L44"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-064",
+      "from": "WR-EXACT-NOTICE-TARGET",
+      "to": "WR-BROWSER",
+      "trigger": "通知への復帰",
+      "mechanism": "browser route",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-NOTICES"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": "既読化済み、同じ通知を開く動線なし",
+      "onFailure": "通知一覧は元状態と限らない",
+      "findingIds": [
+        "WF-F04",
+        "WF-F10"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/NotificationsController.tsx",
+          "line": 61,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/NotificationsController.tsx#L61"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-065",
+      "from": "WR-BACKUP",
+      "to": "WR-BACKUP",
+      "trigger": "選択したバックアップ記録の詳細",
+      "mechanism": "dialog",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-BACKUP"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "filters",
+        "selection"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "モーダルで開閉",
+      "onFailure": "狭幅keyboard再現済#531",
+      "findingIds": [
+        "WF-F09"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/backup/page.tsx",
+          "line": 364,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/backup/page.tsx#L364"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-066",
+      "from": "WR-LOGS",
+      "to": "WR-LOGS",
+      "trigger": "期間・並び替え・CSV",
+      "mechanism": "same-document",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-LOGS"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "sort"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "別ログへ切替、詳細の独立全画面なし",
+      "onFailure": "読み取り失敗・期間保存を別扱い",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/logs/page.tsx",
+          "line": 44,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/logs/page.tsx#L44"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-067",
+      "from": "WR-INTERNAL",
+      "to": "WR-INTERNAL",
+      "trigger": "内勤記録の追加・修正",
+      "mechanism": "dialog + action",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-INTERNAL"
+      },
+      "preservedContext": [
+        "organization",
+        "date",
+        "filters"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "同一覧上で再取得",
+      "onFailure": "決済や正式給与とは無関係",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/internal-work/page.tsx",
+          "line": 83,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/internal-work/page.tsx#L83"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-068",
+      "from": "WR-ERROR",
+      "to": "WR-BROWSER",
+      "trigger": "エラー画面から再試行",
+      "mechanism": "reset/render",
+      "scope": "main",
+      "currentReturn": "self",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-ERROR"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": "React境界reset",
+      "onFailure": "対象データの再検証は個別入口",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/error.tsx",
+          "line": 5,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/error.tsx#L5"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-069",
+      "from": "WR-OFFLINE",
+      "to": "WR-BROWSER",
+      "trigger": "手動再読込時のSW/チャンク清掃",
+      "mechanism": "manual reload / cleanup",
+      "scope": "main",
+      "currentReturn": "original URL",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-OFFLINE"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "unsaved",
+        "focus"
+      ],
+      "completion": "登録とキャッシュの清掃。自動reloadや業務データ復元は実装していない",
+      "onFailure": "通信不安定で未承認の自動再送なし",
+      "findingIds": [
+        "WF-F07"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/components/ServiceWorkerCleanup.tsx",
+          "line": 7,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ServiceWorkerCleanup.tsx#L7"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-070",
+      "from": "WR-D-SELF",
+      "to": "WR-D-FRESH",
+      "trigger": "本人月と根拠版確認の別入口",
+      "mechanism": "related Draft route, not proven link",
+      "scope": "draft",
+      "currentReturn": "unverified",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-D-SELF"
+      },
+      "preservedContext": [
+        "organization",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "非公開候補・稼働扱いしない",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/me/page.tsx",
+          "head": "1cc7471d45dff7bef9058b3699e01def394f6612",
+          "pullRequest": 504,
+          "url": "https://github.com/shougayaki-1/care-record/pull/504/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "1cc7471d45dff7bef9058b3699e01def394f6612",
+          "observedRemoteHead": "1cc7471d45dff7bef9058b3699e01def394f6612",
+          "runtimeClaimsApplyToPriorExactOnly": true
+        }
+      ],
+      "verification": "candidate-or-proposal-not-runtime"
+    },
+    {
+      "id": "WT-071",
+      "from": "WR-D-CORRECTION",
+      "to": "WR-D-REVIEW",
+      "trigger": "申請を見る→審査画面（別候補の提案構造）",
+      "mechanism": "alternate Draft candidate",
+      "scope": "draft",
+      "currentReturn": "unverified",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-D-SELF"
+      },
+      "preservedContext": [
+        "organization",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "#513を個人画面に接続した実動線未確認",
+      "findingIds": [
+        "WF-F12"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/correction/[reviewKey]/page.tsx",
+          "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+          "pullRequest": 513,
+          "url": "https://github.com/shougayaki-1/care-record/pull/513/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+          "observedRemoteHead": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+          "runtimeClaimsApplyToPriorExactOnly": true
+        }
+      ],
+      "verification": "candidate-or-proposal-not-runtime"
+    },
+    {
+      "id": "WT-072",
+      "from": "WR-D-PAYROLL",
+      "to": "WR-G-CLOSE",
+      "trigger": "試算から締め版を確認",
+      "mechanism": "proposed only",
+      "scope": "proposed-only",
+      "currentReturn": "unverified",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-D-PAYROLL"
+      },
+      "preservedContext": [
+        "organization",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue"
+      ],
+      "completion": null,
+      "onFailure": "業務接続未成立、現行エッジから除外",
+      "findingIds": [
+        "WF-F13"
+      ],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/payroll/preview/page.tsx",
+          "head": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+          "pullRequest": 496,
+          "url": "https://github.com/shougayaki-1/care-record/pull/496/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+          "observedRemoteHead": "1a57bb85bd0e59bfa2553e5b44d587854879ae30",
+          "runtimeClaimsApplyToPriorExactOnly": false
+        }
+      ],
+      "verification": "candidate-or-proposal-not-runtime"
+    },
+    {
+      "id": "WT-073",
+      "from": "WR-REC-FORM",
+      "to": "WR-BROWSER",
+      "trigger": "詳細で削除を確認",
+      "mechanism": "router.back",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-origin-or-fallback",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "queue",
+        "focus"
+      ],
+      "completion": "承認済みは拒否。成功後は履歴へ",
+      "onFailure": "削除失敗は画面維持",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/hooks/recordForm/useRecordActions.ts",
+          "line": 50,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/hooks/recordForm/useRecordActions.ts#L50"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-074",
+      "from": "WR-STATS",
+      "to": "WR-SHIFTS",
+      "trigger": "差異の元シフトを確認",
+      "mechanism": "link",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-STATS"
+      },
+      "preservedContext": [
+        "organization",
+        "date"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "expanded",
+        "scroll",
+        "focus"
+      ],
+      "completion": "シフトを読む",
+      "onFailure": "所属なし・対象なしは保留",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/statistics/ShiftVarianceView.tsx",
+          "line": 107,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/statistics/ShiftVarianceView.tsx#L107"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-075",
+      "from": "WR-SETTINGS",
+      "to": "WR-EXTERNAL-AUTH",
+      "trigger": "連携・再認証",
+      "mechanism": "full-document",
+      "scope": "main",
+      "currentReturn": "callback",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-SETTINGS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "tab",
+        "scroll",
+        "focus"
+      ],
+      "completion": "確認済の連携入口へ",
+      "onFailure": "誤った外部へ自動復帰しない",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/settings/page.tsx",
+          "line": 209,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/page.tsx#L209"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-076",
+      "from": "WR-AUTH",
+      "to": "WR-EXTERNAL-AUTH",
+      "trigger": " Google・Microsoftログイン",
+      "mechanism": "OAuth",
+      "scope": "main",
+      "currentReturn": "callback",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-AUTH"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": "本人が認証",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/auth/AuthForm.tsx",
+          "line": 209,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/AuthForm.tsx#L209"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-077",
+      "from": "WR-CONSENT",
+      "to": "WR-EXTERNAL-AUTH",
+      "trigger": "明示許可／拒否",
+      "mechanism": "OAuth action",
+      "scope": "main",
+      "currentReturn": "provider",
+      "recommendedReturn": {
+        "mode": "validated-route",
+        "fallbackNodeId": "WR-CONSENT"
+      },
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [
+        "origin",
+        "focus"
+      ],
+      "completion": "登録コールバックへ、拒否可",
+      "onFailure": "不明なstate/redirectで手動復帰",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/oauth/consent/actions.ts",
+          "line": 60,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/oauth/consent/actions.ts#L60"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-078",
+      "from": "WR-SHELL",
+      "to": "WR-REC",
+      "trigger": "記録を作成",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-REC"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 439,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L439"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-079",
+      "from": "WR-SHELL",
+      "to": "WR-IMPORT",
+      "trigger": "AI一括取込",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-IMPORT"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 440,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L440"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-080",
+      "from": "WR-SHELL",
+      "to": "WR-INTERNAL",
+      "trigger": "内勤を記録",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-INTERNAL"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 441,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L441"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-081",
+      "from": "WR-SHELL",
+      "to": "WR-HISTORY",
+      "trigger": "自分の履歴",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-HISTORY"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 442,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L442"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-082",
+      "from": "WR-SHELL",
+      "to": "WR-CORRECT-LIST",
+      "trigger": "保存した訂正案",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-CORRECT-LIST"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 444,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L444"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-083",
+      "from": "WR-SHELL",
+      "to": "WR-MY-SHIFTS",
+      "trigger": "自分のシフト",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-MY-SHIFTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 449,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L449"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-084",
+      "from": "WR-SHELL",
+      "to": "WR-SHIFTS",
+      "trigger": "シフト管理",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-SHIFTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 451,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L451"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-085",
+      "from": "WR-SHELL",
+      "to": "WR-REPORTS",
+      "trigger": "全件表示",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 465,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L465"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-086",
+      "from": "WR-SHELL",
+      "to": "WR-REPORTS",
+      "trigger": "未承認・差戻し",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 466,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L466"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-087",
+      "from": "WR-SHELL",
+      "to": "WR-AI",
+      "trigger": "AI送信・要確認",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-AI"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 467,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L467"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-088",
+      "from": "WR-SHELL",
+      "to": "WR-REPORTS",
+      "trigger": "今月の記録",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-REPORTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 468,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L468"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-089",
+      "from": "WR-SHELL",
+      "to": "WR-EXPORT",
+      "trigger": "帳票・出力",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-EXPORT"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 473,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L473"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-090",
+      "from": "WR-SHELL",
+      "to": "WR-SETTINGS",
+      "trigger": "事業所設定",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-SETTINGS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 481,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L481"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-091",
+      "from": "WR-SHELL",
+      "to": "WR-CLIENTS",
+      "trigger": "利用者管理",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-CLIENTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 484,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L484"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-092",
+      "from": "WR-SHELL",
+      "to": "WR-STAFF",
+      "trigger": "スタッフ(名簿)管理",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-STAFF"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 485,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L485"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-093",
+      "from": "WR-SHELL",
+      "to": "WR-ACCOUNTS",
+      "trigger": "アカウント・権限管理",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-ACCOUNTS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 488,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L488"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-094",
+      "from": "WR-SHELL",
+      "to": "WR-STATS",
+      "trigger": "統計・予実管理",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-STATS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 490,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L490"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-095",
+      "from": "WR-SHELL",
+      "to": "WR-LOGS",
+      "trigger": "ログ",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-LOGS"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 491,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L491"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-096",
+      "from": "WR-SHELL",
+      "to": "WR-BACKUP",
+      "trigger": "バックアップ閲覧",
+      "mechanism": "Next Link / role-filtered navigation",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "typed-origin",
+        "fallbackNodeId": "WR-BACKUP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": "リンク表示条件は認可ではない。route側を独立に確認",
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 492,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L492"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-097",
+      "from": "WR-SHELL",
+      "to": "WR-PROFILE",
+      "trigger": "個人アカウント設定",
+      "mechanism": "menu link",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "safe-default",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 312,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L312"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-098",
+      "from": "WR-SHELL",
+      "to": "WR-CONNECTIONS",
+      "trigger": "本人のAIアプリ接続",
+      "mechanism": "menu link",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "safe-default",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 316,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L316"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-099",
+      "from": "WR-SHELL",
+      "to": "WR-MANUAL",
+      "trigger": "操作マニュアル",
+      "mechanism": "menu link",
+      "scope": "main",
+      "currentReturn": "history",
+      "recommendedReturn": {
+        "mode": "safe-default",
+        "fallbackNodeId": "WR-APP"
+      },
+      "preservedContext": [
+        "organization"
+      ],
+      "lostOrNotGuaranteedContext": [
+        "focus"
+      ],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "line": 503,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L503"
+        }
+      ],
+      "verification": "main-static"
+    },
+    {
+      "id": "WT-100",
+      "from": "WR-BROWSER",
+      "to": "WR-JOIN",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/join/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/join/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-101",
+      "from": "WR-BROWSER",
+      "to": "WR-CONSENT",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/oauth/consent/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/oauth/consent/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-102",
+      "from": "WR-BROWSER",
+      "to": "WR-TRANSITION",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-transition/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-103",
+      "from": "WR-BROWSER",
+      "to": "WR-TRANSITION-BATCH",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-record-transition-batch/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition-batch/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-104",
+      "from": "WR-BROWSER",
+      "to": "WR-SHIFT-CREATE",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-confirmation/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-confirmation/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-105",
+      "from": "WR-BROWSER",
+      "to": "WR-SHIFT-UPDATE",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-update/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-106",
+      "from": "WR-BROWSER",
+      "to": "WR-SHIFT-BATCH",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-update-batch/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update-batch/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-107",
+      "from": "WR-BROWSER",
+      "to": "WR-SHIFT-CANCEL",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-shift-cancel/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-cancel/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-108",
+      "from": "WR-BROWSER",
+      "to": "WR-MASTER",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/mcp-master-edit/[id]/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-master-edit/[id]/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-109",
+      "from": "WR-BROWSER",
+      "to": "WR-SUPER",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "direct-entry-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/super-admin/page.tsx",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/super-admin/page.tsx"
+        }
+      ],
+      "verification": "direct-entry-inventory"
+    },
+    {
+      "id": "WT-110",
+      "from": "WR-BROWSER",
+      "to": "WR-D-SELF",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "draft-entry-inventory",
+      "scope": "draft",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/me/page.tsx",
+          "head": "1cc7471d45dff7bef9058b3699e01def394f6612",
+          "pullRequest": 504,
+          "url": "https://github.com/shougayaki-1/care-record/pull/504/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "1cc7471d45dff7bef9058b3699e01def394f6612",
+          "observedRemoteHead": "1cc7471d45dff7bef9058b3699e01def394f6612",
+          "runtimeClaimsApplyToPriorExactOnly": true
+        }
+      ],
+      "verification": "draft-entry-inventory"
+    },
+    {
+      "id": "WT-111",
+      "from": "WR-BROWSER",
+      "to": "WR-D-SCHEDULE",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "draft-entry-inventory",
+      "scope": "draft",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/current-schedule/page.tsx",
+          "head": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+          "pullRequest": 517,
+          "url": "https://github.com/shougayaki-1/care-record/pull/517/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+          "observedRemoteHead": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+          "runtimeClaimsApplyToPriorExactOnly": true
+        }
+      ],
+      "verification": "draft-entry-inventory"
+    },
+    {
+      "id": "WT-112",
+      "from": "WR-BROWSER",
+      "to": "WR-D-SETTINGS",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "draft-entry-inventory",
+      "scope": "draft",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/settings/page.tsx",
+          "head": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+          "pullRequest": 507,
+          "url": "https://github.com/shougayaki-1/care-record/pull/507/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+          "observedRemoteHead": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+          "runtimeClaimsApplyToPriorExactOnly": true
+        }
+      ],
+      "verification": "draft-entry-inventory"
+    },
+    {
+      "id": "WT-113",
+      "from": "WR-BROWSER",
+      "to": "WR-D-CORRECTION",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "draft-entry-inventory",
+      "scope": "draft",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/correction/[reviewKey]/page.tsx",
+          "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+          "pullRequest": 513,
+          "url": "https://github.com/shougayaki-1/care-record/pull/513/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+          "observedRemoteHead": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+          "runtimeClaimsApplyToPriorExactOnly": true
+        }
+      ],
+      "verification": "draft-entry-inventory"
+    },
+    {
+      "id": "WT-114",
+      "from": "WR-BROWSER",
+      "to": "WR-D-PAYROLL",
+      "trigger": "URL入口の存在のみ、導線の接続は未確認",
+      "mechanism": "draft-entry-inventory",
+      "scope": "draft",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/app/attendance-v2/payroll/preview/page.tsx",
+          "head": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+          "pullRequest": 496,
+          "url": "https://github.com/shougayaki-1/care-record/pull/496/files",
+          "pathPresentInChangedFiles": true,
+          "reviewedHeadFromPreviousAudit": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+          "observedRemoteHead": "1a57bb85bd0e59bfa2553e5b44d587854879ae30",
+          "runtimeClaimsApplyToPriorExactOnly": false
+        }
+      ],
+      "verification": "draft-entry-inventory"
+    },
+    {
+      "id": "WT-115",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-AI-EXTRACT",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/ai/extract/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/ai/extract/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-116",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-AUTH-RECOVERY-ERROR",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/auth/recovery-error/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/auth/recovery-error/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-117",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-CRON-ARCHIVE-AUDIT-V2",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/cron/archive-audit-v2/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/archive-audit-v2/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-118",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-CRON-ARCHIVE-AUDIT",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/cron/archive-audit/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/archive-audit/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-119",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-CRON-BACKUP-DAILY",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/cron/backup-daily/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/backup-daily/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-120",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-CRON-BACKUP-MONTHLY",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/cron/backup-monthly/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/backup-monthly/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-121",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-CRON-PURGE",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/cron/purge/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/purge/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-122",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-CRON-VERIFY-AUDIT",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/cron/verify-audit/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/verify-audit/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-123",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-GOOGLE-CALLBACK",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/google/callback/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/google/callback/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-124",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-API-HEALTH",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/api/health/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/health/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-125",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-AUTH-CALLBACK",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/auth/callback/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/callback/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-126",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-AUTH-REAUTH-CALLBACK",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/auth/reauth-callback/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/reauth-callback/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    },
+    {
+      "id": "WT-127",
+      "from": "WR-SERVICE-CALLER",
+      "to": "WR-HTTP-AUTH-RECOVERY-CALLBACK",
+      "trigger": "ハンドラの入力境界（呼出未実施）",
+      "mechanism": "http-support-inventory",
+      "scope": "main",
+      "currentReturn": null,
+      "recommendedReturn": null,
+      "preservedContext": [],
+      "lostOrNotGuaranteedContext": [],
+      "completion": null,
+      "onFailure": null,
+      "findingIds": [],
+      "codeEvidence": [
+        {
+          "path": "src/app/auth/recovery-callback/route.ts",
+          "line": null,
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verifiedLocalPath": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/recovery-callback/route.ts"
+        }
+      ],
+      "verification": "http-support-inventory"
+    }
+  ]
+}

@@ -1,0 +1,2621 @@
+{
+  "schemaVersion": "1.0.0",
+  "nodes": [
+    {
+      "id": "WR-AUTH",
+      "route": "/",
+      "name": "認証入口",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "visitor"
+      ],
+      "previousAuditScreenIds": [
+        "S-AUTH"
+      ],
+      "source": {
+        "path": "src/app/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-005",
+        "WT-008",
+        "WT-060"
+      ],
+      "outboundEdgeIds": [
+        "WT-001",
+        "WT-002",
+        "WT-076"
+      ],
+      "workflowIds": [
+        "WF-01",
+        "WF-14",
+        "WF-17"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-FORGOT",
+      "route": "/auth/forgot-password",
+      "name": "パスワード再設定の依頼",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "visitor"
+      ],
+      "previousAuditScreenIds": [
+        "S-FORGOT"
+      ],
+      "source": {
+        "path": "src/app/auth/forgot-password/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/forgot-password/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-002"
+      ],
+      "outboundEdgeIds": [
+        "WT-003"
+      ],
+      "workflowIds": [
+        "WF-01"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-RESET",
+      "route": "/auth/reset-password",
+      "name": "新しいパスワードの登録",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "visitor"
+      ],
+      "previousAuditScreenIds": [
+        "S-RESET"
+      ],
+      "source": {
+        "path": "src/app/auth/reset-password/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/reset-password/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-004"
+      ],
+      "outboundEdgeIds": [
+        "WT-005"
+      ],
+      "workflowIds": [
+        "WF-01"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-JOIN",
+      "route": "/join",
+      "name": "招待の受諾",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "invited"
+      ],
+      "previousAuditScreenIds": [
+        "S-JOIN"
+      ],
+      "source": {
+        "path": "src/app/join/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/join/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-100"
+      ],
+      "outboundEdgeIds": [
+        "WT-009"
+      ],
+      "workflowIds": [
+        "WF-01"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SETUP",
+      "route": "/setup",
+      "name": "初回設定・事業所作成・参加",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "authenticated",
+        "invited"
+      ],
+      "previousAuditScreenIds": [
+        "S-SETUP"
+      ],
+      "source": {
+        "path": "src/app/setup/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/setup/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-007",
+        "WT-009"
+      ],
+      "outboundEdgeIds": [
+        "WT-010"
+      ],
+      "workflowIds": [
+        "WF-01"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-CONSENT",
+      "route": "/oauth/consent",
+      "name": "外部AIアプリ接続の同意",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-CONSENT"
+      ],
+      "source": {
+        "path": "src/app/oauth/consent/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/oauth/consent/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-101"
+      ],
+      "outboundEdgeIds": [
+        "WT-077"
+      ],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-RECOVERY",
+      "route": "/api/auth/recover",
+      "name": "認証・アプリ復旧の独立ページ",
+      "scope": "main",
+      "kind": "html-handler",
+      "roles": [
+        "authenticated",
+        "visitor"
+      ],
+      "previousAuditScreenIds": [
+        "S-RECOVERY"
+      ],
+      "source": {
+        "path": "src/app/api/auth/recover/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/auth/recover/route.ts"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-003"
+      ],
+      "outboundEdgeIds": [
+        "WT-004"
+      ],
+      "workflowIds": [
+        "WF-01"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-APP",
+      "route": "/app",
+      "name": "事業所決定・アプリ入口",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-APP"
+      ],
+      "source": {
+        "path": "src/app/app/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-001",
+        "WT-010",
+        "WT-011",
+        "WT-035",
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047",
+        "WT-048",
+        "WT-049",
+        "WT-050"
+      ],
+      "outboundEdgeIds": [
+        "WT-006",
+        "WT-007",
+        "WT-008"
+      ],
+      "workflowIds": [
+        "WF-01",
+        "WF-06",
+        "WF-08",
+        "WF-13",
+        "WF-14",
+        "WF-17"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SHELL",
+      "route": "app-shell",
+      "name": "共通ヘッダー・ナビゲーション",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-SHELL"
+      ],
+      "source": {
+        "path": "src/components/layout/AppLayout.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [
+        "WT-011",
+        "WT-062",
+        "WT-078",
+        "WT-079",
+        "WT-080",
+        "WT-081",
+        "WT-082",
+        "WT-083",
+        "WT-084",
+        "WT-085",
+        "WT-086",
+        "WT-087",
+        "WT-088",
+        "WT-089",
+        "WT-090",
+        "WT-091",
+        "WT-092",
+        "WT-093",
+        "WT-094",
+        "WT-095",
+        "WT-096",
+        "WT-097",
+        "WT-098",
+        "WT-099"
+      ],
+      "workflowIds": [
+        "WF-14",
+        "WF-16"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-REC",
+      "route": "/app/record",
+      "name": "記録の入口・候補選択",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-REC"
+      ],
+      "source": {
+        "path": "src/app/app/record/(entry)/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/record/(entry)/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-006",
+        "WT-020",
+        "WT-078"
+      ],
+      "outboundEdgeIds": [
+        "WT-012"
+      ],
+      "workflowIds": [
+        "WF-01",
+        "WF-02",
+        "WF-07"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-REC-FORM",
+      "route": "/app/record/[clientId]",
+      "name": "提供記録の入力・修正・承認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-REC-FORM"
+      ],
+      "source": {
+        "path": "src/app/app/record/[clientId]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/record/[clientId]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-012",
+        "WT-013",
+        "WT-014",
+        "WT-015",
+        "WT-016",
+        "WT-017",
+        "WT-019",
+        "WT-024",
+        "WT-030",
+        "WT-036",
+        "WT-037",
+        "WT-051"
+      ],
+      "outboundEdgeIds": [
+        "WT-019",
+        "WT-020",
+        "WT-021",
+        "WT-022",
+        "WT-023",
+        "WT-024",
+        "WT-073"
+      ],
+      "workflowIds": [
+        "WF-02",
+        "WF-03",
+        "WF-04",
+        "WF-06",
+        "WF-07",
+        "WF-11",
+        "WF-16",
+        "WF-17",
+        "WF-18",
+        "WF-19"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HISTORY",
+      "route": "/app/history",
+      "name": "自分の履歴",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-HISTORY"
+      ],
+      "source": {
+        "path": "src/app/app/history/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/history/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-025",
+        "WT-081"
+      ],
+      "outboundEdgeIds": [
+        "WT-013"
+      ],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-INTERNAL",
+      "route": "/app/internal-work",
+      "name": "内勤記録と一覧",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-INTERNAL"
+      ],
+      "source": {
+        "path": "src/app/app/internal-work/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/internal-work/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-067",
+        "WT-080"
+      ],
+      "outboundEdgeIds": [
+        "WT-067"
+      ],
+      "workflowIds": [
+        "WF-20"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-IMPORT",
+      "route": "/app/ai-import",
+      "name": "AI一括取込",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-IMPORT"
+      ],
+      "source": {
+        "path": "src/app/app/ai-import/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-import/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-039",
+        "WT-079"
+      ],
+      "outboundEdgeIds": [
+        "WT-038",
+        "WT-039"
+      ],
+      "workflowIds": [
+        "WF-05"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-AI",
+      "route": "/app/ai-candidates",
+      "name": "AI送信・要確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-AI"
+      ],
+      "source": {
+        "path": "src/app/app/ai-candidates/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-candidates/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-028",
+        "WT-040",
+        "WT-087"
+      ],
+      "outboundEdgeIds": [
+        "WT-040"
+      ],
+      "workflowIds": [
+        "WF-05"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-CORRECT-LIST",
+      "route": "/app/mcp-record-corrections",
+      "name": "保存した訂正案",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-CORRECT-LIST"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-corrections/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-corrections/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-032",
+        "WT-034",
+        "WT-082"
+      ],
+      "outboundEdgeIds": [
+        "WT-033"
+      ],
+      "workflowIds": [
+        "WF-06"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-CORRECT",
+      "route": "/app/mcp-record-edit/[id]",
+      "name": "MCP記録訂正の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-CORRECT"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-edit/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-edit/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-033"
+      ],
+      "outboundEdgeIds": [
+        "WT-034",
+        "WT-035"
+      ],
+      "workflowIds": [
+        "WF-06"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-TRANSITION",
+      "route": "/app/mcp-record-transition/[id]",
+      "name": "MCP単件承認・差戻しの確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-TRANSITION"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-transition/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-102"
+      ],
+      "outboundEdgeIds": [
+        "WT-036",
+        "WT-048"
+      ],
+      "workflowIds": [
+        "WF-06"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-TRANSITION-BATCH",
+      "route": "/app/mcp-record-transition-batch/[id]",
+      "name": "MCP一括承認・差戻しの確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-TRANSITION-BATCH"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-transition-batch/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition-batch/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-103"
+      ],
+      "outboundEdgeIds": [
+        "WT-037",
+        "WT-049"
+      ],
+      "workflowIds": [
+        "WF-06"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-CLIENTS",
+      "route": "/app/clients",
+      "name": "利用者管理",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-CLIENTS"
+      ],
+      "source": {
+        "path": "src/app/app/clients/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-091"
+      ],
+      "outboundEdgeIds": [
+        "WT-053",
+        "WT-054"
+      ],
+      "workflowIds": [
+        "WF-13"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-CLIENT",
+      "route": "/app/clients/[id]",
+      "name": "利用者別の担当・設定",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-CLIENT"
+      ],
+      "source": {
+        "path": "src/app/app/clients/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-053",
+        "WT-054",
+        "WT-056"
+      ],
+      "outboundEdgeIds": [
+        "WT-055",
+        "WT-056"
+      ],
+      "workflowIds": [
+        "WF-13"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-STAFF",
+      "route": "/app/staff",
+      "name": "職員名簿・役割",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-STAFF"
+      ],
+      "source": {
+        "path": "src/app/app/staff/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/staff/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-092"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-MY-SHIFTS",
+      "route": "/app/shifts/my",
+      "name": "自分のシフト",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-MY-SHIFTS"
+      ],
+      "source": {
+        "path": "src/app/app/shifts/my/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/my/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-043",
+        "WT-083"
+      ],
+      "outboundEdgeIds": [
+        "WT-017",
+        "WT-018"
+      ],
+      "workflowIds": [
+        "WF-07"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SHIFTS",
+      "route": "/app/shifts/manage",
+      "name": "シフト管理・パターン",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "scheduler"
+      ],
+      "previousAuditScreenIds": [
+        "S-SHIFTS"
+      ],
+      "source": {
+        "path": "src/app/app/shifts/manage/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-041",
+        "WT-074",
+        "WT-084"
+      ],
+      "outboundEdgeIds": [
+        "WT-016",
+        "WT-041",
+        "WT-042",
+        "WT-043"
+      ],
+      "workflowIds": [
+        "WF-07",
+        "WF-11"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SHIFT-CREATE",
+      "route": "/app/mcp-shift-confirmation/[id]",
+      "name": "MCPシフト登録の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "scheduler"
+      ],
+      "previousAuditScreenIds": [
+        "S-SHIFT-CREATE"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-confirmation/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-confirmation/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-104"
+      ],
+      "outboundEdgeIds": [
+        "WT-044"
+      ],
+      "workflowIds": [
+        "WF-08"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SHIFT-UPDATE",
+      "route": "/app/mcp-shift-update/[id]",
+      "name": "MCPシフト単件更新の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "scheduler"
+      ],
+      "previousAuditScreenIds": [
+        "S-SHIFT-UPDATE"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-update/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-105"
+      ],
+      "outboundEdgeIds": [
+        "WT-045"
+      ],
+      "workflowIds": [
+        "WF-08"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SHIFT-BATCH",
+      "route": "/app/mcp-shift-update-batch/[id]",
+      "name": "MCPシフト一括変更の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "scheduler"
+      ],
+      "previousAuditScreenIds": [
+        "S-SHIFT-BATCH"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-update-batch/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update-batch/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-106"
+      ],
+      "outboundEdgeIds": [
+        "WT-047"
+      ],
+      "workflowIds": [
+        "WF-08"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SHIFT-CANCEL",
+      "route": "/app/mcp-shift-cancel/[id]",
+      "name": "MCPシフト取消・論理削除の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "scheduler"
+      ],
+      "previousAuditScreenIds": [
+        "S-SHIFT-CANCEL"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-cancel/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-cancel/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-107"
+      ],
+      "outboundEdgeIds": [
+        "WT-046"
+      ],
+      "workflowIds": [
+        "WF-08"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-REPORTS",
+      "route": "/app/reports",
+      "name": "提供記録一覧・帳票出力",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-REPORTS"
+      ],
+      "source": {
+        "path": "src/app/app/reports/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-018",
+        "WT-021",
+        "WT-022",
+        "WT-026",
+        "WT-027",
+        "WT-085",
+        "WT-086",
+        "WT-088"
+      ],
+      "outboundEdgeIds": [
+        "WT-014",
+        "WT-026",
+        "WT-027",
+        "WT-028",
+        "WT-029",
+        "WT-032"
+      ],
+      "workflowIds": [
+        "WF-03",
+        "WF-04",
+        "WF-05",
+        "WF-06",
+        "WF-07",
+        "WF-11",
+        "WF-16",
+        "WF-18",
+        "WF-19"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-EXPORT",
+      "route": "/app/reports?view=export",
+      "name": "帳票・出力モード（同一路線）",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-EXPORT"
+      ],
+      "source": {
+        "path": "src/app/app/reports/ReportsClientPage.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-089"
+      ],
+      "outboundEdgeIds": [
+        "WT-015",
+        "WT-061"
+      ],
+      "workflowIds": [
+        "WF-03",
+        "WF-14",
+        "WF-19"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-DELETE-REQUEST",
+      "route": "/app/reports/deletion-requests",
+      "name": "記録削除依頼の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-DELETE-REQUEST"
+      ],
+      "source": {
+        "path": "src/app/app/reports/deletion-requests/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/deletion-requests/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-029",
+        "WT-031"
+      ],
+      "outboundEdgeIds": [
+        "WT-030",
+        "WT-031"
+      ],
+      "workflowIds": [
+        "WF-04",
+        "WF-18"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-STATS",
+      "route": "/app/statistics",
+      "name": "統計・予実・割増の参考値",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-STATS"
+      ],
+      "source": {
+        "path": "src/app/app/statistics/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/statistics/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-052",
+        "WT-094"
+      ],
+      "outboundEdgeIds": [
+        "WT-051",
+        "WT-052",
+        "WT-074"
+      ],
+      "workflowIds": [
+        "WF-11"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-ACCOUNTS",
+      "route": "/app/accounts",
+      "name": "アカウント・権限管理",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-ACCOUNTS"
+      ],
+      "source": {
+        "path": "src/app/app/accounts/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/accounts/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-058",
+        "WT-093"
+      ],
+      "outboundEdgeIds": [
+        "WT-058"
+      ],
+      "workflowIds": [
+        "WF-14"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-ROLES",
+      "route": "/app/settings/roles",
+      "name": "役割・権限管理",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "owner",
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-ROLES"
+      ],
+      "source": {
+        "path": "src/app/app/settings/roles/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/roles/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-059"
+      ],
+      "outboundEdgeIds": [
+        "WT-059"
+      ],
+      "workflowIds": [
+        "WF-14"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SETTINGS",
+      "route": "/app/settings",
+      "name": "事業所設定・連携",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "owner",
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-SETTINGS"
+      ],
+      "source": {
+        "path": "src/app/app/settings/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-042",
+        "WT-057",
+        "WT-061",
+        "WT-090"
+      ],
+      "outboundEdgeIds": [
+        "WT-057",
+        "WT-075"
+      ],
+      "workflowIds": [
+        "WF-07",
+        "WF-14",
+        "WF-19"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-MASTER",
+      "route": "/app/mcp-master-edit/[id]",
+      "name": "MCPマスタ変更の確認",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-MASTER"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-master-edit/[id]/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-master-edit/[id]/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-108"
+      ],
+      "outboundEdgeIds": [
+        "WT-050"
+      ],
+      "workflowIds": [
+        "WF-13"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-LOGS",
+      "route": "/app/logs",
+      "name": "ログ・監査の閲覧",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin",
+        "auditor"
+      ],
+      "previousAuditScreenIds": [
+        "S-LOGS"
+      ],
+      "source": {
+        "path": "src/app/app/logs/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/logs/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-066",
+        "WT-095"
+      ],
+      "outboundEdgeIds": [
+        "WT-066"
+      ],
+      "workflowIds": [
+        "WF-15"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-BACKUP",
+      "route": "/app/backup",
+      "name": "バックアップ閲覧と保全状態",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "org-admin",
+        "auditor"
+      ],
+      "previousAuditScreenIds": [
+        "S-BACKUP"
+      ],
+      "source": {
+        "path": "src/app/app/backup/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/backup/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-065",
+        "WT-096"
+      ],
+      "outboundEdgeIds": [
+        "WT-065"
+      ],
+      "workflowIds": [
+        "WF-15"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-PROFILE",
+      "route": "/app/profile",
+      "name": "個人アカウント設定",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-PROFILE"
+      ],
+      "source": {
+        "path": "src/app/app/profile/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/profile/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-097"
+      ],
+      "outboundEdgeIds": [
+        "WT-060"
+      ],
+      "workflowIds": [
+        "WF-14"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-CONNECTIONS",
+      "route": "/app/ai-connections",
+      "name": "本人のAIアプリ接続",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-CONNECTIONS"
+      ],
+      "source": {
+        "path": "src/app/app/ai-connections/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-connections/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-098"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-MANUAL",
+      "route": "/manual",
+      "name": "操作マニュアル",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "authenticated",
+        "visitor"
+      ],
+      "previousAuditScreenIds": [
+        "S-MANUAL"
+      ],
+      "source": {
+        "path": "src/app/manual/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/manual/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-099"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SUPER",
+      "route": "/super-admin",
+      "name": "プラットフォーム管理",
+      "scope": "main",
+      "kind": "page",
+      "roles": [
+        "platform-admin"
+      ],
+      "previousAuditScreenIds": [
+        "S-SUPER"
+      ],
+      "source": {
+        "path": "src/app/super-admin/page.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/super-admin/page.tsx"
+      },
+      "entryKind": "repository-ui",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-109"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-ERROR",
+      "route": "app-error-boundary",
+      "name": "エラー境界と復旧",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "visitor",
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-ERROR"
+      ],
+      "source": {
+        "path": "src/app/error.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/error.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [
+        "WT-068"
+      ],
+      "workflowIds": [
+        "WF-17"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-OFFLINE",
+      "route": "app-offline-recovery",
+      "name": "オフライン関連の復旧境界（専用ルートなし）",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-OFFLINE"
+      ],
+      "source": {
+        "path": "src/components/ServiceWorkerCleanup.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ServiceWorkerCleanup.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [
+        "WT-069"
+      ],
+      "workflowIds": [
+        "WF-17"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-LOADING",
+      "route": "app-loading-boundaries",
+      "name": "共通ロード・待機状態",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "visitor",
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-LOADING"
+      ],
+      "source": {
+        "path": "src/app/loading.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/loading.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-NOTICES",
+      "route": "app-notifications-popover",
+      "name": "共通通知パネル",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "authenticated"
+      ],
+      "previousAuditScreenIds": [
+        "S-NOTICES"
+      ],
+      "source": {
+        "path": "src/components/ui/NotificationsPopover.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/NotificationsPopover.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-062"
+      ],
+      "outboundEdgeIds": [
+        "WT-063"
+      ],
+      "workflowIds": [
+        "WF-16"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-V2-COMPARE",
+      "route": "storybook:attendance-weekboundarycomparison",
+      "name": "勤怠V2週境界比較（合成コンポーネント）",
+      "scope": "main",
+      "kind": "embedded",
+      "roles": [
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "S-V2-COMPARE"
+      ],
+      "source": {
+        "path": "src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx"
+      },
+      "entryKind": "main",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-SELF",
+      "route": "/app/attendance-v2/me",
+      "name": "マイ勤怠・申請",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "staff"
+      ],
+      "previousAuditScreenIds": [
+        "D-SELF"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/me/page.tsx",
+        "head": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "pullRequest": 504,
+        "url": "https://github.com/shougayaki-1/care-record/pull/504/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "observedRemoteHead": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "runtimeClaimsApplyToPriorExactOnly": true
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-110"
+      ],
+      "outboundEdgeIds": [
+        "WT-070"
+      ],
+      "workflowIds": [
+        "WF-09"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-FRESH",
+      "route": "/app/attendance-v2/me/freshness",
+      "name": "本人月の表示状態照合",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "staff"
+      ],
+      "previousAuditScreenIds": [
+        "D-FRESH"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/me/freshness/page.tsx",
+        "head": "5750ec8d6420cccab42f12cb185cb602885f32b8",
+        "pullRequest": 524,
+        "url": "https://github.com/shougayaki-1/care-record/pull/524/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "5750ec8d6420cccab42f12cb185cb602885f32b8",
+        "observedRemoteHead": "5750ec8d6420cccab42f12cb185cb602885f32b8",
+        "runtimeClaimsApplyToPriorExactOnly": true
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-070"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [
+        "WF-09"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-SCHEDULE",
+      "route": "/app/attendance-v2/current-schedule",
+      "name": "現時点の本人予定",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "staff"
+      ],
+      "previousAuditScreenIds": [
+        "D-SCHEDULE"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/current-schedule/page.tsx",
+        "head": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+        "pullRequest": 517,
+        "url": "https://github.com/shougayaki-1/care-record/pull/517/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+        "observedRemoteHead": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+        "runtimeClaimsApplyToPriorExactOnly": true
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-111"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-SETTINGS",
+      "route": "/app/attendance-v2/settings",
+      "name": "有効日付き設定の参照",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "D-SETTINGS"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/settings/page.tsx",
+        "head": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+        "pullRequest": 507,
+        "url": "https://github.com/shougayaki-1/care-record/pull/507/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+        "observedRemoteHead": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+        "runtimeClaimsApplyToPriorExactOnly": true
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-112"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-CORRECTION",
+      "route": "/app/attendance-v2/correction/[reviewKey]",
+      "name": "本人の訂正申請",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "staff"
+      ],
+      "previousAuditScreenIds": [
+        "D-CORRECTION"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/correction/[reviewKey]/page.tsx",
+        "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "pullRequest": 513,
+        "url": "https://github.com/shougayaki-1/care-record/pull/513/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "observedRemoteHead": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "runtimeClaimsApplyToPriorExactOnly": true
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-113"
+      ],
+      "outboundEdgeIds": [
+        "WT-071"
+      ],
+      "workflowIds": [
+        "WF-09"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-REVIEW",
+      "route": "/app/attendance-v2/review/[reviewKey]",
+      "name": "訂正の審査",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "reviewer"
+      ],
+      "previousAuditScreenIds": [
+        "D-REVIEW"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/review/[reviewKey]/page.tsx",
+        "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "pullRequest": 513,
+        "url": "https://github.com/shougayaki-1/care-record/pull/513/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "observedRemoteHead": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "runtimeClaimsApplyToPriorExactOnly": true
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-071"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [
+        "WF-09"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-D-PAYROLL",
+      "route": "/app/attendance-v2/payroll/preview",
+      "name": "給与試算ワークスペース",
+      "scope": "draft",
+      "kind": "draft-route",
+      "roles": [
+        "payroll-preview"
+      ],
+      "previousAuditScreenIds": [
+        "D-PAYROLL"
+      ],
+      "source": {
+        "path": "src/app/app/attendance-v2/payroll/preview/page.tsx",
+        "head": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+        "pullRequest": 496,
+        "url": "https://github.com/shougayaki-1/care-record/pull/496/files",
+        "pathPresentInChangedFiles": true,
+        "reviewedHeadFromPreviousAudit": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+        "observedRemoteHead": "1a57bb85bd0e59bfa2553e5b44d587854879ae30",
+        "runtimeClaimsApplyToPriorExactOnly": false
+      },
+      "entryKind": "draft",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-114"
+      ],
+      "outboundEdgeIds": [
+        "WT-072"
+      ],
+      "workflowIds": [
+        "WF-10",
+        "WF-12"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-G-CLOSE",
+      "route": "gallery:attendance-v2-closing-preflight",
+      "name": "締め前確認（合成パネルのみ）",
+      "scope": "gallery",
+      "kind": "fixture",
+      "roles": [
+        "reviewer",
+        "payroll-preview"
+      ],
+      "previousAuditScreenIds": [
+        "G-CLOSE"
+      ],
+      "source": {
+        "path": "src/features/attendance-v2/closing-workflow/ClosingPreflightPanel.tsx",
+        "head": null,
+        "pullRequest": 505,
+        "url": "https://github.com/shougayaki-1/care-record/pull/505/files",
+        "pathPresentInChangedFiles": true,
+        "observedRemoteHead": "f44aa732cc38e9e0b6c390b61b85a0d5ae75c5f6"
+      },
+      "entryKind": "gallery",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-072"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [
+        "WF-10",
+        "WF-12"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-G-PUNCH",
+      "route": "gallery:attendance-v2-device-punch-simulation",
+      "name": "打刻・圏外同期（合成シミュレーション）",
+      "scope": "gallery",
+      "kind": "fixture",
+      "roles": [
+        "staff"
+      ],
+      "previousAuditScreenIds": [
+        "G-PUNCH"
+      ],
+      "source": null,
+      "entryKind": "gallery",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-G-LEAVE",
+      "route": "gallery:attendance-v2-leave-balance-simulation",
+      "name": "休暇候補（架空台帳デモ）",
+      "scope": "gallery",
+      "kind": "fixture",
+      "roles": [
+        "staff"
+      ],
+      "previousAuditScreenIds": [
+        "G-LEAVE"
+      ],
+      "source": null,
+      "entryKind": "gallery",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-G-PAYROLL",
+      "route": "gallery:attendance-v2-fixed-payroll-trial",
+      "name": "給与試算の固定例（合成）",
+      "scope": "gallery",
+      "kind": "fixture",
+      "roles": [
+        "payroll-preview"
+      ],
+      "previousAuditScreenIds": [
+        "G-PAYROLL"
+      ],
+      "source": null,
+      "entryKind": "gallery",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-BROWSER",
+      "route": "browser-history",
+      "name": "ブラウザ履歴または認可済みフォールバック",
+      "scope": "boundary",
+      "kind": "virtual",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": null,
+      "entryKind": "not-a-page",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-023",
+        "WT-038",
+        "WT-055",
+        "WT-064",
+        "WT-068",
+        "WT-069",
+        "WT-073"
+      ],
+      "outboundEdgeIds": [
+        "WT-025",
+        "WT-100",
+        "WT-101",
+        "WT-102",
+        "WT-103",
+        "WT-104",
+        "WT-105",
+        "WT-106",
+        "WT-107",
+        "WT-108",
+        "WT-109",
+        "WT-110",
+        "WT-111",
+        "WT-112",
+        "WT-113",
+        "WT-114"
+      ],
+      "workflowIds": [
+        "WF-02",
+        "WF-03",
+        "WF-04",
+        "WF-05",
+        "WF-11",
+        "WF-13",
+        "WF-16",
+        "WF-17",
+        "WF-18"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-EXACT-NOTICE-TARGET",
+      "route": "notification-resolver",
+      "name": "通知の条件付き遷移先",
+      "scope": "boundary",
+      "kind": "virtual",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": null,
+      "entryKind": "not-a-page",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-063"
+      ],
+      "outboundEdgeIds": [
+        "WT-064"
+      ],
+      "workflowIds": [
+        "WF-16"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-EXTERNAL-AUTH",
+      "route": "external-auth",
+      "name": "外部認証（個別サービスへの現行動線だけ）",
+      "scope": "boundary",
+      "kind": "virtual",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": null,
+      "entryKind": "not-a-page",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [
+        "WT-075",
+        "WT-076",
+        "WT-077"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [
+        "WF-14"
+      ],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-SERVICE-CALLER",
+      "route": "service-caller",
+      "name": "機械・サーバー起点",
+      "scope": "boundary",
+      "kind": "virtual",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": null,
+      "entryKind": "not-a-page",
+      "authenticatedRuntimeVerified": false,
+      "inboundEdgeIds": [],
+      "outboundEdgeIds": [
+        "WT-115",
+        "WT-116",
+        "WT-117",
+        "WT-118",
+        "WT-119",
+        "WT-120",
+        "WT-121",
+        "WT-122",
+        "WT-123",
+        "WT-124",
+        "WT-125",
+        "WT-126",
+        "WT-127"
+      ],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-AI-EXTRACT",
+      "route": "/api/ai/extract",
+      "name": "HTTPハンドラ /api/ai/extract",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/ai/extract/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/ai/extract/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-115"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-AUTH-RECOVERY-ERROR",
+      "route": "/api/auth/recovery-error",
+      "name": "HTTPハンドラ /api/auth/recovery-error",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/auth/recovery-error/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/auth/recovery-error/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-116"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-CRON-ARCHIVE-AUDIT-V2",
+      "route": "/api/cron/archive-audit-v2",
+      "name": "HTTPハンドラ /api/cron/archive-audit-v2",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/cron/archive-audit-v2/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/archive-audit-v2/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-117"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-CRON-ARCHIVE-AUDIT",
+      "route": "/api/cron/archive-audit",
+      "name": "HTTPハンドラ /api/cron/archive-audit",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/cron/archive-audit/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/archive-audit/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-118"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-CRON-BACKUP-DAILY",
+      "route": "/api/cron/backup-daily",
+      "name": "HTTPハンドラ /api/cron/backup-daily",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/cron/backup-daily/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/backup-daily/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-119"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-CRON-BACKUP-MONTHLY",
+      "route": "/api/cron/backup-monthly",
+      "name": "HTTPハンドラ /api/cron/backup-monthly",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/cron/backup-monthly/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/backup-monthly/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-120"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-CRON-PURGE",
+      "route": "/api/cron/purge",
+      "name": "HTTPハンドラ /api/cron/purge",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/cron/purge/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/purge/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-121"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-CRON-VERIFY-AUDIT",
+      "route": "/api/cron/verify-audit",
+      "name": "HTTPハンドラ /api/cron/verify-audit",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/cron/verify-audit/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/cron/verify-audit/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-122"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-GOOGLE-CALLBACK",
+      "route": "/api/google/callback",
+      "name": "HTTPハンドラ /api/google/callback",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/google/callback/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/google/callback/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-123"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-API-HEALTH",
+      "route": "/api/health",
+      "name": "HTTPハンドラ /api/health",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/api/health/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/health/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-124"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-AUTH-CALLBACK",
+      "route": "/auth/callback",
+      "name": "HTTPハンドラ /auth/callback",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/auth/callback/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/callback/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-125"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-AUTH-REAUTH-CALLBACK",
+      "route": "/auth/reauth-callback",
+      "name": "HTTPハンドラ /auth/reauth-callback",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/auth/reauth-callback/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/reauth-callback/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-126"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    },
+    {
+      "id": "WR-HTTP-AUTH-RECOVERY-CALLBACK",
+      "route": "/auth/recovery-callback",
+      "name": "HTTPハンドラ /auth/recovery-callback",
+      "scope": "main",
+      "kind": "http-handler",
+      "roles": [],
+      "previousAuditScreenIds": [],
+      "source": {
+        "path": "src/app/auth/recovery-callback/route.ts",
+        "line": null,
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verifiedLocalPath": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/recovery-callback/route.ts"
+      },
+      "authenticatedRuntimeVerified": false,
+      "entryKind": "source-only support; no ordinary UI visit",
+      "inboundEdgeIds": [
+        "WT-127"
+      ],
+      "outboundEdgeIds": [],
+      "workflowIds": [],
+      "unverified": [
+        "実認証・実データ",
+        "テンポラリ状態の復帰・複数タブ（対象フローの合成を除く）"
+      ]
+    }
+  ]
+}

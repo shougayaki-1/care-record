@@ -1,0 +1,1056 @@
+{
+  "schemaVersion": "1.0.0",
+  "audit": {
+    "project": "CareRecord business workflow continuity audit",
+    "startingCommit": "ca51f59555e4051d513702203e5d08b783e66d9a",
+    "priorAudit": {
+      "pullRequest": 531,
+      "commit": "a619ca18c9af0b98487e032a407f21ea17732096",
+      "knownScreenIds": [
+        "S-AUTH",
+        "S-FORGOT",
+        "S-RESET",
+        "S-JOIN",
+        "S-SETUP",
+        "S-CONSENT",
+        "S-RECOVERY",
+        "S-APP",
+        "S-SHELL",
+        "S-REC",
+        "S-REC-FORM",
+        "S-HISTORY",
+        "S-INTERNAL",
+        "S-IMPORT",
+        "S-AI",
+        "S-CORRECT-LIST",
+        "S-CORRECT",
+        "S-TRANSITION",
+        "S-TRANSITION-BATCH",
+        "S-CLIENTS",
+        "S-CLIENT",
+        "S-STAFF",
+        "S-MY-SHIFTS",
+        "S-SHIFTS",
+        "S-SHIFT-CREATE",
+        "S-SHIFT-UPDATE",
+        "S-SHIFT-BATCH",
+        "S-SHIFT-CANCEL",
+        "S-REPORTS",
+        "S-EXPORT",
+        "S-DELETE-REQUEST",
+        "S-STATS",
+        "S-ACCOUNTS",
+        "S-ROLES",
+        "S-SETTINGS",
+        "S-MASTER",
+        "S-LOGS",
+        "S-BACKUP",
+        "S-PROFILE",
+        "S-CONNECTIONS",
+        "S-MANUAL",
+        "S-SUPER",
+        "S-ERROR",
+        "S-OFFLINE",
+        "S-LOADING",
+        "S-NOTICES",
+        "S-V2-COMPARE",
+        "D-SELF",
+        "D-FRESH",
+        "D-SCHEDULE",
+        "D-SETTINGS",
+        "D-CORRECTION",
+        "D-REVIEW",
+        "D-PAYROLL",
+        "G-CLOSE",
+        "G-PUNCH",
+        "G-LEAVE",
+        "G-PAYROLL"
+      ],
+      "knownFindingIds": [
+        "F-01",
+        "F-02",
+        "F-03",
+        "F-04",
+        "F-05",
+        "F-06",
+        "F-07",
+        "F-08",
+        "F-09",
+        "F-10",
+        "F-11",
+        "F-12",
+        "F-13",
+        "F-14",
+        "F-15",
+        "F-16",
+        "F-17",
+        "F-18"
+      ],
+      "interpretation": "Same fixed main as #531; cross-flow補完; prior Draft capture not substituted for remote changed head."
+    },
+    "trackedDrafts": [
+      {
+        "n": 504,
+        "head": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "base": "3dbc3817934bf9b3fa6e82a6603067b6bcf167d7",
+        "state": "open",
+        "draft": true,
+        "title": "feat(attendance-v2): 本人の勤怠・申請を認証済み月次読取に接続 (#306)"
+      },
+      {
+        "n": 524,
+        "head": "5750ec8d6420cccab42f12cb185cb602885f32b8",
+        "base": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "state": "open",
+        "draft": true,
+        "title": "#455 勤怠V2本人月のソース版を読み取り専用で照合"
+      },
+      {
+        "n": 517,
+        "head": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+        "base": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "state": "open",
+        "draft": true,
+        "title": "feat(attendance-v2): 本人の現行勤務予定を読取専用で表示する (#294)"
+      },
+      {
+        "n": 507,
+        "head": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+        "base": "95783cd15fdf5937a3ae9774317d61398ade00c7",
+        "state": "open",
+        "draft": true,
+        "title": "feat(attendance-v2): 有効日付き比較設定を限定公開する読み取り画面を追加 (#284)"
+      },
+      {
+        "n": 513,
+        "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "base": "95783cd15fdf5937a3ae9774317d61398ade00c7",
+        "state": "open",
+        "draft": true,
+        "title": "feat(attendance-v2): add guarded correction review transactions (#291)"
+      },
+      {
+        "n": 496,
+        "head": "1a57bb85bd0e59bfa2553e5b44d587854879ae30",
+        "base": "f44aa732cc38e9e0b6c390b61b85a0d5ae75c5f6",
+        "state": "open",
+        "draft": true,
+        "title": "feat(attendance-v2): 管理者向け給与試算ワークスペースを安全に接続する (#304)"
+      },
+      {
+        "n": 505,
+        "head": "f44aa732cc38e9e0b6c390b61b85a0d5ae75c5f6",
+        "base": "95783cd15fdf5937a3ae9774317d61398ade00c7",
+        "state": "open",
+        "draft": true,
+        "title": "feat(attendance-v2): 確定版の読取契約と締め事前確認を追加 (#292)"
+      },
+      {
+        "n": 516,
+        "head": "a97f063e563032a861c551462982bc9f7a59e3f8",
+        "base": "17b1d5800dbf5d28ca54877646ed3a6e66a044d0",
+        "state": "open",
+        "draft": true,
+        "title": "fix(statistics): 取得エラー時に月とタブを保持し再試行できるようにする (#512)"
+      },
+      {
+        "n": 531,
+        "head": "a619ca18c9af0b98487e032a407f21ea17732096",
+        "base": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "state": "open",
+        "draft": true,
+        "title": "docs: CareRecord 全体UI/UX監査"
+      }
+    ],
+    "metrics": {
+      "routeFiles": 53,
+      "verifiedMainRouteFiles": 53,
+      "mainUiRoutes": 40,
+      "supportHttpHandlers": 13,
+      "openDraftRoutes": 7,
+      "currentMainSemanticTransitions": 96,
+      "draftRelatedTransitions": 2,
+      "proposedOnlyTransitionsInSourceInventory": 1,
+      "supplementaryEntryAndServiceEdges": 28,
+      "allInventoryTransitions": 127,
+      "proposedWorkflowEdges": 71,
+      "workflowCount": 20,
+      "mainWorkflowCount": 17,
+      "scoreEvaluated": 208,
+      "scorePossible": 240,
+      "scoreNotApplicable": 14,
+      "scoreUnknown": 18,
+      "scoreApplicable": 226,
+      "readOnlyAstAnchors": 227,
+      "readOnlyAstFiles": 72,
+      "hookObservationsPassed": 22,
+      "hookObservationsTried": 22,
+      "storybookObservationsPassed": 11,
+      "storybookObservationsTried": 16,
+      "newScreenshots": 8,
+      "severity": {
+        "P0": 0,
+        "P1": 5,
+        "P2": 8,
+        "P3": 0
+      },
+      "findingsByScope": {
+        "main": 11,
+        "draft": 1,
+        "fixture": 1
+      },
+      "realAuthenticatedE2E": 0
+    },
+    "contextDimensions": {
+      "organization": "事業所",
+      "member": "利用者・職員",
+      "date": "日・月・期間",
+      "origin": "元の業務",
+      "tab": "タブ",
+      "search": "検索",
+      "filters": "フィルター",
+      "sort": "並び順",
+      "page": "ページ",
+      "scroll": "スクロール",
+      "selection": "選択行",
+      "expanded": "展開",
+      "focus": "フォーカス",
+      "unsaved": "未保存入力",
+      "queue": "審査キュー",
+      "status": "処理状態"
+    },
+    "measurementUnits": {
+      "actions": "deliberate click/tap/keyboard invocation; text edits may count one defined operation",
+      "routeChanges": "route updates observed in the synthetic router adapter; not Next.js production measurements",
+      "backtrack": "extra steps to restore working context, not essential data entry or confirmation",
+      "countsAreNotTimings": true,
+      "estimatedDifferencesAreNotMeasuredImprovements": true
+    },
+    "scoreLegend": {
+      "0": "利用不能・重大欠落",
+      "1": "重大な改善が必要",
+      "2": "複数問題",
+      "3": "基本要件",
+      "4": "良好",
+      "5": "非常に良好",
+      "unknown": "JSON null + unknown",
+      "not-applicable": "JSON null + not-applicable"
+    },
+    "platform": {
+      "application": "Next.js 16.5.3 App Router, React 19.2.3, MUI v7; Supabase Auth & RLS",
+      "browser": "cached Chromium headless, Playwright, Mac; 390×780/850・1280×780/850 CSS px, ja-JP, Asia/Tokyo",
+      "syntheticOnly": true,
+      "realDeviceVerified": false,
+      "realStagingUsed": false,
+      "productionTouched": false
+    },
+    "evidence": [
+      {
+        "id": "EV-SRC",
+        "title": "固定main実装を読む／確認テストの存在のみ",
+        "type": "repository-static",
+        "observations": [],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-ASTS",
+        "title": "TypeScript ASTによる独立横断探索",
+        "type": "independent-static",
+        "observations": [],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-UX531-STAT",
+        "title": "先行#531の統計・実コンポーネント合成4幅、同一mainを再読",
+        "type": "inherited-synthetic",
+        "observations": [],
+        "screenshots": [],
+        "url": "https://github.com/shougayaki-1/care-record/pull/531"
+      },
+      {
+        "id": "EV-UX531-BACKUP",
+        "title": "先行#531の狭幅DataTableキーボード、同一mainを再読",
+        "type": "inherited-synthetic",
+        "observations": [],
+        "screenshots": [],
+        "url": "https://github.com/shougayaki-1/care-record/pull/531"
+      },
+      {
+        "id": "EV-UX531-NAV",
+        "title": "先行#531のナビ用フォーカス、同一mainを再読",
+        "type": "inherited-synthetic",
+        "observations": [],
+        "screenshots": [],
+        "url": "https://github.com/shougayaki-1/care-record/pull/531"
+      },
+      {
+        "id": "EV-UX531-DRAFT",
+        "title": "先行#531のDraft/合成ギャラリー。現行と混同しない",
+        "type": "inherited-draft-synthetic",
+        "observations": [],
+        "screenshots": [],
+        "url": "https://github.com/shougayaki-1/care-record/pull/531"
+      },
+      {
+        "id": "EV-RECORD-APPROVE",
+        "title": "RECORD-APPROVE",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "normal",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 2,
+            "originalContextRestored": false,
+            "refresh": 1,
+            "description": "mainの確認・操作・再取得通知・固定pushを実hookで確認。戻りのコンテキストは合成元。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "normal",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 2,
+            "originalContextRestored": false,
+            "refresh": 1,
+            "description": "mainの確認・操作・再取得通知・固定pushを実hookで確認。戻りのコンテキストは合成元。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-RECORD-APPROVE-390.png",
+          "evidence/screenshots/EV-RECORD-APPROVE-1280.png"
+        ],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-REMAND",
+        "title": "RECORD-REMAND",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "remand",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を差し戻す",
+              "差し戻す"
+            ],
+            "transitions": 2,
+            "originalContextRestored": false,
+            "refresh": 1,
+            "description": "mainの確認・操作・再取得通知・固定pushを実hookで確認。戻りのコンテキストは合成元。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "remand",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を差し戻す",
+              "差し戻す"
+            ],
+            "transitions": 2,
+            "originalContextRestored": false,
+            "refresh": 1,
+            "description": "mainの確認・操作・再取得通知・固定pushを実hookで確認。戻りのコンテキストは合成元。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-RECORD-REMAND-390.png"
+        ],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-CANCEL",
+        "title": "RECORD-CANCEL",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "cancel",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "キャンセル"
+            ],
+            "transitions": 1,
+            "description": "確認取消で保存/承認呼出しなし、詳細維持。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "cancel",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "キャンセル"
+            ],
+            "transitions": 1,
+            "description": "確認取消で保存/承認呼出しなし、詳細維持。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-DELETED",
+        "title": "RECORD-DELETED",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "deleted",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 1,
+            "description": "Actionモックの拒否／失効／対象消失を表示。データも経路も維持、実権限や削除なし。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "deleted",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 1,
+            "description": "Actionモックの拒否／失効／対象消失を表示。データも経路も維持、実権限や削除なし。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-PERM",
+        "title": "RECORD-PERM",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "permission",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 1,
+            "description": "Actionモックの拒否／失効／対象消失を表示。データも経路も維持、実権限や削除なし。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "permission",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 1,
+            "description": "Actionモックの拒否／失効／対象消失を表示。データも経路も維持、実権限や削除なし。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-EXPIRED",
+        "title": "RECORD-EXPIRED",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "expired",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 1,
+            "description": "Actionモックの拒否／失効／対象消失を表示。データも経路も維持、実権限や削除なし。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "expired",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "transitions": 1,
+            "description": "Actionモックの拒否／失効／対象消失を表示。データも経路も維持、実権限や削除なし。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-NAV",
+        "title": "RECORD-NAV",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "history",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "詳細を閉じる",
+              "ブラウザ進む",
+              "再読込"
+            ],
+            "transitions": 3,
+            "description": "自前固定browser history + main close hookのみ。Next実ルータとサーバ下書き保持は未検証。",
+            "actualUserActions": 4,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "history",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "詳細を閉じる",
+              "ブラウザ進む",
+              "再読込"
+            ],
+            "transitions": 3,
+            "description": "自前固定browser history + main close hookのみ。Next実ルータとサーバ下書き保持は未検証。",
+            "actualUserActions": 4,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-DIRECT",
+        "title": "RECORD-DIRECT",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "direct",
+            "pass": true,
+            "operations": [
+              "詳細を閉じる"
+            ],
+            "transitions": 0,
+            "description": "直接URLに対して認可された既知の復帰先ではなくbackを要求。実ブラウザ外への離脱は未実施。",
+            "actualUserActions": 1,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "direct",
+            "pass": true,
+            "operations": [
+              "詳細を閉じる"
+            ],
+            "transitions": 0,
+            "description": "直接URLに対して認可された既知の復帰先ではなくbackを要求。実ブラウザ外への離脱は未実施。",
+            "actualUserActions": 1,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-CONFLICT",
+        "title": "RECORD-CONFLICT",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "conflict",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "transitions": 1,
+            "description": "Actionはモック境界。入力維持、遷移しない、再送なしを確認。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "conflict",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "transitions": 1,
+            "description": "Actionはモック境界。入力維持、遷移しない、再送なしを確認。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-RECORD-CONFLICT-390.png"
+        ],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-OFFLINE",
+        "title": "RECORD-OFFLINE",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "offline",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "transitions": 1,
+            "description": "Actionはモック境界。入力維持、遷移しない、再送なしを確認。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "offline",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "transitions": 1,
+            "description": "Actionはモック境界。入力維持、遷移しない、再送なしを確認。",
+            "actualUserActions": 3,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-RECORD-OFFLINE-1280.png"
+        ],
+        "url": null
+      },
+      {
+        "id": "EV-RECORD-TABS",
+        "title": "RECORD-TABS",
+        "type": "main-hook-with-synthetic-ports",
+        "observations": [
+          {
+            "width": 390,
+            "mode": "tabs",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "タブAの合成入力",
+              "タブBの合成入力",
+              "変更を保存"
+            ],
+            "transitions": 1,
+            "description": "同一browser context二タブ、actionは人工競合。認証・二端末・サーバ競合なし。",
+            "actualUserActions": 4,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "mode": "tabs",
+            "pass": true,
+            "operations": [
+              "提供記録を開く",
+              "タブAの合成入力",
+              "タブBの合成入力",
+              "変更を保存"
+            ],
+            "transitions": 1,
+            "description": "同一browser context二タブ、actionは人工競合。認証・二端末・サーバ競合なし。",
+            "actualUserActions": 4,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-SB-NOTICE-ERROR",
+        "title": "SB-NOTICE-ERROR",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "ui-notificationspopover--destination-unavailable",
+            "pass": true,
+            "operations": [
+              "render only"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "story": "ui-notificationspopover--destination-unavailable",
+            "pass": true,
+            "operations": [
+              "render only"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-SB-IMPORT-FAIL",
+        "title": "SB-IMPORT-FAIL",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "ui-aiimportreviewtable--save-failure",
+            "pass": true,
+            "operations": [
+              "fixture opens one record in in-page dialog",
+              "operation group remains visible"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "dialog": true,
+            "operationGroup": true,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "story": "ui-aiimportreviewtable--save-failure",
+            "pass": false,
+            "operations": [],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "pageErrors": 0,
+            "outcome": "unconfirmed",
+            "limitation": "fixture assertion did not settle or expected text differed; not a product finding"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-SB-PARTIAL",
+        "title": "SB-PARTIAL",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "ui-aiimportreviewtable--partial-save-failure",
+            "pass": true,
+            "operations": [
+              "partial-save fixture retains row-level error"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "savedStillVisible": true,
+            "hasRetry": true,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "story": "ui-aiimportreviewtable--partial-save-failure",
+            "pass": false,
+            "operations": [
+              "partial-save fixture retains row-level error"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "savedStillVisible": false,
+            "hasRetry": false,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "unconfirmed",
+            "limitation": "fixture assertion did not settle or expected text differed; not a product finding"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-SB-SHIFT-CANCEL",
+        "title": "SB-SHIFT-CANCEL",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "shifts-manage-monthpreview--cancel-preview",
+            "pass": true,
+            "operations": [
+              "fixture exercises cancel callback; does not establish real page restoration"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "story": "shifts-manage-monthpreview--cancel-preview",
+            "pass": true,
+            "operations": [
+              "fixture exercises cancel callback; does not establish real page restoration"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-SB-SHIFT-CANCEL-390.png"
+        ],
+        "url": null
+      },
+      {
+        "id": "EV-SB-SHIFT-EMPTY",
+        "title": "SB-SHIFT-EMPTY",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "shifts-manage-monthpreview--empty",
+            "pass": false,
+            "operations": [],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "disabled": false,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "unconfirmed",
+            "limitation": "fixture assertion did not settle or expected text differed; not a product finding"
+          },
+          {
+            "width": 1280,
+            "story": "shifts-manage-monthpreview--empty",
+            "pass": false,
+            "operations": [],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "disabled": false,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "unconfirmed",
+            "limitation": "fixture assertion did not settle or expected text differed; not a product finding"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-SB-BACKUP-RETRY",
+        "title": "SB-BACKUP-RETRY",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "pages-backup--list-read-failure",
+            "pass": false,
+            "operations": [],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "pageErrors": 0,
+            "outcome": "unconfirmed",
+            "limitation": "fixture assertion did not settle or expected text differed; not a product finding"
+          },
+          {
+            "width": 1280,
+            "story": "pages-backup--list-read-failure",
+            "pass": true,
+            "operations": [
+              "exact page Storybook mock: visible dedicated retry for list failure"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [],
+        "url": null
+      },
+      {
+        "id": "EV-SB-NOTICE",
+        "title": "SB-NOTICE",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "ui-notificationspopover--categories",
+            "pass": true,
+            "operations": [
+              "focus trigger",
+              "Enter opens same-document dialog",
+              "Escape returns"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": 2
+            },
+            "focusReturned": true,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "story": "ui-notificationspopover--categories",
+            "pass": true,
+            "operations": [
+              "focus trigger",
+              "Enter opens same-document dialog",
+              "Escape returns"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": 2
+            },
+            "focusReturned": true,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-SB-NOTICE-390.png"
+        ],
+        "url": null
+      },
+      {
+        "id": "EV-SB-IMPORT",
+        "title": "SB-IMPORT",
+        "type": "main-storybook-synthetic",
+        "observations": [
+          {
+            "width": 390,
+            "story": "ui-aiimportreviewtable--submitted-review",
+            "pass": true,
+            "operations": [
+              "fixture opens one record in in-page dialog",
+              "operation group remains visible"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "dialog": true,
+            "operationGroup": true,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          },
+          {
+            "width": 1280,
+            "story": "ui-aiimportreviewtable--submitted-review",
+            "pass": true,
+            "operations": [
+              "fixture opens one record in in-page dialog",
+              "operation group remains visible"
+            ],
+            "measurements": {
+              "transitions": 0,
+              "actualUserActions": null
+            },
+            "dialog": true,
+            "operationGroup": true,
+            "sameDocument": true,
+            "pageErrors": 0,
+            "outcome": "observed"
+          }
+        ],
+        "screenshots": [
+          "evidence/screenshots/EV-SB-IMPORT-1280.png"
+        ],
+        "url": null
+      }
+    ]
+  }
+}

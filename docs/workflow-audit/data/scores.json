@@ -1,0 +1,4273 @@
+{
+  "schemaVersion": "1.0.0",
+  "workflows": [
+    {
+      "workflowId": "WF-01",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 4,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: WT-002 メール送信後に案内 WT-003 リンク不正/期限は安全な画面",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 3,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: WT-002 メール送信後に案内 WT-003 リンク不正/期限は安全な画面",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-001 / 保持 事業所 WT-010 / 保持 事業所 WT-006 / 保証なし 事業所 WT-008 / 保証なし 利用者・職員 WT-008",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-002 メール送信後に案内 WT-003 リンク不正/期限は安全な画面",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-008 / 保証なし 選択行 WT-008",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 審査キュー WT-008",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-008",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 3,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: WT-002 メール送信後に案内 WT-003 リンク不正/期限は安全な画面",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-001 / 保持 事業所 WT-010 / 保持 事業所 WT-006 / 保証なし 事業所 WT-008",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-001",
+            "WT-002",
+            "WT-003",
+            "WT-004",
+            "WT-005",
+            "WT-007",
+            "WT-009",
+            "WT-010",
+            "WT-006",
+            "WT-008"
+          ]
+        }
+      ],
+      "evaluated": 9,
+      "unknown": 0,
+      "notApplicable": 3
+    },
+    {
+      "workflowId": "WF-02",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-020 / 保証なし タブ WT-020 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-073",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-020 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-073",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-012 / 保持 利用者・職員 WT-012 / 保持 日・月・期間 WT-012 / 保持 事業所 WT-019 / 保持 利用者・職員 WT-019",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし フィルター WT-020 / 保証なし ページ WT-020 / 保証なし タブ WT-020",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-012 未確定draftKeyをURL発行 WT-019 初回だけ報告ID付きURLに置換、通知とdirty解除",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-020 / 保証なし 選択行 WT-020 / 保証なし 審査キュー WT-073",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 審査キュー WT-020 / 保証なし 元の業務 WT-020 / 保証なし 元の業務 WT-023 / 保証なし 審査キュー WT-073 / 保証なし 元の業務 WT-073",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-019 / 保持 未保存入力 WT-023 / 保持 未保存入力 WT-024 / 保証なし フォーカス WT-020 / 保証なし フォーカス WT-023",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-020 / 保証なし タブ WT-020 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-073",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": 3,
+          "state": "rated",
+          "basis": "未保存・自動保存・復元: 保持 未保存入力 WT-019 / 保持 未保存入力 WT-023 / 保持 未保存入力 WT-024",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-012 / 保持 事業所 WT-019 / 保持 事業所 WT-020 / 保持 事業所 WT-073 / 保持 事業所 WT-024",
+          "evidenceIds": [
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-012",
+            "WT-019",
+            "WT-020",
+            "WT-023",
+            "WT-073",
+            "WT-024"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 1,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-03",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-015 / 保証なし タブ WT-015 / 保証なし 元の業務 WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 1,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-015 / 保証なし 元の業務 WT-021 / 保証なし 元の業務 WT-022 / 保証なし 元の業務 WT-023",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-026 / 保持 日・月・期間 WT-026 / 保持 事業所 WT-014 / 保持 利用者・職員 WT-014 / 保持 事業所 WT-015",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-026 / 保持 並び順 WT-026 / 保証なし ページ WT-026 / 保証なし ページ WT-014 / 保証なし ページ WT-015",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 1,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-026 / 保証なし スクロール WT-026 / 保証なし 選択行 WT-026 / 保証なし フォーカス WT-014 / 保証なし スクロール WT-014",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-026 URL canonical/URL優先/ユーザ組織別設定 WT-014 draftKey付きでオープン",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 選択行 WT-026 / 保証なし 選択行 WT-014 / 保証なし 選択行 WT-015 / 保証なし 審査キュー WT-021 / 保証なし 選択行 WT-021",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-015 / 保証なし 審査キュー WT-021 / 保証なし 元の業務 WT-021 / 保証なし 審査キュー WT-022",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-023 / 保証なし フォーカス WT-026 / 保証なし フォーカス WT-014 / 保証なし フォーカス WT-015 / 保証なし フォーカス WT-021",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-015 / 保証なし タブ WT-015 / 保証なし 元の業務 WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-026 / 保持 事業所 WT-014 / 保持 事業所 WT-015 / 保持 事業所 WT-021 / 保持 事業所 WT-022",
+          "evidenceIds": [
+            "EV-RECORD-APPROVE",
+            "EV-RECORD-REMAND",
+            "EV-RECORD-CANCEL",
+            "EV-RECORD-PERM",
+            "EV-RECORD-DELETED",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-015",
+            "WT-021",
+            "WT-022",
+            "WT-023"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-04",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-029",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 3,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-029",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-026 / 保持 日・月・期間 WT-026 / 保持 事業所 WT-014 / 保持 利用者・職員 WT-014 / 保持 事業所 WT-027",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 4,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-026 / 保持 並び順 WT-026 / 保持 フィルター WT-027 / 保持 並び順 WT-027 / 保持 ページ WT-027",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-026 / 保証なし スクロール WT-026 / 保証なし 選択行 WT-026 / 保証なし フォーカス WT-014 / 保証なし スクロール WT-014",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 4,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-026 URL canonical/URL優先/ユーザ組織別設定 WT-014 draftKey付きでオープン",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 選択行 WT-026 / 保証なし 選択行 WT-014 / 保証なし 選択行 WT-027 / 保証なし 選択行 WT-029",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 4,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-029",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-023 / 保証なし フォーカス WT-026 / 保証なし フォーカス WT-014 / 保証なし フォーカス WT-023 / 保証なし フォーカス WT-027",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 3,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-014 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-029",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-026 / 保持 事業所 WT-014 / 保持 事業所 WT-027 / 保持 事業所 WT-029",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-014",
+            "WT-023",
+            "WT-027",
+            "WT-029"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-05",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-028 / 保証なし 元の業務 WT-038",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-028 / 保証なし 元の業務 WT-038",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-028 / 保持 事業所 WT-039 / 保持 事業所 WT-040 / 保持 事業所 WT-038 / 保証なし 元の業務 WT-028",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし ページ WT-028",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 3,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-028 / 保証なし スクロール WT-028 / 保証なし 選択行 WT-028 / 保証なし フォーカス WT-039 / 保証なし フォーカス WT-040",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 4,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-028 AI別画面 WT-039 行別結果、成功済みは再送しない",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保持 審査キュー WT-039 / 保持 審査キュー WT-040 / 保証なし 審査キュー WT-028 / 保証なし 選択行 WT-028 / 保証なし 審査キュー WT-038",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保持 審査キュー WT-039 / 保持 審査キュー WT-040 / 保証なし 審査キュー WT-028 / 保証なし 元の業務 WT-028 / 保証なし 審査キュー WT-038",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 4,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-039 / 保持 未保存入力 WT-040 / 保証なし フォーカス WT-028 / 保証なし フォーカス WT-039 / 保証なし フォーカス WT-040",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-028 / 保証なし 元の業務 WT-038",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": 2,
+          "state": "rated",
+          "basis": "未保存・自動保存・復元: 保持 未保存入力 WT-039 / 保持 未保存入力 WT-040",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-028 / 保持 事業所 WT-039 / 保持 事業所 WT-040 / 保持 事業所 WT-038",
+          "evidenceIds": [
+            "EV-SB-IMPORT",
+            "EV-SB-IMPORT-FAIL",
+            "EV-SB-PARTIAL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-028",
+            "WT-039",
+            "WT-040",
+            "WT-038"
+          ]
+        }
+      ],
+      "evaluated": 12,
+      "unknown": 0,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-06",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-032 / 保証なし 元の業務 WT-033 / 保証なし 元の業務 WT-036 / 保証なし 元の業務 WT-037 / 保証なし 元の業務 WT-034",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 1,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-032 / 保証なし 元の業務 WT-033 / 保証なし 元の業務 WT-036 / 保証なし 元の業務 WT-037 / 保証なし 元の業務 WT-034",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-032 / 保持 事業所 WT-033 / 保持 利用者・職員 WT-033 / 保持 事業所 WT-036 / 保持 利用者・職員 WT-036",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし ページ WT-032 / 保証なし ページ WT-033 / 保証なし ページ WT-034 / 保証なし ページ WT-035",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 1,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-032 / 保証なし スクロール WT-032 / 保証なし フォーカス WT-033 / 保証なし スクロール WT-033 / 保証なし フォーカス WT-036",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-032 失敗時は独立再取得 WT-033 詳細に対象版を表示",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-033 / 保証なし 審査キュー WT-036 / 保証なし 審査キュー WT-037 / 保証なし 選択行 WT-037 / 保証なし 審査キュー WT-034",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-032 / 保証なし 審査キュー WT-033 / 保証なし 元の業務 WT-033 / 保証なし 審査キュー WT-036 / 保証なし 元の業務 WT-036",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 2,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-032 / 保証なし フォーカス WT-033 / 保証なし フォーカス WT-036 / 保証なし フォーカス WT-037 / 保証なし フォーカス WT-034",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-032 / 保証なし 元の業務 WT-033 / 保証なし 元の業務 WT-036 / 保証なし 元の業務 WT-037 / 保証なし 元の業務 WT-034",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-032 / 保持 事業所 WT-033 / 保持 事業所 WT-036 / 保持 事業所 WT-037 / 保持 事業所 WT-034",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-032",
+            "WT-033",
+            "WT-036",
+            "WT-037",
+            "WT-034",
+            "WT-035",
+            "WT-048",
+            "WT-049"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 1,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-07",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保持 タブ WT-041 / 保持 タブ WT-042 / 保証なし 元の業務 WT-016 / 保証なし タブ WT-016 / 保証なし 元の業務 WT-017",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-016 / 保証なし 元の業務 WT-017 / 保証なし 元の業務 WT-018 / 保証なし 元の業務 WT-042 / 保証なし 元の業務 WT-043",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-041 / 保持 利用者・職員 WT-041 / 保持 日・月・期間 WT-041 / 保持 事業所 WT-016 / 保持 利用者・職員 WT-016",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-041 / 保持 タブ WT-041 / 保持 フィルター WT-018 / 保持 タブ WT-042 / 保証なし フィルター WT-016",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 3,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-041 / 保証なし スクロール WT-016 / 保証なし スクロール WT-017 / 保証なし スクロール WT-018 / 保証なし フォーカス WT-042",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-041 カレンダー内でモーダル→再取得 WT-016 shiftId/区間指定",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-020 / 保証なし 選択行 WT-020",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-016 / 保証なし 元の業務 WT-017 / 保証なし 元の業務 WT-018 / 保証なし 元の業務 WT-042 / 保証なし 元の業務 WT-043",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-041 / 保証なし フォーカス WT-042 / 保証なし フォーカス WT-043 / 保証なし フォーカス WT-020",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保持 タブ WT-041 / 保持 タブ WT-042 / 保証なし 元の業務 WT-016 / 保証なし タブ WT-016 / 保証なし 元の業務 WT-017",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-041 / 保持 事業所 WT-016 / 保持 事業所 WT-017 / 保持 事業所 WT-018 / 保持 事業所 WT-042",
+          "evidenceIds": [
+            "EV-SB-SHIFT-CANCEL",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-041",
+            "WT-016",
+            "WT-017",
+            "WT-018",
+            "WT-042",
+            "WT-043",
+            "WT-020"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 1,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-08",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-044 / 保証なし タブ WT-044 / 保証なし 元の業務 WT-045 / 保証なし タブ WT-045 / 保証なし 元の業務 WT-046",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 1,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-044 / 保証なし 元の業務 WT-045 / 保証なし 元の業務 WT-046 / 保証なし 元の業務 WT-047",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-044 / 保持 事業所 WT-045 / 保持 事業所 WT-046 / 保持 事業所 WT-047 / 保証なし 日・月・期間 WT-044",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし フィルター WT-044 / 保証なし タブ WT-044 / 保証なし フィルター WT-045 / 保証なし タブ WT-045 / 保証なし フィルター WT-046",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 1,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-044 / 保証なし フォーカス WT-045 / 保証なし フォーカス WT-046 / 保証なし フォーカス WT-047",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-044 確認Actionは候補画面内、戻るはホーム WT-045 同候補内で結果",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-044 / 保証なし 審査キュー WT-045 / 保証なし 審査キュー WT-046 / 保証なし 審査キュー WT-047",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 審査キュー WT-044 / 保証なし 元の業務 WT-044 / 保証なし 審査キュー WT-045 / 保証なし 元の業務 WT-045 / 保証なし 審査キュー WT-046",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 2,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-044 / 保証なし フォーカス WT-045 / 保証なし フォーカス WT-046 / 保証なし フォーカス WT-047",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-044 / 保証なし タブ WT-044 / 保証なし 元の業務 WT-045 / 保証なし タブ WT-045 / 保証なし 元の業務 WT-046",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-044 / 保持 事業所 WT-045 / 保持 事業所 WT-046 / 保持 事業所 WT-047",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-044",
+            "WT-045",
+            "WT-046",
+            "WT-047"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-09",
+      "scope": "draft",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-071（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-071（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-071 / 保持 日・月・期間 WT-071 / 保持 事業所 WT-070 / 保持 日・月・期間 WT-070 / 保証なし 元の業務 WT-071（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 1,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-071（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 審査キュー WT-071 / 保証なし 元の業務 WT-071（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 1,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-071（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-071 / 保持 事業所 WT-070（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-071",
+            "WT-070"
+          ]
+        }
+      ],
+      "evaluated": 7,
+      "unknown": 5,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-10",
+      "scope": "fixture",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-072 / 保持 日・月・期間 WT-072 / 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 1,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 1,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 審査キュー WT-072 / 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 2,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: WT-072 業務接続未成立、現行エッジから除外（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        }
+      ],
+      "evaluated": 6,
+      "unknown": 5,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-11",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保持 タブ WT-052 / 保証なし 元の業務 WT-051 / 保証なし タブ WT-051 / 保証なし 元の業務 WT-074 / 保証なし タブ WT-074",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 1,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-051 / 保証なし 元の業務 WT-074 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-051 / 保持 日・月・期間 WT-051 / 保持 事業所 WT-074 / 保持 日・月・期間 WT-074 / 保持 事業所 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-051 / 保持 タブ WT-052 / 保証なし タブ WT-051 / 保証なし タブ WT-074 / 保証なし ページ WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 1,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-051 / 保証なし スクロール WT-051 / 保証なし フォーカス WT-074 / 保証なし スクロール WT-074 / 保証なし フォーカス WT-023",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-051 提供記録の識別条件へ WT-074 シフトを読む",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-021 / 保証なし 選択行 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-051 / 保証なし 元の業務 WT-074 / 保証なし 元の業務 WT-023 / 保証なし 審査キュー WT-021 / 保証なし 元の業務 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 2,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-023 / 保証なし フォーカス WT-051 / 保証なし フォーカス WT-074 / 保証なし フォーカス WT-023 / 保証なし フォーカス WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保持 タブ WT-052 / 保証なし 元の業務 WT-051 / 保証なし タブ WT-051 / 保証なし 元の業務 WT-074 / 保証なし タブ WT-074",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-051 / 保持 事業所 WT-074 / 保持 事業所 WT-021 / 保持 事業所 WT-052",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-STAT"
+          ],
+          "transitionIds": [
+            "WT-051",
+            "WT-074",
+            "WT-023",
+            "WT-021",
+            "WT-052"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-12",
+      "scope": "draft",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-072 / 保持 日・月・期間 WT-072 / 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-072 業務接続未成立、現行エッジから除外（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 審査キュー WT-072 / 保証なし 元の業務 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 2,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: WT-072 業務接続未成立、現行エッジから除外（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-072（稼働経路未確認）",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-UX531-DRAFT"
+          ],
+          "transitionIds": [
+            "WT-072"
+          ]
+        }
+      ],
+      "evaluated": 8,
+      "unknown": 3,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-13",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-053 / 保証なし 元の業務 WT-054 / 保証なし 元の業務 WT-055 / 保証なし 元の業務 WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-053 / 保証なし 元の業務 WT-054 / 保証なし 元の業務 WT-055 / 保証なし 元の業務 WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-053 / 保持 利用者・職員 WT-053 / 保持 事業所 WT-054 / 保持 利用者・職員 WT-054 / 保持 事業所 WT-055",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし フィルター WT-053 / 保証なし フィルター WT-054",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 1,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-053 / 保証なし スクロール WT-053 / 保証なし フォーカス WT-054 / 保証なし スクロール WT-054 / 保証なし フォーカス WT-055",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-053 編集対象を取得 WT-054 setup=1でガイド表示",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-053 / 保証なし 元の業務 WT-054 / 保証なし 元の業務 WT-055 / 保証なし 審査キュー WT-050 / 保証なし 元の業務 WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-053 / 保証なし フォーカス WT-054 / 保証なし フォーカス WT-055 / 保証なし フォーカス WT-056 / 保証なし フォーカス WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-053 / 保証なし 元の業務 WT-054 / 保証なし 元の業務 WT-055 / 保証なし 元の業務 WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-053 / 保持 事業所 WT-054 / 保持 事業所 WT-055 / 保持 事業所 WT-056 / 保持 事業所 WT-050",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-053",
+            "WT-054",
+            "WT-055",
+            "WT-056",
+            "WT-050"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 1,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-14",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保持 元の業務 WT-058 / 保持 タブ WT-057 / 保持 タブ WT-061 / 保証なし 元の業務 WT-061 / 保証なし 元の業務 WT-075",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 3,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保持 元の業務 WT-058 / 保証なし 元の業務 WT-061 / 保証なし 元の業務 WT-075 / 保証なし 元の業務 WT-060",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-058 / 保持 元の業務 WT-058 / 保持 事業所 WT-059 / 保持 事業所 WT-057 / 保持 事業所 WT-061",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 タブ WT-057 / 保持 タブ WT-061 / 保証なし フィルター WT-061 / 保証なし タブ WT-075 / 保証なし タブ WT-060",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保持 選択行 WT-058 / 保証なし フォーカス WT-058 / 保証なし フォーカス WT-059 / 保証なし フォーカス WT-057 / 保証なし フォーカス WT-061",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-058 sessionStorage actor/org/target一致後のみ再開 WT-059 画面内通知／再取得",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保持 選択行 WT-058 / 保証なし 選択行 WT-061 / 保証なし 審査キュー WT-011 / 保証なし 選択行 WT-011",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保持 元の業務 WT-058 / 保証なし 元の業務 WT-061 / 保証なし 元の業務 WT-075 / 保証なし 元の業務 WT-060 / 保証なし 審査キュー WT-011",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-058 / 保証なし フォーカス WT-059 / 保証なし フォーカス WT-057 / 保証なし フォーカス WT-061 / 保証なし フォーカス WT-075",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 3,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保持 元の業務 WT-058 / 保持 タブ WT-057 / 保持 タブ WT-061 / 保証なし 元の業務 WT-061 / 保証なし 元の業務 WT-075",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 4,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-058 / 保持 事業所 WT-059 / 保持 事業所 WT-057 / 保持 事業所 WT-061 / 保持 事業所 WT-075",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-058",
+            "WT-059",
+            "WT-057",
+            "WT-061",
+            "WT-075",
+            "WT-060",
+            "WT-011"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-15",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: WT-066 別ログへ切替、詳細の独立全画面なし WT-065 モーダルで開閉",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 4,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: WT-066 別ログへ切替、詳細の独立全画面なし WT-065 モーダルで開閉",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 4,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-066 / 保持 日・月・期間 WT-066 / 保持 事業所 WT-065 / 保持 日・月・期間 WT-065",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 並び順 WT-066 / 保持 フィルター WT-065",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 1,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保持 選択行 WT-065 / 保証なし フォーカス WT-066 / 保証なし フォーカス WT-065",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-066 別ログへ切替、詳細の独立全画面なし WT-065 モーダルで開閉",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保持 選択行 WT-065",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: WT-066 別ログへ切替、詳細の独立全画面なし WT-065 モーダルで開閉",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-066 / 保証なし フォーカス WT-065",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: WT-066 別ログへ切替、詳細の独立全画面なし WT-065 モーダルで開閉",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-066 / 保持 事業所 WT-065",
+          "evidenceIds": [
+            "EV-SB-BACKUP-RETRY",
+            "EV-UX531-BACKUP",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-066",
+            "WT-065"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-16",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保持 元の業務 WT-062 / 保証なし 元の業務 WT-063 / 保証なし 元の業務 WT-064 / 保証なし 元の業務 WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 1,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保持 元の業務 WT-062 / 保証なし 元の業務 WT-063 / 保証なし 元の業務 WT-064 / 保証なし 元の業務 WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-062 / 保持 日・月・期間 WT-062 / 保持 元の業務 WT-062 / 保持 事業所 WT-063 / 保持 事業所 WT-064",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-062 / 保証なし ページ WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保持 フォーカス WT-062 / 保証なし フォーカス WT-063 / 保証なし フォーカス WT-064 / 保証なし フォーカス WT-021 / 保証なし スクロール WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-062 同一画面ポップオーバー WT-063 既読後リンク・必要時所属再読込",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-063 / 保証なし 審査キュー WT-064 / 保証なし 審査キュー WT-021 / 保証なし 選択行 WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保持 元の業務 WT-062 / 保証なし 審査キュー WT-063 / 保証なし 元の業務 WT-063 / 保証なし 審査キュー WT-064 / 保証なし 元の業務 WT-064",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 フォーカス WT-062 / 保証なし フォーカス WT-063 / 保証なし フォーカス WT-064 / 保証なし フォーカス WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保持 元の業務 WT-062 / 保証なし 元の業務 WT-063 / 保証なし 元の業務 WT-064 / 保証なし 元の業務 WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-062 / 保持 事業所 WT-063 / 保持 事業所 WT-064 / 保持 事業所 WT-021",
+          "evidenceIds": [
+            "EV-SB-NOTICE",
+            "EV-SB-NOTICE-ERROR",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-062",
+            "WT-063",
+            "WT-064",
+            "WT-021"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-17",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-023",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-023",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-024 / 保持 利用者・職員 WT-024 / 保持 事業所 WT-069 / 保持 事業所 WT-068 / 保証なし 元の業務 WT-023",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし フィルター WT-008",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-024 / 保証なし フォーカス WT-023 / 保証なし フォーカス WT-069 / 保証なし フォーカス WT-068 / 保証なし フォーカス WT-008",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-024 トーストで再読み込み・差分確認を示す WT-023 未保存時は確認して保持/破棄/下書き",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 2,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 審査キュー WT-008 / 保証なし 選択行 WT-008",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 2,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-023 / 保証なし 審査キュー WT-008",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-024 / 保持 未保存入力 WT-023 / 保証なし フォーカス WT-024 / 保証なし フォーカス WT-023 / 保証なし 未保存入力 WT-069",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-023",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": 3,
+          "state": "rated",
+          "basis": "未保存・自動保存・復元: 保持 未保存入力 WT-024 / 保持 未保存入力 WT-023 / 保証なし 未保存入力 WT-069",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-024 / 保持 事業所 WT-069 / 保持 事業所 WT-068 / 保証なし 事業所 WT-008",
+          "evidenceIds": [
+            "EV-RECORD-CONFLICT",
+            "EV-RECORD-OFFLINE",
+            "EV-RECORD-EXPIRED",
+            "EV-RECORD-DIRECT",
+            "EV-RECORD-TABS",
+            "EV-RECORD-NAV",
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-024",
+            "WT-023",
+            "WT-069",
+            "WT-068",
+            "WT-008"
+          ]
+        }
+      ],
+      "evaluated": 12,
+      "unknown": 0,
+      "notApplicable": 0
+    },
+    {
+      "workflowId": "WF-18",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保証なし 元の業務 WT-029 / 保証なし 元の業務 WT-030 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-029 / 保証なし 元の業務 WT-030 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 2,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-029 / 保持 事業所 WT-030 / 保持 利用者・職員 WT-030 / 保持 事業所 WT-031 / 保持 事業所 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 2,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保証なし ページ WT-029 / 保証なし ページ WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-029 / 保証なし 選択行 WT-029 / 保証なし フォーカス WT-030 / 保証なし 選択行 WT-030 / 保証なし フォーカス WT-031",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 4,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-029 専用一覧 WT-030 draftKeyつき詳細",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 選択行 WT-029 / 保証なし 審査キュー WT-030 / 保証なし 選択行 WT-030 / 保証なし 選択行 WT-031 / 保証なし 審査キュー WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-029 / 保証なし 審査キュー WT-030 / 保証なし 元の業務 WT-030 / 保証なし 元の業務 WT-023 / 保証なし 審査キュー WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保持 未保存入力 WT-023 / 保証なし フォーカス WT-029 / 保証なし フォーカス WT-030 / 保証なし フォーカス WT-031 / 保証なし フォーカス WT-023",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保証なし 元の業務 WT-029 / 保証なし 元の業務 WT-030 / 保証なし 元の業務 WT-023 / 保証なし 元の業務 WT-021 / 保証なし タブ WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-029 / 保持 事業所 WT-030 / 保持 事業所 WT-031 / 保持 事業所 WT-021",
+          "evidenceIds": [
+            "EV-SRC",
+            "EV-ASTS"
+          ],
+          "transitionIds": [
+            "WT-029",
+            "WT-030",
+            "WT-031",
+            "WT-023",
+            "WT-021"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-19",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 3,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: 保持 タブ WT-061 / 保持 タブ WT-057 / 保証なし 元の業務 WT-015 / 保証なし タブ WT-015 / 保証なし 元の業務 WT-061",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 2,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: 保証なし 元の業務 WT-015 / 保証なし 元の業務 WT-061",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 3,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-026 / 保持 日・月・期間 WT-026 / 保持 事業所 WT-015 / 保持 利用者・職員 WT-015 / 保持 事業所 WT-061",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 4,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-026 / 保持 並び順 WT-026 / 保持 タブ WT-061 / 保持 タブ WT-057 / 保証なし ページ WT-026",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-026 / 保証なし スクロール WT-026 / 保証なし 選択行 WT-026 / 保証なし フォーカス WT-015 / 保証なし スクロール WT-015",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-026 URL canonical/URL優先/ユーザ組織別設定 WT-015 draftKey付きでオープン",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: 保証なし 選択行 WT-026 / 保証なし 選択行 WT-015 / 保証なし 選択行 WT-061",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: 保証なし 元の業務 WT-015 / 保証なし 元の業務 WT-061",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-026 / 保証なし フォーカス WT-015 / 保証なし フォーカス WT-061 / 保証なし フォーカス WT-057",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 3,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: 保持 タブ WT-061 / 保持 タブ WT-057 / 保証なし 元の業務 WT-015 / 保証なし タブ WT-015 / 保証なし 元の業務 WT-061",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "not-applicable",
+          "basis": "この業務範囲に当該操作がない／別業務",
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-026 / 保持 事業所 WT-015 / 保持 事業所 WT-061 / 保持 事業所 WT-057",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-026",
+            "WT-015",
+            "WT-061",
+            "WT-057"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 0,
+      "notApplicable": 1
+    },
+    {
+      "workflowId": "WF-20",
+      "scope": "main",
+      "ratings": [
+        {
+          "criterionId": "WC-01",
+          "criterion": "現在地",
+          "score": 4,
+          "state": "rated",
+          "basis": "起点とタイトル、画面型の一致: WT-067 同一覧上で再取得",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-02",
+          "criterion": "復帰先",
+          "score": 4,
+          "state": "rated",
+          "basis": "安全なfallbackと起点明示: WT-067 同一覧上で再取得",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-03",
+          "criterion": "業務コンテキスト",
+          "score": 4,
+          "state": "rated",
+          "basis": "対象・日付・元の業務の引継ぎ: 保持 事業所 WT-067 / 保持 日・月・期間 WT-067",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-04",
+          "criterion": "一覧状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "フィルター/ページ/並び/タブ: 保持 フィルター WT-067",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-05",
+          "criterion": "スクロール／フォーカス",
+          "score": 2,
+          "state": "rated",
+          "basis": "focus/scroll/選択行の保持: 保証なし フォーカス WT-067",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-06",
+          "criterion": "最新状態",
+          "score": 3,
+          "state": "rated",
+          "basis": "確定直後のActionと再取得: WT-067 同一覧上で再取得",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-07",
+          "criterion": "次の操作",
+          "score": 3,
+          "state": "rated",
+          "basis": "完了、次候補と空状態: WT-067 同一覧上で再取得",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-08",
+          "criterion": "連続処理",
+          "score": 3,
+          "state": "rated",
+          "basis": "再確認・再選択・再試行コスト: WT-067 同一覧上で再取得",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-09",
+          "criterion": "取消／エラー",
+          "score": 3,
+          "state": "rated",
+          "basis": "指定のキャンセルと失敗: 保証なし フォーカス WT-067",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-10",
+          "criterion": "直接URL／再読込",
+          "score": 2,
+          "state": "rated",
+          "basis": "直URL、履歴/再読込: WT-067 同一覧上で再取得",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        },
+        {
+          "criterionId": "WC-11",
+          "criterion": "未保存入力",
+          "score": null,
+          "state": "unknown",
+          "basis": null,
+          "evidenceIds": [],
+          "transitionIds": []
+        },
+        {
+          "criterionId": "WC-12",
+          "criterion": "権限／事業所／版",
+          "score": 3,
+          "state": "rated",
+          "basis": "独立した許可・事業所・版: 保持 事業所 WT-067",
+          "evidenceIds": [
+            "EV-SRC"
+          ],
+          "transitionIds": [
+            "WT-067"
+          ]
+        }
+      ],
+      "evaluated": 11,
+      "unknown": 1,
+      "notApplicable": 0
+    }
+  ]
+}
