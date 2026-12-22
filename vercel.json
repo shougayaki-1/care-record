@@ -83,6 +83,7 @@
       "codex/issue-56-continuous-worker": false,
       "codex/issue-56-keyring-follow-up": false,
       "codex/worker-worktree-verification": false,
+      "dots/issue-301-gross-pay-components": false,
       "codex/issue-51-dx-npm-run-test": false,
       "codex/issue-50-a11y-input": false,
       "codex/issue-70-worker-self-repair": false,
