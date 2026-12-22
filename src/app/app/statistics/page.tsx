@@ -240,7 +240,7 @@ export default function StatisticsPage() {
                             職員ID別の試算
                         </Button>
                     )}
-                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
+                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} aria-describedby={hasLoadError ? 'statistics-export-unavailable' : undefined} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
                 </Stack>
 
                 {showStaffIdentityPreview && (
@@ -294,6 +294,11 @@ export default function StatisticsPage() {
                         <Button color="inherit" size="small" onClick={() => void retryStatistics()} sx={{ whiteSpace: 'nowrap' }}>再試行</Button>
                     }>
                         {getActionErrorMessage(loadError)}
+                        {tabIndex < 2 && (
+                            <Typography component="p" variant="caption" id="statistics-export-unavailable">
+                                データを読み込めるまでCSVは出力できません。
+                            </Typography>
+                        )}
                     </Alert>
                 ) : (
                 <Paper sx={{ p: 0, minHeight: 400, borderRadius: 1, overflow: 'hidden', boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>

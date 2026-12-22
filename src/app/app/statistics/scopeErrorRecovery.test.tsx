@@ -65,12 +65,16 @@ describe('statistics error recovery without stale rows', () => {
     expect(screen.getByRole('tab', { name: '利用者別' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryAllByText('前月の合成利用者')).toHaveLength(0);
     expect(csvButton().disabled).toBe(true);
+    const description = csvButton().getAttribute('aria-describedby');
+    expect(description).toBe('statistics-export-unavailable');
+    expect(document.getElementById(description!)?.textContent).toContain('データを読み込めるまでCSVは出力できません。');
 
     chooseMonth('2027-02');
     await screen.findAllByText('回復後の合成利用者');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('tab', { name: '利用者別' }).getAttribute('aria-selected')).toBe('true');
     expect(csvButton().disabled).toBe(false);
+    expect(csvButton().getAttribute('aria-describedby')).toBeNull();
     expect(fixture.read).toHaveBeenCalledTimes(3);
   });
 
