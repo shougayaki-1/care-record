@@ -2,11 +2,14 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(54);
+select plan(57);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
 as $$ select (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date $$;
+
+-- A shared global sequence may have reserved IDs never used by a revision.
+do $$ begin perform pg_catalog.nextval('private.attendance_v2_identity_version'::regclass); end $$;
 
 insert into auth.users (id, aud, role, created_at, updated_at)
 select pg_temp.i509(i), 'authenticated', 'authenticated', now(), now() from (values (21),(22),(23)) v(i);
@@ -145,6 +148,10 @@ select pg_temp.i509(130),pg_temp.i509(1),pg_temp.i509(31),pg_temp.i509(51),pg_te
 from private.attendance_v2_identity_revisions a, private.attendance_v2_identity_revisions e
 where a.kind='account' and a.entity_id=pg_temp.i509(93) and e.kind='employment'
   and e.entity_id=pg_temp.i509(61) and e.replaces_version is not null;
+select ok((select g.actor_authority_version = 1 and not exists (
+  select 1 from private.attendance_v2_identity_revisions r where r.version = g.actor_authority_version)
+  from private.attendance_v2_identity_former_grants g where g.grant_id = pg_temp.i509(130)),
+  'cumulative generation can be issued when no identity row has that concrete version');
 create function pg_temp.former509(o integer, e integer, s integer, a integer) returns jsonb language sql stable
 as $$ select private.read_attendance_v2_former_entitlement(pg_temp.i509(o),pg_temp.i509(e),pg_temp.i509(s),pg_temp.i509(a),pg_temp.i509(131),12) $$;
 select ok(pg_temp.former509(1,31,51,22) is null,'A13 former scope never exposes an unpublished result');
@@ -257,6 +264,31 @@ select is(private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp
 select ok(pg_temp.former509(1,31,51,22) is null, 'earlier former grant does not revive after repairing ambiguous actor');
 select throws_ok($$select pg_temp.submit509(51,22,169)$$,'23514',
  'former worker correction request not eligible','earlier correction grant does not revive after repairing ambiguous actor');
+create temp table previous_former509 as
+  select version,actor_authority_version from private.attendance_v2_identity_former_grants g
+  where g.grant_id=pg_temp.i509(130) and not exists (
+    select 1 from private.attendance_v2_identity_former_grants n where n.replaces_version=g.version);
+insert into private.attendance_v2_identity_former_grants (
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,
+ extension_until,extension_approved_at,extension_basis_id,correction_from,correction_until,correction_basis_id,replaces_version)
+select g.grant_id,g.organization_id,g.employer_id,g.staff_id,g.actor_id,g.account_version,g.ended_employment_version,
+ g.first_former_date,g.viewer_days,g.business_revoked_at,now(),pg_temp.i509(23),pg_temp.i509(174),
+ g.extension_until,g.extension_approved_at,g.extension_basis_id,g.correction_from,g.correction_until,g.correction_basis_id,g.version
+from private.attendance_v2_identity_former_grants g join previous_former509 prior on g.version=prior.version;
+select ok(pg_temp.former509(1,31,51,22) is not null, 'explicit reissue with current identity admits same previously published result');
+insert into private.attendance_v2_identity_former_grants (
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,first_former_date,
+ viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,
+ extension_until,extension_approved_at,extension_basis_id,correction_from,correction_until,correction_basis_id,revoked_at,replaces_version)
+select g.grant_id,g.organization_id,g.employer_id,g.staff_id,g.actor_id,g.account_version,g.ended_employment_version,g.first_former_date,
+ g.viewer_days,g.business_revoked_at,now(),pg_temp.i509(23),pg_temp.i509(175),
+ g.extension_until,g.extension_approved_at,g.extension_basis_id,g.correction_from,g.correction_until,g.correction_basis_id,now(),g.version
+from private.attendance_v2_identity_former_grants g join previous_former509 prior on g.replaces_version=prior.version;
+select ok(pg_temp.former509(1,31,51,22) is null and exists (
+  select 1 from private.attendance_v2_identity_former_grants g
+  join previous_former509 prior on (g.version,g.actor_authority_version)=(prior.version,prior.actor_authority_version)
+  where g.revoked_at is null), 'revocation stops disclosure while preserving the earlier durable grant proof');
 select throws_ok($$insert into private.attendance_v2_identity_revisions
  (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
  values ('account',pg_temp.i509(95),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23),'approved',pg_temp.today509()+1,

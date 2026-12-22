@@ -129,7 +129,7 @@ create table private.attendance_v2_identity_former_grants (
   staff_id uuid not null,
   actor_id uuid not null,
   account_version bigint not null references private.attendance_v2_identity_revisions(version),
-  actor_authority_version bigint not null references private.attendance_v2_identity_revisions(version),
+  actor_authority_version bigint not null check (actor_authority_version between 1 and 9007199254740991),
   ended_employment_version bigint not null references private.attendance_v2_identity_revisions(version),
   first_former_date date not null,
   viewer_days integer not null default 90 check (viewer_days > 0),
