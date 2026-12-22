@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(38);
+select plan(40);
 
 select ok((select count(*)=5 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
   where oid in ('private.attendance_v2_setting_view_grants'::regclass,'private.attendance_v2_setting_versions'::regclass,
@@ -15,6 +15,12 @@ select ok((select bool_and(not has_function_privilege(r,n,'EXECUTE')) from unnes
   cross join unnest(array['public.read_attendance_v2_setting_comparison_head(uuid,bigint,date)',
     'public.read_attendance_v2_setting_comparison_value(uuid,bigint,date)',
     'public.list_attendance_v2_setting_comparison_selections(uuid)']) funcs(n)), 'non-browser roles have no RPC ACL');
+select ok(not has_column_privilege('authenticated','private.attendance_v2_setting_entries','value_text','SELECT')
+  and not has_column_privilege('authenticated','private.attendance_v2_setting_entries','revision_id','SELECT')
+  and not has_column_privilege('authenticated','private.attendance_v2_setting_versions','rule_version','SELECT')
+  and not has_column_privilege('authenticated','private.attendance_v2_setting_versions','context_version','SELECT')
+  and not has_column_privilege('authenticated','private.attendance_v2_setting_versions','sealed','SELECT'),
+  'runtime receives no raw text, internal provenance/revision IDs or sealing flag');
 select ok(to_regproc('public.read_attendance_v2_setting_comparison_snapshot') is null,'no raw setting snapshot facade exists');
 select ok((select bool_and(not has_table_privilege(r,n,'INSERT,UPDATE,DELETE,TRUNCATE'))
   from unnest(array['anon','authenticated','service_role','mcp_import']) roles(r)
@@ -52,6 +58,9 @@ with a as (
   returning version
 ) select set_config('test.v2_setting_version',(select version::text from a),true);
 select ok(not (select sealed from private.attendance_v2_setting_versions where version=current_setting('test.v2_setting_version')::bigint),'cannot insert sealed');
+select throws_ok(format('update private.attendance_v2_setting_versions set sealed=true where version=%s',
+  current_setting('test.v2_setting_version')::bigint),'23514','attendance_v2_setting_version_incomplete',
+  'an incomplete privileged version cannot be sealed');
 insert into private.attendance_v2_setting_entries
   (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,effective_until,behavior,value_integer) values
   ('a2840000-0000-4000-8000-000000000010','workplace','a2840000-0000-4000-8000-000000000040','internal-synthetic-token',current_setting('test.v2_setting_version')::bigint,'a2840000-0000-4000-8000-000000000061','organization','a2840000-0000-4000-8000-000000000010','2026-01-01',null,'set',0),

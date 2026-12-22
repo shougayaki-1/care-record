@@ -100,6 +100,17 @@ begin
   elsif old.sealed or not new.sealed
     or (pg_catalog.to_jsonb(new) - 'sealed') is distinct from (pg_catalog.to_jsonb(old) - 'sealed') then
     raise exception 'attendance_v2_setting_version_immutable' using errcode='23514';
+  else
+    -- The parent update owns its row lock. Child insert/delete both take a
+    -- conflicting lock before changing rows, so the seal and counts agree.
+    if new.expected_candidates<>(select pg_catalog.count(*) from private.attendance_v2_setting_entries e
+        where (e.organization_id,e.axis,e.target_id,e.item_key,e.version)
+          =(new.organization_id,new.axis,new.target_id,new.item_key,new.version))
+      or new.expected_priorities<>(select pg_catalog.count(*) from private.attendance_v2_setting_group_priorities p
+        where (p.organization_id,p.axis,p.target_id,p.item_key,p.version)
+          =(new.organization_id,new.axis,new.target_id,new.item_key,new.version)) then
+      raise exception 'attendance_v2_setting_version_incomplete' using errcode='23514';
+    end if;
   end if;
   return new;
 end;
@@ -138,16 +149,22 @@ $$;
 
 create function private.protect_attendance_v2_setting_history()
 returns trigger language plpgsql security invoker set search_path='' as $$
+declare
+  version_is_sealed boolean;
 begin
   if tg_op='TRUNCATE' then
     raise exception 'attendance_v2_setting_history_retained' using errcode='23514';
   end if;
   if tg_table_name='attendance_v2_setting_versions' then
     if old.sealed then raise exception 'attendance_v2_setting_history_retained' using errcode='23514'; end if;
-  elsif exists (select 1 from private.attendance_v2_setting_versions v
+  else
+    -- Same locking order as child insertion. A privileged delete cannot
+    -- observe an in-flight sealing update as still unsealed.
+    select v.sealed into version_is_sealed from private.attendance_v2_setting_versions v
     where (v.organization_id,v.axis,v.target_id,v.item_key,v.version)
-      =(old.organization_id,old.axis,old.target_id,old.item_key,old.version) and v.sealed) then
-    raise exception 'attendance_v2_setting_history_retained' using errcode='23514';
+      =(old.organization_id,old.axis,old.target_id,old.item_key,old.version)
+    for share;
+    if version_is_sealed then raise exception 'attendance_v2_setting_history_retained' using errcode='23514'; end if;
   end if;
   return old;
 end;
@@ -195,7 +212,7 @@ grant select (organization_id,actor_id,axis,target_id,item_key,grant_version)
 alter table private.attendance_v2_setting_versions enable row level security;
 alter table private.attendance_v2_setting_versions force row level security;
 revoke all on table private.attendance_v2_setting_versions from public,anon,authenticated,service_role,mcp_import;
-grant select (organization_id,axis,target_id,item_key,version,covered_from,covered_until,rule_version,context_version,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities,sealed)
+grant select (organization_id,axis,target_id,item_key,version,covered_from,covered_until,value_kind,comparison_display,comparison_label,allowed_layers,expected_candidates,expected_priorities)
   on private.attendance_v2_setting_versions to authenticated;
 
 alter table private.attendance_v2_setting_heads enable row level security;
@@ -207,7 +224,7 @@ grant select (organization_id,axis,target_id,item_key,version,head_version,mode_
 alter table private.attendance_v2_setting_entries enable row level security;
 alter table private.attendance_v2_setting_entries force row level security;
 revoke all on table private.attendance_v2_setting_entries from public,anon,authenticated,service_role,mcp_import;
-grant select (organization_id,axis,target_id,item_key,version,revision_id,layer,source_id,effective_from,effective_until,behavior,value_integer,value_boolean,value_text)
+grant select (organization_id,axis,target_id,item_key,version,layer,source_id,effective_from,effective_until,behavior,value_integer,value_boolean)
   on private.attendance_v2_setting_entries to authenticated;
 
 alter table private.attendance_v2_setting_group_priorities enable row level security;
@@ -303,7 +320,7 @@ create function public.read_attendance_v2_setting_comparison_value(
 with proof as materialized (
   select public.read_attendance_v2_setting_comparison_head(p_organization_id,p_selection,p_on_date) as f
 ), bundle as materialized (
-  select v.*
+  select v.organization_id,v.axis,v.target_id,v.item_key,v.version,v.value_kind,v.comparison_display,v.allowed_layers
   from proof
   join private.attendance_v2_setting_view_grants g on g.organization_id=p_organization_id
     and g.actor_id=(select auth.uid()) and g.grant_version=p_selection
