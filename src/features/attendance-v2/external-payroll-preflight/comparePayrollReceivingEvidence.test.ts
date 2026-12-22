@@ -16,13 +16,14 @@ const rows = [
   { id: 'fixture-row-1', workedSeconds: 7200, grossYen: 3501 },
   { id: 'fixture-row-2', workedSeconds: 0, grossYen: 0 },
 ] as const
-const batch = { binding, coverage: 'complete', units: 'seconds-and-gross-yen', rows }
-const attempt = { accessBefore: access, accessAfter: access, output: batch, receiver: batch }
+const output = { source: 'canonical-output', binding, coverage: 'complete', units: 'seconds-and-gross-yen', rows }
+const receiving = { ...output, source: 'receiver-observation', rows: structuredClone(rows) }
+const attempt = { accessBefore: access, accessAfter: access, output, receiver: receiving }
 const held = (reason: string) => ({ status: 'held', reason })
 
 describe('external payroll receiver read-only comparison', () => {
   it('checks exact IDs, scope, version, 7200 seconds and yen without returning raw values', () => {
-    const observed = structuredClone({ ...batch, rows: [...rows].reverse() })
+    const observed = structuredClone({ ...receiving, rows: [...rows].reverse() })
     expect(comparePayrollReceivingEvidence({ ...attempt, receiver: observed }))
       .toEqual({ status: 'comparison-only', result: 'matches' })
     expect(observed.rows).toEqual([...rows].reverse())
@@ -42,7 +43,7 @@ describe('external payroll receiver read-only comparison', () => {
     const reconstructed = cases.flatMap(value => value.status === 'preview_only' ? [{
       id: value.cells[0], workedSeconds: Number(value.cells[1]), grossYen: Number(value.cells[2]),
     }] : [])
-    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...batch, rows: reconstructed } }))
+    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...receiving, rows: reconstructed } }))
       .toEqual({ status: 'comparison-only', result: 'matches' })
   })
 
@@ -53,8 +54,8 @@ describe('external payroll receiver read-only comparison', () => {
     const opened = { count: 0 }
     const result = comparePayrollReceivingEvidence({
       ...attempt, accessAfter,
-      get output() { opened.count++; return batch },
-      get receiver() { opened.count++; return batch },
+      get output() { opened.count++; return output },
+      get receiver() { opened.count++; return receiving },
     })
     expect(result).toEqual(held('unavailable'))
     expect(opened.count).toBe(0)
@@ -64,7 +65,7 @@ describe('external payroll receiver read-only comparison', () => {
     const read = { count: 0 }
     expect(comparePayrollReceivingEvidence({
       ...attempt, accessBefore: null,
-      get receiver() { read.count++; return batch },
+      get receiver() { read.count++; return receiving },
     })).toEqual(held('unavailable'))
     expect(read.count).toBe(0)
   })
@@ -77,21 +78,21 @@ describe('external payroll receiver read-only comparison', () => {
     { ...binding, artifact: { ...binding.artifact, version: 'earlier-file' } },
     { ...binding, destination: { ...binding.destination, ref: 'another-receiver' } },
   ])('holds separate periods, scope, layout, result, file revision and destinations: %j', observedBinding => {
-    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...batch, binding: observedBinding } }))
+    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...receiving, binding: observedBinding } }))
       .toEqual(held('different-target'))
     expect(comparePayrollReceivingEvidence({ ...attempt, accessAfter: { ...access, binding: observedBinding } }))
       .toEqual(held('unavailable'))
   })
 
   it.each([
-    null, { ...batch, coverage: 'unknown' }, { ...batch, coverage: 'partial' },
-    { ...batch, rows: [] }, { ...batch, units: 'hours-and-yen' },
-    { ...batch, rows: [{ ...rows[0], workedSeconds: 7200.5 }] },
-    { ...batch, rows: [{ ...rows[0], grossYen: 3501.1 }] },
-    { ...batch, rows: [{ ...rows[0], grossYen: Number.MAX_SAFE_INTEGER + 1 }] },
-    { ...batch, rows: [{ ...rows[0], grossYen: '3501' }] },
-    { ...batch, rows: [{ ...rows[0], additionalField: true }] },
-    { ...batch, rows: [{ id: rows[0].id, overtimeSeconds: 7200, grossYen: rows[0].grossYen }] },
+    null, { ...receiving, coverage: 'unknown' }, { ...receiving, coverage: 'partial' },
+    { ...receiving, rows: [] }, { ...receiving, units: 'hours-and-yen' },
+    { ...receiving, rows: [{ ...rows[0], workedSeconds: 7200.5 }] },
+    { ...receiving, rows: [{ ...rows[0], grossYen: 3501.1 }] },
+    { ...receiving, rows: [{ ...rows[0], grossYen: Number.MAX_SAFE_INTEGER + 1 }] },
+    { ...receiving, rows: [{ ...rows[0], grossYen: '3501' }] },
+    { ...receiving, rows: [{ ...rows[0], additionalField: true }] },
+    { ...receiving, rows: [{ id: rows[0].id, overtimeSeconds: 7200, grossYen: rows[0].grossYen }] },
   ])('holds missing, unstable, unsupported unit, malformed or inexact observations: %j', receiver => {
     expect(comparePayrollReceivingEvidence({ ...attempt, receiver })).toEqual(held('unverified-coverage'))
   })
@@ -100,14 +101,53 @@ describe('external payroll receiver read-only comparison', () => {
     { receivedRows: [rows[0]] }, { receivedRows: [rows[0], rows[0]] },
     { receivedRows: [rows[0], { ...rows[1], id: 'different-id' }] },
   ])('rejects lost, repeated or misidentified rows regardless of aggregate: %j', ({ receivedRows }) => {
-    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...batch, rows: receivedRows } }))
+    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...receiving, rows: structuredClone(receivedRows) } }))
       .toEqual(held('different-fields'))
+  })
+
+  it('holds the same batch and a wrong source tag before either row list opens', () => {
+    const gets = { rows: 0 }
+    const original = { ...output, get rows() { gets.rows++; return rows } }
+    const taggedOutput = { ...receiving, source: 'canonical-output', get rows() { gets.rows++; return rows } }
+    expect(comparePayrollReceivingEvidence({ ...attempt, output: original, receiver: original }))
+      .toEqual(held('evidence-not-independent'))
+    expect(comparePayrollReceivingEvidence({ ...attempt, receiver: taggedOutput }))
+      .toEqual(held('evidence-not-independent'))
+    expect(comparePayrollReceivingEvidence({ ...attempt, output: receiving, receiver: output }))
+      .toEqual(held('evidence-not-independent'))
+    expect(gets.rows).toBe(0)
+  })
+
+  it('holds a shared raw row array or a shared raw row, even when field values would match', () => {
+    const gets = { rowValues: 0 }
+    const common = {
+      ...rows[0],
+      get workedSeconds() { gets.rowValues++; return rows[0].workedSeconds },
+    }
+    const outbound = [common, { ...rows[1] }]
+    const outboundBatch = { ...output, rows: outbound }
+    for (const inbound of [outbound, [{ ...rows[1] }, common]]) {
+      expect(comparePayrollReceivingEvidence({
+        ...attempt, output: outboundBatch, receiver: { ...receiving, rows: inbound },
+      })).toEqual(held('evidence-not-independent'))
+    }
+    expect(gets.rowValues).toBe(0)
+  })
+
+  it('holds noncanonical ID formats instead of normalizing to a different receiver ID', () => {
+    for (const id of ['架空記録', 'a'.repeat(129)]) {
+      const original = [{ ...rows[0], id }]
+      expect(comparePayrollReceivingEvidence({
+        ...attempt, output: { ...output, rows: original },
+        receiver: { ...receiving, rows: structuredClone(original) },
+      })).toEqual(held('unverified-coverage'))
+    }
   })
 
   it('compares batch pins before inspecting rows from a different target', () => {
     const touched = { count: 0 }
     const wrongSource = {
-      ...batch, binding: { ...binding, scope: { ...binding.scope, employerRef: 'other' } },
+      ...receiving, binding: { ...binding, scope: { ...binding.scope, employerRef: 'other' } },
       get rows() { touched.count++; return rows },
     }
     expect(comparePayrollReceivingEvidence({ ...attempt, receiver: wrongSource })).toEqual(held('different-target'))
@@ -116,7 +156,7 @@ describe('external payroll receiver read-only comparison', () => {
 
   it('rejects time and amount drift without emitting the rows or the differences', () => {
     for (const changed of [{ ...rows[0], workedSeconds: 7199 }, { ...rows[0], grossYen: 3500 }]) {
-      expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...batch, rows: [changed, rows[1]] } }))
+      expect(comparePayrollReceivingEvidence({ ...attempt, receiver: { ...receiving, rows: [changed, { ...rows[1] }] } }))
         .toEqual(held('different-values'))
     }
   })
