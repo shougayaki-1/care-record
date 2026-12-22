@@ -2,14 +2,31 @@
 // The future adapter must supply trusted publication time/provenance and persist changes atomically.
 type MinuteInterval = Readonly<{ startMinute: number; endMinute: number }>;
 type ShiftPlan = MinuteInterval & Readonly<{ workerId: string; breaks: readonly MinuteInterval[] }>;
-type ScheduleSource = Readonly<{
+type SourceVersions = Readonly<{
   mode: 'fixed' | 'weekday' | 'pattern' | 'individual';
   sourceRevision: string;
   settingsRevision: string;
-}> & (Readonly<{ regime: 'ordinary' }> | Readonly<{
+}>;
+type DesignationPeriod = MinuteInterval & Readonly<{ id: string }>;
+type VariableSource = SourceVersions & Readonly<{
   regime: 'monthly_variable';
-  advanceDesignationRef: string | null;
-}>);
+  period: DesignationPeriod;
+}>;
+type OrdinarySource = SourceVersions & Readonly<{ regime: 'ordinary' }>;
+type ScheduleSource = OrdinarySource | VariableSource;
+type PinnedSource = OrdinarySource | (VariableSource & Readonly<{ advanceDesignationRef: string }>);
+
+// This is the output of a future trusted adapter that verifies actual designation provenance. The
+// discriminant is not authentication; never create this object from a caller's ref or form input.
+// This pure module checks correspondence only, not authenticity or legal eligibility.
+type VerifiedAdvanceDesignation = VariableSource & Readonly<{
+  verification: 'trusted_adapter_verified';
+  reference: string;
+  shiftId: string;
+  originalRevision: string;
+  publishedAtMinute: number;
+  plan: ShiftPlan;
+}>;
 type InitialSchedule = Readonly<{
   shiftId: string;
   revision: string;
@@ -33,7 +50,7 @@ export type FinalizedScheduleLedger = Readonly<{
   shiftId: string;
   effectiveDateJst: string;
   original: Readonly<{
-    revision: string; publishedAtMinute: number; source: ScheduleSource; plan: PlanSnapshot;
+    revision: string; publishedAtMinute: number; source: PinnedSource; plan: PlanSnapshot;
   }>;
   current: CurrentVersion;
   changes: readonly RecordedChange[];
@@ -89,7 +106,30 @@ function snapshot(plan: ShiftPlan): PlanSnapshot | null {
   });
 }
 
-export function finalizeScheduledShift(input: InitialSchedule):
+function samePlan(left: PlanSnapshot, right: PlanSnapshot): boolean {
+  return left.workerId === right.workerId && left.startMinute === right.startMinute && left.endMinute === right.endMinute
+    && left.breaks.length === right.breaks.length && left.breaks.every((item, i) =>
+      item.startMinute === right.breaks[i].startMinute && item.endMinute === right.breaks[i].endMinute,
+    );
+}
+
+function matchesDesignation(input: InitialSchedule, source: VariableSource, plan: PlanSnapshot, proof: VerifiedAdvanceDesignation): boolean {
+  const period = source.period;
+  if (proof.verification !== 'trusted_adapter_verified' || !proof.reference?.trim() || !period?.id?.trim()
+    || !isMinute(period.startMinute) || !isMinute(period.endMinute)
+    || (period.startMinute + JST_OFFSET_MINUTES) % MINUTES_PER_DAY !== 0
+    || (period.endMinute + JST_OFFSET_MINUTES) % MINUTES_PER_DAY !== 0
+    // The selected period owns the JST duty start; this is not a payroll interval attribution decision.
+    || period.startMinute > plan.startMinute || period.endMinute <= plan.startMinute
+    || proof.period?.id !== period.id || proof.period.startMinute !== period.startMinute || proof.period.endMinute !== period.endMinute
+    || proof.regime !== source.regime || proof.mode !== source.mode || proof.sourceRevision !== source.sourceRevision
+    || proof.settingsRevision !== source.settingsRevision || proof.shiftId !== input.shiftId || proof.originalRevision !== input.revision
+    || proof.publishedAtMinute !== input.publishedAtMinute || proof.publishedAtMinute >= plan.startMinute) return false;
+  const designatedPlan = proof.plan && snapshot(proof.plan);
+  return Boolean(designatedPlan && samePlan(plan, designatedPlan));
+}
+
+export function finalizeScheduledShift(input: InitialSchedule, verifiedDesignation?: VerifiedAdvanceDesignation):
   | Readonly<{ status: 'finalized'; ledger: FinalizedScheduleLedger }>
   | Readonly<{ status: 'invalid' | 'missing_advance_designation' }> {
   const plan = snapshot(input.plan);
@@ -98,17 +138,22 @@ export function finalizeScheduledShift(input: InitialSchedule):
     || !source.sourceRevision.trim() || !source.settingsRevision.trim()
     || !['fixed', 'weekday', 'pattern', 'individual'].includes(source.mode)
     || (source.regime !== 'ordinary' && source.regime !== 'monthly_variable')) return { status: 'invalid' };
-  // A missing or belated designation does not fall back to the ordinary regimen.
-  if (source.regime === 'monthly_variable'
-    && (!source.advanceDesignationRef?.trim() || input.publishedAtMinute >= plan.startMinute)) {
-    return { status: 'missing_advance_designation' };
-  }
-  if (input.publishedAtMinute > plan.startMinute) return { status: 'invalid' };
-  const effectiveDateJst = new Date(jstDay(plan.startMinute) * MINUTES_PER_DAY * 60_000).toISOString().split('T')[0];
   const sourceVersions = { mode: source.mode, sourceRevision: source.sourceRevision, settingsRevision: source.settingsRevision };
-  const pinnedSource: ScheduleSource = Object.freeze(source.regime === 'monthly_variable'
-    ? { ...sourceVersions, regime: source.regime, advanceDesignationRef: source.advanceDesignationRef }
-    : { ...sourceVersions, regime: source.regime });
+  let pinnedSource: PinnedSource;
+  if (source.regime === 'monthly_variable') {
+    // Absent, mismatched or late advance designation stays held, never ordinary by default.
+    if (!verifiedDesignation || !matchesDesignation(input, source, plan, verifiedDesignation)) {
+      return { status: 'missing_advance_designation' };
+    }
+    pinnedSource = Object.freeze({
+      ...sourceVersions, regime: source.regime, advanceDesignationRef: verifiedDesignation.reference,
+      period: Object.freeze({ id: source.period.id, startMinute: source.period.startMinute, endMinute: source.period.endMinute }),
+    });
+  } else {
+    if (input.publishedAtMinute > plan.startMinute) return { status: 'invalid' };
+    pinnedSource = Object.freeze({ ...sourceVersions, regime: source.regime });
+  }
+  const effectiveDateJst = new Date(jstDay(plan.startMinute) * MINUTES_PER_DAY * 60_000).toISOString().split('T')[0];
   return {
     status: 'finalized',
     ledger: Object.freeze({
@@ -152,10 +197,7 @@ export function appendScheduleChange(ledger: FinalizedScheduleLedger, change: Ch
       workerId: priorPlan.workerId, startMinute: change.startMinute,
       endMinute: change.endMinute, breaks: change.breaks,
     });
-    if (plan && plan.startMinute === priorPlan.startMinute && plan.endMinute === priorPlan.endMinute
-      && plan.breaks.length === priorPlan.breaks.length && plan.breaks.every((item, i) =>
-        item.startMinute === priorPlan.breaks[i].startMinute && item.endMinute === priorPlan.breaks[i].endMinute,
-      )) return { status: 'invalid', ledger };
+    if (plan && samePlan(plan, priorPlan)) return { status: 'invalid', ledger };
   } else if (change.kind !== 'cancel') return { status: 'invalid', ledger };
   if (!plan && change.kind !== 'cancel') return { status: 'invalid', ledger };
   const after = Object.freeze({ revision: change.revision, plan });

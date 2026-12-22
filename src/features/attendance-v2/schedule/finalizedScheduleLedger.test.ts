@@ -13,6 +13,27 @@ function makeInput() {
   };
 }
 
+function makeDesignationFixture() {
+  const base = makeInput();
+  const period = { id: 'january-schedule-r1', startMinute: minute(1, 0), endMinute: minute(32, 0) };
+  const input = {
+    ...base,
+    source: { ...base.source, regime: 'monthly_variable', period } as const,
+    plan: { ...base.plan, endMinute: minute(4, 20), breaks: [
+      { startMinute: minute(4, 12), endMinute: minute(4, 12, 30) },
+      { startMinute: minute(4, 16), endMinute: minute(4, 16, 30) },
+    ] },
+  };
+  const proof = {
+    verification: 'trusted_adapter_verified', reference: 'designated-roster-r7',
+    shiftId: input.shiftId, originalRevision: input.revision, plan: { ...input.plan, breaks: [...input.plan.breaks].reverse() },
+    regime: input.source.regime, mode: input.source.mode, period,
+    sourceRevision: input.source.sourceRevision, settingsRevision: input.source.settingsRevision,
+    publishedAtMinute: input.publishedAtMinute,
+  } as const;
+  return { input, proof };
+}
+
 const sameDay = {
   shiftId: 'shift-1', expectedRevision: 'first', revision: 'second',
   recordedAtMinute: minute(4, 8), reason: 'confirmed operational change',
@@ -43,31 +64,59 @@ describe('finalized schedule ledger (#294)', () => {
   });
 
   it('keeps the predesignated ten-hour baseline while recording the latest eleven-hour plan (T35/T36)', () => {
-    const input = makeInput();
-    const result = finalizeScheduledShift({
-      ...input,
-      source: { ...input.source, regime: 'monthly_variable', advanceDesignationRef: 'designated-roster-r7' },
-      plan: { ...input.plan, endMinute: minute(4, 20), breaks: [{ startMinute: minute(4, 12), endMinute: minute(4, 13) }] },
-    });
+    const { input, proof } = makeDesignationFixture();
+    // A trusted plan is equivalent after sorting breaks, not after changing any interval or the worker.
+    const result = finalizeScheduledShift(input, proof);
     if (result.status !== 'finalized') throw Error('expected a predesignated fixture');
     const extended = appendScheduleChange(result.ledger, {
       ...sameDay, kind: 'adjust_time', startMinute: minute(4, 9), endMinute: minute(4, 21), breaks: result.ledger.original.plan.breaks,
     });
     expect(extended.ledger.original).toMatchObject({
-      source: { advanceDesignationRef: 'designated-roster-r7' }, plan: { minutes: 600 },
+      source: { advanceDesignationRef: 'designated-roster-r7', period: { id: 'january-schedule-r1' } }, plan: { minutes: 600 },
     });
     expect(extended.ledger.current.plan?.minutes).toBe(660);
   });
 
   it('does not fall back to ordinary when the advance designation is absent or not yet in effect (T42)', () => {
-    const input = makeInput();
-    expect(finalizeScheduledShift({
-      ...input, source: { ...input.source, regime: 'monthly_variable', advanceDesignationRef: null },
-    })).toEqual({ status: 'missing_advance_designation' });
-    expect(finalizeScheduledShift({
-      ...input, publishedAtMinute: input.plan.startMinute + 1,
-      source: { ...input.source, regime: 'monthly_variable', advanceDesignationRef: 'late-roster' },
-    })).toEqual({ status: 'missing_advance_designation' });
+    const { input, proof } = makeDesignationFixture();
+    expect(finalizeScheduledShift(input)).toEqual({ status: 'missing_advance_designation' });
+    const late = { ...input, publishedAtMinute: input.plan.startMinute + 1 };
+    expect(finalizeScheduledShift(late, { ...proof, publishedAtMinute: late.publishedAtMinute }))
+      .toEqual({ status: 'missing_advance_designation' });
+  });
+
+  it('holds a raw nonblank reference even if entered one minute before the shift', () => {
+    const { input } = makeDesignationFixture();
+    const candidate = {
+      ...input, publishedAtMinute: input.plan.startMinute - 1,
+      source: { ...input.source, advanceDesignationRef: 'raw-reference' },
+    };
+    expect(finalizeScheduledShift(candidate)).toEqual({ status: 'missing_advance_designation' });
+  });
+
+  it('holds a trusted proof scoped to a different worker, shift, period, revision, publication time, or plan', () => {
+    const { input, proof } = makeDesignationFixture();
+    const mismatches = [
+      { ...proof, shiftId: 'other-shift' }, { ...proof, originalRevision: 'other-original' },
+      { ...proof, period: { ...proof.period, id: 'other-period' } },
+      { ...proof, period: { ...proof.period, endMinute: minute(31, 0) } },
+      { ...proof, sourceRevision: 'source-r3' }, { ...proof, settingsRevision: 'terms-r2' },
+      { ...proof, mode: 'weekday' as const },
+      { ...proof, publishedAtMinute: proof.publishedAtMinute - 1 },
+      { ...proof, plan: { ...proof.plan, workerId: 'other-worker' } },
+      { ...proof, plan: { ...proof.plan, endMinute: proof.plan.endMinute + 30 } },
+      { ...proof, plan: { ...proof.plan, breaks: [{ startMinute: minute(4, 15), endMinute: minute(4, 16) }] } },
+    ];
+    for (const wrong of mismatches) {
+      expect(finalizeScheduledShift(input, wrong)).toEqual({ status: 'missing_advance_designation' });
+    }
+  });
+
+  it('holds matching evidence outside its certified JST period', () => {
+    const { input, proof } = makeDesignationFixture();
+    const period = { ...proof.period, startMinute: minute(5, 0) };
+    expect(finalizeScheduledShift({ ...input, source: { ...input.source, period } }, { ...proof, period }))
+      .toEqual({ status: 'missing_advance_designation' });
   });
 
   it('retains dated reassign/cancel decisions and their before-and-after versions without altering the original', () => {
