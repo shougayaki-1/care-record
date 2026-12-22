@@ -11,7 +11,8 @@ export type FormerPublicationSelection = z.infer<typeof inputSchema>;
 const epoch = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const sqlEntitlementSchema = z.strictObject({
   grantVersion: epoch, releaseVersion: epoch, basisVersion: epoch,
-  accountVersion: epoch, incidentVersion: epoch.nullable(), untilExclusive: z.iso.date(),
+  accountVersion: epoch, actorAuthorityVersion: epoch, authorizationDate: z.iso.date(),
+  incidentVersion: epoch.nullable(), untilExclusive: z.iso.date(),
 });
 type Entitlement = z.infer<typeof sqlEntitlementSchema>;
 type Session = Readonly<{ actorId: string; sessionVersion: number }>;
@@ -41,6 +42,7 @@ function validMode(mode: Mode | null, organizationId: string): mode is Mode {
 function sameEntitlement(a: Entitlement, b: Entitlement): boolean {
   return a.grantVersion === b.grantVersion && a.releaseVersion === b.releaseVersion &&
     a.basisVersion === b.basisVersion && a.accountVersion === b.accountVersion &&
+    a.actorAuthorityVersion === b.actorAuthorityVersion && a.authorizationDate === b.authorizationDate &&
     a.incidentVersion === b.incidentVersion && a.untilExclusive === b.untilExclusive;
 }
 
@@ -74,7 +76,7 @@ export async function readFormerAttendancePublication(
     const finalSession = await deps.readLiveWebSession();
     const today = jstCivilDate(deps.now());
     if (deps.isEnabled() !== true || finalSession?.actorId !== session.actorId ||
-      finalSession.sessionVersion !== session.sessionVersion || today === null ||
+      finalSession.sessionVersion !== session.sessionVersion || today === null || today !== last.data.authorizationDate ||
       today >= last.data.untilExclusive) return unavailable;
     // Never serialize any account, employer, grant, release, or basis ID.
     return { status: 'available', viewUntilExclusive: last.data.untilExclusive };

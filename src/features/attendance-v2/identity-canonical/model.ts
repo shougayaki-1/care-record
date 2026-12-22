@@ -20,6 +20,7 @@ const receiptSchema = z.strictObject({
   scope: identityScopeSchema,
   personId: uuid,
   authorizationDate: date,
+  actorAuthorityVersion: version,
   incidentVersion: version.nullable(),
   actorId: uuid,
   legacyStaffId: uuid,
@@ -62,7 +63,7 @@ export function validateCanonicalIdentityReceipt(
     receipt.employer.id !== scope.employerId || receipt.staff.id !== scope.staffId ||
     receipt.employment.id !== scope.employmentContractId ||
     receipt.payroll.id !== scope.payrollContractId ||
-    receipt.assignment.id !== scope.assignmentId) return unavailable;
+    receipt.assignment.id !== scope.assignmentId || receipt.actorAuthorityVersion < receipt.account.version) return unavailable;
   if (components.some(key => {
     const stamp = receipt[key];
     const day = key === 'account' ? authorizationDate : scope.date;
@@ -75,7 +76,8 @@ export function validateCanonicalIdentityReceipt(
 export function sameCanonicalIdentity(a: CanonicalIdentityReceipt, b: CanonicalIdentityReceipt): boolean {
   return sameScope(a.scope, b.scope) && a.personId === b.personId &&
     a.actorId === b.actorId && a.legacyStaffId === b.legacyStaffId &&
-    a.authorizationDate === b.authorizationDate && a.incidentVersion === b.incidentVersion &&
+    a.authorizationDate === b.authorizationDate && a.actorAuthorityVersion === b.actorAuthorityVersion &&
+    a.incidentVersion === b.incidentVersion &&
     components.every(k => a[k].id === b[k].id && a[k].version === b[k].version &&
       a[k].from === b[k].from && a[k].until === b[k].until &&
       a[k].registeredAt === b[k].registeredAt && a[k].approvedAt === b[k].approvedAt);

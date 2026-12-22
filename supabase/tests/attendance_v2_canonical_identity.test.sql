@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(41);
+select plan(48);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
@@ -211,7 +211,15 @@ select is(pg_temp.former509(1,31,51,22)->>'untilExclusive',(pg_temp.today509()+3
 select ok(pg_temp.read509(3,32,52,83,62,72,21,pg_temp.today509()) is not null
  and pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()) is null,
   'A12 retirement only revokes business eligibility in the ended employer');
+-- Same actor in both employers has independent pins.
+insert into private.attendance_v2_identity_revisions (
+ kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
+values ('account',pg_temp.i509(96),pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(22),'approved',pg_temp.today509()-3,
+ now()-interval '3 days',now()-interval '3 days',pg_temp.i509(23),pg_temp.i509(172));
 -- An incorrect simultaneous actor link cannot be hidden by a staff selector.
+create temp table prev_actor509 as select
+ private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22)) as proof,
+ private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(22)) as independent;
 insert into private.attendance_v2_identity_people
 values (pg_temp.i509(42),now()-interval '120 days',now()-interval '100 days',pg_temp.i509(23),pg_temp.i509(163));
 insert into private.attendance_v2_identity_staff
@@ -230,8 +238,37 @@ select ok(pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509()-6) is null,
 select ok(pg_temp.former509(1,31,51,22) is null, 'same-employer actor ambiguity rejects former viewing');
 select throws_ok($$select pg_temp.submit509(51,22,167)$$, '23514',
   'former worker correction request not eligible', 'same-employer actor ambiguity rejects correction admission');
-select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(21)) is not null,
+select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(22)) is not null,
   'guard does not scan or modify affiliation outside the selected employer');
+insert into private.attendance_v2_identity_revisions (
+ kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,effective_until,now(),now(),pg_temp.i509(23),pg_temp.i509(168),version
+from private.attendance_v2_identity_revisions where kind='account' and entity_id=pg_temp.i509(94);
+select ok(
+  private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22))->>'accountVersion'
+    = (select proof->>'accountVersion' from prev_actor509)
+  and (private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22))->>'actorAuthorityVersion')::bigint
+    > (select (proof->>'actorAuthorityVersion')::bigint from prev_actor509),
+  'ABA: original valid link restored but actor authority version is fresh');
+select is(private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(22))->>'authorizationDate',
+  pg_temp.today509()::text, 'private anti-self proof pins current database JST date');
+select is(private.resolve_attendance_v2_identity_person(pg_temp.i509(32),pg_temp.i509(52),pg_temp.i509(22)),
+  (select independent from prev_actor509), 'other employer shared account keeps its independent evidence');
+select ok(pg_temp.former509(1,31,51,22) is null, 'earlier former grant does not revive after repairing ambiguous actor');
+select throws_ok($$select pg_temp.submit509(51,22,169)$$,'23514',
+ 'former worker correction request not eligible','earlier correction grant does not revive after repairing ambiguous actor');
+select throws_ok($$insert into private.attendance_v2_identity_revisions
+ (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
+ values ('account',pg_temp.i509(95),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23),'approved',pg_temp.today509()+1,
+   now(),now()+interval '1 day',pg_temp.i509(22),pg_temp.i509(170))$$,
+ '23514','account approval is not yet attested','future approval cannot silently activate an unchanged high-water version');
+insert into private.attendance_v2_identity_revisions
+ (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
+values ('account',pg_temp.i509(95),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23),'approved',pg_temp.today509()+1,
+  now(),now(),pg_temp.i509(22),pg_temp.i509(171));
+select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23)) is null
+  and exists (select 1 from private.attendance_v2_identity_actor_account(pg_temp.i509(31),pg_temp.i509(23),now(),pg_temp.today509()+1)),
+  'approved future effective date is separately modeled; current JST receipt does not see it early');
 select ok((select bool_and(c.relrowsecurity and c.relforcerowsecurity and
  not pg_catalog.has_table_privilege(r.oid,c.oid,'SELECT')) from pg_catalog.pg_class c
  join pg_catalog.pg_namespace n on c.relnamespace=n.oid cross join pg_catalog.pg_roles r

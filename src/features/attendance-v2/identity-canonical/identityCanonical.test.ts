@@ -14,7 +14,7 @@ function fixture(): CanonicalIdentityReceipt {
     scope: { organizationId: id(1), employerId: id(2), staffId: id(3), employmentContractId: id(4),
       payrollContractId: id(5), assignmentId: id(6), date: '2026-10-01' },
     employer: stamp(2), staff: stamp(3), employment: stamp(4), payroll: stamp(5), assignment: stamp(6), account: stamp(7),
-    personId: id(8), actorId: id(9), legacyStaffId: id(10), authorizationDate: '2026-10-01', incidentVersion: null,
+    personId: id(8), actorId: id(9), legacyStaffId: id(10), authorizationDate: '2026-10-01', actorAuthorityVersion: 27, incidentVersion: null,
   };
 }
 const clock = () => new Date('2026-09-30T16:00:00Z');
@@ -53,6 +53,8 @@ describe('canonical identity boundary', () => {
     const r = fixture();
     const changes = [
       { ...r, incidentVersion: 51 },
+      { ...r, actorAuthorityVersion: 51 },
+      { ...r, authorizationDate: '2026-10-02' },
       { ...r, assignment: { ...r.assignment, version: 51 } },
       { ...r, account: { ...r.account, version: 51 } },
       { ...r, employer: { ...r.employer, version: 51 } },
@@ -166,7 +168,7 @@ describe('former viewer server projection', () => {
   function fixtureRead() {
     const scope = { organizationId: id(1), employerId: id(7), staffId: id(3), releaseId: id(9), resultVersion: 101 };
     const evidence = { grantVersion: 5, releaseVersion: 8, basisVersion: 15, accountVersion: 19,
-      incidentVersion: null, untilExclusive: '2026-10-02' };
+      actorAuthorityVersion: 23, authorizationDate: '2026-10-01', incidentVersion: null, untilExclusive: '2026-10-02' };
     const session = { actorId: id(17), sessionVersion: 6 };
     const mode = { organizationId: scope.organizationId, name: 'formal' as const, version: 31 };
     const d = {
@@ -190,6 +192,14 @@ describe('former viewer server projection', () => {
     });
     expect(await readFormerAttendancePublication(scope, d)).toEqual({ status: 'unavailable' });
     expect(d.readLiveWebSession).toHaveBeenCalledTimes(3);
+  });
+  it('rejects receipt reuse after differing authority generation or a crossed JST date', async () => {
+    const { d, evidence, scope } = fixtureRead();
+    d.readEntitlement.mockResolvedValueOnce(evidence)
+      .mockResolvedValueOnce({ ...evidence, actorAuthorityVersion: evidence.actorAuthorityVersion + 100 });
+    expect((await readFormerAttendancePublication(scope, d)).status).toBe('unavailable');
+    d.now = () => new Date('2026-09-29T15:00:00Z');
+    expect((await readFormerAttendancePublication(scope, d)).status).toBe('unavailable');
   });
   it('denies OFF/expired/disabling and loss of receipt before projection', async () => {
     const { d, evidence, mode, scope } = fixtureRead();

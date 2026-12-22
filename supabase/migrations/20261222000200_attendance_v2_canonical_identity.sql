@@ -129,6 +129,7 @@ create table private.attendance_v2_identity_former_grants (
   staff_id uuid not null,
   actor_id uuid not null,
   account_version bigint not null references private.attendance_v2_identity_revisions(version),
+  actor_authority_version bigint not null references private.attendance_v2_identity_revisions(version),
   ended_employment_version bigint not null references private.attendance_v2_identity_revisions(version),
   first_former_date date not null,
   viewer_days integer not null default 90 check (viewer_days > 0),
@@ -217,6 +218,11 @@ begin
   end if;
   new.version := pg_catalog.nextval('private.attendance_v2_identity_version'::regclass);
   if tg_table_name = 'attendance_v2_identity_revisions' then
+    -- Approval is attested evidence, not a scheduled business-effective date.
+    -- A newly apparent approval must correspond to an append event and new pin.
+    if new.kind = 'account' and new.approved_at > pg_catalog.clock_timestamp() then
+      raise check_violation using message = 'account approval is not yet attested';
+    end if;
     if new.replaces_version is not null then
       select * into prev_revision from private.attendance_v2_identity_revisions where version = new.replaces_version;
       if not found or (new.kind, new.entity_id, new.employer_id, new.staff_id,
@@ -262,6 +268,19 @@ begin
       raise check_violation using message = 'invalid sealed identity scope';
     end if;
   elsif tg_table_name = 'attendance_v2_identity_former_grants' then
+    -- Bind explicit issue/reissue to the current authority generation, not a
+    -- caller-supplied epoch. Revocation also needs to work during ambiguity.
+    new.actor_authority_version := private.attendance_v2_identity_actor_version(new.employer_id,new.actor_id);
+    if new.revoked_at is null and not exists (
+      select 1 from (
+        select pg_catalog.clock_timestamp() as at
+      ) c cross join lateral private.attendance_v2_identity_actor_account(
+        new.employer_id,new.actor_id,c.at,(c.at at time zone 'Asia/Tokyo')::date
+      ) a
+      where a.staff_id = new.staff_id and a.version = new.account_version
+    ) then
+      raise check_violation using message = 'former worker identity is not current';
+    end if;
     if not exists (
       select 1 from private.attendance_v2_identity_revisions a, private.attendance_v2_identity_revisions e
       where a.version = new.account_version and a.kind = 'account' and a.state = 'approved'
@@ -301,6 +320,7 @@ begin
         and (g.organization_id, g.employer_id, g.staff_id, g.actor_id) =
           (new.organization_id, new.employer_id, new.staff_id, new.actor_id)
         and g.granted_at <= new.submitted_at and g.revoked_at is null
+        and g.actor_authority_version = private.attendance_v2_identity_actor_version(g.employer_id,g.actor_id)
         and g.business_revoked_at <= new.submitted_at and new.target_until <= g.first_former_date
         and (new.submitted_at at time zone 'Asia/Tokyo')::date >= g.correction_from
         and (new.submitted_at at time zone 'Asia/Tokyo')::date < g.correction_until
@@ -429,6 +449,14 @@ language sql stable security invoker set search_path = '' as $$
   select * from matched where (select pg_catalog.count(*) from matched) = 1;
 $$;
 
+-- Both conflict and later removal of an account link force a new generation
+-- of evidence for this exact actor/employer, even if its original link survives.
+create function private.attendance_v2_identity_actor_version(p_employer uuid, p_actor uuid)
+returns bigint language sql stable security invoker set search_path = '' as $$
+  select pg_catalog.max(r.version) from private.attendance_v2_identity_revisions r
+  where r.kind = 'account' and (r.employer_id,r.actor_id) = (p_employer,p_actor);
+$$;
+
 create function private.attendance_v2_identity_stamp(p private.attendance_v2_identity_revisions)
 returns jsonb language sql immutable strict security invoker set search_path = '' as $$
   select pg_catalog.jsonb_build_object('id', p.entity_id, 'version', p.version,
@@ -466,7 +494,9 @@ returns jsonb language sql volatile security invoker set search_path = '' as $$
       lateral private.attendance_v2_identity_live_revisions(p_employer, p_staff, c.at) r
     where r.effective_from <= c.today and (r.effective_until is null or r.effective_until > c.today)
   ), proof as (
-    select p_actor actor_id, s.person_id, account.version account_version, x.version incident_version
+    select p_actor actor_id, s.person_id, account.version account_version,
+      private.attendance_v2_identity_actor_version(p_employer,p_actor) actor_authority_version,
+      c.today, x.version incident_version
     from clock c
     join private.attendance_v2_identity_staff s on (s.employer_id,s.staff_id) = (p_employer,p_staff)
     join lateral private.attendance_v2_identity_actor_account(p_employer,p_actor,c.at,c.today) account
@@ -478,7 +508,8 @@ returns jsonb language sql volatile security invoker set search_path = '' as $$
       and exists (select 1 from auth.users u where u.id = p_actor)
   )
   select pg_catalog.jsonb_build_object('actorId', actor_id, 'personId', person_id,
-    'accountVersion', account_version, 'incidentVersion', incident_version)
+    'accountVersion', account_version, 'actorAuthorityVersion', actor_authority_version,
+    'authorizationDate', pg_catalog.to_char(today, 'YYYY-MM-DD'), 'incidentVersion', incident_version)
   from proof where (select pg_catalog.count(*) from proof) = 1;
 $$;
 
@@ -511,6 +542,7 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     ),
     'personId', s.person_id, 'actorId', p_actor, 'legacyStaffId', a.legacy_staff_id,
     'authorizationDate', pg_catalog.to_char(c.auth_date, 'YYYY-MM-DD'),
+    'actorAuthorityVersion', private.attendance_v2_identity_actor_version(p_employer,p_actor),
     'incidentVersion', x.version,
     'employer', private.attendance_v2_identity_stamp(row(er.*)::private.attendance_v2_identity_revisions),
     'staff', private.attendance_v2_identity_stamp(row(sr.*)::private.attendance_v2_identity_revisions),
@@ -551,7 +583,7 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
       lateral private.attendance_v2_identity_live_revisions(p_employer, p_staff, c.at) r
   ), candidate as (
     select g.version grant_version, r.version release_version, b.version basis_version,
-      g.account_version, x.version incident_version,
+      g.account_version, g.actor_authority_version, x.version incident_version,
       case when g.extension_approved_at <= c.at then g.extension_until else
         g.first_former_date + g.viewer_days end until_exclusive,
       c.today
@@ -571,6 +603,7 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     ) x
     where not x.blocked and c.today >= g.first_former_date and g.business_revoked_at <= c.at
       and g.granted_at <= c.at and g.revoked_at is null
+      and g.actor_authority_version = private.attendance_v2_identity_actor_version(g.employer_id,g.actor_id)
       and r.released_at <= c.at and r.revoked_at is null
       and r.incident_version is not distinct from x.version
       and 2 = (
@@ -590,7 +623,8 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
   )
   select pg_catalog.jsonb_build_object(
     'grantVersion', grant_version, 'releaseVersion', release_version, 'basisVersion', basis_version,
-    'accountVersion', account_version, 'incidentVersion', incident_version,
+    'accountVersion', account_version, 'actorAuthorityVersion', actor_authority_version,
+    'authorizationDate', pg_catalog.to_char(today, 'YYYY-MM-DD'), 'incidentVersion', incident_version,
     'untilExclusive', pg_catalog.to_char(until_exclusive, 'YYYY-MM-DD')
   )
   from available where (select pg_catalog.count(*) from candidate) = 1;
@@ -598,6 +632,7 @@ $$;
 
 revoke all on function private.attendance_v2_identity_live_revisions(uuid,uuid,timestamptz),
   private.attendance_v2_identity_actor_account(uuid,uuid,timestamptz,date),
+  private.attendance_v2_identity_actor_version(uuid,uuid),
   private.attendance_v2_identity_stamp(private.attendance_v2_identity_revisions),
   private.attendance_v2_identity_incident_state(uuid,uuid,date,date,timestamptz),
   private.resolve_attendance_v2_identity_person(uuid,uuid,uuid),
