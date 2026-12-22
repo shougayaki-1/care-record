@@ -122,6 +122,32 @@ describe('resolveActualSourceEvidence (#288)', () => {
     });
   });
 
+  it.each([
+    { state: 'confirmed', startSecond: { invalid: true }, endSecond: 21_600 },
+    { state: 'estimated', startSecond: 21_600, endSecond: '28800', basis: 'recorded_gap_candidate' },
+    { state: 'confirmed', startSecond: 0, endSecond: undefined },
+    { state: 'confirmed', startSecond: Number.NaN, endSecond: 21_600 },
+    { state: 'unplaced', reason: 'missing_endpoint', reportedSeconds: { invalid: true } },
+    { state: 'unplaced', reason: 'missing_endpoint', reportedSeconds: -1 },
+  ])('does not expose malformed endpoint or duration evidence: %o', malformed => {
+    const bad: Fact = { ...clock, evidence: [malformed as ActualWorkEvidence] };
+    expect(resolveActualSourceEvidence(true, expected, { ...observation, facts: [bad] }))
+      .toEqual({ state: 'held', reason: 'invalid_source_evidence' });
+  });
+
+  it('preserves an explicitly unknown endpoint alongside known work without inventing time', () => {
+    const observed: Fact = { ...clock, evidence: [
+      { state: 'confirmed', startSecond: 0, endSecond: 21_600 },
+      { state: 'unplaced', reason: 'missing_endpoint' },
+    ] };
+    expect(resolveActualSourceEvidence(true, expected, { ...observation, facts: [observed] })).toMatchObject({
+      state: 'review_candidate', candidate: {
+        state: 'incomplete', confirmedSeconds: 21_600, estimatedSeconds: null, predictedSeconds: null,
+        selectedFacts: [{ evidence: observed.evidence }], reasons: ['unplaced_evidence'],
+      },
+    });
+  });
+
   it('holds sparse evidence arrays or other unversioned source material', () => {
     const sparse = [...clock.evidence] as ActualWorkEvidence[];
     sparse.length += 1;

@@ -2,6 +2,7 @@ import {
   buildActualCandidate,
   type ActualCandidateInput,
   type ActualSourceFact,
+  type ActualWorkEvidence,
   type ActualWorkScope,
   type SourceMode,
 } from './actualSource';
@@ -63,17 +64,32 @@ function isSourceMode(value: SourceMode): boolean {
   return value === 'clock' || value === 'care_records' || value === 'manual';
 }
 
-function validFact(fact: ScopedFact): boolean {
-  if (!kinds.includes(fact.kind) || !versioned(fact.id) || !versioned(fact.revision)
-    || !Array.isArray(fact.evidence)) return false;
-  for (const item of fact.evidence) {
-    if (!item || !(item.state === 'confirmed'
-      || (item.state === 'estimated' && item.basis === 'recorded_gap_candidate')
-      || (item.state === 'unplaced' && (item.reason === 'interval_not_established' || item.reason === 'missing_endpoint')))) {
-      return false;
+function snapshotValidEvidence(input: readonly ActualWorkEvidence[]): ActualWorkEvidence[] | null {
+  if (!Array.isArray(input)) return null;
+  const snapshot: ActualWorkEvidence[] = [];
+  for (const item of input) {
+    if (!item) return null;
+    const { state } = item;
+    if (state === 'confirmed' || state === 'estimated') {
+      const { startSecond, endSecond } = item;
+      if (!Number.isSafeInteger(startSecond) || !Number.isSafeInteger(endSecond)) return null;
+      if (state === 'confirmed') {
+        snapshot.push({ state, startSecond, endSecond });
+      } else {
+        const { basis } = item;
+        if (basis !== 'recorded_gap_candidate') return null;
+        snapshot.push({ state, startSecond, endSecond, basis });
+      }
+    } else if (state === 'unplaced') {
+      const { reason, reportedSeconds } = item;
+      if (reason !== 'interval_not_established' && reason !== 'missing_endpoint') return null;
+      if (reportedSeconds !== undefined && (!Number.isSafeInteger(reportedSeconds) || reportedSeconds < 0)) return null;
+      snapshot.push({ state, reason, ...(reportedSeconds === undefined ? {} : { reportedSeconds }) });
+    } else {
+      return null;
     }
   }
-  return true;
+  return snapshot;
 }
 
 function workScope({ employer, worker, work }: ScopedWork): ActualWorkScope {
@@ -114,8 +130,13 @@ export function resolveActualSourceEvidence(
   const facts: ActualSourceFact[] = [];
   for (const fact of read.facts) {
     if (!fact || !sameScope(expected.scope, fact.scope)) return { state: 'held', reason: 'scope_mismatch' };
-    if (!validFact(fact)) return { state: 'held', reason: 'invalid_source_evidence' };
-    facts.push({ kind: fact.kind, id: fact.id, revision: fact.revision, scope: workScope(fact.scope), evidence: fact.evidence });
+    const { kind, id, revision, evidence: suppliedEvidence } = fact;
+    if (!kinds.includes(kind) || !versioned(id) || !versioned(revision)) {
+      return { state: 'held', reason: 'invalid_source_evidence' };
+    }
+    const evidence = snapshotValidEvidence(suppliedEvidence);
+    if (!evidence) return { state: 'held', reason: 'invalid_source_evidence' };
+    facts.push({ kind, id, revision, scope: workScope(fact.scope), evidence });
   }
 
   return {
