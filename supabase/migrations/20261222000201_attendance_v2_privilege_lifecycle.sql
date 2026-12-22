@@ -48,7 +48,7 @@ create table private.attendance_v2_privilege_decisions (
   actor_staff_id uuid not null,
   actor_person_id uuid not null references private.attendance_v2_identity_people(person_id),
   actor_account_version bigint not null references private.attendance_v2_identity_revisions(version),
-  actor_authority_version bigint not null references private.attendance_v2_identity_revisions(version),
+  actor_authority_version bigint not null,
   actor_incident_version bigint references private.attendance_v2_identity_incidents(version),
   binding_version bigint not null references private.attendance_v2_privilege_bindings(version),
   expected_inventory_version bigint,
@@ -57,7 +57,7 @@ create table private.attendance_v2_privilege_decisions (
   target_staff_id uuid not null,
   target_person_id uuid not null references private.attendance_v2_identity_people(person_id),
   target_account_version bigint not null references private.attendance_v2_identity_revisions(version),
-  target_authority_version bigint not null references private.attendance_v2_identity_revisions(version),
+  target_authority_version bigint not null,
   target_incident_version bigint references private.attendance_v2_identity_incidents(version),
   subject_person_id uuid references private.attendance_v2_identity_people(person_id),
   operation text check (operation in ('read-office-settings','attendance-view-own','attendance-view-detail',
@@ -73,7 +73,7 @@ create table private.attendance_v2_privilege_decisions (
   foreign key (employer_id,actor_staff_id) references private.attendance_v2_identity_staff(employer_id,staff_id),
   foreign key (employer_id,target_staff_id) references private.attendance_v2_identity_staff(employer_id,staff_id),
   check (actor_id <> target_actor_id and actor_person_id <> target_person_id),
-  check (actor_authority_version>=actor_account_version and target_authority_version>=target_account_version)
+  check (actor_authority_version between 1 and 9007199254740991 and target_authority_version between 1 and 9007199254740991)
 );
 
 -- Immutable version per transition; a revocation retains its original full
@@ -90,7 +90,7 @@ create table private.attendance_v2_privilege_events (
   holder_person_id uuid not null references private.attendance_v2_identity_people(person_id),
   holder_staff_id uuid not null,
   holder_account_version bigint not null references private.attendance_v2_identity_revisions(version),
-  holder_authority_version bigint not null references private.attendance_v2_identity_revisions(version),
+  holder_authority_version bigint not null,
   holder_incident_version bigint references private.attendance_v2_identity_incidents(version),
   subject_person_id uuid references private.attendance_v2_identity_people(person_id),
   operation text,
@@ -108,7 +108,7 @@ create table private.attendance_v2_privilege_events (
   recorded_at timestamptz not null,
   foreign key (employer_id,holder_staff_id) references private.attendance_v2_identity_staff(employer_id,staff_id),
   check (issued_by_person_id <> holder_person_id),
-  check (holder_authority_version>=holder_account_version),
+  check (holder_authority_version between 1 and 9007199254740991),
   check ((kind='responsible' and operation is null and relation is null and subject_person_id is null and basis_version is null and ratifies_grant_version is null)
     or (kind in ('delegation','grant','ratification','exception') and operation is not null and relation is not null and basis_version is not null
       and (kind='ratification') = (ratifies_grant_version is not null))),
@@ -177,40 +177,83 @@ create trigger attendance_v2_privilege_decisions_append_only before update or de
   on private.attendance_v2_privilege_decisions for each row execute function private.attendance_v2_privilege_immutable();
 create trigger attendance_v2_privilege_events_append_only before update or delete
   on private.attendance_v2_privilege_events for each row execute function private.attendance_v2_privilege_immutable();
+create trigger attendance_v2_privilege_bindings_no_truncate before truncate
+  on private.attendance_v2_privilege_bindings for each statement execute function private.attendance_v2_privilege_immutable();
+create trigger attendance_v2_privilege_decisions_no_truncate before truncate
+  on private.attendance_v2_privilege_decisions for each statement execute function private.attendance_v2_privilege_immutable();
+create trigger attendance_v2_privilege_events_no_truncate before truncate
+  on private.attendance_v2_privilege_events for each statement execute function private.attendance_v2_privilege_immutable();
 create trigger attendance_v2_privilege_bindings_revision before insert
   on private.attendance_v2_privilege_bindings for each row execute function private.attendance_v2_privilege_binding_epoch();
 
 -- Exactly one immutable current row; callers must use the lock shared with
 -- identity appenders/mode/privilege publishers when using this to make decisions.
-create function private.attendance_v2_privilege_current_event(p_version bigint)
+create function private.attendance_v2_privilege_current_event(p_version bigint,p_at timestamptz)
 returns private.attendance_v2_privilege_events language sql stable security invoker set search_path = '' as $$
   select e.* from private.attendance_v2_privilege_events e
   where e.version=p_version and e.active and not exists (
     select 1 from private.attendance_v2_privilege_events n where n.replaces_version=e.version)
-  and (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date >= e.valid_from
-  and (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date < e.valid_until;
+  and (p_at at time zone 'Asia/Tokyo')::date >= e.valid_from
+  and (p_at at time zone 'Asia/Tokyo')::date < e.valid_until;
 $$;
 
-create function private.attendance_v2_privilege_binding_is_current(p_version bigint)
+create function private.attendance_v2_privilege_binding_is_current(p_version bigint,p_at timestamptz)
 returns boolean language sql stable security invoker set search_path = '' as $$
   select exists(
     select 1 from private.attendance_v2_privilege_bindings b where b.version=p_version and b.active
     and not exists(select 1 from private.attendance_v2_privilege_bindings n where n.replaces_version=b.version)
-    and (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date>=b.valid_from
-    and (pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date<b.valid_until
+    and (p_at at time zone 'Asia/Tokyo')::date>=b.valid_from
+    and (p_at at time zone 'Asia/Tokyo')::date<b.valid_until
     and (b.binding_kind='office-settings' or (
       select pg_catalog.count(*) = (case when b.payroll_version is null then 2 else 3 end)
-      from private.attendance_v2_identity_live_revisions(b.employer_id,b.staff_id,pg_catalog.statement_timestamp()) a
+      from private.attendance_v2_identity_live_revisions(b.employer_id,b.staff_id,p_at) a
       where a.version in (b.assignment_version,b.employment_version,b.payroll_version)
-        and a.effective_from<=(pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date
-        and (a.effective_until is null or a.effective_until>(pg_catalog.statement_timestamp() at time zone 'Asia/Tokyo')::date)
+        and a.effective_from<=(p_at at time zone 'Asia/Tokyo')::date
+        and (a.effective_until is null or a.effective_until>(p_at at time zone 'Asia/Tokyo')::date)
     ))
   );
 $$;
 
 revoke all on function private.attendance_v2_privilege_immutable(), private.attendance_v2_privilege_binding_epoch(),
-  private.attendance_v2_privilege_current_event(bigint), private.attendance_v2_privilege_binding_is_current(bigint)
+  private.attendance_v2_privilege_current_event(bigint,timestamptz), private.attendance_v2_privilege_binding_is_current(bigint,timestamptz)
   from public, anon, authenticated, service_role, mcp_import;
+
+-- Preserve the existing active-session gate, and match the scoped session
+-- row under the lock (no role or bearer token fallback). The second fresh wall
+-- check only vetoes; it cannot approve different authority.
+create function private.attendance_v2_privilege_lock_session()
+returns boolean language plpgsql security invoker set search_path = '' as $$
+declare v_count integer;
+begin
+  if auth.uid() is null or auth.role() is distinct from 'authenticated' or (auth.jwt()->>'client_id') is not null
+    or not private.is_session_active() then return false; end if;
+  perform 1 from public.user_session_activity s
+    where s.user_id=auth.uid() and s.auth_session_id=auth.jwt()->>'session_id' and s.revoked_at is null for share;
+  get diagnostics v_count = row_count;
+  return v_count=1;
+end
+$$;
+create function private.attendance_v2_privilege_session_at(p_at timestamptz)
+returns boolean language sql volatile security invoker set search_path = '' as $$
+  select auth.uid() is not null and auth.role()='authenticated' and (auth.jwt()->>'client_id') is null
+    and private.is_session_active() and exists (
+      select 1 from public.user_session_activity s where s.user_id=auth.uid()
+      and s.auth_session_id=auth.jwt()->>'session_id' and s.revoked_at is null
+      and s.last_activity>=p_at-interval '24 hours' and s.absolute_expires_at>p_at);
+$$;
+
+create function private.attendance_v2_privilege_use_kind(p_operation text,p_relation text)
+returns boolean language sql immutable security invoker set search_path = '' as $$
+  select coalesce(case p_operation
+    when 'read-office-settings' then p_relation='office'
+    when 'attendance-view-own' then p_relation='own'
+    when 'attendance-request-own-correction' then p_relation='own'
+    when 'attendance-view-detail' then p_relation='other'
+    else p_operation in ('attendance-approve','attendance-finalize','payroll-finalize','payroll-simulate',
+      'payroll-view-simulation','payroll-export-formal','payroll-retrieve-output','recalculate')
+      and p_relation in ('own','other')
+  end,false);
+$$;
 
 -- Scoped #509 resolver, independently of an actor's requested privilege.
 create function private.attendance_v2_privilege_actor_is_current(
@@ -256,17 +299,21 @@ declare
   v_active_responsible bigint;
   v_now timestamptz;
   v_today date;
+  v_finish timestamptz;
   v_end boolean;
 begin
   -- Separate volatile SQL statements after lock acquisition get a current
   -- READ COMMITTED snapshot; a pre-existing REPEATABLE READ snapshot is not fresh.
   if pg_catalog.current_setting('transaction_isolation')<>'read committed' then
-    raise exception using errcode='23514',message='attendance privilege transition unavailable';
+    raise exception using errcode='25001',message='attendance privilege transition unavailable';
   end if;
   perform 1 from private.attendance_v2_identity_employers e where e.employer_id=new.employer_id for no key update;
   if not found then raise exception using errcode='23514',message='attendance privilege transition unavailable'; end if;
   select c.mode,c.state_version into v_mode,v_mode_version from private.attendance_v2_office_controls c
     where c.organization_id=new.organization_id for share;
+  if not private.attendance_v2_privilege_lock_session() then
+    raise exception using errcode='23514',message='attendance privilege transition unavailable';
+  end if;
   v_now := pg_catalog.clock_timestamp();
   v_today := (v_now at time zone 'Asia/Tokyo')::date;
   select * into d from private.attendance_v2_privilege_decisions e where e.decision_id=new.decision_id;
@@ -274,8 +321,7 @@ begin
   v_end := d.action in ('end-responsible','revoke-delegation','revoke-grant','revoke-exception');
   -- Stop must reject issuance, but removing privileges must remain possible.
   if v_mode_version is null or new.mode_version is distinct from v_mode_version or (not v_end and v_mode<>'formal')
-    or auth.uid() is distinct from d.actor_id or auth.role() is distinct from 'authenticated'
-    or (auth.jwt()->>'client_id') is not null or not private.is_session_active()
+    or auth.uid() is distinct from d.actor_id or not private.attendance_v2_privilege_session_at(v_now)
     or (d.organization_id,d.employer_id,d.target_record_id,d.target_actor_id,d.target_person_id,d.target_staff_id,
       d.target_account_version,d.target_authority_version,d.target_incident_version,d.subject_person_id,d.operation,d.relation,d.binding_version,d.actor_person_id)
       is distinct from (new.organization_id,new.employer_id,new.record_id,new.holder_actor_id,new.holder_person_id,new.holder_staff_id,
@@ -288,7 +334,7 @@ begin
   end if;
   select * into b from private.attendance_v2_privilege_bindings q where q.version=new.binding_version;
   if not found or (b.organization_id,b.employer_id) is distinct from (new.organization_id,new.employer_id)
-    or (not v_end and (not private.attendance_v2_privilege_binding_is_current(new.binding_version)
+    or (not v_end and (not private.attendance_v2_privilege_binding_is_current(new.binding_version,v_now)
       or new.scope_from<b.valid_from or new.scope_until>b.valid_until or new.valid_from<v_today
       or new.valid_from<b.valid_from or new.valid_until>b.valid_until))
     or (not v_end and new.kind<>'responsible' and (
@@ -329,26 +375,31 @@ begin
       or (d.action='recover' and (v_marker is null or v_active_responsible<>0 or new.replaces_version is not null))
       or (d.action='replace' and (v_active_responsible<>1 or old_event.version is null or old_event.holder_person_id=new.holder_person_id
         or old_event.holder_person_id is distinct from d.actor_person_id
-        or (private.attendance_v2_privilege_current_event(old_event.version)).version is null))
+        or (private.attendance_v2_privilege_current_event(old_event.version,v_now)).version is null))
       or d.action not in ('initial','recover','replace') then
       raise exception using errcode='23514',message='attendance privilege transition unavailable';
     end if;
   else
-    if new.replaces_version is not null
+    if new.replaces_version is not null or not private.attendance_v2_privilege_use_kind(new.operation,new.relation)
       or new.kind is distinct from (case d.action when 'delegate' then 'delegation' when 'issue' then 'grant'
         when 'ratify' then 'ratification' when 'exception' then 'exception' end) then
       raise exception using errcode='23514',message='attendance privilege transition unavailable';
     end if;
-    issuer := private.attendance_v2_privilege_current_event(new.basis_version);
-    if issuer.version is null or (issuer.organization_id,issuer.employer_id,issuer.holder_actor_id,issuer.holder_person_id)
-      is distinct from (new.organization_id,new.employer_id,d.actor_id,d.actor_person_id)
+    issuer := private.attendance_v2_privilege_current_event(new.basis_version,v_now);
+    if issuer.version is null or (issuer.organization_id,issuer.employer_id,issuer.holder_actor_id,issuer.holder_person_id,
+      issuer.holder_staff_id,issuer.holder_account_version,issuer.holder_authority_version,issuer.holder_incident_version)
+      is distinct from (new.organization_id,new.employer_id,d.actor_id,d.actor_person_id,d.actor_staff_id,
+        d.actor_account_version,d.actor_authority_version,d.actor_incident_version)
+      or not private.attendance_v2_privilege_actor_is_current(issuer.employer_id,issuer.holder_staff_id,issuer.holder_actor_id,
+        issuer.holder_person_id,issuer.holder_account_version,issuer.holder_authority_version,issuer.holder_incident_version,v_today)
       or new.valid_from<issuer.valid_from or new.valid_until>issuer.valid_until
       or issuer.holder_person_id=new.holder_person_id then
       raise exception using errcode='23514',message='attendance privilege transition unavailable';
     end if;
     if issuer.kind='delegation' and new.kind='grant' then
-      responsible := private.attendance_v2_privilege_current_event(issuer.basis_version);
+      responsible := private.attendance_v2_privilege_current_event(issuer.basis_version,v_now);
       if responsible.version is null or responsible.kind<>'responsible' or responsible.holder_person_id=new.holder_person_id
+        or (responsible.organization_id,responsible.employer_id) is distinct from (new.organization_id,new.employer_id)
         or (issuer.binding_version,issuer.operation,issuer.relation,issuer.subject_person_id)
           is distinct from (new.binding_version,new.operation,new.relation,new.subject_person_id)
         or new.scope_from<issuer.scope_from or new.scope_until>issuer.scope_until
@@ -365,13 +416,18 @@ begin
       raise exception using errcode='23514',message='attendance privilege transition unavailable';
     end if;
     if new.kind='ratification' then
-      ratified := private.attendance_v2_privilege_current_event(new.ratifies_grant_version);
+      ratified := private.attendance_v2_privilege_current_event(new.ratifies_grant_version,v_now);
       select * into original_delegation from private.attendance_v2_privilege_events t where t.version=ratified.basis_version;
       if ratified.version is null or ratified.kind<>'grant' or original_delegation.kind is distinct from 'delegation'
         or original_delegation.holder_person_id=d.actor_person_id
         or not private.attendance_v2_privilege_same_authority(ratified,new)
       then raise exception using errcode='23514',message='attendance privilege transition unavailable'; end if;
     end if;
+  end if;
+  v_finish := pg_catalog.clock_timestamp();
+  if (v_finish at time zone 'Asia/Tokyo')::date<>v_today or v_finish>=d.expires_at
+    or not private.attendance_v2_privilege_session_at(v_finish) then
+    raise exception using errcode='23514',message='attendance privilege transition unavailable';
   end if;
   new.version := pg_catalog.nextval('private.attendance_v2_privilege_version');
   new.recorded_at := v_now;
@@ -398,7 +454,8 @@ create trigger attendance_v2_privilege_event_transition before insert
 create trigger attendance_v2_privilege_event_audit after insert
   on private.attendance_v2_privilege_events for each row execute function private.attendance_v2_privilege_append_audit();
 
-revoke all on function private.attendance_v2_privilege_actor_is_current(uuid,uuid,uuid,uuid,bigint,bigint,bigint,date),
+revoke all on function private.attendance_v2_privilege_lock_session(), private.attendance_v2_privilege_session_at(timestamptz),
+  private.attendance_v2_privilege_use_kind(text,text), private.attendance_v2_privilege_actor_is_current(uuid,uuid,uuid,uuid,bigint,bigint,bigint,date),
   private.attendance_v2_privilege_same_authority(private.attendance_v2_privilege_events,private.attendance_v2_privilege_events),
   private.attendance_v2_privilege_transition(), private.attendance_v2_privilege_append_audit()
   from public, anon, authenticated, service_role, mcp_import;
@@ -424,23 +481,28 @@ declare
   v_count bigint;
   v_ratification bigint;
   v_today date;
+  v_now timestamptz;
+  v_finish timestamptz;
 begin
   if pg_catalog.current_setting('transaction_isolation')<>'read committed'
     or auth.uid() is null or auth.role() is distinct from 'authenticated' or (auth.jwt()->>'client_id') is not null
-    or not private.is_session_active() or p_from is null or p_until is null or p_from>=p_until then return null; end if;
+    or not private.is_session_active() or p_from is null or p_until is null or p_from>=p_until
+    or not private.attendance_v2_privilege_use_kind(p_operation,p_relation) then return null; end if;
   perform 1 from private.attendance_v2_identity_employers e where e.employer_id=p_employer for share;
   if not found then return null; end if;
   select c.mode,c.state_version into v_mode,v_version from private.attendance_v2_office_controls c
     where c.organization_id=p_org for share;
-  v_today := (pg_catalog.clock_timestamp() at time zone 'Asia/Tokyo')::date;
+  if not private.attendance_v2_privilege_lock_session() then return null; end if;
+  v_now := pg_catalog.clock_timestamp();
+  v_today := (v_now at time zone 'Asia/Tokyo')::date;
   if v_mode is distinct from 'formal' or v_version is distinct from p_mode_version
-    or p_authorization_date is distinct from v_today then return null; end if;
-  g := private.attendance_v2_privilege_current_event(p_grant);
+    or p_authorization_date is distinct from v_today or not private.attendance_v2_privilege_session_at(v_now) then return null; end if;
+  g := private.attendance_v2_privilege_current_event(p_grant,v_now);
   if g.version is null or g.kind<>'grant'
     or (g.organization_id,g.employer_id,g.holder_actor_id,g.binding_version,g.operation,g.relation)
       is distinct from (p_org,p_employer,auth.uid(),p_binding,p_operation,p_relation)
     or p_from<g.scope_from or p_until>g.scope_until
-    or not private.attendance_v2_privilege_binding_is_current(g.binding_version)
+    or not private.attendance_v2_privilege_binding_is_current(g.binding_version,v_now)
     or not private.attendance_v2_privilege_actor_is_current(g.employer_id,g.holder_staff_id,g.holder_actor_id,g.holder_person_id,
       g.holder_account_version,g.holder_authority_version,g.holder_incident_version,v_today) then return null; end if;
   select * into binding from private.attendance_v2_privilege_bindings b where b.version=g.binding_version;
@@ -448,7 +510,7 @@ begin
   if binding.binding_kind='worker' then
     select * into subject from private.attendance_v2_identity_staff s where s.employer_id=g.employer_id and s.staff_id=binding.staff_id;
     if not found or subject.person_id is distinct from g.subject_person_id
-      or exists(select 1 from private.attendance_v2_identity_incident_state(g.employer_id,binding.staff_id,p_from,p_until,pg_catalog.statement_timestamp()) i where i.blocked)
+      or exists(select 1 from private.attendance_v2_identity_incident_state(g.employer_id,binding.staff_id,p_from,p_until,v_now) i where i.blocked)
       or (g.holder_person_id=subject.person_id) <> (g.relation='own') then return null; end if;
     -- Self exceptions, formal artifact/result versions and separate disclosure
     -- require their own proven evidence and locked writer/scoped reader.
@@ -456,12 +518,12 @@ begin
       return null;
     end if;
   end if;
-  issuer := private.attendance_v2_privilege_current_event(g.basis_version);
+  issuer := private.attendance_v2_privilege_current_event(g.basis_version,v_now);
   if issuer.kind='responsible' then
     d := issuer;
   elsif issuer.kind='delegation' and private.attendance_v2_privilege_actor_is_current(issuer.employer_id,issuer.holder_staff_id,
       issuer.holder_actor_id,issuer.holder_person_id,issuer.holder_account_version,issuer.holder_authority_version,issuer.holder_incident_version,v_today) then
-    d := private.attendance_v2_privilege_current_event(issuer.basis_version);
+    d := private.attendance_v2_privilege_current_event(issuer.basis_version,v_now);
   end if;
   if d.version is null or d.kind<>'responsible' or not private.attendance_v2_privilege_actor_is_current(d.employer_id,d.holder_staff_id,
       d.holder_actor_id,d.holder_person_id,d.holder_account_version,d.holder_authority_version,d.holder_incident_version,v_today) then
@@ -470,13 +532,15 @@ begin
     select pg_catalog.count(*),pg_catalog.min(e.version) into v_count,v_ratification
       from private.attendance_v2_privilege_events e
       where e.ratifies_grant_version=g.version
-        and (private.attendance_v2_privilege_current_event(e.version)).version=e.version;
+        and (private.attendance_v2_privilege_current_event(e.version,v_now)).version=e.version;
     if v_count<>1 then return null; end if;
-    ratification := private.attendance_v2_privilege_current_event(v_ratification);
-    d := private.attendance_v2_privilege_current_event(ratification.basis_version);
+    ratification := private.attendance_v2_privilege_current_event(v_ratification,v_now);
+    d := private.attendance_v2_privilege_current_event(ratification.basis_version,v_now);
     if d.version is null or d.kind<>'responsible' or not private.attendance_v2_privilege_actor_is_current(d.employer_id,d.holder_staff_id,
       d.holder_actor_id,d.holder_person_id,d.holder_account_version,d.holder_authority_version,d.holder_incident_version,v_today) then return null; end if;
   end if;
+  v_finish := pg_catalog.clock_timestamp();
+  if (v_finish at time zone 'Asia/Tokyo')::date<>v_today or not private.attendance_v2_privilege_session_at(v_finish) then return null; end if;
   return pg_catalog.jsonb_build_object('modeVersion',v_version,'grantVersion',g.version,'bindingVersion',g.binding_version,
     'designationVersion',d.version,'delegationVersion',case when issuer.kind='delegation' then issuer.version end,
     'ratificationVersion',v_ratification,'actorAccountVersion',g.holder_account_version,
