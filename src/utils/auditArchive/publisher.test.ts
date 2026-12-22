@@ -594,7 +594,7 @@ describe('immutable audit preservation', () => {
 });
 
 describe('weekly verifier proposed success receipt contract', () => {
-  async function fixture(mixed = false) {
+  async function fixture(mixed = false, runCreatedAt = new Date().toISOString()) {
     const { inspectPreservation } = await import('@/utils/auditVerification/inspect');
     const { expectedVerificationSuccess, inspectVerificationSuccessReadback } = await import('@/utils/auditVerification/successReceipt');
     const writer = new MemoryStore(), independentArchive = new MemoryStore(), independentReceipts = new MemoryStore();
@@ -627,7 +627,7 @@ describe('weekly verifier proposed success receipt contract', () => {
         },
       };
     };
-    const run = { environment:'staging',runId:'1234',attempt:'1',createdAt:new Date().toISOString() };
+    const run = { environment:'staging',runId:'1234',attempt:'1',createdAt:runCreatedAt };
     if (mixed) {
       const first = chain[1] as Event;
       const firstHead: Head = { ...chain[0] as Head,sequence:first.sequence,hash:first.hash! };
@@ -650,18 +650,21 @@ describe('weekly verifier proposed success receipt contract', () => {
       control:controlRef, baseline:archive.baselineRef, manifest:archive.manifestRef,bucket,issuerPrincipal,readerPrincipal };
     const bytes = expectedVerificationSuccess(context,inspected,archive,Date.now());
     const receipt = await independentReceipts.create('verification/staging/runs/1234/1.json',bytes);
-    const check = (override: {
+    type Overrides = {
       context?:unknown; receipt?:ObjectRef; source?:ReturnType<typeof snap>; effectiveReader?:string;
       creation?:Record<string,unknown>;
-    } = {}) => inspectVerificationSuccessReadback(override.context ?? context,override.receipt ?? receipt.ref,{
+    };
+    const ports = (override: Overrides = {}) => ({
       archive:writer,source:override.source ?? snap(rows),
       async verifyFreshCreation() { return { provider:'gcs',disposition:'created',ifGenerationMatch:'0',
         responseStatus:200,bucket,issuerPrincipal,createdAt:completedAt,ref:receipt.ref,...override.creation }; },
       async connectIndependentReader() {
         return { principal:override.effectiveReader ?? readerPrincipal, bucket, archive:independentArchive, receipts:independentReceipts };
       },
-    },settingsPin,10000);
-    return { check, context, settingsPin, receipt, rows, snap, independentArchive, independentReceipts,
+    });
+    const check = (override: Overrides = {}) => inspectVerificationSuccessReadback(
+      override.context ?? context, override.receipt ?? receipt.ref, ports(override),settingsPin,10000);
+    return { check, context, settingsPin, receipt, rows, snap, independentArchive, independentReceipts, ports,
       runsChecked:()=>({snapshotBegins,recomputations}) };
   }
 
@@ -675,6 +678,105 @@ describe('weekly verifier proposed success receipt contract', () => {
     expect(independentReads.mock.calls.some(([name,generation])=>name.includes('/chunks/') && generation)).toBe(true);
     expect(independentReads.mock.calls.some(([name,generation])=>name===result.manifest.name && !generation)).toBe(true);
     expect(runsChecked()).toEqual({snapshotBegins:1,recomputations:2});
+  });
+
+  async function createScheduledReviewFixture() {
+    const { verificationSuccessContextSchema } = await import('@/utils/auditVerification/successReceipt');
+    const { reviewScheduledVerificationReceipt } = await import('@/utils/auditVerification/scheduledReceiptService');
+    const fixtureStart = Date.now() - 25_000;
+    const iso = (at: number) => new Date(at).toISOString();
+    const f = await fixture(false, iso(fixtureStart));
+    const completed = Date.parse(f.context.completedAt);
+    const scope = {
+      repository: 'shougayaki-1/care-record', workflowPath: '.github/workflows/audit-verification-manual.yml',
+      event: 'schedule', branch: 'main', jobName: 'Audit verification (staging)', stepName: 'Verify audit preservation',
+    };
+    const window = encode({
+      schema: 'audit-scheduled-evidence-window:1', environment: 'staging', scope, cutoverId: cutover,
+      opensAt: iso(fixtureStart - 1000), latestStartAt: iso(fixtureStart + 1000), closesAt: iso(completed + 1000),
+    });
+    const { name, generation, size, digest } = f.receipt.ref;
+    const history = encode({
+      schema: 'audit-scheduled-evidence-history:1', environment: 'staging', scope, windowDigest: sha256(window),
+      coversFrom: iso(fixtureStart - 2000), coversThrough: iso(completed),
+      allRunPagesCovered: true, allAttemptJobsAndStepsCovered: true,
+      latestRelevantAttempt: {
+        environment: 'staging', scope, runId: f.context.run.runId, attempt: f.context.run.attempt,
+        runLatestAttempt: f.context.run.attempt, runCreatedAt: f.context.run.createdAt,
+        attemptStartedAt: f.context.run.createdAt, stepStartedAt: f.context.run.createdAt,
+        terminal: { finishedAt: f.context.completedAt, conclusion: 'success' },
+        resultReadback: { ref: { name, generation, size, digest }, checkedAt: f.context.completedAt },
+      },
+    });
+    const context = encode(verificationSuccessContextSchema.parse(f.context));
+    const docs = { window, history, context };
+    const approval = {
+      version: 'audit-scheduled-receipt-review:1', environment: 'staging', cutoverId: cutover,
+      bucket: f.context.bucket, issuerPrincipal: f.context.issuerPrincipal, readerPrincipal: f.context.readerPrincipal,
+      control: f.context.control, recomputeSettings: f.settingsPin, approvedWindowDigest: sha256(window),
+      approvedHistoryDigest: sha256(history), approvedContextDigest: sha256(context),
+    };
+    const sources = () => {
+      const port = f.ports();
+      return {
+        fetchProof: vi.fn(async (kind: keyof typeof docs) => docs[kind]),
+        archive: port.archive, snapshot: port.source,
+        verifyFreshCreation: vi.fn(port.verifyFreshCreation), connectIndependentReader: vi.fn(port.connectIndependentReader),
+      };
+    };
+    return { ...f, reviewScheduledVerificationReceipt, sources, approval, docs };
+  }
+
+  it('reviews an independently pinned current receipt through the read-only service without issuing anything', async () => {
+    const f = await createScheduledReviewFixture();
+    const sources = f.sources();
+    const noArchiveWrite = vi.spyOn(sources.archive,'create');
+    const noReceiptWrite = vi.spyOn(f.independentReceipts,'create');
+    const receiptRead = vi.spyOn(f.independentReceipts,'read');
+    await expect(f.reviewScheduledVerificationReceipt(f.approval, sources)).resolves.toEqual({
+      status: 'verified_current_receipt', activation: 'not_authorized',
+    });
+    expect(sources.verifyFreshCreation).toHaveBeenCalledOnce();
+    expect(sources.connectIndependentReader).toHaveBeenCalledOnce();
+    expect(receiptRead.mock.calls.some(([name,generation]) => name === f.receipt.ref.name && generation === f.receipt.ref.generation)).toBe(true);
+    expect(f.runsChecked()).toEqual({ snapshotBegins:1, recomputations:2 });
+    expect(noArchiveWrite).not.toHaveBeenCalled();
+    expect(noReceiptWrite).not.toHaveBeenCalled();
+  });
+
+  it('will not make settings, pins, unchecked issuance or an unconfirmed reader count as a success', async () => {
+    const f = await createScheduledReviewFixture();
+    const sources = f.sources();
+    await expect(f.reviewScheduledVerificationReceipt(undefined, sources)).resolves.toMatchObject({status:'not_configured'});
+    expect(sources.fetchProof).not.toHaveBeenCalled();
+    await expect(f.reviewScheduledVerificationReceipt({ ...f.approval, approvedHistoryDigest:'0'.repeat(64) }, sources))
+      .resolves.toMatchObject({status:'mismatch'});
+    expect(sources.verifyFreshCreation).not.toHaveBeenCalled();
+    const failedCreation = f.ports({ creation: { responseStatus:412 } });
+    await expect(f.reviewScheduledVerificationReceipt(f.approval, {
+      ...sources, verifyFreshCreation: failedCreation.verifyFreshCreation,
+    })).resolves.toMatchObject({status:'mismatch'});
+    expect(sources.connectIndependentReader).not.toHaveBeenCalled();
+    const wrongReader = f.ports({ effectiveReader:f.context.issuerPrincipal });
+    await expect(f.reviewScheduledVerificationReceipt(f.approval, {
+      ...sources, connectIndependentReader: wrongReader.connectIndependentReader,
+    })).resolves.toMatchObject({status:'mismatch'});
+    f.independentReceipts.objects.delete(f.receipt.ref.name);
+    const absent = await f.reviewScheduledVerificationReceipt(f.approval, sources);
+    expect(absent).not.toMatchObject({status:'verified_current_receipt'});
+    expect(absent.activation).toBe('not_authorized');
+  });
+
+  it('returns only classified non-success when no proof or budget is available', async () => {
+    const f = await createScheduledReviewFixture();
+    const sources = f.sources();
+    await expect(f.reviewScheduledVerificationReceipt(f.approval,{
+      ...sources, async fetchProof() { throw new Error('sensitive fixture text'); },
+    })).resolves.toEqual({status:'unavailable',activation:'not_authorized'});
+    const controller = new AbortController(); controller.abort();
+    await expect(f.reviewScheduledVerificationReceipt(f.approval,sources,{signal:controller.signal}))
+      .resolves.toEqual({status:'incomplete',activation:'not_authorized'});
+    expect(sources.fetchProof).not.toHaveBeenCalled();
   });
 
   it('replays a complete JSON-to-gzip history through pinned reads', async () => {
