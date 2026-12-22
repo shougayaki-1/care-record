@@ -47,7 +47,7 @@ type AmountView = Readonly<{
 
 export type PayrollTrialView =
   | Readonly<{ state: 'unavailable' }>
-  | Readonly<{ state: 'held' }>
+  | Readonly<{ state: 'held'; reason?: 'missing-finalized' | 'missing-authoritative-sources' }>
   | Readonly<{
       state: 'trial';
       month: string;

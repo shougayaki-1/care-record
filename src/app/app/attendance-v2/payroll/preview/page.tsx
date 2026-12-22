@@ -1,0 +1,33 @@
+import { AppButton } from '@/components/ui/AppButton';
+import { Stack } from '@/components/ui/mui';
+import { PayrollTrialContent } from '@/features/attendance-v2/payroll-trial/PayrollTrialWorkspace';
+import { PayrollTrialTargetPicker, payrollTrialPath } from '@/features/attendance-v2/payroll-trial/PayrollTrialTargetPicker';
+import { readPayrollTrialRouteContext, readPayrollTrialTargets } from '@/features/attendance-v2/payroll-trial/readPayrollTrialRouteContext';
+
+export const dynamic = 'force-dynamic';
+
+export default async function PayrollTrialPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const search = await searchParams;
+  if (Object.keys(search).length === 0) {
+    const options = await readPayrollTrialTargets();
+    return options?.length ? <PayrollTrialTargetPicker options={options} />
+      : <PayrollTrialContent view={{ state: 'unavailable' }} />;
+  }
+
+  const context = await readPayrollTrialRouteContext(search);
+  // The selector is not a grant. This fresh, exact RLS read gates the page.
+  // Sealed metadata cannot replace the independent current source/rate data.
+  return (
+    <Stack spacing={2}>
+      <PayrollTrialContent view={context.state === 'admitted' ? {
+        state: 'held',
+        reason: context.sealed === 'present' ? 'missing-authoritative-sources' : 'missing-finalized',
+      } : { state: 'unavailable' }} />
+      {context.state === 'admitted' && <AppButton href={payrollTrialPath} intent="secondary" sx={{ alignSelf: 'flex-start' }}>
+        別の対象・月を選ぶ
+      </AppButton>}
+    </Stack>
+  );
+}

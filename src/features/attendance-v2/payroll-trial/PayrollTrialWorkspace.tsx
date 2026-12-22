@@ -2,7 +2,7 @@ import 'server-only';
 
 import { EmptyState, SectionCard } from '@/components/ui/Layout';
 import { Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
-import { loadPayrollTrialPreview, type PayrollTrialAdapters, type PayrollTrialSelection } from './loadPayrollTrialPreview';
+import { loadPayrollTrialPreview, type PayrollTrialAdapters, type PayrollTrialSelection, type PayrollTrialView } from './loadPayrollTrialPreview';
 
 const jstTimestamp = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'medium', timeStyle: 'short' });
 const yen = new Intl.NumberFormat('ja-JP');
@@ -26,15 +26,25 @@ function workDuration(seconds: number) {
 
 /**
  * Server-rendered entry for a future authenticated admin route. Dependencies are
- * supplied server-side only; there is no fallback reader or public route.
+ * supplied server-side only; the selector route has no fallback amount reader.
  */
 export async function PayrollTrialWorkspace({ selection, adapters }: {
   selection: PayrollTrialSelection;
   adapters?: PayrollTrialAdapters;
 }) {
-  const view = await loadPayrollTrialPreview(selection, adapters);
+  return <PayrollTrialContent view={await loadPayrollTrialPreview(selection, adapters)} />;
+}
+
+export function PayrollTrialContent({ view }: { view: PayrollTrialView }) {
   if (view.state === 'unavailable') return <EmptyState title="給与の試算は表示できません" />;
-  if (view.state === 'held') return <EmptyState title="試算保留" description="現在の確定実績と比較条件を確認できないため、金額は表示しません。" />;
+  if (view.state === 'held') {
+    const description = view.reason === 'missing-finalized'
+      ? 'この対象月の現在の確定実績を確認できないため、金額は表示しません。'
+      : view.reason === 'missing-authoritative-sources'
+        ? '勤務の確定版は確認できました。適用単価と元データの版を照合できないため、金額は表示しません。'
+        : '現在の確定実績と比較条件を確認できないため、金額は表示しません。';
+    return <EmptyState title="試算保留" description={description} />;
+  }
   const rows = [
     { label: '確定実績分', value: view.actual },
     ...(view.forecast ? [

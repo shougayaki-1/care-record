@@ -3333,6 +3333,7 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
       list_mcp_approval_queue: {
         Args: {
           p_end: string
@@ -3521,6 +3522,14 @@ export type Database = {
           p_organization_id: string
           p_staff_id: string
           p_start: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_trial_context: {
+        Args: {
+          p_organization_id: string
+          p_period_start: string
+          p_staff_id: string
         }
         Returns: Json
       }
