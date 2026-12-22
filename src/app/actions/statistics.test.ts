@@ -5,6 +5,7 @@ import { ExpectedActionError } from '@/utils/errors';
 import { toStatisticsSource } from '@/utils/statisticsSource';
 import { buildShiftVarianceRows, buildStatisticsCsv } from '@/utils/statisticsAggregation';
 import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
+import { compareStatisticsSnapshot } from '@/lib/statistics/statisticsSnapshotComparison';
 
 const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
@@ -179,5 +180,86 @@ describe('statistics internal work projection', () => {
     const exportCsv = (d: typeof actual) => buildStatisticsCsv(d.rows, d.premiumComparisonPerStaff, [], 0);
     expect(exportCsv(actual)).toBe(exportCsv(before));
     expect(exportCsv(actual)).toContain('"合成職員",0.00,1.25,0.00,0.00,1.25,1.25,1,0');
+  });
+});
+
+
+describe('unconnected atomic candidate against the four-source V1 Action', () => {
+  it('holds on wrong scope or a mixed report revision; identical data gives the same display, variance and CSV bytes', async () => {
+    vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
+    const dates = { start_at: '2026-12-04T01:00:00Z', end_at: '2026-12-04T03:00:00Z' };
+    const staff = { name: '同一条件職員' };
+    const client = { name: '同一条件利用者' };
+    const values = { _helpers: [staff.name], service_time: 1.5, travel_time: 0.5 };
+    const report = {
+      id: 'synthetic-report', ...dates, segment_id: null, status: 'pending',
+      actual_service_type_id: null, actual_service_type: null,
+      report_values: values, report_actual_staffs: [{ staff }],
+    };
+    const shiftReport = {
+      ...report, deleted_at: null, report_actual_staffs: [{ staff: { ...staff, id: 'staff' } }],
+    };
+    const rootReport = {
+      ...report, client_id: 'client', clients: { ...client, id: 'client', organization_id: 'fixture-org' },
+      helper: { name: '合成記録者' }, report_shifts: [{ shift_id: 'shift' }],
+    };
+    const shift = {
+      id: 'shift', ...dates, status: 'published', client_id: 'client', clients: client,
+      shift_staffs: [{ staff_id: 'staff', staffs: staff }], shift_segments: [],
+      report_shifts: [{ is_primary: true, reports: shiftReport }],
+    };
+    const policy = {
+      id: 'overtime', name: '時間外', organization_id: 'fixture-org', is_enabled: true, display_order: 1,
+      rate: 0.25, calc_method: 'additive', builtin_type: 'overtime',
+      created_at: dates.start_at, updated_at: dates.end_at,
+      night_start_hour: null, night_end_hour: null,
+      overtime_daily_threshold_hours: 8, overtime_weekly_threshold_hours: 40,
+      variable_working_hours_enabled: false, variable_overtime_period: null, variable_overtime_threshold_hours: null,
+    };
+    const work = {
+      id: 'work', start_at: '2026-12-04T04:00:00Z', end_at: '2026-12-04T05:00:00Z',
+      staff_id: 'staff', title: '合成内勤', work_hours: 1, status: 'approved', staffs: staff,
+    };
+    const projections: Record<string, unknown[]> = {
+      shifts: [shift], reports: [rootReport], labor_premium_types: [policy], internal_work_records: [work],
+    };
+    mocks.dataFor.mockImplementation(table => projections[table]);
+    const current = await load();
+    const scope = { organizationId: 'fixture-org', month: '2026-12' };
+    const candidate: typeof current = {
+      shiftsWithLinks: [{
+        ...shift,
+        report_shifts: [{ is_primary: true, reports: { ...shiftReport, report_values: { data: values } } }],
+      }],
+      reports: [{ ...rootReport, report_values: { data: values } }],
+      premiumTypes: [policy],
+      internalWorkRecords: [work],
+    };
+    const receipt = { status: 'comparison_only', version: 1, ...scope, data: candidate };
+    expect(mocks.from.mock.calls.map(([table]) => table).sort())
+      .toEqual(['internal_work_records', 'labor_premium_types', 'reports', 'shifts']);
+    expect(compareStatisticsSnapshot(scope, current, receipt)).toEqual({ status: 'match' });
+
+    const viewAndCsv = (input: typeof current) => {
+      const source = toStatisticsSource(input);
+      const result = aggregateStatisticsForDisplay({ ...source, targetMonth: scope.month });
+      const csv = ([result.byStaff.data, result.byClient.data]).map((row, tab) =>
+        buildStatisticsCsv(row.rows, row.premiumComparisonPerStaff, source.premiumTypes, tab));
+      return { result, csv, variance: buildShiftVarianceRows({ ...source, targetMonth: scope.month }) };
+    };
+    const expected = viewAndCsv(current);
+    expect(viewAndCsv(candidate)).toEqual(expected);
+    expect(expected.result.byStaff.data.rows[0]).toMatchObject({ actualHours: 3, internalHours: 1 });
+    expect(expected.result.byClient.data.rows[0]).toMatchObject({ actualHours: 2 });
+    expect(expected.variance[0]).toMatchObject({ reportId: 'synthetic-report', plannedH: 2, actualH: 2 });
+    expect(expected.csv[0]).toContain('時間外実績(h)');
+
+    const altered = { ...candidate, reports: [{ ...candidate.reports[0], status: 'approved' }] };
+    expect(compareStatisticsSnapshot(scope, current, { ...receipt, data: altered }))
+      .toEqual({ status: 'held', reason: 'output_mismatch' });
+    expect(compareStatisticsSnapshot(scope, current, { ...receipt, organizationId: 'other-org' }))
+      .toEqual({ status: 'held', reason: 'scope_mismatch' });
+    expect(compareStatisticsSnapshot(scope, current, { status: 'incomplete', reason: 'scope_unverified' }))
+      .toEqual({ status: 'held', reason: 'scope_unverified' });
   });
 });
