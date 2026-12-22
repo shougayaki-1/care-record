@@ -10,13 +10,6 @@ const categories = [{ value: 'pending_reports', label: '未承認の記録' }, {
 const frequencies = [{ value: 'daily', label: '毎日' }, { value: 'weekly', label: '毎週' }] as const;
 type Preferences = Awaited<ReturnType<typeof readPreferences>>;
 
-function preferencesMatch(current: Preferences, saved: Preferences) {
-  return current.enabled === saved.enabled
-    && current.frequency === saved.frequency
-    && current.pending_reports === saved.pending_reports
-    && current.unassigned_shifts === saved.unassigned_shifts;
-}
-
 async function readPreferences(org: string) { return readActionResult(getBusinessAlertPreferences(org)); }
 export function BusinessAlertSettings({ organizationId, organizationName }: { organizationId: string; organizationName: string }) {
   return <Settings key={organizationId} organizationId={organizationId} organizationName={organizationName} />;
@@ -44,10 +37,14 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     setLoadFailure(null);
     setLoadAttempt(attempt => attempt + 1);
   }
-  const hasChanges = value !== null && savedValue !== null && !preferencesMatch(value, savedValue);
   const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
   const receiptChangePending = value !== null && savedValue !== null && value.enabled !== savedValue.enabled;
-  const detailsStatus = hasChanges && !receiptChangePending
+  const detailChangesPending = value !== null && savedValue !== null
+    && (value.frequency !== savedValue.frequency
+      || value.pending_reports !== savedValue.pending_reports
+      || value.unassigned_shifts !== savedValue.unassigned_shifts);
+  const hasChanges = receiptChangePending || detailChangesPending;
+  const detailsStatus = detailChangesPending
     ? (saving ? '通知頻度・内容の変更を保存中です。' : '通知頻度・内容の変更は未保存です。')
     : null;
   function update(next: Preferences) {

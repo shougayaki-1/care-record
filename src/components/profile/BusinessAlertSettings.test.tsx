@@ -289,3 +289,45 @@ it('keeps a category change visibly unsaved on failure and clears the notice on 
   expect(screen.getByText('変更はありません。')).toBeTruthy();
   expect(mocks.set).toHaveBeenCalledExactlyOnceWith('org', { ...saved, unassigned_shifts: true });
 });
+
+it('shows the receipt and detail statuses independently throughout a combined edit and save', async () => {
+  const saved = { ...initial, enabled: true, pending_reports: true };
+  const updated = { ...saved, enabled: false, frequency: 'weekly', unassigned_shifts: true };
+  let finish!: (result: { ok: true; data: typeof initial }) => void;
+  mocks.get.mockResolvedValueOnce({ ok: true, data: saved });
+  mocks.set.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<BusinessAlertSettings organizationId="synthetic-org" organizationName="事業所 A" />);
+  const receipt = await screen.findByRole('switch', { name: '業務通知を受け取る' });
+  const weekly = screen.getByRole('radio', { name: '毎週' });
+  const category = screen.getByRole('checkbox', { name: '未割当のシフト' });
+  const status = screen.getByRole('status');
+  const detail = '通知頻度・内容の変更は未保存です。';
+  const stop = '停止するには「通知設定を保存」を押してください。';
+
+  fireEvent.click(weekly);
+  expect(screen.getByText(detail)).toBeTruthy();
+  fireEvent.click(receipt);
+  expect(status.textContent).toContain(stop);
+  expect(screen.getByText(detail)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('radio', { name: '毎日' }));
+  expect(status.textContent).toContain(stop);
+  expect(screen.queryByText(detail)).toBeNull();
+  fireEvent.click(weekly);
+  fireEvent.click(category);
+  fireEvent.click(receipt);
+  expect(status.textContent).not.toContain(stop);
+  expect(screen.getByText(detail)).toBeTruthy();
+  fireEvent.click(receipt);
+
+  const save = screen.getByRole('button', { name: '通知設定を保存' });
+  fireEvent.click(save);
+  expect(status.textContent).toContain('最後に確認した受け取り設定：受け取る');
+  expect(status.textContent).toContain('受け取り設定の変更を保存中です。');
+  expect(screen.getByText('通知頻度・内容の変更を保存中です。')).toBeTruthy();
+  expect(mocks.set).toHaveBeenCalledExactlyOnceWith('synthetic-org', updated);
+  await act(async () => finish({ ok: true, data: updated }));
+  expect(status.textContent).toBe('最後に確認した受け取り設定：受け取らない');
+  expect(screen.queryByText(/通知頻度・内容の変更/)).toBeNull();
+  expect(save).toHaveProperty('disabled', true);
+});
