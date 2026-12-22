@@ -1,0 +1,218 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  compareAttendanceWindow,
+  type AttendanceComparisonAuthority,
+  type AttendanceComparisonSelection,
+  type AttendanceComparisonSnapshot,
+} from './compareAttendanceWindow';
+
+const at = (jst: string) => Date.parse(jst + ':00+09:00') / 1_000;
+const span = (start: string, end: string) => ({ startSecond: at(start), endSecond: at(end) });
+const selection: AttendanceComparisonSelection = {
+  read: { actorKey: 'synthetic-manager', scopeKey: 'synthetic-office/staff/week', channel: 'web',
+    capability: 'view-detail', projection: 'comparison' },
+  subject: { tenantId: 'tenant-fixture', organizationId: 'office-fixture', employerId: 'employer-fixture',
+    staffId: 'staff-fixture' },
+  window: span('2028-01-03T00:00', '2028-01-10T00:00'),
+};
+
+const dependencies: AttendanceComparisonAuthority['dependencies'] = {
+  targetKey: selection.read.scopeKey,
+  version: { input: 'work-input-r3', rule: 'rule-r2', calculation: 'method-r2', output: 'result-r7', stateEpoch: 'mode-r1' },
+  requiredKeys: ['whole-week', 'calendar'],
+  evidence: [
+    { kind: 'complete', key: 'whole-week', revision: 'week-read-r3' },
+    { kind: 'complete', key: 'calendar', revision: 'calendar-sequence-r2' },
+  ],
+};
+
+type Duty = AttendanceComparisonSnapshot['actual']['duties'][number];
+function duty(id: string, start: string, end: string): Duty {
+  const interval = span(start, end);
+  return { id, revision: `${id}-r1`, span: interval, subject: selection.subject,
+    evidence: [{ ...interval, reference: `private-${id}`, kind: 'confirmed-attendance' }] };
+}
+const splitDay = [duty('first', '2028-01-03T06:00', '2028-01-03T11:00'),
+  duty('second', '2028-01-03T13:00', '2028-01-03T18:00')];
+
+function fixture(duties: readonly Duty[] = splitDay) {
+  const authority: AttendanceComparisonAuthority = {
+    selection,
+    access: {
+      selection: selection.read, mode: 'comparison', modeVersion: 8, resultVersion: 9,
+      actor: { active: true, officeMembership: true, grants: ['view-detail'] },
+      target: { tenantMatches: true, sameOffice: true, isSelf: false },
+    },
+    dependencies,
+    employerCoverage: 'verified_for_this_single_office',
+    dutyInventory: duties.map(({ id, revision, span }) => ({ id, revision, span })),
+    calendar: { employerId: selection.subject.employerId, workerId: selection.subject.staffId,
+      calendarRevision: 'calendar-r4', ruleRevision: dependencies.version.rule, scheduleRevision: 'schedule-r2' },
+    workRule: { kind: 'ordinary', input: { weekStartsOn: 1, nightWindow: { startHour: 22, endHour: 5 },
+      dailyLimitSeconds: 28_800, weeklyLimitSeconds: 144_000 } },
+    legacyRevision: 'v1-shown-r1',
+  };
+  const snapshot: AttendanceComparisonSnapshot = {
+    selection, dependencies, actual: { state: 'confirmed_actual_only', duties },
+    calendar: {
+      scope: authority.calendar, state: 'approved', adjustments: [],
+      days: ['2028-01-03', '2028-01-04'].map(dateJst => ({
+        dateJst, evidenceRef: `calendar-proof-${dateJst}`, basis: 'rule_designation',
+        statutoryHoliday: false, scheduledHoliday: false,
+        publicHoliday: false, officeHoliday: false, specialPremiumDay: false,
+      })),
+    },
+    legacy: { revision: 'v1-shown-r1', inputRevision: 'work-input-r3',
+      overtime: [span('2028-01-03T16:00', '2028-01-03T18:00')] },
+  };
+  return { authority, snapshot };
+}
+
+describe('authorized read-only attendance comparison service', () => {
+  it('defaults unavailable and rejects aggregate, self, MCP, or non-comparison selection before any read', async () => {
+    const readCurrent = vi.fn().mockResolvedValue(fixture().authority);
+    const readScopedSnapshot = vi.fn().mockResolvedValue(fixture().snapshot);
+    await expect(compareAttendanceWindow(selection)).resolves.toStrictEqual({ status: 'unavailable' });
+    for (const input of [
+      { ...selection, read: { ...selection.read, capability: 'view-employer-total' as const } },
+      { ...selection, read: { ...selection.read, capability: 'view-own' as const } },
+      { ...selection, read: { ...selection.read, channel: 'mcp' as const } },
+      { ...selection, read: { ...selection.read, projection: 'current' as const } },
+    ]) {
+      await expect(compareAttendanceWindow(input, { readCurrent, readScopedSnapshot }))
+        .resolves.toStrictEqual({ status: 'unavailable' });
+    }
+    expect(readCurrent).not.toHaveBeenCalled();
+    expect(readScopedSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('holds OFF, a missing explicit detail grant, or different actor/scope without fetching business data', async () => {
+    const { authority, snapshot } = fixture();
+    const readScopedSnapshot = vi.fn().mockResolvedValue(snapshot);
+    const candidates: AttendanceComparisonAuthority[] = [
+      ...(['off', 'formal', 'normal-stop', 'emergency-stop'] as const).map(mode =>
+        ({ ...authority, access: { ...authority.access, mode } })),
+      { ...authority, selection: { ...selection, subject: { ...selection.subject, organizationId: 'different' } } },
+      { ...authority, access: { ...authority.access, actor: { ...authority.access.actor, grants: ['view-own'] } } },
+      { ...authority, access: { ...authority.access, target: { ...authority.access.target, sameOffice: false } } },
+    ];
+    for (const facts of candidates) {
+      await expect(compareAttendanceWindow(selection, { readCurrent: async () => facts, readScopedSnapshot }))
+        .resolves.toStrictEqual({ status: 'unavailable' });
+    }
+    expect(readScopedSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('joins normalization and the comparison kernel for both 5h+5h and 10h, preserving disjoint D/U', async () => {
+    for (const duties of [splitDay, [duty('continuous', '2028-01-03T08:00', '2028-01-03T18:00')]]) {
+      const { authority, snapshot } = fixture(duties);
+      const calls: string[] = [];
+      const result = await compareAttendanceWindow(selection, {
+        readCurrent: async (key) => { calls.push('authorize'); expect(key).not.toBe(selection); return authority; },
+        readScopedSnapshot: async () => { calls.push('read'); return snapshot; },
+      });
+      expect(calls).toEqual(['authorize', 'read', 'authorize']);
+      expect(result).toMatchObject({
+        status: 'comparison-only', formalUse: 'not-evaluated',
+        actual: {
+          startedWeek: { daily: { seconds: 7200 }, additionalWeekly: { seconds: 0 },
+            ordinaryOvertimeCandidate: { seconds: 7200 } },
+          calendarWeek: { daily: { seconds: 7200 }, independentWeekly: { seconds: 0 } },
+        },
+        legacy: { status: 'reference-only', overtimeSeconds: 7200, relation: { startedWeek: 'equal', calendarWeek: 'equal' } },
+      });
+      expect(JSON.stringify(result)).not.toMatch(/private-|staff-fixture|office-fixture|calendar-proof/);
+    }
+  });
+
+  it('rejects partial evidence, a stale dependency, and an incomplete employer mapping before comparing', async () => {
+    const { authority, snapshot } = fixture();
+    const readScopedSnapshot = vi.fn().mockResolvedValue(snapshot);
+    for (const current of [
+      { ...authority, employerCoverage: 'unresolved' as const },
+      { ...authority, dependencies: { ...dependencies, evidence: dependencies.evidence.slice(1) } },
+    ]) {
+      await expect(compareAttendanceWindow(selection, { readCurrent: async () => current, readScopedSnapshot }))
+        .resolves.toStrictEqual({ status: 'held', reason: 'coverage-unproved' });
+    }
+    expect(readScopedSnapshot).not.toHaveBeenCalled();
+    await expect(compareAttendanceWindow(selection, {
+      readCurrent: async () => authority,
+      readScopedSnapshot: async () => ({ ...snapshot, dependencies: {
+        ...dependencies, evidence: [{ kind: 'complete', key: 'whole-week', revision: 'older' }, dependencies.evidence[1]],
+      } }),
+    })).resolves.toStrictEqual({ status: 'held', reason: 'snapshot-stale' });
+  });
+
+  it('holds a missing, inconsistent or unplaced duty rather than treating it as zero', async () => {
+    const { authority, snapshot } = fixture();
+    const first = splitDay[0];
+    for (const duties of [[], [first, first], [first, { ...splitDay[1], evidence: [] }],
+      [first, { ...splitDay[1], subject: { ...selection.subject, staffId: 'different' } }],
+      [first, { ...splitDay[1], revision: 'unexpected' }]]) {
+      await expect(compareAttendanceWindow(selection, {
+        readCurrent: async () => authority,
+        readScopedSnapshot: async () => ({ ...snapshot, actual: { ...snapshot.actual, duties } }),
+      })).resolves.toStrictEqual({ status: 'held', reason: 'actual-unresolved' });
+    }
+  });
+
+  it('ties calendar evidence to the exact rule and distinguishes scheduled from statutory holiday', async () => {
+    const { authority, snapshot } = fixture();
+    const run = (calendar: AttendanceComparisonSnapshot['calendar']) => compareAttendanceWindow(selection, {
+      readCurrent: async () => authority, readScopedSnapshot: async () => ({ ...snapshot, calendar }),
+    });
+    await expect(run({ ...snapshot.calendar, days: [] }))
+      .resolves.toStrictEqual({ status: 'held', reason: 'calendar-unresolved' });
+    await expect(run({ ...snapshot.calendar, scope: { ...snapshot.calendar.scope, ruleRevision: 'old' } }))
+      .resolves.toStrictEqual({ status: 'held', reason: 'calendar-unresolved' });
+    await expect(run({ ...snapshot.calendar, days: snapshot.calendar.days.map(day => ({ ...day, statutoryHoliday: true })) }))
+      .resolves.toStrictEqual({ status: 'held', reason: 'statutory-holiday-unsupported' });
+    await expect(run({ ...snapshot.calendar, days: snapshot.calendar.days.map(day => ({ ...day, scheduledHoliday: true })) }))
+      .resolves.toMatchObject({ status: 'comparison-only', actual: { startedWeek: { daily: { seconds: 7200 } } } });
+  });
+
+  it('does not reinterpret unknown rearranged/variable policies as an ordinary workweek', async () => {
+    const { authority, snapshot } = fixture();
+    const readScopedSnapshot = vi.fn().mockResolvedValue(snapshot);
+    await expect(compareAttendanceWindow(selection, {
+      readCurrent: async () => ({ ...authority, workRule: { kind: 'other-or-unresolved' } }), readScopedSnapshot,
+    })).resolves.toStrictEqual({ status: 'held', reason: 'rule-unresolved' });
+    expect(readScopedSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('does not transfer an earlier successful gate after a new state generation, inventory, or read failure', async () => {
+    const { authority, snapshot } = fixture();
+    for (const second of [
+      { ...authority, access: { ...authority.access, modeVersion: 9 } },
+      { ...authority, dutyInventory: authority.dutyInventory.map(entry => ({ ...entry, revision: 'new' })) },
+    ]) {
+      const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockResolvedValue(second);
+      await expect(compareAttendanceWindow(selection, { readCurrent, readScopedSnapshot: async () => snapshot }))
+        .resolves.toStrictEqual({ status: 'held', reason: 'snapshot-stale' });
+    }
+    const readCurrent = vi.fn().mockResolvedValueOnce(authority).mockRejectedValue(new Error('private failing adapter'));
+    await expect(compareAttendanceWindow(selection, { readCurrent, readScopedSnapshot: async () => snapshot }))
+      .resolves.toStrictEqual({ status: 'unavailable' });
+  });
+
+  it('uses explicit complete empty coverage only; missing or out-of-work V1 evidence remains unavailable', async () => {
+    const empty = fixture([]);
+    const emptyResult = await compareAttendanceWindow(selection, {
+      readCurrent: async () => empty.authority, readScopedSnapshot: async () => empty.snapshot,
+    });
+    expect(emptyResult).toMatchObject({
+      status: 'comparison-only', actual: { dutyParts: [], startedWeek: { worked: { seconds: 0 } } },
+      legacy: { status: 'unavailable' }, formalUse: 'not-evaluated',
+    });
+    const { authority, snapshot } = fixture();
+    const disagrees = await compareAttendanceWindow(selection, {
+      readCurrent: async () => authority, readScopedSnapshot: async () => ({
+        ...snapshot, legacy: { revision: 'v1-shown-r1', inputRevision: 'work-input-r3', overtime: [] },
+      }),
+    });
+    expect(disagrees).toMatchObject({ status: 'comparison-only',
+      legacy: { status: 'reference-only', relation: { startedWeek: 'different', calendarWeek: 'different' } },
+      formalUse: 'not-evaluated' });
+  });
+});
