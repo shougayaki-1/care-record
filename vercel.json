@@ -138,6 +138,7 @@
       "dots/issue-395-mobile-shards": false,
       "dots/issue-395-draft-ci-shadow": false,
       "codex/batch-merge-20261221": false,
+      "dots/issue-311-effective-date-rehearsal": false,
       "dots/issue-395-e2e-shard-evidence": false
     }
   }
