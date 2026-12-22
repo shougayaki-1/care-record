@@ -54,9 +54,12 @@ function McpRecordEditSettingsForOrg({ organizationId }: { organizationId: strin
     setSaving(true);
     try {
       await readActionResult(setMcpRecordEditControl(organizationId, next, conditions, true));
+      if (accepted.aborted) return;
       setEnabled(next);
       showToast(next ? 'AI記録変更を有効にしました' : 'AI記録変更を停止しました', 'success');
-    } catch (error) { showToast(getActionErrorMessage(error), 'error'); }
+    } catch (error) {
+      if (!accepted.aborted) showToast(getActionErrorMessage(error), 'error');
+    }
     finally { setSaving(false); }
   }
 
