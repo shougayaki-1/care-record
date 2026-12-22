@@ -285,9 +285,11 @@ export default function LaborPremiumSettings({
     </Alert>
   );
   const errorAlert = error && <Alert severity="error" sx={{ mb: 2 }} action={needsActionRecovery(errorCause) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={() => void load()}>再試行</AppButton>}>{error}</Alert>;
-  if (loadFailed) return <Box>{errorAlert}</Box>;
-  // A successful earlier save may refresh the list while another dialog is open.
-  if (loading && !editOpen && !addOpen) return <Box py={3} textAlign="center"><CircularProgress size={24} /></Box>;
+  // The list refresh from an earlier save must not replace a newly opened dialog,
+  // including when that refresh fails. Keep the existing list error/retry outside the dialog.
+  const dialogOpen = editOpen || addOpen;
+  if (loadFailed && !dialogOpen) return <Box>{errorAlert}</Box>;
+  if (loading && !dialogOpen) return <Box py={3} textAlign="center"><CircularProgress size={24} /></Box>;
 
   return (
     <Box>

@@ -280,4 +280,38 @@ describe('勤務ルールの保存失敗', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((await screen.findByRole('alert')).textContent).toContain('処理に失敗しました。');
   });
+
+  it('古い保存の成功後に一覧再取得が失敗しても、開き直したフォームの入力とフォーカスを保つ', async () => {
+    let resolveSave!: (value: { ok: true; data: undefined }) => void;
+    let rejectLoad!: (reason: Error) => void;
+    mocks.update.mockReturnValueOnce(new Promise(resolve => { resolveSave = resolve; }));
+    mocks.get.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectLoad = reject; }));
+    const submitted = await openEditor();
+    change(submitted, '種別名', '合成・先に送信');
+    save(submitted);
+    fireEvent.click(submitted.getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getAllByRole('button', { name: '編集' })[0]);
+    const reopened = within(await screen.findByRole('dialog'));
+    const field = reopened.getByLabelText('種別名') as HTMLInputElement;
+    change(reopened, '種別名', '合成・新しい入力');
+    field.focus();
+    await act(async () => resolveSave({ ok: true, data: undefined }));
+    expect(mocks.get).toHaveBeenCalledExactlyOnceWith('org');
+    expect(screen.getByRole('dialog').contains(field)).toBe(true);
+    await act(async () => rejectLoad(new Error('synthetic refresh failure')));
+
+    expect(screen.queryByRole('dialog')?.contains(field)).toBe(true);
+    expect(field.value).toBe('合成・新しい入力');
+    expect(document.activeElement).toBe(field);
+    expect(reopened.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(reopened.getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toContain('処理に失敗しました。');
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
 });
