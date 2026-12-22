@@ -50,6 +50,18 @@ const shiftSearchPage = z.object({
   offset: z.number().int().min(0).max(10000),
 });
 
+// Candidate matching needs stronger evidence than a display-only shift list.
+const importShiftReadPage = shiftSearchPage.extend({
+  shifts: z.array(z.object({
+    id: z.guid(),
+    organization_id: z.guid(),
+    client_id: z.guid(),
+    start_at: z.iso.datetime({ offset: true }),
+    end_at: z.iso.datetime({ offset: true }),
+    status: z.string().nullable(),
+  })).max(100),
+});
+
 // A missing shift legitimately returns a null proposal; availability always
 // returns a page, even if there are no candidates.
 const shiftProposalResult = z.object({
@@ -592,11 +604,29 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async (args) => observeMcpTool('find_import_shift_candidates', async () => {
       const start = Date.parse(args.start_at), end = Date.parse(args.end_at);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 86400000) throw new Error('開始・終了時刻を確認してください');
-      const { data, error } = await supabase.rpc('list_mcp_shifts', { p_organization_id: args.organization_id,
-        p_start: japanBusinessDate(start), p_end: japanBusinessDate(end), p_client_id: args.client_id, p_staff_id: null,
-        p_unassigned: false, p_sync_status: null, p_limit: 100, p_offset: args.offset });
-      if (error || !data || !Array.isArray(data.shifts)) throw new Error(connectionError);
-      if (typeof data.has_more !== 'boolean') throw new Error(connectionError);
+      const limit = 100;
+      // This read RPC verifies current MCP shift access in the database. Its
+      // results are matching hints, not authorization to submit a candidate.
+      const data = await readShiftToolResult(importShiftReadPage, () => supabase.rpc('list_mcp_shifts', {
+        p_organization_id: args.organization_id, p_start: japanBusinessDate(start), p_end: japanBusinessDate(end),
+        p_client_id: args.client_id, p_staff_id: null, p_unassigned: false, p_sync_status: null,
+        p_limit: limit, p_offset: args.offset,
+      }));
+      const organizationId = args.organization_id.toLowerCase();
+      const clientId = args.client_id.toLowerCase();
+      const shiftIds = new Set<string>();
+      if (data.limit !== limit || data.offset !== args.offset ||
+          (data.has_more && data.shifts.length !== limit)) throw new Error(connectionError);
+      for (const row of data.shifts) {
+        const id = row.id.toLowerCase();
+        const rowStart = Date.parse(row.start_at), rowEnd = Date.parse(row.end_at);
+        // Don't emit a partial candidate list as though the read were complete.
+        if (row.organization_id.toLowerCase() !== organizationId || row.client_id.toLowerCase() !== clientId ||
+            shiftIds.has(id) || !Number.isFinite(rowStart) || !Number.isFinite(rowEnd) || rowEnd <= rowStart) {
+          throw new Error(connectionError);
+        }
+        shiftIds.add(id);
+      }
       const candidates = matchImportShifts(data.shifts, start, end);
       const nextOffset = data.has_more && args.offset + 100 <= 10000 ? args.offset + 100 : null;
       const output = { candidates, has_more: data.has_more, next_offset: nextOffset,

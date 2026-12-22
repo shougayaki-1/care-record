@@ -1,4 +1,4 @@
-export type ImportShift = { id: string; start_at: string; end_at: string; status: string };
+export type ImportShift = { id: string; start_at: string; end_at: string; status: string | null };
 
 /** Filter only visible shifts returned by the authorized DB RPC; never choose a match. */
 export function matchImportShifts(shifts: ImportShift[], start: number, end: number): ImportShift[] {
