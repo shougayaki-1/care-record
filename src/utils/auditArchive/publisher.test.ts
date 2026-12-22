@@ -744,6 +744,54 @@ describe('weekly verifier proposed success receipt contract', () => {
     expect(noReceiptWrite).not.toHaveBeenCalled();
   });
 
+  it('connects the review service to the scoped GCS readback adapter with a separately pinned create exchange', async () => {
+    const f = await createScheduledReviewFixture();
+    const { createScheduledGcsReceiptReadback } = await import('@/utils/auditVerification/scheduledGcsReceiptReadback');
+    const { environment, cutoverId, bucket, issuerPrincipal, readerPrincipal } = f.approval;
+    const { runId, attempt } = f.context.run;
+    const { name, generation, size, digest } = f.receipt.ref;
+    const createEvidence = encode({
+      environment, cutoverId, runId, attempt, bucket, issuerPrincipal,
+      schema: 'audit-gcs-fresh-create-evidence:1', provider: 'gcs',
+      request: { method: 'POST', ifGenerationMatch: '0', object: name },
+      response: { status: 200, createdAt: f.context.completedAt, ref: { name, generation, size, digest } },
+    });
+    const authorizer = vi.fn(async () => ({}));
+    const adapter = createScheduledGcsReceiptReadback({
+      environment, cutoverId, runId, attempt, bucket, issuerPrincipal, readerPrincipal,
+      approvedCreateEvidenceDigest: sha256(createEvidence),
+    }, {
+      async readApprovedCreateEvidence() { return createEvidence; },
+      async openAttestedReader() { return { effectivePrincipal:readerPrincipal, bucket, authorizeRead:authorizer }; },
+    });
+    const request = vi.fn(async (input: URL, init: RequestInit) => {
+      const url = new URL(input);
+      expect(url.origin).toBe('https://storage.googleapis.com');
+      expect(init.method ?? 'GET').toBe('GET');
+      expect(init.signal?.aborted).toBe(false);
+      const prefix = url.searchParams.get('prefix');
+      if (prefix) {
+        const { names } = await f.independentArchive.list(prefix);
+        return Response.json({ items: names.map(item => ({ name: item })) });
+      }
+      const target = decodeURIComponent(url.pathname.split('/').at(-1)!);
+      const source = target === name ? f.independentReceipts : f.independentArchive;
+      const item = await source.read(target, url.searchParams.get('generation') ?? undefined);
+      if (!item) return new Response(null, { status:404 });
+      return url.searchParams.get('alt') === 'media' ? new Response(new Uint8Array(item.bytes))
+        : Response.json({ generation: item.ref.generation, size: item.ref.size,
+          ...(target.endsWith('.json.gz') ? { contentType:'application/gzip' } : {}) });
+    });
+    vi.stubGlobal('fetch', request);
+    try {
+      await expect(f.reviewScheduledVerificationReceipt(f.approval,{ ...f.sources(), ...adapter }))
+        .resolves.toEqual({status:'verified_current_receipt',activation:'not_authorized'});
+      expect(authorizer).toHaveBeenCalled();
+      expect(request.mock.calls.some(([url]) => url.pathname.endsWith(encodeURIComponent(name))
+        && url.searchParams.get('generation') === generation)).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('will not make settings, pins, unchecked issuance or an unconfirmed reader count as a success', async () => {
     const f = await createScheduledReviewFixture();
     const sources = f.sources();
