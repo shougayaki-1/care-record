@@ -1,0 +1,728 @@
+{
+  "schemaVersion": "1.0.0",
+  "workflows": [
+    {
+      "id": "W-01",
+      "title": "認証・所属・復旧",
+      "roles": [
+        "visitor",
+        "authenticated"
+      ],
+      "entryScreenId": "S-AUTH",
+      "primaryPath": [
+        "S-AUTH",
+        "S-APP",
+        "S-REC"
+      ],
+      "alternatePaths": [
+        [
+          "S-AUTH",
+          "S-FORGOT",
+          "S-RESET",
+          "S-AUTH"
+        ],
+        [
+          "S-APP",
+          "S-SETUP",
+          "S-APP"
+        ],
+        [
+          "S-APP",
+          "S-RECOVERY",
+          "S-AUTH"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-AUTH",
+          "to": "S-APP",
+          "type": "normal"
+        },
+        {
+          "from": "S-APP",
+          "to": "S-REC",
+          "type": "normal"
+        },
+        {
+          "from": "S-AUTH",
+          "to": "S-FORGOT",
+          "type": "exception"
+        },
+        {
+          "from": "S-FORGOT",
+          "to": "S-RESET",
+          "type": "exception"
+        },
+        {
+          "from": "S-RESET",
+          "to": "S-AUTH",
+          "type": "exception"
+        },
+        {
+          "from": "S-APP",
+          "to": "S-SETUP",
+          "type": "exception"
+        },
+        {
+          "from": "S-SETUP",
+          "to": "S-APP",
+          "type": "exception"
+        },
+        {
+          "from": "S-APP",
+          "to": "S-RECOVERY",
+          "type": "exception"
+        },
+        {
+          "from": "S-RECOVERY",
+          "to": "S-AUTH",
+          "type": "exception"
+        }
+      ],
+      "completion": "本人の事業所が確定したこと。招待を受諾するまで業務画面を出さない。",
+      "firstInformation": "認証先、所属名と接続状態",
+      "safeRecovery": "失効と不通を分ける。復旧で実データや認証情報をログに出さない。",
+      "findingIds": [
+        "F-03",
+        "F-18"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-02",
+      "title": "提供記録を作成・送信",
+      "roles": [
+        "staff"
+      ],
+      "entryScreenId": "S-REC",
+      "primaryPath": [
+        "S-REC",
+        "S-REC-FORM",
+        "S-HISTORY"
+      ],
+      "alternatePaths": [
+        [
+          "S-REC-FORM",
+          "S-REC-FORM"
+        ],
+        [
+          "S-REC",
+          "S-MY-SHIFTS",
+          "S-REC-FORM"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-REC",
+          "to": "S-REC-FORM",
+          "type": "normal"
+        },
+        {
+          "from": "S-REC-FORM",
+          "to": "S-HISTORY",
+          "type": "normal"
+        },
+        {
+          "from": "S-REC-FORM",
+          "to": "S-REC-FORM",
+          "type": "exception"
+        },
+        {
+          "from": "S-REC",
+          "to": "S-MY-SHIFTS",
+          "type": "exception"
+        },
+        {
+          "from": "S-MY-SHIFTS",
+          "to": "S-REC-FORM",
+          "type": "exception"
+        }
+      ],
+      "completion": "送信・下書きのどちらになったかを他の記録と取り違えない。",
+      "firstInformation": "対象利用者・担当IDの区別、区間、状態、AI出典、必須欄",
+      "safeRecovery": "入力不足は該当位置へ。出典未確認を照合し、通常記録の必須とステップを増やさない。",
+      "findingIds": [
+        "F-07",
+        "F-09"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-03",
+      "title": "記録を確認して承認・差戻し",
+      "roles": [
+        "reviewer"
+      ],
+      "entryScreenId": "S-REPORTS",
+      "primaryPath": [
+        "S-REPORTS",
+        "S-REC-FORM",
+        "S-REPORTS"
+      ],
+      "alternatePaths": [
+        [
+          "S-REPORTS",
+          "S-AI",
+          "S-REC-FORM"
+        ],
+        [
+          "S-REPORTS",
+          "S-DELETE-REQUEST"
+        ],
+        [
+          "S-CORRECT-LIST",
+          "S-CORRECT",
+          "S-REC-FORM"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-REPORTS",
+          "to": "S-REC-FORM",
+          "type": "normal"
+        },
+        {
+          "from": "S-REC-FORM",
+          "to": "S-REPORTS",
+          "type": "normal"
+        },
+        {
+          "from": "S-REPORTS",
+          "to": "S-AI",
+          "type": "exception"
+        },
+        {
+          "from": "S-AI",
+          "to": "S-REC-FORM",
+          "type": "exception"
+        },
+        {
+          "from": "S-REPORTS",
+          "to": "S-DELETE-REQUEST",
+          "type": "exception"
+        },
+        {
+          "from": "S-CORRECT-LIST",
+          "to": "S-CORRECT",
+          "type": "exception"
+        },
+        {
+          "from": "S-CORRECT",
+          "to": "S-REC-FORM",
+          "type": "exception"
+        }
+      ],
+      "completion": "対象・承認状態と適用版の一致。差戻し後の見え方と履歴。",
+      "firstInformation": "事業所、対象・未承認件数、現行版、AI出典",
+      "safeRecovery": "不明・競合を承認可にしない。再取得・原本照合への業務導線。",
+      "findingIds": [
+        "F-03",
+        "F-07",
+        "F-08",
+        "F-09"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-04",
+      "title": "内勤登録と結果の追跡",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "entryScreenId": "S-INTERNAL",
+      "primaryPath": [
+        "S-INTERNAL",
+        "S-HISTORY"
+      ],
+      "alternatePaths": [
+        [
+          "S-INTERNAL",
+          "S-INTERNAL"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-INTERNAL",
+          "to": "S-HISTORY",
+          "type": "normal"
+        },
+        {
+          "from": "S-INTERNAL",
+          "to": "S-INTERNAL",
+          "type": "exception"
+        }
+      ],
+      "completion": "保存した結果を同じ利用者記録と誤認せず自分の履歴で確認。",
+      "firstInformation": "対象月、種別、本人の記録、応答状態",
+      "safeRecovery": "応答不明と失敗を区別、一回の記録を手動で重ねない。",
+      "findingIds": [
+        "F-08",
+        "F-18"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-05",
+      "title": "紙の記録をAI一括取込",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "entryScreenId": "S-IMPORT",
+      "primaryPath": [
+        "S-IMPORT",
+        "S-AI",
+        "S-REC-FORM",
+        "S-REPORTS"
+      ],
+      "alternatePaths": [
+        [
+          "S-IMPORT",
+          "S-IMPORT"
+        ],
+        [
+          "S-IMPORT",
+          "S-NOTICES",
+          "S-AI"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-IMPORT",
+          "to": "S-AI",
+          "type": "normal"
+        },
+        {
+          "from": "S-AI",
+          "to": "S-REC-FORM",
+          "type": "normal"
+        },
+        {
+          "from": "S-REC-FORM",
+          "to": "S-REPORTS",
+          "type": "normal"
+        },
+        {
+          "from": "S-IMPORT",
+          "to": "S-IMPORT",
+          "type": "exception"
+        },
+        {
+          "from": "S-IMPORT",
+          "to": "S-NOTICES",
+          "type": "exception"
+        },
+        {
+          "from": "S-NOTICES",
+          "to": "S-AI",
+          "type": "exception"
+        }
+      ],
+      "completion": "全件成功と一部失敗、未確認を識別して必要な対象のみ処理。",
+      "firstInformation": "ファイル、関連候補、処理済/未処理、対象行",
+      "safeRecovery": "結果不明は再処理を強制しない。対象を照合し、同名の根拠を減らさない。",
+      "findingIds": [
+        "F-08",
+        "F-09",
+        "F-11"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-06",
+      "title": "本人予定の確認と記録",
+      "roles": [
+        "staff"
+      ],
+      "entryScreenId": "S-MY-SHIFTS",
+      "primaryPath": [
+        "S-MY-SHIFTS",
+        "S-REC-FORM",
+        "S-HISTORY"
+      ],
+      "alternatePaths": [
+        [
+          "S-MY-SHIFTS",
+          "S-MY-SHIFTS"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-MY-SHIFTS",
+          "to": "S-REC-FORM",
+          "type": "normal"
+        },
+        {
+          "from": "S-REC-FORM",
+          "to": "S-HISTORY",
+          "type": "normal"
+        },
+        {
+          "from": "S-MY-SHIFTS",
+          "to": "S-MY-SHIFTS",
+          "type": "exception"
+        }
+      ],
+      "completion": "現時点の予定を確認し、許された場合だけ記録を開く。",
+      "firstInformation": "対象月、取消、担当と実績の区別",
+      "safeRecovery": "予定が取得できない場合は0件扱いにせず、表示中の版を混ぜない。",
+      "findingIds": [
+        "F-10",
+        "F-13"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-07",
+      "title": "シフトの作成・月変更・MCP確定",
+      "roles": [
+        "scheduler"
+      ],
+      "entryScreenId": "S-SHIFTS",
+      "primaryPath": [
+        "S-SHIFTS",
+        "S-SHIFT-UPDATE",
+        "S-SHIFTS"
+      ],
+      "alternatePaths": [
+        [
+          "S-SHIFT-CREATE",
+          "S-SHIFTS"
+        ],
+        [
+          "S-SHIFT-BATCH",
+          "S-SHIFTS"
+        ],
+        [
+          "S-SHIFT-CANCEL",
+          "S-SHIFTS"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-SHIFTS",
+          "to": "S-SHIFT-UPDATE",
+          "type": "normal"
+        },
+        {
+          "from": "S-SHIFT-UPDATE",
+          "to": "S-SHIFTS",
+          "type": "normal"
+        },
+        {
+          "from": "S-SHIFT-CREATE",
+          "to": "S-SHIFTS",
+          "type": "exception"
+        },
+        {
+          "from": "S-SHIFT-BATCH",
+          "to": "S-SHIFTS",
+          "type": "exception"
+        },
+        {
+          "from": "S-SHIFT-CANCEL",
+          "to": "S-SHIFTS",
+          "type": "exception"
+        }
+      ],
+      "completion": "変更前後・対象者と成功/不明・Google同期別結果。",
+      "firstInformation": "対象月・担当範囲・時刻・重複、実施対象の識別",
+      "safeRecovery": "競合・部分結果・外部同期を「完了」に丸めない。新たな送信や権限を増やさない。",
+      "findingIds": [
+        "F-10",
+        "F-11"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-08",
+      "title": "帳票・出力と統計",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "entryScreenId": "S-REPORTS",
+      "primaryPath": [
+        "S-REPORTS",
+        "S-EXPORT",
+        "S-STATS"
+      ],
+      "alternatePaths": [
+        [
+          "S-STATS",
+          "S-STATS"
+        ],
+        [
+          "S-EXPORT",
+          "S-SETTINGS"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-REPORTS",
+          "to": "S-EXPORT",
+          "type": "normal"
+        },
+        {
+          "from": "S-EXPORT",
+          "to": "S-STATS",
+          "type": "normal"
+        },
+        {
+          "from": "S-STATS",
+          "to": "S-STATS",
+          "type": "exception"
+        },
+        {
+          "from": "S-EXPORT",
+          "to": "S-SETTINGS",
+          "type": "exception"
+        }
+      ],
+      "completion": "現在の選択範囲の出力だけを取得。画面と出力契約維持。",
+      "firstInformation": "月、利用者や集計軸、選択対象、取得状態",
+      "safeRecovery": "旧データのCSVなし、取得再試行と変更の両方、時刻境界や版を推測しない。",
+      "findingIds": [
+        "F-01",
+        "F-05",
+        "F-06",
+        "F-07"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-09",
+      "title": "組織・名簿・権限の管理",
+      "roles": [
+        "owner",
+        "org-admin"
+      ],
+      "entryScreenId": "S-ACCOUNTS",
+      "primaryPath": [
+        "S-ACCOUNTS",
+        "S-ROLES",
+        "S-STAFF",
+        "S-CLIENTS",
+        "S-CLIENT"
+      ],
+      "alternatePaths": [
+        [
+          "S-SETTINGS",
+          "S-MASTER"
+        ],
+        [
+          "S-PROFILE",
+          "S-CONNECTIONS"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-ACCOUNTS",
+          "to": "S-ROLES",
+          "type": "normal"
+        },
+        {
+          "from": "S-ROLES",
+          "to": "S-STAFF",
+          "type": "normal"
+        },
+        {
+          "from": "S-STAFF",
+          "to": "S-CLIENTS",
+          "type": "normal"
+        },
+        {
+          "from": "S-CLIENTS",
+          "to": "S-CLIENT",
+          "type": "normal"
+        },
+        {
+          "from": "S-SETTINGS",
+          "to": "S-MASTER",
+          "type": "exception"
+        },
+        {
+          "from": "S-PROFILE",
+          "to": "S-CONNECTIONS",
+          "type": "exception"
+        }
+      ],
+      "completion": "変更前に対象と現在の権限を確認し、重要操作の実行者を誤認しない。",
+      "firstInformation": "事業所、担当、操作権限と設定タブ",
+      "safeRecovery": "権限の低い人に開示を広げず、操作なし・閲覧のみを明示。",
+      "findingIds": [
+        "F-03",
+        "F-04",
+        "F-17"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-10",
+      "title": "ログ・バックアップ閲覧",
+      "roles": [
+        "auditor",
+        "org-admin"
+      ],
+      "entryScreenId": "S-LOGS",
+      "primaryPath": [
+        "S-LOGS",
+        "S-BACKUP"
+      ],
+      "alternatePaths": [
+        [
+          "S-BACKUP",
+          "S-ERROR",
+          "S-BACKUP"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "S-LOGS",
+          "to": "S-BACKUP",
+          "type": "normal"
+        },
+        {
+          "from": "S-BACKUP",
+          "to": "S-ERROR",
+          "type": "exception"
+        },
+        {
+          "from": "S-ERROR",
+          "to": "S-BACKUP",
+          "type": "exception"
+        }
+      ],
+      "completion": "証跡の日時・状態を確認。ダウンロードや復元は別の承認操作。",
+      "firstInformation": "成功時刻・証跡の有無、保持、行詳細への経路",
+      "safeRecovery": "実行なし・取得不可・失敗を区別。狭い画面でもマウスを必須にしない。",
+      "findingIds": [
+        "F-02",
+        "F-08"
+      ],
+      "scope": "main-static"
+    },
+    {
+      "id": "W-11",
+      "title": "勤怠V2本人・訂正・審査（Draft）",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "entryScreenId": "D-SELF",
+      "primaryPath": [
+        "D-SELF",
+        "D-SCHEDULE",
+        "D-CORRECTION",
+        "D-REVIEW"
+      ],
+      "alternatePaths": [
+        [
+          "D-CORRECTION",
+          "D-CORRECTION"
+        ],
+        [
+          "D-REVIEW",
+          "D-REVIEW"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "D-SELF",
+          "to": "D-SCHEDULE",
+          "type": "normal"
+        },
+        {
+          "from": "D-SCHEDULE",
+          "to": "D-CORRECTION",
+          "type": "normal"
+        },
+        {
+          "from": "D-CORRECTION",
+          "to": "D-REVIEW",
+          "type": "normal"
+        },
+        {
+          "from": "D-CORRECTION",
+          "to": "D-CORRECTION",
+          "type": "exception"
+        },
+        {
+          "from": "D-REVIEW",
+          "to": "D-REVIEW",
+          "type": "exception"
+        }
+      ],
+      "completion": "承認が揃わない値の表示なし。訂正の審査ができる場合だけ明示する。",
+      "firstInformation": "予定と実働、現在承認と候補、状態と期限、対象版",
+      "safeRecovery": "失効・版競合では現在の安全な再照合へ。旧承認値を書き換えず「保留」の次の手順を区別。",
+      "findingIds": [
+        "F-13",
+        "F-14"
+      ],
+      "scope": "draft-mixed"
+    },
+    {
+      "id": "W-12",
+      "title": "勤怠V2比較・設定・締め前／試算（開発中）",
+      "roles": [
+        "reviewer",
+        "payroll-preview"
+      ],
+      "entryScreenId": "D-SETTINGS",
+      "primaryPath": [
+        "D-SETTINGS",
+        "S-V2-COMPARE",
+        "G-CLOSE",
+        "D-PAYROLL"
+      ],
+      "alternatePaths": [
+        [
+          "D-SETTINGS",
+          "D-SETTINGS"
+        ],
+        [
+          "G-CLOSE",
+          "G-CLOSE"
+        ]
+      ],
+      "edges": [
+        {
+          "from": "D-SETTINGS",
+          "to": "S-V2-COMPARE",
+          "type": "normal"
+        },
+        {
+          "from": "S-V2-COMPARE",
+          "to": "G-CLOSE",
+          "type": "normal"
+        },
+        {
+          "from": "G-CLOSE",
+          "to": "D-PAYROLL",
+          "type": "normal"
+        },
+        {
+          "from": "D-SETTINGS",
+          "to": "D-SETTINGS",
+          "type": "exception"
+        },
+        {
+          "from": "G-CLOSE",
+          "to": "G-CLOSE",
+          "type": "exception"
+        }
+      ],
+      "completion": "正式判断ではない結果に限定。比較にかかった条件を追えること。",
+      "firstInformation": "対象事業所・期間、適用日と取得時刻、出典・版、確定候補と保留",
+      "safeRecovery": "履歴不足・不明・権限外を0にしない。実装・正式配備は今回対象外。",
+      "findingIds": [
+        "F-12",
+        "F-15",
+        "F-16"
+      ],
+      "scope": "draft-mixed"
+    }
+  ]
+}

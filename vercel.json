@@ -196,6 +196,7 @@
       "dots/issue-278-segment-staff-preview": false,
       "dots/issue-330-trim-internal-statistics-payload": false,
       "dots/issue-282-provenance-read-feedback": false,
+      "dots/comprehensive-ux-audit": false,
       "dots/integrate-care-record-v1-phase1-20261222": false
     }
   }

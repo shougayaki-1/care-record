@@ -1,0 +1,275 @@
+{
+  "schemaVersion": "1.0.0",
+  "standards": {
+    "WCAG22": {
+      "publisher": "W3C",
+      "title": "Web Content Accessibility Guidelines (WCAG) 2.2",
+      "url": "https://www.w3.org/TR/WCAG22/",
+      "application": "A/AAの技術目安。監査は規格適合宣言・全プロセス試験ではない。"
+    },
+    "JIS2016": {
+      "publisher": "WAIC",
+      "title": "JIS X 8341-3:2016 解説",
+      "url": "https://waic.jp/docs/jis2016/understanding/",
+      "application": "ISO/IEC 40500:2012（WCAG 2.0）との整合と国内表記。2.2との差分を別チェック。"
+    },
+    "JIS-TEST": {
+      "publisher": "WAIC",
+      "title": "JIS X 8341-3:2016 試験実施ガイドライン",
+      "url": "https://waic.jp/docs/jis2016/test-guidelines/",
+      "application": "対象ページ選定と、試験・結果表記を分離。今回の合成監査は準拠試験ではない。"
+    },
+    "JIS-LABEL": {
+      "publisher": "WAIC",
+      "title": "ウェブコンテンツのJIS X 8341-3:2016対応度表記ガイドライン",
+      "url": "https://waic.jp/docs/jis2016/compliance-guidelines/",
+      "application": "「準拠」等の表記に必要な試験・公表の区分。"
+    },
+    "CUD": {
+      "publisher": "NPO法人カラーユニバーサルデザイン機構",
+      "title": "CUDとは",
+      "url": "https://cudo.jp/?page_id=74",
+      "application": "色覚多様性、色＋文字/形などの手掛かり。自動シミュレーションは代替ではない。"
+    },
+    "NIELSEN": {
+      "publisher": "Nielsen Norman Group",
+      "title": "10 Usability Heuristics for User Interface Design",
+      "url": "https://www.nngroup.com/articles/ten-usability-heuristics/",
+      "application": "状態通知、現実の業務語、制御、誤り予防、再認、復旧。技術規格ではない。"
+    },
+    "PR-DEPLOY": {
+      "publisher": "Vercel",
+      "title": "Git Configuration",
+      "url": "https://vercel.com/docs/project-configuration/git-configuration",
+      "application": "vercel.jsonの枝別前提。ドキュメント限定CIとGit Previewは別。"
+    }
+  },
+  "criteria": [
+    {
+      "id": "A-01",
+      "criterion": "1.1.1 / 4.1.2",
+      "item": "アイコン・入力名",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-AUTH-LOGIN",
+        "E-RECORD",
+        "E-DATATABLE",
+        "E-SHELL-LAYOUT"
+      ],
+      "manualNext": "アイコン、aria-label、名前/役割をルート・言語別で照合。画面読み上げの使い手で継続。"
+    },
+    {
+      "id": "A-02",
+      "criterion": "1.3.1 / 2.4.6",
+      "item": "意味構造、見出しと表",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-V2-COMPARE",
+        "E-REPORT-FRAME",
+        "E-DRAFT-SELF"
+      ],
+      "manualNext": "見出しの階層、表見出し、可視/AT両方、ランドマークとショートカットの全画面検証。"
+    },
+    {
+      "id": "A-03",
+      "criterion": "1.4.1",
+      "item": "色の使用",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-STATS",
+        "E-V2-HELD",
+        "E-RECORD-AI"
+      ],
+      "manualNext": "状態をラベル/形/文字で確認。無彩色・実利用者協力と色覚別検証。"
+    },
+    {
+      "id": "A-04",
+      "criterion": "1.4.3 / 1.4.11",
+      "item": "コントラスト",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-RECORD",
+        "E-ROLES",
+        "E-STATS"
+      ],
+      "manualNext": "通常文字4.5:1、大きい文字3:1、操作要素3:1の該当境界を画面実際の状態別に手動測定。"
+    },
+    {
+      "id": "A-05",
+      "criterion": "1.4.4 / 1.4.12",
+      "item": "200%文字拡大・文字間隔",
+      "status": "manual-pending",
+      "evidenceIds": [],
+      "manualNext": "拡大と文字間隔変更時に、記録の操作、アラート、固定ヘッダーが隠れないか。"
+    },
+    {
+      "id": "A-06",
+      "criterion": "1.4.10",
+      "item": "リフロー・横スクロール",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-REPORT-FRAME",
+        "E-DATATABLE",
+        "E-V2-COMPARE"
+      ],
+      "manualNext": "320 CSS px相当を実機、400%ズームと長い語、実ダイアログで再確認。二次元表の例外をページ全体へ広げない。"
+    },
+    {
+      "id": "A-07",
+      "criterion": "2.1.1 / 2.1.2",
+      "item": "キーボード・トラップ",
+      "status": "failure-reproduced-limited",
+      "evidenceIds": [
+        "E-DATATABLE",
+        "E-SHELL-LAYOUT"
+      ],
+      "manualNext": "DataTableモバイルとナビは指摘。全操作経路、dialog trapの正しい解除、外付けキーボードは追加。"
+    },
+    {
+      "id": "A-08",
+      "criterion": "2.4.3 / 2.4.7 / 2.4.11",
+      "item": "フォーカス順・視認・隠れ",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-RECORD-ERR",
+        "E-DIALOG",
+        "E-SHELL-LAYOUT"
+      ],
+      "manualNext": "最初のTabサンプル以外、固定ヘッダー、モバイルDrawer、ダイアログ復帰を端末横断手動確認。"
+    },
+    {
+      "id": "A-09",
+      "criterion": "2.5.8",
+      "item": "タッチターゲットの最小条件",
+      "status": "manual-pending",
+      "evidenceIds": [
+        "E-RECORD",
+        "E-SHIFTS",
+        "E-REPORT-FRAME"
+      ],
+      "manualNext": "24 CSS pxまたは間隔等の適用条件を実機/隣接配置で確認。採寸だけで違反確定しない。製品推奨は頻用操作44px程度。"
+    },
+    {
+      "id": "A-10",
+      "criterion": "3.3.1 / 3.3.2 / 3.3.3",
+      "item": "入力エラーと次の行動",
+      "status": "failure-reproduced-limited",
+      "evidenceIds": [
+        "E-STATS-ROUTE",
+        "E-RECORD-VALIDATION",
+        "E-DRAFT-CONFLICT"
+      ],
+      "manualNext": "生成結果・役割に応じた選択肢と修正箇所の関連づけ。異常以外の再操作を増やさない。"
+    },
+    {
+      "id": "A-11",
+      "criterion": "3.3.4",
+      "item": "変更・重要操作の誤り予防",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-RECORD-ERR",
+        "E-SHIFTS-PREVIEW",
+        "E-DRAFT-REVIEW"
+      ],
+      "manualNext": "承認・取消・給与に必ず対象と結果を確認できる復帰条件があるか。書き込みは今回行わない。"
+    },
+    {
+      "id": "A-12",
+      "criterion": "3.3.8",
+      "item": "アクセシブルな認証",
+      "status": "manual-pending",
+      "evidenceIds": [
+        "E-AUTH-LOGIN",
+        "E-AUTH-RESET",
+        "E-REAUTH"
+      ],
+      "manualNext": "パスワード管理、貼り付け、標準autocompleteの動きとOAuth／再認証の全文脈を利用者補助技術で確認。"
+    },
+    {
+      "id": "A-13",
+      "criterion": "4.1.3",
+      "item": "状態変化を操作対象に移動せず伝える",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-BACKUP",
+        "E-REPORTS-EMPTY",
+        "E-SHIFT-LOAD",
+        "E-NOTIFY-ERR"
+      ],
+      "manualNext": "ローディング、続行不可、部分失敗の読み上げ時機。VoiceOver/NVDA/Androidは未実施。"
+    },
+    {
+      "id": "A-14",
+      "criterion": "3.2.3 / 3.2.4",
+      "item": "一貫したナビ・同じ操作の名称",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-SHELL-LAYOUT",
+        "E-DRAFT-SELF"
+      ],
+      "manualNext": "ロールが変わって機能が見えない場合も既存権限どおり。表示される経路の順序に一貫性を持たせる。"
+    },
+    {
+      "id": "A-15",
+      "criterion": "Nielsen 1/2/4/5/6/9",
+      "item": "認知アクセシビリティ",
+      "status": "observed-sample",
+      "evidenceIds": [
+        "E-V2-COMPARE",
+        "E-DRAFT-PREFLIGHT",
+        "E-DRAFT-CONFLICT"
+      ],
+      "manualNext": "読解力や認知差のある参加者で、期限と次の対応を案内できるか。実利用者テストなし。"
+    },
+    {
+      "id": "A-16",
+      "criterion": "2.5.7",
+      "item": "ドラッグ操作の代替",
+      "status": "manual-pending",
+      "evidenceIds": [],
+      "manualNext": "暦・順序変更・複合操作を洗い、単一ポインタでの代替・キーボード操作を実タスクで確認。"
+    }
+  ],
+  "colorSamples": [
+    {
+      "label": "ブランド例",
+      "foreground": "#1A73E8",
+      "background": "#FFFFFF",
+      "ratio": 4.505,
+      "status": "token-math-not-rendered-conformance"
+    },
+    {
+      "label": "既定本文",
+      "foreground": "#2C3E50",
+      "background": "#FFFFFF",
+      "ratio": 10.983,
+      "status": "token-math-not-rendered-conformance"
+    },
+    {
+      "label": "補助本文",
+      "foreground": "#636E72",
+      "background": "#FAFAFA",
+      "ratio": 5.025,
+      "status": "token-math-not-rendered-conformance"
+    },
+    {
+      "label": "薄いニュートラルの例",
+      "foreground": "#747C86",
+      "background": "#FFFFFF",
+      "ratio": 4.225,
+      "status": "token-math-not-rendered-conformance"
+    },
+    {
+      "label": "警告文色の例",
+      "foreground": "#9A4A00",
+      "background": "#FFF8E1",
+      "ratio": 5.894,
+      "status": "token-math-not-rendered-conformance"
+    }
+  ],
+  "complianceResult": null,
+  "automaticAlerts": {
+    "aria-required-children": 2
+  },
+  "manualCoverage": "キーボードは個別の証跡IDに記載した抜粋のみ。実端末画面読み上げ、ズームと文字間隔、認証全経路は未実施。"
+}

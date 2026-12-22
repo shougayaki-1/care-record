@@ -1,0 +1,5089 @@
+{
+  "schemaVersion": "1.0.0",
+  "repo": "https://github.com/shougayaki-1/care-record",
+  "branch": "main",
+  "commit": "ca51f59555e4051d513702203e5d08b783e66d9a",
+  "dateJst": "2026-12-22",
+  "scopes": [
+    "main",
+    "draft",
+    "gallery"
+  ],
+  "viewportsCssPx": [
+    390,
+    768,
+    1280,
+    1440
+  ],
+  "controlledExtraWidths": [
+    320
+  ],
+  "browser": "149.0.7827.55",
+  "axePurpose": "sample-only",
+  "coverage": {
+    "mainRoutes": {
+      "auditedSource": 39,
+      "extracted": 39,
+      "sampledWithComponentEvidence": 17,
+      "authenticatedRouteE2E": 0
+    },
+    "mainSupportingSurfaces": 8,
+    "mainRenderMatchedSurfaces": 23,
+    "mainInventory": 47,
+    "draftRoutes": 7,
+    "draftGallerySurfaces": 4,
+    "baselineScoreCells": {
+      "assessed": 373,
+      "total": 470
+    },
+    "allScoreCells": {
+      "assessed": 464,
+      "total": 580
+    },
+    "stories": {
+      "sourceFiles": 44,
+      "indexedScenarios": 166
+    },
+    "playwrightSpecFiles": 17,
+    "routeLoadingBoundaries": 18,
+    "mainStorybook": {
+      "observed": 154,
+      "attempted": 176,
+      "blockedRequests": 8
+    },
+    "storybookSecondary": {
+      "observed": 24,
+      "attempted": 44,
+      "blockedRequests": 0
+    },
+    "mainWithMockedPorts": {
+      "observed": 16,
+      "attempted": 16,
+      "blockedRequests": 0
+    },
+    "fixedFrame": {
+      "observed": 10,
+      "attempted": 10,
+      "blockedRequests": 0
+    },
+    "separateGallery": {
+      "observed": 44,
+      "attempted": 44,
+      "blockedRequests": 0
+    },
+    "screenshots": 23
+  },
+  "severityCounts": {
+    "P0": 0,
+    "P1": 3,
+    "P2": 13,
+    "P3": 2
+  },
+  "risksRequiringAdditionalEvidence": [
+    "F-06",
+    "F-10"
+  ],
+  "noConformanceClaim": true,
+  "safety": {
+    "productionRequests": false,
+    "realData": false,
+    "appCodeChanged": false,
+    "manualCI": false,
+    "accessControlTest": false
+  },
+  "openPullRequests": [
+    {
+      "number": 527,
+      "title": "feat(audit): 週次監査の承認済み証跡を読み取り専用で照合する (#152)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/audit-verification-worker.md",
+        "src/utils/auditArchive/publisher.test.ts",
+        "src/utils/auditVerification/scheduledGcsReceiptReadback.test.ts",
+        "src/utils/auditVerification/scheduledGcsReceiptReadback.ts",
+        "src/utils/auditVerification/scheduledReceiptService.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 526,
+      "title": "feat(attendance-v2): 重複を除いた実働の比較根拠を区間別に示す (#293)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/attendance-v2-duty-comparison-evidence.md",
+        "src/features/attendance-v2/comparison-service/compareAttendanceWindow.test.ts",
+        "src/features/attendance-v2/comparison-service/compareAttendanceWindow.ts",
+        "src/features/attendance-v2/comparison-service/projectDutyEvidence.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 525,
+      "title": "feat(attendance-v2): 法定休日を通常の時間外比較から分ける (#296)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/attendance-v2-holiday-comparison.md",
+        "scripts/testing/overtime-duty-boundary-comparison.ts",
+        "src/features/attendance-v2/comparison-service/compareAttendanceWindow.test.ts",
+        "src/features/attendance-v2/comparison-service/compareAttendanceWindow.ts",
+        "src/features/attendance-v2/comparison-service/kernels/compareDutyBoundaries.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 524,
+      "title": "#455 勤怠V2本人月のソース版を読み取り専用で照合",
+      "state": "open",
+      "draft": true,
+      "head": "5750ec8d6420cccab42f12cb185cb602885f32b8",
+      "base": "dots/issue-306-native-self-attendance-clean",
+      "changedPaths": [
+        "docs/attendance-v2-trusted-recalculation-writer.md",
+        "src/app/app/attendance-v2/me/freshness/page.test.tsx",
+        "src/app/app/attendance-v2/me/freshness/page.tsx",
+        "src/app/app/attendance-v2/me/freshness/readSelfMonthFreshness.ts",
+        "src/lib/attendance/recalculation/readSelfMonthContinuity.test.ts",
+        "src/lib/attendance/recalculation/readSelfMonthContinuity.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 522,
+      "title": "fix(mcp): 診断の失敗で処理結果を上書きしない (#316)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/mcp-launch-readiness-316.md",
+        "src/lib/ai/mcpObservability.test.ts",
+        "supabase/functions/_shared/mcp-observability.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 521,
+      "title": "fix(notifications): 通知ランナーの失敗時の診断を固定する (#315)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/mcp-business-alerts-188.md",
+        "scripts/edge/fixtures/mcp-business-alert-status-sdk.mjs",
+        "scripts/edge/mcp-business-alert-status-entry.test.mjs",
+        "scripts/notifications/run-business-alerts.sh",
+        "scripts/notifications/run-business-alerts.test.mjs",
+        "supabase/functions/care-record-mcp/index.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 520,
+      "title": "chore(ci): 保存済みCI実行メタデータから所要時間と失敗箇所を集計する (#395)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/testing.md",
+        "scripts/ci/summarize-ci-evidence.mjs",
+        "scripts/ci/summarize-ci-evidence.test.mjs",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 519,
+      "title": "fix(mcp): シフト詳細の取得結果を既存の返却契約で検査する (#313)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/mcp-shift-read-172.md",
+        "scripts/edge/fixtures/mcp-shift-detail-sdk.mjs",
+        "scripts/edge/mcp-shift-detail-entry.test.mjs",
+        "supabase/functions/care-record-mcp/index.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 518,
+      "title": "fix(mcp): 認証済み事業所一覧の返却整合性を検査する (#312)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/mcp-workspace-list-312.md",
+        "scripts/edge/fixtures/mcp-form-sdk.mjs",
+        "scripts/edge/mcp-record-form-entry.test.mjs",
+        "scripts/edge/mcp-workspace-boundary.test.mjs",
+        "scripts/security/check-mcp-contract.mjs",
+        "scripts/security/mcp-contract.test.mjs",
+        "scripts/security/mcp-workspace-list.test.mjs",
+        "supabase/functions/care-record-mcp/index.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 517,
+      "title": "feat(attendance-v2): 本人の現行勤務予定を読取専用で表示する (#294)",
+      "state": "open",
+      "draft": true,
+      "head": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+      "base": "dots/issue-306-native-self-attendance-clean",
+      "changedPaths": [
+        "docs/attendance-v2-current-schedule-read.md",
+        "src/app/app/attendance-v2/current-schedule/page.test.tsx",
+        "src/app/app/attendance-v2/current-schedule/page.tsx",
+        "src/features/attendance-v2/schedule/OwnCurrentScheduleCard.stories.tsx",
+        "src/features/attendance-v2/schedule/OwnCurrentScheduleCard.test.tsx",
+        "src/features/attendance-v2/schedule/OwnCurrentScheduleCard.tsx",
+        "src/features/attendance-v2/schedule/OwnScheduleMonthNavigation.tsx",
+        "src/features/attendance-v2/schedule/projectOwnVisibleScheduleDays.ts",
+        "src/features/attendance-v2/schedule/readOwnCurrentSchedule.test.ts",
+        "src/features/attendance-v2/schedule/readOwnCurrentSchedule.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 516,
+      "title": "fix(statistics): 取得エラー時に月とタブを保持し再試行できるようにする (#512)",
+      "state": "open",
+      "draft": true,
+      "head": "a97f063e563032a861c551462982bc9f7a59e3f8",
+      "base": "main",
+      "changedPaths": [
+        "src/app/app/statistics/page.tsx",
+        "src/app/app/statistics/scopeErrorRecovery.test.tsx",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 515,
+      "title": "fix(records): AI出典を取得できない場合も提供記録の保存・送信を妨げない (#282)",
+      "state": "open",
+      "draft": true,
+      "head": "ba4f571575d85955f249894bed78c25528bb2dc0",
+      "base": "main",
+      "changedPaths": [
+        "docs/audits/record-input-baseline.md",
+        "src/app/app/record/[clientId]/page.tsx",
+        "src/app/app/record/[clientId]/recordBaselineBoundaries.test.tsx",
+        "src/components/record/RecordProvenanceNotice.tsx",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 514,
+      "title": "[勤怠V2] 本人月次の承認未確認値を公開しない（#288）",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/attendance-v2-self-month-read.md",
+        "src/features/attendance-v2/actual-source/selfMonthRead.test.ts",
+        "src/features/attendance-v2/actual-source/selfMonthRead.ts",
+        "src/types/database.generated.ts",
+        "supabase/migrations/20261222000002_attendance_v2_self_month_snapshot.sql",
+        "supabase/tests/attendance_v2_self_month_snapshot.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 513,
+      "title": "feat(attendance-v2): add guarded correction review transactions (#291)",
+      "state": "open",
+      "draft": true,
+      "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+      "base": "dots/issue-285-v2-self-read-boundary",
+      "changedPaths": [
+        "docs/attendance-v2-correction-review.md",
+        "src/app/app/attendance-v2/correction/[reviewKey]/page.session-contract.test.tsx",
+        "src/app/app/attendance-v2/correction/[reviewKey]/page.tsx",
+        "src/app/app/attendance-v2/review/[reviewKey]/page.session-contract.test.tsx",
+        "src/app/app/attendance-v2/review/[reviewKey]/page.tsx",
+        "src/features/attendance-v2/correction-review/CorrectionReadback.tsx",
+        "src/features/attendance-v2/correction-review/CorrectionReviewPanel.stories.tsx",
+        "src/features/attendance-v2/correction-review/CorrectionReviewPanel.test.tsx",
+        "src/features/attendance-v2/correction-review/CorrectionReviewPanel.tsx",
+        "src/features/attendance-v2/correction-review/OwnCorrectionRequestPanel.tsx",
+        "src/features/attendance-v2/correction-review/correctionServer.ts",
+        "src/types/database.generated.ts",
+        "supabase/migrations/20261222000010_attendance_v2_correction_review.sql",
+        "supabase/tests/attendance_v2_correction_review.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 507,
+      "title": "feat(attendance-v2): 有効日付き比較設定を限定公開する読み取り画面を追加 (#284)",
+      "state": "open",
+      "draft": true,
+      "head": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+      "base": "dots/issue-285-v2-self-read-boundary",
+      "changedPaths": [
+        "docs/attendance-v2-setting-version-read.md",
+        "src/app/app/attendance-v2/settings/page.test.tsx",
+        "src/app/app/attendance-v2/settings/page.tsx",
+        "src/app/app/attendance-v2/settings/readSettingComparisonPage.test.ts",
+        "src/app/app/attendance-v2/settings/readSettingComparisonPage.ts",
+        "src/features/attendance-v2/settings-resolution/readPersistedSettingComparison.test.ts",
+        "src/features/attendance-v2/settings-resolution/readPersistedSettingComparison.ts",
+        "src/features/attendance-v2/settings-resolution/settingComparisonProjectionParity.test.ts",
+        "src/types/database.generated.ts",
+        "supabase/migrations/20261222000003_attendance_v2_scoped_setting_versions.sql",
+        "supabase/tests/attendance_v2_scoped_setting_versions.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 506,
+      "title": "fix(statistics): 内勤読取の最小化と既存集計の比較条件 (#330)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/audits/statistics-atomic-comparison-330.md",
+        "docs/audits/statistics-snapshot-330.md",
+        "src/app/actions/internalWork.ts",
+        "src/app/actions/statistics.test.ts",
+        "src/lib/statistics/statisticsSnapshotComparison.test.ts",
+        "src/lib/statistics/statisticsSnapshotComparison.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 505,
+      "title": "feat(attendance-v2): 確定版の読取契約と締め事前確認を追加 (#292)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/attendance-v2-sealed-result-contract.md",
+        "src/features/attendance-v2/closing-workflow/ClosingPreflightPanel.stories.tsx",
+        "src/features/attendance-v2/closing-workflow/ClosingPreflightPanel.test.tsx",
+        "src/features/attendance-v2/closing-workflow/ClosingPreflightPanel.tsx",
+        "src/features/attendance-v2/closing-workflow/finalizationPreflight.ts",
+        "src/features/attendance-v2/closing-workflow/projectClosingPreflight.ts",
+        "src/features/attendance-v2/synthetic/finalizationPreflight.ts",
+        "supabase/migrations/20261222000020_attendance_v2_sealed_result_read_contract.sql",
+        "supabase/tests/attendance_v2_sealed_result_read_contract.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 504,
+      "title": "feat(attendance-v2): 本人の勤怠・申請を認証済み月次読取に接続 (#306)",
+      "state": "open",
+      "draft": true,
+      "head": "1cc7471d45dff7bef9058b3699e01def394f6612",
+      "base": "dots/issue-288-v2-self-month-source-safe",
+      "changedPaths": [
+        "src/app/app/attendance-v2/me/SelfAttendancePageView.stories.tsx",
+        "src/app/app/attendance-v2/me/SelfAttendancePageView.test.tsx",
+        "src/app/app/attendance-v2/me/SelfAttendancePageView.tsx",
+        "src/app/app/attendance-v2/me/createSelfAttendanceRoute.test.tsx",
+        "src/app/app/attendance-v2/me/createSelfAttendanceRoute.tsx",
+        "src/app/app/attendance-v2/me/page.session-contract.test.tsx",
+        "src/app/app/attendance-v2/me/page.test.tsx",
+        "src/app/app/attendance-v2/me/page.tsx",
+        "src/app/app/attendance-v2/me/readSelfAttendancePage.ts",
+        "src/app/app/attendance-v2/me/readSelfAttendanceWorkspace.test.ts",
+        "src/app/app/attendance-v2/me/readSelfAttendanceWorkspace.ts",
+        "src/app/app/attendance-v2/me/selfAttendanceMonth.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 500,
+      "title": "fix(statistics): 職員ID別試算の予定を担当区間で集計する (#278)",
+      "state": "open",
+      "draft": true,
+      "head": "abf941b57b64aaf4da5a0e369cf49fa190ae6c37",
+      "base": "main",
+      "changedPaths": [
+        "src/app/app/statistics/page.test.tsx",
+        "src/app/app/statistics/page.tsx",
+        "src/components/statistics/StaffReportIdentityLabels.test.tsx",
+        "src/components/statistics/StaffReportView.tsx",
+        "src/utils/statisticsSource.ts",
+        "src/utils/statisticsStaffPreview.test.ts",
+        "supabase/functions/_shared/statistics-aggregation.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 499,
+      "title": "Draft: connect the scoped V2 ordinary overtime comparison (#283)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "scripts/testing/overtime-duty-boundary-comparison.ts",
+        "scripts/testing/overtime-duty-normalization.ts",
+        "scripts/testing/overtime-jst-boundaries.ts",
+        "scripts/testing/overtime-v2-synthetic.ts",
+        "src/features/attendance-v2/comparison-service/compareAttendanceWindow.test.ts",
+        "src/features/attendance-v2/comparison-service/compareAttendanceWindow.ts",
+        "src/features/attendance-v2/comparison-service/kernels/attributedOvertime.ts",
+        "src/features/attendance-v2/comparison-service/kernels/compareDutyBoundaries.ts",
+        "src/features/attendance-v2/comparison-service/kernels/jstBoundaries.ts",
+        "src/features/attendance-v2/comparison-service/kernels/normalizeDuty.ts",
+        "src/utils/laborPremiumDutyBoundaryComparison.test.ts",
+        "src/utils/laborPremiumJstBoundaries.test.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 498,
+      "title": "fix(mcp): validate assigned candidate read evidence (#314)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/mcp-assigned-candidate-evidence-314.md",
+        "docs/mcp-batch-import-187.md",
+        "scripts/security/fixtures/mcp-shift-read-sdk.mjs",
+        "scripts/security/mcp-shift-read-entry.test.mjs",
+        "src/lib/ai/mcpImportShiftMatching.test.ts",
+        "supabase/functions/_shared/match-import-shifts.ts",
+        "supabase/functions/care-record-mcp/index.ts",
+        "supabase/migrations/20261222000101_mcp_assigned_candidate_target_binding.sql",
+        "supabase/tests/mcp_assigned_candidate_target_binding.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 497,
+      "title": "feat(attendance-v2): 初期OFFの本人読み取り境界を追加する (#285)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        "docs/attendance-v2-self-read-boundary.md",
+        "src/features/attendance-v2/access/runtimeSwitch.ts",
+        "src/features/attendance-v2/access/selfReadContext.test.ts",
+        "src/features/attendance-v2/access/selfReadContext.ts",
+        "src/types/database.generated.ts",
+        "supabase/migrations/20261222000001_attendance_v2_self_read_foundation.sql",
+        "supabase/tests/attendance_v2_self_read_foundation.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 496,
+      "title": "feat(attendance-v2): 管理者向け給与試算ワークスペースを安全に接続する (#304)",
+      "state": "open",
+      "draft": true,
+      "head": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+      "base": "dots/issue-292-closing-read-clean",
+      "changedPaths": [
+        "docs/attendance-v2-payroll-trial-workspace.md",
+        "src/app/app/attendance-v2/payroll/preview/page.tsx",
+        "src/features/attendance-v2/payroll-trial/PayrollTrialTargetPicker.tsx",
+        "src/features/attendance-v2/payroll-trial/PayrollTrialWorkspace.test.tsx",
+        "src/features/attendance-v2/payroll-trial/PayrollTrialWorkspace.tsx",
+        "src/features/attendance-v2/payroll-trial/loadPayrollTrialPreview.ts",
+        "src/features/attendance-v2/payroll-trial/readPayrollTrialRouteContext.test.tsx",
+        "src/features/attendance-v2/payroll-trial/readPayrollTrialRouteContext.ts",
+        "src/types/database.generated.ts",
+        "supabase/migrations/20261222000030_attendance_v2_payroll_trial_context.sql",
+        "supabase/tests/attendance_v2_payroll_trial_context.test.sql",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 495,
+      "title": "fix(statistics): 統計画面の取得月を日本時間に統一 (#279)",
+      "state": "open",
+      "draft": true,
+      "head": "8fba31b941891c41d99ed377ff2a48c4eccba936",
+      "base": "main",
+      "changedPaths": [
+        "src/app/app/statistics/page.initial-month.test.tsx",
+        "src/app/app/statistics/page.tsx",
+        "supabase/functions/_shared/statistics-aggregation.ts",
+        "vercel.json"
+      ]
+    },
+    {
+      "number": 402,
+      "title": "[実験専用・マージ禁止] Desktop E2E 非分割と2シャードの同時比較 (#395)",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        ".github/workflows/ci-mobile-e2e.yml",
+        ".github/workflows/ci.yml",
+        "scripts/ci/workflow-gate.test.mjs",
+        "scripts/e2e/mobile-shard-evidence.mjs",
+        "scripts/e2e/mobile-shard-evidence.test.mjs"
+      ]
+    },
+    {
+      "number": 399,
+      "title": "[実験専用・マージ禁止] Mobile E2Eの非分割／2分割 A/B（#395）",
+      "state": "open",
+      "draft": true,
+      "head": null,
+      "base": null,
+      "changedPaths": [
+        ".github/workflows/mobile-ab-one-shot.yml",
+        "docs/e2e-shard-pilot.md",
+        "scripts/ci/e2e-shard-evidence.test.mjs",
+        "scripts/ci/mobile-ab-evidence.test.mjs",
+        "scripts/e2e/local-mobile-pilot.test.mjs",
+        "scripts/e2e/playwright-arguments.mjs",
+        "scripts/e2e/playwright-arguments.test.mjs",
+        "scripts/e2e/run-local.mjs",
+        "scripts/testing/e2e-shard-evidence.mjs",
+        "scripts/testing/mobile-ab-evidence.mjs",
+        "vercel.json"
+      ]
+    }
+  ],
+  "evidenceCatalog": {
+    "E-ACCOUNTS": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--accounts",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 7,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--accounts",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 18,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--accounts",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 18,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--accounts",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 18,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-ACCOUNTS-EMPTY": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--empty",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 7,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--empty",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--empty",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--empty",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-ACCOUNTS-LOAD": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--loading",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 7,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--loading",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--loading",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "accounts-accountlist--loading",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-AI-PENDING": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--ai-pending",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 12,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--ai-pending",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--ai-pending",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--ai-pending",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "axe-concurrent-scan",
+        "blockedRequests": 0
+      }
+    ],
+    "E-AUTH-FORGOT": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--request",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--request",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--request",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--request",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-AUTH-LINK": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--invalid-link",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--invalid-link",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--invalid-link",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--invalid-link",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-AUTH-LOGIN": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-authform--login",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-frame-auth-390.png",
+        "observation": {
+          "pwAutocomplete": "current-password",
+          "emailAutocomplete": "email"
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "pwAutocomplete": "current-password",
+          "emailAutocomplete": "email"
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "pwAutocomplete": "current-password",
+          "emailAutocomplete": "email"
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "pwAutocomplete": "current-password",
+          "emailAutocomplete": "email"
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-AUTH-RESET": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--reset",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--reset",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--reset",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-passwordrecoveryform--reset",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-BACKUP": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [
+            {
+              "rule": "aria-required-children",
+              "nodes": 1
+            }
+          ],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 27,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [
+            {
+              "rule": "aria-required-children",
+              "nodes": 1
+            }
+          ],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 27,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--no-execution",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-BACKUP-ERR": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--list-read-failure",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [
+            {
+              "rule": "aria-required-children",
+              "nodes": 1
+            }
+          ],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--list-read-failure",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 27,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--list-read-failure",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "pages-backup--list-read-failure",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-prohibited-attr",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-DIALOG": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-appdialog--confirmation",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-appdialog--confirmation",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-appdialog--confirmation",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-appdialog--confirmation",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-ERR": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-err-390.png",
+        "storyId": "auth-recoveryerror--segment",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--segment",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--segment",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--segment",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      }
+    ],
+    "E-FEED": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordfeedcard--ai-submission",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordfeedcard--ai-submission",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordfeedcard--ai-submission",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "record-recordfeedcard--ai-submission",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "axe-concurrent-scan",
+        "blockedRequests": 0
+      }
+    ],
+    "E-IMPORT": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--selected",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--selected",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--selected",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--selected",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-IMPORT-LOAD": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--processing",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--processing",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--processing",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ai-import-files--processing",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 24,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-IMPORT-PARTIAL": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-import-partial-390.png",
+        "storyId": "ui-aiimportreviewtable--partial-save-failure",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-aiimportreviewtable--partial-save-failure",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-aiimportreviewtable--partial-save-failure",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-aiimportreviewtable--partial-save-failure",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-INTEGRATION": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-googleintegration--attention",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-googleintegration--attention",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-googleintegration--attention",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-googleintegration--attention",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-INTERNAL": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--validation",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-INTERNAL-DENIED": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--forbidden",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--forbidden",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--forbidden",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--forbidden",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-INTERNAL-RETRY": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--retry-lost-response",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--retry-lost-response",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--retry-lost-response",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-internalworkdialog--retry-lost-response",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-NOTIFY": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--workflow-results",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--workflow-results",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--workflow-results",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--workflow-results",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-NOTIFY-ERR": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-notify-err-390.png",
+        "storyId": "ui-notificationspopover--destination-unavailable",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--destination-unavailable",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--destination-unavailable",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-notificationspopover--destination-unavailable",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "aria-hidden-focus",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-OFFLINE": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--chunk-failure",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--chunk-failure",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--chunk-failure",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "axe-concurrent-scan",
+        "blockedRequests": 1
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-recoveryerror--chunk-failure",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 13,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 1
+      }
+    ],
+    "E-REAUTH": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "auth-reauthdialog--multiple-methods",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-RECORD": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-record-390.png",
+        "storyId": "record-recordmetaform--staff-identity",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 28,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordmetaform--staff-identity",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 28,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-record-1280.png",
+        "storyId": "record-recordmetaform--staff-identity",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 28,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordmetaform--staff-identity",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 28,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-RECORD-AI": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recorddynamicsections--ai-and-warning",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recorddynamicsections--ai-and-warning",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recorddynamicsections--ai-and-warning",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recorddynamicsections--ai-and-warning",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-RECORD-ERR": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-recordformlayout--invalid-on-submit",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-recordformlayout--invalid-on-submit",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-recordformlayout--invalid-on-submit",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-recordformlayout--invalid-on-submit",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-RECORD-VALIDATION": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordmetaform--invalid-service-date-range",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordmetaform--invalid-service-date-range",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordmetaform--invalid-service-date-range",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "record-recordmetaform--invalid-service-date-range",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-REPORTS": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--reports",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-REPORTS-EMPTY": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--empty",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 8,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--empty",
+        "documentWidth": 882,
+        "axe": {
+          "rulesObservedPassing": 10,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--empty",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 10,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "records-recordlisttable--empty",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 10,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-ROLES": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--non-owner",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--non-owner",
+        "documentWidth": 774,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-roles-1280.png",
+        "storyId": "roles-rolepermissionsmatrix--non-owner",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--non-owner",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 25,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-ROLES-DENIED": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--disabled",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--disabled",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "axe-concurrent-scan",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--disabled",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "roles-rolepermissionsmatrix--disabled",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 23,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-SETTINGS": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-organizationsections--basic-settings",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-organizationsections--basic-settings",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-organizationsections--basic-settings",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "settings-organizationsections--basic-settings",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 20,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-SHIFT-ERR": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--failed",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--failed",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--failed",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--failed",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 14,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-SHIFT-LOAD": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--loading",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--loading",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--loading",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-shiftfetchstatus--loading",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-SHIFTS": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthactions--normal",
+        "documentWidth": 601,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthactions--normal",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthactions--normal",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthactions--normal",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass",
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-SHIFTS-PREVIEW": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "shifts-manage-monthpreview--normal",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 21,
+          "alerts": [],
+          "incompleteRules": [
+            "color-contrast"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-STATS": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-stats-390.png",
+        "storyId": "statistics-views--separate-overtime-references",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 17,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--separate-overtime-references",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-stats-1280.png",
+        "storyId": "statistics-views--separate-overtime-references",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--separate-overtime-references",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 19,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-STATS-EMPTY": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "statistics-views--empty-details",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "axe-concurrent-scan",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--empty-details",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--empty-details",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--empty-details",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 11,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-STATS-ID": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1296,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1296,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1296,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1296,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1296,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1296,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "statistics-views--staff-identity-preview",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 9,
+          "alerts": [],
+          "incompleteRules": [
+            "bypass"
+          ]
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-STATUS": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-layout-and-status--mobile",
+        "documentWidth": 736,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-layout-and-status--mobile",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-layout-and-status--mobile",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "ui-layout-and-status--mobile",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 15,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-V2-COMPARE": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--week-and-month-boundary",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "axe-concurrent-scan",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--week-and-month-boundary",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--week-and-month-boundary",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--week-and-month-boundary",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 26,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-V2-EMPTY": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--empty",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--empty",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--empty",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--empty",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 22,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-V2-HELD": [
+      {
+        "method": "mainStorybook",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-v2-held-390.png",
+        "storyId": "attendance-weekboundarycomparison--held",
+        "documentWidth": 390,
+        "axe": {
+          "rulesObservedPassing": 12,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--held",
+        "documentWidth": 768,
+        "axe": {
+          "rulesObservedPassing": 12,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--held",
+        "documentWidth": 1280,
+        "axe": {
+          "rulesObservedPassing": 12,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybook",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "storyId": "attendance-weekboundarycomparison--held",
+        "documentWidth": 1440,
+        "axe": {
+          "rulesObservedPassing": 12,
+          "alerts": [],
+          "incompleteRules": []
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-SHELL-LAYOUT": [
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--wide-or-narrow",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--wide-or-narrow",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--wide-or-narrow",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--wide-or-narrow",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "disclosure": {
+            "tag": "DIV",
+            "tabIndex": -1,
+            "role": null,
+            "expanded": null
+          },
+          "current": null,
+          "pointerFold": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "disclosure": {
+            "tag": "DIV",
+            "tabIndex": -1,
+            "role": null,
+            "expanded": null
+          },
+          "current": null,
+          "pointerFold": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-frame-shell-1280.png",
+        "observation": {
+          "disclosure": {
+            "tag": "DIV",
+            "tabIndex": -1,
+            "role": null,
+            "expanded": null
+          },
+          "current": null,
+          "pointerFold": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "disclosure": {
+            "tag": "DIV",
+            "tabIndex": -1,
+            "role": null,
+            "expanded": null
+          },
+          "current": null,
+          "pointerFold": true
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-DATATABLE": [
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--mobile-data-table",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--mobile-data-table",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--mobile-data-table",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "auditlocal-shell--mobile-data-table",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 320,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "documentWidth": 320,
+        "trigger": {
+          "mobileRowRole": "listitem",
+          "explicitButtonVisible": false,
+          "keyboardOpens": false,
+          "pointerOpens": true,
+          "axeAlertCount": 0
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-backup-keyboard-390.png",
+        "documentWidth": 390,
+        "trigger": {
+          "mobileRowRole": "listitem",
+          "explicitButtonVisible": false,
+          "keyboardOpens": false,
+          "pointerOpens": true,
+          "axeAlertCount": 0
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "documentWidth": 768,
+        "trigger": {
+          "mobileRowRole": null,
+          "explicitButtonVisible": true,
+          "keyboardOpens": true,
+          "pointerOpens": true,
+          "axeAlertCount": 0
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-backup-keyboard-1280.png",
+        "documentWidth": 1280,
+        "trigger": {
+          "mobileRowRole": null,
+          "explicitButtonVisible": true,
+          "keyboardOpens": true,
+          "pointerOpens": true,
+          "axeAlertCount": 0
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "documentWidth": 1440,
+        "trigger": {
+          "mobileRowRole": null,
+          "explicitButtonVisible": true,
+          "keyboardOpens": true,
+          "pointerOpens": true,
+          "axeAlertCount": 0
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-STATS-ROUTE": [
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-statistics--recovery",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-statistics--recovery",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-statistics--recovery",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-statistics--recovery",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-frame-stats-390.png",
+        "observation": {
+          "beforeHasMonthAndTabs": true,
+          "afterHasMonth": false,
+          "afterHasTabs": false,
+          "afterHasCsv": false,
+          "afterHasRetry": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "beforeHasMonthAndTabs": true,
+          "afterHasMonth": false,
+          "afterHasTabs": false,
+          "afterHasCsv": false,
+          "afterHasRetry": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "beforeHasMonthAndTabs": true,
+          "afterHasMonth": false,
+          "afterHasTabs": false,
+          "afterHasCsv": false,
+          "afterHasRetry": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "beforeHasMonthAndTabs": true,
+          "afterHasMonth": false,
+          "afterHasTabs": false,
+          "afterHasCsv": false,
+          "afterHasRetry": true
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-REC-FEEDBACK": [
+      {
+        "method": "mainStorybookRecheck",
+        "width": 390,
+        "height": 844,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-recordprovenance--lookup-unavailable",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 768,
+        "height": 1024,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-recordprovenance--lookup-unavailable",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1280,
+        "height": 800,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-recordprovenance--lookup-unavailable",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainStorybookRecheck",
+        "width": 1440,
+        "height": 900,
+        "result": "limited",
+        "screenshot": null,
+        "storyId": "localcapture-recordprovenance--lookup-unavailable",
+        "documentWidth": null,
+        "axe": null,
+        "limitation": "not-rendered-in-this-harness",
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-frame-provenance-390.png",
+        "observation": {
+          "warning": true,
+          "save": true,
+          "submit": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "warning": true,
+          "save": true,
+          "submit": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "warning": true,
+          "save": true,
+          "submit": true
+        },
+        "blockedRequests": 0
+      },
+      {
+        "method": "mainViewMockedPorts",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "observation": {
+          "warning": true,
+          "save": true,
+          "submit": true
+        },
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-SETTINGS": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-draft-settings-390.png",
+        "sourceFixture": "settings.html",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "settings.html",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "settings.html",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "settings.html",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-SELF": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-draft-self-390.png",
+        "sourceFixture": "workflow.html?screen=self",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "workflow.html?screen=self",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "workflow.html?screen=self",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "workflow.html?screen=self",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-SCHEDULE": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-draft-schedule-390.png",
+        "sourceFixture": "iframe.html?id=attendance-owncurrentschedule--planned-and-cancelled&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-owncurrentschedule--planned-and-cancelled&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-owncurrentschedule--planned-and-cancelled&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-owncurrentschedule--planned-and-cancelled&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-CORRECTION": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-candidate&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-candidate&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-candidate&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-candidate&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-PENDING": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-pending&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-pending&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-pending&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--own-pending&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-REVIEW": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--review-fixture&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--review-fixture&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-draft-review-1280.png",
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--review-fixture&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--review-fixture&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-CONFLICT": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-draft-conflict-390.png",
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--changed-original&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--changed-original&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--changed-original&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-correction-workflow--changed-original&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DRAFT-PREFLIGHT": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-draft-preflight-390.png",
+        "sourceFixture": "iframe.html?id=attendance-v2-closing-preflight--review&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-closing-preflight--review&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-closing-preflight--review&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-closing-preflight--review&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DEMO-OFFLINE": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-device-punch-simulation--offline-no-receipt&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-device-punch-simulation--offline-no-receipt&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-device-punch-simulation--offline-no-receipt&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-device-punch-simulation--offline-no-receipt&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DEMO-LEAVE": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-leave-balance-simulation--approved-sample-ledger-replay&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-leave-balance-simulation--approved-sample-ledger-replay&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-leave-balance-simulation--approved-sample-ledger-replay&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-leave-balance-simulation--approved-sample-ledger-replay&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-DEMO-PAYROLL": [
+      {
+        "method": "pendingGallery",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-架空データの給与試算--fixed-examples&viewMode=story",
+        "documentWidth": 390,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-架空データの給与試算--fixed-examples&viewMode=story",
+        "documentWidth": 768,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-架空データの給与試算--fixed-examples&viewMode=story",
+        "documentWidth": 1280,
+        "blockedRequests": 0
+      },
+      {
+        "method": "pendingGallery",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "sourceFixture": "iframe.html?id=attendance-v2-架空データの給与試算--fixed-examples&viewMode=story",
+        "documentWidth": 1440,
+        "blockedRequests": 0
+      }
+    ],
+    "E-REPORT-FRAME": [
+      {
+        "method": "fixedFrame",
+        "width": 320,
+        "height": 800,
+        "result": "observed",
+        "screenshot": null,
+        "documentWidth": 320,
+        "trigger": null,
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 390,
+        "height": 844,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-reports-frame-390.png",
+        "documentWidth": 390,
+        "trigger": null,
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 768,
+        "height": 1024,
+        "result": "observed",
+        "screenshot": null,
+        "documentWidth": 768,
+        "trigger": null,
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 1280,
+        "height": 800,
+        "result": "observed",
+        "screenshot": "evidence/screenshots/e-reports-frame-1280.png",
+        "documentWidth": 1280,
+        "trigger": null,
+        "blockedRequests": 0
+      },
+      {
+        "method": "fixedFrame",
+        "width": 1440,
+        "height": 900,
+        "result": "observed",
+        "screenshot": null,
+        "documentWidth": 1440,
+        "trigger": null,
+        "blockedRequests": 0
+      }
+    ],
+    "R-STATE": [
+      {
+        "method": "static",
+        "result": "observed",
+        "screenshot": null,
+        "source": "src/components/ui/PageSkeletons.tsx; src/components/ui/DataTable.tsx; src/components/record/RecordListTable.tsx"
+      }
+    ],
+    "R-DS": [
+      {
+        "method": "static",
+        "result": "observed",
+        "screenshot": null,
+        "source": "docs/ui-system.md; docs/ui-exceptions.md; src/theme.ts"
+      }
+    ]
+  },
+  "sourceCoverage": {
+    "pagePaths": [
+      "src/app/app/accounts/page.tsx",
+      "src/app/app/ai-candidates/page.tsx",
+      "src/app/app/ai-connections/page.tsx",
+      "src/app/app/ai-import/page.tsx",
+      "src/app/app/backup/page.tsx",
+      "src/app/app/clients/[id]/page.tsx",
+      "src/app/app/clients/page.tsx",
+      "src/app/app/history/page.tsx",
+      "src/app/app/internal-work/page.tsx",
+      "src/app/app/logs/page.tsx",
+      "src/app/app/mcp-master-edit/[id]/page.tsx",
+      "src/app/app/mcp-record-corrections/page.tsx",
+      "src/app/app/mcp-record-edit/[id]/page.tsx",
+      "src/app/app/mcp-record-transition-batch/[id]/page.tsx",
+      "src/app/app/mcp-record-transition/[id]/page.tsx",
+      "src/app/app/mcp-shift-cancel/[id]/page.tsx",
+      "src/app/app/mcp-shift-confirmation/[id]/page.tsx",
+      "src/app/app/mcp-shift-update-batch/[id]/page.tsx",
+      "src/app/app/mcp-shift-update/[id]/page.tsx",
+      "src/app/app/page.tsx",
+      "src/app/app/profile/page.tsx",
+      "src/app/app/record/(entry)/page.tsx",
+      "src/app/app/record/[clientId]/page.tsx",
+      "src/app/app/reports/deletion-requests/page.tsx",
+      "src/app/app/reports/page.tsx",
+      "src/app/app/settings/page.tsx",
+      "src/app/app/settings/roles/page.tsx",
+      "src/app/app/shifts/manage/page.tsx",
+      "src/app/app/shifts/my/page.tsx",
+      "src/app/app/staff/page.tsx",
+      "src/app/app/statistics/page.tsx",
+      "src/app/auth/forgot-password/page.tsx",
+      "src/app/auth/reset-password/page.tsx",
+      "src/app/join/page.tsx",
+      "src/app/manual/page.tsx",
+      "src/app/oauth/consent/page.tsx",
+      "src/app/page.tsx",
+      "src/app/setup/page.tsx",
+      "src/app/super-admin/page.tsx"
+    ],
+    "loadingBoundaryPaths": [
+      "src/app/app/accounts/loading.tsx",
+      "src/app/app/ai-import/loading.tsx",
+      "src/app/app/backup/loading.tsx",
+      "src/app/app/clients/[id]/loading.tsx",
+      "src/app/app/clients/loading.tsx",
+      "src/app/app/history/loading.tsx",
+      "src/app/app/internal-work/loading.tsx",
+      "src/app/app/logs/loading.tsx",
+      "src/app/app/profile/loading.tsx",
+      "src/app/app/record/(entry)/loading.tsx",
+      "src/app/app/reports/loading.tsx",
+      "src/app/app/settings/loading.tsx",
+      "src/app/app/settings/roles/loading.tsx",
+      "src/app/app/shifts/manage/loading.tsx",
+      "src/app/app/shifts/my/loading.tsx",
+      "src/app/app/staff/loading.tsx",
+      "src/app/app/statistics/loading.tsx",
+      "src/app/loading.tsx"
+    ],
+    "storyFiles": [
+      "src/app/api/auth/recover/recoveryHtml.stories.tsx",
+      "src/app/app/accounts/AccountList.stories.tsx",
+      "src/app/app/backup/BackupPage.stories.tsx",
+      "src/components/ai-import/AiImportFiles.stories.tsx",
+      "src/components/auth/AccountSwitchRecovery.stories.tsx",
+      "src/components/auth/AuthForm.stories.tsx",
+      "src/components/auth/PasswordRecoveryForm.stories.tsx",
+      "src/components/auth/ReauthDialog.stories.tsx",
+      "src/components/auth/RecoveryError.stories.tsx",
+      "src/components/auth/RecoveryLogoutButton.stories.tsx",
+      "src/components/internal-work/InternalWorkDialog.stories.tsx",
+      "src/components/record/RecordDynamicSections.stories.tsx",
+      "src/components/record/RecordFeedCard.stories.tsx",
+      "src/components/record/RecordListTable.stories.tsx",
+      "src/components/record/RecordMetaForm.stories.tsx",
+      "src/components/roles/ColorPresetPicker.stories.tsx",
+      "src/components/roles/RolePermissionsMatrix.stories.tsx",
+      "src/components/settings/GoogleIntegrationSettings.stories.tsx",
+      "src/components/settings/OrganizationSettings.stories.tsx",
+      "src/components/settings/ServiceTypeSettings.stories.tsx",
+      "src/components/settings/StaffRoleSettings.stories.tsx",
+      "src/components/shifts/ShiftFetchStatus.stories.tsx",
+      "src/components/shifts/ShiftFormModal.stories.tsx",
+      "src/components/shifts/manage/ShiftManageFilters.stories.tsx",
+      "src/components/shifts/manage/ShiftMonthActions.stories.tsx",
+      "src/components/shifts/manage/ShiftMonthDialogs.stories.tsx",
+      "src/components/shifts/manage/ShiftPatternTable.stories.tsx",
+      "src/components/shifts/manage/ShiftSyncProgress.stories.tsx",
+      "src/components/statistics/StatisticsViews.stories.tsx",
+      "src/components/ui/AiFilePicker.stories.tsx",
+      "src/components/ui/AiImportButton.stories.tsx",
+      "src/components/ui/AiImportReviewTable.stories.tsx",
+      "src/components/ui/AppButton.stories.tsx",
+      "src/components/ui/AppDialog.stories.tsx",
+      "src/components/ui/DataTable.stories.tsx",
+      "src/components/ui/DynamicFormField.stories.tsx",
+      "src/components/ui/Fields.stories.tsx",
+      "src/components/ui/Layout.stories.tsx",
+      "src/components/ui/NotificationsPopover.stories.tsx",
+      "src/components/ui/RecordFormLayout.stories.tsx",
+      "src/components/ui/SelectionFields.stories.tsx",
+      "src/components/ui/ToastProvider.stories.tsx",
+      "src/components/ui/UnitAdornment.stories.tsx",
+      "src/features/attendance-v2/comparison/AttendanceBoundaryComparison.stories.tsx"
+    ],
+    "playwrightSpecifications": [
+      "tests/admin-features.spec.ts",
+      "tests/assigned-role-lifecycle.spec.ts",
+      "tests/auth.spec.ts",
+      "tests/care-record-surface-parity.spec.ts",
+      "tests/integration-flow.spec.ts",
+      "tests/password-recovery.spec.ts",
+      "tests/record-feed.spec.ts",
+      "tests/record-routing.spec.ts",
+      "tests/record-shift-retention-parity.spec.ts",
+      "tests/record-ui.spec.ts",
+      "tests/recovery.spec.ts",
+      "tests/report-filters.spec.ts",
+      "tests/report-image-machine.spec.ts",
+      "tests/setup.spec.ts",
+      "tests/staff-features.spec.ts",
+      "tests/tenant-isolation.spec.ts",
+      "tests/workspace-routing.spec.ts"
+    ]
+  }
+}
