@@ -137,8 +137,64 @@ describe('submitted candidate list recovery', () => {
     expect(await screen.findByText('合成候補.pdf:pending')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '再読み込み' })).toBeNull();
     expect(mocks.candidatePage).toHaveBeenCalledTimes(3);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'AI取込候補一覧' }));
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it('does not move focus after a successful retry if the user focused another control', async () => {
+    let resolveRetry!: (value: ReturnType<typeof readSuccess>) => void;
+    mocks.candidatePage.mockResolvedValueOnce({ data: null, error: { message: 'synthetic read error' } });
+    mocks.candidatePage.mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve; }));
+    render(<><button type="button">別の操作</button><Page /></>);
+    const retry = await screen.findByRole('button', { name: '再読み込み' });
+    retry.focus();
+    fireEvent.click(retry);
+    const other = screen.getByRole('button', { name: '別の操作' });
+    other.focus();
+
+    await act(async () => resolveRetry(readSuccess('ai_import_candidates')));
+    expect(screen.getByText('合成候補.pdf:pending')).toBeTruthy();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('does not focus the result heading while the document is in a background tab', async () => {
+    let resolveRetry!: (value: ReturnType<typeof readSuccess>) => void;
+    mocks.candidatePage.mockResolvedValueOnce({ data: null, error: { message: 'synthetic read error' } });
+    mocks.candidatePage.mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve; }));
+    render(<Page />);
+    const retry = await screen.findByRole('button', { name: '再読み込み' });
+    retry.focus();
+    fireEvent.click(retry);
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+
+    try {
+      await act(async () => resolveRetry(readSuccess('ai_import_candidates')));
+      expect(screen.getByText('合成候補.pdf:pending')).toBeTruthy();
+      expect(document.activeElement).not.toBe(screen.queryByRole('heading', { name: 'AI取込候補一覧' }));
+    } finally {
+      hasFocus.mockRestore();
+    }
+  });
+
+  it('does not move focus when a previous workspace retry succeeds late', async () => {
+    let resolveOld!: (value: ReturnType<typeof readSuccess>) => void;
+    mocks.candidatePage.mockResolvedValueOnce({ data: null, error: { message: 'synthetic read error' } });
+    mocks.candidatePage.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    const view = render(<><button type="button">事業所を切替</button><Page /></>);
+    const retry = await screen.findByRole('button', { name: '再読み込み' });
+    retry.focus();
+    fireEvent.click(retry);
+    mocks.org = { ...mocks.org, id: 'org-2' };
+    view.rerender(<><button type="button">事業所を切替</button><Page /></>);
+    const switcher = screen.getByRole('button', { name: '事業所を切替' });
+    switcher.focus();
+    await screen.findByText('合成候補.pdf:pending');
+
+    await act(async () => resolveOld(readSuccess('ai_import_candidates')));
+    expect(document.activeElement).toBe(switcher);
+    expect(screen.queryByRole('button', { name: '再読み込み' })).toBeNull();
   });
 
   it('does not let an obsolete read failure replace the current list', async () => {

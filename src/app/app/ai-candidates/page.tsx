@@ -4,7 +4,7 @@ import { needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
@@ -45,12 +45,15 @@ export default function AiCandidatesPage() {
   const [templatesByClient, setTemplatesByClient] = useState<Record<string, FormItem[]>>({});
   const [loadState, setLoadState] = useState<CandidateLoad | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const retryFocus = useRef<{ orgId: string; attempt: number; control: HTMLButtonElement } | null>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
   const scopedLoad = loadState?.orgId === currentOrg?.id ? loadState : null;
   const loading = !scopedLoad || scopedLoad.phase === 'loading';
   const loadError = scopedLoad?.message ?? null;
 
-  const retryLoad = () => {
+  const retryLoad = (event: MouseEvent<HTMLButtonElement>) => {
     if (!currentOrg || loading || !loadError) return;
+    retryFocus.current = { orgId: currentOrg.id, attempt: loadAttempt + 1, control: event.currentTarget };
     setLoadState({ orgId: currentOrg.id, phase: 'loading', message: loadError });
     setLoadAttempt((attempt) => attempt + 1);
   };
@@ -60,8 +63,16 @@ export default function AiCandidatesPage() {
       return;
     }
     let active = true;
+    const takeRetryControl = () => {
+      const retry = retryFocus.current;
+      if (retry?.orgId !== currentOrg.id || retry.attempt !== loadAttempt) return null;
+      retryFocus.current = null;
+      return retry.control;
+    };
     const publishFailure = (message: string) => {
-      if (active) setLoadState({ orgId: currentOrg.id, phase: 'failed', message });
+      if (!active) return;
+      takeRetryControl();
+      setLoadState({ orgId: currentOrg.id, phase: 'failed', message });
     };
     const load = async () => {
       setLoadState((previous) => ({
@@ -126,6 +137,11 @@ export default function AiCandidatesPage() {
       });
       setRows(nextRows);
       setLimitReachedOrgId(nextRows.length >= CANDIDATE_LIST_LIMIT ? currentOrg.id : null);
+      // Move focus before the successful render removes the retry control.
+      const control = takeRetryControl();
+      if (control?.isConnected && document.activeElement === control && document.hasFocus()) {
+        listHeading.current?.focus({ preventScroll: true });
+      }
       setLoadState({ orgId: currentOrg.id, phase: 'ready', message: null });
     };
     void load().catch(() => publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。'));
@@ -207,6 +223,7 @@ export default function AiCandidatesPage() {
         <Alert severity="warning">
           職員がAIから送信した記録です。原本とAIの読み取り結果を照合し、必要な修正と交通費の確認を行ってから承認してください。
         </Alert>
+        <Typography component="h2" variant="h6" tabIndex={-1} ref={listHeading}>AI取込候補一覧</Typography>
         {canReview && limitReached && !loading && !loadError && (
           <Alert severity="info">
             直近の読み込みは表示上限の{CANDIDATE_LIST_LIMIT}件に達しました。古い候補が表示されていない場合があります。
