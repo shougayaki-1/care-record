@@ -70,7 +70,7 @@ create unique index attendance_v2_identity_one_first_revision
 create index attendance_v2_identity_revision_by_subject
   on private.attendance_v2_identity_revisions (employer_id, staff_id, kind);
 create index attendance_v2_identity_account_by_actor
-  on private.attendance_v2_identity_revisions (employer_id, actor_id) where kind = 'account';
+  on private.attendance_v2_identity_revisions (employer_id, actor_id, effective_from) where kind = 'account';
 
 -- Quarantine is a separate append-only incident. A cancellation must be
 -- explicitly approved; clearing a stop also changes the freshness receipt.
@@ -201,6 +201,8 @@ declare
   prev_release private.attendance_v2_identity_releases;
   lock_employer uuid;
   lock_staff uuid;
+  observed_at timestamptz;
+  observed_day date;
 begin
   if tg_table_name = 'attendance_v2_identity_releases' then
     select employer_id, staff_id into lock_employer, lock_staff
@@ -270,14 +272,13 @@ begin
   elsif tg_table_name = 'attendance_v2_identity_former_grants' then
     -- Bind explicit issue/reissue to the current authority generation, not a
     -- caller-supplied epoch. Revocation also needs to work during ambiguity.
-    new.actor_authority_version := private.attendance_v2_identity_actor_version(new.employer_id,new.actor_id);
-    if new.revoked_at is null and not exists (
-      select 1 from (
-        select pg_catalog.clock_timestamp() as at
-      ) c cross join lateral private.attendance_v2_identity_actor_account(
-        new.employer_id,new.actor_id,c.at,(c.at at time zone 'Asia/Tokyo')::date
-      ) a
-      where a.staff_id = new.staff_id and a.version = new.account_version
+    observed_at := pg_catalog.clock_timestamp();
+    observed_day := (observed_at at time zone 'Asia/Tokyo')::date;
+    new.actor_authority_version := private.attendance_v2_identity_actor_version(
+      new.employer_id,new.actor_id,observed_at,observed_day
+    );
+    if new.revoked_at is null and not private.attendance_v2_identity_grant_actor_valid(
+      new.employer_id,new.staff_id,new.actor_id,new.account_version,new.actor_authority_version,observed_at,observed_day
     ) then
       raise check_violation using message = 'former worker identity is not current';
     end if;
@@ -320,7 +321,6 @@ begin
         and (g.organization_id, g.employer_id, g.staff_id, g.actor_id) =
           (new.organization_id, new.employer_id, new.staff_id, new.actor_id)
         and g.granted_at <= new.submitted_at and g.revoked_at is null
-        and g.actor_authority_version = private.attendance_v2_identity_actor_version(g.employer_id,g.actor_id)
         and g.business_revoked_at <= new.submitted_at and new.target_until <= g.first_former_date
         and (new.submitted_at at time zone 'Asia/Tokyo')::date >= g.correction_from
         and (new.submitted_at at time zone 'Asia/Tokyo')::date < g.correction_until
@@ -333,10 +333,9 @@ begin
           where e.kind = 'employment' and e.version = g.ended_employment_version
             and e.effective_from <= new.target_from and e.effective_until = g.first_former_date
         )
-        and exists (
-          select 1 from private.attendance_v2_identity_actor_account(
-            g.employer_id,g.actor_id,new.submitted_at,(new.submitted_at at time zone 'Asia/Tokyo')::date) a
-          where a.staff_id = g.staff_id and a.version = g.account_version
+        and private.attendance_v2_identity_grant_actor_valid(
+          g.employer_id,g.staff_id,g.actor_id,g.account_version,g.actor_authority_version,
+          new.submitted_at,(new.submitted_at at time zone 'Asia/Tokyo')::date
         )
         and not exists (
           select 1 from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,new.submitted_at) e
@@ -449,12 +448,31 @@ language sql stable security invoker set search_path = '' as $$
   select * from matched where (select pg_catalog.count(*) from matched) = 1;
 $$;
 
--- Both conflict and later removal of an account link force a new generation
--- of evidence for this exact actor/employer, even if its original link survives.
-create function private.attendance_v2_identity_actor_version(p_employer uuid, p_actor uuid)
+-- An already-approved future row enters this cumulative generation on its
+-- first effective day, not on insert and not only if its sequence number is
+-- the highest. Retired and revoked rows never drop out of the generation.
+create function private.attendance_v2_identity_actor_version(
+  p_employer uuid, p_actor uuid, p_at timestamptz, p_today date
+)
 returns bigint language sql stable security invoker set search_path = '' as $$
-  select pg_catalog.max(r.version) from private.attendance_v2_identity_revisions r
-  where r.kind = 'account' and (r.employer_id,r.actor_id) = (p_employer,p_actor);
+  select pg_catalog.count(*) from private.attendance_v2_identity_revisions r
+  where r.kind = 'account' and (r.employer_id,r.actor_id) = (p_employer,p_actor)
+    and r.approved_at <= p_at and r.effective_from <= p_today;
+$$;
+
+-- Shared by former-view admission and correction admission. Their policy
+-- windows, publication and business authorization stay independent.
+create function private.attendance_v2_identity_grant_actor_valid(
+  p_employer uuid, p_staff uuid, p_actor uuid, p_account_version bigint,
+  p_actor_authority_version bigint, p_at timestamptz, p_today date
+)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select p_actor_authority_version is not distinct from
+      private.attendance_v2_identity_actor_version(p_employer,p_actor,p_at,p_today)
+    and exists (
+      select 1 from private.attendance_v2_identity_actor_account(p_employer,p_actor,p_at,p_today) a
+      where a.staff_id = p_staff and a.version = p_account_version
+    );
 $$;
 
 create function private.attendance_v2_identity_stamp(p private.attendance_v2_identity_revisions)
@@ -495,7 +513,7 @@ returns jsonb language sql volatile security invoker set search_path = '' as $$
     where r.effective_from <= c.today and (r.effective_until is null or r.effective_until > c.today)
   ), proof as (
     select p_actor actor_id, s.person_id, account.version account_version,
-      private.attendance_v2_identity_actor_version(p_employer,p_actor) actor_authority_version,
+      private.attendance_v2_identity_actor_version(p_employer,p_actor,c.at,c.today) actor_authority_version,
       c.today, x.version incident_version
     from clock c
     join private.attendance_v2_identity_staff s on (s.employer_id,s.staff_id) = (p_employer,p_staff)
@@ -542,7 +560,7 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     ),
     'personId', s.person_id, 'actorId', p_actor, 'legacyStaffId', a.legacy_staff_id,
     'authorizationDate', pg_catalog.to_char(c.auth_date, 'YYYY-MM-DD'),
-    'actorAuthorityVersion', private.attendance_v2_identity_actor_version(p_employer,p_actor),
+    'actorAuthorityVersion', private.attendance_v2_identity_actor_version(p_employer,p_actor,c.at,c.auth_date),
     'incidentVersion', x.version,
     'employer', private.attendance_v2_identity_stamp(row(er.*)::private.attendance_v2_identity_revisions),
     'staff', private.attendance_v2_identity_stamp(row(sr.*)::private.attendance_v2_identity_revisions),
@@ -590,8 +608,6 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     from clock c
     join private.attendance_v2_identity_former_grants g
       on (g.organization_id, g.employer_id, g.staff_id, g.actor_id) = (p_organization, p_employer, p_staff, p_actor)
-    join lateral private.attendance_v2_identity_actor_account(p_employer,p_actor,c.at,c.today) account
-      on account.staff_id = g.staff_id and account.version = g.account_version
     join live ended on ended.kind = 'employment' and ended.version = g.ended_employment_version
       and ended.effective_until = g.first_former_date
     join private.attendance_v2_identity_sealed_basis b
@@ -603,7 +619,9 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     ) x
     where not x.blocked and c.today >= g.first_former_date and g.business_revoked_at <= c.at
       and g.granted_at <= c.at and g.revoked_at is null
-      and g.actor_authority_version = private.attendance_v2_identity_actor_version(g.employer_id,g.actor_id)
+      and private.attendance_v2_identity_grant_actor_valid(
+        g.employer_id,g.staff_id,g.actor_id,g.account_version,g.actor_authority_version,c.at,c.today
+      )
       and r.released_at <= c.at and r.revoked_at is null
       and r.incident_version is not distinct from x.version
       and 2 = (
@@ -632,7 +650,8 @@ $$;
 
 revoke all on function private.attendance_v2_identity_live_revisions(uuid,uuid,timestamptz),
   private.attendance_v2_identity_actor_account(uuid,uuid,timestamptz,date),
-  private.attendance_v2_identity_actor_version(uuid,uuid),
+  private.attendance_v2_identity_actor_version(uuid,uuid,timestamptz,date),
+  private.attendance_v2_identity_grant_actor_valid(uuid,uuid,uuid,bigint,bigint,timestamptz,date),
   private.attendance_v2_identity_stamp(private.attendance_v2_identity_revisions),
   private.attendance_v2_identity_incident_state(uuid,uuid,date,date,timestamptz),
   private.resolve_attendance_v2_identity_person(uuid,uuid,uuid),

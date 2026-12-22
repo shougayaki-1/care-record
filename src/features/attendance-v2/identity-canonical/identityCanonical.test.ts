@@ -14,7 +14,7 @@ function fixture(): CanonicalIdentityReceipt {
     scope: { organizationId: id(1), employerId: id(2), staffId: id(3), employmentContractId: id(4),
       payrollContractId: id(5), assignmentId: id(6), date: '2026-10-01' },
     employer: stamp(2), staff: stamp(3), employment: stamp(4), payroll: stamp(5), assignment: stamp(6), account: stamp(7),
-    personId: id(8), actorId: id(9), legacyStaffId: id(10), authorizationDate: '2026-10-01', actorAuthorityVersion: 27, incidentVersion: null,
+    personId: id(8), actorId: id(9), legacyStaffId: id(10), authorizationDate: '2026-10-01', actorAuthorityVersion: 1, incidentVersion: null,
   };
 }
 const clock = () => new Date('2026-09-30T16:00:00Z');

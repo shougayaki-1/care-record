@@ -20,6 +20,7 @@ const receiptSchema = z.strictObject({
   scope: identityScopeSchema,
   personId: uuid,
   authorizationDate: date,
+  // Exact employer/actor cumulative effective generation, not a link row ID.
   actorAuthorityVersion: version,
   incidentVersion: version.nullable(),
   actorId: uuid,
@@ -63,7 +64,7 @@ export function validateCanonicalIdentityReceipt(
     receipt.employer.id !== scope.employerId || receipt.staff.id !== scope.staffId ||
     receipt.employment.id !== scope.employmentContractId ||
     receipt.payroll.id !== scope.payrollContractId ||
-    receipt.assignment.id !== scope.assignmentId || receipt.actorAuthorityVersion < receipt.account.version) return unavailable;
+    receipt.assignment.id !== scope.assignmentId) return unavailable;
   if (components.some(key => {
     const stamp = receipt[key];
     const day = key === 'account' ? authorizationDate : scope.date;

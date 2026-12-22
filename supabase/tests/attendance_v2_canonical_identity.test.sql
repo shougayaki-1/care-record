@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(48);
+select plan(54);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
@@ -263,12 +263,46 @@ select throws_ok($$insert into private.attendance_v2_identity_revisions
    now(),now()+interval '1 day',pg_temp.i509(22),pg_temp.i509(170))$$,
  '23514','account approval is not yet attested','future approval cannot silently activate an unchanged high-water version');
 insert into private.attendance_v2_identity_revisions
- (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
+ (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
 values ('account',pg_temp.i509(95),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23),'approved',pg_temp.today509()+1,
-  now(),now(),pg_temp.i509(22),pg_temp.i509(171));
+  pg_temp.today509()+2,now(),now(),pg_temp.i509(22),pg_temp.i509(171));
 select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23)) is null
   and exists (select 1 from private.attendance_v2_identity_actor_account(pg_temp.i509(31),pg_temp.i509(23),now(),pg_temp.today509()+1)),
   'approved future effective date is separately modeled; current JST receipt does not see it early');
+-- Insert the current legit account after the already-approved reserved clash.
+-- The concrete watermark of this later row is greater than the future row, so
+-- a max over currently-effective versions would not change when the clash starts.
+insert into private.attendance_v2_identity_revisions
+ (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
+values ('account',pg_temp.i509(97),pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(23),'approved',pg_temp.today509()-2,
+  now(),now(),pg_temp.i509(22),pg_temp.i509(173));
+create temp table scheduled_actor509 as
+  select version link_version,
+    private.attendance_v2_identity_actor_version(pg_temp.i509(31),pg_temp.i509(23),now(),pg_temp.today509()) actor_version
+  from private.attendance_v2_identity_actor_account(pg_temp.i509(31),pg_temp.i509(23),now(),pg_temp.today509())
+  where entity_id=pg_temp.i509(97);
+select ok((select actor_version=1 and link_version > actor_version from scheduled_actor509),
+  'future reservation does not count early; concrete account revision and actor generation are independent');
+select ok((select private.attendance_v2_identity_grant_actor_valid(pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(23),
+  link_version,actor_version,now(),pg_temp.today509()) from scheduled_actor509),
+  'same admission predicate allows issuing a former grant before a preapproved future clash begins');
+select ok((select not private.attendance_v2_identity_grant_actor_valid(pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(23),
+  link_version,actor_version,now()+interval '1 day',pg_temp.today509()+1) from scheduled_actor509)
+  and not exists (select 1 from private.attendance_v2_identity_actor_account(
+    pg_temp.i509(31),pg_temp.i509(23),now()+interval '1 day',pg_temp.today509()+1)),
+  'future link begins and ambiguity denies the old pin even without an append at activation');
+select is((select version from private.attendance_v2_identity_actor_account(
+  pg_temp.i509(31),pg_temp.i509(23),now()+interval '2 days',pg_temp.today509()+2)),
+  (select link_version from scheduled_actor509), 'natural end restores the single concrete account row');
+select ok((select
+  private.attendance_v2_identity_actor_version(pg_temp.i509(31),pg_temp.i509(23),now()+interval '2 days',pg_temp.today509()+2) > actor_version
+  and not private.attendance_v2_identity_grant_actor_valid(pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(23),
+    link_version,actor_version,now()+interval '2 days',pg_temp.today509()+2) from scheduled_actor509),
+  'old durable former or correction grant stays invalid after natural expiry, even with freshly read account');
+select ok((select private.attendance_v2_identity_grant_actor_valid(pg_temp.i509(31),pg_temp.i509(53),pg_temp.i509(23),
+  link_version,private.attendance_v2_identity_actor_version(pg_temp.i509(31),pg_temp.i509(23),
+    now()+interval '2 days',pg_temp.today509()+2),now()+interval '2 days',pg_temp.today509()+2) from scheduled_actor509),
+  'fresh post-repair actor generation is independently provable for an explicitly reissued grant');
 select ok((select bool_and(c.relrowsecurity and c.relforcerowsecurity and
  not pg_catalog.has_table_privilege(r.oid,c.oid,'SELECT')) from pg_catalog.pg_class c
  join pg_catalog.pg_namespace n on c.relnamespace=n.oid cross join pg_catalog.pg_roles r
