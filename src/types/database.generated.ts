@@ -3524,6 +3524,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_correction: {
+        Args: { p_kind: string; p_review_key: string }
+        Returns: Json
+      }
       read_attendance_v2_self_context: {
         Args: { p_organization_id: string; p_projection: string }
         Returns: Json
@@ -3815,6 +3819,22 @@ export type Database = {
       upsert_shift_assignments_atomic: {
         Args: { p_client_id: string; p_org_id: string; p_staff_ids: string[] }
         Returns: undefined
+      }
+      write_attendance_v2_correction: {
+        Args: {
+          p_assignment_version: number
+          p_candidate_key: string
+          p_control_version: number
+          p_expected_version: number
+          p_grant_version: number
+          p_mode_version: number
+          p_operation: string
+          p_reason: string
+          p_request_id: string
+          p_review_key: string
+          p_view_grant_version: number
+        }
+        Returns: Json
       }
     }
     Enums: {

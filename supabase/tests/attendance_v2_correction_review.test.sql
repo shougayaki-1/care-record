@@ -28,6 +28,15 @@ create function pg_temp.apply(p_ctx text,p_request integer,p_action text,p_candi
   from (select pg_temp.val(p_ctx) j) b
 $$;
 
+-- The initialized schema revokes default PUBLIC function execution. These
+-- helpers exist only in this session and in this rolled-back fixture; grant
+-- exactly what the substituted authenticated fixture needs, not application ACLs.
+grant execute on function pg_temp.x(integer) to authenticated;
+grant execute on function pg_temp.actor(integer) to authenticated;
+grant execute on function pg_temp.set_read(text,text,integer) to authenticated;
+grant execute on function pg_temp.val(text) to authenticated;
+grant execute on function pg_temp.apply(text,integer,text,integer,text,integer) to authenticated;
+
 insert into auth.users (id,aud,role,email,created_at,updated_at) values
   (pg_temp.x(1),'authenticated','authenticated','synthetic-a@example.test',now(),now()),
   (pg_temp.x(2),'authenticated','authenticated','synthetic-b@example.test',now(),now()),
