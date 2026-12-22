@@ -21,12 +21,23 @@ type IdentityVersion = Readonly<{
   approvedAt: string;
 }>;
 
+type ActorAuthorityPin = Readonly<{
+  actorKey: string;
+  employerId: string;
+  // #509 actorAuthorityVersion / #510 actorCanonical.accountAuthority.
+  // The same employer/actor's cumulative effective generation. It is
+  // independent of, and not ordered against, the subject's account row.
+  actorAuthorityVersion: number;
+  authorizationDate: string;
+}>;
+
 /** Local adapter, not a DB schema. Resolve these pins together from the
  * authoritative identity and active assignment under the exact scoped grant.
  * A workspace, provider record, display name or account alone is not identity.
  */
 export type ApprovedDutyReadPin = Readonly<{
   subject: AttendanceComparisonSelection['subject'];
+  actorAuthority: ActorAuthorityPin;
   employmentContractId: string;
   assignmentId: string;
   identity: Readonly<{
@@ -66,8 +77,7 @@ type ReadFrame = Readonly<{
   coverage: 'complete' | 'unproved';
   approvedDuties: readonly ApprovedDuty[];
 }>;
-export type ApprovedDutyAccessPin = Readonly<{
-  actorKey: string;
+export type ApprovedDutyAccessPin = ActorAuthorityPin & Readonly<{
   scopeKey: string;
   grantVersion: number;
   modeVersion: number;
@@ -96,6 +106,7 @@ const unavailable = { status: 'unavailable' } as const;
 const subjectKeys = ['tenantId', 'organizationId', 'employerId', 'staffId'] as const;
 const readPinKeys = ['employmentContractId', 'assignmentId', 'asOf', 'approvalSnapshotVersion'] as const;
 const identityAxes = ['employer', 'staff', 'employment', 'assignment'] as const;
+const actorAuthorityKeys = ['actorKey', 'employerId', 'actorAuthorityVersion', 'authorizationDate'] as const;
 const componentKeys = ['id', 'version', 'from', 'until', 'registeredAt', 'approvedAt'] as const;
 const isKey = (s: unknown): s is string =>
   typeof s === 'string' && s.length > 0 && s === s.trim();
@@ -105,15 +116,21 @@ const sameSubject = (expected: ApprovedDutyReadPin['subject'], received: Approve
 const positiveEpoch = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 const samePin = (expected: ApprovedDutyReadPin, received: ApprovedDutyReadPin) =>
   !!received && sameSubject(expected.subject, received.subject) && readPinKeys.every(key => expected[key] === received[key])
+  && !!received.actorAuthority && actorAuthorityKeys.every(key => expected.actorAuthority[key] === received.actorAuthority[key])
   && !!received.identity && expected.identity.accountVersion === received.identity.accountVersion
   && expected.identity.incidentVersion === received.identity.incidentVersion
   && identityAxes.every(axis => !!received.identity[axis]
     && componentKeys.every(key => expected.identity[axis][key] === received.identity[axis][key]));
 
-function instant(value: string): number {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return NaN;
-  const millis = Date.parse(value);
-  return Number.isFinite(millis) && new Date(millis).toISOString() === value ? millis : NaN;
+function instant(value: string): Readonly<{ sortable: string; wholeSecond: number }> | null {
+  const parts = typeof value === 'string'
+    ? /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?Z$/.exec(value) : null;
+  if (!parts) return null;
+  const wholeSecond = Date.parse(parts[1] + 'Z') / 1_000;
+  if (!Number.isFinite(wholeSecond) || new Date(wholeSecond * 1_000).toISOString().slice(0, 19) !== parts[1]) return null;
+  // The #509 private receipt uses microseconds. JS Date drops submillisecond
+  // precision, so compare the fixed-width canonical time, not the parsed Date.
+  return { sortable: parts[1] + '.' + (parts[2] ?? '').padEnd(6, '0') + 'Z', wholeSecond };
 }
 function jstMidnight(value: string): number {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
@@ -121,9 +138,13 @@ function jstMidnight(value: string): number {
   return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value ? day / 1_000 - 32_400 : NaN;
 }
 
-function validPin(pin: ApprovedDutyReadPin, { subject, window }: AttendanceComparisonSelection): boolean {
+function validPin(pin: ApprovedDutyReadPin, { read, subject, window }: AttendanceComparisonSelection): boolean {
   if (!pin || !sameSubject(subject, pin.subject)
     || ![pin.employmentContractId, pin.assignmentId, pin.approvalSnapshotVersion].every(isKey)
+    || !pin.actorAuthority || pin.actorAuthority.actorKey !== read.actorKey
+    || pin.actorAuthority.employerId !== subject.employerId
+    || !positiveEpoch(pin.actorAuthority.actorAuthorityVersion)
+    || !Number.isFinite(jstMidnight(pin.actorAuthority.authorizationDate))
     || !pin.identity || !positiveEpoch(pin.identity.accountVersion)
     || (pin.identity.incidentVersion !== null && !positiveEpoch(pin.identity.incidentVersion))) return false;
   const expected = {
@@ -131,6 +152,7 @@ function validPin(pin: ApprovedDutyReadPin, { subject, window }: AttendanceCompa
     employment: pin.employmentContractId, assignment: pin.assignmentId,
   };
   const observed = instant(pin.asOf);
+  if (!observed) return false;
   // Each identity axis retains its own non-reused generation and effective
   // interval. Do not collapse versions or infer past scope from a current
   // assignment. This adapter has no multi-assignment source.
@@ -139,9 +161,10 @@ function validPin(pin: ApprovedDutyReadPin, { subject, window }: AttendanceCompa
     if (!record || record.id !== expected[axis] || !positiveEpoch(record.version)) return false;
     const from = jstMidnight(record.from);
     const until = record.until === null ? Infinity : jstMidnight(record.until);
+    const registered = instant(record.registeredAt);
     const approved = instant(record.approvedAt);
-    return from <= window.startSecond && window.endSecond <= until
-      && instant(record.registeredAt) <= approved && approved <= observed;
+    return !!registered && !!approved && from <= window.startSecond && window.endSecond <= until
+      && registered.sortable <= approved.sortable && approved.sortable <= observed.sortable;
   });
 }
 
@@ -149,6 +172,8 @@ type Inventory = ReadonlyMap<string, Readonly<{ duty: Duty; row: string }>>;
 function projectInventory(frame: ReadFrame, authority: AttendanceComparisonAuthority): Inventory | null {
   if (frame.coverage !== 'complete' || !Array.isArray(frame.approvedDuties)
     || frame.approvedDuties.length !== authority.dutyInventory.length) return null;
+  const observedAt = instant(frame.pin.asOf);
+  if (!observedAt) return null;
   const expected = new Map(authority.dutyInventory.map(duty => [duty.id, duty]));
   const evidenceIds = new Set<string>();
   const result = new Map<string, { duty: Duty; row: string }>();
@@ -166,7 +191,7 @@ function projectInventory(frame: ReadFrame, authority: AttendanceComparisonAutho
         || evidenceIds.has(source.evidenceId) || !sourceKinds.includes(source.kind)
         || !Number.isSafeInteger(source.startSecond) || !Number.isSafeInteger(source.endSecond)
         || source.startSecond < input.span.startSecond || source.endSecond > input.span.endSecond
-        || source.startSecond >= source.endSecond || source.endSecond > instant(frame.pin.asOf) / 1_000) return null;
+        || source.startSecond >= source.endSecond || source.endSecond > observedAt.wholeSecond) return null;
       evidenceIds.add(source.evidenceId);
       sourceRows.push(JSON.stringify([source.evidenceId, source.sourceRecordId, source.sourceRecordVersion,
         source.approvalId, source.approvalVersion, source.kind, source.startSecond, source.endSecond]));
@@ -209,7 +234,11 @@ export async function compareApprovedDutyWindow(selection: AttendanceComparisonS
       readScopedSnapshot: async (read) => {
         if (ports.isRuntimePermitted() !== true || !expected) return null;
         const access = Object.freeze({
-          actorKey: read.read.actorKey, scopeKey: read.read.scopeKey,
+          actorKey: expected.pin.actorAuthority.actorKey,
+          employerId: expected.pin.actorAuthority.employerId,
+          actorAuthorityVersion: expected.pin.actorAuthority.actorAuthorityVersion,
+          authorizationDate: expected.pin.actorAuthority.authorizationDate,
+          scopeKey: read.read.scopeKey,
           grantVersion: expected.authority.grantVersion, modeVersion: expected.authority.access.modeVersion,
           resultVersion: expected.authority.access.resultVersion,
         });
