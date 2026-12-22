@@ -9,7 +9,7 @@ const pathname = '/app/attendance-v2/me';
 export function SelfAttendancePageView({ page }: {
   page: Extract<SelfAttendancePageResult, { state: 'visible' }>;
 }) {
-  const { previousMonth, nextMonth, label } = page.month;
+  const { previousMonth, nextMonth, label, month } = page.month;
   return (
     <PageLayout>
       <PageBody>
@@ -23,6 +23,11 @@ export function SelfAttendancePageView({ page }: {
             <AppButton variant="text" href={pathname}>今月</AppButton>
           </Stack>
           <SelfAttendanceDashboard view={page.view} />
+          {page.view.state === 'failed' && (
+            <Stack direction="row">
+              <AppButton variant="outlined" href={`${pathname}?month=${month}`}>この月を再読み込み</AppButton>
+            </Stack>
+          )}
         </Stack>
       </PageBody>
     </PageLayout>

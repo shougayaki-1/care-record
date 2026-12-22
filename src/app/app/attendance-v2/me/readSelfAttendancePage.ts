@@ -71,7 +71,7 @@ function snapshotBinding(input: CurrentSelfAttendanceScope | null): CurrentSelfA
   }) });
 }
 
-function sameBinding(observed: CurrentSelfAttendanceScope | undefined, expected: CurrentSelfAttendanceScope): boolean {
+function sameBinding(observed: CurrentSelfAttendanceScope | null | undefined, expected: CurrentSelfAttendanceScope): boolean {
   return observed?.actorId === expected.actorId && observed.mode === expected.mode &&
     observed.projection === expected.projection && observed.modeVersion === expected.modeVersion &&
     observed.grantVersion === expected.grantVersion && exactScope(observed.scope, expected.scope);
@@ -94,7 +94,13 @@ export async function readSelfAttendancePage(
     if (!binding) return unavailable;
     const period = Object.freeze({ ...month.period });
     const response = await reads.readScopedPeriod(binding, period);
-    if (!response || !sameBinding(response.binding, binding) || !version(response.snapshotVersion) ||
+    if (!response) {
+      // A missing/unavailable DB observation proves neither empty work nor a
+      // right to read it. Only a still-authorized page can show a neutral error.
+      const current = await reads.resolveCurrentSelfScope();
+      return sameBinding(current, binding) ? { state: 'visible', month, view: { state: 'failed' } } : unavailable;
+    }
+    if (!sameBinding(response.binding, binding) || !version(response.snapshotVersion) ||
       !response.snapshot || !samePeriod(response.snapshot.period, period) ||
       !exactScope(response.snapshot.scope, binding.scope)) return unavailable;
 

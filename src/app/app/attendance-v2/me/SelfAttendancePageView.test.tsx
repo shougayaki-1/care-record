@@ -95,6 +95,18 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     }
   });
 
+  it('shows a neutral failure on the still-authorized page but not after an unavailable read and grant loss', async () => {
+    const resolveCurrentSelfScope = vi.fn<SelfAttendancePageReads['resolveCurrentSelfScope']>()
+      .mockResolvedValueOnce(binding).mockResolvedValueOnce(binding);
+    const connected = await readSelfAttendancePage(undefined, now, reads({ resolveCurrentSelfScope, readScopedPeriod: async () => null }));
+    expect(connected).toMatchObject({ state: 'visible', view: { state: 'failed' } });
+    expect(resolveCurrentSelfScope).toHaveBeenCalledTimes(2);
+
+    resolveCurrentSelfScope.mockResolvedValueOnce(binding).mockResolvedValueOnce(null);
+    const revoked = await readSelfAttendancePage(undefined, now, reads({ resolveCurrentSelfScope, readScopedPeriod: async () => null }));
+    expect(revoked).toEqual({ state: 'unavailable' });
+  });
+
   it('retains a neutral read error rather than showing empty records or zero for incomplete or stale evidence', async () => {
     for (const deps of [
       reads({ readScopedPeriod: async () => ({ ...accepted, snapshot: { ...snapshot, complete: false } }) }),
@@ -106,6 +118,7 @@ describe('self-attendance monthly server read and page view (#306)', () => {
       expect(screen.getByRole('alert').textContent).toContain('勤怠・申請を読み込めませんでした。');
       expect(screen.queryByText('0時間0分')).toBeNull();
       expect(screen.queryByText(/表示する申請はありません/)).toBeNull();
+      expect(screen.getByRole('link', { name: 'この月を再読み込み' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2027-01');
       result.unmount();
     }
   });
