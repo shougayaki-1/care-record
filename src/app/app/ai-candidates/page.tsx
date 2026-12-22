@@ -5,7 +5,7 @@ import { needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, CircularProgress, Stack } from '@/components/ui/mui';
+import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -26,6 +26,10 @@ type Candidate = {
   payload: unknown;
 };
 type NamedId = { id: string; name: string };
+type CandidateLoad =
+  | { orgId: string; phase: 'loading'; message: string | null }
+  | { orgId: string; phase: 'failed'; message: string }
+  | { orgId: string; phase: 'ready'; message: null };
 const CANDIDATE_LIST_LIMIT = 100;
 
 export default function AiCandidatesPage() {
@@ -39,18 +43,32 @@ export default function AiCandidatesPage() {
   const [clients, setClients] = useState<NamedId[]>([]);
   const [helpers, setHelpers] = useState<NamedId[]>([]);
   const [templatesByClient, setTemplatesByClient] = useState<Record<string, FormItem[]>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<CandidateLoad | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const scopedLoad = loadState?.orgId === currentOrg?.id ? loadState : null;
+  const loading = !scopedLoad || scopedLoad.phase === 'loading';
+  const loadError = scopedLoad?.message ?? null;
+
+  const retryLoad = () => {
+    if (!currentOrg || loading || !loadError) return;
+    setLoadState({ orgId: currentOrg.id, phase: 'loading', message: loadError });
+    setLoadAttempt((attempt) => attempt + 1);
+  };
 
   useEffect(() => {
     if (!currentOrg) {
       return;
     }
     let active = true;
+    const publishFailure = (message: string) => {
+      if (active) setLoadState({ orgId: currentOrg.id, phase: 'failed', message });
+    };
     const load = async () => {
-      setLoading(true);
-      setLoadError(null);
+      setLoadState((previous) => ({
+        orgId: currentOrg.id,
+        phase: 'loading',
+        message: previous?.orgId === currentOrg.id ? previous.message : null,
+      }));
       const [candidateResult, clientResult, helperResult] = await Promise.all([
         supabase.from('ai_import_candidates')
           .select('id, source_file_name, payload')
@@ -63,8 +81,7 @@ export default function AiCandidatesPage() {
       ]);
       if (!active) return;
       if (candidateResult.error || clientResult.error || helperResult.error) {
-        setLoadError('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
-        setLoading(false);
+        publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
         return;
       }
       const clientRows = (clientResult.data ?? []) as NamedId[];
@@ -74,8 +91,7 @@ export default function AiCandidatesPage() {
         : { data: [], error: null };
       if (!active) return;
       if (templateError) {
-        setLoadError('記録フォームを読み込めませんでした。');
-        setLoading(false);
+        publishFailure('記録フォームを読み込めませんでした。');
         return;
       }
       const templates = Object.fromEntries((templateRows ?? []).filter((item) => Array.isArray(item.schema))
@@ -110,13 +126,9 @@ export default function AiCandidatesPage() {
       });
       setRows(nextRows);
       setLimitReachedOrgId(nextRows.length >= CANDIDATE_LIST_LIMIT ? currentOrg.id : null);
-      setLoading(false);
+      setLoadState({ orgId: currentOrg.id, phase: 'ready', message: null });
     };
-    void load().catch(() => {
-      if (!active) return;
-      setLoadError('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
-      setLoading(false);
-    });
+    void load().catch(() => publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。'));
     return () => { active = false; };
   }, [currentOrg, loadAttempt]);
 
@@ -200,14 +212,25 @@ export default function AiCandidatesPage() {
             直近の読み込みは表示上限の{CANDIDATE_LIST_LIMIT}件に達しました。古い候補が表示されていない場合があります。
           </Alert>
         )}
-        {!currentOrg ? <Alert severity="info">事業所を選択してください。</Alert> : loading ? <CircularProgress /> : loadError ? (
+        {currentOrg && loadError && (
           <Alert
             severity="error"
-            action={<AppButton size="small" variant="text" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>再読み込み</AppButton>}
+            action={
+              // Keep keyboard focus across a retry; retryLoad enforces aria-disabled.
+              <AppButton size="small" variant="text" aria-disabled={loading} onClick={retryLoad}>再読み込み</AppButton>
+            }
           >
             {loadError}
           </Alert>
-        ) : !canReview ? (
+        )}
+        {!currentOrg ? <Alert severity="info">事業所を選択してください。</Alert> : loading ? (
+          <Stack direction="row" alignItems="center" spacing={1} role="status">
+            <CircularProgress size={20} aria-hidden="true" />
+            <Typography variant="body2">
+              {loadError ? 'AI取込候補を再読み込み中です。' : 'AI取込候補を読み込み中です。'}
+            </Typography>
+          </Stack>
+        ) : loadError ? null : !canReview ? (
           <Alert severity="info">{rows.length > 0 ? `AIから送信済みの記録が ${rows.length}件${limitReached ? '以上' : ''}あります。管理者の確認をお待ちください。` : 'この事業所には確認待ちのAI送信がありません。'}</Alert>
         ) : (
           <AiImportReviewTable

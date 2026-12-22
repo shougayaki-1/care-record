@@ -110,6 +110,37 @@ describe('submitted candidate list recovery', () => {
     expect(await screen.findByText('合成候補.pdf:pending')).toBeTruthy();
   });
 
+  it('announces a pending retry without replacing the focused button, and does not repeat the read while pending', async () => {
+    let rejectRetry!: (reason: Error) => void;
+    mocks.candidatePage.mockResolvedValueOnce({ data: null, error: { message: 'private synthetic read error' } });
+    mocks.candidatePage.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectRetry = reject; }));
+    render(<Page />);
+    const retry = await screen.findByRole('button', { name: '再読み込み' });
+    retry.focus();
+    fireEvent.click(retry);
+
+    expect(screen.getByRole('status').textContent).toContain('AI取込候補を再読み込み中です。');
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBe(retry);
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    expect(mocks.candidatePage).toHaveBeenCalledTimes(2);
+
+    await act(async () => rejectRetry(new Error('private synthetic retry error')));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBe(retry);
+    expect(retry.getAttribute('aria-disabled')).not.toBe('true');
+    expect(document.activeElement).toBe(retry);
+    expect(screen.queryByText(/private synthetic/)).toBeNull();
+
+    fireEvent.click(retry);
+    expect(await screen.findByText('合成候補.pdf:pending')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '再読み込み' })).toBeNull();
+    expect(mocks.candidatePage).toHaveBeenCalledTimes(3);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
   it('does not let an obsolete read failure replace the current list', async () => {
     let rejectOld!: (error: Error) => void;
     mocks.read.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject; }));
