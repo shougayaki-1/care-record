@@ -1,0 +1,288 @@
+{
+  "schemaVersion": "1.0.0",
+  "proposals": [
+    {
+      "id": "R-01",
+      "phase": "A",
+      "priority": 1,
+      "title": "統計の失敗でも月・軸を保持",
+      "estimatePersonDays": {
+        "low": 1,
+        "high": 2
+      },
+      "dependencies": [],
+      "findingIds": [
+        "F-01"
+      ],
+      "screenIds": [
+        "S-STATS"
+      ],
+      "issueRelation": "既存 #512 / Draft #516へ",
+      "acceptance": "別月及び同月再試行が画面内で可能、旧行/旧CSVは出ない。成功後だけ正しい組織と月のCSVを許可。認証失効の導線は既存通り。",
+      "verification": "失敗→同月再試行・別月・事業所切替の合成を各1、V1の既存CSV固定fixtureを照合。",
+      "expectedImpact": "画面を閉じたり再読込せず次を試せる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-02",
+      "phase": "A",
+      "priority": 2,
+      "title": "モバイルのバックアップ詳細に操作を付ける",
+      "estimatePersonDays": {
+        "low": 1,
+        "high": 2
+      },
+      "dependencies": [],
+      "findingIds": [
+        "F-02",
+        "F-08"
+      ],
+      "screenIds": [
+        "S-BACKUP"
+      ],
+      "issueRelation": "新Issue候補（UI、復元運用と分離）",
+      "acceptance": "320/390pxでTab→Enter/Spaceとポインタが同一の詳細を開く。閉じると開いた操作へ戻る。取得・データの範囲は不変。",
+      "verification": "行あり/空/ロード/失敗、320/390/768/1280/1440、実コンポーネントのタッチとキーボード。VoiceOverは別途。",
+      "expectedImpact": "スクリーンリーダー・外付けキーボードでも主要閲覧が進む。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-03",
+      "phase": "A",
+      "priority": 3,
+      "title": "共通ナビの現在地・折りたたみを意味付け",
+      "estimatePersonDays": {
+        "low": 1,
+        "high": 3
+      },
+      "dependencies": [],
+      "findingIds": [
+        "F-03",
+        "F-04"
+      ],
+      "screenIds": [
+        "S-SHELL",
+        "S-REPORTS",
+        "S-EXPORT"
+      ],
+      "issueRelation": "新Issue候補（#232/#234の既存配色は維持）",
+      "acceptance": "見出しはネイティブbutton。Tab/Enter/Space、状態の読み上げ、Escape後フォーカス復帰を確認。現在リンクはmode判定で1個、権限外リンクは出さない。",
+      "verification": "管理者/本人/部分権限の3合成、既存URL/条件の一覧、390/1440でキーボード・タッチ。",
+      "expectedImpact": "ナビの現在地と開閉が入力手段によらず分かる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-04",
+      "phase": "B",
+      "priority": 4,
+      "title": "非同期・保留・回復のメッセージ規約",
+      "estimatePersonDays": {
+        "low": 3,
+        "high": 5
+      },
+      "dependencies": [
+        "R-02"
+      ],
+      "findingIds": [
+        "F-08",
+        "F-11",
+        "F-18"
+      ],
+      "screenIds": [
+        "S-LOADING",
+        "S-NOTICES",
+        "S-REPORTS",
+        "S-ERROR",
+        "S-OFFLINE"
+      ],
+      "issueRelation": "#328/#329/#29と照合、共通部分だけ提案",
+      "acceptance": "読み込み/真に空/接続失敗/権限外/版競合/応答不明が区別され、原因過多や繰返し読み上げなし。次の行動と既に保存されたかを分け、未知は未知。",
+      "verification": "合成Storyで9状態、アクセシビリティツリー、音声読み上げの手動確認、二度押ししない実行回数。",
+      "expectedImpact": "読込障害時の迷い・再送や誤認を減らす。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-05",
+      "phase": "B",
+      "priority": 5,
+      "title": "共通部品のコントラスト・間隔・見出し・操作群を整理",
+      "estimatePersonDays": {
+        "low": 3,
+        "high": 6
+      },
+      "dependencies": [
+        "R-03"
+      ],
+      "findingIds": [
+        "F-10",
+        "F-17"
+      ],
+      "screenIds": [
+        "S-SHIFTS",
+        "S-STATS",
+        "S-CLIENTS",
+        "S-PROFILE"
+      ],
+      "issueRelation": "既存規約の実適用、#232/#234の完了分は重複除外",
+      "acceptance": "新色や全面置換に頼らず、見出し/状態/CTA/支援の字、余白と並びが揃う。例外一覧の意図を保存。320リフローと押下領域を実UIで検証。",
+      "verification": "既存tokens、色覚別シミュレーションと手動、200%文字/400%ズーム、スクリーンリーダー。",
+      "expectedImpact": "新画面を増やす前に設計と実装の一貫性を持たせる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-06",
+      "phase": "A",
+      "priority": 4,
+      "title": "記録の異常理由と最初に対応する入力を示す",
+      "estimatePersonDays": {
+        "low": 2,
+        "high": 4
+      },
+      "dependencies": [
+        "R-02"
+      ],
+      "findingIds": [
+        "F-07",
+        "F-09"
+      ],
+      "screenIds": [
+        "S-REC-FORM",
+        "S-REPORTS",
+        "S-AI"
+      ],
+      "issueRelation": "#282/#327/#329、#523に含まれたAI出典の処理は流用",
+      "acceptance": "対象項目とエラー理由が同じ画面にあり、送信/承認の要否が一目で分かる。既存提供記録の必須項目と通常クリック数を増やさない。",
+      "verification": "既存の通常/同名/AI出典有無/承認待ちをPCモバイルで合成比較、既存A40の正式受入は別合意。",
+      "expectedImpact": "提出前に気づき、迷わず入力へ戻れる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-07",
+      "phase": "C",
+      "priority": 2,
+      "title": "統計の時間単位・差分を見やすくする",
+      "estimatePersonDays": {
+        "low": 2,
+        "high": 5
+      },
+      "dependencies": [
+        "R-01",
+        "R-05"
+      ],
+      "findingIds": [
+        "F-05",
+        "F-06"
+      ],
+      "screenIds": [
+        "S-STATS"
+      ],
+      "issueRelation": "#278/#279/#330の計算・契約と分けてUIだけ",
+      "acceptance": "予定/実績/差、比較/正式、0/未知を色以外で区別。時刻・時間・単位を各表示の近くに置く。検索、期間、取得版、標準CSVの値は同じ。",
+      "verification": "最長名/同名/429等の失敗、JST月末、390/768/1440と固定幅、CSV fixtureバイト比較。",
+      "expectedImpact": "差分の根拠を短い読み順で確かめられる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-08",
+      "phase": "C",
+      "priority": 3,
+      "title": "時間外比較に結論→差分→根拠の3段",
+      "estimatePersonDays": {
+        "low": 3,
+        "high": 6
+      },
+      "dependencies": [
+        "R-05",
+        "R-07"
+      ],
+      "findingIds": [
+        "F-12"
+      ],
+      "screenIds": [
+        "S-V2-COMPARE"
+      ],
+      "issueRelation": "#283/#279/#293/#296の既存比較計画に統合",
+      "acceptance": "合成か比較かを常に明示。保留・差のある区間、一致が初段で区別でき、A/Bの区間と但し書きは失われない。正式集計・給与は未評価のまま。",
+      "verification": "既存の期間・夜勤・日/週重複ケースを同入力で確認。比較理由が見つかるまでの操作数を計測（現時点未計測）。",
+      "expectedImpact": "法令・給与を誤認せず何を照合すべきか先に分かる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-09",
+      "phase": "C",
+      "priority": 4,
+      "title": "マイ勤怠・本人予定の場面を優先表示",
+      "estimatePersonDays": {
+        "low": 2,
+        "high": 4
+      },
+      "dependencies": [
+        "R-04",
+        "R-05"
+      ],
+      "findingIds": [
+        "F-13"
+      ],
+      "screenIds": [
+        "D-SELF",
+        "D-SCHEDULE"
+      ],
+      "issueRelation": "#306/#294に追記（別Issueに重複させない）",
+      "acceptance": "表示不能の値を復元しない。予定・変更・取消はテキストと時刻の近くに、取り組める自分の申請への導線は権限と再照合。",
+      "verification": "前後月/失効/予定未取得と取消/同一日複数予定、PCとモバイル合成。既定OFFとV1維持。",
+      "expectedImpact": "本人は見える範囲で予定・対応期限を先に見つけられる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-10",
+      "phase": "A",
+      "priority": 5,
+      "title": "訂正の版競合と締め前の安全な次の操作",
+      "estimatePersonDays": {
+        "low": 2,
+        "high": 4
+      },
+      "dependencies": [
+        "R-03"
+      ],
+      "findingIds": [
+        "F-14",
+        "F-15"
+      ],
+      "screenIds": [
+        "D-REVIEW",
+        "D-CORRECTION",
+        "G-CLOSE"
+      ],
+      "issueRelation": "#291/#292の既存受入に追記",
+      "acceptance": "版不一致の承認ボタンは復活させない。誰が・何を再確認・どこへ戻るかを許可範囲で明示し、対象外へ導かない。日付の自動変更、正式締めはしない。",
+      "verification": "旧版・権限喪失・横並び候補・保留と0、支払期日の文言; 390/768/1280/1440。",
+      "expectedImpact": "審査者が中断理由だけで止まらず安全に業務へ戻れる。",
+      "implementationAuthorized": false
+    },
+    {
+      "id": "R-11",
+      "phase": "C",
+      "priority": 6,
+      "title": "読取専用設定と業務・給与の適用状態の見分け",
+      "estimatePersonDays": {
+        "low": 2,
+        "high": 4
+      },
+      "dependencies": [
+        "R-05"
+      ],
+      "findingIds": [
+        "F-16"
+      ],
+      "screenIds": [
+        "D-SETTINGS"
+      ],
+      "issueRelation": "#284/#509（#509は実装未承認の計画のみ）",
+      "acceptance": "適用日と取得時刻、現在値と出典、値なし・保留・0・false、現在版と再現版を明示区別。読み取り専用に見せ、出力/配賦/変更にはつながない。",
+      "verification": "スコープ権限、薄い画面幅、長い理由、出典や履歴不明、CSVやV1不変。",
+      "expectedImpact": "確定の根拠がないことを知り、誤って計算へ持ち込まない。",
+      "implementationAuthorized": false
+    }
+  ]
+}

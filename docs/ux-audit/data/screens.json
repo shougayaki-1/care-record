@@ -1,0 +1,2296 @@
+{
+  "schemaVersion": "1.0.0",
+  "screens": [
+    {
+      "id": "S-AUTH",
+      "route": "/",
+      "name": "認証入口",
+      "area": "auth",
+      "roles": [
+        "visitor"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "初回アクセス・サインアウト",
+      "firstDecision": "新規登録とログインの区別、メール、パスワード・連携方式",
+      "primaryAction": "ログイン／登録／回復",
+      "statesDrawnFromSource": [
+        "正常",
+        "入力失敗",
+        "待機"
+      ],
+      "source": {
+        "path": "src/app/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/page.tsx"
+      },
+      "components": [
+        "C-AUTH"
+      ],
+      "evidenceIds": [
+        "E-AUTH-LOGIN"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-frame-auth-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-AUTH-LOGIN"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-FORGOT",
+      "route": "/auth/forgot-password",
+      "name": "パスワード再設定の依頼",
+      "area": "auth",
+      "roles": [
+        "visitor"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "ログイン画面「パスワードをお忘れですか」",
+      "firstDecision": "入力先とメール確認",
+      "primaryAction": "リンク送信／ログインへ戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "入力失敗",
+        "送信結果"
+      ],
+      "source": {
+        "path": "src/app/auth/forgot-password/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/forgot-password/page.tsx"
+      },
+      "components": [
+        "C-RECOVERY"
+      ],
+      "evidenceIds": [
+        "E-AUTH-FORGOT"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-AUTH-FORGOT"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-RESET",
+      "route": "/auth/reset-password",
+      "name": "新しいパスワードの登録",
+      "area": "auth",
+      "roles": [
+        "visitor"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "再設定用リンク",
+      "firstDecision": "リンク・セッション状態、新パスワードの条件",
+      "primaryAction": "登録／リンク再発行",
+      "statesDrawnFromSource": [
+        "正常",
+        "無効リンク",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/auth/reset-password/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/auth/reset-password/page.tsx"
+      },
+      "components": [
+        "C-RECOVERY"
+      ],
+      "evidenceIds": [
+        "E-AUTH-RESET",
+        "E-AUTH-LINK"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-AUTH-RESET",
+        "E-AUTH-LINK"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-JOIN",
+      "route": "/join",
+      "name": "招待の受諾",
+      "area": "auth",
+      "roles": [
+        "invited"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "事業所招待経由",
+      "firstDecision": "招待の状態、事業所、アカウントの一致",
+      "primaryAction": "参加／戻る",
+      "statesDrawnFromSource": [
+        "待機",
+        "失敗",
+        "正常"
+      ],
+      "source": {
+        "path": "src/app/join/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/join/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SETUP",
+      "route": "/setup",
+      "name": "初回設定・事業所作成・参加",
+      "area": "auth",
+      "roles": [
+        "authenticated",
+        "invited"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "認証後「所属なし」／組織切替メニュー",
+      "firstDecision": "作成・招待参加のいずれか、対象事業所",
+      "primaryAction": "入力／招待確認／完了",
+      "statesDrawnFromSource": [
+        "選択",
+        "待機",
+        "招待失敗"
+      ],
+      "source": {
+        "path": "src/app/setup/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/setup/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-CONSENT",
+      "route": "/oauth/consent",
+      "name": "外部AIアプリ接続の同意",
+      "area": "auth",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "認証済み外部AI接続要求",
+      "firstDecision": "接続要求内容、許可と拒否の区別",
+      "primaryAction": "許可／拒否",
+      "statesDrawnFromSource": [
+        "正常",
+        "権限・接続要求不成立"
+      ],
+      "source": {
+        "path": "src/app/oauth/consent/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/oauth/consent/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-RECOVERY",
+      "route": "/api/auth/recover",
+      "name": "認証・アプリ復旧の独立ページ",
+      "area": "auth",
+      "roles": [
+        "authenticated",
+        "visitor"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "復旧導線・失効時",
+      "firstDecision": "復旧理由と次の行動（個別の秘密は不要）",
+      "primaryAction": "復旧フォーム／ログインへ戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/api/auth/recover/route.ts",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/api/auth/recover/route.ts"
+      },
+      "components": [
+        "C-ERROR"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-APP",
+      "route": "/app",
+      "name": "事業所決定・アプリ入口",
+      "area": "navigation",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "ログイン直後／ホームリンク",
+      "firstDecision": "所属の確定・取得失敗の区別",
+      "primaryAction": "自動遷移／再試行／復旧",
+      "statesDrawnFromSource": [
+        "ロード",
+        "所属なし",
+        "失効",
+        "拒否"
+      ],
+      "source": {
+        "path": "src/app/app/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": [
+        "F-18"
+      ]
+    },
+    {
+      "id": "S-SHELL",
+      "route": "app-shell",
+      "name": "共通ヘッダー・ナビゲーション",
+      "area": "navigation",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "事業所所属後",
+      "firstDecision": "現在の事業所・業務領域・通知",
+      "primaryAction": "組織切替／メニュー／通知／アカウント",
+      "statesDrawnFromSource": [
+        "PC",
+        "モバイル",
+        "権限不足"
+      ],
+      "source": {
+        "path": "src/components/layout/AppLayout.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx"
+      },
+      "components": [
+        "C-NOTIFY"
+      ],
+      "evidenceIds": [
+        "E-NOTIFY",
+        "E-NOTIFY-ERR",
+        "E-SHELL-LAYOUT"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-frame-shell-1280.png",
+        "evidence/screenshots/e-notify-err-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-NOTIFY",
+        "E-NOTIFY-ERR",
+        "E-SHELL-LAYOUT"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-03",
+        "F-04"
+      ]
+    },
+    {
+      "id": "S-REC",
+      "route": "/app/record",
+      "name": "記録の入口・候補選択",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「記録を作成」",
+      "firstDecision": "今日の担当先・未完了と利用者",
+      "primaryAction": "候補を選択／再試行",
+      "statesDrawnFromSource": [
+        "ロード",
+        "候補なし",
+        "部分エラー"
+      ],
+      "source": {
+        "path": "src/app/app/record/(entry)/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/record/(entry)/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-REC-FORM",
+      "route": "/app/record/[clientId]",
+      "name": "提供記録の入力・修正・承認",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "記録入口、履歴、帳票・承認一覧、MCP照合リンク",
+      "firstDecision": "対象・記録状態・出典・必須エラー",
+      "primaryAction": "下書き／送信／許可された承認・差戻し",
+      "statesDrawnFromSource": [
+        "通常",
+        "入力不備",
+        "AI出典あり",
+        "AI出典不明",
+        "読取専用",
+        "承認待ち"
+      ],
+      "source": {
+        "path": "src/app/app/record/[clientId]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/record/%5BclientId%5D/page.tsx"
+      },
+      "components": [
+        "C-META",
+        "C-FORM",
+        "C-DYNAMIC"
+      ],
+      "evidenceIds": [
+        "E-RECORD",
+        "E-RECORD-VALIDATION",
+        "E-RECORD-AI",
+        "E-RECORD-ERR",
+        "E-REC-FEEDBACK"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-frame-provenance-390.png",
+        "evidence/screenshots/e-record-1280.png",
+        "evidence/screenshots/e-record-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-RECORD",
+        "E-RECORD-VALIDATION",
+        "E-RECORD-AI",
+        "E-RECORD-ERR",
+        "E-REC-FEEDBACK"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-09"
+      ]
+    },
+    {
+      "id": "S-HISTORY",
+      "route": "/app/history",
+      "name": "自分の履歴",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「自分の履歴」",
+      "firstDecision": "日付と自分の記録・内勤",
+      "primaryAction": "フィード／暦から再訪／再試行",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "取得エラー"
+      ],
+      "source": {
+        "path": "src/app/app/history/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/history/page.tsx"
+      },
+      "components": [
+        "C-FEED"
+      ],
+      "evidenceIds": [
+        "E-FEED"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-FEED"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-INTERNAL",
+      "route": "/app/internal-work",
+      "name": "内勤記録と一覧",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「内勤を記録」",
+      "firstDecision": "月、本人／許可範囲、内勤種別",
+      "primaryAction": "作成／許可された編集／再試行",
+      "statesDrawnFromSource": [
+        "正常",
+        "入力不足",
+        "応答不明",
+        "権限不足"
+      ],
+      "source": {
+        "path": "src/app/app/internal-work/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/internal-work/page.tsx"
+      },
+      "components": [
+        "C-DIALOG"
+      ],
+      "evidenceIds": [
+        "E-INTERNAL",
+        "E-INTERNAL-RETRY",
+        "E-INTERNAL-DENIED"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-INTERNAL",
+        "E-INTERNAL-RETRY",
+        "E-INTERNAL-DENIED"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-IMPORT",
+      "route": "/app/ai-import",
+      "name": "AI一括取込",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "有効時のナビ「AI一括取込」",
+      "firstDecision": "ファイル候補、読込・一部失敗、確定操作の区別",
+      "primaryAction": "選択／抽出／結果確認／保留",
+      "statesDrawnFromSource": [
+        "空",
+        "処理中",
+        "候補エラー",
+        "一部保存失敗"
+      ],
+      "source": {
+        "path": "src/app/app/ai-import/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-import/page.tsx"
+      },
+      "components": [
+        "C-IMPORT",
+        "C-FILE"
+      ],
+      "evidenceIds": [
+        "E-IMPORT",
+        "E-IMPORT-LOAD",
+        "E-IMPORT-PARTIAL"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-import-partial-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-IMPORT",
+        "E-IMPORT-LOAD",
+        "E-IMPORT-PARTIAL"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-AI",
+      "route": "/app/ai-candidates",
+      "name": "AI送信・要確認",
+      "area": "record",
+      "roles": [
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "提供記録ナビ「AI送信・要確認」",
+      "firstDecision": "抽出候補・状態・同名の識別",
+      "primaryAction": "対象を確認／単件または一括処理",
+      "statesDrawnFromSource": [
+        "正常",
+        "候補なし",
+        "読込失敗",
+        "確認中"
+      ],
+      "source": {
+        "path": "src/app/app/ai-candidates/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-candidates/page.tsx"
+      },
+      "components": [
+        "C-RECORDS"
+      ],
+      "evidenceIds": [
+        "E-AI-PENDING"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-AI-PENDING"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-07",
+        "F-08"
+      ]
+    },
+    {
+      "id": "S-CORRECT-LIST",
+      "route": "/app/mcp-record-corrections",
+      "name": "保存した訂正案",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「保存した訂正案」",
+      "firstDecision": "対象案、状態、ページ位置",
+      "primaryAction": "訂正案を確認／前後ページ／再試行",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-corrections/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-corrections/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-CORRECT",
+      "route": "/app/mcp-record-edit/[id]",
+      "name": "MCP記録訂正の確認",
+      "area": "record",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示す認証済みWeb確認リンク／保存訂正案",
+      "firstDecision": "対象・変更前後・承認済み原本と訂正案の違い",
+      "primaryAction": "下書き／訂正案の保存判断／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "照合不能",
+        "期限切れ",
+        "元版競合",
+        "権限不足"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-edit/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-edit/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-TRANSITION",
+      "route": "/app/mcp-record-transition/[id]",
+      "name": "MCP単件承認・差戻しの確認",
+      "area": "record",
+      "roles": [
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "対象記録、操作の種類、現行状態",
+      "primaryAction": "元記録照合／確定／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "期限切れ",
+        "元版競合"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-transition/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-TRANSITION-BATCH",
+      "route": "/app/mcp-record-transition-batch/[id]",
+      "name": "MCP一括承認・差戻しの確認",
+      "area": "record",
+      "roles": [
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "対象数・対象記録・処理結果",
+      "primaryAction": "対象照合／対象の一括操作／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "期限切れ",
+        "元版競合",
+        "応答不明"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-record-transition-batch/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-record-transition-batch/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-CLIENTS",
+      "route": "/app/clients",
+      "name": "利用者管理",
+      "area": "management",
+      "roles": [
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「利用者管理」",
+      "firstDecision": "検索候補・現役とアーカイブ",
+      "primaryAction": "編集／詳細／アーカイブ／確認",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "アーカイブ表示",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/clients/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/page.tsx"
+      },
+      "components": [
+        "C-LAYOUT"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": [
+        "F-17"
+      ]
+    },
+    {
+      "id": "S-CLIENT",
+      "route": "/app/clients/[id]",
+      "name": "利用者別の担当・設定",
+      "area": "management",
+      "roles": [
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "利用者一覧の詳細",
+      "firstDecision": "事業所・対象利用者と設定タブ",
+      "primaryAction": "担当等の設定／保存／許可されたコピー",
+      "statesDrawnFromSource": [
+        "正常",
+        "タブ別",
+        "読込失敗",
+        "コピー対象なし"
+      ],
+      "source": {
+        "path": "src/app/app/clients/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/clients/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-DIALOG"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-STAFF",
+      "route": "/app/staff",
+      "name": "職員名簿・役割",
+      "area": "management",
+      "roles": [
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「スタッフ(名簿)管理」",
+      "firstDecision": "所属、在職、担当、位置変更",
+      "primaryAction": "追加／編集／順序変更／復元",
+      "statesDrawnFromSource": [
+        "正常",
+        "退職",
+        "権限不足",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/staff/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/staff/page.tsx"
+      },
+      "components": [
+        "C-LAYOUT"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-MY-SHIFTS",
+      "route": "/app/shifts/my",
+      "name": "自分のシフト",
+      "area": "shift",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「自分のシフト」",
+      "firstDecision": "対象月と本人の予定、リスト／暦",
+      "primaryAction": "切替／記録確認／再試行",
+      "statesDrawnFromSource": [
+        "正常",
+        "ロード",
+        "空",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/shifts/my/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/my/page.tsx"
+      },
+      "components": [
+        "C-SHIFT-STATUS"
+      ],
+      "evidenceIds": [
+        "E-SHIFT-ERR",
+        "E-SHIFT-LOAD"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-SHIFT-ERR",
+        "E-SHIFT-LOAD"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SHIFTS",
+      "route": "/app/shifts/manage",
+      "name": "シフト管理・パターン",
+      "area": "shift",
+      "roles": [
+        "scheduler"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「シフト管理」",
+      "firstDecision": "対象月、フィルタ、変更対象、重複・既存状態",
+      "primaryAction": "月操作／確認／権限に応じた作成・変更",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "処理中",
+        "読取専用",
+        "確認",
+        "E-SHIFTSに対応"
+      ],
+      "source": {
+        "path": "src/app/app/shifts/manage/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx"
+      },
+      "components": [
+        "C-SHIFTS",
+        "C-DIALOG"
+      ],
+      "evidenceIds": [
+        "E-SHIFTS",
+        "E-SHIFTS-PREVIEW"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-SHIFTS",
+        "E-SHIFTS-PREVIEW"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-10",
+        "F-17"
+      ]
+    },
+    {
+      "id": "S-SHIFT-CREATE",
+      "route": "/app/mcp-shift-confirmation/[id]",
+      "name": "MCPシフト登録の確認",
+      "area": "shift",
+      "roles": [
+        "scheduler"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "対象シフト、未確定／登録済と同期",
+      "primaryAction": "確認登録／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "期限切れ",
+        "処理済み"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-confirmation/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-confirmation/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SHIFT-UPDATE",
+      "route": "/app/mcp-shift-update/[id]",
+      "name": "MCPシフト単件更新の確認",
+      "area": "shift",
+      "roles": [
+        "scheduler"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "変更前後、担当、重複等の制約",
+      "primaryAction": "変更確定／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "期限切れ",
+        "元版競合",
+        "氏名不明"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-update/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SHIFT-BATCH",
+      "route": "/app/mcp-shift-update-batch/[id]",
+      "name": "MCPシフト一括変更の確認",
+      "area": "shift",
+      "roles": [
+        "scheduler"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "対象件数・前後差分・重複と未担当",
+      "primaryAction": "変更確定／照合／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "部分結果",
+        "競合",
+        "不足"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-update-batch/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-update-batch/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SHIFT-CANCEL",
+      "route": "/app/mcp-shift-cancel/[id]",
+      "name": "MCPシフト取消・論理削除の確認",
+      "area": "shift",
+      "roles": [
+        "scheduler"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "取消／論理削除の違い、対象、保持への影響",
+      "primaryAction": "明示確認／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "期限切れ",
+        "競合",
+        "読取不能"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-shift-cancel/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-shift-cancel/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-REPORTS",
+      "route": "/app/reports",
+      "name": "提供記録一覧・帳票出力",
+      "area": "report",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "全件／未承認・差戻し／今月／帳票ナビ",
+      "firstDecision": "適用フィルタ、対象・状態、一括範囲",
+      "primaryAction": "検索／ページ移動／確認／帳票出力",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "読込失敗",
+        "未承認・差戻し"
+      ],
+      "source": {
+        "path": "src/app/app/reports/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/page.tsx"
+      },
+      "components": [
+        "C-RECORDS"
+      ],
+      "evidenceIds": [
+        "E-REPORTS",
+        "E-REPORTS-EMPTY",
+        "E-REPORT-FRAME"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-reports-frame-1280.png",
+        "evidence/screenshots/e-reports-frame-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-REPORTS",
+        "E-REPORTS-EMPTY",
+        "E-REPORT-FRAME"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-03",
+        "F-04",
+        "F-07",
+        "F-08"
+      ]
+    },
+    {
+      "id": "S-EXPORT",
+      "route": "/app/reports?view=export",
+      "name": "帳票・出力モード（同一路線）",
+      "area": "report",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route-mode",
+      "entry": "ナビ「帳票・出力」",
+      "firstDecision": "期間・利用者・出力対象・テンプレート",
+      "primaryAction": "対象選択／出力へ",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "取得エラー"
+      ],
+      "source": {
+        "path": "src/app/app/reports/ReportsClientPage.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx"
+      },
+      "components": [
+        "C-RECORDS"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": [
+        "F-04"
+      ]
+    },
+    {
+      "id": "S-DELETE-REQUEST",
+      "route": "/app/reports/deletion-requests",
+      "name": "記録削除依頼の確認",
+      "area": "report",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "削除依頼の参照導線",
+      "firstDecision": "依頼対象・状態と記録保持への影響",
+      "primaryAction": "依頼の確認／許可された処理",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/reports/deletion-requests/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/deletion-requests/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-STATS",
+      "route": "/app/statistics",
+      "name": "統計・予実・割増の参考値",
+      "area": "report",
+      "roles": [
+        "reviewer",
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「統計・予実管理」",
+      "firstDecision": "対象月・適用タブ、予定／実績／差異と参考値",
+      "primaryAction": "期間・軸切替／明細／CSV／再試行",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "取得失敗",
+        "試算保留"
+      ],
+      "source": {
+        "path": "src/app/app/statistics/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/statistics/page.tsx"
+      },
+      "components": [
+        "C-TABLE",
+        "C-MONTH"
+      ],
+      "evidenceIds": [
+        "E-STATS",
+        "E-STATS-EMPTY",
+        "E-STATS-ID",
+        "E-STATS-ROUTE"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-frame-stats-390.png",
+        "evidence/screenshots/e-stats-1280.png",
+        "evidence/screenshots/e-stats-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-STATS",
+        "E-STATS-EMPTY",
+        "E-STATS-ID",
+        "E-STATS-ROUTE"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-01",
+        "F-05",
+        "F-06",
+        "F-17"
+      ]
+    },
+    {
+      "id": "S-ACCOUNTS",
+      "route": "/app/accounts",
+      "name": "アカウント・権限管理",
+      "area": "management",
+      "roles": [
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「アカウント・権限管理」",
+      "firstDecision": "組織、招待／所属／権限タブ",
+      "primaryAction": "招待・所属確認／ロール管理",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "読込中",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/accounts/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/accounts/page.tsx"
+      },
+      "components": [
+        "C-ACCOUNTS"
+      ],
+      "evidenceIds": [
+        "E-ACCOUNTS",
+        "E-ACCOUNTS-LOAD",
+        "E-ACCOUNTS-EMPTY"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-ACCOUNTS",
+        "E-ACCOUNTS-LOAD",
+        "E-ACCOUNTS-EMPTY"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-ROLES",
+      "route": "/app/settings/roles",
+      "name": "役割・権限管理",
+      "area": "management",
+      "roles": [
+        "owner",
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "既存権限画面と権限管理タブ",
+      "firstDecision": "役割と範囲、編集可否、現在対象",
+      "primaryAction": "ロール確認／許可された編集",
+      "statesDrawnFromSource": [
+        "正常",
+        "読取専用",
+        "対象外"
+      ],
+      "source": {
+        "path": "src/app/app/settings/roles/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/roles/page.tsx"
+      },
+      "components": [
+        "C-ROLE"
+      ],
+      "evidenceIds": [
+        "E-ROLES",
+        "E-ROLES-DENIED"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-roles-1280.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-ROLES",
+        "E-ROLES-DENIED"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SETTINGS",
+      "route": "/app/settings",
+      "name": "事業所設定・連携",
+      "area": "management",
+      "roles": [
+        "owner",
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「事業所設定」",
+      "firstDecision": "基本情報と連携状態・重要操作の分離",
+      "primaryAction": "設定保存・同期確認・許可された管理",
+      "statesDrawnFromSource": [
+        "正常",
+        "読取専用",
+        "失敗",
+        "連携待機"
+      ],
+      "source": {
+        "path": "src/app/app/settings/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/settings/page.tsx"
+      },
+      "components": [
+        "C-LAYOUT",
+        "C-STATUS"
+      ],
+      "evidenceIds": [
+        "E-SETTINGS",
+        "E-INTEGRATION"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-SETTINGS",
+        "E-INTEGRATION"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-MASTER",
+      "route": "/app/mcp-master-edit/[id]",
+      "name": "MCPマスタ変更の確認",
+      "area": "management",
+      "roles": [
+        "org-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "MCPが示すWeb確認リンク",
+      "firstDecision": "何を・どの版から変更するか",
+      "primaryAction": "差分確認／確定／戻る",
+      "statesDrawnFromSource": [
+        "正常",
+        "期限切れ",
+        "競合",
+        "変更済み"
+      ],
+      "source": {
+        "path": "src/app/app/mcp-master-edit/[id]/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/mcp-master-edit/%5Bid%5D/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-LOGS",
+      "route": "/app/logs",
+      "name": "ログ・監査の閲覧",
+      "area": "management",
+      "roles": [
+        "org-admin",
+        "auditor"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「ログ」",
+      "firstDecision": "対象期間、操作種別、権限・取得状態",
+      "primaryAction": "絞り込み／タブ／閲覧",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "取得失敗",
+        "権限不足"
+      ],
+      "source": {
+        "path": "src/app/app/logs/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/logs/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-BACKUP",
+      "route": "/app/backup",
+      "name": "バックアップ閲覧と保全状態",
+      "area": "management",
+      "roles": [
+        "org-admin",
+        "auditor"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "「バックアップ閲覧」",
+      "firstDecision": "完了した処理と最新証跡・閲覧できるもの",
+      "primaryAction": "照合／必要な再試行",
+      "statesDrawnFromSource": [
+        "未実行",
+        "取得失敗",
+        "古い証跡",
+        "正常"
+      ],
+      "source": {
+        "path": "src/app/app/backup/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/backup/page.tsx"
+      },
+      "components": [
+        "C-STATUS"
+      ],
+      "evidenceIds": [
+        "E-BACKUP",
+        "E-BACKUP-ERR",
+        "E-DATATABLE"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-backup-keyboard-1280.png",
+        "evidence/screenshots/e-backup-keyboard-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-BACKUP",
+        "E-BACKUP-ERR",
+        "E-DATATABLE"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-02",
+        "F-08"
+      ]
+    },
+    {
+      "id": "S-PROFILE",
+      "route": "/app/profile",
+      "name": "個人アカウント設定",
+      "area": "account",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "アカウントメニュー",
+      "firstDecision": "プロフィールと認証接続の区別、重要操作",
+      "primaryAction": "保存／接続／再認証／退会確認",
+      "statesDrawnFromSource": [
+        "正常",
+        "再認証",
+        "失敗"
+      ],
+      "source": {
+        "path": "src/app/app/profile/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/profile/page.tsx"
+      },
+      "components": [
+        "C-DIALOG"
+      ],
+      "evidenceIds": [
+        "E-REAUTH"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-REAUTH"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-17"
+      ]
+    },
+    {
+      "id": "S-CONNECTIONS",
+      "route": "/app/ai-connections",
+      "name": "本人のAIアプリ接続",
+      "area": "account",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "アカウントメニュー／プロフィール",
+      "firstDecision": "どの接続・許可範囲か／接続なし",
+      "primaryAction": "接続を確認／個別解除／再試行",
+      "statesDrawnFromSource": [
+        "正常",
+        "空",
+        "失敗",
+        "処理中"
+      ],
+      "source": {
+        "path": "src/app/app/ai-connections/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/ai-connections/page.tsx"
+      },
+      "components": [
+        "C-BTN"
+      ],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-MANUAL",
+      "route": "/manual",
+      "name": "操作マニュアル",
+      "area": "support",
+      "roles": [
+        "authenticated",
+        "visitor"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "ナビ下部の別タブ／直リンク",
+      "firstDecision": "対象ロールと達成したい操作",
+      "primaryAction": "章を探す／疑似画面で手順確認",
+      "statesDrawnFromSource": [
+        "通常",
+        "モバイル",
+        "デモ"
+      ],
+      "source": {
+        "path": "src/app/manual/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/manual/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-SUPER",
+      "route": "/super-admin",
+      "name": "プラットフォーム管理",
+      "area": "management",
+      "roles": [
+        "platform-admin"
+      ],
+      "scope": "main",
+      "kind": "route",
+      "entry": "専用管理ルート",
+      "firstDecision": "利用者向け運用画面との区別、連携状態",
+      "primaryAction": "許可された管理／再取得／復旧",
+      "statesDrawnFromSource": [
+        "正常",
+        "取得失敗",
+        "権限不足"
+      ],
+      "source": {
+        "path": "src/app/super-admin/page.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/super-admin/page.tsx"
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "S-ERROR",
+      "route": "app-error-boundary",
+      "name": "エラー境界と復旧",
+      "area": "support",
+      "roles": [
+        "visitor",
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "分割・グローバルの描画失敗",
+      "firstDecision": "原因に依存しない再試行・次の行動",
+      "primaryAction": "再試行／再読み込み／ログアウト／独立復旧ページ",
+      "statesDrawnFromSource": [
+        "通常のエラー",
+        "チャンク失敗"
+      ],
+      "source": {
+        "path": "src/app/error.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/error.tsx"
+      },
+      "components": [
+        "C-ERROR"
+      ],
+      "evidenceIds": [
+        "E-ERR",
+        "E-OFFLINE"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-err-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-ERR",
+        "E-OFFLINE"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-18"
+      ]
+    },
+    {
+      "id": "S-OFFLINE",
+      "route": "app-offline-recovery",
+      "name": "オフライン関連の復旧境界（専用ルートなし）",
+      "area": "support",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "通信障害・チャンク失敗時",
+      "firstDecision": "保存/再送の保証があるか断定しない",
+      "primaryAction": "オンライン復帰後の再試行・確認",
+      "statesDrawnFromSource": [
+        "チャンク失敗",
+        "実オフラインは未検証"
+      ],
+      "source": {
+        "path": "src/components/ServiceWorkerCleanup.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ServiceWorkerCleanup.tsx"
+      },
+      "components": [
+        "C-ERROR"
+      ],
+      "evidenceIds": [
+        "E-OFFLINE"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-OFFLINE"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-18"
+      ]
+    },
+    {
+      "id": "S-LOADING",
+      "route": "app-loading-boundaries",
+      "name": "共通ロード・待機状態",
+      "area": "support",
+      "roles": [
+        "visitor",
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "対象ページの初回読込／再取得",
+      "firstDecision": "読込中と空の違い",
+      "primaryAction": "完了を待つ／失敗後に再試行",
+      "statesDrawnFromSource": [
+        "ロード",
+        "置換",
+        "部分ロード"
+      ],
+      "source": {
+        "path": "src/app/loading.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/loading.tsx"
+      },
+      "components": [
+        "C-SKELETON"
+      ],
+      "evidenceIds": [
+        "E-ACCOUNTS-LOAD",
+        "E-SHIFT-LOAD",
+        "E-IMPORT-LOAD"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-ACCOUNTS-LOAD",
+        "E-SHIFT-LOAD",
+        "E-IMPORT-LOAD"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-08"
+      ]
+    },
+    {
+      "id": "S-NOTICES",
+      "route": "app-notifications-popover",
+      "name": "共通通知パネル",
+      "area": "navigation",
+      "roles": [
+        "authenticated"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "ヘッダーの通知",
+      "firstDecision": "未読、種別、対象業務・遷移可否",
+      "primaryAction": "通知を確認／該当画面を開く",
+      "statesDrawnFromSource": [
+        "正常",
+        "遷移不可",
+        "通知なし"
+      ],
+      "source": {
+        "path": "src/components/ui/NotificationsPopover.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/NotificationsPopover.tsx"
+      },
+      "components": [
+        "C-NOTIFY"
+      ],
+      "evidenceIds": [
+        "E-NOTIFY",
+        "E-NOTIFY-ERR"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-notify-err-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-NOTIFY",
+        "E-NOTIFY-ERR"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-11"
+      ]
+    },
+    {
+      "id": "S-V2-COMPARE",
+      "route": "storybook:attendance-weekboundarycomparison",
+      "name": "勤怠V2週境界比較（合成コンポーネント）",
+      "area": "attendance",
+      "roles": [
+        "reviewer"
+      ],
+      "scope": "main",
+      "kind": "supporting-surface",
+      "entry": "既存Storybookのみ（mainの業務routeなし）",
+      "firstDecision": "候補A/Bの差、暦週/始業週、比較専用であること",
+      "primaryAction": "説明と区間根拠を見る",
+      "statesDrawnFromSource": [
+        "比較",
+        "保留",
+        "完全空"
+      ],
+      "source": {
+        "path": "src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx"
+      },
+      "components": [
+        "C-COMPARE"
+      ],
+      "evidenceIds": [
+        "E-V2-COMPARE",
+        "E-V2-HELD",
+        "E-V2-EMPTY"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-v2-held-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-V2-COMPARE",
+        "E-V2-HELD",
+        "E-V2-EMPTY"
+      ],
+      "renderProvenance": "snapshot-pinned-component-only",
+      "findingIds": [
+        "F-12"
+      ]
+    },
+    {
+      "id": "D-SELF",
+      "route": "/app/attendance-v2/me",
+      "name": "マイ勤怠・申請",
+      "area": "attendance",
+      "roles": [
+        "staff"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "本人の勤務予定と自分の申請、確認済みが未確定なら保留",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/me/page.tsx",
+        "head": "1cc7471d45dff7bef9058b3699e01def394f6612",
+        "pullRequest": 504,
+        "url": "https://github.com/shougayaki-1/care-record/pull/504/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [
+        "E-DRAFT-SELF"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-draft-self-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DRAFT-SELF"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": [
+        "F-13"
+      ]
+    },
+    {
+      "id": "D-FRESH",
+      "route": "/app/attendance-v2/me/freshness",
+      "name": "本人月の表示状態照合",
+      "area": "attendance",
+      "roles": [
+        "staff"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "本人と月の表示状態。実働、給与、正式再計算は推論しない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/me/freshness/page.tsx",
+        "head": "5750ec8d6420cccab42f12cb185cb602885f32b8",
+        "pullRequest": 524,
+        "url": "https://github.com/shougayaki-1/care-record/pull/524/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "D-SCHEDULE",
+      "route": "/app/attendance-v2/current-schedule",
+      "name": "現時点の本人予定",
+      "area": "attendance",
+      "roles": [
+        "staff"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "予定・取消を区別し、保存や締めにはつながらない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/current-schedule/page.tsx",
+        "head": "498a7801aa567f6a677a6a7fd1836caf10dc5892",
+        "pullRequest": 517,
+        "url": "https://github.com/shougayaki-1/care-record/pull/517/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [
+        "E-DRAFT-SCHEDULE"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-draft-schedule-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DRAFT-SCHEDULE"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": [
+        "F-13"
+      ]
+    },
+    {
+      "id": "D-SETTINGS",
+      "route": "/app/attendance-v2/settings",
+      "name": "有効日付き設定の参照",
+      "area": "attendance",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "適用日・確認できる値と根拠。組織や有効化を推測しない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/settings/page.tsx",
+        "head": "7c3648011e77ae51e7d13fc310622697f06ae7e8",
+        "pullRequest": 507,
+        "url": "https://github.com/shougayaki-1/care-record/pull/507/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [
+        "E-DRAFT-SETTINGS"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-draft-settings-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DRAFT-SETTINGS"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": [
+        "F-16"
+      ]
+    },
+    {
+      "id": "D-CORRECTION",
+      "route": "/app/attendance-v2/correction/[reviewKey]",
+      "name": "本人の訂正申請",
+      "area": "attendance",
+      "roles": [
+        "staff"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "候補の選択・確認、審査待ちで重複させない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/correction/[reviewKey]/page.tsx",
+        "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "pullRequest": 513,
+        "url": "https://github.com/shougayaki-1/care-record/pull/513/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [
+        "E-DRAFT-CORRECTION",
+        "E-DRAFT-PENDING"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DRAFT-CORRECTION",
+        "E-DRAFT-PENDING"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": [
+        "F-14"
+      ]
+    },
+    {
+      "id": "D-REVIEW",
+      "route": "/app/attendance-v2/review/[reviewKey]",
+      "name": "訂正の審査",
+      "area": "attendance",
+      "roles": [
+        "reviewer"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "旧承認と候補、差分、版行き違い禁止。公式の実審査は未確認",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/review/[reviewKey]/page.tsx",
+        "head": "58a381bffd0aad6cd07605e40117d13439fc8e15",
+        "pullRequest": 513,
+        "url": "https://github.com/shougayaki-1/care-record/pull/513/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [
+        "E-DRAFT-REVIEW",
+        "E-DRAFT-CONFLICT"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-draft-conflict-390.png",
+        "evidence/screenshots/e-draft-review-1280.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DRAFT-REVIEW",
+        "E-DRAFT-CONFLICT"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": [
+        "F-14"
+      ]
+    },
+    {
+      "id": "D-PAYROLL",
+      "route": "/app/attendance-v2/payroll/preview",
+      "name": "給与試算ワークスペース",
+      "area": "attendance",
+      "roles": [
+        "payroll-preview"
+      ],
+      "scope": "draft",
+      "kind": "route",
+      "entry": "候補PRのルート、実際の権限到達は未確認",
+      "firstDecision": "正式確定・支払・出力ではない。固定例デモと専用経路を混同しない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/app/app/attendance-v2/payroll/preview/page.tsx",
+        "head": "4f428bf4edc8b1ffeb878e5ba9274fc62a084630",
+        "pullRequest": 496,
+        "url": "https://github.com/shougayaki-1/care-record/pull/496/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [],
+      "renderProvenance": "static-only",
+      "findingIds": []
+    },
+    {
+      "id": "G-CLOSE",
+      "route": "gallery:attendance-v2-closing-preflight",
+      "name": "締め前確認（合成パネルのみ）",
+      "area": "attendance",
+      "roles": [
+        "reviewer",
+        "payroll-preview"
+      ],
+      "scope": "gallery",
+      "kind": "gallery-surface",
+      "entry": "合成ギャラリーのみ",
+      "firstDecision": "確定候補と保留の仕分け。業務ルートや確定の接続は確認していない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": {
+        "path": "src/features/attendance-v2/closing-workflow/ClosingPreflightPanel.tsx",
+        "head": null,
+        "pullRequest": 505,
+        "url": "https://github.com/shougayaki-1/care-record/pull/505/files",
+        "pathPresentInChangedFiles": true
+      },
+      "components": [],
+      "evidenceIds": [
+        "E-DRAFT-PREFLIGHT"
+      ],
+      "screenshots": [
+        "evidence/screenshots/e-draft-preflight-390.png"
+      ],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DRAFT-PREFLIGHT"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": [
+        "F-15"
+      ]
+    },
+    {
+      "id": "G-PUNCH",
+      "route": "gallery:attendance-v2-device-punch-simulation",
+      "name": "打刻・圏外同期（合成シミュレーション）",
+      "area": "attendance",
+      "roles": [
+        "staff"
+      ],
+      "scope": "gallery",
+      "kind": "gallery-surface",
+      "entry": "合成ギャラリーのみ",
+      "firstDecision": "通信不明と候補。位置取得、外部同期、実打刻ではない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": null,
+      "components": [],
+      "evidenceIds": [
+        "E-DEMO-OFFLINE"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DEMO-OFFLINE"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": []
+    },
+    {
+      "id": "G-LEAVE",
+      "route": "gallery:attendance-v2-leave-balance-simulation",
+      "name": "休暇候補（架空台帳デモ）",
+      "area": "attendance",
+      "roles": [
+        "staff"
+      ],
+      "scope": "gallery",
+      "kind": "gallery-surface",
+      "entry": "合成ギャラリーのみ",
+      "firstDecision": "見本台帳と候補確認。正式申請・残数確定なし",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": null,
+      "components": [],
+      "evidenceIds": [
+        "E-DEMO-LEAVE"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DEMO-LEAVE"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": []
+    },
+    {
+      "id": "G-PAYROLL",
+      "route": "gallery:attendance-v2-fixed-payroll-trial",
+      "name": "給与試算の固定例（合成）",
+      "area": "attendance",
+      "roles": [
+        "payroll-preview"
+      ],
+      "scope": "gallery",
+      "kind": "gallery-surface",
+      "entry": "合成ギャラリーのみ",
+      "firstDecision": "架空の時給差・端数の操作例。Draft #496の専用routeとデータを検証した証拠ではない",
+      "primaryAction": null,
+      "statesDrawnFromSource": [],
+      "source": null,
+      "components": [],
+      "evidenceIds": [
+        "E-DEMO-PAYROLL"
+      ],
+      "screenshots": [],
+      "operatorRoleVerified": false,
+      "authenticatedRouteVerified": false,
+      "renderEvidenceIds": [
+        "E-DEMO-PAYROLL"
+      ],
+      "renderProvenance": "gallery-fixture-not-exact-pr-head",
+      "findingIds": []
+    }
+  ],
+  "roles": {
+    "visitor": "未認証",
+    "authenticated": "ログイン済み",
+    "invited": "招待を受けた人",
+    "staff": "職員",
+    "reviewer": "確認・審査担当",
+    "org-admin": "事業所管理担当",
+    "owner": "所有者",
+    "platform-admin": "プラットフォーム管理担当",
+    "scheduler": "シフト管理担当",
+    "auditor": "監査閲覧担当",
+    "payroll-preview": "給与試算の限定利用者"
+  }
+}

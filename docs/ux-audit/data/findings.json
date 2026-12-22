@@ -1,0 +1,801 @@
+{
+  "schemaVersion": "1.0.0",
+  "findings": [
+    {
+      "id": "F-01",
+      "severity": "P1",
+      "title": "取得失敗で統計の月・タブも画面から消える",
+      "status": "reproduced-main-view-with-mocks",
+      "screenIds": [
+        "S-STATS"
+      ],
+      "scope": "current",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "report"
+      ],
+      "sources": [
+        {
+          "path": "src/app/app/statistics/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/statistics/page.tsx#L186-L220",
+          "lineStart": 186,
+          "lineEnd": 220
+        }
+      ],
+      "evidenceIds": [
+        "E-STATS-ROUTE"
+      ],
+      "recommendationId": "R-01",
+      "successCriteria": [
+        "3.3.1",
+        "3.3.3"
+      ],
+      "issueOverlap": "#512 / PR #516（対応中）",
+      "repro": "統計で別の月を選択し、取得を失敗させる。mainはAlertを返す早期returnのため、別の月・タブへ行く操作がなく、同じ範囲の再試行か失効時の回復に限定される。旧CSVが使える状態にはしない。",
+      "recommendation": "月・軸を残し、読み込めた版だけにCSVを開放。通常失敗と認証失効は別経路。既存#516を優先し二重実装しない。"
+    },
+    {
+      "id": "F-02",
+      "severity": "P1",
+      "title": "モバイル幅のバックアップ詳細がポインタ入力に限られる",
+      "status": "reproduced-component",
+      "screenIds": [
+        "S-BACKUP"
+      ],
+      "scope": "current",
+      "roles": [
+        "auditor",
+        "org-admin"
+      ],
+      "areas": [
+        "management"
+      ],
+      "sources": [
+        {
+          "path": "src/components/ui/DataTable.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/DataTable.tsx#L59-L79",
+          "lineStart": 59,
+          "lineEnd": 79
+        },
+        {
+          "path": "src/app/app/backup/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/backup/page.tsx#L295-L354",
+          "lineStart": 295,
+          "lineEnd": 354
+        }
+      ],
+      "evidenceIds": [
+        "E-DATATABLE"
+      ],
+      "recommendationId": "R-02",
+      "successCriteria": [
+        "2.1.1",
+        "4.1.2"
+      ],
+      "issueOverlap": "関連 #151 / #152（監査運用とは別）",
+      "repro": "テスト行あり、390px、Tab/Enterだけでバックアップ詳細を開く。xsのlistitemはクリックのみで、一覧列の「表示」はPC側だけ。ポインタでは同じ行を開ける。",
+      "recommendation": "モバイル行に名前付き「詳細を表示」を設け、PCの行操作と同じ読取・権限・フォーカス帰還。組織・対象外の表示を増やさない。"
+    },
+    {
+      "id": "F-03",
+      "severity": "P2",
+      "title": "提供記録ナビの見出し折りたたみがキーボードに出ない",
+      "status": "reproduced-main-component-with-mocks",
+      "screenIds": [
+        "S-SHELL",
+        "S-REPORTS"
+      ],
+      "scope": "current",
+      "roles": [
+        "authenticated",
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "navigation",
+        "report"
+      ],
+      "sources": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L455-L469",
+          "lineStart": 455,
+          "lineEnd": 469
+        }
+      ],
+      "evidenceIds": [
+        "E-SHELL-LAYOUT"
+      ],
+      "recommendationId": "R-03",
+      "successCriteria": [
+        "2.1.1",
+        "4.1.2"
+      ],
+      "issueOverlap": "検索上、同じ対象の進行Issue未発見",
+      "repro": "許可のあるナビで「提供記録一覧」見出しをTab/Enter/Spaceで操作する。見出しはクリック可能なBoxのみ、操作・展開状態の役割がない。下位リンクは既定展開なので全業務停止ではない。",
+      "recommendation": "ネイティブbuttonでaria-expanded/controls。既定展開、各リンク、認可を維持。PCとモバイルDrawerで同じ挙動。"
+    },
+    {
+      "id": "F-04",
+      "severity": "P2",
+      "title": "現在の画面がナビの色・太字以外に伝わりにくい",
+      "status": "reproduced-main-component-with-mocks",
+      "screenIds": [
+        "S-SHELL",
+        "S-REPORTS",
+        "S-EXPORT"
+      ],
+      "scope": "current",
+      "roles": [
+        "authenticated",
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "navigation",
+        "report"
+      ],
+      "sources": [
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L350-L355",
+          "lineStart": 350,
+          "lineEnd": 355
+        },
+        {
+          "path": "src/components/layout/AppLayout.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx#L381-L419",
+          "lineStart": 381,
+          "lineEnd": 419
+        }
+      ],
+      "evidenceIds": [
+        "E-SHELL-LAYOUT"
+      ],
+      "recommendationId": "R-03",
+      "successCriteria": [
+        "1.3.1",
+        "4.1.2"
+      ],
+      "issueOverlap": "関連 #232 / #234（旧UI色統一、完了済み）",
+      "repro": "全件表示や今月の記録で、ナビリンクのアクセシブルな現在位置を見る。実装はスタイルのみで通常URLの無関係な検索条件が増えると無選択になり得る。",
+      "recommendation": "業務モードを識別する検索条件だけで選択を解決し、現在のリンクにaria-current、色以外のラベル・外形を併用する。"
+    },
+    {
+      "id": "F-05",
+      "severity": "P2",
+      "title": "対象の異なる3つの割増値を区切り記号だけで読ませる",
+      "status": "confirmed-source",
+      "screenIds": [
+        "S-STATS"
+      ],
+      "scope": "current",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "report"
+      ],
+      "sources": [
+        {
+          "path": "src/app/app/statistics/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/statistics/page.tsx#L263-L293",
+          "lineStart": 263,
+          "lineEnd": 293
+        }
+      ],
+      "evidenceIds": [
+        "E-STATS"
+      ],
+      "recommendationId": "R-07",
+      "successCriteria": [
+        "1.3.1",
+        "1.4.1"
+      ],
+      "issueOverlap": "#279 / #330（計算・転送とは別）",
+      "repro": "統計で予定・実績・差異の割増Chipを読む。一部ラベルは割増名に「値 / 値 / 値h」だけで、値がどの列か離れた通常合計と対応させる必要がある。",
+      "recommendation": "「予定・実績・差」ラベルと単位を値に近接、手順とCSV列・数字は保つ。参考値と正式給与は同じカードにしない。"
+    },
+    {
+      "id": "F-06",
+      "severity": "P2",
+      "title": "同名職員の試算Storyでは狭幅で情報を追いにくい",
+      "status": "needs-real-layout-recheck",
+      "screenIds": [
+        "S-STATS"
+      ],
+      "scope": "current",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "report"
+      ],
+      "sources": [
+        {
+          "path": "src/components/statistics/StaffReportView.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/statistics/StaffReportView.tsx#L165-L241",
+          "lineStart": 165,
+          "lineEnd": 241
+        },
+        {
+          "path": "src/components/statistics/StatisticsViews.stories.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/statistics/StatisticsViews.stories.tsx"
+        }
+      ],
+      "evidenceIds": [
+        "E-STATS-ID"
+      ],
+      "recommendationId": "R-07",
+      "successCriteria": [
+        "1.4.10"
+      ],
+      "issueOverlap": "#278 / #282（試算OFFと合成回帰）",
+      "repro": "同名・詳細表示の独立Storyを390/768pxで開き、出典・担当詳細の見方を確認する。初回doc幅1296pxは固定幅ラッパーを含むため、製品の横溢れとは断定しない。試算の通常画面は既定OFF。",
+      "recommendation": "実画面同条件で長名・同名・保留・1件以上を比較し、カードは状態→時刻→担当内訳、参照は必要時に開く。CSV仕様不変。"
+    },
+    {
+      "id": "F-07",
+      "severity": "P2",
+      "title": "異常日時の理由が行アイコンのマウスTooltipにだけある",
+      "status": "confirmed-source",
+      "screenIds": [
+        "S-REPORTS",
+        "S-AI"
+      ],
+      "scope": "current",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "record",
+        "report"
+      ],
+      "sources": [
+        {
+          "path": "src/components/record/RecordListTable.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/record/RecordListTable.tsx#L36-L46",
+          "lineStart": 36,
+          "lineEnd": 46
+        },
+        {
+          "path": "src/app/app/reports/ReportsClientPage.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/reports/ReportsClientPage.tsx#L283-L299",
+          "lineStart": 283,
+          "lineEnd": 299
+        }
+      ],
+      "evidenceIds": [
+        "E-REPORTS"
+      ],
+      "recommendationId": "R-06",
+      "successCriteria": [
+        "1.4.1",
+        "2.1.1"
+      ],
+      "issueOverlap": "#282 / #329（既存の操作数・帳票速度は範囲外）",
+      "repro": "開始／終了に異常のある合成行で、アイコンに触らず異常理由を得る経路を調べる。「確認・修正」は表示されるが、理由はアイコンTooltip内。",
+      "recommendation": "日付の直後に「期間を確認」等の短い可視理由を表示し行の操作に関連付ける。異常検知や承認ルールは変更しない。"
+    },
+    {
+      "id": "F-08",
+      "severity": "P2",
+      "title": "空一覧が無言の汎用Boxになりロード・空・失敗の聞こえ方が不定",
+      "status": "confirmed-source",
+      "screenIds": [
+        "S-REPORTS",
+        "S-AI",
+        "S-BACKUP",
+        "S-LOADING"
+      ],
+      "scope": "current",
+      "roles": [
+        "auditor",
+        "authenticated",
+        "org-admin",
+        "reviewer",
+        "visitor"
+      ],
+      "areas": [
+        "management",
+        "record",
+        "report",
+        "support"
+      ],
+      "sources": [
+        {
+          "path": "src/components/record/RecordListTable.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/record/RecordListTable.tsx#L49-L90",
+          "lineStart": 49,
+          "lineEnd": 90
+        },
+        {
+          "path": "src/components/ui/DataTable.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/DataTable.tsx#L59-L79",
+          "lineStart": 59,
+          "lineEnd": 79
+        },
+        {
+          "path": "src/components/ui/Layout.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/Layout.tsx#L181-L198",
+          "lineStart": 181,
+          "lineEnd": 198
+        }
+      ],
+      "evidenceIds": [
+        "E-REPORTS-EMPTY",
+        "E-BACKUP",
+        "R-STATE"
+      ],
+      "recommendationId": "R-04",
+      "successCriteria": [
+        "1.3.1",
+        "4.1.3"
+      ],
+      "issueOverlap": "#328 / #329（取得失敗と一覧）",
+      "repro": "絞り込みの結果が空に変わる。RecordListTableは通常のテキストBox、DataTableの空モバイルではlistitemを持たないlistになっておりaxeが検出。空や取得不能を同じ意味にしない。",
+      "recommendation": "結果件数と原因別の空状態を一度だけ読み上げる。禁止・構成不足・真の0件を分離。空・ロード時に空のlistランドマークを居座らせない。"
+    },
+    {
+      "id": "F-09",
+      "severity": "P2",
+      "title": "記録の警告が多い日に対応の優先順を見失いやすい",
+      "status": "observed-composite",
+      "screenIds": [
+        "S-REC-FORM"
+      ],
+      "scope": "current",
+      "roles": [
+        "reviewer",
+        "staff"
+      ],
+      "areas": [
+        "record"
+      ],
+      "sources": [
+        {
+          "path": "src/app/app/record/[clientId]/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/record/%5BclientId%5D/page.tsx#L94-L125",
+          "lineStart": 94,
+          "lineEnd": 125
+        }
+      ],
+      "evidenceIds": [
+        "E-REC-FEEDBACK",
+        "E-RECORD-AI"
+      ],
+      "recommendationId": "R-06",
+      "successCriteria": [
+        "3.3.1",
+        "3.3.3"
+      ],
+      "issueOverlap": "#282 / #327 / #515（#523で実装包含）",
+      "repro": "AI出典未確認、入力不備、未選択の区間が重なる合成例を読み、送信前に直すべき項目を区別する。表示順は実装条件順で、保存を妨げる／注意だけが同じ見た目になる。",
+      "recommendation": "上部に阻害項目の要約と入力位置への移動、参考警告は該当欄横に。検査・必須項目・クリック数・既存AI出典の非阻害は維持。"
+    },
+    {
+      "id": "F-10",
+      "severity": "P2",
+      "title": "モバイルの月次アクションが横に並び、次の操作の見当が付きにくい",
+      "status": "needs-real-layout-recheck",
+      "screenIds": [
+        "S-SHIFTS"
+      ],
+      "scope": "current",
+      "roles": [
+        "scheduler"
+      ],
+      "areas": [
+        "shift"
+      ],
+      "sources": [
+        {
+          "path": "src/components/shifts/manage/ShiftMonthActions.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/shifts/manage/ShiftMonthActions.tsx"
+        },
+        {
+          "path": "src/app/app/shifts/manage/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/shifts/manage/page.tsx"
+        }
+      ],
+      "evidenceIds": [
+        "E-SHIFTS"
+      ],
+      "recommendationId": "R-05",
+      "successCriteria": [
+        "1.4.10",
+        "2.4.11"
+      ],
+      "issueOverlap": "#294（本人予定は別）",
+      "repro": "390px合成の月次アクションは複数の一行ボタンを横配置。初回Storyで601pxになったが、フレーム影響があるため実画面判定は未確認。処理を始める操作と相談・取消を同じ段にしない。",
+      "recommendation": "対象月と主要CTAを先に、補助操作は折り返し又はメニューへ。確認済・未確定の境界や destructive 操作の確認を維持。"
+    },
+    {
+      "id": "F-11",
+      "severity": "P3",
+      "title": "通知の表示不能と「行先がない通知」の説明が統一されていない",
+      "status": "confirmed-source",
+      "screenIds": [
+        "S-NOTICES"
+      ],
+      "scope": "current",
+      "roles": [
+        "authenticated"
+      ],
+      "areas": [
+        "navigation"
+      ],
+      "sources": [
+        {
+          "path": "src/components/ui/NotificationsPopover.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/NotificationsPopover.tsx"
+        },
+        {
+          "path": "src/components/layout/NotificationsController.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/NotificationsController.tsx"
+        }
+      ],
+      "evidenceIds": [
+        "E-NOTIFY-ERR"
+      ],
+      "recommendationId": "R-04",
+      "successCriteria": [
+        "4.1.3"
+      ],
+      "issueOverlap": "#332（未読取得は別）",
+      "repro": "通知に行先を持てない既存fixtureを開く。通知自体は読め、行先を示せない場合のガードは機能するが、通知を読んだ後にどこへ向かうかを種別ごとに伝える余地がある。",
+      "recommendation": "通知一覧の状態語彙を統一し、権限と状態を再確認できる既存業務一覧だけへ案内。個人情報、例外や回復先を推測しない。"
+    },
+    {
+      "id": "F-12",
+      "severity": "P2",
+      "title": "時間外比較の本題と監査用の計算用語が同列",
+      "status": "observed-component",
+      "screenIds": [
+        "S-V2-COMPARE"
+      ],
+      "scope": "current",
+      "roles": [
+        "reviewer"
+      ],
+      "areas": [
+        "attendance"
+      ],
+      "sources": [
+        {
+          "path": "src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx#L133-L193",
+          "lineStart": 133,
+          "lineEnd": 193
+        }
+      ],
+      "evidenceIds": [
+        "E-V2-COMPARE",
+        "E-V2-HELD"
+      ],
+      "recommendationId": "R-08",
+      "successCriteria": [
+        "1.3.1",
+        "3.3.2"
+      ],
+      "issueOverlap": "#283 / #279 / #293 / #296",
+      "repro": "週・月またぎの合成Storyを390/1280で開く。表は見出しと区間を持つ一方、「日次と独立週次の和集合」「D∩W」等が前後の表に密集し、まずどの差を解釈するかが目次から分からない。",
+      "recommendation": "冒頭に「差がある／保留／同じ」を比較限定として表示し、差が増えた実働区間の説明を1つ。数式・参照・区間表は必要な時だけ開く。"
+    },
+    {
+      "id": "F-13",
+      "severity": "P2",
+      "title": "マイ勤怠の『表示保留』と勤務予定の次の行動が離れている",
+      "status": "observed-gallery",
+      "screenIds": [
+        "D-SELF",
+        "D-SCHEDULE"
+      ],
+      "scope": "not-in-main",
+      "roles": [
+        "staff"
+      ],
+      "areas": [
+        "attendance"
+      ],
+      "sources": [
+        {
+          "pullRequest": 504,
+          "url": "https://github.com/shougayaki-1/care-record/pull/504",
+          "head": "1cc7471d45dff7bef9058b3699e01def394f6612"
+        },
+        {
+          "pullRequest": 517,
+          "url": "https://github.com/shougayaki-1/care-record/pull/517",
+          "head": "498a7801aa567f6a677a6a7fd1836caf10dc5892"
+        }
+      ],
+      "evidenceIds": [
+        "E-DRAFT-SELF",
+        "E-DRAFT-SCHEDULE"
+      ],
+      "recommendationId": "R-09",
+      "successCriteria": [
+        "1.3.1",
+        "3.3.3"
+      ],
+      "issueOverlap": "#306 / #294 / #288 / #455",
+      "repro": "合成マイ勤怠の390pxで、表示保留の説明、確認済欄の「表示できません」、予定の箇条書きが縦に続く。正式結果を出さない措置は正しく、足りない承認の所在・次に見る予定や申請への到達が最初の画面では弱い。",
+      "recommendation": "「何が見える・何が未確定」を一度で伝え、予定・自分の申請への既存の安全な参照を並べる。新しい数値や対象外の承認情報は開示しない。"
+    },
+    {
+      "id": "F-14",
+      "severity": "P1",
+      "title": "訂正の版競合で審査を止める一方、解消手順への行先がない",
+      "status": "observed-gallery",
+      "screenIds": [
+        "D-REVIEW",
+        "D-CORRECTION"
+      ],
+      "scope": "not-in-main",
+      "roles": [
+        "reviewer",
+        "staff"
+      ],
+      "areas": [
+        "attendance"
+      ],
+      "sources": [
+        {
+          "pullRequest": 513,
+          "url": "https://github.com/shougayaki-1/care-record/pull/513",
+          "head": "58a381bffd0aad6cd07605e40117d13439fc8e15"
+        }
+      ],
+      "evidenceIds": [
+        "E-DRAFT-CONFLICT",
+        "E-DRAFT-PENDING"
+      ],
+      "recommendationId": "R-10",
+      "successCriteria": [
+        "3.3.3",
+        "4.1.3"
+      ],
+      "issueOverlap": "#291 / #285（既存DraftのUI改善）",
+      "repro": "合成の「根拠の版変更、操作保留」で承認・差戻しが消える。警告は「解消手順を確認してください」と表示されるが、同じ画面では担当・再読み込み・安全な審査一覧への選択肢が現れない。実環境の権限経路は未検証。",
+      "recommendation": "拒否を緩めず、最新版再照合または一覧に戻る本人・審査者別の導線を提示。根拠旧版は表示可否が再確認できるまで復元せず、再提出や自動承認も行わない。"
+    },
+    {
+      "id": "F-15",
+      "severity": "P2",
+      "title": "締め前確認の保留件数は分かるが解消担当と優先付けが弱い",
+      "status": "observed-gallery",
+      "screenIds": [
+        "G-CLOSE"
+      ],
+      "scope": "not-in-main",
+      "roles": [
+        "payroll-preview",
+        "reviewer"
+      ],
+      "areas": [
+        "attendance"
+      ],
+      "sources": [
+        {
+          "pullRequest": 505,
+          "url": "https://github.com/shougayaki-1/care-record/pull/505",
+          "head": null
+        },
+        {
+          "note": "合成Galleryの締め前確認"
+        }
+      ],
+      "evidenceIds": [
+        "E-DRAFT-PREFLIGHT"
+      ],
+      "recommendationId": "R-10",
+      "successCriteria": [
+        "1.3.1",
+        "3.3.3"
+      ],
+      "issueOverlap": "#292 / #304",
+      "repro": "締め前合成「確定候補1・保留2」で、期限が自動延長されない説明は明確。保留解除にまず取りかかる項目、担当、戻る確認先の読み分けが必要。正式締めのrouteはmain上にない。",
+      "recommendation": "確定候補と保留を明確に分離し、保留単位で原因・手動解消先・権限と期日を載せる。ボタンを足すだけで締めを有効化しない。"
+    },
+    {
+      "id": "F-16",
+      "severity": "P2",
+      "title": "設定の現在値・適用日・出典・保留が同じ読み順で詰まる",
+      "status": "observed-gallery",
+      "screenIds": [
+        "D-SETTINGS"
+      ],
+      "scope": "not-in-main",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "areas": [
+        "attendance"
+      ],
+      "sources": [
+        {
+          "pullRequest": 507,
+          "url": "https://github.com/shougayaki-1/care-record/pull/507",
+          "head": "7c3648011e77ae51e7d13fc310622697f06ae7e8"
+        }
+      ],
+      "evidenceIds": [
+        "E-DRAFT-SETTINGS"
+      ],
+      "recommendationId": "R-11",
+      "successCriteria": [
+        "1.3.1",
+        "3.3.2"
+      ],
+      "issueOverlap": "#284 / #509（後者は仕様・計画のみ）",
+      "repro": "合成の設定照会で適用日、表示件数、現在値と「値なし・保留」を続けて読む。日付条件と、どの値の根拠がなく何が適用されないかの対応を利用者が読み解く必要がある。",
+      "recommendation": "適用日→解決済の値→出典の順の表。値なし／保留／明示0・falseを表示上区別。「設定変更」と誤認させず、現在の読取権限を維持。"
+    },
+    {
+      "id": "F-17",
+      "severity": "P3",
+      "title": "画面ヘッダーと操作の独自実装により規約の移行コストが残る",
+      "status": "confirmed-source",
+      "screenIds": [
+        "S-STATS",
+        "S-CLIENTS",
+        "S-PROFILE",
+        "S-SHIFTS"
+      ],
+      "scope": "current",
+      "roles": [
+        "authenticated",
+        "org-admin",
+        "reviewer",
+        "scheduler"
+      ],
+      "areas": [
+        "account",
+        "management",
+        "report",
+        "shift"
+      ],
+      "sources": [
+        {
+          "path": "src/app/app/statistics/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/statistics/page.tsx#L202-L242",
+          "lineStart": 202,
+          "lineEnd": 242
+        },
+        {
+          "path": "src/app/app/profile/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/profile/page.tsx#L248-L301",
+          "lineStart": 248,
+          "lineEnd": 301
+        },
+        {
+          "path": "docs/ui-system.md",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/docs/ui-system.md#L23-L34",
+          "lineStart": 23,
+          "lineEnd": 34
+        }
+      ],
+      "evidenceIds": [
+        "E-STATS",
+        "R-DS"
+      ],
+      "recommendationId": "R-05",
+      "successCriteria": [
+        "2.4.6"
+      ],
+      "issueOverlap": "#232 / #234（旧の完了範囲を維持）",
+      "repro": "共通InnerPageHeader／AppButtonの規約と、統計のTypography自前ヘッダー・ページ局所ボタンを比較。許容されたMUIレイアウトやPDF・OAuth色は対象外。",
+      "recommendation": "新たにデザイン基盤を置換せず、標準部品の利用と例外基準をコードレビューとStorybookで明示。既存業務に揃わないものだけ修正。"
+    },
+    {
+      "id": "F-18",
+      "severity": "P2",
+      "title": "復旧の「再試行・再読み込み・再ログイン」の説明が一律",
+      "status": "observed-component",
+      "screenIds": [
+        "S-ERROR",
+        "S-OFFLINE",
+        "S-APP"
+      ],
+      "scope": "current",
+      "roles": [
+        "authenticated",
+        "visitor"
+      ],
+      "areas": [
+        "navigation",
+        "support"
+      ],
+      "sources": [
+        {
+          "path": "src/components/auth/RecoveryError.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/RecoveryError.tsx#L12-L34",
+          "lineStart": 12,
+          "lineEnd": 34
+        },
+        {
+          "path": "src/app/app/page.tsx",
+          "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+          "verified": true,
+          "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/page.tsx#L14-L33",
+          "lineStart": 14,
+          "lineEnd": 33
+        }
+      ],
+      "evidenceIds": [
+        "E-ERR",
+        "E-OFFLINE"
+      ],
+      "recommendationId": "R-04",
+      "successCriteria": [
+        "3.3.3",
+        "4.1.3"
+      ],
+      "issueOverlap": "#29（既存復旧経路は維持）",
+      "repro": "チャンク失敗の合成表示で複数の操作から選ぶ。エラーを隠し、生データを出さないのは正しいが、どれを最初に行うか・入力済み内容が保存されたかは通知から判断できない。",
+      "recommendation": "再試行を第一候補にし、再読み込み・再ログインの影響を短く区別。保存状態が未知なら保証せず、二重送信を促さない。"
+    }
+  ],
+  "bySeverity": {
+    "P0": 0,
+    "P1": 3,
+    "P2": 13,
+    "P3": 2
+  }
+}

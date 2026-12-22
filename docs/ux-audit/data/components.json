@@ -1,0 +1,473 @@
+{
+  "schemaVersion": "1.0.0",
+  "components": [
+    {
+      "id": "C-THEME",
+      "name": "Theme / designTokens",
+      "source": {
+        "path": "src/theme.ts",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/theme.ts"
+      },
+      "currentFunction": "色、タイポグラフィ、角丸、フォーカス、境界線",
+      "decision": "拡張",
+      "proposal": "文字/アイコン/非活性の組み合わせの対照表を作り、pxの直接指定や特例を例外一覧と照合。派手な新色を先に足さない。",
+      "evidenceIds": []
+    },
+    {
+      "id": "C-SHELL",
+      "name": "AppLayout / NavDrawer",
+      "source": {
+        "path": "src/components/layout/AppLayout.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/layout/AppLayout.tsx"
+      },
+      "currentFunction": "事業所、通知、権限で見える項目、常設PC／一時ドロワー",
+      "decision": "拡張",
+      "proposal": "ネイティブ開閉、現在地、スキップリンク候補。同一の権限とメニュー集合を維持。",
+      "evidenceIds": [
+        "E-SHELL-LAYOUT"
+      ]
+    },
+    {
+      "id": "C-AUTH",
+      "name": "AuthForm",
+      "source": {
+        "path": "src/components/auth/AuthForm.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/AuthForm.tsx"
+      },
+      "currentFunction": "ログイン／新規、連携、認証用autocomplete",
+      "decision": "再利用",
+      "proposal": "認証方式・登録・回復の読み順を保つ。既定UIのみ、認証成功は未検証。",
+      "evidenceIds": [
+        "E-AUTH-LOGIN"
+      ]
+    },
+    {
+      "id": "C-RECOVERY",
+      "name": "PasswordRecoveryForm",
+      "source": {
+        "path": "src/components/auth/PasswordRecoveryForm.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/PasswordRecoveryForm.tsx"
+      },
+      "currentFunction": "申請と再設定のフォーム",
+      "decision": "再利用",
+      "proposal": "送信確認・無効リンクと再取得。実メール送信なし。",
+      "evidenceIds": [
+        "E-AUTH-FORGOT",
+        "E-AUTH-RESET",
+        "E-AUTH-LINK"
+      ]
+    },
+    {
+      "id": "C-ERROR",
+      "name": "RecoveryError / native recovery",
+      "source": {
+        "path": "src/components/auth/RecoveryError.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/auth/RecoveryError.tsx"
+      },
+      "currentFunction": "Provider障害時も依存の少ない画面",
+      "decision": "拡張",
+      "proposal": "デザインの例外とnative復旧は廃止しない。繋がらない場合の最初の行動だけ整える。",
+      "evidenceIds": [
+        "E-ERR",
+        "E-OFFLINE"
+      ]
+    },
+    {
+      "id": "C-BTN",
+      "name": "AppButton",
+      "source": {
+        "path": "src/components/ui/AppButton.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/AppButton.tsx"
+      },
+      "currentFunction": "primary/secondary/danger、処理中",
+      "decision": "再利用",
+      "proposal": "一行表示を保ち親で折返し、補助CTAを並べすぎない。記録のボタン数を維持。",
+      "evidenceIds": []
+    },
+    {
+      "id": "C-DIALOG",
+      "name": "AppDialog / ConfirmProvider",
+      "source": {
+        "path": "src/components/ui/AppDialog.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/AppDialog.tsx"
+      },
+      "currentFunction": "操作の種類と対照表示、モバイル",
+      "decision": "拡張",
+      "proposal": "タイトル、処理中、Enter/ESC/フォーカス帰還を業務Storyで検査。警告で承認を弱めない。",
+      "evidenceIds": [
+        "E-DIALOG",
+        "E-REAUTH",
+        "E-SHIFTS-PREVIEW"
+      ]
+    },
+    {
+      "id": "C-TABLE",
+      "name": "DataTable",
+      "source": {
+        "path": "src/components/ui/DataTable.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/DataTable.tsx"
+      },
+      "currentFunction": "空・読み込み・表、カード代替",
+      "decision": "拡張",
+      "proposal": "PC/モバイル両方で名前付き詳細操作を保証。クリックのみの分岐を廃止候補に。",
+      "evidenceIds": [
+        "E-DATATABLE",
+        "E-BACKUP"
+      ]
+    },
+    {
+      "id": "C-RECORDS",
+      "name": "RecordListTable",
+      "source": {
+        "path": "src/components/record/RecordListTable.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/record/RecordListTable.tsx"
+      },
+      "currentFunction": "状態・選択・日時・行操作、モバイルカード",
+      "decision": "拡張",
+      "proposal": "選択名前・日付理由・空状態の通知の標準化に限定。実用のtable/cardsは維持。",
+      "evidenceIds": [
+        "E-REPORTS",
+        "E-AI-PENDING",
+        "E-REPORT-FRAME"
+      ]
+    },
+    {
+      "id": "C-META",
+      "name": "RecordMetaForm",
+      "source": {
+        "path": "src/components/record/RecordMetaForm.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/record/RecordMetaForm.tsx"
+      },
+      "currentFunction": "担当者・時刻・移動・サービス情報",
+      "decision": "再利用",
+      "proposal": "同名IDとキーボードの既存対照を保ち、新しい必須欄を増やさない。",
+      "evidenceIds": [
+        "E-RECORD",
+        "E-RECORD-VALIDATION"
+      ]
+    },
+    {
+      "id": "C-FORM",
+      "name": "RecordFormHeader / RecordFormBody / ScrollableActions",
+      "source": {
+        "path": "src/components/ui/RecordFormLayout.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/RecordFormLayout.tsx"
+      },
+      "currentFunction": "提供記録・取込の配置と検査",
+      "decision": "拡張",
+      "proposal": "原因と該当箇所、長い操作群の反復テスト。旧ワークフローを保つ。",
+      "evidenceIds": [
+        "E-RECORD-ERR",
+        "E-REC-FEEDBACK"
+      ]
+    },
+    {
+      "id": "C-FEED",
+      "name": "RecordFeedCard",
+      "source": {
+        "path": "src/components/record/RecordFeedCard.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/record/RecordFeedCard.tsx"
+      },
+      "currentFunction": "種別と実時刻のフィード",
+      "decision": "再利用",
+      "proposal": "AI送り/内勤/通常を見分けて一つの流れに保つ。",
+      "evidenceIds": [
+        "E-FEED"
+      ]
+    },
+    {
+      "id": "C-DYNAMIC",
+      "name": "DynamicFormField",
+      "source": {
+        "path": "src/components/ui/DynamicFormField.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/DynamicFormField.tsx"
+      },
+      "currentFunction": "ラベル・エラー・選択項目",
+      "decision": "拡張",
+      "proposal": "補助テキストと関連IDの結合、回復用フォーカス。",
+      "evidenceIds": [
+        "E-RECORD-AI"
+      ]
+    },
+    {
+      "id": "C-FIELDS",
+      "name": "AppTextField / DateTimeField / NumberField / SelectField",
+      "source": {
+        "path": "src/components/ui/Fields.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/Fields.tsx"
+      },
+      "currentFunction": "共通ラベルとヒント",
+      "decision": "再利用",
+      "proposal": "新しい実装は共通部品への移行を基本とし、ブランドやPDFを例外。",
+      "evidenceIds": []
+    },
+    {
+      "id": "C-SELECTION",
+      "name": "SelectionFields",
+      "source": {
+        "path": "src/components/ui/SelectionFields.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/SelectionFields.tsx"
+      },
+      "currentFunction": "チェック・ラジオ・switch",
+      "decision": "再利用",
+      "proposal": "色だけの有効状態を作らず、長いラベルを折り返す。",
+      "evidenceIds": []
+    },
+    {
+      "id": "C-MONTH",
+      "name": "MonthField",
+      "source": {
+        "path": "src/components/ui/MonthField.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/MonthField.tsx"
+      },
+      "currentFunction": "対象月を選択",
+      "decision": "再利用",
+      "proposal": "日本時間の対象期間を表記し、ネットワークエラーで残すこと。",
+      "evidenceIds": [
+        "E-STATS-ROUTE"
+      ]
+    },
+    {
+      "id": "C-LAYOUT",
+      "name": "PageLayout / PageHeader / InnerPageHeader / SectionCard",
+      "source": {
+        "path": "src/components/ui/Layout.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/Layout.tsx"
+      },
+      "currentFunction": "ページタイトルと表面の階層",
+      "decision": "拡張",
+      "proposal": "独自ヘッダーの重複を段階的に除去。目的・主要CTA・状態に視線を誘導。",
+      "evidenceIds": [
+        "E-STATUS"
+      ]
+    },
+    {
+      "id": "C-STATUS",
+      "name": "StatusChip / EmptyState",
+      "source": {
+        "path": "src/components/ui/Layout.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/Layout.tsx"
+      },
+      "currentFunction": "色と名前で状態を表す",
+      "decision": "拡張",
+      "proposal": "処理中・保留・権限外・未評価を文字とアイコンでも区別。現行型に推論で追加しない。",
+      "evidenceIds": [
+        "E-STATUS",
+        "E-V2-HELD"
+      ]
+    },
+    {
+      "id": "C-SKELETON",
+      "name": "PageSkeletons",
+      "source": {
+        "path": "src/components/ui/PageSkeletons.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/PageSkeletons.tsx"
+      },
+      "currentFunction": "ページ種別ごとの読み込み",
+      "decision": "再利用",
+      "proposal": "aria-busy と完了時の通知。初回ロードと再取得を区別。",
+      "evidenceIds": [
+        "E-ACCOUNTS-LOAD"
+      ]
+    },
+    {
+      "id": "C-TOAST",
+      "name": "ToastProvider",
+      "source": {
+        "path": "src/components/ui/ToastProvider.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/ToastProvider.tsx"
+      },
+      "currentFunction": "短時間の成功・情報通知",
+      "decision": "拡張",
+      "proposal": "永続のエラーを通知だけにしない。live regionの重複発話を避ける。",
+      "evidenceIds": []
+    },
+    {
+      "id": "C-NOTIFY",
+      "name": "NotificationsPopover / NotificationsController",
+      "source": {
+        "path": "src/components/ui/NotificationsPopover.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/NotificationsPopover.tsx"
+      },
+      "currentFunction": "通知の種別・未読・遷移状態",
+      "decision": "拡張",
+      "proposal": "未読数と対象説明。リンク不可の案内は安全な範囲の一覧のみ。",
+      "evidenceIds": [
+        "E-NOTIFY",
+        "E-NOTIFY-ERR"
+      ]
+    },
+    {
+      "id": "C-FILE",
+      "name": "AiFilePicker",
+      "source": {
+        "path": "src/components/ui/AiFilePicker.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/AiFilePicker.tsx"
+      },
+      "currentFunction": "キーボード可のファイル選択",
+      "decision": "再利用",
+      "proposal": "既存入力保全。処理中をファイルごとに明示。",
+      "evidenceIds": [
+        "E-IMPORT",
+        "E-IMPORT-LOAD"
+      ]
+    },
+    {
+      "id": "C-IMPORT",
+      "name": "AiImportReviewTable",
+      "source": {
+        "path": "src/components/ui/AiImportReviewTable.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/ui/AiImportReviewTable.tsx"
+      },
+      "currentFunction": "成功/候補なし/部分失敗",
+      "decision": "拡張",
+      "proposal": "再試行対象が見える。既に確定した対象の自動重複を禁止。",
+      "evidenceIds": [
+        "E-IMPORT-PARTIAL"
+      ]
+    },
+    {
+      "id": "C-ROLE",
+      "name": "RolePermissionsMatrix",
+      "source": {
+        "path": "src/components/roles/RolePermissionsMatrix.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/roles/RolePermissionsMatrix.tsx"
+      },
+      "currentFunction": "権限・範囲・所有者限定の操作",
+      "decision": "拡張",
+      "proposal": "選択可否と理由は文言で。情報を足すために認可範囲を広げない。",
+      "evidenceIds": [
+        "E-ROLES",
+        "E-ROLES-DENIED"
+      ]
+    },
+    {
+      "id": "C-ACCOUNTS",
+      "name": "AccountList",
+      "source": {
+        "path": "src/app/app/accounts/AccountList.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/app/app/accounts/AccountList.tsx"
+      },
+      "currentFunction": "招待・所属・役割の一覧",
+      "decision": "再利用",
+      "proposal": "空と読込のモデルは同一UIに揃える。",
+      "evidenceIds": [
+        "E-ACCOUNTS",
+        "E-ACCOUNTS-EMPTY",
+        "E-ACCOUNTS-LOAD"
+      ]
+    },
+    {
+      "id": "C-SHIFTS",
+      "name": "ShiftMonthActions / ShiftMonthDialogs",
+      "source": {
+        "path": "src/components/shifts/manage/ShiftMonthActions.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/shifts/manage/ShiftMonthActions.tsx"
+      },
+      "currentFunction": "対象月の操作群、事前結果と取消",
+      "decision": "拡張",
+      "proposal": "画面幅/折返し。メニューに隠すのは補助操作のみ。危険操作の見分けを維持。",
+      "evidenceIds": [
+        "E-SHIFTS",
+        "E-SHIFTS-PREVIEW"
+      ]
+    },
+    {
+      "id": "C-SHIFT-STATUS",
+      "name": "ShiftFetchStatus",
+      "source": {
+        "path": "src/components/shifts/ShiftFetchStatus.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/components/shifts/ShiftFetchStatus.tsx"
+      },
+      "currentFunction": "予定取得中・失敗・再試行",
+      "decision": "再利用",
+      "proposal": "本人予定も既存文言の明確な状態切替へ。",
+      "evidenceIds": [
+        "E-SHIFT-LOAD",
+        "E-SHIFT-ERR"
+      ]
+    },
+    {
+      "id": "C-COMPARE",
+      "name": "AttendanceBoundaryComparison",
+      "source": {
+        "path": "src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx",
+        "version": "ca51f59555e4051d513702203e5d08b783e66d9a",
+        "verified": true,
+        "url": "https://github.com/shougayaki-1/care-record/blob/ca51f59555e4051d513702203e5d08b783e66d9a/src/features/attendance-v2/comparison/AttendanceBoundaryComparison.tsx"
+      },
+      "currentFunction": "比較専用の時間指標・区間表",
+      "decision": "拡張",
+      "proposal": "上段に本題、別段に詳細・参照用語、数字と判定境界は維持。",
+      "evidenceIds": [
+        "E-V2-COMPARE",
+        "E-V2-HELD"
+      ]
+    },
+    {
+      "id": "C-NEXTSTEP",
+      "name": "解決案内（仮称、実装なし）",
+      "source": null,
+      "currentFunction": "保留の理由、次の確認先、再試行、許可された行動",
+      "decision": "新規候補",
+      "proposal": "既存Alert/AppButton/リンクを構成。理由の型と権限確認をほどかず、見せられる表示だけにする。",
+      "evidenceIds": [
+        "E-DRAFT-CONFLICT"
+      ]
+    }
+  ]
+}
