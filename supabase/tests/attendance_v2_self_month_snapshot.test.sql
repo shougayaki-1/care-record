@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(31);
+select plan(39);
 
 select ok((select count(*)=4 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
   where oid in ('private.attendance_v2_self_month_snapshots'::regclass,'private.attendance_v2_self_month_heads'::regclass,
@@ -20,6 +20,41 @@ select ok((select bool_and(not has_table_privilege(r,n,'INSERT,UPDATE,DELETE,TRU
   cross join unnest(array['private.attendance_v2_self_month_snapshots','private.attendance_v2_self_month_heads',
     'private.attendance_v2_self_month_shifts','private.attendance_v2_self_month_applications']) relations(n)),
   'none of the runtime roles can mutate these relations');
+-- Resolve actual role and column identities from the SQL catalog. Test exact
+-- column privileges, not a table-name string shape or a private schema assumption.
+with checked_columns(test_group,relation_oid,column_name,select_expected) as (values
+    (1,'private.attendance_v2_self_month_snapshots'::regclass,'worked_seconds'::name,false),
+    (1,'private.attendance_v2_self_month_snapshots'::regclass,'overtime_seconds'::name,false),
+    (1,'private.attendance_v2_self_month_applications'::regclass,'included_attendance_revision'::name,false),
+    (2,'private.attendance_v2_self_month_snapshots'::regclass,'attendance_state'::name,false),
+    (2,'private.attendance_v2_self_month_applications'::regclass,'attendance_effect'::name,false),
+    (3,'private.attendance_v2_self_month_snapshots'::regclass,'is_updating'::name,true),
+    (3,'private.attendance_v2_self_month_applications'::regclass,'is_explicitly_pending'::name,true)
+), runtime_role as (
+    select oid from pg_catalog.pg_roles where rolname = 'authenticated'
+), assertions(test_group,expected_count,description) as (values
+    (1,3,'authenticated snapshot readers have no raw amount or legacy inclusion revision permissions'),
+    (2,2,'authenticated readers cannot select the underlying source state or inclusion marker'),
+    (3,2,'the scoped invoker may read only the two disclosure-safe derived boolean states')
+), checks as (
+    select c.test_group,c.relation_oid,c.column_name,a.attnum,r.oid as role_oid,
+      pg_catalog.has_column_privilege(r.oid,c.relation_oid,a.attnum,'SELECT') is not distinct from c.select_expected as matches
+    from checked_columns c
+    left join runtime_role r on true
+    left join pg_catalog.pg_attribute a on a.attrelid=c.relation_oid and a.attname=c.column_name
+      and a.attnum>0 and not a.attisdropped
+)
+select ok(count(c.attnum)=a.expected_count
+    and count(distinct (c.relation_oid,c.column_name))=a.expected_count
+    and count(c.role_oid)=a.expected_count
+    and coalesce(bool_and(c.matches),false),a.description)
+  from assertions a left join checks c using (test_group)
+  group by a.test_group,a.expected_count,a.description
+  order by a.test_group;
+select ok((select count(*)=2 and bool_and(attgenerated='s') from pg_attribute
+  where (attrelid,attname) in (('private.attendance_v2_self_month_snapshots'::regclass,'is_updating'),
+    ('private.attendance_v2_self_month_applications'::regclass,'is_explicitly_pending'))),
+  'the booleans are stored generated fields and cannot diverge from their source facts');
 
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
  ('a2880000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','v2-month-a@example.invalid','x',now(),now()),
@@ -56,7 +91,7 @@ with a as (
      attendance_revision,shifts_revision,applications_revision,attendance_state,worked_seconds,overtime_seconds,
      expected_shifts,expected_applications)
   values ('a2880000-0000-4000-8000-000000000010','a2880000-0000-4000-8000-000000000030','2026-12-01',1,current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint,'2027-01-31T00:00:00Z',true,
-    'a2880000-0000-4000-8000-000000000101','a2880000-0000-4000-8000-000000000102','a2880000-0000-4000-8000-000000000103','current',NULL,0,1,1)
+    'a2880000-0000-4000-8000-000000000101','a2880000-0000-4000-8000-000000000102','a2880000-0000-4000-8000-000000000103','current',7200,0,1,3)
   returning snapshot_version
 ) select set_config('test.v2_first_snapshot',(select snapshot_version::text from a),true);
 select ok(not (select complete from private.attendance_v2_self_month_snapshots
@@ -67,8 +102,11 @@ insert into private.attendance_v2_self_month_shifts
   (organization_id,staff_id,month_start,snapshot_version,source_key,shift_state,start_at,end_at)
   values ('a2880000-0000-4000-8000-000000000010','a2880000-0000-4000-8000-000000000030','2026-12-01',current_setting('test.v2_first_snapshot')::bigint,'a2880000-0000-4000-8000-000000000201','scheduled','2026-11-30T14:30:00Z','2026-11-30T15:30:00Z');
 insert into private.attendance_v2_self_month_applications
-  (organization_id,staff_id,month_start,snapshot_version,source_key,kind,application_status,submitted_at,response_due_at)
-  values ('a2880000-0000-4000-8000-000000000010','a2880000-0000-4000-8000-000000000030','2026-12-01',current_setting('test.v2_first_snapshot')::bigint,'a2880000-0000-4000-8000-000000000301','correction','returned','2026-11-22T03:00:00Z',null);
+  (organization_id,staff_id,month_start,snapshot_version,source_key,kind,application_status,submitted_at,response_due_at,
+   attendance_effect,included_attendance_revision)
+  values ('a2880000-0000-4000-8000-000000000010','a2880000-0000-4000-8000-000000000030','2026-12-01',current_setting('test.v2_first_snapshot')::bigint,'a2880000-0000-4000-8000-000000000301','correction','returned','2026-11-22T03:00:00Z',null,null,null),
+    ('a2880000-0000-4000-8000-000000000010','a2880000-0000-4000-8000-000000000030','2026-12-01',current_setting('test.v2_first_snapshot')::bigint,'a2880000-0000-4000-8000-000000000302','correction','approved','2026-11-23T03:00:00Z',null,'included','a2880000-0000-4000-8000-000000000101'),
+    ('a2880000-0000-4000-8000-000000000010','a2880000-0000-4000-8000-000000000030','2026-12-01',current_setting('test.v2_first_snapshot')::bigint,'a2880000-0000-4000-8000-000000000303','correction','approved','2026-11-24T03:00:00Z',null,'pending',null);
 with a as (
   insert into private.attendance_v2_self_month_heads
     (organization_id,staff_id,month_start,head_version,snapshot_version,mode_version,grant_version,
@@ -81,6 +119,10 @@ set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2880000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-month-a"}',true);
 select ok(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint) is null, 'head cannot expose an unsealed snapshot');
 reset role;
+select throws_ok($sql$
+  update private.attendance_v2_self_month_snapshots set complete=true, attendance_state='updating', worked_seconds=null, overtime_seconds=null
+   where organization_id='a2880000-0000-4000-8000-000000000010' and staff_id='a2880000-0000-4000-8000-000000000030' and snapshot_version=current_setting('test.v2_first_snapshot')::bigint
+$sql$,'23514','attendance_v2_snapshot_immutable','derived projection does not permit changing underlying state during sealing');
 update private.attendance_v2_self_month_snapshots set complete=true
   where organization_id='a2880000-0000-4000-8000-000000000010' and staff_id='a2880000-0000-4000-8000-000000000030' and snapshot_version=current_setting('test.v2_first_snapshot')::bigint;
 
@@ -90,10 +132,16 @@ select is(public.read_attendance_v2_self_month_heads('a2880000-0000-4000-8000-00
 select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)->'facts', public.read_attendance_v2_self_month_heads('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint), 'full and head replies prove the same selected source');
 select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>>'{snapshot,scope,tenantId}','a2880000-0000-4000-8000-000000000010'::text,
   'the tenant is the enforced row workspace, never a caller-supplied office or employer');
-select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,attendance,summary,workedSeconds}','null'::jsonb,
-  'unavailable amount stays null');
-select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,attendance,summary,overtimeSeconds}','0'::jsonb,
-  'known numeric zero stays zero');
+select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,attendance,summary}','{"state":"unavailable"}'::jsonb,
+  'without complete approval evidence even stored current does not publish positive or zero seconds');
+select ok(not ((public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,attendance,summary}') ?| array['workedSeconds','overtimeSeconds']),
+  'the public snapshot emits neither amount key, not even with null');
+select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>>'{snapshot,applications,rows,1,status}','approved',
+  'the application status is independent of the formal attendance projection');
+select ok(not ((public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,applications,rows,1}') ? 'attendanceEffect'),
+  'legacy included metadata proves neither formal reflection nor explicit pending');
+select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,applications,rows,2,attendanceEffect}','{"state":"pending"}'::jsonb,
+  'an explicitly pending reflection remains pending');
 select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>>'{snapshot,shifts,rows,0,startAt}','2026-11-30T14:30:00.000Z',
   'physical interval overlapping JST month survives a UTC month boundary');
 select is(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint)#>'{snapshot,applications,rows,0,responseDueAt}','null'::jsonb,

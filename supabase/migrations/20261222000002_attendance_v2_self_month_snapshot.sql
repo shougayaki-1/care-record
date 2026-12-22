@@ -14,6 +14,8 @@ create table private.attendance_v2_self_month_snapshots (
   shifts_revision uuid not null,
   applications_revision uuid not null,
   attendance_state text not null check (attendance_state in ('current','updating','unavailable')),
+  -- The runtime reader can distinguish updating, never infer the raw state.
+  is_updating boolean generated always as (attendance_state = 'updating') stored,
   worked_seconds bigint check (worked_seconds between 0 and 9007199254740991),
   overtime_seconds bigint check (overtime_seconds between 0 and 9007199254740991),
   expected_shifts integer not null check (expected_shifts between 0 and 500),
@@ -76,6 +78,8 @@ create table private.attendance_v2_self_month_applications (
   response_due_at timestamptz check (isfinite(response_due_at) and
     pg_catalog.date_trunc('milliseconds',response_due_at at time zone 'UTC') = response_due_at at time zone 'UTC'),
   attendance_effect text check (attendance_effect in ('pending','included')),
+  -- Explicit pending only; absence does not classify legacy inclusion.
+  is_explicitly_pending boolean generated always as (coalesce(attendance_effect = 'pending',false)) stored,
   included_attendance_revision uuid,
   check (response_due_at is null or application_status = 'returned'),
   check (attendance_effect is null or (kind <> 'expense' and application_status = 'approved')),
@@ -93,8 +97,11 @@ begin
   if tg_op = 'INSERT' then
     new.snapshot_version := pg_catalog.nextval('private.attendance_v2_gate_version'::regclass);
     new.complete := false;
+  -- Stored generated fields are computed after BEFORE triggers. Compare
+  -- the underlying state, not the yet-uncomputed projection.
   elsif old.complete or not new.complete
-    or (pg_catalog.to_jsonb(new) - 'complete') is distinct from (pg_catalog.to_jsonb(old) - 'complete') then
+    or (pg_catalog.to_jsonb(new) - 'complete' - 'is_updating')
+      is distinct from (pg_catalog.to_jsonb(old) - 'complete' - 'is_updating') then
     raise exception 'attendance_v2_snapshot_immutable' using errcode = '23514';
   end if;
   return new;
@@ -160,14 +167,14 @@ revoke all on table private.attendance_v2_self_month_snapshots, private.attendan
   from public, anon, authenticated, service_role, mcp_import;
 
 grant select (organization_id,staff_id,month_start,snapshot_version,mode_version,grant_version,captured_at,complete,
-  attendance_revision,shifts_revision,applications_revision,attendance_state,worked_seconds,overtime_seconds,
+  attendance_revision,shifts_revision,applications_revision,is_updating,
   expected_shifts,expected_applications) on private.attendance_v2_self_month_snapshots to authenticated;
 grant select (organization_id,staff_id,month_start,snapshot_version,head_version,mode_version,grant_version,
   attendance_revision,shifts_revision,applications_revision) on private.attendance_v2_self_month_heads to authenticated;
 grant select (organization_id,staff_id,month_start,snapshot_version,source_key,start_at,end_at,shift_state)
   on private.attendance_v2_self_month_shifts to authenticated;
 grant select (organization_id,staff_id,month_start,snapshot_version,source_key,kind,application_status,submitted_at,
-  response_due_at,attendance_effect,included_attendance_revision)
+  response_due_at,is_explicitly_pending)
   on private.attendance_v2_self_month_applications to authenticated;
 
 create policy attendance_v2_read_own_current_month_heads
@@ -267,9 +274,10 @@ as $$
       'scope',current_read.f->'scope','period',current_read.f->'period','complete',true,
       'capturedAt',pg_catalog.to_char(s.captured_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
       'attendance',pg_catalog.jsonb_build_object('revision',s.attendance_revision,'summary',
-        case when s.attendance_state = 'current'
-          then pg_catalog.jsonb_build_object('state','current','workedSeconds',s.worked_seconds,'overtimeSeconds',s.overtime_seconds)
-          else pg_catalog.jsonb_build_object('state',s.attendance_state) end),
+        -- A sealed snapshot/head only attests source continuity, not completion
+        -- of every required approval (#281 §10 Q20). Publish no worked/overtime amounts.
+        pg_catalog.jsonb_build_object('state',
+          case when s.is_updating then 'updating' else 'unavailable' end)),
       'shifts',pg_catalog.jsonb_build_object('revision',s.shifts_revision,'rows',coalesce((
         select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
           'sourceKey',w.source_key,'scope',current_read.f->'scope','state',w.shift_state,
@@ -288,9 +296,8 @@ as $$
                then pg_catalog.jsonb_build_object('responseDueAt',
                  pg_catalog.to_char(a.response_due_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
                else '{}'::jsonb end
-          || case when a.attendance_effect = 'included' then pg_catalog.jsonb_build_object('attendanceEffect',
-               pg_catalog.jsonb_build_object('state','included','revision',a.included_attendance_revision))
-               when a.attendance_effect = 'pending' then pg_catalog.jsonb_build_object('attendanceEffect',
+          -- Legacy inclusion metadata does not attest formal reflection.
+          || case when a.is_explicitly_pending then pg_catalog.jsonb_build_object('attendanceEffect',
                  pg_catalog.jsonb_build_object('state','pending'))
                else '{}'::jsonb end
           order by a.submitted_at,a.source_key)
