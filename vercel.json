@@ -20,6 +20,8 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-care-record-wave3-edge-source": false,
+      "dots/issue-313-shift-proposal-ux": false,
       "dots/merge-stage2-existing-ui-20261222": false,
       "dots/issue-282-progressive-linked-shifts": false,
       "dots/issue-278-record-staff-label": false,

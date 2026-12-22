@@ -42,8 +42,16 @@ const recordInput = z.object({
 const appOrigin = Deno.env.get('APP_ORIGIN')?.replace(/\/$/, '');
 const connectionError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
 
-// Both read RPCs have explicit result shapes. A missing shift legitimately
-// returns null; availability always returns a page, even if there are no rows.
+// A successful shift search always returns a page, even for zero rows.
+const shiftSearchPage = z.object({
+  shifts: z.array(z.object({ id: z.guid() })).max(100),
+  has_more: z.boolean(),
+  limit: z.number().int().min(1).max(100),
+  offset: z.number().int().min(0).max(10000),
+});
+
+// A missing shift legitimately returns a null proposal; availability always
+// returns a page, even if there are no candidates.
 const shiftProposalResult = z.object({
   shift_id: z.guid(),
   before: z.record(z.string(), z.unknown()),
@@ -64,6 +72,16 @@ const staffAvailabilityResult = z.object({
   offset: z.number().int(),
   unverified: z.array(z.string()),
 });
+
+function assertShiftReadWindow(startAt: string, endAt: string): void {
+  // PostgreSQL retains finer precision than Date.parse. Leave those boundary
+  // cases (and any timestamp JS cannot compare) to the existing database rule.
+  if (/\.\d{4}/.test(startAt) || /\.\d{4}/.test(endAt)) return;
+  const duration = Date.parse(endAt) - Date.parse(startAt);
+  if (Number.isFinite(duration) && (duration <= 0 || duration > 86_400_000)) {
+    throw new Error('開始時刻より後、24時間以内の終了時刻を指定してください。');
+  }
+}
 
 async function readShiftToolResult<S extends z.ZodType>(
   schema: S,
@@ -499,6 +517,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid, staff_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('propose_shift_change', async () => {
+      assertShiftReadWindow(args.start_at, args.end_at);
       const data = await readShiftToolResult(shiftProposalResult, () => supabase.rpc('propose_mcp_shift_change', {
         p_organization_id: args.organization_id, p_shift_id: args.shift_id, p_staff_id: args.staff_id,
         p_start: args.start_at, p_end: args.end_at,
@@ -512,6 +531,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }), client_id: uuid.optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('list_staff_availability', async () => {
+      assertShiftReadWindow(args.start_at, args.end_at);
       const data = await readShiftToolResult(staffAvailabilityResult, () => supabase.rpc('list_mcp_staff_availability', {
         p_organization_id: args.organization_id, p_start: args.start_at, p_end: args.end_at, p_client_id: args.client_id ?? null,
         p_limit: args.limit, p_offset: args.offset,
@@ -532,12 +552,20 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async (args) => observeMcpTool('list_shifts', async () => {
       const { data: enabled, error: checkError } = await supabase.rpc('check_mcp_shift_read', { p_organization_id: args.organization_id });
       if (checkError || enabled !== true) throw new Error(connectionError);
-      const { data, error } = await supabase.rpc('list_mcp_shifts', {
+      if (args.unassigned && args.staff_id) {
+        throw new Error('未割当のシフトを検索する場合は、スタッフIDを指定しないでください。');
+      }
+      const data = await readShiftToolResult(shiftSearchPage, () => supabase.rpc('list_mcp_shifts', {
         p_organization_id: args.organization_id, p_start: args.start_date, p_end: args.end_date,
         p_client_id: args.client_id ?? null, p_staff_id: args.staff_id ?? null, p_unassigned: args.unassigned,
         p_sync_status: args.sync_status ?? null, p_limit: args.limit, p_offset: args.offset,
-      });
-      if (error) throw new Error(connectionError);
+      }));
+      // The existing RPC echoes the requested page and drops a single look-ahead row.
+      const rowCount = data.shifts.length;
+      if (data.limit !== args.limit || data.offset !== args.offset ||
+          rowCount > args.limit || (data.has_more && rowCount !== args.limit)) {
+        throw new Error(connectionError);
+      }
       return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
     }));
 
