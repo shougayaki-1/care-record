@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import SelfAttendancePage from './page';
+import type { SelfAttendanceSourceSnapshot } from '@/features/attendance-v2/self-service/projectSelfAttendanceView';
+
+const fakes = vi.hoisted(() => ({
+  auth: vi.fn(),
+  createSession: vi.fn(),
+  from: vi.fn(),
+  select: vi.fn(),
+  eq: vi.fn(),
+  profile: vi.fn(),
+  rpc: vi.fn(),
+  notFound: vi.fn((): never => { throw new Error('synthetic_not_found'); }),
+}));
+vi.mock('@/utils/supabase/auth', () => ({
+  createSessionClient: fakes.createSession,
+  getAuthedUser: fakes.auth,
+}));
+vi.mock('next/navigation', () => ({ notFound: fakes.notFound }));
+
+const organizationId = 'f0000001-0000-4000-8000-000000000001';
+const actorId = 'f0000001-0000-4000-8000-000000000002';
+const staffId = 'f0000001-0000-4000-8000-000000000003';
+const unrelated = 'f0000001-0000-4000-8000-000000000004';
+const period = { startDate: '2028-02-01', endDate: '2028-02-29' };
+const scope = { tenantId: organizationId, organizationId, staffId };
+const admission = { organizationId, actorId, staffId, mode: 'formal', projection: 'current', modeVersion: 26, grantVersion: 44 };
+const shiftId = 'f0000001-0000-4000-8000-000000000005';
+const currentRevisions = {
+  attendance: 'f0000001-0000-4000-8000-000000000006',
+  shifts: 'f0000001-0000-4000-8000-000000000007',
+  applications: 'f0000001-0000-4000-8000-000000000008',
+};
+const facts = {
+  actorId, scope, mode: admission.mode, projection: admission.projection, modeVersion: admission.modeVersion,
+  grantVersion: admission.grantVersion, period, headVersion: 67, snapshotVersion: 49, currentRevisions,
+};
+const snapshot: SelfAttendanceSourceSnapshot = {
+  scope, period, complete: true, capturedAt: '2028-02-25T08:00:00Z',
+  attendance: { revision: currentRevisions.attendance, summary: { state: 'current', workedSeconds: 7_200, overtimeSeconds: 0 } },
+  shifts: { revision: currentRevisions.shifts, rows: [
+    { sourceKey: shiftId, scope, state: 'scheduled', startAt: '2028-02-25T00:00:00Z', endAt: '2028-02-25T02:00:00Z' },
+  ] },
+  applications: { revision: currentRevisions.applications, rows: [] },
+};
+const props = () => ({ searchParams: Promise.resolve({ month: '2028-02', organizationId: unrelated, userId: unrelated, staffId: unrelated }) });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'true');
+  fakes.auth.mockResolvedValue({ id: actorId, sessionId: 'synthetic-session-only' });
+  fakes.createSession.mockResolvedValue({ from: fakes.from, rpc: fakes.rpc });
+  fakes.from.mockReturnValue({ select: fakes.select });
+  fakes.select.mockReturnValue({ eq: fakes.eq });
+  fakes.eq.mockReturnValue({ maybeSingle: fakes.profile });
+  fakes.profile.mockResolvedValue({ data: { last_organization_id: organizationId }, error: null });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
+
+describe('native MY attendance route through the application adapters; only session and database transport are synthetic', () => {
+  it('has an OFF path that does not consult authenticated session or database', async () => {
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+    await expect(SelfAttendancePage(props())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.auth).not.toHaveBeenCalled();
+    expect(fakes.createSession).not.toHaveBeenCalled();
+    expect(fakes.rpc).not.toHaveBeenCalled();
+  });
+
+  it('renders only when the real authenticated adapters accept the same scoped snapshot and fresh receipt', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    const { container } = render(await SelfAttendancePage(props()));
+    expect(screen.getByText('2時間0分')).toBeTruthy();
+    expect(screen.getByText('0時間0分')).toBeTruthy();
+    expect(screen.getByText('自分の勤怠・申請')).toBeTruthy();
+    expect(container.innerHTML).not.toContain(shiftId);
+    expect(container.innerHTML).not.toContain(currentRevisions.attendance);
+    expect(container.innerHTML).not.toContain(staffId);
+    expect(fakes.from.mock.calls).toEqual([['profiles'], ['profiles']]);
+    expect(fakes.select.mock.calls).toEqual([['last_organization_id'], ['last_organization_id']]);
+    expect(fakes.eq.mock.calls).toEqual([['id', actorId], ['id', actorId]]);
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+    expect(fakes.rpc).toHaveBeenNthCalledWith(1, 'read_attendance_v2_self_context',
+      { p_organization_id: organizationId, p_projection: 'current' });
+    const monthRequest = {
+      p_organization_id: organizationId, p_start_date: period.startDate, p_end_date: period.endDate,
+      p_mode_version: admission.modeVersion, p_grant_version: admission.grantVersion,
+    };
+    expect(fakes.rpc).toHaveBeenNthCalledWith(2, 'read_attendance_v2_self_month_snapshot', monthRequest);
+    expect(fakes.rpc).toHaveBeenNthCalledWith(3, 'read_attendance_v2_self_month_heads', monthRequest);
+    expect(JSON.stringify(fakes.rpc.mock.calls)).not.toContain(unrelated);
+  });
+
+  it('fails closed after the authoritative current head changes during the request', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: { ...facts, headVersion: 68 }, error: null });
+    await expect(SelfAttendancePage(props())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('treats an unavailable scoped snapshot as a retry message, never a zero attendance result', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: admission, error: null });
+    render(await SelfAttendancePage(props()));
+    expect(screen.getByText('勤怠・申請を読み込めませんでした。')).toBeTruthy();
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+  });
+});
