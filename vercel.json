@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-310-extended-regime-evidence": false,
       "dots/issue-300-work-gap-evidence": false,
       "dots/issue-283-boundary-comparison": false,
       "dots/issue-455-recalculation-contract": false,
