@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { compareApprovedDutyWindow, type ApprovedDutyComparisonPorts } from './compareApprovedDutyWindow';
 import {
   compareAttendanceWindow,
   type AttendanceComparisonAuthority,
@@ -423,5 +424,143 @@ describe('authorized read-only attendance comparison service', () => {
     expect(disagrees).toMatchObject({ status: 'comparison-only',
       legacy: { status: 'reference-only', relation: { startedWeek: 'different', calendarWeek: 'different' } },
       formalUse: 'not-evaluated' });
+  });
+});
+
+function approvedFixture(duties: readonly Duty[] = splitDay) {
+  const { authority, snapshot } = fixture(duties);
+  const identityComponent = (id: string, version: number) => ({
+    id, version, from: '2028-01-03', until: '2028-01-10',
+    registeredAt: '2027-12-08T00:00:00.000Z', approvedAt: '2027-12-10T00:00:00.000Z',
+  });
+  const pin = {
+    subject: selection.subject, employmentContractId: 'contract-fixture', assignmentId: 'assignment-fixture',
+    identity: {
+      employer: identityComponent(selection.subject.employerId, 101), staff: identityComponent(selection.subject.staffId, 102),
+      employment: identityComponent('contract-fixture', 103), assignment: identityComponent('assignment-fixture', 104),
+      accountVersion: 105, incidentVersion: null,
+    },
+    asOf: '2028-01-12T00:00:00.000Z', approvalSnapshotVersion: 'approval-snapshot-fixture',
+  };
+  const approved = {
+    pin, coverage: 'complete' as const,
+    approvedDuties: duties.map(({ id, revision, span }) => ({
+      dutyId: id, dutyVersion: revision, assignmentId: pin.assignmentId, employmentContractId: pin.employmentContractId,
+      approvalState: 'all-required-approved' as const,
+      sources: [{ ...span, evidenceId: `evidence-${id}`, sourceRecordId: `record-${id}`,
+        sourceRecordVersion: 'record-r1', approvalId: `approval-${id}`, approvalVersion: 'approval-r5',
+        kind: 'confirmed-attendance' as const }],
+    })),
+  };
+  const current = { pin, authority };
+  const observed = { ...approved, snapshot };
+  const ports = {
+    isRuntimePermitted: vi.fn(() => true),
+    readCurrent: vi.fn<ApprovedDutyComparisonPorts['readCurrent']>().mockResolvedValue(current),
+    readApprovalInventory: vi.fn<ApprovedDutyComparisonPorts['readApprovalInventory']>().mockResolvedValue(approved),
+    readApprovedSnapshot: vi.fn<ApprovedDutyComparisonPorts['readApprovedSnapshot']>().mockResolvedValue(observed),
+  };
+  return { ports, current, observed, approved };
+}
+
+describe('versioned source and attribution read at the real comparison boundary', () => {
+  it('only feeds exact approved records and canonical scope into the existing calculation, without exposing trace IDs', async () => {
+    const { ports, approved, observed } = approvedFixture();
+    ports.readApprovedSnapshot.mockResolvedValue({ ...observed, approvedDuties: [...observed.approvedDuties].reverse() });
+    const result = await compareApprovedDutyWindow(selection, ports);
+    expect(result).toMatchObject({ status: 'comparison-only', formalUse: 'not-evaluated',
+      actual: { worked: { seconds: 36_000 }, startedWeek: { daily: { seconds: 7_200 }, additionalWeekly: { seconds: 0 } } } });
+    expect(ports.readCurrent).toHaveBeenCalledTimes(2);
+    const access = { actorKey: selection.read.actorKey, scopeKey: selection.read.scopeKey, grantVersion: 8, modeVersion: 8, resultVersion: 9 };
+    expect(ports.readApprovalInventory).toHaveBeenCalledWith(selection, approved.pin, access);
+    expect(ports.readApprovedSnapshot).toHaveBeenCalledWith(selection, approved.pin, access);
+    expect(JSON.stringify(result)).not.toMatch(/contract-fixture|assignment-fixture|record-first|approval-first|evidence-first|staff-fixture/);
+  });
+
+  it('blocks disabled, missing-detail or unrelated scope before the approval manifest or actual records are read', async () => {
+    const { ports, current } = approvedFixture();
+    await expect(compareApprovedDutyWindow(selection)).resolves.toEqual(unavailable);
+    ports.isRuntimePermitted.mockReturnValue(false);
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    expect(ports.readCurrent).not.toHaveBeenCalled();
+    ports.isRuntimePermitted.mockReturnValue(true);
+    const unrelated = { ...current.pin, subject: { ...current.pin.subject, employerId: 'another-employer' } };
+    ports.readCurrent.mockResolvedValueOnce({ ...current, pin: unrelated });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    ports.readCurrent.mockResolvedValueOnce({ ...current, authority: { ...current.authority, access: {
+      ...current.authority.access, actor: { ...current.authority.access.actor, grants: ['view-own'] },
+    } } });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    expect(ports.readApprovalInventory).not.toHaveBeenCalled();
+    expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('does not interpret unproved coverage as zero and only admits an explicitly complete empty window', async () => {
+    const { ports, approved } = approvedFixture([]);
+    ports.readApprovalInventory.mockResolvedValueOnce({ ...approved, coverage: 'unproved' });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toMatchObject({
+      status: 'comparison-only', actual: { worked: { seconds: 0 } },
+    });
+  });
+
+  it.each([
+    { from: '2028-01-04' }, { until: '2028-01-09' }, { from: '2028-01-00' },
+    { registeredAt: '2028-01-14T00:00:00.000Z' }, { approvedAt: '2028-01-13T00:00:00.000Z' }, { version: 0 },
+    { id: 'other-assignment' },
+  ])('holds an invalid or ineffective identity record %j without reading sources', async (change) => {
+    const { ports, current } = approvedFixture();
+    ports.readCurrent.mockResolvedValue({ ...current, pin: { ...current.pin,
+      identity: { ...current.pin.identity, assignment: { ...current.pin.identity.assignment, ...change } },
+    } });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    expect(ports.readApprovalInventory).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing duties, mismatched source versions/intervals, pending approvals and a different assignment', async () => {
+    const { ports, observed } = approvedFixture();
+    const [first, second] = observed.approvedDuties;
+    const [source] = first.sources;
+    for (const approvedDuties of [
+      [second],
+      [{ ...first, assignmentId: 'other' }, second],
+      [{ ...first, employmentContractId: 'other' }, second],
+      [{ ...first, approvalState: 'pending' as never }, second],
+      [{ ...first, sources: [{ ...source, sourceRecordVersion: 'record-r2' }] }, second],
+      [{ ...first, sources: [{ ...source, approvalVersion: 'approval-r6' }] }, second],
+      [{ ...first, sources: [{ ...source, endSecond: source.endSecond - 1 }] }, second],
+    ]) {
+      ports.readApprovedSnapshot.mockResolvedValueOnce({ ...observed, approvedDuties });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    }
+  });
+
+  it('suppresses both results and business hold reasons if grant, scope, identity or approval head has changed', async () => {
+    for (const race of ['grant', 'scope', 'identity', 'account', 'incident', 'approval'] as const) {
+      const { ports, current, observed } = approvedFixture();
+      // At this point the old read would produce an explainable calendar hold.
+      ports.readApprovedSnapshot.mockResolvedValue({ ...observed, snapshot: { ...observed.snapshot,
+        calendar: { ...observed.snapshot.calendar, days: [] } } });
+      ports.readCurrent.mockResolvedValueOnce(current).mockResolvedValueOnce(race === 'grant'
+        ? { ...current, authority: { ...current.authority, grantVersion: current.authority.grantVersion + 1 } }
+        : { ...current, pin: { ...current.pin, ...(race === 'identity' ? { identity: { ...current.pin.identity,
+          employment: { ...current.pin.identity.employment, version: 98 } } } :
+          race === 'account' ? { identity: { ...current.pin.identity, accountVersion: 106 } } :
+          race === 'incident' ? { identity: { ...current.pin.identity, incidentVersion: 107 } } :
+          race === 'scope' ? { subject: { ...current.pin.subject, tenantId: 'other' } } : { approvalSnapshotVersion: 'other' }) } });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+      expect(ports.readApprovedSnapshot).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('does not initiate the source read if the supplemental runtime control is switched off awaiting approval inventory', async () => {
+    const { ports, approved } = approvedFixture();
+    ports.readApprovalInventory.mockImplementationOnce(async () => {
+      ports.isRuntimePermitted.mockReturnValue(false);
+      return approved;
+    });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
+    expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
   });
 });
