@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(41);
+select plan(43);
 
 create function pg_temp.vi(i int) returns uuid language sql immutable
 as $$select ('15100000-7800-4000-8000-'||pg_catalog.lpad(i::text,12,'0'))::uuid$$;
@@ -203,6 +203,26 @@ select throws_ok($$select pg_temp.vchange(137,165,'issue','grant',12,14,true,
   'a current person with a stale stored responsible issuer pin cannot issue');
 select throws_ok($$truncate table private.attendance_v2_privilege_events$$,'55000',
   'attendance privilege evidence is append-only','the private history also rejects accidental truncate');
+-- Same JST calendar day, different elapsed approval instant. The
+-- resolved permission must follow the captured clock, not reevaluate now.
+create function pg_temp.vprevious_clock(p_time time) returns timestamptz language sql stable
+as $$select ((pg_temp.vday()-1)+p_time) at time zone 'Asia/Tokyo'$$;
+create temp table reconcile_510 as
+select r.version as account_version,
+  (private.resolve_attendance_v2_identity_person_at(pg_temp.vi(5),pg_temp.vi(55),pg_temp.vi(15),
+    pg_temp.vprevious_clock('10:00'))->>'actorAuthorityVersion')::bigint as actor_version
+from private.attendance_v2_identity_revisions r where r.kind='account' and r.actor_id=pg_temp.vi(15);
+insert into private.attendance_v2_identity_incidents(incident_id,employer_id,staff_id,impact_from,impact_until,state,
+  registered_at,approved_at,approved_by,approval_basis_id)
+values(pg_temp.vi(200),pg_temp.vi(5),pg_temp.vi(55),pg_temp.vday()-1,pg_temp.vday(),'blocked',
+  pg_temp.vprevious_clock('11:00'),pg_temp.vprevious_clock('12:00'),pg_temp.vi(11),pg_temp.vi(185));
+select ok(private.attendance_v2_privilege_actor_is_current(pg_temp.vi(5),pg_temp.vi(55),pg_temp.vi(15),pg_temp.vi(25),
+  (select account_version from reconcile_510),(select actor_version from reconcile_510),null,pg_temp.vprevious_clock('10:00')),
+  'scoped issuer resolution uses the exact captured instant before the same-day approval');
+select ok(not private.attendance_v2_privilege_actor_is_current(pg_temp.vi(5),pg_temp.vi(55),pg_temp.vi(15),pg_temp.vi(25),
+  (select account_version from reconcile_510),(select actor_version from reconcile_510),null,pg_temp.vprevious_clock('13:00')),
+  'same day after the incident approval does not produce a mixed authorization');
+
 create temp table old_mode_510 as select pg_temp.vmode() as version;
 update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=pg_temp.vi(1);
 select ok(pg_temp.vread(14,1,'attendance-approve','other',(select version from old_mode_510)) is null
