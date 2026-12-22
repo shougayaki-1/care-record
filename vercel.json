@@ -196,7 +196,15 @@
       "dots/issue-278-segment-staff-preview": false,
       "dots/issue-330-trim-internal-statistics-payload": false,
       "dots/issue-282-provenance-read-feedback": false,
-      "dots/integrate-care-record-v1-phase1-20261222": false
+      "dots/integrate-care-record-v1-phase1-20261222": false,
+      "dots/issue-285-v2-self-read-boundary": false,
+      "dots/issue-288-v2-self-month-read": false,
+      "dots/issue-288-v2-self-month-source-safe": false,
+      "dots/issue-306-native-self-attendance-clean": false,
+      "dots/issue-455-v2-self-month-validity": false,
+      "dots/issue-284-v2-setting-version-read": false,
+      "dots/issue-509-v2-canonical-identity": false,
+      "dots/integrate-care-record-agent2-20261222": false
     }
   }
 }
