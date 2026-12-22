@@ -154,7 +154,7 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
   await t.test('proposal preserves both read-only outcomes without preparing or applying a change', async () => {
     for (const overlap of [false, true]) {
       const proposal = {
-        shift_id: shift, before: { id: shift, start_at: start, end_at: end },
+        shift_id: shift, before: { id: shift, organization_id: organization, start_at: start, end_at: end },
         proposal: { start_at: start, end_at: end, staff_id: staff },
         overlap, assigned_to_client: false, status: overlap ? 'overlap' : 'needs_confirmation',
         unverified: ['他の担当者とサービス区間への影響', '確定時の再確認'],
@@ -163,6 +163,53 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
         proposal, { ...commonRpc, p_shift_id: shift, p_staff_id: staff }, { proposal });
     }
   });
+  await t.test('proposal target binding preserves valid precision and rejects contradictory returned scope', async () => {
+    const startAt = '2026-12-20T09:00:00.123456+09:00';
+    const endAt = '2026-12-20T09:00:00.123457+09:00';
+    const supplied = { ...proposalArgs, start_at: startAt, end_at: endAt };
+    const expected = { ...proposalRpc, p_start: startAt, p_end: endAt };
+    const candidate = {
+      shift_id: shift, before: { id: shift, organization_id: organization, description: '架空' },
+      proposal: { start_at: '2026-12-20T00:00:00.123456+00:00', end_at: '2026-12-20T00:00:00.123457+00:00', staff_id: staff },
+      overlap: false, assigned_to_client: null, status: 'needs_confirmation', unverified: [], extra_label: 'retained',
+    };
+    await call('propose_shift_change', supplied, candidate, expected, { proposal: candidate });
+    for (const data of [
+      { ...candidate, shift_id: client },
+      { ...candidate, before: { ...candidate.before, id: client } },
+      { ...candidate, before: { ...candidate.before, organization_id: client } },
+      { ...candidate, proposal: { ...candidate.proposal, staff_id: client } },
+      { ...candidate, status: 'overlap' },
+    ]) {
+      await unavailable('propose_shift_change', supplied, expected, data);
+    }
+  });
+
+  await t.test('availability preserves exact page outcomes and rejects contradictory metadata', async () => {
+    const select = { ...common, client_id: client, limit: 1, offset: 20 };
+    const rpc = { ...commonRpc, p_client_id: client, p_limit: 1, p_offset: 20 };
+    const staffEntry = { staff_id: staff, name: '架空の職員', overlap: false,
+      assigned_to_client: false, status: 'needs_confirmation', extra_label: 'retained' };
+    const page = { candidates: [staffEntry], has_more: true, limit: 1, offset: 20, unverified: ['移動時間'] };
+    await call('list_staff_availability', select, page, rpc);
+    await call('list_staff_availability', select, { ...page, candidates: [], has_more: false }, rpc);
+    for (const data of [
+      { ...page, limit: 2 },
+      { ...page, offset: 21 },
+      { ...page, candidates: [] },
+      { ...page, candidates: [staffEntry, { ...staffEntry, staff_id: shift }] },
+      { ...page, candidates: [{ ...staffEntry, overlap: true }] },
+      { ...page, candidates: [{ ...staffEntry, assigned_to_client: null }] },
+    ]) {
+      await unavailable('list_staff_availability', select, rpc, data);
+    }
+    const two = { ...select, limit: 2 };
+    const twoRpc = { ...rpc, p_limit: 2 };
+    await unavailable('list_staff_availability', two, twoRpc, { ...page, limit: 2, candidates: [staffEntry, staffEntry] });
+    const noClient = { ...common, limit: 1, offset: 20 };
+    await unavailable('list_staff_availability', noClient, { ...rpc, p_client_id: null }, page);
+  });
+
   await t.test('a syntactically valid but invalid window requests a date correction without reading', async () => {
     const invalidWindow = { message: '開始時刻より後、24時間以内の終了時刻を指定してください。' };
     for (const [name, args] of [
