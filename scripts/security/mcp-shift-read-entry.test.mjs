@@ -309,9 +309,9 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
     const row = { id: shift, organization_id: selectedOrganization, client_id: selectedClient,
       start_at: start, end_at: end, status: 'published', client_name: '合成で非公開の値' };
     const page = { shifts: [row], has_more: false, limit: 100, offset: 42 };
-    const response = candidates => ({
-      candidates, has_more: false, next_offset: null,
-      message: '候補の内容を原本と照合してください。記録やシフトへの紐付けは行っていません。',
+    const guidance = '利用者と日時を原本で確認してください。候補の自動選択、記録への紐付け、送信権限の確認は行っていません。';
+    const response = (candidates, label, { hasMore = false, nextOffset = null, next = '' } = {}) => ({
+      candidates, has_more: hasMore, next_offset: nextOffset, message: label + next + guidance,
     });
     await t.test('preserves confirmed candidates, excludes cancellation and adjacency, and emits no scope/source details', async () => {
       const rows = [
@@ -321,8 +321,17 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
         { ...row, id: uuid(7), status: null },
       ];
       const projected = [row,rows[3]].map(({ id, start_at, end_at, status }) => ({ id, start_at, end_at, status }));
-      await call(name, args, { ...page, shifts: rows }, rpc, response(projected));
-      await call(name, args, { ...page, shifts: [] }, rpc, response([]));
+      await call(name, args, { ...page, shifts: rows }, rpc, response(projected, 'このページに照合候補が複数あります。'));
+      await call(name, args, page, rpc, response([projected[0]], 'このページに照合候補が1件あります。'));
+      await call(name, args, { ...page, shifts: [] }, rpc, response([], 'このページに照合候補はありません。'));
+    });
+    await t.test('never presents an empty partial page or a capped search as a complete decision', async () => {
+      const cancelledPage = Array.from({ length: 100 }, (_, index) => ({ ...row, id: uuid(300 + index), status: 'cancelled' }));
+      await call(name, args, { ...page, shifts: cancelledPage, has_more: true }, rpc,
+        response([], 'このページに照合候補はありません。', { hasMore: true, nextOffset: 142, next: '続きのページがあります。' }));
+      const capped = { ...args, offset: 10000 };
+      await call(name, capped, { ...page, offset: 10000, shifts: cancelledPage, has_more: true }, { ...rpc, p_offset: 10000 },
+        response([], 'このページに照合候補はありません。', { hasMore: true, next: '検索上限に達しました。期間を絞って検索し直してください。' }));
     });
     await t.test('rejects a mixed workspace/client or unattested scope rather than returning a partial match', async () => {
       for (const bad of [
