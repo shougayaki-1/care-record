@@ -30,6 +30,7 @@
       "dots/issue-307-support-capacity": false,
       "dots/issue-306-self-attendance-dashboard": false,
       "dots/issue-305-formal-output-evidence": false,
+      "dots/issue-305-formal-output-preflight": false,
       "dots/issue-304-synthetic-payroll-trial": false,
       "dots/issue-302-premium-overlap": false,
       "dots/issue-303-approved-allocation-trace": false,
