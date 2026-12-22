@@ -222,8 +222,8 @@ begin
   if tg_table_name = 'attendance_v2_identity_revisions' then
     -- Approval is attested evidence, not a scheduled business-effective date.
     -- A newly apparent approval must correspond to an append event and new pin.
-    if new.kind = 'account' and new.approved_at > pg_catalog.clock_timestamp() then
-      raise check_violation using message = 'account approval is not yet attested';
+    if new.approved_at > pg_catalog.clock_timestamp() then
+      raise check_violation using message = 'identity approval is not yet attested';
     end if;
     if new.replaces_version is not null then
       select * into prev_revision from private.attendance_v2_identity_revisions where version = new.replaces_version;
@@ -246,6 +246,9 @@ begin
       end if;
     end if;
   elsif tg_table_name = 'attendance_v2_identity_incidents' then
+    if new.approved_at > pg_catalog.clock_timestamp() then
+      raise check_violation using message = 'identity approval is not yet attested';
+    end if;
     if new.replaces_version is null then
       if new.state <> 'blocked' then
         raise check_violation using message = 'an incident must start suspended';
@@ -274,6 +277,9 @@ begin
     -- caller-supplied epoch. Revocation also needs to work during ambiguity.
     observed_at := pg_catalog.clock_timestamp();
     observed_day := (observed_at at time zone 'Asia/Tokyo')::date;
+    if new.granted_at > observed_at or new.extension_approved_at > observed_at then
+      raise check_violation using message = 'identity approval is not yet attested';
+    end if;
     new.actor_authority_version := private.attendance_v2_identity_actor_version(
       new.employer_id,new.actor_id,observed_at,observed_day
     );
@@ -387,7 +393,17 @@ begin
   raise check_violation using message = 'attendance identity evidence is append-only';
 end;
 $$;
-revoke all on function private.attendance_v2_identity_new_version(), private.attendance_v2_identity_reject_mutation()
+create function private.attendance_v2_identity_check_root_approval()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if new.approved_at > pg_catalog.clock_timestamp() then
+    raise check_violation using message = 'identity approval is not yet attested';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.attendance_v2_identity_new_version(), private.attendance_v2_identity_reject_mutation(),
+  private.attendance_v2_identity_check_root_approval()
   from public, anon, authenticated, service_role, mcp_import;
 
 do $$
@@ -405,6 +421,8 @@ begin
     execute pg_catalog.format('create trigger immutable_evidence before update or delete or truncate on private.%I for each statement execute function private.attendance_v2_identity_reject_mutation()',t);
     if t not in ('attendance_v2_identity_people','attendance_v2_identity_employers','attendance_v2_identity_staff') then
       execute pg_catalog.format('create trigger assign_evidence_version before insert on private.%I for each row execute function private.attendance_v2_identity_new_version()',t);
+    else
+      execute pg_catalog.format('create trigger validate_root_approval before insert on private.%I for each row execute function private.attendance_v2_identity_check_root_approval()',t);
     end if;
   end loop;
 end;
@@ -499,14 +517,16 @@ language sql stable security invoker set search_path = '' as $$
     );
 $$;
 
-create function private.resolve_attendance_v2_identity_person(
-  p_employer uuid, p_staff uuid, p_actor uuid
+-- Only private callers may supply a cutoff. For an atomic authorization
+-- transaction, use the same trusted wall time captured after its locks for all
+-- issuer, holder and target proofs. This helper supplies facts, not authority.
+create function private.resolve_attendance_v2_identity_person_at(
+  p_employer uuid, p_staff uuid, p_actor uuid, p_at timestamptz
 )
-returns jsonb language sql volatile security invoker set search_path = '' as $$
-  -- A consuming transaction can call after its locks. One wall-clock sample
-  -- avoids checking against time from before a contended lock.
-  with seen as materialized (select pg_catalog.clock_timestamp() as at), clock as (
-    select at, (at at time zone 'Asia/Tokyo')::date as today from seen
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  with clock as (
+    select p_at as at, (p_at at time zone 'Asia/Tokyo')::date as today
+    where pg_catalog.isfinite(p_at)
   ), live as materialized (
     select r.* from clock c,
       lateral private.attendance_v2_identity_live_revisions(p_employer, p_staff, c.at) r
@@ -516,7 +536,10 @@ returns jsonb language sql volatile security invoker set search_path = '' as $$
       private.attendance_v2_identity_actor_version(p_employer,p_actor,c.at,c.today) actor_authority_version,
       c.today, x.version incident_version
     from clock c
-    join private.attendance_v2_identity_staff s on (s.employer_id,s.staff_id) = (p_employer,p_staff)
+    join private.attendance_v2_identity_staff s
+      on (s.employer_id,s.staff_id) = (p_employer,p_staff) and s.approved_at <= c.at
+    join private.attendance_v2_identity_people p on p.person_id = s.person_id and p.approved_at <= c.at
+    join private.attendance_v2_identity_employers root on root.employer_id = p_employer and root.approved_at <= c.at
     join lateral private.attendance_v2_identity_actor_account(p_employer,p_actor,c.at,c.today) account
       on account.staff_id = p_staff
     cross join lateral private.attendance_v2_identity_incident_state(p_employer,p_staff,c.today,c.today+1,c.at) x
@@ -529,6 +552,14 @@ returns jsonb language sql volatile security invoker set search_path = '' as $$
     'accountVersion', account_version, 'actorAuthorityVersion', actor_authority_version,
     'authorizationDate', pg_catalog.to_char(today, 'YYYY-MM-DD'), 'incidentVersion', incident_version)
   from proof where (select pg_catalog.count(*) from proof) = 1;
+$$;
+
+create function private.resolve_attendance_v2_identity_person(
+  p_employer uuid, p_staff uuid, p_actor uuid
+)
+returns jsonb language sql volatile security invoker set search_path = '' as $$
+  with clock as materialized (select pg_catalog.clock_timestamp() as at)
+  select private.resolve_attendance_v2_identity_person_at(p_employer,p_staff,p_actor,at) from clock;
 $$;
 
 create function private.resolve_attendance_v2_identity(
@@ -655,6 +686,7 @@ revoke all on function private.attendance_v2_identity_live_revisions(uuid,uuid,t
   private.attendance_v2_identity_stamp(private.attendance_v2_identity_revisions),
   private.attendance_v2_identity_incident_state(uuid,uuid,date,date,timestamptz),
   private.resolve_attendance_v2_identity_person(uuid,uuid,uuid),
+  private.resolve_attendance_v2_identity_person_at(uuid,uuid,uuid,timestamptz),
   private.resolve_attendance_v2_identity(uuid,uuid,uuid,uuid,uuid,uuid,uuid,date),
   private.read_attendance_v2_former_entitlement(uuid,uuid,uuid,uuid,uuid,bigint)
   from public, anon, authenticated, service_role, mcp_import;

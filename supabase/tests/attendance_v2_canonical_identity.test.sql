@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(57);
+select plan(62);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
@@ -73,6 +73,23 @@ select cmp_ok(
   (pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509())->'assignment'->>'approvedAt')::timestamptz,
   'registration and approval refer to separate immutable instants');
 
+select ok(private.resolve_attendance_v2_identity_person_at(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),now()-interval '89 days 1 microsecond') is null
+  and private.resolve_attendance_v2_identity_person_at(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),now()-interval '89 days') is not null,
+  'one explicit cutoff filters all signed history at microsecond approval boundary');
+select ok(private.resolve_attendance_v2_identity_person_at(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),'infinity'::timestamptz) is null,
+  'non-finite private authorization cutoff yields no proof');
+select throws_ok($$insert into private.attendance_v2_identity_people
+ values (pg_temp.i509(174),now(),now()+interval '1 day',pg_temp.i509(23),pg_temp.i509(176))$$,
+ '23514','identity approval is not yet attested','future approval cannot be used to establish a canonical root');
+select throws_ok($$insert into private.attendance_v2_identity_incidents (
+ incident_id,employer_id,staff_id,impact_from,state,registered_at,approved_at,approved_by,approval_basis_id)
+ values (pg_temp.i509(177),pg_temp.i509(31),pg_temp.i509(51),pg_temp.today509(),'blocked',now(),
+   now()+interval '1 day',pg_temp.i509(23),pg_temp.i509(178))$$,
+ '23514','identity approval is not yet attested','future approval cannot silently activate an incident mid-transaction');
+
 create temp table basis509 as
 with b as (
   insert into private.attendance_v2_identity_sealed_basis (
@@ -94,6 +111,11 @@ values (pg_temp.i509(121),pg_temp.i509(31),pg_temp.i509(51),pg_temp.today509()-3
   'blocked',now()-interval '8 days',now()-interval '8 days',pg_temp.i509(23),pg_temp.i509(145));
 select ok(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()) is null,
   'A35 exact incident scope is suspended');
+select ok(private.resolve_attendance_v2_identity_person_at(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),now()-interval '8 days 1 microsecond') is not null
+  and private.resolve_attendance_v2_identity_person_at(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),now()-interval '8 days') is null,
+  'identical explicit cutoff controls incident eligibility at its exact approval instant');
 select ok(pg_temp.read509(3,32,52,83,62,72,21,pg_temp.today509()) is not null,
   'A35 existing independent employer proof is not disabled by another incident');
 insert into private.attendance_v2_identity_revisions (
@@ -293,7 +315,7 @@ select throws_ok($$insert into private.attendance_v2_identity_revisions
  (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
  values ('account',pg_temp.i509(95),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23),'approved',pg_temp.today509()+1,
    now(),now()+interval '1 day',pg_temp.i509(22),pg_temp.i509(170))$$,
- '23514','account approval is not yet attested','future approval cannot silently activate an unchanged high-water version');
+ '23514','identity approval is not yet attested','future approval cannot silently activate an unchanged high-water version');
 insert into private.attendance_v2_identity_revisions
  (kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
 values ('account',pg_temp.i509(95),pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(23),'approved',pg_temp.today509()+1,
@@ -344,7 +366,8 @@ select ok((select bool_and(c.relrowsecurity and c.relforcerowsecurity and
 select ok((select bool_and(not pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE'))
   from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on p.pronamespace=n.oid cross join pg_catalog.pg_roles r
   where n.nspname='private' and (p.proname like 'attendance_v2_identity_%'
-    or p.proname in ('resolve_attendance_v2_identity','resolve_attendance_v2_identity_person','read_attendance_v2_former_entitlement'))
+    or p.proname in ('resolve_attendance_v2_identity','resolve_attendance_v2_identity_person',
+      'resolve_attendance_v2_identity_person_at','read_attendance_v2_former_entitlement'))
     and r.rolname in ('anon','authenticated','service_role','mcp_import')),
   'private identity helpers cannot be called by application runtimes');
 select * from finish();
