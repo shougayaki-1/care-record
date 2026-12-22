@@ -3,12 +3,14 @@ type Observation = Readonly<{
   scope: string;
   cause: string;
   revision: string;
+  // The future trusted source adapter supplies a monotonic generation for this scope and cause.
+  observationGeneration: number;
   kind: 'missing_punch' | 'unconfirmed_interval' | 'conflicting_evidence';
   owner: 'worker' | 'reviewer';
   priority: 'routine' | 'urgent';
   dueSecond: number | null;
 }>;
-type Entry = Observation & Readonly<{ seen: boolean; resolved: boolean }>;
+type Entry = Observation & Readonly<{ seen: boolean; resolved: boolean; supersededRevisions: readonly string[] }>;
 type Command =
   | Readonly<{ action: 'observe'; expectedPreviousRevision: string | null; observation: Observation }>
   | Readonly<{ action: 'read' | 'resolve'; scope: string; cause: string; expectedRevision: string }>;
@@ -22,15 +24,25 @@ export function applySyntheticException(entries: readonly Entry[], command: Comm
   let next: Entry;
   if (command.action === 'observe') {
     const fact = command.observation;
-    if (!fact.revision.trim() || (fact.dueSecond !== null && !Number.isSafeInteger(fact.dueSecond))) {
+    if (!fact.revision.trim() || !Number.isSafeInteger(fact.observationGeneration) || fact.observationGeneration < 1
+      || (fact.dueSecond !== null && !Number.isSafeInteger(fact.dueSecond))) {
       return { status: 'invalid', entries };
     }
     if (old?.revision === fact.revision) {
-      const equivalent = old.kind === fact.kind && old.owner === fact.owner && old.priority === fact.priority && old.dueSecond === fact.dueSecond;
+      const equivalent = old.observationGeneration === fact.observationGeneration && old.kind === fact.kind
+        && old.owner === fact.owner && old.priority === fact.priority && old.dueSecond === fact.dueSecond;
       return { status: equivalent ? 'unchanged' : 'changed', entries };
     }
     if ((old?.revision ?? null) !== command.expectedPreviousRevision) return { status: 'changed', entries };
-    next = { ...fact, seen: false, resolved: false };
+    // The CAS expectation is not evidence that an observation is newer, and revision IDs have no order.
+    // Do not reuse superseded IDs even at a new generation: reads/resolutions pin the original ID.
+    if (old && (fact.observationGeneration <= old.observationGeneration || old.supersededRevisions.includes(fact.revision))) {
+      return { status: 'changed', entries };
+    }
+    next = {
+      ...fact, seen: false, resolved: false,
+      supersededRevisions: old ? [...old.supersededRevisions, old.revision] : [],
+    };
   } else {
     if (!old || old.revision !== command.expectedRevision) return { status: 'changed', entries };
     if (command.action === 'read') {
