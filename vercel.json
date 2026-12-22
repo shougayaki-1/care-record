@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-302-premium-overlap": false,
       "dots/issue-303-approved-allocation-trace": false,
       "dots/issue-301-gross-pay-components": false,
       "dots/issue-299-leave-balance": false,
