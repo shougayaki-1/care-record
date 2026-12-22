@@ -22,6 +22,7 @@
     "deploymentEnabled": {
       "dots/issue-285-v2-self-read-boundary": false,
       "dots/issue-288-v2-self-month-read": false,
+      "dots/issue-306-native-self-attendance": false,
       "dots/integrate-care-record-wave6-audit-cli": false,
       "dots/issue-151-cutover-cli-help": false,
       "dots/issue-152-schedule-watch-cli-help": false,
