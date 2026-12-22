@@ -88,6 +88,7 @@
       "codex/issue-70-worker-self-repair": false,
       "dots/overnight-codex-315": false,
       "codex/enable-worker-status": false,
+      "dots/issue-310-extended-regime-evidence": false,
       "codex/controller-idle-heartbeat": false,
       "codex/status-fixed-script-download": false,
       "codex/issue-59-notifications": false,
