@@ -84,6 +84,7 @@ export default function ShiftManagePage() {
         rawShifts, patterns, events, clients, staffs,
         currentStaffId, initialLoading, isFetching,
         unsyncedCount, unsyncedCountStatus, masterDataStatus, setUnsyncedCount,
+        shiftListFailure, retryShiftList,
         fetchData, fetchMasterData, fetchUnsyncedCount,
     } = useShiftData({ currentOrg, userId, showToast, calendarRef, activeTab, selectedStaffId, selectedClientId });
 
@@ -221,6 +222,8 @@ export default function ShiftManagePage() {
                     showCount={canEditShift && currentOrg.effectivePermissions.shifts.edit === 'all'}
                     onRetryMaster={() => void fetchMasterData()}
                     onRetryCount={() => void fetchUnsyncedCount()}
+                    shiftListFailure={shiftListFailure}
+                    onRetryShiftList={() => void retryShiftList()}
                 />
                 {initialLoading ? (
                     <Box display="flex" justifyContent="center" alignItems="center" height="100%"><CircularProgress /></Box>
@@ -294,6 +297,7 @@ export default function ShiftManagePage() {
                                     initialView={activeTab === 'myShift' ? 'listMonth' : 'dayGridMonth'}
                                     headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' }}
                                     buttonText={{ listMonth: 'リスト', dayGridMonth: '月間', timeGridWeek: '週間' }}
+                                    noEventsText={shiftListFailure ? '取得できませんでした' : isFetching ? '確認中です' : undefined}
                                     selectable={mastersReady && activeTab === 'fullCalendar' && canCreateShift}
                                     editable={mastersReady && activeTab === 'fullCalendar' && canEditShift}
                                     onEventDrop={handleEventChange}
