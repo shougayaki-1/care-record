@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-311-effective-date-rehearsal": false,
       "dots/issue-308-export-approval": false,
       "dots/issue-307-support-capacity": false,
       "dots/issue-306-self-attendance-dashboard": false,
