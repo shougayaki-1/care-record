@@ -114,3 +114,58 @@ test('ignore rules target generated snapshots and both CLI state locations, not 
   assert.equal(spawnSync('git', ['check-ignore', '--no-index', '-q', 'supabase/migrations/old/archived.sql'],
     { cwd: root }).status, 1);
 });
+
+test('rejects staged generated output without reading its contents or changing existing files', (t) => {
+  const { root, commit } = fixture(t);
+  copyFileSync(ignoreFile, path.join(root, '.gitignore'));
+  const snapshot = 'ai_context_output/fresh/manifest.json';
+  const data = 'private synthetic export fixture\n';
+  mkdirSync(path.dirname(path.join(root, snapshot)), { recursive: true });
+  writeFileSync(path.join(root, snapshot), data);
+  git(root, 'add', '-f', '--', snapshot);
+  const tree = git(root, 'write-tree');
+  for (const mode of ['--dry-run', '--split-only']) {
+    const result = run(root, mode);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Generated AI snapshot paths are tracked/);
+    assert.doesNotMatch(result.stdout + result.stderr, /private synthetic export fixture|manifest\.json/);
+  }
+  assert.equal(git(root, 'write-tree'), tree);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), commit);
+  assert.equal(readFileSync(path.join(root, snapshot), 'utf8'), data);
+  assert.equal(snapshots(root).length, 1);
+});
+
+test('checks HEAD independently of the staged paths and does not remove a tracked output-root file', (t) => {
+  const { root } = fixture(t);
+  const generated = 'ai_context_output';
+  const file = path.join(root, generated);
+  writeFileSync(file, 'existing synthetic root file\n');
+  git(root, 'add', '-f', '--', generated);
+  git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'synthetic committed output');
+  git(root, 'rm', '--cached', '--', generated);
+  const checkoutTree = git(root, 'write-tree');
+
+  const result = run(root, '--dry-run');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Generated AI snapshot paths are tracked/);
+  assert.equal(git(root, 'write-tree'), checkoutTree);
+  assert.equal(readFileSync(file, 'utf8'), 'existing synthetic root file\n');
+});
+
+test('only the exact root boundary is checked; tracked team examples and guidance remain ordinary sources', (t) => {
+  const { root } = fixture(t);
+  const examples = 'ai_context_output_examples/README.md';
+  const guidance = 'AGENTS.md';
+  mkdirSync(path.dirname(path.join(root, examples)));
+  writeFileSync(path.join(root, examples), 'tracked team example fixture\n');
+  writeFileSync(path.join(root, guidance), 'tracked team guidance fixture\n');
+  git(root, 'add', '--', examples, guidance);
+  const before = git(root, 'write-tree');
+  const result = run(root, '--dry-run');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 eligible committed files/);
+  assert.equal(git(root, 'write-tree'), before);
+  assert.equal(existsSync(path.join(root, 'ai_context_output')), false);
+});
