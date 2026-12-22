@@ -3528,16 +3528,24 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_self_context: {
+        Args: { p_organization_id: string; p_projection: string }
+        Returns: Json
+      }
       read_attendance_v2_setting_comparison_head: {
-        Args: { p_organization_id: string; p_selection: number; p_on_date: string }
+        Args: {
+          p_on_date: string
+          p_organization_id: string
+          p_selection: number
+        }
         Returns: Json
       }
       read_attendance_v2_setting_comparison_value: {
-        Args: { p_organization_id: string; p_selection: number; p_on_date: string }
-        Returns: Json
-      }
-      read_attendance_v2_self_context: {
-        Args: { p_organization_id: string; p_projection: string }
+        Args: {
+          p_on_date: string
+          p_organization_id: string
+          p_selection: number
+        }
         Returns: Json
       }
       read_audit_archive: {
