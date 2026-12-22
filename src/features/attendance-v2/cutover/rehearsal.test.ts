@@ -20,7 +20,9 @@ function fixture(dutyDateJst = '2027-01-01') {
     intent: 'prospective' as const,
     expected: { ...read, value: {
       featureEpoch: version.epoch, historyCursor: 'history-read-2', planRevision: 'effective-plan-2',
-      expectedCandidate: { revision: 'candidate-rehearsal-2', version, dependencyManifest: 'scope-set-2' },
+      expectedCandidate: {
+        revision: 'candidate-rehearsal-2', purpose: 'prospective-rehearsal' as const, version, dependencyManifest: 'scope-set-2',
+      },
       applicableWeek: span('2026-12-28', '2027-01-04'),
       additionalWindows: [span('2026-12-27', '2026-12-30'), span('2027-01-03', '2027-01-05')],
     } },
@@ -38,9 +40,13 @@ function fixture(dutyDateJst = '2027-01-01') {
 }
 
 function comparison(f: ReturnType<typeof fixture>) {
-  return { ...f, intent: 'comparison' as const, candidate: {
-    ...f.candidate, value: { ...f.candidate.value, purpose: 'comparison' as const },
-  } };
+  return {
+    ...f, intent: 'comparison' as const,
+    expected: { ...f.expected, value: { ...f.expected.value, expectedCandidate: {
+      ...f.expected.value.expectedCandidate, purpose: 'comparison' as const,
+    } } },
+    candidate: { ...f.candidate, value: { ...f.candidate.value, purpose: 'comparison' as const } },
+  };
 }
 
 function finalized(f: Pick<ReturnType<typeof fixture>, 'history'>, payment: 'not-paid' | 'paid' | 'unverified' = 'paid') {
@@ -167,6 +173,20 @@ describe('#311 JST version-selection rehearsal', () => {
     }
     expect(selectRehearsalRevision({ ...comparison(f), intent: 'prospective' }))
       .toEqual({ kind: 'held', reason: 'stale-candidate' });
+  });
+
+  it('does not relabel an independently pinned comparison as prospective under the same generation and revisions', () => {
+    const f = fixture();
+    const pinnedComparison = comparison(f);
+    expect(selectRehearsalRevision(pinnedComparison))
+      .toMatchObject({ kind: 'comparison-revision', operationalCutover: 'not-assessed' });
+    expect(selectRehearsalRevision({
+      ...pinnedComparison, intent: 'prospective', candidate: f.candidate,
+    })).toEqual({ kind: 'held', reason: 'stale-candidate' });
+    expect(selectRehearsalRevision({ ...pinnedComparison, candidate: f.candidate }))
+      .toEqual({ kind: 'held', reason: 'stale-candidate' });
+    expect(selectRehearsalRevision(f))
+      .toMatchObject({ kind: 'prospective-rehearsal-revision', operationalCutover: 'not-assessed' });
   });
 
   it('distinguishes missing and stale coverage manifests, and refuses an unchecked new rule as historical input', () => {

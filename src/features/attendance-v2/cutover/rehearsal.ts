@@ -22,9 +22,10 @@ type History =
   | Readonly<{ status: 'unproved' }>
   | Readonly<{ status: 'none'; cursor: string }>
   | Readonly<{ status: 'finalized'; cursor: string; snapshot: Finalized }>;
+type Purpose = 'comparison' | 'prospective-rehearsal';
 type Candidate = Readonly<{
   revision: string;
-  purpose: 'comparison' | 'prospective-rehearsal';
+  purpose: Purpose;
   version: ResultVersion;
   freshness: Readonly<{ status: 'unproved' }> | Readonly<{
     status: 'complete';
@@ -36,7 +37,14 @@ type ReadAnchor = Readonly<{
   featureEpoch: string;
   planRevision: string;
   historyCursor: string;
-  expectedCandidate: Readonly<{ revision: string; version: ResultVersion; dependencyManifest: string }> | null;
+  // The trusted current-selection producer pins the immutable stored purpose,
+  // independently of the operation's requested intent and candidate payload.
+  expectedCandidate: Readonly<{
+    revision: string;
+    purpose: Purpose;
+    version: ResultVersion;
+    dependencyManifest: string;
+  }> | null;
   // Week attribution and extra lookback/forward windows come from qualified
   // producers; this model is not the authority for work or payroll allocation.
   applicableWeek: DayRange;
@@ -178,7 +186,8 @@ export function selectRehearsalRevision(input: RehearsalInput): Result {
   const now = candidate.value;
   const expectedCandidate = anchor.expectedCandidate;
   const expectedPurpose = intent === 'comparison' ? 'comparison' : 'prospective-rehearsal';
-  if (!text(now.revision) || now.revision !== expectedCandidate.revision || now.purpose !== expectedPurpose ||
+  if (!text(now.revision) || now.revision !== expectedCandidate.revision ||
+      expectedCandidate.purpose !== expectedPurpose || now.purpose !== expectedCandidate.purpose ||
       !validVersion(now.version) || now.version.epoch !== epoch ||
       !versionKeys.every(k => now.version[k] === expectedCandidate.version[k])) return held('stale-candidate');
   // Different candidate IDs alone cannot protect a published output from replacement.
