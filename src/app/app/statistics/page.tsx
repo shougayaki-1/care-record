@@ -17,6 +17,7 @@ import { initialStatisticsSourceData, toStatisticsSource, type StatisticsSourceD
 import {
     buildShiftVarianceRows,
     buildStatisticsCsv,
+    getJstMonthBounds,
     getStatisticsRowKey,
     summarizeStatisticsRows,
     type PremiumComparison,
@@ -61,15 +62,11 @@ export default function StatisticsPage() {
     const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot> => {
         if (!organizationId || !targetMonth) return { scope, source: initialStatisticsSourceData };
 
-        const [yearStr, monthStr] = targetMonth.split('-');
-        const year = parseInt(yearStr, 10);
-        const month = parseInt(monthStr, 10) - 1;
-
-        const monthStart = new Date(year, month, 1, 0, 0, 0);
-        const monthEnd = new Date(year, month + 1, 0, 23, 59, 59, 999);
-
-        const shiftStartRange = new Date(monthStart.getTime() - (24 * 60 * 60 * 1000)).toISOString();
-        const shiftEndRange = new Date(monthEnd.getTime() + (24 * 60 * 60 * 1000)).toISOString();
+        const { monthStart, monthEnd } = getJstMonthBounds(targetMonth);
+        const dayMs = 24 * 60 * 60 * 1000;
+        // Keep the existing one-day padding and inclusive query end.
+        const shiftStartRange = new Date(monthStart.getTime() - dayMs).toISOString();
+        const shiftEndRange = new Date(monthEnd.getTime() + dayMs - 1).toISOString();
 
         const data = await readActionResult(getStatisticsData(organizationId, shiftStartRange, shiftEndRange));
         return { scope, source: toStatisticsSource(data) };
