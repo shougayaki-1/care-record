@@ -13,7 +13,7 @@ const date = '2026-12-22';
 const period = { from: '2026-12-01', until: '2027-01-01' };
 const site = { organizationId: id(1), employerId: id(2), officeId: id(3) };
 const pin = (n: number, account: number | null = null) => ({
-  employer:n+100, staff:n+101, employment:n+102, payroll:n+103, assignment:n+104, account,
+  employer:n+100, staff:n+101, employment:n+102, payroll:n+103, assignment:n+104, account, accountAuthority:account===null?null:account+1,
   incident:null, binding:n,
 });
 const holder = (n: number, person = n) => ({
@@ -119,6 +119,7 @@ describe('#510 scoped single-row authorization', () => {
     expect(evaluateAttendancePrivilegeUse(samePerson)).toEqual(unavailable);
     const proof = {
       id: id(59), version: 101, active: true, priorDecisionId: id(61), designatedApproverPersonId: root.personId,
+      designationId: designation.id, designationVersion: designation.version, currentDesignation: designation,
       workerPersonId: self.personId, operation: 'attendance-approve' as const, scope: target, validity: period,
       recordedEpochSeconds: baseline.nowEpochSeconds - 1, reason: 'synthetic prior decision',
     };
@@ -126,6 +127,8 @@ describe('#510 scoped single-row authorization', () => {
     expect(evaluateAttendancePrivilegeUse({ ...samePerson, selfException: { ...proof, designatedApproverPersonId: self.personId } })).toEqual(unavailable);
     expect(evaluateAttendancePrivilegeUse({ ...samePerson, selfException: { ...proof, recordedEpochSeconds: baseline.nowEpochSeconds } })).toEqual(unavailable);
     expect(evaluateAttendancePrivilegeUse({ ...samePerson, selfException: { ...proof, operation: 'attendance-finalize' } })).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...samePerson, selfException: { ...proof,
+      currentDesignation: { ...designation, active:false } } })).toEqual(unavailable);
   });
 });
 
@@ -188,5 +191,64 @@ describe('#510 lifecycle', () => {
     };
     expect(canAppointAttendanceResponsible(replace)).toBe(true);
     expect(evaluateAttendancePrivilegeUse({ ...baseline, actor: delegate })).toEqual(unavailable);
+  });
+});
+
+describe('#510 disclosure and controlled channels', () => {
+  const compensationInput: AttendancePrivilegeUseInput = { ...baseline,
+    operation:'payroll-simulate', grant:{ ...direct,operation:'payroll-simulate' },
+  };
+  const disclosure: AttendancePrivilegeUseInput = { ...baseline, operation:'payroll-view-simulation',
+    grant:{ ...direct, id:id(99),operation:'payroll-view-simulation' },
+    simulation:{ internalGrantId:compensationInput.grant.id,internalGrantVersion:direct.version, currentGrant:compensationInput.grant,
+      currentGrantBasis:{ designation }, actorId:actor.actorId, actorIdentityVersion:actor.identityVersion, scope:target,
+      resultVersion:baseline.resultVersion, inputMode:'fixed-comparison',approvedSelection:'individual-exact',
+      usesUnauthorisedEvidence:false,adjustableParameters:false },
+  };
+  it('separates calculation, fresh independent result disclosure, and anti-inference', () => {
+    expect(allowed(compensationInput).boundary).toBe('internal-calculation');
+    expect(evaluateAttendancePrivilegeUse({ ...disclosure, grant:compensationInput.grant })).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...disclosure, simulation:undefined })).toEqual(unavailable);
+    expect(allowed(disclosure).boundary).toBe('employee-view');
+    const prior=allowed(disclosure);
+    expect(evaluateAttendancePrivilegeUse({ ...disclosure, phase:'execute', simulation:{...disclosure.simulation!,
+      currentGrant:{ ...compensationInput.grant,active:false } } },prior)).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...disclosure, simulation:{...disclosure.simulation!,
+      adjustableParameters:true as unknown as false} })).toEqual(unavailable);
+  });
+  it('never returns a generated file through the old permission after revocation or approval/template replacement', () => {
+    const item:AttendancePrivilegeUseInput = { ...baseline,operation:'payroll-retrieve-output',
+      grant:{...direct,operation:'payroll-retrieve-output'},
+      artifact:{ scope:target,formalApprovalVersion:95,resultVersion:baseline.resultVersion,templateVersion:96,artifactVersion:97,current:true } };
+    const exec=allowed({ ...item, phase:'execute'},allowed(item));
+    expect(allowed({ ...item,phase:'retrieve' },exec).boundary).toBe('formal-preflight');
+    expect(evaluateAttendancePrivilegeUse({ ...item,phase:'retrieve',grant:{ ...item.grant,active:false } },exec)).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...item,phase:'retrieve',artifact:{ ...item.artifact!,formalApprovalVersion:99 } },exec)).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...item,phase:'retrieve',artifact:{ ...item.artifact!,templateVersion:101 } },exec)).toEqual(unavailable);
+  });
+  it('requires separately scoped, current non-personal office consent for MCP, never dummy worker scope', () => {
+    const scope = { ...site,period,kind:'office-settings' } as const;
+    const input:AttendancePrivilegeUseInput={ ...baseline,channel:'mcp',operation:'read-office-settings',
+      target:{ scope,identityVersion:92,canonical:{ employer:150,staff:null,employment:null,payroll:null,
+        assignment:null,account:null,accountAuthority:null,incident:null,binding:95 },authoritativePeriod:period },
+      grant:{ ...direct,scope,operation:'read-office-settings',relation:'office' },
+    };
+    expect(evaluateAttendancePrivilegeUse(input)).toEqual(unavailable);
+    const permit = { active:true, actorId:actor.actorId, actorIdentityVersion:actor.identityVersion, operation:'read-office-settings' as const,
+      scope,consentVersion:101,connectionVersion:102 };
+    const prior=allowed({ ...input,mcpPermit:permit });
+    expect(prior.boundary).toBe('static-settings');
+    expect(evaluateAttendancePrivilegeUse({ ...input,phase:'execute',mcpPermit:{...permit,consentVersion:103} },prior)).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...input,mcpPermit:{...permit,scope:target} })).toEqual(unavailable);
+  });
+
+  it('holds a stale canonical component even if a publisher accidentally reused its envelope version', () => {
+    const prior=allowed(baseline);
+    const changed={...baseline.target,canonical:{...baseline.target.canonical,employment:125}};
+    const rebound={...baseline.actor,canonical:{...baseline.actor.canonical,accountAuthority:150}};
+    expect(evaluateAttendancePrivilegeUse({ ...baseline,phase:'execute',actor:rebound,
+      grant:{...direct,grantee:rebound} },prior)).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...baseline,phase:'execute',nowJstDate:'2026-12-23' },prior)).toEqual(unavailable);
+    expect(evaluateAttendancePrivilegeUse({ ...baseline,phase:'execute',target:changed },prior)).toEqual(unavailable);
   });
 });
