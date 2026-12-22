@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/merge-stage2-existing-ui-20261222": false,
       "dots/issue-282-progressive-linked-shifts": false,
       "dots/issue-278-record-staff-label": false,
       "dots/issue-330-avoid-tab-reaggregation": false,
