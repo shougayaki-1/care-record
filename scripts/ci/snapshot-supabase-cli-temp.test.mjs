@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -156,4 +156,46 @@ test('verify rejects missing or unsafe snapshot entries without exposing paths o
   assert.equal(rejected.status, 1);
   assert.doesNotMatch(rejected.stdout + rejected.stderr, /linked-project\.json|care-record-cli-snapshot/);
   assert.equal(existsSync(join(repo, rootCache)), false);
+});
+
+test('verify rejects a directory or symlink at an existing destination without modifying either side', posix, t => {
+  const { repo, tmp, backup, git, run, write } = fixture(t);
+  write(rootCache, synthetic);
+  write(nested, synthetic);
+  git('add', '--', rootCache, nested);
+  const tree = git('write-tree');
+  assert.equal(run('save').status, 0);
+
+  const destination = join(repo, nested);
+  const missing = join(repo, rootCache);
+  const external = join(tmp, 'external');
+  writeFileSync(external, 'untouched synthetic file');
+  rmSync(missing);
+  rmSync(destination);
+  mkdirSync(destination);
+  const directory = run('verify');
+  assert.equal(directory.status, 1);
+  assert.doesNotMatch(directory.stdout + directory.stderr, /postgres-version|external/);
+  assert.equal(statSync(destination).isDirectory(), true);
+  assert.equal(existsSync(missing), false);
+
+  rmSync(destination, { recursive: true });
+  symlinkSync(external, destination);
+  const link = run('verify');
+  assert.equal(link.status, 1);
+  assert.doesNotMatch(link.stdout + link.stderr, /postgres-version|external/);
+  assert.equal(existsSync(missing), false);
+  assert.equal(lstatSync(destination).isSymbolicLink(), true);
+  assert.equal(readFileSync(external, 'utf8'), 'untouched synthetic file');
+  assert.deepEqual(readFileSync(join(backup, nested)), synthetic);
+  assert.equal(git('write-tree'), tree);
+
+  // Restore is still explicitly operator-invoked and does not replace any
+  // existing entry, even one that preflight would ask the operator to check.
+  const restored = run('restore');
+  assert.equal(restored.status, 0, restored.stderr);
+  assert.equal(restored.stdout.trim(), 'Restored 1 missing file(s); kept 1 existing file(s).');
+  assert.deepEqual(readFileSync(missing), synthetic);
+  assert.equal(readFileSync(external, 'utf8'), 'untouched synthetic file');
+  assert.equal(git('write-tree'), tree);
 });

@@ -115,8 +115,17 @@ function run(command, argument) {
       bytes = readSmallFile(source, true);
     }
     const destination = childPath(repo, path);
-    if (destination && statIfPresent(destination)) skipped += 1;
-    else pending.set(path, bytes);
+    const destinationStat = destination && statIfPresent(destination);
+    if (destinationStat) {
+      // Keep restore's no-overwrite behavior. The preflight must not certify
+      // a directory, symlink, or other non-file as recovered CLI state.
+      if (command === 'verify' && !destinationStat.isFile()) {
+        throw new Error('Unsupported working-tree state entry.');
+      }
+      skipped += 1;
+    } else {
+      pending.set(path, bytes);
+    }
   }
   if (command === 'verify') {
     console.log('Snapshot layout verified: ' + pending.size + ' missing destination(s); ' + skipped + ' existing destination(s) kept.');
