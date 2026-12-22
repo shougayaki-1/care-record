@@ -21,7 +21,7 @@ const shift = { sourceKey: id(10), scope, state: 'scheduled', startAt, endAt };
 const app = { sourceKey: id(11), scope, kind: 'correction', status: 'returned', submittedAt: startAt, responseDueAt: null };
 const snapshot = {
   scope, period, complete: true, capturedAt: '2027-01-01T00:00:00.000Z',
-  attendance: { revision: att, summary: { state: 'current', workedSeconds: null, overtimeSeconds: 0 } },
+  attendance: { revision: att, summary: { state: 'unavailable' } },
   shifts: { revision: shifts, rows: [shift] },
   applications: { revision: apps, rows: [app] },
 };
@@ -43,14 +43,50 @@ describe('V2 authenticated self-month source', () => {
     await expect(readAttendanceV2SelfMonthSnapshot(unreadable, period)).resolves.toEqual(unavailable);
     await expect(readAttendanceV2SelfMonthHeads(unreadable, period)).resolves.toEqual(unavailable);
     expect(mocks.user).not.toHaveBeenCalled();
+    expect(mocks.session).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('requests only the exact month and pinned gate versions, preserves cross-month shift, null, and known zero', async () => {
+  it('preserves an exact scoped receipt, cross-month shift, and returned application despite held attendance', async () => {
     await expect(readAttendanceV2SelfMonthSnapshot(context, period)).resolves.toEqual({ status: 'available', facts, snapshot });
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('read_attendance_v2_self_month_snapshot', {
       p_organization_id: organizationId, p_start_date: period.startDate, p_end_date: period.endDate,
       p_mode_version: 2, p_grant_version: 4,
     });
+  });
+
+  it.each([
+    { state: 'current', workedSeconds: 7200, overtimeSeconds: 0 },
+    { state: 'current', workedSeconds: null, overtimeSeconds: null },
+    { state: 'unavailable', workedSeconds: 0 },
+    { state: 'updating', overtimeSeconds: 0 },
+  ])('holds stale or amount-bearing attendance replies: %j', async summary => {
+    mocks.rpc.mockResolvedValue({ data: { facts, snapshot: {
+      ...snapshot, attendance: { revision: att, summary },
+    } }, error: null });
+    await expect(readAttendanceV2SelfMonthSnapshot(context, period)).resolves.toEqual(unavailable);
+  });
+
+  const approved = { sourceKey: id(12), scope, kind: 'correction', status: 'approved', submittedAt: startAt };
+  it('preserves explicit pending and updating without claiming that an approved application is reflected', async () => {
+    const observed = {
+      ...snapshot, attendance: { revision: att, summary: { state: 'updating' } },
+      applications: { revision: apps, rows: [app, approved,
+        { ...approved, sourceKey: id(13), attendanceEffect: { state: 'pending' } }] },
+    };
+    mocks.rpc.mockResolvedValue({ data: { facts, snapshot: observed }, error: null });
+    await expect(readAttendanceV2SelfMonthSnapshot(context, period)).resolves.toEqual({
+      status: 'available', facts, snapshot: observed,
+    });
+  });
+
+  it('holds a stale legacy included envelope even on a genuinely approved correction', async () => {
+    mocks.rpc.mockResolvedValue({ data: { facts, snapshot: {
+      ...snapshot, applications: { revision: apps, rows: [{
+        ...approved, attendanceEffect: { state: 'included', revision: att },
+      }] },
+    } }, error: null });
+    await expect(readAttendanceV2SelfMonthSnapshot(context, period)).resolves.toEqual(unavailable);
   });
 
   it('re-authenticates for heads and preserves an independently advanced head version', async () => {

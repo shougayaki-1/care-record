@@ -22,9 +22,8 @@ const factsSchema = z.strictObject({
   snapshotVersion: version, headVersion: version, currentRevisions: revisionSchema,
 });
 const timestamp = z.iso.datetime();
-const duration = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
+// This source cannot attest all required approvals. Reject older amount-bearing replies.
 const attendanceSummary = z.discriminatedUnion('state', [
-  z.strictObject({ state: z.literal('current'), workedSeconds: duration, overtimeSeconds: duration }),
   z.strictObject({ state: z.literal('updating') }),
   z.strictObject({ state: z.literal('unavailable') }),
 ]);
@@ -42,10 +41,7 @@ const applicationRow = z.discriminatedUnion('status', [
   z.strictObject({
     ...applicationBase,
     status: z.literal('approved'),
-    attendanceEffect: z.discriminatedUnion('state', [
-      z.strictObject({ state: z.literal('pending') }),
-      z.strictObject({ state: z.literal('included'), revision: uuid }),
-    ]).optional(),
+    attendanceEffect: z.strictObject({ state: z.literal('pending') }).optional(),
   }),
 ]);
 const snapshotSchema = z.strictObject({
