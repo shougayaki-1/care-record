@@ -259,6 +259,7 @@ Staging 作業向けに、元の手動 SQL のロック直後に照合を挿入�
 `isolated_staging_audit_exception_only`。同じ入力から `--execution-approval` 付きで
 再生成し、独立に認証した承認情報との一致を確認した出力だけを実行候補とする。
 コンパイラは SQL を実行せず、承認者の認証は外部の承認経路が担う。
+CLI の `--help` でも、レビュー用出力・承認ファイルとの照合・実適用が別であることを確認できる。
 完全バックアップ要件は §2 に従う。Production では元の手動 SQL と完全バックアップ要件を使う。
 
 運用者は provider 管理面で固定プロジェクトと接続先を照合し、TLS のホスト名検証
@@ -273,8 +274,9 @@ provider を認証できない。独立した接続先確認、旧手動実行�
 
 引数の誤りは `staging_audit_recovery_arguments_invalid`、binding・release・採取 SQL の
 ファイルを読み込めない場合（サイズ超過を含む）は `staging_audit_recovery_<入力種別>_input_unavailable`
-を標準エラーに出して停止します。引数値・ファイルパス・内容は表示しません。内容や承認
-照合の拒否は従来の `staging_audit_recovery_compile_rejected` のままで、失敗時は標準出力に
+を標準エラーに出して停止します。候補の生成後に `--execution-approval` のファイルを
+読み込めない場合は `staging_audit_recovery_execution_approval_input_unavailable` を出します。
+引数値・ファイルパス・内容は表示しません。内容や承認照合の拒否は従来の `staging_audit_recovery_compile_rejected` のままで、失敗時は標準出力に
 候補を出しません。CLI の表示だけを調べる際は `python3 -B scripts/audit/staging-cutover-cli-report.test.py`
 を使えます。この試験は SQL を生成・実行せず、DB に接続しません。
 

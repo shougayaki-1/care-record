@@ -174,11 +174,22 @@ def read_cli_metadata(path, fixed_status):
 
 
 def main():
-    parser = CutoverArgumentParser(description=__doc__)
-    parser.add_argument("binding", type=Path)
-    parser.add_argument("release", type=Path)
-    parser.add_argument("capture_query", type=Path)
-    parser.add_argument("--execution-approval", type=Path)
+    parser = CutoverArgumentParser(
+        description=__doc__,
+        epilog=(
+            "This tool is for isolated Staging only, not Production. "
+            "Without an approval file, stdout is a review candidate only. "
+            "With an approval file, the tool checks it against the exact release and candidate; "
+            "it does not authenticate the independent approver and never connects to a database or executes SQL."
+        ),
+    )
+    parser.add_argument("binding", type=Path, help="private restoration verification binding file")
+    parser.add_argument("release", type=Path, help="private approved release metadata file")
+    parser.add_argument("capture_query", type=Path, help="fixed capture query file used for the approved review")
+    parser.add_argument(
+        "--execution-approval", type=Path,
+        help="independently authenticated approval file for matching the release and candidate",
+    )
     args = parser.parse_args()
     sql, release_sha = compile_guard(
         read_cli_metadata(args.binding, "staging_audit_recovery_binding_input_unavailable"),
@@ -188,16 +199,23 @@ def main():
         datetime.now(timezone.utc),
     )
     if args.execution_approval:
-        check_execution_approval(read_bounded(args.execution_approval), sql, release_sha)
+        approval = read_cli_metadata(
+            args.execution_approval, "staging_audit_recovery_execution_approval_input_unavailable",
+        )
+        check_execution_approval(approval, sql, release_sha)
     # Standard output without approval is a review candidate only. Even an
     # exact approval must come from an independently authenticated approver.
     sys.stdout.buffer.write(sql)
 
 
-if __name__ == "__main__":
+def run_cli():
     try:
         main()
     except MetadataInputUnavailable as error:
         sys.exit(str(error))
     except (ValueError, TypeError, AttributeError, OSError, KeyError):
         sys.exit("staging_audit_recovery_compile_rejected")
+
+
+if __name__ == "__main__":
+    run_cli()
