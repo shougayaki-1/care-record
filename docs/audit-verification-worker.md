@@ -14,6 +14,8 @@ worker は GitHub Actions の `google-github-actions/auth` による WIF 外部�
 
 ## schedule の独立監視試作
 
+使い方だけを見るには `npm run audit:watch-schedule -- --help` を実行します。終了コード 0 はヘルプ表示だけを示し、監視や検証の成功ではありません。監視は引数なしでのみ起動します。未対応の引数（`--dry-run` など）を渡すと、監視を起動せずに終了コード 2 を返します。 監視処理の読込みや起動が予期せず失敗した場合は、詳細を表示せず `audit_schedule_unavailable` と終了コード 1 を返します。実行環境や依存関係の設定を確認してください。
+
 `npm run audit:watch-schedule` は既定で無効です。将来、GitHub Actions と障害点を共有しない別の実行基盤から起動する想定で、control を固定 generation で読み、GitHub の scheduled run と環境名付き `Audit verification (<environment>)` ジョブ内の `Verify audit preservation` ステップ開始を確認します。手動実行や別環境、skip されたステップは数えません。再実行で対象ジョブが省かれる場合に備えて最大10 attempt を遡り、それより古い結果が必要なら未完了とします。8 日を超えて対象の開始がなければ固定分類で通知します。実際の schedule はまだ存在せず、監視先や定期起動も設定していません。
 通知の配信を確認できなかった場合は、観測済みの状態と `audit_schedule_notification_failed` を記録し、非ゼロで終了します。応答が失われても通知は届いている可能性があるため、同じ実行で再送しません。観測前の障害には引き続き固定分類の通知を試みます。
 
