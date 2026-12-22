@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildSyntheticActualCandidate,
-  type SyntheticActualInput,
-  type SyntheticSourceFact,
+  buildActualCandidate,
+  type ActualCandidateInput,
+  type ActualSourceFact,
 } from './actualSource';
 
 const scope = { employer: 'SYN-employer', worker: 'SYN-worker', work: 'SYN-work' };
 const confirmed = { state: 'confirmed', startSecond: 0, endSecond: 30_600 } as const;
-const clock: SyntheticSourceFact = { kind: 'clock', id: 'clock-1', revision: 'r1', scope, evidence: [confirmed] };
-const other: SyntheticSourceFact = { kind: 'planned', id: 'shift-1', revision: 'r9', scope, evidence: [confirmed] };
-const input: SyntheticActualInput = {
+const clock: ActualSourceFact = { kind: 'clock', id: 'clock-1', revision: 'r1', scope, evidence: [confirmed] };
+const other: ActualSourceFact = { kind: 'planned', id: 'shift-1', revision: 'r9', scope, evidence: [confirmed] };
+const input: ActualCandidateInput = {
   selectedSource: 'clock', scope, candidateRevision: 'candidate-v1', ruleRevision: 'rules-v1',
   resolutionContextRevision: 'resolved-settings-v2', coverage: 'complete', facts: [clock, other],
 };
 
-function build(overrides: Partial<SyntheticActualInput> = {}) {
-  return buildSyntheticActualCandidate({ ...input, ...overrides });
+function build(overrides: Partial<ActualCandidateInput> = {}) {
+  return buildActualCandidate({ ...input, ...overrides });
 }
 
 describe('synthetic actual source contract (#288)', () => {
@@ -39,7 +39,7 @@ describe('synthetic actual source contract (#288)', () => {
   });
 
   it('does not infer the missing hour when an inner-work record has 3h window and 2h quantity', () => {
-    const unresolved: SyntheticSourceFact = { ...clock, kind: 'internal', evidence: [
+    const unresolved: ActualSourceFact = { ...clock, kind: 'internal', evidence: [
       { state: 'unplaced', reason: 'interval_not_established', reportedSeconds: 7_200 },
     ] };
     const out = build({ selectedSource: 'care_records', facts: [unresolved] });
