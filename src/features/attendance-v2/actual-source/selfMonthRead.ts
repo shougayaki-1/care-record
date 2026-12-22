@@ -131,8 +131,9 @@ async function readMonth(
     const binding = bound.data;
     const selection = period.data;
     const authenticated = await getAuthedUser();
-    if (authenticated.id !== binding.actorId) return null;
+    if (!isAttendanceV2RuntimePermitted() || authenticated.id !== binding.actorId) return null;
     const db = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return null;
     const { data, error } = await db.rpc(rpc, {
       p_organization_id: binding.organizationId,
       p_start_date: selection.startDate,
@@ -140,7 +141,7 @@ async function readMonth(
       p_mode_version: binding.modeVersion,
       p_grant_version: binding.grantVersion,
     });
-    return error ? null : { data, binding, selection };
+    return error || !isAttendanceV2RuntimePermitted() ? null : { data, binding, selection };
   } catch {
     return null;
   }

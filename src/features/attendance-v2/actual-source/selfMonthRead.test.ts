@@ -47,6 +47,37 @@ describe('V2 authenticated self-month source', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
+  it('starts no database work if runtime stops while the actor is authenticated', async () => {
+    mocks.user.mockImplementationOnce(async()=>{
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+      return { id:actorId };
+    });
+    await expect(readAttendanceV2SelfMonthSnapshot(context,period)).resolves.toEqual(unavailable);
+    expect(mocks.session).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('does not send a fresh head RPC if runtime stops while connecting a session client', async () => {
+    mocks.session.mockImplementationOnce(async()=>{
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+      return { rpc:mocks.rpc };
+    });
+    await expect(readAttendanceV2SelfMonthHeads(context,period)).resolves.toEqual(unavailable);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [readAttendanceV2SelfMonthSnapshot,{ facts,snapshot }],
+    [readAttendanceV2SelfMonthHeads,facts],
+  ] as const)('does not return a valid delayed receipt after a runtime stop', async (read, data) => {
+    mocks.rpc.mockImplementationOnce(async()=>{
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+      return { data,error:null };
+    });
+    await expect(read(context,period)).resolves.toEqual(unavailable);
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves an exact scoped receipt, cross-month shift, and returned application despite held attendance', async () => {
     await expect(readAttendanceV2SelfMonthSnapshot(context, period)).resolves.toEqual({ status: 'available', facts, snapshot });
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('read_attendance_v2_self_month_snapshot', {
