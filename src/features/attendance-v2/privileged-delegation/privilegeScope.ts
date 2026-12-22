@@ -9,6 +9,7 @@ export type CanonicalPrivilegePin = Readonly<{
   payroll: number | null;
   assignment: number | null;
   account: number | null;
+  accountAuthority: number | null;
   incident: number | null;
   binding: number;
 }>;
@@ -83,14 +84,15 @@ export function isPrivilegeActiveAt(period: JstPeriod, onDate: string): boolean 
   return isPrivilegePeriod(period) && isPrivilegeJstDate(onDate) && period.from <= onDate && onDate < period.until;
 }
 
-const canonicalKeys = ['employer','staff','employment','payroll','assignment','account','incident','binding'] as const;
+const canonicalKeys = ['employer','staff','employment','payroll','assignment','account','accountAuthority','incident','binding'] as const;
 
 export function isPrivilegeCanonicalPin(pin: CanonicalPrivilegePin | undefined, worker: boolean, actor = false): pin is CanonicalPrivilegePin {
   if (!pin || !privilegeVersion(pin.employer) || !privilegeVersion(pin.binding)
     || !canonicalKeys.every(key => pin[key] === null || privilegeVersion(pin[key]))) return false;
-  if (!worker && !actor) return [pin.staff, pin.employment, pin.payroll, pin.assignment, pin.account, pin.incident].every(v => v === null);
+  if (!worker && !actor) return [pin.staff, pin.employment, pin.payroll, pin.assignment, pin.account, pin.accountAuthority, pin.incident].every(v => v === null);
   return privilegeVersion(pin.staff) && privilegeVersion(pin.employment) && privilegeVersion(pin.assignment)
-    && (actor ? privilegeVersion(pin.account) : pin.account === null);
+    && (actor ? privilegeVersion(pin.account) && privilegeVersion(pin.accountAuthority)
+      : pin.account === null && pin.accountAuthority === null);
 }
 
 export function samePrivilegeCanonicalPin(a: CanonicalPrivilegePin | undefined, b: CanonicalPrivilegePin | undefined): boolean {

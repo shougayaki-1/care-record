@@ -7,8 +7,8 @@ import {
   type AttendancePrivilegeActor, type AttendancePrivilegeScope, type AttendancePrivilegeTarget, type CanonicalPrivilegePin, type JstPeriod,
 } from './privilegeScope';
 import {
-  hasPrivilegeAuditReason, privilegeChannels, revalidateAttendanceUseGrant, samePrivilegeHolder, validUseKind,
-  type AttendancePrivilegeOperation, type AttendanceUseGrant, type CurrentBasis, type GrantBasisFacts,
+  hasPrivilegeAuditReason, privilegeChannels, privilegeOperations, revalidateAttendanceUseGrant, samePrivilegeHolder, validUseKind,
+  type AttendancePrivilegeOperation, type AttendanceUseGrant, type CurrentBasis, type EmployerDesignation, type GrantBasisFacts,
   type PrivilegeChannel, type PrivilegeRelation,
 } from './privilegeLifecycle';
 
@@ -38,6 +38,9 @@ type SelfApprovalException = Readonly<{
   active: boolean;
   priorDecisionId: string;
   designatedApproverPersonId: string;
+  designationId: string;
+  designationVersion: number;
+  currentDesignation: EmployerDesignation;
   workerPersonId: string;
   operation: ApprovalOperation;
   scope: AttendancePrivilegeScope;
@@ -113,6 +116,7 @@ export type AttendancePrivilegeReceipt = Readonly<{
   operation: AttendancePrivilegeOperation;
   relation: PrivilegeRelation;
   projection: AttendanceReadProjection | null;
+  authorizationDate: string;
   actorId: string;
   actorPersonId: string;
   actorIdentityVersion: number;
@@ -128,7 +132,10 @@ export type AttendancePrivilegeReceipt = Readonly<{
   mcpConsentVersion: number | null;
   mcpConnectionVersion: number | null;
   selfExceptionVersion: number | null;
+  selfExceptionDesignationVersion: number | null;
+  simulationGrantId: string | null;
   simulationGrantVersion: number | null;
+  simulationBasis: CurrentBasis | null;
   formalApprovalVersion: number | null;
   templateVersion: number | null;
   artifactVersion: number | null;
@@ -152,9 +159,15 @@ function usesArtifact(operation: AttendancePrivilegeOperation): operation is Art
 
 function validException(input: AttendancePrivilegeUseInput, worker: string): input is AttendancePrivilegeUseInput & { selfException: SelfApprovalException } {
   const proof = input.selfException;
+  const designation = proof?.currentDesignation;
   return isApproval(input.operation) && !!proof && proof.active === true && privilegeId(proof.id)
     && privilegeVersion(proof.version) && privilegeId(proof.priorDecisionId)
     && privilegeId(proof.designatedApproverPersonId) && proof.designatedApproverPersonId !== input.actor.personId
+    && !!designation && designation.active === true && privilegeId(designation.id) && privilegeId(designation.employerDecisionId)
+    && privilegeVersion(designation.version) && designation.id === proof.designationId && designation.version === proof.designationVersion
+    && isPrivilegeActorFact(designation.holder) && designation.holder.personId === proof.designatedApproverPersonId
+    && designation.organizationId === input.target.scope.organizationId && designation.employerId === input.target.scope.employerId
+    && isPrivilegeActiveAt(designation.validity,input.nowJstDate)
     && proof.workerPersonId === worker && proof.operation === input.operation
     && coversPrivilegeScope(proof.scope, input.target.scope) && isPrivilegeActiveAt(proof.validity, input.nowJstDate)
     && Number.isSafeInteger(proof.recordedEpochSeconds) && proof.recordedEpochSeconds > 0
@@ -198,17 +211,23 @@ function previousStage(phase: AttendancePrivilegePhase, previous: AttendancePriv
   return phase === 'retrieve' && previous?.phase === 'execute';
 }
 
+function sameBasis(a: CurrentBasis | null | undefined, b: CurrentBasis | null): boolean {
+  return a === null || b === null ? a === b
+    : !!a && a.kind === b.kind && a.designationVersion === b.designationVersion
+      && a.delegationVersion === b.delegationVersion && a.ratificationVersion === b.ratificationVersion;
+}
+
 export function sameAttendancePrivilegePin(a: AttendancePrivilegeReceipt, b: AttendancePrivilegeReceipt): boolean {
   return a.channel === b.channel && a.origin === b.origin && a.operation === b.operation && a.relation === b.relation
-    && a.projection === b.projection && a.actorId === b.actorId && a.actorPersonId === b.actorPersonId
+    && a.projection === b.projection && a.authorizationDate === b.authorizationDate && a.actorId === b.actorId && a.actorPersonId === b.actorPersonId
     && a.actorIdentityVersion === b.actorIdentityVersion && a.targetIdentityVersion === b.targetIdentityVersion
     && samePrivilegeCanonicalPin(a.actorCanonical,b.actorCanonical) && samePrivilegeCanonicalPin(a.targetCanonical,b.targetCanonical)
     && a.modeVersion === b.modeVersion && a.resultVersion === b.resultVersion && a.grantId === b.grantId
-    && a.grantVersion === b.grantVersion && a.basis?.kind === b.basis.kind
-    && a.basis.designationVersion === b.basis.designationVersion && a.basis.delegationVersion === b.basis.delegationVersion
-    && a.basis.ratificationVersion === b.basis.ratificationVersion && a.mcpConsentVersion === b.mcpConsentVersion
+    && a.grantVersion === b.grantVersion && sameBasis(a.basis,b.basis) && a.mcpConsentVersion === b.mcpConsentVersion
     && a.mcpConnectionVersion === b.mcpConnectionVersion && a.selfExceptionVersion === b.selfExceptionVersion
-    && a.simulationGrantVersion === b.simulationGrantVersion && a.formalApprovalVersion === b.formalApprovalVersion
+    && a.selfExceptionDesignationVersion === b.selfExceptionDesignationVersion
+    && a.simulationGrantId === b.simulationGrantId && a.simulationGrantVersion === b.simulationGrantVersion
+    && sameBasis(a.simulationBasis,b.simulationBasis) && a.formalApprovalVersion === b.formalApprovalVersion
     && a.templateVersion === b.templateVersion && a.artifactVersion === b.artifactVersion
     && a.boundary === b.boundary && samePrivilegeScope(a.scope, b.scope);
 }
@@ -219,6 +238,7 @@ export function sameAttendancePrivilegePin(a: AttendancePrivilegeReceipt, b: Att
  */
 export function evaluateAttendancePrivilegeUse(input: AttendancePrivilegeUseInput, previous?: AttendancePrivilegeReceipt): AttendancePrivilegeUseDecision {
   if (input.runtimePermitted !== true || !previousStage(input.phase, previous) || !privilegeChannels.includes(input.channel)
+    || !privilegeOperations.includes(input.operation)
     || !privilegeVersion(input.modeVersion) || !privilegeVersion(input.resultVersion) || !privilegeVersion(input.nowEpochSeconds)
     || !isPrivilegeActorFact(input.actor) || !isPrivilegeScope(input.target?.scope)
     || !samePrivilegeOffice(input.actor, input.target.scope)
@@ -236,7 +256,9 @@ export function evaluateAttendancePrivilegeUse(input: AttendancePrivilegeUseInpu
   if (input.phase === 'retrieve' && operation !== 'payroll-retrieve-output') return unavailable;
   if (operation === 'payroll-retrieve-output' && input.phase === 'commit') return unavailable;
   if (channel === 'mcp' && !validMcpPermit(input)) return unavailable;
-  if (operation === 'payroll-view-simulation' && !validSimulation(input)) return unavailable;
+  const simulation = operation === 'payroll-view-simulation' && validSimulation(input) ? input.simulation : undefined;
+  const simulationBasis = simulation ? revalidateAttendanceUseGrant(simulation.currentGrant,simulation.currentGrantBasis,input.nowJstDate) : null;
+  if (operation === 'payroll-view-simulation' && (!simulation || !simulationBasis)) return unavailable;
   if (usesArtifact(operation) && !validArtifact(input)) return unavailable;
   // A formal export/receipt must get separate authorization, and cannot be self-issued here.
   if (usesArtifact(operation) && relationship !== 'other') return unavailable;
@@ -263,13 +285,13 @@ export function evaluateAttendancePrivilegeUse(input: AttendancePrivilegeUseInpu
 
   const receipt: AttendancePrivilegeReceipt = {
     phase: input.phase, channel, origin: input.origin, operation, relation: relationship, projection: input.projection ?? null,
-    actorId: input.actor.actorId, actorPersonId: input.actor.personId, actorIdentityVersion: input.actor.identityVersion,
+    authorizationDate: input.nowJstDate, actorId: input.actor.actorId, actorPersonId: input.actor.personId, actorIdentityVersion: input.actor.identityVersion,
     targetIdentityVersion: input.target.identityVersion, actorCanonical: { ...input.actor.canonical }, targetCanonical: { ...input.target.canonical }, scope: snapshotPrivilegeScope(scope), modeVersion: input.modeVersion,
     resultVersion: input.resultVersion, basis, grantId: grant.id, grantVersion: grant.version,
     mcpConsentVersion: channel === 'mcp' && validMcpPermit(input) ? input.mcpPermit.consentVersion : null,
     mcpConnectionVersion: channel === 'mcp' && validMcpPermit(input) ? input.mcpPermit.connectionVersion : null,
-    selfExceptionVersion: selfException?.version ?? null,
-    simulationGrantVersion: operation === 'payroll-view-simulation' && validSimulation(input) ? input.simulation.internalGrantVersion : null,
+    selfExceptionVersion: selfException?.version ?? null, selfExceptionDesignationVersion: selfException?.designationVersion ?? null,
+    simulationGrantId: simulation?.internalGrantId ?? null, simulationGrantVersion: simulation?.internalGrantVersion ?? null, simulationBasis,
     formalApprovalVersion: usesArtifact(operation) && validArtifact(input) ? input.artifact.formalApprovalVersion : null,
     templateVersion: usesArtifact(operation) && validArtifact(input) ? input.artifact.templateVersion : null,
     artifactVersion: usesArtifact(operation) && validArtifact(input) ? input.artifact.artifactVersion : null,

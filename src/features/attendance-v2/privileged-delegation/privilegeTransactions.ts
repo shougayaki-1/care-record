@@ -7,7 +7,10 @@ const unavailable = { status: 'unavailable' } as const;
 /**
  * Internal adapter, not a DB transaction implementation. The adapter MUST lock
  * the private mode, identity, grant and result heads also locked by every
- * revocation, holder change and final writer. No network callback for commit.
+ * revocation, holder change and final writer. Acquire those locks, then read
+ * in a separate READ COMMITTED statement. A REPEATABLE READ snapshot is not
+ * fresh; a different isolation strategy needs its own retry/serializability proof.
+ * No network callback for commit.
  */
 export interface AttendancePrivilegeTransaction<Result> {
   withLockedCommit(
