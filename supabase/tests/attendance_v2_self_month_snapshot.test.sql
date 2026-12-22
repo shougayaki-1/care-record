@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(35);
+select plan(39);
 
 select ok((select count(*)=4 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
   where oid in ('private.attendance_v2_self_month_snapshots'::regclass,'private.attendance_v2_self_month_heads'::regclass,
@@ -24,6 +24,16 @@ select ok(not has_column_privilege('authenticated','private.attendance_v2_self_m
   and not has_column_privilege('authenticated','private.attendance_v2_self_month_snapshots','overtime_seconds','SELECT')
   and not has_column_privilege('authenticated','private.attendance_v2_self_month_applications','included_attendance_revision','SELECT'),
   'authenticated snapshot readers have no raw amount or legacy inclusion revision permissions');
+select ok(not has_column_privilege('authenticated','private.attendance_v2_self_month_snapshots','attendance_state','SELECT')
+  and not has_column_privilege('authenticated','private.attendance_v2_self_month_applications','attendance_effect','SELECT'),
+  'authenticated readers cannot select the underlying source state or inclusion marker');
+select ok(has_column_privilege('authenticated','private.attendance_v2_self_month_snapshots','is_updating','SELECT')
+  and has_column_privilege('authenticated','private.attendance_v2_self_month_applications','is_explicitly_pending','SELECT'),
+  'the scoped invoker may read only the two disclosure-safe derived boolean states');
+select ok((select count(*)=2 and bool_and(attgenerated='s') from pg_attribute
+  where (attrelid,attname) in (('private.attendance_v2_self_month_snapshots'::regclass,'is_updating'),
+    ('private.attendance_v2_self_month_applications'::regclass,'is_explicitly_pending'))),
+  'the booleans are stored generated fields and cannot diverge from their source facts');
 
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
  ('a2880000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','v2-month-a@example.invalid','x',now(),now()),
@@ -88,6 +98,10 @@ set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2880000-0000-4000-8000-000000000001","role":"authenticated","session_id":"v2-month-a"}',true);
 select ok(public.read_attendance_v2_self_month_snapshot('a2880000-0000-4000-8000-000000000010','2026-12-01','2026-12-31',current_setting('test.v2_month_mode')::bigint,current_setting('test.v2_month_grant')::bigint) is null, 'head cannot expose an unsealed snapshot');
 reset role;
+select throws_ok($sql$
+  update private.attendance_v2_self_month_snapshots set complete=true, attendance_state='updating', worked_seconds=null, overtime_seconds=null
+   where organization_id='a2880000-0000-4000-8000-000000000010' and staff_id='a2880000-0000-4000-8000-000000000030' and snapshot_version=current_setting('test.v2_first_snapshot')::bigint
+$sql$,'23514','attendance_v2_snapshot_immutable','derived projection does not permit changing underlying state during sealing');
 update private.attendance_v2_self_month_snapshots set complete=true
   where organization_id='a2880000-0000-4000-8000-000000000010' and staff_id='a2880000-0000-4000-8000-000000000030' and snapshot_version=current_setting('test.v2_first_snapshot')::bigint;
 
