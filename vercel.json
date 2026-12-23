@@ -20,6 +20,14 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-care-record-mcp-payroll-20261223": false,
+      "dots/issue-286-scoped-mcp-settings-read": false,
+      "dots/issue-287-guarded-policy-review": false,
+      "dots/issue-313-shift-detail-read-boundary": false,
+      "dots/issue-303-fixed-allocation-from-510": false,
+      "dots/issue-301-fixed-base-pay-from-303": false,
+      "dots/issue-302-fixed-premiums-from-303": false,
+      "dots/issue-305-formal-output-preflight": false,
       "dots/integrate-care-record-attendance-ui-comparison-20261223": false,
       "dots/issue-283-scoped-comparison-service": false,
       "dots/issue-284-comparison-availability": false,

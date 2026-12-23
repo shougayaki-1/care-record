@@ -54,7 +54,7 @@ const shiftSearchPage = z.object({
 // returns a page, even if there are no candidates.
 const shiftProposalResult = z.object({
   shift_id: z.guid(),
-  before: z.record(z.string(), z.unknown()),
+  before: z.object({ id: z.guid(), organization_id: z.guid() }),
   proposal: z.object({ start_at: z.string(), end_at: z.string(), staff_id: z.guid() }),
   overlap: z.boolean(),
   assigned_to_client: z.boolean().nullable(),
@@ -66,12 +66,31 @@ const staffAvailabilityResult = z.object({
     staff_id: z.guid(), name: z.string(), overlap: z.boolean(),
     assigned_to_client: z.boolean().nullable(),
     status: z.enum(['overlap', 'needs_confirmation']),
-  })),
+  })).max(100),
   has_more: z.boolean(),
   limit: z.number().int(),
   offset: z.number().int(),
   unverified: z.array(z.string()),
 });
+
+// Keep the full existing private.mcp_shift_json projection; optional values
+// below are nullable SQL columns, not optional keys. Do not strip extensions.
+const shiftDetailTime = z.iso.datetime({ offset: true });
+const shiftDetailStaff = z.looseObject({ id: z.guid(), name: z.string() });
+const shiftDetailSegment = z.looseObject({
+  id: z.guid(), service_type_id: z.guid().nullable(),
+  start_at: shiftDetailTime, end_at: shiftDetailTime, sort_order: z.number().int(),
+  staffs: z.array(shiftDetailStaff),
+});
+const shiftDetail = z.looseObject({
+  id: z.guid(), organization_id: z.guid(), client_id: z.guid(),
+  client_name: z.string().nullable(), title: z.string().nullable(),
+  start_at: shiftDetailTime, end_at: shiftDetailTime, business_date: z.iso.date(),
+  status: z.string().nullable(), cancel_reason: z.string().nullable(), google_sync_status: z.string().nullable(),
+  report_statuses: z.array(z.looseObject({ id: z.guid(), status: z.string().nullable(), is_primary: z.boolean() })),
+  staffs: z.array(shiftDetailStaff),
+  segments: z.array(shiftDetailSegment),
+}).nullable();
 
 function assertShiftReadWindow(startAt: string, endAt: string): void {
   // PostgreSQL retains finer precision than Date.parse. Leave those boundary
@@ -528,6 +547,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         p_organization_id: args.organization_id, p_shift_id: args.shift_id, p_staff_id: args.staff_id,
         p_start: args.start_at, p_end: args.end_at,
       }));
+      if (data !== null) {
+        const shiftId = args.shift_id.toLowerCase();
+        if (data.shift_id.toLowerCase() !== shiftId || data.before.id.toLowerCase() !== shiftId ||
+            data.before.organization_id.toLowerCase() !== args.organization_id.toLowerCase() ||
+            data.proposal.staff_id.toLowerCase() !== args.staff_id.toLowerCase() ||
+            (data.status === 'overlap') !== data.overlap) throw new Error(connectionError);
+      }
       return { structuredContent: { proposal: data }, content: [{ type: 'text', text: JSON.stringify({ proposal: data }) }] };
     }));
 
@@ -542,6 +568,14 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         p_organization_id: args.organization_id, p_start: args.start_at, p_end: args.end_at, p_client_id: args.client_id ?? null,
         p_limit: args.limit, p_offset: args.offset,
       }));
+      const candidates = data.candidates;
+      if (data.limit !== args.limit || data.offset !== args.offset || candidates.length > args.limit ||
+          (data.has_more && candidates.length !== args.limit) ||
+          new Set(candidates.map(candidate => candidate.staff_id.toLowerCase())).size !== candidates.length ||
+          candidates.some(candidate => (candidate.status === 'overlap') !== candidate.overlap ||
+            (candidate.assigned_to_client === null) !== (args.client_id === undefined))) {
+        throw new Error(connectionError);
+      }
       return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
     }));
 
@@ -581,10 +615,12 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id, shift_id }) => observeMcpTool('get_shift', async () => {
-      const { data: enabled, error: checkError } = await supabase.rpc('check_mcp_shift_read', { p_organization_id: organization_id });
-      if (checkError || enabled !== true) throw new Error(connectionError);
-      const { data, error } = await supabase.rpc('get_mcp_shift', { p_organization_id: organization_id, p_shift_id: shift_id });
-      if (error) throw new Error(connectionError);
+      await readShiftToolResult(z.literal(true), () =>
+        supabase.rpc('check_mcp_shift_read', { p_organization_id: organization_id }));
+      const data = await readShiftToolResult(shiftDetail, () =>
+        supabase.rpc('get_mcp_shift', { p_organization_id: organization_id, p_shift_id: shift_id }));
+      if (data !== null && (data.id.toLowerCase() !== shift_id.toLowerCase() ||
+          data.organization_id.toLowerCase() !== organization_id.toLowerCase())) throw new Error(connectionError);
       const result = { shift: data };
       return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
     }));
