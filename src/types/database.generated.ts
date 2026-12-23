@@ -2909,6 +2909,24 @@ export type Database = {
         }
         Returns: boolean
       }
+      apply_attendance_v2_office_settings_grant: {
+        Args: {
+          p_case_id: string
+          p_org_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: Json
+      }
+      apply_attendance_v2_office_source_selection: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       apply_attendance_v2_privilege_office_decision: {
         Args: {
           p_decision_id: string
@@ -2950,6 +2968,15 @@ export type Database = {
           p_values: Json
         }
         Returns: string
+      }
+      approve_attendance_v2_office_source_selection: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
       }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
@@ -3019,6 +3046,10 @@ export type Database = {
         Args: { p_organization_id: string; p_staff_id: string }
         Returns: boolean
       }
+      check_attendance_v2_office_settings_authority: {
+        Args: { p_office_id: string; p_org_id: string; p_permission: string }
+        Returns: boolean
+      }
       check_attendance_v2_office_settings_privilege: {
         Args: { p_org_id: string }
         Returns: boolean
@@ -3047,6 +3078,15 @@ export type Database = {
           p_status: string
         }
         Returns: undefined
+      }
+      confirm_attendance_v2_office_settings_grant_review: {
+        Args: {
+          p_case_id: string
+          p_org_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: Json
       }
       confirm_mcp_master_edit: { Args: { p_proposal: string }; Returns: Json }
       confirm_mcp_record_edit: { Args: { p_proposal: string }; Returns: Json }
@@ -3558,6 +3598,21 @@ export type Database = {
         }
         Returns: Json
       }
+      prepare_attendance_v2_office_settings_grant: {
+        Args: {
+          p_action: string
+          p_office_id: string
+          p_org_id: string
+          p_permission: string
+          p_reason: string
+          p_replace_version: number
+          p_target_actor_id: string
+          p_target_staff_id: string
+          p_valid_from: string
+          p_valid_until: string
+        }
+        Returns: Json
+      }
       prepare_mcp_master_edit: {
         Args: {
           p_changes: Json
@@ -3648,12 +3703,25 @@ export type Database = {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
       }
+      read_attendance_v2_office_source_selection: {
+        Args: { p_office_id: string; p_on_date: string; p_org_id: string }
+        Returns: Json
+      }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }
         Returns: Json
       }
       read_attendance_v2_privilege_bootstrap_setup: {
         Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_self_actual_source_day: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_work_date: string
+        }
         Returns: Json
       }
       read_attendance_v2_self_context: {
@@ -3828,6 +3896,14 @@ export type Database = {
           p_review_id: string
         }
         Returns: boolean
+      }
+      review_attendance_v2_office_settings_grant: {
+        Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_attendance_v2_office_source_selection: {
+        Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
       }
       review_attendance_v2_privilege_office_decision: {
         Args: { p_decision_id: string; p_org_id: string }
