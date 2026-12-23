@@ -1,0 +1,308 @@
+{
+  "schemaVersion": "1.0.0",
+  "recommendations": [
+    {
+      "id": "R-A1",
+      "phase": "A",
+      "priority": "P1",
+      "title": "既存提供記録で起点別の戻る／直接アクセスfallback",
+      "patternIds": [
+        "DP-A",
+        "DP-D"
+      ],
+      "findingIds": [
+        "WF-F01",
+        "WF-F03"
+      ],
+      "dependsOn": [],
+      "estimatedPersonDays": "2–4",
+      "expectedBenefit": "手戻り: 典型元業務の再操作3→1という設計推定、最短直帰は差なし",
+      "affectedWorkflowIds": [
+        "WF-02",
+        "WF-03",
+        "WF-05",
+        "WF-06",
+        "WF-07",
+        "WF-08",
+        "WF-11",
+        "WF-13",
+        "WF-16",
+        "WF-18",
+        "WF-19"
+      ],
+      "acceptance": "モバイル/PC・4起点・直URL・失効・取消。入力と現在の確認操作は増えない",
+      "testPlan": "モバイル/PC・4起点・直URL・失効・取消。入力と現在の確認操作は増えない。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "既存#105/#112/#282の受入と照合。新規Issue案、一旦未起票",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-A2",
+      "phase": "A",
+      "priority": "P1",
+      "title": "統計エラー時に月・タブ維持、古いCSVを止める",
+      "patternIds": [
+        "DP-B"
+      ],
+      "findingIds": [
+        "WF-F05"
+      ],
+      "dependsOn": [],
+      "estimatedPersonDays": "1–2",
+      "expectedBenefit": "同じ月の再選択ではなくエラー中の他月切替、合成比較待ち",
+      "affectedWorkflowIds": [
+        "WF-11"
+      ],
+      "acceptance": "#512/#516のexactをレビュー、失効/組織境界・CSV止めの合成",
+      "testPlan": "#512/#516のexactをレビュー、失効/組織境界・CSV止めの合成。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "明確な重複。Issue追加なし",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-A3",
+      "phase": "A",
+      "priority": "P1",
+      "title": "バックアップのkeyboard詳細と閉じた後の焦点",
+      "patternIds": [
+        "DP-C",
+        "DP-D"
+      ],
+      "findingIds": [
+        "WF-F09"
+      ],
+      "dependsOn": [],
+      "estimatedPersonDays": "1–3",
+      "expectedBenefit": "狭幅キーボードで詳細経路0→1。速度改善率は未測定",
+      "affectedWorkflowIds": [
+        "WF-15"
+      ],
+      "acceptance": "320/390/768/1280のTab→Enter→Escape、旧世代は非表示",
+      "testPlan": "320/390/768/1280のTab→Enter→Escape、旧世代は非表示。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "#531 F-02の追加受入。共通DataTableの同種があるか先に確認",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-A4",
+      "phase": "A",
+      "priority": "P2",
+      "title": "未保存表示・競合時の差分確認・失敗後の回復",
+      "patternIds": [
+        "DP-A",
+        "DP-D"
+      ],
+      "findingIds": [
+        "WF-F06",
+        "WF-F07",
+        "WF-F12"
+      ],
+      "dependsOn": [
+        "R-A1"
+      ],
+      "estimatedPersonDays": "3–5",
+      "expectedBenefit": "未保存不明から保存確認済み判定へ、失敗で重複送信なし",
+      "affectedWorkflowIds": [
+        "WF-02",
+        "WF-05",
+        "WF-06",
+        "WF-09",
+        "WF-17"
+      ],
+      "acceptance": "タイマー前unmount/通信断/他タブ保全/再認証、A40基準なしで性能率を出さない",
+      "testPlan": "タイマー前unmount/通信断/他タブ保全/再認証、A40基準なしで性能率を出さない。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "#110/#112/#291へ分離して検討、V1/V2を1本にしない",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-B1",
+      "phase": "B",
+      "priority": "P2",
+      "title": "WorkflowContextとルート・状態リゾルバ",
+      "patternIds": [
+        "DP-A",
+        "DP-B",
+        "DP-E"
+      ],
+      "findingIds": [
+        "WF-F01",
+        "WF-F02",
+        "WF-F03",
+        "WF-F08",
+        "WF-F11"
+      ],
+      "dependsOn": [
+        "R-A1"
+      ],
+      "estimatedPersonDays": "3–6",
+      "expectedBenefit": "対象月の再選択、既知の元の行復帰、再照会を共有化",
+      "affectedWorkflowIds": [
+        "WF-02",
+        "WF-03",
+        "WF-04",
+        "WF-05",
+        "WF-06",
+        "WF-07",
+        "WF-08",
+        "WF-11",
+        "WF-13",
+        "WF-16",
+        "WF-18",
+        "WF-19",
+        "WF-20"
+      ],
+      "acceptance": "未知/外部/失効scope拒否、ページクランプ、キャッシュ再取得、logout/tab scope",
+      "testPlan": "未知/外部/失効scope拒否、ページクランプ、キャッシュ再取得、logout/tab scope。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "新規小Issue案。#105の既存復元を利用",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-B2",
+      "phase": "B",
+      "priority": "P2",
+      "title": "CompletionActions・フォーカスと通知の原子境界",
+      "patternIds": [
+        "DP-B",
+        "DP-D",
+        "DP-F"
+      ],
+      "findingIds": [
+        "WF-F04",
+        "WF-F10",
+        "WF-F11"
+      ],
+      "dependsOn": [
+        "R-A1",
+        "R-B1"
+      ],
+      "estimatedPersonDays": "3–5",
+      "expectedBenefit": "同条件から次の候補が分かる。二重承認を増やさない",
+      "affectedWorkflowIds": [
+        "WF-01",
+        "WF-03",
+        "WF-04",
+        "WF-06",
+        "WF-08",
+        "WF-13",
+        "WF-14",
+        "WF-16",
+        "WF-17",
+        "WF-18",
+        "WF-20"
+      ],
+      "acceptance": "フィルタから消える成功行、部分失敗、ロール変更、通知先不明、read/業務完了を区別",
+      "testPlan": "フィルタから消える成功行、部分失敗、ロール変更、通知先不明、read/業務完了を区別。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "#183/#315の契約を温存した受入追加候補",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-C1",
+      "phase": "C",
+      "priority": "P2",
+      "title": "読取ドロワーと小画面の全画面モード",
+      "patternIds": [
+        "DP-C",
+        "DP-E",
+        "DP-G"
+      ],
+      "findingIds": [
+        "WF-F02",
+        "WF-F03",
+        "WF-F09",
+        "WF-F11"
+      ],
+      "dependsOn": [
+        "R-A3",
+        "R-B1",
+        "R-B2"
+      ],
+      "estimatedPersonDays": "4–8",
+      "expectedBenefit": "原本横断で復帰を短縮。詳細長い画面は無闇にdrawer化しない",
+      "affectedWorkflowIds": [
+        "WF-03",
+        "WF-04",
+        "WF-05",
+        "WF-06",
+        "WF-07",
+        "WF-08",
+        "WF-11",
+        "WF-13",
+        "WF-15",
+        "WF-16",
+        "WF-18",
+        "WF-19",
+        "WF-20"
+      ],
+      "acceptance": "直接URLとreload、安全なLink、フォーカスとスクロール、モバイル縦横回帰",
+      "testPlan": "直接URLとreload、安全なLink、フォーカスとスクロール、モバイル縦横回帰。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "明示設計/個人データ承認後。提供記録全部は扱わない",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-C2",
+      "phase": "C",
+      "priority": "P2",
+      "title": "管理者の連続審査ワークスペース",
+      "patternIds": [
+        "DP-C",
+        "DP-F",
+        "DP-G"
+      ],
+      "findingIds": [
+        "WF-F03",
+        "WF-F04",
+        "WF-F06",
+        "WF-F12"
+      ],
+      "dependsOn": [
+        "R-B2",
+        "R-C1"
+      ],
+      "estimatedPersonDays": "5–9",
+      "expectedBenefit": "3件で再選択最大6回削減の設計例、自動承認とスキップなし",
+      "affectedWorkflowIds": [
+        "WF-02",
+        "WF-03",
+        "WF-04",
+        "WF-05",
+        "WF-06",
+        "WF-08",
+        "WF-09",
+        "WF-13",
+        "WF-16",
+        "WF-17",
+        "WF-18"
+      ],
+      "acceptance": "都度版・権限を確認、1件の完了と次の候補を分離、低速/切替/キュー消失",
+      "testPlan": "都度版・権限を確認、1件の完了と次の候補を分離、低速/切替/キュー消失。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "#291のV2は別branch、まず既存管理帳票の合成候補",
+      "status": "proposed-not-authorized-for-implementation"
+    },
+    {
+      "id": "R-C3",
+      "phase": "C",
+      "priority": "P2",
+      "title": "締め前の保留解消ワークスペース",
+      "patternIds": [
+        "DP-E",
+        "DP-F",
+        "DP-H"
+      ],
+      "findingIds": [
+        "WF-F12",
+        "WF-F13"
+      ],
+      "dependsOn": [
+        "R-C2"
+      ],
+      "estimatedPersonDays": "10–18",
+      "expectedBenefit": "現状実フロー未成立のため操作削減未評価",
+      "affectedWorkflowIds": [
+        "WF-09",
+        "WF-10",
+        "WF-12"
+      ],
+      "acceptance": "#292,#455,#509,#510と正式出力/運用の境界を別承認、合成版と正式を分離",
+      "testPlan": "#292,#455,#509,#510と正式出力/運用の境界を別承認、合成版と正式を分離。合成の再現、旧仕様・認可の回帰、操作数を別々に記録。",
+      "existingIssueAndPrOverlap": "勤怠V2の別管理。合算して先行着手しない",
+      "status": "proposed-not-authorized-for-implementation"
+    }
+  ]
+}

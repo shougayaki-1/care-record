@@ -1,0 +1,3277 @@
+{
+  "schemaVersion": "1.0.0",
+  "entries": [
+    {
+      "workflowId": "WF-01",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-001",
+        "WT-010",
+        "WT-006",
+        "WT-008"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-01",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-010"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-012",
+        "WT-019",
+        "WT-020",
+        "WT-073",
+        "WT-024"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-012",
+        "WT-019",
+        "WT-024"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-012",
+        "WT-019"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020",
+        "WT-023",
+        "WT-073"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "tab",
+      "label": "タブ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020",
+        "WT-023",
+        "WT-073",
+        "WT-024"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-019",
+        "WT-023",
+        "WT-024"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020",
+        "WT-073"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-02",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-012",
+        "WT-019",
+        "WT-020",
+        "WT-023",
+        "WT-073",
+        "WT-024"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-014",
+        "WT-015"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022",
+        "WT-023"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "tab",
+      "label": "タブ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-015",
+        "WT-021",
+        "WT-022"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "sort",
+      "label": "並び順",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022",
+        "WT-023"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-023"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021",
+        "WT-022"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-03",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-015",
+        "WT-021",
+        "WT-022",
+        "WT-023"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-027",
+        "WT-029"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-014"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-027"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-014",
+        "WT-023",
+        "WT-029"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-027"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "sort",
+      "label": "並び順",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-027"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "page",
+      "label": "ページ",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-027",
+        "WT-026",
+        "WT-014",
+        "WT-029"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-027",
+        "WT-029"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-023",
+        "WT-027",
+        "WT-029"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-023"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-04",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-014",
+        "WT-023",
+        "WT-027",
+        "WT-029"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-028",
+        "WT-039",
+        "WT-040",
+        "WT-038"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-028",
+        "WT-038"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-028"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-028"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-028"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-028",
+        "WT-039",
+        "WT-040",
+        "WT-038"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-039",
+        "WT-040"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-039",
+        "WT-040",
+        "WT-028",
+        "WT-038"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-05",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-028",
+        "WT-039",
+        "WT-040",
+        "WT-038"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-032",
+        "WT-033",
+        "WT-036",
+        "WT-037",
+        "WT-034",
+        "WT-035",
+        "WT-048",
+        "WT-049"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-033",
+        "WT-036",
+        "WT-037"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-032",
+        "WT-033",
+        "WT-036",
+        "WT-037",
+        "WT-034",
+        "WT-035",
+        "WT-048",
+        "WT-049"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-032",
+        "WT-033",
+        "WT-034",
+        "WT-035"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-032",
+        "WT-033",
+        "WT-034",
+        "WT-035"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-037"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-032",
+        "WT-033",
+        "WT-036",
+        "WT-037",
+        "WT-034",
+        "WT-035",
+        "WT-048",
+        "WT-049"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-033",
+        "WT-036",
+        "WT-037",
+        "WT-034",
+        "WT-035",
+        "WT-048",
+        "WT-049"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-06",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-033",
+        "WT-036",
+        "WT-037",
+        "WT-034",
+        "WT-035"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-041",
+        "WT-016",
+        "WT-017",
+        "WT-018",
+        "WT-042",
+        "WT-043",
+        "WT-020"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-041",
+        "WT-016",
+        "WT-017"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-041",
+        "WT-016",
+        "WT-017",
+        "WT-018",
+        "WT-042",
+        "WT-043"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-016",
+        "WT-017",
+        "WT-018",
+        "WT-042",
+        "WT-043",
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "tab",
+      "label": "タブ",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-041",
+        "WT-042",
+        "WT-016",
+        "WT-017",
+        "WT-018",
+        "WT-043",
+        "WT-020"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-041",
+        "WT-018",
+        "WT-016",
+        "WT-042",
+        "WT-043",
+        "WT-020"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-016",
+        "WT-017",
+        "WT-018",
+        "WT-042",
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-041",
+        "WT-042",
+        "WT-043",
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-020"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-07",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-041",
+        "WT-016",
+        "WT-017",
+        "WT-018",
+        "WT-042",
+        "WT-043",
+        "WT-020"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "tab",
+      "label": "タブ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "selection",
+      "label": "選択行",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-08",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-044",
+        "WT-045",
+        "WT-046",
+        "WT-047"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-071",
+        "WT-070"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-071",
+        "WT-070"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-071"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "selection",
+      "label": "選択行",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-071"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-071"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-09",
+      "key": "status",
+      "label": "処理状態",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "selection",
+      "label": "選択行",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-10",
+      "key": "status",
+      "label": "処理状態",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-051",
+        "WT-074",
+        "WT-021",
+        "WT-052"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-051",
+        "WT-074",
+        "WT-052"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-051",
+        "WT-074",
+        "WT-023",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "tab",
+      "label": "タブ",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-052",
+        "WT-051",
+        "WT-074",
+        "WT-021"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-051"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-051",
+        "WT-074",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "expanded",
+      "label": "展開",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-051",
+        "WT-074"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-051",
+        "WT-074",
+        "WT-023",
+        "WT-021",
+        "WT-052"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-023"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-11",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-051",
+        "WT-074",
+        "WT-023",
+        "WT-021",
+        "WT-052"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "selection",
+      "label": "選択行",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-072"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-12",
+      "key": "status",
+      "label": "処理状態",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-053",
+        "WT-054",
+        "WT-055",
+        "WT-056",
+        "WT-050"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-053",
+        "WT-054",
+        "WT-056"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-053",
+        "WT-054",
+        "WT-055",
+        "WT-050"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-053",
+        "WT-054"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-053",
+        "WT-054"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "selection",
+      "label": "選択行",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-053",
+        "WT-054",
+        "WT-055",
+        "WT-056",
+        "WT-050"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-050"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-13",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-053",
+        "WT-054",
+        "WT-055",
+        "WT-056"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-058",
+        "WT-059",
+        "WT-057",
+        "WT-061",
+        "WT-075",
+        "WT-011"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-058",
+        "WT-061",
+        "WT-075",
+        "WT-060"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "tab",
+      "label": "タブ",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-057",
+        "WT-061",
+        "WT-075",
+        "WT-060",
+        "WT-011"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "search",
+      "label": "検索",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-061",
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "sort",
+      "label": "並び順",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-075",
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "selection",
+      "label": "選択行",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-058",
+        "WT-061",
+        "WT-011"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "expanded",
+      "label": "展開",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-058",
+        "WT-059",
+        "WT-057",
+        "WT-061",
+        "WT-075",
+        "WT-060",
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-011"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-14",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-058",
+        "WT-059",
+        "WT-057",
+        "WT-061",
+        "WT-075",
+        "WT-060",
+        "WT-011"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-066",
+        "WT-065"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-066",
+        "WT-065"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-065"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "sort",
+      "label": "並び順",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-066"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "selection",
+      "label": "選択行",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-065"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-066",
+        "WT-065"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-15",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-066",
+        "WT-065"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-062",
+        "WT-063",
+        "WT-064",
+        "WT-021"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-062"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-062",
+        "WT-063",
+        "WT-064",
+        "WT-021"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "tab",
+      "label": "タブ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-062"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-062",
+        "WT-063",
+        "WT-064",
+        "WT-021"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-063",
+        "WT-064",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-16",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-062",
+        "WT-063",
+        "WT-064",
+        "WT-021"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-024",
+        "WT-069",
+        "WT-068",
+        "WT-008"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-024",
+        "WT-008"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-023"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-024",
+        "WT-023",
+        "WT-069",
+        "WT-068",
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-024",
+        "WT-023",
+        "WT-069"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-008"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-17",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-024",
+        "WT-023",
+        "WT-069",
+        "WT-068"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-029",
+        "WT-030",
+        "WT-031",
+        "WT-021"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-030"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-029",
+        "WT-030",
+        "WT-023",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "tab",
+      "label": "タブ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-029",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-029",
+        "WT-030",
+        "WT-031",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-029",
+        "WT-030",
+        "WT-031",
+        "WT-023",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-023"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-030",
+        "WT-021"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-18",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-029",
+        "WT-030",
+        "WT-031",
+        "WT-023",
+        "WT-021"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-015",
+        "WT-061",
+        "WT-057"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-015"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-015",
+        "WT-061"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "tab",
+      "label": "タブ",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-061",
+        "WT-057",
+        "WT-015"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-061"
+      ],
+      "rationale": "入口、復帰方式、スコープで異なる"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "sort",
+      "label": "並び順",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "page",
+      "label": "ページ",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-015"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-015"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "selection",
+      "label": "選択行",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-015",
+        "WT-061"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-026",
+        "WT-015",
+        "WT-061",
+        "WT-057"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-19",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-026",
+        "WT-015",
+        "WT-061",
+        "WT-057"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "organization",
+      "label": "事業所",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-067"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "member",
+      "label": "利用者・職員",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "date",
+      "label": "日・月・期間",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-067"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "origin",
+      "label": "元の業務",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "tab",
+      "label": "タブ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "search",
+      "label": "検索",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "filters",
+      "label": "フィルター",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-067"
+      ],
+      "rationale": "資料に明示された遷移のみ。権限・再取得・再描画時に限定。"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "sort",
+      "label": "並び順",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "page",
+      "label": "ページ",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "scroll",
+      "label": "スクロール",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "selection",
+      "label": "選択行",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "expanded",
+      "label": "展開",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "focus",
+      "label": "フォーカス",
+      "status": "not-restored",
+      "transitionIds": [
+        "WT-067"
+      ],
+      "rationale": "復帰後の一貫した復元契約が見つからない。ブラウザの一時復元なしと断定しない。"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "unsaved",
+      "label": "未保存入力",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "queue",
+      "label": "審査キュー",
+      "status": "unknown",
+      "transitionIds": [],
+      "rationale": "この経路の保持方法を確認できず"
+    },
+    {
+      "workflowId": "WF-20",
+      "key": "status",
+      "label": "処理状態",
+      "status": "conditional",
+      "transitionIds": [
+        "WT-067"
+      ],
+      "rationale": "処理結果は元データ再取得で確認。完了表示・候補版は別。"
+    }
+  ]
+}

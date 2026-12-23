@@ -1,0 +1,4466 @@
+{
+  "schemaVersion": "1.0.0",
+  "workflows": [
+    {
+      "id": "WF-01",
+      "title": "ログイン・再設定・所属確立",
+      "scope": "main",
+      "roles": [
+        "visitor",
+        "staff"
+      ],
+      "startCondition": "初回アクセス・失効・招待",
+      "objective": "ログイン・再設定・所属確立",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-APP",
+            "label": "事業所決定・アプリ入口"
+          },
+          {
+            "id": "WR-AUTH",
+            "label": "認証入口"
+          },
+          {
+            "id": "WR-FORGOT",
+            "label": "パスワード再設定の依頼"
+          },
+          {
+            "id": "WR-JOIN",
+            "label": "招待の受諾"
+          },
+          {
+            "id": "WR-REC",
+            "label": "記録の入口・候補選択"
+          },
+          {
+            "id": "WR-RECOVERY",
+            "label": "認証・アプリ復旧の独立ページ"
+          },
+          {
+            "id": "WR-RESET",
+            "label": "新しいパスワードの登録"
+          },
+          {
+            "id": "WR-SETUP",
+            "label": "初回設定・事業所作成・参加"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-001",
+            "from": "WR-AUTH",
+            "to": "WR-APP",
+            "trigger": "ログイン完了",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-002",
+            "from": "WR-AUTH",
+            "to": "WR-FORGOT",
+            "trigger": "パスワードを忘れた",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-003",
+            "from": "WR-FORGOT",
+            "to": "WR-RECOVERY",
+            "trigger": "回復メールのリンク",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-004",
+            "from": "WR-RECOVERY",
+            "to": "WR-RESET",
+            "trigger": "回復メール確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-005",
+            "from": "WR-RESET",
+            "to": "WR-AUTH",
+            "trigger": "新パスワード保存後",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-007",
+            "from": "WR-APP",
+            "to": "WR-SETUP",
+            "trigger": "未所属と確定",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-009",
+            "from": "WR-JOIN",
+            "to": "WR-SETUP",
+            "trigger": "有効な招待を今のセッションで開く",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-010",
+            "from": "WR-SETUP",
+            "to": "WR-APP",
+            "trigger": "セットアップの完了・続行",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-006",
+            "from": "WR-APP",
+            "to": "WR-REC",
+            "trigger": "所属が正常",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-008",
+            "from": "WR-APP",
+            "to": "WR-AUTH",
+            "trigger": "セッション失効",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-01-P1",
+            "step": 1,
+            "label": "起点の種類だけ保持",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "起点の種類だけ保持",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-01-P2",
+            "step": 2,
+            "label": "本人確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "本人確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-01-P3",
+            "step": 3,
+            "label": "所属を再検証",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "所属を再検証",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-01-P4",
+            "step": 4,
+            "label": "許可された安全な業務ホーム",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "許可された安全な業務ホーム",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-01-P5",
+            "step": 5,
+            "label": "元の操作をユーザーが再開",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元の操作をユーザーが再開",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-01-PE1",
+            "from": "WF-01-P1",
+            "to": "WF-01-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-01-PE2",
+            "from": "WF-01-P2",
+            "to": "WF-01-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-01-PE3",
+            "from": "WF-01-P3",
+            "to": "WF-01-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-01-PE4",
+            "from": "WF-01-P4",
+            "to": "WF-01-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "通信不明は未所属を意味しない。リンク期限や再認証が不明なら旧画面へ無条件復帰しない。"
+      ],
+      "currentSteps": [
+        "ログイン完了",
+        "パスワードを忘れた",
+        "回復メールのリンク",
+        "回復メール確認",
+        "新パスワード保存後",
+        "未所属と確定",
+        "有効な招待を今のセッションで開く",
+        "セットアップの完了・続行",
+        "所属が正常",
+        "セッション失効"
+      ],
+      "improvedSteps": [
+        "起点の種類だけ保持",
+        "本人確認",
+        "所属を再検証",
+        "許可された安全な業務ホーム",
+        "元の操作をユーザーが再開"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-01",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F10"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-ASTS"
+      ],
+      "previousAuditScreenIds": [
+        "S-APP",
+        "S-AUTH",
+        "S-FORGOT",
+        "S-JOIN",
+        "S-REC",
+        "S-RECOVERY",
+        "S-RESET",
+        "S-SETUP"
+      ]
+    },
+    {
+      "id": "WF-02",
+      "title": "提供記録の入力・保存・送信",
+      "scope": "main",
+      "roles": [
+        "staff"
+      ],
+      "startCondition": "今日の予定、直接利用者、下書きから開始",
+      "objective": "提供記録の入力・保存・送信",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-REC",
+            "label": "記録の入口・候補選択"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-012",
+            "from": "WR-REC",
+            "to": "WR-REC-FORM",
+            "trigger": "利用者／シフト／下書きから開く",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-019",
+            "from": "WR-REC-FORM",
+            "to": "WR-REC-FORM",
+            "trigger": "下書き／確認済みの変更保存",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-020",
+            "from": "WR-REC-FORM",
+            "to": "WR-REC",
+            "trigger": "記録を送信",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-023",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細を閉じる／破棄",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-073",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細で削除を確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-024",
+            "from": "WR-REC-FORM",
+            "to": "WR-REC-FORM",
+            "trigger": "版競合／保存失敗",
+            "state": "main-static",
+            "stepRole": "exception"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-02-P1",
+            "step": 1,
+            "label": "起点を固定enumで登録",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "起点を固定enumで登録",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-02-P2",
+            "step": 2,
+            "label": "詳細フォーム変更なし",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "詳細フォーム変更なし",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-02-P3",
+            "step": 3,
+            "label": "既存の送信確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "既存の送信確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-02-P4",
+            "step": 4,
+            "label": "最新の一覧を再取得し元業務ラベルを表示",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "最新の一覧を再取得し元業務ラベルを表示",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-02-P5",
+            "step": 5,
+            "label": "成功行を指示",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "成功行を指示",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-02-PE1",
+            "from": "WF-02-P1",
+            "to": "WF-02-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-02-PE2",
+            "from": "WF-02-P2",
+            "to": "WF-02-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-02-PE3",
+            "from": "WF-02-P3",
+            "to": "WF-02-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-02-PE4",
+            "from": "WF-02-P4",
+            "to": "WF-02-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "未保存は確認とサーバ自動保存。保存済みでない入力に対し、ブラウザBack・他タブはすべてを保証しない。"
+      ],
+      "currentSteps": [
+        "利用者／シフト／下書きから開く",
+        "下書き／確認済みの変更保存",
+        "記録を送信",
+        "詳細を閉じる／破棄",
+        "詳細で削除を確認",
+        "版競合／保存失敗"
+      ],
+      "improvedSteps": [
+        "起点を固定enumで登録",
+        "詳細フォーム変更なし",
+        "既存の送信確認",
+        "最新の一覧を再取得し元業務ラベルを表示",
+        "成功行を指示"
+      ],
+      "operationCounts": {
+        "currentMeasured": [
+          {
+            "evidenceId": "EV-RECORD-CANCEL",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "キャンセル"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-CANCEL",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "キャンセル"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-CONFLICT",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-CONFLICT",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-OFFLINE",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-OFFLINE",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          }
+        ],
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-02",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F02",
+        "WF-F06",
+        "WF-F07"
+      ],
+      "evidenceIds": [
+        "EV-RECORD-CANCEL",
+        "EV-RECORD-CONFLICT",
+        "EV-RECORD-OFFLINE",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-REC",
+        "S-REC-FORM"
+      ]
+    },
+    {
+      "id": "WF-03",
+      "title": "管理側の詳細承認・差戻し・復帰",
+      "scope": "main",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "startCondition": "帳票一覧、月・状態・対象を指定、またはシフト/通知から同一詳細へ",
+      "objective": "管理側の詳細承認・差戻し・復帰",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-EXPORT",
+            "label": "帳票・出力モード（同一路線）"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-026",
+            "from": "WR-REPORTS",
+            "to": "WR-REPORTS",
+            "trigger": "月・状態・絞込変更",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-014",
+            "from": "WR-REPORTS",
+            "to": "WR-REC-FORM",
+            "trigger": "管理者の帳票一覧から詳細",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-015",
+            "from": "WR-EXPORT",
+            "to": "WR-REC-FORM",
+            "trigger": "帳票出力ビューから詳細",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-021",
+            "from": "WR-REC-FORM",
+            "to": "WR-REPORTS",
+            "trigger": "詳細の承認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-022",
+            "from": "WR-REC-FORM",
+            "to": "WR-REPORTS",
+            "trigger": "承認済みを差し戻す",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-023",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細を閉じる／破棄",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-03-P1",
+            "step": 1,
+            "label": "元の一覧",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元の一覧",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-03-P2",
+            "step": 2,
+            "label": "対象詳細",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "対象詳細",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-03-P3",
+            "step": 3,
+            "label": "既存確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "既存確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-03-P4",
+            "step": 4,
+            "label": "コミット版の再照会",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "コミット版の再照会",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-03-P5",
+            "step": 5,
+            "label": "同じ業務・フィルタと完了行/次の行を提示",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ業務・フィルタと完了行/次の行を提示",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-03-PE1",
+            "from": "WF-03-P1",
+            "to": "WF-03-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-03-PE2",
+            "from": "WF-03-P2",
+            "to": "WF-03-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-03-PE3",
+            "from": "WF-03-P3",
+            "to": "WF-03-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-03-PE4",
+            "from": "WF-03-P4",
+            "to": "WF-03-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "正常/取消/差戻し/不明な失効/他者消失を分ける。承認直後に旧状態の詳細を対象にしない。"
+      ],
+      "currentSteps": [
+        "月・状態・絞込変更",
+        "管理者の帳票一覧から詳細",
+        "帳票出力ビューから詳細",
+        "詳細の承認",
+        "承認済みを差し戻す",
+        "詳細を閉じる／破棄"
+      ],
+      "improvedSteps": [
+        "元の一覧",
+        "対象詳細",
+        "既存確認",
+        "コミット版の再照会",
+        "同じ業務・フィルタと完了行/次の行を提示"
+      ],
+      "operationCounts": {
+        "currentMeasured": [
+          {
+            "evidenceId": "EV-RECORD-APPROVE",
+            "width": 390,
+            "routeChanges": 2,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-APPROVE",
+            "width": 1280,
+            "routeChanges": 2,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-REMAND",
+            "width": 390,
+            "routeChanges": 2,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を差し戻す",
+              "差し戻す"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-REMAND",
+            "width": 1280,
+            "routeChanges": 2,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を差し戻す",
+              "差し戻す"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-CANCEL",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "キャンセル"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-CANCEL",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "キャンセル"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-PERM",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-PERM",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-DELETED",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-DELETED",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          }
+        ],
+        "currentEstimate": {
+          "actionsToResume": 3,
+          "reselectedItems": 2
+        },
+        "improvedEstimate": {
+          "actionsToResume": 1,
+          "reselectedItems": 0
+        },
+        "savingEstimate": {
+          "actionsToResume": 2,
+          "reselectedItems": 2,
+          "scenario": "同じ月／タブの元業務に戻る明示操作のみ、承認・認可・入力は同じ。最短ケースや実導入での改善を表さない。"
+        }
+      },
+      "scoresRef": {
+        "workflowId": "WF-03",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F02",
+        "WF-F04"
+      ],
+      "evidenceIds": [
+        "EV-RECORD-APPROVE",
+        "EV-RECORD-REMAND",
+        "EV-RECORD-CANCEL",
+        "EV-RECORD-PERM",
+        "EV-RECORD-DELETED",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-EXPORT",
+        "S-REC-FORM",
+        "S-REPORTS"
+      ]
+    },
+    {
+      "id": "WF-04",
+      "title": "管理者の提供記録一括確認",
+      "scope": "main",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "startCondition": "対象フィルターと処理対象の版を選択",
+      "objective": "管理者の提供記録一括確認",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-DELETE-REQUEST",
+            "label": "記録削除依頼の確認"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-026",
+            "from": "WR-REPORTS",
+            "to": "WR-REPORTS",
+            "trigger": "月・状態・絞込変更",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-014",
+            "from": "WR-REPORTS",
+            "to": "WR-REC-FORM",
+            "trigger": "管理者の帳票一覧から詳細",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-023",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細を閉じる／破棄",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-027",
+            "from": "WR-REPORTS",
+            "to": "WR-REPORTS",
+            "trigger": "複数の承認・差戻し・削除",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-029",
+            "from": "WR-REPORTS",
+            "to": "WR-DELETE-REQUEST",
+            "trigger": "削除申請へ",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-04-P1",
+            "step": 1,
+            "label": "一覧の復元キー",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "一覧の復元キー",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-04-P2",
+            "step": 2,
+            "label": "候補キューと変更差分",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "候補キューと変更差分",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-04-P3",
+            "step": 3,
+            "label": "既存の一括確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "既存の一括確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-04-P4",
+            "step": 4,
+            "label": "処理結果を照会",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "処理結果を照会",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-04-P5",
+            "step": 5,
+            "label": "表示条件を満たす次対象のみ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "表示条件を満たす次対象のみ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-04-PE1",
+            "from": "WF-04-P1",
+            "to": "WF-04-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-04-PE2",
+            "from": "WF-04-P2",
+            "to": "WF-04-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-04-PE3",
+            "from": "WF-04-P3",
+            "to": "WF-04-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-04-PE4",
+            "from": "WF-04-P4",
+            "to": "WF-04-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "確定済み削除を拒否、確認前の再検査、確認中に版/範囲が変わると停止。"
+      ],
+      "currentSteps": [
+        "月・状態・絞込変更",
+        "管理者の帳票一覧から詳細",
+        "詳細を閉じる／破棄",
+        "複数の承認・差戻し・削除",
+        "削除申請へ"
+      ],
+      "improvedSteps": [
+        "一覧の復元キー",
+        "候補キューと変更差分",
+        "既存の一括確認",
+        "処理結果を照会",
+        "表示条件を満たす次対象のみ"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-04",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F02",
+        "WF-F04",
+        "WF-F11"
+      ],
+      "evidenceIds": [
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-DELETE-REQUEST",
+        "S-REC-FORM",
+        "S-REPORTS"
+      ]
+    },
+    {
+      "id": "WF-05",
+      "title": "AI取込後の確認・修正・部分失敗",
+      "scope": "main",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "startCondition": "ファイル選択またはAI由来確認待ちから",
+      "objective": "AI取込後の確認・修正・部分失敗",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-AI",
+            "label": "AI送信・要確認"
+          },
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-IMPORT",
+            "label": "AI一括取込"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-028",
+            "from": "WR-REPORTS",
+            "to": "WR-AI",
+            "trigger": "AI由来の承認待ちへの確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-039",
+            "from": "WR-IMPORT",
+            "to": "WR-IMPORT",
+            "trigger": "ファイル→修正→選択保存",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-040",
+            "from": "WR-AI",
+            "to": "WR-AI",
+            "trigger": "記録確認と意思決定",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-038",
+            "from": "WR-IMPORT",
+            "to": "WR-BROWSER",
+            "trigger": "取込途中で閉じる",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-05-P1",
+            "step": 1,
+            "label": "成功済と未処理の固定リスト",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "成功済と未処理の固定リスト",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-05-P2",
+            "step": 2,
+            "label": "失敗の該当行を再開",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "失敗の該当行を再開",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-05-P3",
+            "step": 3,
+            "label": "保護された下書き",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "保護された下書き",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-05-P4",
+            "step": 4,
+            "label": "同じ一覧へフォーカス復帰",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ一覧へフォーカス復帰",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-05-PE1",
+            "from": "WF-05-P1",
+            "to": "WF-05-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-05-PE2",
+            "from": "WF-05-P2",
+            "to": "WF-05-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-05-PE3",
+            "from": "WF-05-P3",
+            "to": "WF-05-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "AI原本/候補/保存済みを区別。失敗行以外を再送しない。直接アクセス・ブラウザBackは実ルート未試験。"
+      ],
+      "currentSteps": [
+        "AI由来の承認待ちへの確認",
+        "ファイル→修正→選択保存",
+        "記録確認と意思決定",
+        "取込途中で閉じる"
+      ],
+      "improvedSteps": [
+        "成功済と未処理の固定リスト",
+        "失敗の該当行を再開",
+        "保護された下書き",
+        "同じ一覧へフォーカス復帰"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-05",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F03",
+        "WF-F07"
+      ],
+      "evidenceIds": [
+        "EV-SB-IMPORT",
+        "EV-SB-IMPORT-FAIL",
+        "EV-SB-PARTIAL",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-AI",
+        "S-IMPORT",
+        "S-REPORTS"
+      ]
+    },
+    {
+      "id": "WF-06",
+      "title": "MCP記録変更の原本確認・再審査",
+      "scope": "main",
+      "roles": [
+        "reviewer",
+        "staff"
+      ],
+      "startCondition": "MCP候補リンクまたは保存した訂正案一覧",
+      "objective": "MCP記録変更の原本確認・再審査",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-APP",
+            "label": "事業所決定・アプリ入口"
+          },
+          {
+            "id": "WR-CORRECT",
+            "label": "MCP記録訂正の確認"
+          },
+          {
+            "id": "WR-CORRECT-LIST",
+            "label": "保存した訂正案"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          },
+          {
+            "id": "WR-TRANSITION",
+            "label": "MCP単件承認・差戻しの確認"
+          },
+          {
+            "id": "WR-TRANSITION-BATCH",
+            "label": "MCP一括承認・差戻しの確認"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-032",
+            "from": "WR-REPORTS",
+            "to": "WR-CORRECT-LIST",
+            "trigger": "保存した訂正案の一覧",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-033",
+            "from": "WR-CORRECT-LIST",
+            "to": "WR-CORRECT",
+            "trigger": "訂正案の差分確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-036",
+            "from": "WR-TRANSITION",
+            "to": "WR-REC-FORM",
+            "trigger": "MCP承認候補から原本記録",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-037",
+            "from": "WR-TRANSITION-BATCH",
+            "to": "WR-REC-FORM",
+            "trigger": "MCP一括候補から1記録",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-034",
+            "from": "WR-CORRECT",
+            "to": "WR-CORRECT-LIST",
+            "trigger": "保存した訂正案を確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-035",
+            "from": "WR-CORRECT",
+            "to": "WR-APP",
+            "trigger": "戻ると表示されたリンク",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-048",
+            "from": "WR-TRANSITION",
+            "to": "WR-APP",
+            "trigger": "記録承認候補の「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-049",
+            "from": "WR-TRANSITION-BATCH",
+            "to": "WR-APP",
+            "trigger": "一括承認候補の「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-06-P1",
+            "step": 1,
+            "label": "MCP候補",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "MCP候補",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-06-P2",
+            "step": 2,
+            "label": "安全な読取原本パネル",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "安全な読取原本パネル",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-06-P3",
+            "step": 3,
+            "label": "同じ候補へ戻る",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ候補へ戻る",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-06-P4",
+            "step": 4,
+            "label": "版再照会・競合解消",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "版再照会・競合解消",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-06-P5",
+            "step": 5,
+            "label": "既存確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "既存確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-06-P6",
+            "step": 6,
+            "label": "元の候補一覧/次候補",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元の候補一覧/次候補",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-06-PE1",
+            "from": "WF-06-P1",
+            "to": "WF-06-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-06-PE2",
+            "from": "WF-06-P2",
+            "to": "WF-06-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-06-PE3",
+            "from": "WF-06-P3",
+            "to": "WF-06-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-06-PE4",
+            "from": "WF-06-P4",
+            "to": "WF-06-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-06-PE5",
+            "from": "WF-06-P5",
+            "to": "WF-06-P6",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "直接開いた候補と一覧から開いた候補を区別。原本編集とMCP候補を別versionとして再照会。"
+      ],
+      "currentSteps": [
+        "保存した訂正案の一覧",
+        "訂正案の差分確認",
+        "MCP承認候補から原本記録",
+        "MCP一括候補から1記録",
+        "保存した訂正案を確認",
+        "戻ると表示されたリンク",
+        "記録承認候補の「戻る」",
+        "一括承認候補の「戻る」"
+      ],
+      "improvedSteps": [
+        "MCP候補",
+        "安全な読取原本パネル",
+        "同じ候補へ戻る",
+        "版再照会・競合解消",
+        "既存確認",
+        "元の候補一覧/次候補"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": {
+          "actionsToResume": 3,
+          "reselectedItems": 1
+        },
+        "improvedEstimate": {
+          "actionsToResume": 1,
+          "reselectedItems": 0
+        },
+        "savingEstimate": {
+          "actionsToResume": 2,
+          "reselectedItems": 1,
+          "scenario": "同じ月／タブの元業務に戻る明示操作のみ、承認・認可・入力は同じ。最短ケースや実導入での改善を表さない。"
+        }
+      },
+      "scoresRef": {
+        "workflowId": "WF-06",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F03",
+        "WF-F04",
+        "WF-F06"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-ASTS"
+      ],
+      "previousAuditScreenIds": [
+        "S-APP",
+        "S-CORRECT",
+        "S-CORRECT-LIST",
+        "S-REC-FORM",
+        "S-REPORTS",
+        "S-TRANSITION",
+        "S-TRANSITION-BATCH"
+      ]
+    },
+    {
+      "id": "WF-07",
+      "title": "シフト確認・登録・変更・取消",
+      "scope": "main",
+      "roles": [
+        "staff",
+        "shift-admin"
+      ],
+      "startCondition": "自シフトまたは管理カレンダー・月と担当を指定",
+      "objective": "シフト確認・登録・変更・取消",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-MY-SHIFTS",
+            "label": "自分のシフト"
+          },
+          {
+            "id": "WR-REC",
+            "label": "記録の入口・候補選択"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          },
+          {
+            "id": "WR-SETTINGS",
+            "label": "事業所設定・連携"
+          },
+          {
+            "id": "WR-SHIFTS",
+            "label": "シフト管理・パターン"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-041",
+            "from": "WR-SHIFTS",
+            "to": "WR-SHIFTS",
+            "trigger": "登録・変更・取消",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-016",
+            "from": "WR-SHIFTS",
+            "to": "WR-REC-FORM",
+            "trigger": "管理シフトの区間から記録作成",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-017",
+            "from": "WR-MY-SHIFTS",
+            "to": "WR-REC-FORM",
+            "trigger": "自分のシフトから記録",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-018",
+            "from": "WR-MY-SHIFTS",
+            "to": "WR-REPORTS",
+            "trigger": "シフトに紐づく提供記録を参照",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-042",
+            "from": "WR-SHIFTS",
+            "to": "WR-SETTINGS",
+            "trigger": "勤務・記録ルールを開く",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-043",
+            "from": "WR-SHIFTS",
+            "to": "WR-MY-SHIFTS",
+            "trigger": "全員表示権限なし",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-020",
+            "from": "WR-REC-FORM",
+            "to": "WR-REC",
+            "trigger": "記録を送信",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-07-P1",
+            "step": 1,
+            "label": "月/職員の見え方を復元",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "月/職員の見え方を復元",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-07-P2",
+            "step": 2,
+            "label": "単純な編集は同一モーダル",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "単純な編集は同一モーダル",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-07-P3",
+            "step": 3,
+            "label": "別業務はorigin明示",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "別業務はorigin明示",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-07-P4",
+            "step": 4,
+            "label": "保存後の対象だけ再取得",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "保存後の対象だけ再取得",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-07-PE1",
+            "from": "WF-07-P1",
+            "to": "WF-07-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-07-PE2",
+            "from": "WF-07-P2",
+            "to": "WF-07-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-07-PE3",
+            "from": "WF-07-P3",
+            "to": "WF-07-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "権限不足は自分のシフトへ、自シフト取消済みは記録に進まない、カレンダー外の取得失敗は別状態。"
+      ],
+      "currentSteps": [
+        "登録・変更・取消",
+        "管理シフトの区間から記録作成",
+        "自分のシフトから記録",
+        "シフトに紐づく提供記録を参照",
+        "勤務・記録ルールを開く",
+        "全員表示権限なし",
+        "記録を送信"
+      ],
+      "improvedSteps": [
+        "月/職員の見え方を復元",
+        "単純な編集は同一モーダル",
+        "別業務はorigin明示",
+        "保存後の対象だけ再取得"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-07",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F02",
+        "WF-F08"
+      ],
+      "evidenceIds": [
+        "EV-SB-SHIFT-CANCEL",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-MY-SHIFTS",
+        "S-REC",
+        "S-REC-FORM",
+        "S-REPORTS",
+        "S-SETTINGS",
+        "S-SHIFTS"
+      ]
+    },
+    {
+      "id": "WF-08",
+      "title": "MCPシフト予定の確認・一括・取消",
+      "scope": "main",
+      "roles": [
+        "shift-admin",
+        "reviewer"
+      ],
+      "startCondition": "候補の専用リンクを開く",
+      "objective": "MCPシフト予定の確認・一括・取消",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-APP",
+            "label": "事業所決定・アプリ入口"
+          },
+          {
+            "id": "WR-SHIFT-BATCH",
+            "label": "MCPシフト一括変更の確認"
+          },
+          {
+            "id": "WR-SHIFT-CANCEL",
+            "label": "MCPシフト取消・論理削除の確認"
+          },
+          {
+            "id": "WR-SHIFT-CREATE",
+            "label": "MCPシフト登録の確認"
+          },
+          {
+            "id": "WR-SHIFT-UPDATE",
+            "label": "MCPシフト単件更新の確認"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-044",
+            "from": "WR-SHIFT-CREATE",
+            "to": "WR-APP",
+            "trigger": "候補を確認後に「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-045",
+            "from": "WR-SHIFT-UPDATE",
+            "to": "WR-APP",
+            "trigger": "変更候補後に「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-046",
+            "from": "WR-SHIFT-CANCEL",
+            "to": "WR-APP",
+            "trigger": "取消候補後に「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-047",
+            "from": "WR-SHIFT-BATCH",
+            "to": "WR-APP",
+            "trigger": "一括変更候補後に「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-08-P1",
+            "step": 1,
+            "label": "候補の元の日付と担当を明示",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "候補の元の日付と担当を明示",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-08-P2",
+            "step": 2,
+            "label": "予定を同一作業内で比較",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "予定を同一作業内で比較",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-08-P3",
+            "step": 3,
+            "label": "確認完了",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "確認完了",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-08-P4",
+            "step": 4,
+            "label": "元の管理日付か候補一覧へ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元の管理日付か候補一覧へ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-08-PE1",
+            "from": "WF-08-P1",
+            "to": "WF-08-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-08-PE2",
+            "from": "WF-08-P2",
+            "to": "WF-08-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-08-PE3",
+            "from": "WF-08-P3",
+            "to": "WF-08-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "版競合/失効/取消は更新停止。候補以外の記録を勝手に読み込まない。"
+      ],
+      "currentSteps": [
+        "候補を確認後に「戻る」",
+        "変更候補後に「戻る」",
+        "取消候補後に「戻る」",
+        "一括変更候補後に「戻る」"
+      ],
+      "improvedSteps": [
+        "候補の元の日付と担当を明示",
+        "予定を同一作業内で比較",
+        "確認完了",
+        "元の管理日付か候補一覧へ"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-08",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F03",
+        "WF-F04"
+      ],
+      "evidenceIds": [
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-APP",
+        "S-SHIFT-BATCH",
+        "S-SHIFT-CANCEL",
+        "S-SHIFT-CREATE",
+        "S-SHIFT-UPDATE"
+      ]
+    },
+    {
+      "id": "WF-09",
+      "title": "本人勤怠訂正申請→審査→解消",
+      "scope": "draft",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "startCondition": "#513/#504の開発中候補、別PRを区別",
+      "objective": "本人勤怠訂正申請→審査→解消",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-D-CORRECTION",
+            "label": "本人の訂正申請"
+          },
+          {
+            "id": "WR-D-FRESH",
+            "label": "本人月の表示状態照合"
+          },
+          {
+            "id": "WR-D-REVIEW",
+            "label": "訂正の審査"
+          },
+          {
+            "id": "WR-D-SELF",
+            "label": "マイ勤怠・申請"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-071",
+            "from": "WR-D-CORRECTION",
+            "to": "WR-D-REVIEW",
+            "trigger": "申請を見る→審査画面（別候補の提案構造）",
+            "state": "candidate-or-proposal-not-runtime",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-070",
+            "from": "WR-D-SELF",
+            "to": "WR-D-FRESH",
+            "trigger": "本人月と根拠版確認の別入口",
+            "state": "candidate-or-proposal-not-runtime",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-09-P1",
+            "step": 1,
+            "label": "本人月から申請",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "本人月から申請",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-09-P2",
+            "step": 2,
+            "label": "審査キュー",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "審査キュー",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-09-P3",
+            "step": 3,
+            "label": "古い版を差分確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "古い版を差分確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-09-P4",
+            "step": 4,
+            "label": "保留を明示",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "保留を明示",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-09-P5",
+            "step": 5,
+            "label": "再申請/承認が済めば同じ月へ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "再申請/承認が済めば同じ月へ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-09-PE1",
+            "from": "WF-09-P1",
+            "to": "WF-09-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-09-PE2",
+            "from": "WF-09-P2",
+            "to": "WF-09-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-09-PE3",
+            "from": "WF-09-P3",
+            "to": "WF-09-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-09-PE4",
+            "from": "WF-09-P4",
+            "to": "WF-09-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "競合時は旧版更新を拒否。正式の候補配置、承認済みデータ、本人/期限の実運用不明。"
+      ],
+      "currentSteps": [
+        "申請を見る→審査画面（別候補の提案構造）",
+        "本人月と根拠版確認の別入口"
+      ],
+      "improvedSteps": [
+        "本人月から申請",
+        "審査キュー",
+        "古い版を差分確認",
+        "保留を明示",
+        "再申請/承認が済めば同じ月へ"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-09",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F12"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-UX531-DRAFT"
+      ],
+      "previousAuditScreenIds": [
+        "D-CORRECTION",
+        "D-FRESH",
+        "D-REVIEW",
+        "D-SELF"
+      ]
+    },
+    {
+      "id": "WF-10",
+      "title": "月次締め前確認→保留解消→元月",
+      "scope": "fixture",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "startCondition": "開発中の締め前確認UI（既存mainへ接続なし）",
+      "objective": "月次締め前確認→保留解消→元月",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-D-PAYROLL",
+            "label": "給与試算ワークスペース"
+          },
+          {
+            "id": "WR-G-CLOSE",
+            "label": "締め前確認（合成パネルのみ）"
+          }
+        ],
+        "edges": [],
+        "notEstablished": true
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-10-P1",
+            "step": 1,
+            "label": "月次の承認済み版を固定",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "月次の承認済み版を固定",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-10-P2",
+            "step": 2,
+            "label": "保留理由の行",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "保留理由の行",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-10-P3",
+            "step": 3,
+            "label": "対象原本読取",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "対象原本読取",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-10-P4",
+            "step": 4,
+            "label": "独立承認を別確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "独立承認を別確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-10-P5",
+            "step": 5,
+            "label": "再集計・元月へ戻る",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "再集計・元月へ戻る",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-10-P6",
+            "step": 6,
+            "label": "次の保留",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "次の保留",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-10-PE1",
+            "from": "WF-10-P1",
+            "to": "WF-10-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-10-PE2",
+            "from": "WF-10-P2",
+            "to": "WF-10-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-10-PE3",
+            "from": "WF-10-P3",
+            "to": "WF-10-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-10-PE4",
+            "from": "WF-10-P4",
+            "to": "WF-10-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-10-PE5",
+            "from": "WF-10-P5",
+            "to": "WF-10-P6",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "合成の締め候補→職員→提供記録→承認→復帰は現行運用を表さない。正式計算・出力は不可。"
+      ],
+      "currentSteps": [],
+      "improvedSteps": [
+        "月次の承認済み版を固定",
+        "保留理由の行",
+        "対象原本読取",
+        "独立承認を別確認",
+        "再集計・元月へ戻る",
+        "次の保留"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-10",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F13"
+      ],
+      "evidenceIds": [
+        "EV-UX531-DRAFT"
+      ],
+      "previousAuditScreenIds": [
+        "D-PAYROLL",
+        "G-CLOSE"
+      ]
+    },
+    {
+      "id": "WF-11",
+      "title": "時間外・統計・差異→帳票→戻る",
+      "scope": "main",
+      "roles": [
+        "org-admin",
+        "reviewer"
+      ],
+      "startCondition": "統計の対象月・タブを切替",
+      "objective": "時間外・統計・差異→帳票→戻る",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          },
+          {
+            "id": "WR-SHIFTS",
+            "label": "シフト管理・パターン"
+          },
+          {
+            "id": "WR-STATS",
+            "label": "統計・予実・割増の参考値"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-051",
+            "from": "WR-STATS",
+            "to": "WR-REC-FORM",
+            "trigger": "差異から提供記録を確認／作成",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-074",
+            "from": "WR-STATS",
+            "to": "WR-SHIFTS",
+            "trigger": "差異の元シフトを確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-023",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細を閉じる／破棄",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-021",
+            "from": "WR-REC-FORM",
+            "to": "WR-REPORTS",
+            "trigger": "詳細の承認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-052",
+            "from": "WR-STATS",
+            "to": "WR-STATS",
+            "trigger": "統計取得エラー後の再試行",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-11-P1",
+            "step": 1,
+            "label": "月/タブ/選択行を復元",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "月/タブ/選択行を復元",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-11-P2",
+            "step": 2,
+            "label": "取得中も一部の操作を維持",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "取得中も一部の操作を維持",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-11-P3",
+            "step": 3,
+            "label": "差異から帳票",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "差異から帳票",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-11-P4",
+            "step": 4,
+            "label": "元タブ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元タブ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-11-P5",
+            "step": 5,
+            "label": "再取得して旧CSVを停止",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "再取得して旧CSVを停止",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-11-PE1",
+            "from": "WF-11-P1",
+            "to": "WF-11-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-11-PE2",
+            "from": "WF-11-P2",
+            "to": "WF-11-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-11-PE3",
+            "from": "WF-11-P3",
+            "to": "WF-11-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-11-PE4",
+            "from": "WF-11-P4",
+            "to": "WF-11-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "取得エラーの間だけ月・タブが消える。対象結果エラーは0扱いしない。"
+      ],
+      "currentSteps": [
+        "差異から提供記録を確認／作成",
+        "差異の元シフトを確認",
+        "詳細を閉じる／破棄",
+        "詳細の承認",
+        "統計取得エラー後の再試行"
+      ],
+      "improvedSteps": [
+        "月/タブ/選択行を復元",
+        "取得中も一部の操作を維持",
+        "差異から帳票",
+        "元タブ",
+        "再取得して旧CSVを停止"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-11",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F02",
+        "WF-F05"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-UX531-STAT"
+      ],
+      "previousAuditScreenIds": [
+        "S-REC-FORM",
+        "S-REPORTS",
+        "S-SHIFTS",
+        "S-STATS"
+      ]
+    },
+    {
+      "id": "WF-12",
+      "title": "給与試算の根拠確認・締めへの引継ぎ",
+      "scope": "draft",
+      "roles": [
+        "payroll-preview-reviewer"
+      ],
+      "startCondition": "#496の新規Draft、既定OFF",
+      "objective": "給与試算の根拠確認・締めへの引継ぎ",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-D-PAYROLL",
+            "label": "給与試算ワークスペース"
+          },
+          {
+            "id": "WR-G-CLOSE",
+            "label": "締め前確認（合成パネルのみ）"
+          }
+        ],
+        "edges": []
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-12-P1",
+            "step": 1,
+            "label": "試算対象を限定",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "試算対象を限定",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-12-P2",
+            "step": 2,
+            "label": "根拠版/原本のみ関連読取",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "根拠版/原本のみ関連読取",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-12-P3",
+            "step": 3,
+            "label": "同じ月の試算へ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ月の試算へ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-12-P4",
+            "step": 4,
+            "label": "正式は別権限、手動確認、原子的最終照合",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "正式は別権限、手動確認、原子的最終照合",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-12-PE1",
+            "from": "WF-12-P1",
+            "to": "WF-12-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-12-PE2",
+            "from": "WF-12-P2",
+            "to": "WF-12-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-12-PE3",
+            "from": "WF-12-P3",
+            "to": "WF-12-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "試算と正式結果を混同しない。権限・根拠版の検証用UI、実給与未接続。"
+      ],
+      "currentSteps": [],
+      "improvedSteps": [
+        "試算対象を限定",
+        "根拠版/原本のみ関連読取",
+        "同じ月の試算へ",
+        "正式は別権限、手動確認、原子的最終照合"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-12",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F13"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-UX531-DRAFT"
+      ],
+      "previousAuditScreenIds": [
+        "D-PAYROLL",
+        "G-CLOSE"
+      ]
+    },
+    {
+      "id": "WF-13",
+      "title": "利用者と職員のマスタ管理",
+      "scope": "main",
+      "roles": [
+        "org-admin"
+      ],
+      "startCondition": "利用者一覧または職員一覧から",
+      "objective": "利用者と職員のマスタ管理",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-APP",
+            "label": "事業所決定・アプリ入口"
+          },
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-CLIENT",
+            "label": "利用者別の担当・設定"
+          },
+          {
+            "id": "WR-CLIENTS",
+            "label": "利用者管理"
+          },
+          {
+            "id": "WR-MASTER",
+            "label": "MCPマスタ変更の確認"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-053",
+            "from": "WR-CLIENTS",
+            "to": "WR-CLIENT",
+            "trigger": "既存利用者の詳細を開く",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-054",
+            "from": "WR-CLIENTS",
+            "to": "WR-CLIENT",
+            "trigger": "作成後の初期設定",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-055",
+            "from": "WR-CLIENT",
+            "to": "WR-BROWSER",
+            "trigger": "利用者設定の矢印",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-056",
+            "from": "WR-CLIENT",
+            "to": "WR-CLIENT",
+            "trigger": "初期設定の完了",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-050",
+            "from": "WR-MASTER",
+            "to": "WR-APP",
+            "trigger": "マスタ変更候補の「戻る」",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-13-P1",
+            "step": 1,
+            "label": "一覧項目と検索を保持",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "一覧項目と検索を保持",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-13-P2",
+            "step": 2,
+            "label": "詳細",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "詳細",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-13-P3",
+            "step": 3,
+            "label": "保存結果/更新版を読み戻し",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "保存結果/更新版を読み戻し",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-13-P4",
+            "step": 4,
+            "label": "同じ利用者または安全な一覧へ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ利用者または安全な一覧へ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-13-PE1",
+            "from": "WF-13-P1",
+            "to": "WF-13-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-13-PE2",
+            "from": "WF-13-P2",
+            "to": "WF-13-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-13-PE3",
+            "from": "WF-13-P3",
+            "to": "WF-13-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "詳細へ直接進めるが復帰先は履歴。管理母集団と現在の所属の照合、古いデータの再利用なし。"
+      ],
+      "currentSteps": [
+        "既存利用者の詳細を開く",
+        "作成後の初期設定",
+        "利用者設定の矢印",
+        "初期設定の完了",
+        "マスタ変更候補の「戻る」"
+      ],
+      "improvedSteps": [
+        "一覧項目と検索を保持",
+        "詳細",
+        "保存結果/更新版を読み戻し",
+        "同じ利用者または安全な一覧へ"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-13",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F02",
+        "WF-F03",
+        "WF-F11"
+      ],
+      "evidenceIds": [
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-APP",
+        "S-CLIENT",
+        "S-CLIENTS",
+        "S-MASTER"
+      ]
+    },
+    {
+      "id": "WF-14",
+      "title": "アカウント・専用ロール・設定",
+      "scope": "main",
+      "roles": [
+        "org-admin",
+        "owner",
+        "staff"
+      ],
+      "startCondition": "アカウント一覧、タブ指定、再認証",
+      "objective": "アカウント・専用ロール・設定",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-ACCOUNTS",
+            "label": "アカウント・権限管理"
+          },
+          {
+            "id": "WR-APP",
+            "label": "事業所決定・アプリ入口"
+          },
+          {
+            "id": "WR-AUTH",
+            "label": "認証入口"
+          },
+          {
+            "id": "WR-EXPORT",
+            "label": "帳票・出力モード（同一路線）"
+          },
+          {
+            "id": "WR-EXTERNAL-AUTH",
+            "label": "外部認証（個別サービスへの現行動線だけ）"
+          },
+          {
+            "id": "WR-PROFILE",
+            "label": "個人アカウント設定"
+          },
+          {
+            "id": "WR-ROLES",
+            "label": "役割・権限管理"
+          },
+          {
+            "id": "WR-SETTINGS",
+            "label": "事業所設定・連携"
+          },
+          {
+            "id": "WR-SHELL",
+            "label": "共通ヘッダー・ナビゲーション"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-058",
+            "from": "WR-ACCOUNTS",
+            "to": "WR-ACCOUNTS",
+            "trigger": "管理者指定の確認・再認証",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-059",
+            "from": "WR-ROLES",
+            "to": "WR-ROLES",
+            "trigger": "既存ロールの変更",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-057",
+            "from": "WR-SETTINGS",
+            "to": "WR-SETTINGS",
+            "trigger": "設定タブを切替",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-061",
+            "from": "WR-EXPORT",
+            "to": "WR-SETTINGS",
+            "trigger": "帳票出力先の設定",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-075",
+            "from": "WR-SETTINGS",
+            "to": "WR-EXTERNAL-AUTH",
+            "trigger": "連携・再認証",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-060",
+            "from": "WR-PROFILE",
+            "to": "WR-AUTH",
+            "trigger": "アドレス変更後のセッション処理",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-011",
+            "from": "WR-SHELL",
+            "to": "WR-APP",
+            "trigger": "事業所の切替",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-14-P1",
+            "step": 1,
+            "label": "同じ操作と対象を確認",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ操作と対象を確認",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-14-P2",
+            "step": 2,
+            "label": "再認証",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "再認証",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-14-P3",
+            "step": 3,
+            "label": "範囲と直前版を再検証",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "範囲と直前版を再検証",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-14-P4",
+            "step": 4,
+            "label": "完了した操作、元一覧とロールの表示を更新",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "完了した操作、元一覧とロールの表示を更新",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-14-PE1",
+            "from": "WF-14-P1",
+            "to": "WF-14-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-14-PE2",
+            "from": "WF-14-P2",
+            "to": "WF-14-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-14-PE3",
+            "from": "WF-14-P3",
+            "to": "WF-14-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "権限付与・剥奪は承認材料を再取得。失効前フォームを再送しない。別事業所の作業状態は破棄。"
+      ],
+      "currentSteps": [
+        "管理者指定の確認・再認証",
+        "既存ロールの変更",
+        "設定タブを切替",
+        "帳票出力先の設定",
+        "連携・再認証",
+        "アドレス変更後のセッション処理",
+        "事業所の切替"
+      ],
+      "improvedSteps": [
+        "同じ操作と対象を確認",
+        "再認証",
+        "範囲と直前版を再検証",
+        "完了した操作、元一覧とロールの表示を更新"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-14",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F02",
+        "WF-F10"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-ASTS"
+      ],
+      "previousAuditScreenIds": [
+        "S-ACCOUNTS",
+        "S-APP",
+        "S-AUTH",
+        "S-EXPORT",
+        "S-PROFILE",
+        "S-ROLES",
+        "S-SETTINGS",
+        "S-SHELL"
+      ]
+    },
+    {
+      "id": "WF-15",
+      "title": "監査ログ・バックアップの詳細確認",
+      "scope": "main",
+      "roles": [
+        "audit-reviewer",
+        "owner"
+      ],
+      "startCondition": "期間・監査種別またはバックアップ世代を絞込",
+      "objective": "監査ログ・バックアップの詳細確認",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BACKUP",
+            "label": "バックアップ閲覧と保全状態"
+          },
+          {
+            "id": "WR-LOGS",
+            "label": "ログ・監査の閲覧"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-066",
+            "from": "WR-LOGS",
+            "to": "WR-LOGS",
+            "trigger": "期間・並び替え・CSV",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-065",
+            "from": "WR-BACKUP",
+            "to": "WR-BACKUP",
+            "trigger": "選択したバックアップ記録の詳細",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-15-P1",
+            "step": 1,
+            "label": "バックアップ内同じ位置へ戻る",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "バックアップ内同じ位置へ戻る",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-15-P2",
+            "step": 2,
+            "label": "幅に合わせ明示詳細ボタン",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "幅に合わせ明示詳細ボタン",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-15-P3",
+            "step": 3,
+            "label": "閉じた後に元ボタンまたは隣の行へ",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "閉じた後に元ボタンまたは隣の行へ",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-15-PE1",
+            "from": "WF-15-P1",
+            "to": "WF-15-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-15-PE2",
+            "from": "WF-15-P2",
+            "to": "WF-15-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "バックアップ詳細は狭幅keyboard経路の確認済み欠落あり。実データ・復元・スケジュールは対象外。"
+      ],
+      "currentSteps": [
+        "期間・並び替え・CSV",
+        "選択したバックアップ記録の詳細"
+      ],
+      "improvedSteps": [
+        "バックアップ内同じ位置へ戻る",
+        "幅に合わせ明示詳細ボタン",
+        "閉じた後に元ボタンまたは隣の行へ"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-15",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F09"
+      ],
+      "evidenceIds": [
+        "EV-SB-BACKUP-RETRY",
+        "EV-UX531-BACKUP",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-BACKUP",
+        "S-LOGS"
+      ]
+    },
+    {
+      "id": "WF-16",
+      "title": "通知→作業→元の通知",
+      "scope": "main",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "startCondition": "同画面通知ポップオーバーから対象業務を開く",
+      "objective": "通知→作業→元の通知",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-EXACT-NOTICE-TARGET",
+            "label": "通知の条件付き遷移先"
+          },
+          {
+            "id": "WR-NOTICES",
+            "label": "共通通知パネル"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          },
+          {
+            "id": "WR-SHELL",
+            "label": "共通ヘッダー・ナビゲーション"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-062",
+            "from": "WR-SHELL",
+            "to": "WR-NOTICES",
+            "trigger": "通知を開く",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-063",
+            "from": "WR-NOTICES",
+            "to": "WR-EXACT-NOTICE-TARGET",
+            "trigger": "通知から業務へ",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-064",
+            "from": "WR-EXACT-NOTICE-TARGET",
+            "to": "WR-BROWSER",
+            "trigger": "通知への復帰",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-021",
+            "from": "WR-REC-FORM",
+            "to": "WR-REPORTS",
+            "trigger": "詳細の承認",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-16-P1",
+            "step": 1,
+            "label": "元業務の一時値を保存",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元業務の一時値を保存",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-16-P2",
+            "step": 2,
+            "label": "対象へ安全に遷移",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "対象へ安全に遷移",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-16-P3",
+            "step": 3,
+            "label": "操作後は同じ通知と最新状態を提示（既読/業務完了別）",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "操作後は同じ通知と最新状態を提示（既読/業務完了別）",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-16-PE1",
+            "from": "WF-16-P1",
+            "to": "WF-16-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-16-PE2",
+            "from": "WF-16-P2",
+            "to": "WF-16-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "既読化が先に成立し、行き先や所属読込失敗が後に起こる。読む行為と完了判定は別。"
+      ],
+      "currentSteps": [
+        "通知を開く",
+        "通知から業務へ",
+        "通知への復帰",
+        "詳細の承認"
+      ],
+      "improvedSteps": [
+        "元業務の一時値を保存",
+        "対象へ安全に遷移",
+        "操作後は同じ通知と最新状態を提示（既読/業務完了別）"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": {
+          "actionsToResume": 2,
+          "reselectedItems": 1
+        },
+        "improvedEstimate": {
+          "actionsToResume": 1,
+          "reselectedItems": 0
+        },
+        "savingEstimate": {
+          "actionsToResume": 1,
+          "reselectedItems": 1,
+          "scenario": "同じ月／タブの元業務に戻る明示操作のみ、承認・認可・入力は同じ。最短ケースや実導入での改善を表さない。"
+        }
+      },
+      "scoresRef": {
+        "workflowId": "WF-16",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F03",
+        "WF-F04",
+        "WF-F10"
+      ],
+      "evidenceIds": [
+        "EV-SB-NOTICE",
+        "EV-SB-NOTICE-ERROR",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-NOTICES",
+        "S-REC-FORM",
+        "S-REPORTS",
+        "S-SHELL"
+      ]
+    },
+    {
+      "id": "WF-17",
+      "title": "エラー・オフライン・競合からの復旧",
+      "scope": "main",
+      "roles": [
+        "staff",
+        "reviewer"
+      ],
+      "startCondition": "失敗/古い版/再読み込み/直接アクセス",
+      "objective": "エラー・オフライン・競合からの復旧",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-APP",
+            "label": "事業所決定・アプリ入口"
+          },
+          {
+            "id": "WR-AUTH",
+            "label": "認証入口"
+          },
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-ERROR",
+            "label": "エラー境界と復旧"
+          },
+          {
+            "id": "WR-OFFLINE",
+            "label": "オフライン関連の復旧境界（専用ルートなし）"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-024",
+            "from": "WR-REC-FORM",
+            "to": "WR-REC-FORM",
+            "trigger": "版競合／保存失敗",
+            "state": "main-static",
+            "stepRole": "exception"
+          },
+          {
+            "id": "WT-023",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細を閉じる／破棄",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-069",
+            "from": "WR-OFFLINE",
+            "to": "WR-BROWSER",
+            "trigger": "手動再読込時のSW/チャンク清掃",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-068",
+            "from": "WR-ERROR",
+            "to": "WR-BROWSER",
+            "trigger": "エラー画面から再試行",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-008",
+            "from": "WR-APP",
+            "to": "WR-AUTH",
+            "trigger": "セッション失効",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-17-P1",
+            "step": 1,
+            "label": "未確定の状態を保持",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "未確定の状態を保持",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-17-P2",
+            "step": 2,
+            "label": "失敗種別を判定",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "失敗種別を判定",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-17-P3",
+            "step": 3,
+            "label": "版照合/セッション再確立",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "版照合/セッション再確立",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-17-P4",
+            "step": 4,
+            "label": "同一スコープで復旧",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同一スコープで復旧",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-17-P5",
+            "step": 5,
+            "label": "未知結果を確認してから再試行",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "未知結果を確認してから再試行",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-17-PE1",
+            "from": "WF-17-P1",
+            "to": "WF-17-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-17-PE2",
+            "from": "WF-17-P2",
+            "to": "WF-17-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-17-PE3",
+            "from": "WF-17-P3",
+            "to": "WF-17-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-17-PE4",
+            "from": "WF-17-P4",
+            "to": "WF-17-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "ローカルで実際の失効やDB版競合は起こしていない。合成Actionの拒否、別タブ、オフラインを観測。"
+      ],
+      "currentSteps": [
+        "版競合／保存失敗",
+        "詳細を閉じる／破棄",
+        "手動再読込時のSW/チャンク清掃",
+        "エラー画面から再試行",
+        "セッション失効"
+      ],
+      "improvedSteps": [
+        "未確定の状態を保持",
+        "失敗種別を判定",
+        "版照合/セッション再確立",
+        "同一スコープで復旧",
+        "未知結果を確認してから再試行"
+      ],
+      "operationCounts": {
+        "currentMeasured": [
+          {
+            "evidenceId": "EV-RECORD-CONFLICT",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-CONFLICT",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-OFFLINE",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-OFFLINE",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "合成入力を編集",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-EXPIRED",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-EXPIRED",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 3,
+            "definedActions": [
+              "提供記録を開く",
+              "記録を承認",
+              "承認する"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-DIRECT",
+            "width": 390,
+            "routeChanges": 0,
+            "actions": 1,
+            "definedActions": [
+              "詳細を閉じる"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-DIRECT",
+            "width": 1280,
+            "routeChanges": 0,
+            "actions": 1,
+            "definedActions": [
+              "詳細を閉じる"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-TABS",
+            "width": 390,
+            "routeChanges": 1,
+            "actions": 4,
+            "definedActions": [
+              "提供記録を開く",
+              "タブAの合成入力",
+              "タブBの合成入力",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-TABS",
+            "width": 1280,
+            "routeChanges": 1,
+            "actions": 4,
+            "definedActions": [
+              "提供記録を開く",
+              "タブAの合成入力",
+              "タブBの合成入力",
+              "変更を保存"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-NAV",
+            "width": 390,
+            "routeChanges": 3,
+            "actions": 4,
+            "definedActions": [
+              "提供記録を開く",
+              "詳細を閉じる",
+              "ブラウザ進む",
+              "再読込"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          },
+          {
+            "evidenceId": "EV-RECORD-NAV",
+            "width": 1280,
+            "routeChanges": 3,
+            "actions": 4,
+            "definedActions": [
+              "提供記録を開く",
+              "詳細を閉じる",
+              "ブラウザ進む",
+              "再読込"
+            ],
+            "postCompletionReselections": null,
+            "repeatConfirmations": null,
+            "authority": "main hook with synthetic ports"
+          }
+        ],
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-17",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F02",
+        "WF-F06",
+        "WF-F07",
+        "WF-F10"
+      ],
+      "evidenceIds": [
+        "EV-RECORD-CONFLICT",
+        "EV-RECORD-OFFLINE",
+        "EV-RECORD-EXPIRED",
+        "EV-RECORD-DIRECT",
+        "EV-RECORD-TABS",
+        "EV-RECORD-NAV",
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-APP",
+        "S-AUTH",
+        "S-ERROR",
+        "S-OFFLINE",
+        "S-REC-FORM"
+      ]
+    },
+    {
+      "id": "WF-18",
+      "title": "削除申請→原本→承認・却下",
+      "scope": "main",
+      "roles": [
+        "reviewer",
+        "owner"
+      ],
+      "startCondition": "管理帳票一覧で削除申請を確認",
+      "objective": "削除申請→原本→承認・却下",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-BROWSER",
+            "label": "ブラウザ履歴または認可済みフォールバック"
+          },
+          {
+            "id": "WR-DELETE-REQUEST",
+            "label": "記録削除依頼の確認"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-029",
+            "from": "WR-REPORTS",
+            "to": "WR-DELETE-REQUEST",
+            "trigger": "削除申請へ",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-030",
+            "from": "WR-DELETE-REQUEST",
+            "to": "WR-REC-FORM",
+            "trigger": "削除申請から原本を確認",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-031",
+            "from": "WR-DELETE-REQUEST",
+            "to": "WR-DELETE-REQUEST",
+            "trigger": "承認／却下",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-023",
+            "from": "WR-REC-FORM",
+            "to": "WR-BROWSER",
+            "trigger": "詳細を閉じる／破棄",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-021",
+            "from": "WR-REC-FORM",
+            "to": "WR-REPORTS",
+            "trigger": "詳細の承認",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-18-P1",
+            "step": 1,
+            "label": "申請キュー",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "申請キュー",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-18-P2",
+            "step": 2,
+            "label": "原本の読取パネル",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "原本の読取パネル",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-18-P3",
+            "step": 3,
+            "label": "申請の確定/却下",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "申請の確定/却下",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-18-P4",
+            "step": 4,
+            "label": "理由と最新件数",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "理由と最新件数",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-18-P5",
+            "step": 5,
+            "label": "次の申請",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "次の申請",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-18-PE1",
+            "from": "WF-18-P1",
+            "to": "WF-18-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-18-PE2",
+            "from": "WF-18-P2",
+            "to": "WF-18-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-18-PE3",
+            "from": "WF-18-P3",
+            "to": "WF-18-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-18-PE4",
+            "from": "WF-18-P4",
+            "to": "WF-18-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "削除の影響と権限を同一モーダルで確認し、原本画面の一般承認と混同しない。"
+      ],
+      "currentSteps": [
+        "削除申請へ",
+        "削除申請から原本を確認",
+        "承認／却下",
+        "詳細を閉じる／破棄",
+        "詳細の承認"
+      ],
+      "improvedSteps": [
+        "申請キュー",
+        "原本の読取パネル",
+        "申請の確定/却下",
+        "理由と最新件数",
+        "次の申請"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-18",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F03",
+        "WF-F04"
+      ],
+      "evidenceIds": [
+        "EV-SRC",
+        "EV-ASTS"
+      ],
+      "previousAuditScreenIds": [
+        "S-DELETE-REQUEST",
+        "S-REC-FORM",
+        "S-REPORTS"
+      ]
+    },
+    {
+      "id": "WF-19",
+      "title": "帳票の出力と出力先設定",
+      "scope": "main",
+      "roles": [
+        "org-admin"
+      ],
+      "startCondition": "出力ビューフィルター、CSV/PDFを選択",
+      "objective": "帳票の出力と出力先設定",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-EXPORT",
+            "label": "帳票・出力モード（同一路線）"
+          },
+          {
+            "id": "WR-REC-FORM",
+            "label": "提供記録の入力・修正・承認"
+          },
+          {
+            "id": "WR-REPORTS",
+            "label": "提供記録一覧・帳票出力"
+          },
+          {
+            "id": "WR-SETTINGS",
+            "label": "事業所設定・連携"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-026",
+            "from": "WR-REPORTS",
+            "to": "WR-REPORTS",
+            "trigger": "月・状態・絞込変更",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-015",
+            "from": "WR-EXPORT",
+            "to": "WR-REC-FORM",
+            "trigger": "帳票出力ビューから詳細",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-061",
+            "from": "WR-EXPORT",
+            "to": "WR-SETTINGS",
+            "trigger": "帳票出力先の設定",
+            "state": "main-static",
+            "stepRole": "operation"
+          },
+          {
+            "id": "WT-057",
+            "from": "WR-SETTINGS",
+            "to": "WR-SETTINGS",
+            "trigger": "設定タブを切替",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-19-P1",
+            "step": 1,
+            "label": "出力選択を保持",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "出力選択を保持",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-19-P2",
+            "step": 2,
+            "label": "設定別画面",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "設定別画面",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-19-P3",
+            "step": 3,
+            "label": "明示の戻るで同じ条件",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "明示の戻るで同じ条件",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-19-P4",
+            "step": 4,
+            "label": "元データ再取得",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "元データ再取得",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-19-P5",
+            "step": 5,
+            "label": "ユーザーが再度出力",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "ユーザーが再度出力",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-19-PE1",
+            "from": "WF-19-P1",
+            "to": "WF-19-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-19-PE2",
+            "from": "WF-19-P2",
+            "to": "WF-19-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-19-PE3",
+            "from": "WF-19-P3",
+            "to": "WF-19-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-19-PE4",
+            "from": "WF-19-P4",
+            "to": "WF-19-P5",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "CSV/PDFを作ることと一覧復帰は独立。Google再認証の後に勝手に出力しない。"
+      ],
+      "currentSteps": [
+        "月・状態・絞込変更",
+        "帳票出力ビューから詳細",
+        "帳票出力先の設定",
+        "設定タブを切替"
+      ],
+      "improvedSteps": [
+        "出力選択を保持",
+        "設定別画面",
+        "明示の戻るで同じ条件",
+        "元データ再取得",
+        "ユーザーが再度出力"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-19",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F01",
+        "WF-F02"
+      ],
+      "evidenceIds": [
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-EXPORT",
+        "S-REC-FORM",
+        "S-REPORTS",
+        "S-SETTINGS"
+      ]
+    },
+    {
+      "id": "WF-20",
+      "title": "内勤の記録・再取得",
+      "scope": "main",
+      "roles": [
+        "staff",
+        "org-admin"
+      ],
+      "startCondition": "内勤一覧の月と職員を選択",
+      "objective": "内勤の記録・再取得",
+      "currentGraph": {
+        "nodes": [
+          {
+            "id": "WR-INTERNAL",
+            "label": "内勤記録と一覧"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WT-067",
+            "from": "WR-INTERNAL",
+            "to": "WR-INTERNAL",
+            "trigger": "内勤記録の追加・修正",
+            "state": "main-static",
+            "stepRole": "operation"
+          }
+        ]
+      },
+      "proposedGraph": {
+        "nodes": [
+          {
+            "id": "WF-20-P1",
+            "step": 1,
+            "label": "同一覧で入力",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同一覧で入力",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-20-P2",
+            "step": 2,
+            "label": "保存/拒否を識別",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "保存/拒否を識別",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-20-P3",
+            "step": 3,
+            "label": "同月の再取得",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同月の再取得",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          },
+          {
+            "id": "WF-20-P4",
+            "step": 4,
+            "label": "同じ行へフォーカス",
+            "dataPolicy": "fresh authorization and source; no persisted business record",
+            "primaryAction": "同じ行へフォーカス",
+            "displayFields": [
+              "業務名",
+              "許可範囲",
+              "最新確認状態"
+            ],
+            "uiState": "proposed"
+          }
+        ],
+        "edges": [
+          {
+            "id": "WF-20-PE1",
+            "from": "WF-20-P1",
+            "to": "WF-20-P2",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-20-PE2",
+            "from": "WF-20-P2",
+            "to": "WF-20-P3",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          },
+          {
+            "id": "WF-20-PE3",
+            "from": "WF-20-P3",
+            "to": "WF-20-P4",
+            "trigger": "明示された操作または成功読戻し",
+            "onFailure": "同一画面に留まり、失敗理由を安全に表示"
+          }
+        ]
+      },
+      "branchesAndRecovery": [
+        "他人のデータの表示可否は既存認可を維持。書き方や給与連携は対象外。"
+      ],
+      "currentSteps": [
+        "内勤記録の追加・修正"
+      ],
+      "improvedSteps": [
+        "同一覧で入力",
+        "保存/拒否を識別",
+        "同月の再取得",
+        "同じ行へフォーカス"
+      ],
+      "operationCounts": {
+        "currentMeasured": null,
+        "currentEstimate": null,
+        "improvedEstimate": null,
+        "savingEstimate": null
+      },
+      "scoresRef": {
+        "workflowId": "WF-20",
+        "file": "scores.json"
+      },
+      "findingIds": [
+        "WF-F02",
+        "WF-F11"
+      ],
+      "evidenceIds": [
+        "EV-SRC"
+      ],
+      "previousAuditScreenIds": [
+        "S-INTERNAL"
+      ]
+    }
+  ]
+}

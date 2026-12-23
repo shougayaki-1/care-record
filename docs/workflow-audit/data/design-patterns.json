@@ -1,0 +1,269 @@
+{
+  "schemaVersion": "1.0.0",
+  "patterns": [
+    {
+      "id": "DP-A",
+      "name": "コンテキスト付き戻る",
+      "architectureFit": "App Router Link/push + 安全route resolverに最も適合",
+      "benefits": "学習が少なく直リンクのfallbackが明示できる",
+      "risks": "そのままのreturnTo/履歴だけでは跨事業所や外部遷移・旧認可の危険",
+      "effort": "小〜中 / 2–4人日",
+      "accessibility": "具体的リンク名、移動後タイトルとfocus",
+      "mobile": "一覧復帰は単独の明示リンク。上戻るとの違いを伝える",
+      "appliesToWorkflowIds": [
+        "WF-02",
+        "WF-03",
+        "WF-06",
+        "WF-08",
+        "WF-11",
+        "WF-16",
+        "WF-18",
+        "WF-19"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-B",
+      "name": "一覧状態の復元",
+      "architectureFit": "useReportFiltersのURL・scope分離とuseRecordQueryを流用",
+      "benefits": "見失った月、ページ、並びを保持、支援のみで既存業務不変",
+      "risks": "データ本体や承認対象を復元してはいけない。state保存粒度を絞る",
+      "effort": "中 / 3–6人日",
+      "accessibility": "スクロールは要素基準、focusなしの勝手なジャンプを避ける",
+      "mobile": "狭幅はnowrap依存を避け、不要な再描画と横スクロールを増やさない",
+      "appliesToWorkflowIds": [
+        "WF-03",
+        "WF-04",
+        "WF-07",
+        "WF-11",
+        "WF-13",
+        "WF-19",
+        "WF-20"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-C",
+      "name": "詳細ドロワー・サイドパネル",
+      "architectureFit": "MUIと既存AppDialogから読取パネルに限定導入",
+      "benefits": "一覧の位置を維持し原本を照合、離脱が少ない",
+      "risks": "大きなフォームの詰め込みは狭幅/読み上げの障壁。直アクセスfallbackが必須",
+      "effort": "中 / 4–8人日",
+      "accessibility": "PC非モーダルとモバイルmodalに別役割、trap/戻りfocus",
+      "mobile": "スマホでは全画面を基本としブラウザ戻るを明示的管理",
+      "appliesToWorkflowIds": [
+        "WF-06",
+        "WF-15",
+        "WF-18"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-D",
+      "name": "短い確認モーダル",
+      "architectureFit": "既存ConfirmProviderに適合",
+      "benefits": "破棄・取消の選択を同画面、確認操作を増やさない",
+      "risks": "長い提供記録や競合比較、多段階モーダルには不向き",
+      "effort": "小 / 1–3人日",
+      "accessibility": "初期フォーカス、Escapeと取消、危険ボタンへのauto focusを避ける",
+      "mobile": "概要2–3行、主操作は画面下・閉じるボタン明示",
+      "appliesToWorkflowIds": [
+        "WF-03",
+        "WF-04",
+        "WF-05",
+        "WF-07",
+        "WF-18"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-E",
+      "name": "業務コンテキスト型パンくず",
+      "architectureFit": "AppLayoutとPage Headerを拡張。サイト階層は温存",
+      "benefits": "同一ページへの複数起点で「何をしているか」が分かる",
+      "risks": "親項目と業務履歴を混ぜたり全階層を保つと誤認",
+      "effort": "小〜中 / 2–4人日",
+      "accessibility": "nav landmarkと短いラベル、論理読み順",
+      "mobile": "原則「元の業務 / 現在地」2段まで、残りは詳細",
+      "appliesToWorkflowIds": [
+        "WF-06",
+        "WF-09",
+        "WF-10",
+        "WF-11",
+        "WF-16"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-F",
+      "name": "連続審査ワークスペース",
+      "architectureFit": "既存帳票list/selection/verifySelectedと個別確認を再利用",
+      "benefits": "処理済みの次が明確、同じ一覧の再選択を削減",
+      "risks": "次候補を承認した事に見せない。結果不明再試行やキュー品質・事故時のロールバック",
+      "effort": "中高 / 5–9人日",
+      "accessibility": "完了aria-live、次行のfocus/スクリーンリーダーに処理済みと候補を別通知",
+      "mobile": "最初は「次へ」1ボタンと件数、キーボードショートカットや自動進行なし",
+      "appliesToWorkflowIds": [
+        "WF-03",
+        "WF-04",
+        "WF-06",
+        "WF-09",
+        "WF-18"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-G",
+      "name": "Master-detailレイアウト",
+      "architectureFit": "一覧を基にsplit view、直リンク互換維持。Next interceptは後続PoC",
+      "benefits": "PCで複数比較が速い、選択中と確定状態を別表示",
+      "risks": "長大DOM/入力/画面分割の認知負担、モバイルの焦点・描画コスト",
+      "effort": "高 / 7–12人日",
+      "accessibility": "DOM順序一覧→detail。focusの無目的移動を避ける",
+      "mobile": "小画面は1面と明示戻る、二面分割は使わない",
+      "appliesToWorkflowIds": [
+        "WF-04",
+        "WF-06",
+        "WF-15",
+        "WF-18"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    },
+    {
+      "id": "DP-H",
+      "name": "横断業務ワークスペース",
+      "architectureFit": "結果版・権限契約の成立後のみ、#292/#455を土台",
+      "benefits": "月次締めで保留の担当や理由を一つの作業IDに集約",
+      "risks": "複数認可と正式処理を横断。別機能をまとめても権限拡大しない。実データ・給与は別承認",
+      "effort": "高 / 10–18人日+合意",
+      "accessibility": "グループ化された目的/次ステップ、処理結果の見出しを現在地にする",
+      "mobile": "優先保留→詳細→復帰の連続、一画面に全結果を出さない",
+      "appliesToWorkflowIds": [
+        "WF-09",
+        "WF-10",
+        "WF-12"
+      ],
+      "exampleUi": {
+        "components": [
+          "明示した現在地",
+          "最新状態と保留理由",
+          "明示的な戻り先"
+        ],
+        "actions": [
+          "許可された起点へ復帰",
+          "再読み込みして結果を確認"
+        ],
+        "stateTransitions": [
+          "取得中→最新確認済み",
+          "失敗→再試行または認可されたフォールバック"
+        ],
+        "targetPolicy": "typed origin; never raw URL"
+      }
+    }
+  ]
+}
