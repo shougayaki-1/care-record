@@ -26,7 +26,7 @@ describe('binding #284 scoped settings to an approved V2 rest comparison policy'
   it('returns the exact approved value only with fresh, matching scope, version, value and all winning origins', async () => {
     const readApprovedBinding = vi.fn().mockResolvedValue(approval);
     const readScopedSettings = vi.fn().mockResolvedValue(scoped);
-    await expect(readApprovedRestComparisonPolicy(target, { readApprovedBinding, readScopedSettings })).resolves.toStrictEqual({
+    await expect(readApprovedRestComparisonPolicy(target, { isRuntimePermitted: () => true, readApprovedBinding, readScopedSettings })).resolves.toStrictEqual({
       source: 'approved', organizationId: target.organizationId, employerId: target.employerId, staffId: target.staffId,
       ruleRevision: target.ruleRevision, policyRevision: approval.approvalRevision,
       fromDateJst: approval.fromDateJst, untilDateJstExclusive: approval.untilDateJstExclusive, minimumRestMinutes: 600,
@@ -43,7 +43,7 @@ describe('binding #284 scoped settings to an approved V2 rest comparison policy'
       { ...approval, settingGrantEpoch: 0 }, { ...approval, approvedMinimumRestMinutes: 0 },
       { ...approval, setting: { ...approval.setting, tenantId: 'other' } },
       { ...approval, untilDateJstExclusive: target.dateJst }]) {
-      await expect(readApprovedRestComparisonPolicy(target, { readApprovedBinding: async () => first, readScopedSettings })).resolves.toBeNull();
+      await expect(readApprovedRestComparisonPolicy(target, { isRuntimePermitted: () => true, readApprovedBinding: async () => first, readScopedSettings })).resolves.toBeNull();
     }
     expect(readScopedSettings).not.toHaveBeenCalled();
   });
@@ -57,6 +57,7 @@ describe('binding #284 scoped settings to an approved V2 rest comparison policy'
       { ...scoped, candidates: [{ ...scoped.candidates[0], effective: { from: '2028-02-02', until: null } }] },
     ]) {
       await expect(readApprovedRestComparisonPolicy(target, {
+        isRuntimePermitted: () => true,
         readApprovedBinding: async () => approval, readScopedSettings: async () => found,
       })).resolves.toBeNull();
     }
@@ -70,16 +71,41 @@ describe('binding #284 scoped settings to an approved V2 rest comparison policy'
     };
     const readScopedSettings = vi.fn().mockResolvedValue(publicOnly);
     const readApprovedBinding = vi.fn().mockResolvedValue(approval);
-    await expect(readApprovedRestComparisonPolicy(target, { readApprovedBinding, readScopedSettings })).resolves.toBeNull();
+    await expect(readApprovedRestComparisonPolicy(target, { isRuntimePermitted: () => true, readApprovedBinding, readScopedSettings })).resolves.toBeNull();
     expect(readScopedSettings).toHaveBeenCalledExactlyOnceWith(approval.setting);
     expect(readApprovedBinding).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['before anything', 0, 0, 0],
+    ['during first approval read', 1, 1, 0],
+    ['during the settings read', 2, 1, 1],
+    ['during the final approval read', 3, 2, 1],
+  ])('stops at the global runtime boundary %s despite valid setting approval',
+    async (_boundary, stopAfterReads, approvalReads, settingsReads) => {
+      let readCount = 0;
+      const readApprovedBinding = vi.fn(async () => {
+        readCount++;
+        return approval;
+      });
+      const readScopedSettings = vi.fn(async () => {
+        readCount++;
+        return scoped;
+      });
+      await expect(readApprovedRestComparisonPolicy(target, {
+        isRuntimePermitted: () => readCount < stopAfterReads,
+        readApprovedBinding, readScopedSettings,
+      })).resolves.toBeNull();
+      expect(readApprovedBinding).toHaveBeenCalledTimes(approvalReads);
+      expect(readScopedSettings).toHaveBeenCalledTimes(settingsReads);
+    });
 
   it('rechecks the policy-specific approval/epoch independently after reading, rejecting revocation or reuse', async () => {
     for (const latest of [null, { ...approval, settingGrantEpoch: 3 },
       { ...approval, approvalRevision: 'new' }, { ...approval, approvedMinimumRestMinutes: 599 },
       { ...approval, setting: { ...approval.setting, versions: { ...approval.setting.versions, contextVersion: 'new' } } }]) {
       await expect(readApprovedRestComparisonPolicy(target, {
+        isRuntimePermitted: () => true,
         readApprovedBinding: vi.fn().mockResolvedValueOnce(approval).mockResolvedValueOnce(latest),
         readScopedSettings: async () => scoped,
       })).resolves.toBeNull();

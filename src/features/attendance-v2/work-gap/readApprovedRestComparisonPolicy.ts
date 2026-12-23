@@ -39,6 +39,8 @@ type ApprovedBinding = Readonly<{
   approvedOrigins: readonly Origin[];
 }>;
 export type ApprovedRestSettingPorts = Readonly<{
+  // Same canonical server runtime switch as the rest comparison reader.
+  isRuntimePermitted: () => boolean;
   readApprovedBinding: (target: RestSettingTarget) => Promise<ApprovedBinding | null>;
   // Independent #284 setting-specific approval/scope must be checked for these
   // consequences. A general #283 comparison grant or old V1 settings do not suffice.
@@ -98,24 +100,30 @@ export async function readApprovedRestComparisonPolicy(input: RestSettingTarget,
   ports?: ApprovedRestSettingPorts): Promise<AttendanceRestComparisonPolicy | null> {
   if (!ports) return null;
   try {
+    if (ports.isRuntimePermitted() !== true) return null;
     if (!input || !scopeFields.every(field => key(input[field])) || !isAttendanceCivilDate(input.dateJst)) return null;
     const { tenantId, organizationId, employerId, staffId, dateJst, ruleRevision } = input;
     const target = Object.freeze({ tenantId, organizationId, employerId, staffId, dateJst, ruleRevision });
     const first = await ports.readApprovedBinding(target);
-    if (!first) return null;
+    if (ports.isRuntimePermitted() !== true || !first) return null;
     const binding = structuredClone(first);
     const pins = approvalPins(binding, target);
     if (!pins) return null;
     const result = await readAttendanceSettingComparison({
       mode: 'comparison', selection: binding.setting,
       definition: { axis: binding.setting.scope.axis, allowedLayers: binding.allowedLayers, isValue: wholeRestMinutes },
-    }, selection => ports.readScopedSettings(selection));
-    if (result.status !== 'comparison-only' || result.value !== binding.approvedMinimumRestMinutes) return null;
+    }, async selection => {
+      if (ports.isRuntimePermitted() !== true) return { status: 'authorization-unavailable' };
+      const read = await ports.readScopedSettings(selection);
+      return ports.isRuntimePermitted() === true ? read : { status: 'authorization-unavailable' };
+    });
+    if (ports.isRuntimePermitted() !== true || result.status !== 'comparison-only' || result.value !== binding.approvedMinimumRestMinutes) return null;
     const found = originPins(result.origins, binding);
     const expected = originPins(binding.approvedOrigins, binding);
     if (!expected || !found || JSON.stringify(expected) !== JSON.stringify(found)) return null;
 
     const latest = await ports.readApprovedBinding(target);
+    if (ports.isRuntimePermitted() !== true) return null;
     const fresh = latest && approvalPins(latest, target);
     if (!fresh || JSON.stringify(fresh) !== JSON.stringify(pins)) return null;
     return {

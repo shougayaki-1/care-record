@@ -67,7 +67,7 @@ describe('authorized V2 rest advisory', () => {
     const { comparison, snapshot } = fixture();
     const current = vi.fn().mockResolvedValue({ comparison, restPolicy });
     const snapshotRead = vi.fn().mockResolvedValue(snapshot);
-    const result = await readAttendanceRestComparison(request, { readCurrent: current, readScopedSnapshot: snapshotRead });
+    const result = await readAttendanceRestComparison(request, { isRuntimePermitted: () => true, readCurrent: current, readScopedSnapshot: snapshotRead });
     expect(result).toStrictEqual({
       status: 'comparison-only', startDateJst: '2028-01-04', scheduled: 'not-evaluated', agreement36: 'not-evaluated', formalUse: 'not-evaluated',
       actual: { status: 'checked', checkedDutyStarts: 1, advisory: [{
@@ -86,6 +86,7 @@ describe('authorized V2 rest advisory', () => {
   ])('compares the exact second without changing the approved threshold: %s', async (nextStart, advisory) => {
     const { comparison, snapshot } = fixture(nextStart);
     await expect(readAttendanceRestComparison(request, {
+      isRuntimePermitted: () => true,
       readCurrent: async () => ({ comparison, restPolicy }), readScopedSnapshot: async () => snapshot,
     })).resolves.toMatchObject({ status: 'comparison-only', actual: { checkedDutyStarts: 1, advisory },
       scheduled: 'not-evaluated', agreement36: 'not-evaluated', formalUse: 'not-evaluated' });
@@ -104,7 +105,7 @@ describe('authorized V2 rest advisory', () => {
       { comparison: { ...comparison, access: { ...comparison.access,
         actor: { ...comparison.access.actor, grants: ['view-own'] } } }, restPolicy },
     ] satisfies Current[]) {
-      await expect(readAttendanceRestComparison(request, { readCurrent: async () => current, readScopedSnapshot }))
+      await expect(readAttendanceRestComparison(request, { isRuntimePermitted: () => true, readCurrent: async () => current, readScopedSnapshot }))
         .resolves.toStrictEqual(unavailable);
     }
     expect(readScopedSnapshot).not.toHaveBeenCalled();
@@ -119,12 +120,13 @@ describe('authorized V2 rest advisory', () => {
       { ...current, comparison: { ...comparison, grantVersion: comparison.grantVersion + 1 } },
     ]) {
       const readCurrent = vi.fn().mockResolvedValueOnce(current).mockResolvedValueOnce(later);
-      await expect(readAttendanceRestComparison(request, { readCurrent, readScopedSnapshot: async () => snapshot }))
+      await expect(readAttendanceRestComparison(request, { isRuntimePermitted: () => true, readCurrent, readScopedSnapshot: async () => snapshot }))
         .resolves.toStrictEqual(unavailable);
       expect(readCurrent).toHaveBeenCalledTimes(2);
     }
     for (const param of [request, { ...request, startDateJst: '2028-01-03' }]) {
       await expect(readAttendanceRestComparison(param, {
+        isRuntimePermitted: () => true,
         readCurrent: async () => current,
         readScopedSnapshot: async () => param.startDateJst === request.startDateJst
           ? { ...snapshot, actual: { ...snapshot.actual, duties: snapshot.actual.duties.slice(1) } }
@@ -133,9 +135,35 @@ describe('authorized V2 rest advisory', () => {
     }
   });
 
+  it.each([
+    ['before anything', 0, 0, 0],
+    ['during first authority read', 1, 1, 0],
+    ['during the snapshot read', 2, 1, 1],
+    ['during the final authority read', 3, 2, 1],
+  ])('stops at the global runtime boundary %s despite a valid comparison grant',
+    async (_boundary, stopAfterReads, authorityReads, snapshotReads) => {
+      const { comparison, snapshot } = fixture();
+      let readCount = 0;
+      const readCurrent = vi.fn(async () => {
+        readCount++;
+        return { comparison, restPolicy };
+      });
+      const readScopedSnapshot = vi.fn(async () => {
+        readCount++;
+        return snapshot;
+      });
+      await expect(readAttendanceRestComparison(request, {
+        isRuntimePermitted: () => readCount < stopAfterReads,
+        readCurrent, readScopedSnapshot,
+      })).resolves.toStrictEqual(unavailable);
+      expect(readCurrent).toHaveBeenCalledTimes(authorityReads);
+      expect(readScopedSnapshot).toHaveBeenCalledTimes(snapshotReads);
+    });
+
   it('only claims no confirmed start for the requested day after verified coverage', async () => {
     const { comparison, snapshot } = fixture();
     await expect(readAttendanceRestComparison({ ...request, startDateJst: '2028-01-05' }, {
+      isRuntimePermitted: () => true,
       readCurrent: async () => ({ comparison, restPolicy }), readScopedSnapshot: async () => snapshot,
     })).resolves.toMatchObject({ status: 'comparison-only',
       actual: { status: 'no-confirmed-duty-starts', checkedDutyStarts: 0, advisory: [] } });

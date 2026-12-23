@@ -31,6 +31,9 @@ type RestPolicy = AttendanceRestComparisonPolicy;
 const policyKeys = Object.keys(policyShape.shape) as (keyof RestPolicy)[];
 
 export type AttendanceRestComparisonPorts = Readonly<{
+  // Wire the canonical server runtime switch, not request state or cached
+  // comparison permission. The independent mode and grant still have to pass.
+  isRuntimePermitted: () => boolean;
   readCurrent: (selection: AttendanceComparisonSelection) => Promise<Readonly<{
     comparison: AttendanceComparisonAuthority;
     restPolicy: RestPolicy | null;
@@ -124,6 +127,7 @@ export async function readAttendanceRestComparison(input: Readonly<{
 }>, ports?: AttendanceRestComparisonPorts): Promise<AttendanceRestComparison> {
   if (!ports) return unavailable;
   try {
+    if (ports.isRuntimePermitted() !== true) return unavailable;
     const date = z.iso.date().safeParse(input?.startDateJst);
     if (!date.success) return unavailable;
     const comparison = structuredClone(input.comparison);
@@ -136,8 +140,9 @@ export async function readAttendanceRestComparison(input: Readonly<{
     const verified: Readonly<{ authority: AttendanceComparisonAuthority; policy: RestPolicy }>[] = [];
     const result = await compareAttendanceWindow(comparison, {
       async readCurrent(selection) {
+        if (ports.isRuntimePermitted() !== true) return null;
         const resolved = await ports.readCurrent(selection);
-        if (!resolved) return null;
+        if (ports.isRuntimePermitted() !== true || !resolved) return null;
         const authority = structuredClone(resolved.comparison);
         const parsed = policyShape.safeParse(resolved.restPolicy);
         if (!parsed.success || !validPolicy(parsed.data, authority, selection, dayStart)) return null;
@@ -147,9 +152,13 @@ export async function readAttendanceRestComparison(input: Readonly<{
         verified.push({ authority, policy });
         return authority;
       },
-      readScopedSnapshot: ports.readScopedSnapshot,
+      async readScopedSnapshot(selection) {
+        if (ports.isRuntimePermitted() !== true) return null;
+        const snapshot = await ports.readScopedSnapshot(selection);
+        return ports.isRuntimePermitted() === true ? snapshot : null;
+      },
     });
-    if (result.status !== 'comparison-only' || verified.length !== 2) return unavailable;
+    if (ports.isRuntimePermitted() !== true || result.status !== 'comparison-only' || verified.length !== 2) return unavailable;
     // A successful comparison is only evidence of current, complete, and confirmed
     // scope-bound windows, not a decision to modify a shift, declare a violation or pay.
     const source = verified[1];
