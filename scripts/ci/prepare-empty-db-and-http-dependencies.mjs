@@ -77,17 +77,29 @@ function interrupt(signal) {
 function run(label, command, args) {
   return new Promise(resolve => {
     const started = performance.now();
-    const child = spawn(command, args, { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
-    if (child.pid) groups.add(child.pid);
-    child.on('error', () => console.error(`Unable to start ${label}.`));
-    child.once('close', status => {
+    const startFailed = () => console.error(`Unable to start ${label}.`);
+    const finish = status => {
       // The current group can outlive its direct leader. Forget it only
       // when no process in that group exists.
       forgetAbsentGroups();
       const outcome = Number.isInteger(status) && status >= 0 ? status : 1;
       console.log(`[empty-db-prep:${label}] ${((performance.now() - started) / 1_000).toFixed(1)}s ${outcome === 0 ? 'ok' : 'failed'}`);
       resolve(outcome);
-    });
+    };
+    let child;
+    try {
+      child = spawn(command, args, { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
+    } catch {
+      // No close event follows a synchronous spawn failure. Treat it as a
+      // failed result so Promise.all still joins the other group and drains
+      // any descendants before the workflow's cleanup can start.
+      startFailed();
+      finish(1);
+      return;
+    }
+    if (child.pid) groups.add(child.pid);
+    child.on('error', startFailed);
+    child.once('close', finish);
   });
 }
 

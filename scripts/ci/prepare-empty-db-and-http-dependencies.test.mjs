@@ -89,6 +89,61 @@ test('a missing executable fails and still joins the other prerequisite', posix,
   assert.equal(fx.marker('supabase.finished'), true);
 });
 
+test('a synchronous spawn fault still joins the started partner and drains its leftover descendants', {
+  ...posix, timeout: 8_000,
+}, async t => {
+  const fx = fixture(t, { overlap: false, delayPartner: 'supabase', leaderWithDescendant: 'supabase' });
+  // Preload only this fixture process. Unlike ENOENT, a synchronous spawn
+  // failure is thrown before there is a child object or a close event.
+  const preload = join(fx.cwd, 'spawn-fault.mjs');
+  writeFileSync(preload, [
+    "import childProcess from 'node:child_process';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    'const spawn = childProcess.spawn;',
+    'childProcess.spawn = (command, ...args) => {',
+    "  if (command === 'npm') throw new Error('synthetic synchronous spawn failure');",
+    '  return spawn(command, ...args);',
+    '};',
+    'syncBuiltinESMExports();',
+  ].join('\n'));
+  const child = spawn(process.execPath, ['--import', preload, target], { cwd: fx.cwd, env: fx.env, stdio: ['ignore', 'ignore', 'pipe'] });
+  let diagnostic = '';
+  child.stderr.setEncoding('utf8').on('data', text => { diagnostic += text; });
+  const heartbeat = () => readFileSync(join(fx.cwd, 'descendant.heartbeat')).length;
+  const exited = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', status => resolve({ status, partnerFinished: fx.marker('supabase.finished') }));
+  });
+  try {
+    // The old faulty launcher may exit before its already-started partner
+    // schedules its child. Wait for that fixture's PID so cleanup can find it.
+    for (let i = 0; i < 150 && !(fx.marker('descendant.pid') && fx.marker('descendant.heartbeat')); i += 1) await delay(10);
+    assert.equal(fx.marker('descendant.pid'), true, diagnostic);
+    assert.ok(heartbeat() > 0);
+    assert.deepEqual(await exited, { status: 1, partnerFinished: true }, diagnostic);
+    assert.equal(fx.marker('npm.started'), false);
+    const atExit = heartbeat();
+    await delay(150);
+    assert.equal(heartbeat(), atExit, 'no descendant still runs when the helper lets CI proceed');
+    assert.match(diagnostic, /Unable to start http-dependency-install/);
+    assert.doesNotMatch(diagnostic, /synthetic synchronous spawn failure/);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    // Clean up this one synthetic child even when the old implementation
+    // fails the regression assertion, never signal a process by name.
+    if (fx.marker('descendant.pid') && fx.marker('descendant.heartbeat')) {
+      const pid = Number(readFileSync(join(fx.cwd, 'descendant.pid'), 'utf8'));
+      const before = heartbeat();
+      await delay(80);
+      if (Number.isSafeInteger(pid) && pid > 1 && heartbeat() > before) {
+        try { process.kill(pid, 'SIGKILL'); } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
+      }
+    }
+  }
+});
+
 test('non-Actions, stale or ambiguous disposable project never starts either command', posix, t => {
   for (const options of [
     { github: 'false' }, { attempt: '0' }, { attempt: '5' },
