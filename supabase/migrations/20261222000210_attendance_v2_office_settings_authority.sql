@@ -226,7 +226,7 @@ declare
   v_actor uuid:=auth.uid(); v_case uuid; v_now timestamptz; v_today date;
   v_mode bigint; v_mode_kind text; v_target jsonb; v_reviewer jsonb; v_reviewer_actor uuid; v_reviewer_staff uuid;
   v_assignment bigint; v_reviewer_assignment bigint; v_issuer_assignment bigint; v_record uuid;
-  denied constant jsonb:='{"status":"denied"}'; held constant jsonb:='{"status":"held"}';
+  denied constant jsonb:='{"status":"denied"}'::jsonb; held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   if v_actor is null or auth.role() is distinct from 'authenticated' or (auth.jwt()->>'client_id') is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed'
@@ -427,7 +427,7 @@ declare
   s private.attendance_v2_office_grant_sources%rowtype;
   a private.attendance_v2_office_grant_confirmations%rowtype;
   v_actor uuid:=auth.uid(); v_stage text; v_recipient_label text;
-  denied constant jsonb:='{"status":"denied"}'; held constant jsonb:='{"status":"held"}';
+  denied constant jsonb:='{"status":"denied"}'::jsonb; held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   if v_actor is null or auth.role() is distinct from 'authenticated' or (auth.jwt()->>'client_id') is not null
     or not private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp()) then return denied; end if;
@@ -473,7 +473,7 @@ declare
   e private.attendance_v2_privilege_events%rowtype;
   previous private.attendance_v2_privilege_events%rowtype;
   v_state jsonb; v_now timestamptz; v_actor uuid:=auth.uid(); v_purpose text;
-  held constant jsonb:='{"status":"held"}';
+  held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   v_state:=private.attendance_v2_office_grant_state(p_org_id,p_case_id);
   if v_state->>'status'='denied' then return v_state; end if;
