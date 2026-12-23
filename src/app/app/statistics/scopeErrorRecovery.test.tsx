@@ -143,6 +143,44 @@ describe('statistics error recovery without stale rows', () => {
     expect(fixture.download).toHaveBeenCalledTimes(1);
   });
 
+  it('distinguishes an unselected month from a successful empty result', async () => {
+    let resolveOld!: (value: Reply) => void;
+    const old = new Promise<Reply>(done => { resolveOld = done; });
+    fixture.read.mockResolvedValueOnce(view('2026-12', '最初の合成利用者'))
+      .mockImplementationOnce(() => old)
+      .mockResolvedValueOnce({ ok: true, data: { reports: [], premiumTypes: [], internalWorkRecords: [], shiftsWithLinks: [] } });
+    render(<StatisticsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: '利用者別' }));
+    await screen.findAllByText('最初の合成利用者');
+    chooseMonth('2027-01');
+    await waitFor(() => expect(fixture.read).toHaveBeenCalledTimes(2));
+    chooseMonth('');
+    await screen.findByText(/対象月を指定してください/);
+    const description = csvButton().getAttribute('aria-describedby');
+    expect(description).toBe('statistics-month-required');
+    expect(document.getElementById(description!)?.textContent).toContain('対象月を指定してください');
+    expect(screen.queryByText('全利用者合計')).toBeNull();
+    expect(screen.queryByText(/未登録の実績/)).toBeNull();
+    expect(screen.queryByText('データがありません')).toBeNull();
+    expect(csvButton().disabled).toBe(true);
+    fireEvent.click(csvButton());
+    expect(fixture.download).not.toHaveBeenCalled();
+
+    await act(async () => resolveOld(view('2027-01', '旧月の遅い合成利用者')));
+    expect(screen.queryAllByText('旧月の遅い合成利用者')).toHaveLength(0);
+    chooseMonth('0099-01');
+    expect(screen.queryByText('全利用者合計')).toBeNull();
+    expect(fixture.read).toHaveBeenCalledTimes(2);
+
+    chooseMonth('2027-02');
+    await screen.findAllByText('データがありません');
+    expect(screen.getByText('全利用者合計')).toBeTruthy();
+    expect(screen.getByText('未登録の実績 0件')).toBeTruthy();
+    expect(screen.queryByText(/対象月を指定してください/)).toBeNull();
+    expect(fixture.read).toHaveBeenCalledTimes(3);
+    expect(csvButton().disabled).toBe(true);
+  });
+
   it('keeps authentication recovery separate from statistical controls', async () => {
     fixture.read.mockResolvedValueOnce({
       ok: false, error: { code: 'SESSION_EXPIRED', message: 'セッションの期限が切れました。' },
