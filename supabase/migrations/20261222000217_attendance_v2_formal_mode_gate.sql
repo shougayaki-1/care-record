@@ -272,6 +272,12 @@ begin
     select c.mode,c.state_version into mode_name,version from private.attendance_v2_office_controls c where c.organization_id=p_org for share;
   end if;
   if not private.attendance_v2_privilege_lock_session() then return denied; end if;
+  -- The browser already selects this workspace; pin only the caller's
+  -- actual row before disclosure, receipt readback or dispatch. This
+  -- grants no platform membership or ordinary business authority.
+  perform 1 from public.profiles p where p.id=auth.uid() and p.deleted_at is null
+    and p.last_organization_id=p_org for share;
+  if not found then return denied; end if;
   select x.* into f from private.attendance_v2_formal_mode_confirmations x where
     (x.decision_id,x.reviewer_actor_id,x.confirmation_review_id)=(p_decision,d.reviewer_actor_id,d.confirmation_review_id)
     and x.confirmed_at>=d.recorded_at and x.confirmed_at<d.expires_at;
