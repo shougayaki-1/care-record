@@ -87,10 +87,18 @@ function toPremiumType(type: StatisticsData['premiumTypes'][number]): LaborPremi
 }
 
 export function toStatisticsSource(data: StatisticsData): StatisticsSourceData {
+  const staffIdentityPreviewEnabled = data.staffIdentityPreviewEnabled === true;
   return {
-    staffIdentityPreviewEnabled: data.staffIdentityPreviewEnabled === true,
-    rawShifts: data.shiftsWithLinks.map(({ id, start_at, end_at, status, client_id, clients, shift_staffs }) => ({
+    staffIdentityPreviewEnabled,
+    rawShifts: data.shiftsWithLinks.map(({ id, start_at, end_at, status, client_id, clients, shift_staffs, shift_segments }) => ({
       id, start_at, end_at, status: status ?? '', client_id, clients, shift_staffs,
+      ...(staffIdentityPreviewEnabled && Array.isArray(shift_segments) && {
+        // The existing scoped shift query already returns the segment links.
+        // Do not copy nested reports into the planned staff aggregation input.
+        shift_segments: shift_segments.map(({ id, start_at, end_at, shift_segment_staffs }) => ({
+          id, start_at, end_at, shift_segment_staffs,
+        })),
+      }),
     })),
     rawReports: data.reports.map(toReport),
     internalWorkRecords: data.internalWorkRecords,
