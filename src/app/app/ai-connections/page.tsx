@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -12,10 +12,10 @@ type Grant = { client: { id: string; name: string; uri: string }; scopes: string
 export default function AiConnectionsPage() {
   const confirm = useConfirm();
   const [grants, setGrants] = useState<Grant[]>([]);
-  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error' | 'revoke-unknown'>('loading');
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [busyClient, setBusyClient] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false);
+  const revokeInFlight = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -43,17 +43,28 @@ export default function AiConnectionsPage() {
   }
 
   const revoke = async (grant: Grant) => {
-    const approved = await confirm({ message: `${grant.client.name} との接続を解除しますか？` });
-    if (!approved) return;
-    setBusyClient(grant.client.id);
-    const result = await supabase.auth.oauth.revokeGrant({ clientId: grant.client.id });
-    if (result.error) setError('接続を解除できませんでした');
-    else {
-      const refreshed = await supabase.auth.oauth.listGrants();
-      setError(refreshed.error ? '接続一覧を更新できませんでした' : null);
-      if (!refreshed.error) setGrants((refreshed.data ?? []) as Grant[]);
+    if (revokeInFlight.current) return;
+    revokeInFlight.current = true;
+    try {
+      const approved = await confirm({ message: `${grant.client.name} との接続を解除しますか？` });
+      if (!approved) return;
+      setRevoking(true);
+      try {
+        const result = await supabase.auth.oauth.revokeGrant({ clientId: grant.client.id });
+        if (result.error) {
+          setListStatus('revoke-unknown');
+          return;
+        }
+        retryList();
+      } catch {
+        // The request might already have reached the server. Resolve the
+        // displayed state with a read, never by resending the revocation.
+        setListStatus('revoke-unknown');
+      }
+    } finally {
+      setRevoking(false);
+      revokeInFlight.current = false;
     }
-    setBusyClient(null);
   };
 
   return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}>
@@ -75,8 +86,17 @@ export default function AiConnectionsPage() {
         CareRecordで本人確認を行い、接続を許可してください。
         発行済みアクセストークンの有効・無効は、この画面では確認できません。
       </Alert>
-      {error && <Alert severity="error">{error}</Alert>}
-      {listStatus === 'error' && <Alert severity="error" action={<AppButton intent="secondary" variant="text" onClick={retryList}>再試行</AppButton>}>接続一覧を取得できませんでした</Alert>}
+      {(listStatus === 'error' || listStatus === 'revoke-unknown') && (
+        <Alert severity="error" action={
+          <AppButton intent="secondary" variant="text" onClick={retryList}>
+            {listStatus === 'revoke-unknown' ? '接続一覧を再取得' : '再試行'}
+          </AppButton>
+        }>
+          {listStatus === 'revoke-unknown'
+            ? '解除結果を確認できませんでした。接続一覧を再取得して状態を確認してください。'
+            : '接続一覧を取得できませんでした'}
+        </Alert>
+      )}
       {listStatus === 'loading' && <CircularProgress aria-label="接続一覧を読み込み中" />}
       {listStatus === 'ready' && (grants.length === 0 ? <Alert severity="info">接続中のAIアプリはありません。</Alert> : grants.map((grant) => (
         <Box key={grant.client.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
@@ -85,7 +105,7 @@ export default function AiConnectionsPage() {
               <Typography fontWeight="bold">{grant.client.name}</Typography>
               <Typography variant="body2" color="text.secondary">接続日: {new Date(grant.granted_at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' })}</Typography>
             </Box>
-            <Button color="error" variant="outlined" disabled={busyClient === grant.client.id} onClick={() => void revoke(grant)}>接続を解除</Button>
+            <Button color="error" variant="outlined" disabled={revoking} onClick={() => void revoke(grant)}>接続を解除</Button>
           </Stack>
         </Box>
       )))}
