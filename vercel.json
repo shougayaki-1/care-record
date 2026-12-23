@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/wf09-wf10-v1-backup-notifications": false,
       "dots/integrate-care-record-correction-closing-payroll-20261223": false,
       "dots/issue-291-v2-correction-catalog-acl": false,
       "dots/issue-292-closing-read-clean": false,

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 
 const mocks = vi.hoisted(() => ({
   callback: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
@@ -196,3 +196,51 @@ describe('workspace initialization', () => {
   });
 
 });
+
+function NotificationReceiver() {
+  const { currentOrg, userId, refreshWorkspaceForNotification } = useWorkspace();
+  const [result, setResult] = useState<boolean | null>(null);
+  return <>
+    <span>{currentOrg?.id}</span>
+    <button onClick={() => {
+      if (userId && refreshWorkspaceForNotification) {
+        void refreshWorkspaceForNotification({ organizationId: 'destination', userId }).then(setResult);
+      }
+    }}>通知の事業所を確認</button>
+    <span>{result === null ? '復帰待ち' : result ? '確認済み' : '復帰可能'}</span>
+  </>;
+}
+
+const sourceOrg = { role: 'owner', organizations: { id: 'source', name: 'Synthetic source' }, organization_member_roles: [] };
+const destinationOrg = { ...sourceOrg, organizations: { id: 'destination', name: 'Synthetic destination' } };
+
+it.each(['network', 'fallback', 'removed', 'actor-change', 'exact'])(
+  'keeps the notification mounted until matching authenticated selection is resolved: %s', async outcome => {
+    let finish!: (value: unknown) => void;
+    let initial = true;
+    mocks.getSession.mockResolvedValue({ data: { session: outcome === 'actor-change' ? { user: { id: 'other' } } : session }, error: null });
+    mocks.query.mockImplementation((table: string) => {
+      if (table === 'profiles') {
+        return Promise.resolve({ data: { last_organization_id: initial || outcome === 'fallback' ? 'source' : 'destination' }, error: null });
+      }
+      if (initial) return Promise.resolve({ data: [sourceOrg, destinationOrg], error: null });
+      return new Promise(resolve => { finish = resolve; });
+    });
+    render(<WorkspaceProvider><NotificationReceiver /></WorkspaceProvider>);
+    await act(async () => { mocks.callback!('INITIAL_SESSION', session); await vi.advanceTimersByTimeAsync(0); });
+    const button = screen.getByRole('button', { name: '通知の事業所を確認' });
+    initial = false;
+    await act(async () => { fireEvent.click(button); });
+    expect(screen.getByRole('button', { name: '通知の事業所を確認' })).toBe(button);
+    expect(screen.getByText('source')).toBeTruthy();
+    if (outcome !== 'actor-change') {
+      const response = outcome === 'network'
+        ? { data: null, error: { code: 'network' } }
+        : { data: outcome === 'removed' ? [sourceOrg] : [sourceOrg, destinationOrg], error: null };
+      await act(async () => { finish(response); });
+    }
+    expect(screen.getByRole('button', { name: '通知の事業所を確認' })).toBe(button);
+    expect(screen.getByText(outcome === 'exact' ? '確認済み' : '復帰可能')).toBeTruthy();
+    expect(screen.getByText(outcome === 'exact' ? 'destination' : 'source')).toBeTruthy();
+  },
+);

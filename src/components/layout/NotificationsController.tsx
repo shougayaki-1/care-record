@@ -1,7 +1,7 @@
 'use client';
 
 import { readActionResult } from '@/utils/actionResult';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { markNotificationRead, setLastOrganization } from '@/app/actions/user';
@@ -9,65 +9,134 @@ import { NotificationsPopover } from '@/components/ui/NotificationsPopover';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { getNotificationLink, type NotificationItem } from '@/lib/notifications/model';
 
+type Destination = { link: string; organizationId: string | null };
+type OpenFailure = { id: string; userId: string | null; retry: Destination | null };
+
+function getDestination(notification: NotificationItem): Destination | null {
+  const link = getNotificationLink(notification.link_url);
+  return link ? { link, organizationId: notification.organization_id ?? null } : null;
+}
+
+async function fetchRecentNotifications(): Promise<NotificationItem[]> {
+  const { data, error } = await supabase.from('notifications')
+    .select('*').order('created_at', { ascending: false }).limit(20);
+  if (error) throw new Error('notification_fetch_failed');
+  return data ?? [];
+}
+
 export const NotificationsController = React.memo(function NotificationsController({ anchorEl, onClose, onRead, refreshKey }: {
   anchorEl: HTMLElement | null; onClose: () => void; onRead: () => void; refreshKey: number;
 }) {
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationList, setNotificationList] = useState<{ userId: string | null; rows: NotificationItem[] } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [openFailure, setOpenFailure] = useState<OpenFailure | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const attempt = useRef<{ key: symbol; userId: string | null } | null>(null);
   const router = useRouter();
-  const { currentOrg, refreshWorkspace } = useWorkspace();
+  const { currentOrg, userId, refreshWorkspaceForNotification } = useWorkspace();
+  const receiver = useRef(userId);
+  const failure = openFailure?.userId === userId ? openFailure : null;
+  const retryTarget = failure?.retry;
+  const notifications = notificationList?.userId === userId ? notificationList.rows : [];
+  useLayoutEffect(() => { receiver.current = userId; }, [userId]);
 
   useEffect(() => {
     if (!anchorEl) return;
     let cancelled = false;
     const fetchNotifications = async () => {
       setLoading(true);
-      setError(null);
+      setListError(null);
       try {
-        const { data, error: fetchError } = await supabase.from('notifications')
-          .select('*').order('created_at', { ascending: false }).limit(20);
-        if (cancelled) return;
-        if (fetchError) throw new Error('notification_fetch_failed');
-        setNotifications(data || []);
+        const data = await fetchRecentNotifications();
+        if (!cancelled) setNotificationList({ userId, rows: data });
       } catch {
-        if (!cancelled) setError('通知を取得できませんでした。閉じてからもう一度お試しください。');
+        if (!cancelled) setListError('通知を取得できませんでした。閉じてからもう一度お試しください。');
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     void fetchNotifications();
     return () => { cancelled = true; };
-  }, [anchorEl, refreshKey]);
+  }, [anchorEl, refreshKey, userId]);
 
-  const handleRead = async (notification: NotificationItem) => {
-    if (pendingId) return;
-    setPendingId(notification.id);
-    setError(null);
+  const handleClose = () => {
+    attempt.current = null;
+    setPendingId(null);
+    setReadError(null);
+    setOpenFailure(null);
+    onClose();
+  };
+
+  const runOpen = async (id: string, notification?: NotificationItem, retry?: Destination) => {
+    if (!anchorEl || (attempt.current && attempt.current.userId === userId)) return;
+    const operation = Symbol();
+    attempt.current = { key: operation, userId };
+    const active = () => attempt.current?.key === operation && receiver.current === userId;
+    setPendingId(id);
+    setReadError(null);
+    if (!retry) setOpenFailure(null);
+    let readConfirmed = Boolean(retry || notification?.is_read);
+    let destination = retry ?? (notification && getDestination(notification)) ?? null;
     try {
-      if (!notification.is_read) {
-        const result = await readActionResult(markNotificationRead(notification.id));
-        setNotifications(previous => previous.map(item => item.id === notification.id
-          ? { ...item, is_read: true, read_at: result.readAt } : item));
+      if (retry) {
+        const rows = await fetchRecentNotifications();
+        if (!active()) return;
+        setNotificationList({ userId, rows });
+        const latest = rows.find(item => item.id === id);
+        const latestDestination = latest && getDestination(latest);
+        if (!latestDestination || latestDestination.link !== retry.link
+          || latestDestination.organizationId !== retry.organizationId) {
+          setOpenFailure({ id, userId, retry: null });
+          return;
+        }
+        destination = latestDestination;
+      } else if (!readConfirmed) {
+        const result = await readActionResult(markNotificationRead(id));
+        if (!active()) return;
+        readConfirmed = true;
+        setNotificationList(previous => previous?.userId === userId
+          ? { userId, rows: previous.rows.map(item => item.id === id
+            ? { ...item, is_read: true, read_at: result.readAt } : item) }
+          : previous);
         onRead();
       }
-      const link = getNotificationLink(notification.link_url);
-      if (link) {
-        if (notification.organization_id && notification.organization_id !== currentOrg?.id) {
-          await readActionResult(setLastOrganization(notification.organization_id));
-          await refreshWorkspace();
-        }
-        router.push(link);
-        onClose();
+      // Linkless notifications only change read status. Invalid nonempty
+      // links don't become destinations and never get a retry button.
+      if (!destination) {
+        if (notification?.link_url) setOpenFailure({ id, userId, retry: null });
+        return;
       }
+      const organizationId = destination.organizationId;
+      const changeWorkspace = Boolean(organizationId && organizationId !== currentOrg?.id);
+      if (organizationId && (changeWorkspace || retry)) {
+        if (!userId || !refreshWorkspaceForNotification) throw new Error('notification_workspace_unavailable');
+        await readActionResult(setLastOrganization(organizationId));
+        if (!active()) return;
+        if (!await refreshWorkspaceForNotification({ organizationId, userId })) {
+          throw new Error('notification_workspace_unavailable');
+        }
+      }
+      if (!active()) return;
+      // This is only a navigation request; the destination decides whether
+      // access and the business action are available.
+      router.push(destination.link);
+      handleClose();
     } catch {
-      setError('通知を開けませんでした。所属・権限を確認してもう一度お試しください。');
+      if (!active()) return;
+      if (readConfirmed) setOpenFailure({ id, userId, retry: destination });
+      else setReadError('通知の既読状態を確認できませんでした。通知一覧を開き直して確認してください。');
     } finally {
-      setPendingId(null);
+      if (attempt.current?.key === operation) {
+        attempt.current = null;
+        setPendingId(null);
+      }
     }
   };
 
-  return <NotificationsPopover anchorEl={anchorEl} onClose={onClose} notifications={notifications}
-    loading={loading} error={error} pendingId={pendingId} onSelect={handleRead} />;
+  return <NotificationsPopover anchorEl={anchorEl} onClose={handleClose} notifications={notifications}
+    loading={loading} error={readError ?? listError} pendingId={pendingId} onSelect={notification => void runOpen(notification.id, notification)}
+    openFailed={Boolean(failure)} onRetryOpen={failure && retryTarget
+      ? () => { void runOpen(failure.id, undefined, retryTarget); } : undefined} />;
 });

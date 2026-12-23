@@ -22,11 +22,14 @@ export type Workspace = {
 // Supabaseからの返り値の型定義
 export type WorkspaceLoadStatus = 'loading' | 'ready' | 'no_membership' | 'session_expired' | 'forbidden' | 'error';
 
+type NotificationWorkspaceTarget = Readonly<{ organizationId: string; userId: string }>;
+
 type WorkspaceContextType = {
   currentOrg: Workspace | null;
   orgList: Workspace[];
   switchOrg: (orgId: string) => void;
   refreshWorkspace: () => Promise<void>;
+  refreshWorkspaceForNotification?: (target: NotificationWorkspaceTarget) => Promise<boolean>;
   userId: string | null;
   loading: boolean;
   status: WorkspaceLoadStatus;
@@ -39,6 +42,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
   const pathname = usePathname();
   const shouldLoadWorkspace = pathname.startsWith('/app') || pathname.startsWith('/super-admin');
   const fetchSeq = useRef(0);
+  const notificationRefreshSeq = useRef(0);
   const initialSessionHandled = useRef(false);
   const loadedWorkspaceUserId = useRef<string | null>(null);
   const [currentOrg, setCurrentOrg] = useState<Workspace | null>(null);
@@ -49,20 +53,29 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
 
-  const fetchWorkspaces = useCallback(async (knownSession?: Session | null) => {
-    initialSessionHandled.current = true;
-    const seq = ++fetchSeq.current;
-    setLoadAttempt(seq);
-    const isCurrent = () => seq === fetchSeq.current;
+  const fetchWorkspaces = useCallback(async (knownSession?: Session | null, notification?: NotificationWorkspaceTarget) => {
+    // A linked notification needs a verified selection, not the normal
+    // loading/recovery screen (which would unmount the notification retry).
+    const notificationSeq = notification ? ++notificationRefreshSeq.current : null;
+    const seq = notification ? fetchSeq.current : ++fetchSeq.current;
+    const isCurrent = () => seq === fetchSeq.current
+      && (!notification || notificationSeq === notificationRefreshSeq.current);
+    if (!notification) {
+      initialSessionHandled.current = true;
+      setLoadAttempt(seq);
+    }
     try {
-      setLoading(true);
-      setStatus('loading');
-      setErrorMessage(null);
+      if (!notification) {
+        setLoading(true);
+        setStatus('loading');
+        setErrorMessage(null);
+      }
       const sessionResult = knownSession === undefined
         ? await supabase.auth.getSession()
         : { data: { session: knownSession }, error: null };
       const { data: { session }, error: sessionError } = sessionResult;
       if (sessionError) throw sessionError;
+      if (notification && (!isCurrent() || session?.user.id !== notification.userId)) return false;
       if (!session?.user) {
         if (!isCurrent()) return;
         loadedWorkspaceUserId.current = null;
@@ -91,10 +104,10 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
       ]);
 
       if (!isCurrent()) return;
-      setUserId(session.user.id);
+      if (!notification) setUserId(session.user.id);
 
       if (memberError || profileError) {
-        if (!isCurrent()) return;
+        if (notification || !isCurrent()) return;
         loadedWorkspaceUserId.current = null;
         console.error('Workspace lookup failed', { memberError, profileError });
         const authErr = memberError || profileError;
@@ -121,7 +134,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
       });
 
       if (parsedMembers.some(({ organization, role }) => !organization || !['owner', 'member'].includes(role))) {
-        if (!isCurrent()) return;
+        if (notification || !isCurrent()) return;
         loadedWorkspaceUserId.current = session.user.id;
         setStatus('forbidden');
         setErrorMessage('所属情報または権限設定に不整合があります。管理者へ連絡してください。');
@@ -141,7 +154,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
       }
 
       if (list.length === 0) {
-        if (!isCurrent()) return;
+        if (notification || !isCurrent()) return;
         loadedWorkspaceUserId.current = session.user.id;
         setOrgList([]);
         setCurrentOrg(null);
@@ -150,19 +163,22 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
       }
 
       if (!isCurrent()) return;
+      const selected = list.find(o => o.id === profile?.last_organization_id);
+      if (notification && (selected?.id !== notification.organizationId
+        || loadedWorkspaceUserId.current !== notification.userId)) return false;
       setOrgList(list);
-      const target = list.find(o => o.id === profile?.last_organization_id) || list[0];
-      setCurrentOrg(target);
+      setCurrentOrg(selected ?? list[0]);
       loadedWorkspaceUserId.current = session.user.id;
       setStatus('ready');
+      return true;
     } catch (error) {
-      if (!isCurrent()) return;
+      if (notification || !isCurrent()) return;
       loadedWorkspaceUserId.current = null;
       console.error('Workspace fetch error:', error);
       setStatus('error');
       setErrorMessage('所属情報を取得できませんでした。時間をおいて再試行してください。');
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (!notification && isCurrent()) setLoading(false);
     }
   }, []);
 
@@ -266,6 +282,11 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
     await fetchWorkspaces();
   }, [fetchWorkspaces]);
 
+  const refreshWorkspaceForNotification = useCallback(async (target: NotificationWorkspaceTarget) => {
+    if (loading || status !== 'ready' || loadedWorkspaceUserId.current !== target.userId) return false;
+    return (await fetchWorkspaces(undefined, target)) === true;
+  }, [fetchWorkspaces, loading, status]);
+
   const switchOrg = useCallback(async (orgId: string) => {
     const target = orgList.find(o => o.id === orgId);
     if (target) {
@@ -285,11 +306,12 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
     orgList,
     switchOrg,
     refreshWorkspace,
+    refreshWorkspaceForNotification,
     userId,
     loading,
     status,
     errorMessage,
-  }), [currentOrg, orgList, switchOrg, refreshWorkspace, userId, loading, status, errorMessage]);
+  }), [currentOrg, orgList, switchOrg, refreshWorkspace, refreshWorkspaceForNotification, userId, loading, status, errorMessage]);
 
   if (loading) {
     return <Box height="100vh" display="flex" justifyContent="center" alignItems="center"><CircularProgress /></Box>;

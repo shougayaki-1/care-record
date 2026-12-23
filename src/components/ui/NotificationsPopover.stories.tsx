@@ -17,10 +17,13 @@ const notifications: NotificationItem[] = [
   { id: 'long', type: 'legacy', content: 'long-unbroken-legacy-notification-text'.repeat(5), is_read: false, created_at: null },
 ];
 const onSelect = fn();
-function Showcase({ error, items = notifications }: { error?: string; items?: NotificationItem[] }) {
+function Showcase({ error, items = notifications, openFailed, onRetryOpen }: {
+  error?: string; items?: NotificationItem[]; openFailed?: boolean; onRetryOpen?: () => void;
+}) {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   return <><AppButton onClick={event => setAnchorEl(event.currentTarget)}>通知を開く</AppButton>
-    <NotificationsPopover anchorEl={anchorEl} onClose={() => setAnchorEl(null)} notifications={items} loading={false} error={error} onSelect={onSelect} /></>;
+    <NotificationsPopover anchorEl={anchorEl} onClose={() => setAnchorEl(null)} notifications={items} loading={false} error={error}
+      openFailed={openFailed} onRetryOpen={onRetryOpen} onSelect={onSelect} /></>;
 }
 
 const screenWidths = [240, 320, 375, 1280];
@@ -120,12 +123,15 @@ export const WorkflowResults: Story = {
   },
 };
 
+const retryOpen = fn();
 export const DestinationUnavailable: Story = {
-  render: () => <Showcase error="通知を開けませんでした。所属・権限を確認してもう一度お試しください。" />,
+  render: () => <Showcase openFailed onRetryOpen={retryOpen} />,
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: '通知を開く' }));
     const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: '通知' });
-    await waitFor(() => expect(within(dialog).getByRole('alert')).toBeVisible());
+    await expect(within(dialog).getByRole('alert')).toHaveTextContent('通知は既読ですが、リンクを開けませんでした');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'リンクを再試行' }));
+    await expect(retryOpen).toHaveBeenCalledOnce();
     await expect(within(dialog).getByRole('button', { name: '通知を閉じる' })).toBeEnabled();
   },
 };
