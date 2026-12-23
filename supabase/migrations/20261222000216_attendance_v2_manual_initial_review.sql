@@ -73,7 +73,7 @@ create function private.attendance_v2_manual_review_state(p_org uuid,p_case uuid
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare s private.attendance_v2_manual_initial_submissions%rowtype; d private.attendance_v2_manual_initial_reviews%rowtype;
   grants jsonb; candidate jsonb; mode_pin bigint; policy_pin bigint; worker_name text; actor_person uuid;
-  denied constant jsonb:='{"status":"denied"}'; held constant jsonb:='{"status":"held"}';
+  denied constant jsonb:='{"status":"denied"}'::jsonb; held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed' or not private.is_session_active()
@@ -122,7 +122,7 @@ $$;
 create function public.list_attendance_v2_manual_review_queue(p_organization_id uuid,p_work_date date)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare scope_row record; c uuid; mode_pin bigint; state jsonb; scopes jsonb; output jsonb:='[]'::jsonb; permission_found boolean:=false;
-  checked integer:=0; authorization_day date:=(pg_catalog.clock_timestamp() at time zone 'Asia/Tokyo')::date; d constant jsonb:='{"status":"denied"}'; h constant jsonb:='{"status":"held"}';
+  checked integer:=0; authorization_day date:=(pg_catalog.clock_timestamp() at time zone 'Asia/Tokyo')::date; d constant jsonb:='{"status":"denied"}'::jsonb; h constant jsonb:='{"status":"held"}'::jsonb;
 begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed' or not private.is_session_active()
@@ -170,7 +170,7 @@ create function public.write_attendance_v2_manual_review_day(
 ) returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare s private.attendance_v2_manual_initial_submissions%rowtype; d private.attendance_v2_manual_initial_reviews%rowtype;
   prior private.attendance_v2_manual_initial_reviews%rowtype; state jsonb; finish jsonb; actor_person uuid; decision_state text; decision_at timestamptz;
-  denied constant jsonb:='{"status":"denied"}'; held constant jsonb:='{"status":"held"}'; changed constant jsonb:='{"status":"changed"}';
+  denied constant jsonb:='{"status":"denied"}'::jsonb; held constant jsonb:='{"status":"held"}'::jsonb; changed constant jsonb:='{"status":"changed"}'::jsonb;
 begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed' or not private.is_session_active() then return denied; end if;
@@ -231,7 +231,7 @@ end $$;
 create function private.read_attendance_v2_approved_manual_day(p_org uuid,p_employer uuid,p_office uuid,p_worker uuid,p_day date,p_expected_mode_version bigint)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare s private.attendance_v2_manual_initial_submissions%rowtype; d private.attendance_v2_manual_initial_reviews%rowtype;
-  candidate jsonb; held constant jsonb:='{"status":"held"}';
+  candidate jsonb; held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   if pg_catalog.current_setting('transaction_isolation')<>'read committed' then return held; end if;
   perform 1 from private.attendance_v2_identity_employers where employer_id=p_employer for share;

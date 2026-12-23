@@ -247,7 +247,7 @@ returns jsonb language plpgsql volatile security invoker set search_path='' as $
 declare d private.attendance_v2_formal_mode_decisions%rowtype; f private.attendance_v2_formal_mode_confirmations%rowtype;
   applied private.attendance_v2_formal_mode_applications%rowtype; mode_name text; version bigint; label text;
   now_at timestamptz; review_id uuid; confirmed boolean; is_receipt boolean;
-  denied constant jsonb:='{"status":"denied"}'; held constant jsonb:='{"status":"held"}';
+  denied constant jsonb:='{"status":"denied"}'::jsonb; held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed' or not private.is_session_active()
@@ -323,7 +323,7 @@ end $$;
 create function private.attendance_v2_formal_mode_step(p_org uuid,p_decision uuid,p_review uuid,p_token text,p_stage text)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare d private.attendance_v2_formal_mode_decisions%rowtype; state jsonb; next_version bigint; next_mode text; finish timestamptz;
-  held constant jsonb:='{"status":"held"}';
+  held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   state:=private.attendance_v2_formal_mode_state(p_org,p_decision,p_stage,true);
   if state->>'status' is distinct from 'ready' then return state; end if;

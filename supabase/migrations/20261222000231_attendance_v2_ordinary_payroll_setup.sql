@@ -140,7 +140,7 @@ create function private.attendance_v2_payroll_setup_parties(
   d private.attendance_v2_ordinary_payroll_setup_cases,p_at timestamptz,p_pending boolean
 ) returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare t record; g jsonb; a jsonb; op jsonb; independent jsonb; subject jsonb; origin jsonb;
-  responsible private.attendance_v2_privilege_events%rowtype; placed uuid; contract uuid; rule text; people jsonb:='[]';
+  responsible private.attendance_v2_privilege_events%rowtype; placed uuid; contract uuid; rule text; people jsonb:='[]'::jsonb;
   today date; n integer;
 begin
   today:=(p_at at time zone 'Asia/Tokyo')::date;

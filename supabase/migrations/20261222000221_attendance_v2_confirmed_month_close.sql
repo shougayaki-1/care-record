@@ -40,7 +40,7 @@ create trigger attendance_v2_month_close_artifacts_immutable before update or de
 -- the native exact #201 authorizer, against the same worker binding and mode.
 create function private.attendance_v2_month_close_grants(c private.attendance_v2_month_close_cases)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
-declare a jsonb; b jsonb; clock_at timestamptz; today date; month_end date; scope private.attendance_v2_privilege_bindings%rowtype;
+declare a jsonb; b jsonb; clock_at timestamptz; today date; month_end date;
 begin
   if pg_catalog.current_setting('transaction_isolation')<>'read committed' or auth.uid() is distinct from c.operator_id
     or not private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp()) then return null; end if;
@@ -65,7 +65,7 @@ begin
   month_end:=(c.period_start+interval '1 month')::date;
   if month_end>today or not exists(select 1 from auth.users u where u.id=c.operator_id and u.deleted_at is null
     and (u.banned_until is null or u.banned_until<=clock_at)) then return null; end if;
-  select * into scope from private.attendance_v2_privilege_bindings s where
+  perform 1 from private.attendance_v2_privilege_bindings s where
     (s.version,s.organization_id,s.employer_id,s.office_id,s.staff_id,s.binding_kind)
       =(c.binding_version,c.organization_id,c.employer_id,c.office_id,c.worker_id,'worker');
   if not found or not private.attendance_v2_privilege_binding_is_current(c.binding_version,clock_at) then return null; end if;

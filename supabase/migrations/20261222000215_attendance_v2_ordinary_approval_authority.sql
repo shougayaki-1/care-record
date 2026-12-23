@@ -241,7 +241,7 @@ create function private.attendance_v2_ordinary_approval_case_state(p_org uuid,p_
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare c private.attendance_v2_ordinary_approval_cases%rowtype; issuer private.attendance_v2_privilege_events%rowtype;
   now_at timestamptz; reviewer jsonb; current_mode text; mode_pin bigint; stage text; action_id uuid; checker uuid;
-  confirmed boolean; work_assignment bigint; mask constant jsonb:='{"status":"denied"}';
+  confirmed boolean; work_assignment bigint; mask constant jsonb:='{"status":"denied"}'::jsonb;
 begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed' then return mask; end if;
@@ -332,7 +332,7 @@ create function private.attendance_v2_ordinary_approval_case_step(p_org uuid,p_c
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare c private.attendance_v2_ordinary_approval_cases%rowtype; issuer private.attendance_v2_privilege_events%rowtype;
   old_grant private.attendance_v2_privilege_events%rowtype; state jsonb; at_write timestamptz; record_pin uuid;
-  held constant jsonb:='{"status":"held"}';
+  held constant jsonb:='{"status":"held"}'::jsonb;
 begin
   state:=private.attendance_v2_ordinary_approval_case_state(p_org,p_case,true);
   if state->>'status' is distinct from 'ready' then return state; end if;
