@@ -6,17 +6,20 @@ import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewP
 import { manualReviewTodayJst, readManualReviewQueue } from './initial-reviews/manualInitialReviewWeb';
 import { INITIAL_REVIEW_PATH } from './initial-reviews/reviewPresentation';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
+import { MANUAL_DAY_ENTRY, resolveColdManualDayEntry } from './me/manual/coldManualDayEntry';
+import { manualOwnEntryPorts } from './me/manual/manualOwnEntryPorts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const [entry, manualReview] = await Promise.all([
+  const [entry, manualReview, manualDay] = await Promise.all([
     readAuthorizedAttendanceV2Entry(),
     readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
+    resolveColdManualDayEntry(undefined, manualOwnEntryPorts),
   ]);
   const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview)) notFound();
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose')) notFound();
 
   return (
     <PageLayout>
@@ -33,6 +36,13 @@ export default async function AttendanceV2EntryPage() {
                 <AppButton href="/app/attendance-v2/me/freshness" variant="outlined"
                   sx={{ minHeight:{ xs:44,sm:40 } }}>勤怠の表示状態を確認する</AppButton>
               </Stack>
+            </PageSection>
+          )}
+          {manualDay.state === 'choose' && (
+            <PageSection component="section">
+              <Typography component="h2" variant="subtitle1">自分の勤務入力</Typography>
+              <Typography color="text.secondary">対象日を選び、勤務を手入力するか提出状況を確認できます。</Typography>
+              <AppButton href={MANUAL_DAY_ENTRY} prefetch={false} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
             </PageSection>
           )}
           {canOpenInitialReview && (

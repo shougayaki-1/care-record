@@ -56,7 +56,9 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     });
     readReply = { status: 'submitted', workDate };
     const readback = await Page(params);
-    expect(renderToStaticMarkup(readback)).toContain('この日の初回提出の記録があります');
+    expect(renderToStaticMarkup(readback)).toContain('提出は記録されていますが、現在の承認状況は確認できません。');
+    readReply = { status: 'submitted', workDate, decisionState: 'pending' };
+    expect(renderToStaticMarkup(await Page(params))).toContain('承認待ちです。提出は記録されていますが、この勤務はまだ承認されていません。');
     expect(readback.props.submitAction).toBeUndefined();
   });
 
