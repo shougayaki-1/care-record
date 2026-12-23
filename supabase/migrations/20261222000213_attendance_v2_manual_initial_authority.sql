@@ -90,7 +90,9 @@ returns jsonb language sql volatile security invoker set search_path='' as $$
   )
   select c.proof||pg_catalog.jsonb_build_object('staffId',c.staff_id,
     'accountVersion',c.person->'accountVersion','authorityVersion',c.person->'actorAuthorityVersion','incidentVersion',c.person->'incidentVersion')
-  from candidates c where c.person is not null and (select pg_catalog.count(*) from candidates)=1;
+  from candidates c join auth.users u on u.id=(c.proof->>'employerSignerActorId')::uuid
+    and u.deleted_at is null and (u.banned_until is null or u.banned_until<=p_at)
+  where c.person is not null and (select pg_catalog.count(*) from candidates)=1;
 $$;
 
 -- Protected intake: the operator inspects independent employer evidence
@@ -128,6 +130,10 @@ begin
   legal:=private.attendance_v2_manual_initial_signer_proof(p_org,p_employer,t);
   if legal is null or responsible.kind is distinct from 'responsible'
     or (responsible.organization_id,responsible.employer_id) is distinct from (p_org,p_employer)
+    or not exists(select 1 from auth.users u join public.organization_members m on m.user_id=u.id
+      join public.organizations o on o.id=m.organization_id
+      where (u.id,o.id)=(responsible.holder_actor_id,p_org) and o.deleted_at is null
+        and u.deleted_at is null and (u.banned_until is null or u.banned_until<=t))
     or p_from<responsible.scope_from or p_until>responsible.scope_until
     or not exists(select 1 from private.attendance_v2_privilege_bindings b where b.version=responsible.binding_version
       and (b.organization_id,b.employer_id,b.office_id,b.binding_kind)=(p_org,p_employer,p_office,'office-settings')
@@ -182,7 +188,7 @@ returns jsonb language plpgsql volatile security invoker set search_path='' as $
 declare
   c private.attendance_v2_manual_grant_cases%rowtype;
   d private.attendance_v2_privilege_events%rowtype;
-  t timestamptz; day date; pins record;
+  t timestamptz; day date; pins record; source_reviewer uuid;
 begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed' then return '{"status":"denied"}'::jsonb; end if;
@@ -198,14 +204,24 @@ begin
   perform 1 from private.attendance_v2_office_controls m where m.organization_id=p_org and m.state_version=c.mode_version
     and (c.action_kind='revoke' or m.mode='formal') for share;
   if not found or not private.attendance_v2_privilege_lock_session() then return '{"status":"denied"}'::jsonb; end if;
-  perform 1 from private.attendance_v2_identity_onboarding_sources origin
+  select origin.checked_by_actor_id into source_reviewer from private.attendance_v2_identity_onboarding_sources origin
     where origin.source_id=(c.signer_proof->>'sourceId')::uuid
       and origin.source_version=(c.signer_proof->>'sourceVersion')::bigint for share;
+  if source_reviewer is null then return '{"status":"denied"}'::jsonb; end if;
+  -- The signer is proved by the independent employer evidence and canonical
+  -- person, not a V1 membership or role. The issuer still needs a live seat
+  -- in this workspace. Do not lock or require a live worker when revoking.
+  perform 1 from auth.users u
+    where u.id in (c.responsible_actor_id,c.signer_actor_id,source_reviewer) order by u.id for share;
+  perform 1 from public.organization_members m join public.organizations o on o.id=m.organization_id
+    where (m.organization_id,m.user_id)=(p_org,c.responsible_actor_id) and o.deleted_at is null for share of o,m;
   if not found then return '{"status":"denied"}'::jsonb; end if;
   t:=pg_catalog.clock_timestamp();
   day:=(t at time zone 'Asia/Tokyo')::date;
   d:=private.attendance_v2_privilege_current_event(c.responsible_version,t);
   if d.kind is distinct from 'responsible' or d.holder_actor_id is distinct from c.responsible_actor_id
+    or not exists(select 1 from auth.users u where u.id=c.responsible_actor_id and u.deleted_at is null
+      and (u.banned_until is null or u.banned_until<=t))
     or c.scope_from<d.scope_from or c.scope_until>d.scope_until
     or not exists(select 1 from private.attendance_v2_privilege_bindings b where b.version=d.binding_version
       and (b.organization_id,b.employer_id,b.office_id,b.binding_kind)=(p_org,c.employer_id,c.office_id,'office-settings')
@@ -269,6 +285,8 @@ begin
   insert into public.audit_events(organization_id,actor_id,action_type,resource_type,resource_id,session_id,request_id,outcome)
   values(p_organization_id,auth.uid(),'attendance_v2.manual_initial.grant-review','attendance_v2_privilege',
     p_decision_id::text,auth.jwt()->>'session_id',p_review_id::text,'success');
+  if private.attendance_v2_manual_grant_stage(p_organization_id,p_decision_id,true)->>'status' is distinct from 'confirmed'
+    then raise check_violation; end if;
   return '{"status":"confirmed"}'::jsonb;
 exception when integrity_constraint_violation or serialization_failure or deadlock_detected then return '{"status":"held"}'::jsonb;
 end;
@@ -295,7 +313,7 @@ begin
   perform 1 from private.attendance_v2_identity_onboarding_sources origin
     where origin.source_id=(c.signer_proof->>'sourceId')::uuid
       and origin.source_version=(c.signer_proof->>'sourceVersion')::bigint for share;
-  if not found then return '{"status":"denied"}'::jsonb; end if;
+  if not found then raise check_violation; end if;
   t:=pg_catalog.clock_timestamp();
   day:=(t at time zone 'Asia/Tokyo')::date;
   d:=private.attendance_v2_privilege_current_event(c.responsible_version,t);

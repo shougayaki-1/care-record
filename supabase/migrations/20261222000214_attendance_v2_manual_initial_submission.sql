@@ -31,6 +31,15 @@ revoke all on table private.attendance_v2_manual_initial_submissions from public
 create trigger attendance_v2_manual_initial_submissions_immutable before update or delete or truncate
   on private.attendance_v2_manual_initial_submissions for each statement execute function private.attendance_v2_privilege_immutable();
 
+-- Check the live Auth account separately from the browser session ledger:
+-- an active canonical employment link cannot override either veto.
+create function private.attendance_v2_manual_initial_session_at(p_at timestamptz)
+returns boolean language sql volatile security invoker set search_path='' as $$
+  select private.attendance_v2_privilege_session_at(p_at)
+    and exists(select 1 from auth.users u where u.id=auth.uid() and u.deleted_at is null
+      and (u.banned_until is null or u.banned_until<=p_at));
+$$;
+
 -- The public route accepts only the own-workspace and date, not staff/
 -- employer/scope identifiers supplied by a browser. A separate #510 grant
 -- and its still-valid responsible issuer are required, not the view grant.
@@ -47,7 +56,7 @@ begin
   if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
     or pg_catalog.current_setting('transaction_isolation')<>'read committed'
     or p_day is null or p_day not between date '0001-01-01' and least(today,date '9999-12-30')
-    or not private.attendance_v2_privilege_session_at(t)
+    or not private.attendance_v2_manual_initial_session_at(t)
   then return null; end if;
   select pg_catalog.count(*),pg_catalog.min(g.version) into grant_count,grant_pin
     from private.attendance_v2_privilege_events g
@@ -70,11 +79,14 @@ begin
   select * into strict b from private.attendance_v2_privilege_bindings g where g.version=e.binding_version and g.binding_kind='worker';
   select a.legacy_staff_id into old_staff from private.attendance_v2_identity_revisions a where a.version=b.assignment_version;
   if old_staff is null then return null; end if;
+  perform 1 from auth.users u where u.id=auth.uid() for share;
+  if not found then return null; end if;
   perform 1 from public.staffs s join public.organizations o on o.id=s.organization_id and o.deleted_at is null
     join public.organization_members m on (m.organization_id,m.user_id)=(s.organization_id,s.user_id)
     where (s.id,s.organization_id,s.user_id)=(old_staff,p_org,auth.uid()) and s.archived_at is null and s.deleted_at is null for share of s,o,m;
   if not found then return null; end if;
   t:=pg_catalog.clock_timestamp();
+  if not private.attendance_v2_manual_initial_session_at(t) then return null; end if;
   select * into i from private.attendance_v2_actual_source_person_day(p_org,old_staff,auth.uid(),p_day,t);
   if not found or (i.employer_id,i.worker_id,(i.version_pins->>'assignment')::bigint,(i.version_pins->>'employment')::bigint)
     is distinct from (e.employer_id,e.holder_staff_id,b.assignment_version,b.employment_version)
@@ -82,6 +94,9 @@ begin
   scope_pin:=private.attendance_v2_office_source_scope(p_org,e.employer_id,p_day,p_day+1);
   if scope_pin->>'officeId' is distinct from b.office_id::text then return null; end if;
   selection:=private.resolve_attendance_v2_office_source_selection(p_org,e.employer_id,b.office_id,p_day,p_day+1,mode_pin);
+  t:=pg_catalog.clock_timestamp();
+  if (t at time zone 'Asia/Tokyo')::date is distinct from today
+    or not private.attendance_v2_manual_initial_session_at(t) then return null; end if;
   if selection->>'sourceSelection' is distinct from 'manual' then
     return '{"status":"held"}'::jsonb;
   end if;
@@ -130,14 +145,16 @@ $$;
 
 create function public.read_attendance_v2_manual_initial_day(p_organization_id uuid,p_work_date date)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare live jsonb;
+declare live jsonb; was_submitted boolean;
 begin
   live:=private.attendance_v2_manual_initial_live_scope(p_organization_id,p_work_date);
   if live is null then return '{"status":"denied"}'::jsonb; end if;
   if live->>'status' is distinct from 'ready' then return '{"status":"held"}'::jsonb; end if;
-  if exists(select 1 from private.attendance_v2_manual_initial_submissions s
+  select exists(select 1 from private.attendance_v2_manual_initial_submissions s
     where (s.organization_id,s.employer_id,s.worker_id,s.work_date)=(p_organization_id,
-      (live->>'employerId')::uuid,(live->>'workerId')::uuid,p_work_date)) then
+      (live->>'employerId')::uuid,(live->>'workerId')::uuid,p_work_date)) into was_submitted;
+  if not private.attendance_v2_manual_initial_session_at(pg_catalog.clock_timestamp()) then return '{"status":"denied"}'::jsonb; end if;
+  if was_submitted then
     return pg_catalog.jsonb_build_object('status','submitted','workDate',p_work_date);
   end if;
   return pg_catalog.jsonb_build_object('status','ready','workDate',p_work_date,
@@ -177,10 +194,13 @@ begin
     (s.organization_id,s.actor_id,s.request_id)=(p_organization_id,auth.uid(),p_request_id);
   if found then
     if (prior.employer_id,prior.worker_id,prior.work_date,prior.mode_version,prior.grant_version,prior.binding_version,
-        prior.selection_revision,prior.selection_head_version,prior.person_pins,prior.intervals)
+        prior.selection_revision,prior.selection_head_version,prior.office_id,prior.office_binding_version,
+        prior.legacy_staff_id,prior.person_pins,prior.intervals)
       is distinct from (employer,worker,p_work_date,p_mode_version,p_grant_version,p_binding_version,
-        p_selection_revision,p_selection_head_version,live->'personPins',p_intervals)
+        p_selection_revision,p_selection_head_version,(live->>'officeId')::uuid,(live->>'officeBindingVersion')::bigint,
+        (live->>'legacyStaffId')::uuid,live->'personPins',p_intervals)
     then return '{"status":"changed"}'::jsonb; end if;
+    if not private.attendance_v2_manual_initial_session_at(pg_catalog.clock_timestamp()) then return '{"status":"denied"}'::jsonb; end if;
     return pg_catalog.jsonb_build_object('status','submitted','workDate',p_work_date,'receiptId',prior.receipt_id);
   end if;
   insert into private.attendance_v2_manual_initial_submissions(request_id,organization_id,employer_id,office_id,worker_id,actor_id,
@@ -247,7 +267,8 @@ begin
 end;
 $$;
 
-revoke all on function private.attendance_v2_manual_initial_live_scope(uuid,date),
+revoke all on function private.attendance_v2_manual_initial_session_at(timestamptz),
+  private.attendance_v2_manual_initial_live_scope(uuid,date),
   private.attendance_v2_manual_initial_interval_seconds(date,jsonb),
   private.read_attendance_v2_manual_pending_candidate(uuid,uuid,uuid,date,bigint),
   public.read_attendance_v2_manual_initial_day(uuid,date),

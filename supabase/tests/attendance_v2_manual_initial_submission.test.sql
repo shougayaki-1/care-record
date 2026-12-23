@@ -29,6 +29,11 @@ select ok(not pg_catalog.has_function_privilege('authenticated',
   and not pg_catalog.has_function_privilege('service_role',
   'private.record_attendance_v2_manual_grant_case(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,bigint,date,date,text,uuid,text,text,timestamptz)','EXECUTE'),
   'new runtime roles cannot read protected proposals or mint employer decisions');
+select ok(not pg_catalog.has_function_privilege('authenticated',
+  'private.attendance_v2_manual_initial_session_at(timestamptz)','EXECUTE')
+  and not pg_catalog.has_function_privilege('service_role',
+  'private.attendance_v2_manual_initial_session_at(timestamptz)','EXECUTE'),
+  'the live Auth and session veto is not a new runtime endpoint');
 select ok(not exists(select 1 from pg_catalog.pg_class t join pg_catalog.pg_namespace n on n.oid=t.relnamespace
   cross join (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
   where n.nspname='private' and t.relname in ('attendance_v2_manual_grant_cases','attendance_v2_manual_grant_reviews',
