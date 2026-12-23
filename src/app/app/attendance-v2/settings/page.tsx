@@ -25,6 +25,7 @@ export default async function AttendanceV2SettingComparisonPage(
   const before = adjacentDate(view.date, -1);
   const after = adjacentDate(view.date, 1);
   const visible = view.kind === 'ready' ? view.rows.filter(row=>!row.held).length : 0;
+  const noApplicableValue = view.kind === 'ready' ? view.rows.filter(row=>row.noApplicableValue).length : 0;
 
   return (
     <PageLayout>
@@ -50,8 +51,13 @@ export default async function AttendanceV2SettingComparisonPage(
           {view.kind === 'held' && <Alert severity="warning">表示対象を確定できませんでした。もう一度読み込んでください。</Alert>}
           {view.kind === 'ready' && (
             <Typography variant="body2" role="status">
-              適用日：<time dateTime={view.date}>{view.date}</time>。値を表示：{visible}件／値なし・保留：{view.rows.length-visible}件
+              適用日：<time dateTime={view.date}>{view.date}</time>。値を表示：{visible}件／比較値なし：{noApplicableValue}件／保留：{view.rows.length-visible-noApplicableValue}件
             </Typography>
+          )}
+          {view.kind === 'ready' && noApplicableValue > 0 && (
+            <Alert severity="info">
+              比較値がない項目は、担当者に適用日と比較用の設定を確認してください。この照会では正式な設定の有無は判断できません。
+            </Alert>
           )}
           {view.kind === 'ready' && view.rows.map(row => (
             <PageSection key={`${row.axisLabel}:${row.key}`} component="section">
