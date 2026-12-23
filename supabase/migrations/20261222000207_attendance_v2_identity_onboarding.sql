@@ -274,7 +274,7 @@ end $$;
 -- Only exact IDs and dates; no names, email, document bodies, legal
 -- assumptions, opt-ins or generated payroll/permission choices.
 create function private.attendance_v2_identity_onboarding_draft_valid(v jsonb)
-returns boolean language plpgsql immutable security invoker set search_path='' as $$
+returns boolean language plpgsql stable security invoker set search_path='' as $$
 declare n jsonb; x text; from_day date; until_day date;
   fields text[]:=array['legacyStaffId','actorId','humanIdentityId','identityBasisId','employmentBasisId','effectiveFrom','effectiveUntil'];
   keys text[]:=array['employerSignerActorId','employerSignerHumanIdentityId','employerBasisId','issuerBasisId','issuerValidUntil','operator','reviewer','signer'];
@@ -642,12 +642,11 @@ create function public.review_attendance_v2_identity_onboarding(
   p_organization_id uuid,p_intent_id uuid,p_review_id uuid,p_independent_basis_id uuid,p_reauth_token text
 )
 returns boolean language plpgsql security definer set search_path='' as $$
-declare proof jsonb; i private.attendance_v2_identity_onboarding_intents%rowtype;
+declare proof jsonb;
 begin
   if p_independent_basis_id is null then return false; end if;
   proof:=private.attendance_v2_identity_onboarding_preflight(p_organization_id,p_intent_id,p_review_id,'review');
   if proof is null then return false; end if;
-  select * into strict i from private.attendance_v2_identity_onboarding_intents v where v.intent_id=p_intent_id;
   if p_independent_basis_id is distinct from (proof->>'independentBasisId')::uuid
     or not private.consume_attendance_v2_bound_reauth('attendance_v2_identity_onboarding_review',
       p_organization_id,p_intent_id,null,p_review_id,p_reauth_token)
@@ -673,7 +672,8 @@ declare i private.attendance_v2_identity_onboarding_intents%rowtype;
   r private.attendance_v2_identity_onboarding_reviews%rowtype;
   proof jsonb; at_issue timestamptz; on_day date; finish_day date; n jsonb;
   employer uuid; signer uuid; person uuid; identity_approver uuid; cur_staff uuid; employment uuid; cur_account bigint; cur_assignment bigint;
-  actor_ids uuid[]:='{}'; staff_ids uuid[]:='{}'; account_versions bigint[]:='{}'; assignment_versions bigint[]:='{}';
+  actor_ids uuid[]:=array[]::uuid[]; staff_ids uuid[]:=array[]::uuid[];
+  account_versions bigint[]:=array[]::bigint[]; assignment_versions bigint[]:=array[]::bigint[];
   designation uuid;
 begin
   if private.attendance_v2_identity_onboarding_preflight(p_organization_id,p_intent_id,p_review_id,'register') is null
