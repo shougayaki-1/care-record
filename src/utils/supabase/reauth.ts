@@ -20,10 +20,12 @@ function hashToken(token: string): string {
 type DecisionScope = Readonly<{ organizationId: string; decisionId: string }>;
 type IdentityDecisionScope = DecisionScope & Readonly<{ modeVersion: number }>;
 type PrivilegeDecisionScope = DecisionScope & Readonly<{ reviewId: string }>;
+type ModeReviewDecisionScope = IdentityDecisionScope & PrivilegeDecisionScope;
 type BoundScope =
   | Readonly<{ purpose: 'attendance_v2_identity_setup_decision'; scope: IdentityDecisionScope }>
   | Readonly<{ purpose: 'attendance_v2_privilege_decision' | AttendanceV2OnboardingReauthPurpose | 'attendance_v2_setup_mode_decision'
-    | 'attendance_v2_office_settings_grant_review' | 'attendance_v2_office_source_selection_decision'; scope: PrivilegeDecisionScope }>;
+    | 'attendance_v2_office_settings_grant_review' | 'attendance_v2_office_source_selection_decision'; scope: PrivilegeDecisionScope }>
+  | Readonly<{ purpose: 'attendance_v2_formal_mode_decision'; scope: ModeReviewDecisionScope }>;
 
 function scopeId(input: unknown): boolean {
   return typeof input === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(input);
@@ -37,6 +39,11 @@ function scopedColumns(binding: BoundScope) {
     const version = binding.scope.modeVersion;
     if (!Number.isSafeInteger(version) || version <= 0) return null;
     return { ...shared, attendance_v2_mode_version: version, attendance_v2_review_id: null };
+  }
+  if (binding.purpose === 'attendance_v2_formal_mode_decision') {
+    const { modeVersion, reviewId } = binding.scope;
+    if (!Number.isSafeInteger(modeVersion) || modeVersion <= 0 || !scopeId(reviewId)) return null;
+    return { ...shared, attendance_v2_mode_version: modeVersion, attendance_v2_review_id: reviewId };
   }
   if (!scopeId(binding.scope.reviewId)) return null;
   return { ...shared, attendance_v2_mode_version: null, attendance_v2_review_id: binding.scope.reviewId };
@@ -129,6 +136,11 @@ export async function issueAttendanceV2OfficeSettingsGrantReviewReauth(password:
 /** Internal: only for a separate reviewed non-personal office source revision. */
 export async function issueAttendanceV2OfficeSourceSelectionDecisionReauth(password: string, scope: PrivilegeDecisionScope) {
   return issueAttendanceV2BoundPasswordProof(password, { purpose: 'attendance_v2_office_source_selection_decision', scope });
+}
+
+/** Internal: only a freshly authorized, exact formal transition stage. */
+export async function issueAttendanceV2FormalModeDecisionReauth(password: string, scope: ModeReviewDecisionScope) {
+  return issueAttendanceV2BoundPasswordProof(password, { purpose: 'attendance_v2_formal_mode_decision', scope });
 }
 
 async function verifyCurrentPassword(password: string) {
