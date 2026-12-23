@@ -1,7 +1,7 @@
 import { AppButton } from '@/components/ui/AppButton';
 import { AppTextField } from '@/components/ui/Fields';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
-import { Stack, Typography } from '@/components/ui/mui';
+import { Box, Stack, Typography } from '@/components/ui/mui';
 import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 
@@ -49,8 +49,15 @@ export function SelfAttendancePageView({ page }: {
                     <time dateTime={page.sourceDay.workDate}>{page.sourceDay.workDate}</time>：
                     {page.sourceDay.state === 'unconfirmed-approvals'
                       ? 'すべての勤務について必要な承認を確認できないため、この日の実働は表示していません。'
-                      : '勤務の出典をまだ確認できません。事業所の勤怠担当者へご確認ください。'}
+                      : page.sourceDay.state === 'manual-ready' ? 'この日は手入力で初回提出できます。'
+                        : page.sourceDay.state === 'manual-submitted' ? 'この日の初回提出は記録済みです。実働の承認結果ではありません。'
+                          : '勤務の出典をまだ確認できません。事業所の勤怠担当者へご確認ください。'}
                   </Typography>
+                )}
+                {page.sourceDay.state === 'manual-ready' && (
+                  <Box>
+                    <AppButton variant="outlined" href={`${pathname}/manual/${page.sourceDay.workDate}`}>この日の勤務を手入力</AppButton>
+                  </Box>
                 )}
               </Stack>
             </SectionCard>

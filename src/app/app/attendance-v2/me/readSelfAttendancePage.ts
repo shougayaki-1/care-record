@@ -43,6 +43,7 @@ export type SelfAttendancePageReads = Readonly<{
   readScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<ScopedSnapshot | null>;
   recheckScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<CurrentReceipt | null>;
   readScopedActualSourceDay?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<AttendanceV2ActualSourceDayResult | null>;
+  readScopedManualDayEntry?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<'ready' | 'submitted' | null>;
 }>;
 
 type SourceReady = Extract<SelfAttendanceView, { state: 'ready' }>;
@@ -52,7 +53,7 @@ type ReadyWithoutFormalTotals = Omit<SourceReady, 'attendance'> & Readonly<{
 }>;
 type VisibleView = ReadyWithoutFormalTotals | Readonly<{ state: 'failed' }>;
 export type SelfSourceDayDisplay = Readonly<{ state: 'choose' }> | Readonly<{
-  state: 'unconfirmed-source' | 'unconfirmed-approvals';
+  state: 'unconfirmed-source' | 'unconfirmed-approvals' | 'manual-ready' | 'manual-submitted';
   workDate: string;
 }>;
 
@@ -129,9 +130,12 @@ export async function readSelfAttendancePage(
       if (!observed) return unavailable;
       // The approved day adapter has no formal-positive result. Discard all
       // comparison receipts, even if they contain approved V1 visits.
+      const manualStatus = observed.status === 'held' && observed.reason === 'source-not-connected'
+        ? await reads.readScopedManualDayEntry?.(binding, workDate) : null;
       sourceDay = {
-        state: observed.status === 'held' && observed.reason === 'attendance-approvals-unattested'
-          ? 'unconfirmed-approvals' : 'unconfirmed-source',
+        state: manualStatus === 'ready' ? 'manual-ready' : manualStatus === 'submitted' ? 'manual-submitted' :
+          observed.status === 'held' && observed.reason === 'attendance-approvals-unattested'
+            ? 'unconfirmed-approvals' : 'unconfirmed-source',
         workDate,
       };
     } else if (reads.readScopedActualSourceDay) {

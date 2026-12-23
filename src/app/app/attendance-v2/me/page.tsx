@@ -38,10 +38,10 @@ function createSessionReads(): SelfAttendancePageReads {
   let admitted: AttendanceV2SelfContext | null = null;
   let sessionId: string | null = null;
 
-  async function sameBrowserWorkspace(binding: CurrentSelfAttendanceScope): Promise<boolean> {
+  async function sameWorkspaceSelection(binding: CurrentSelfAttendanceScope) {
     const current = await readSelfAttendanceActiveWorkspace();
-    return Boolean(current && current.sessionId === sessionId && current.actorId === binding.actorId &&
-      current.organizationId === binding.scope.organizationId && isAttendanceV2RuntimePermitted());
+    return current && current.sessionId === sessionId && current.actorId === binding.actorId &&
+      current.organizationId === binding.scope.organizationId && isAttendanceV2RuntimePermitted() ? current : null;
   }
   return {
     async resolveCurrentSelfScope() {
@@ -80,12 +80,22 @@ function createSessionReads(): SelfAttendancePageReads {
       if (!context || !isAttendanceV2RuntimePermitted() ||
         context.actorId !== binding.actorId || context.organizationId !== binding.scope.organizationId ||
         context.staffId !== binding.scope.staffId || context.modeVersion !== binding.modeVersion || context.grantVersion !== binding.grantVersion ||
-        !await sameBrowserWorkspace(binding)) return null;
+        !await sameWorkspaceSelection(binding)) return null;
       return readAttendanceV2SelfActualSourceDay(context, workDate);
+    },
+    async readScopedManualDayEntry(binding, workDate) {
+      if (!admitted || !isAttendanceV2RuntimePermitted()) return null;
+      const [{ manualOwnEntryPorts }, { readManualOwnEntry }] = await Promise.all([
+        import('./manual/manualOwnEntryPorts'), import('./manual/manualOwnEntryWeb'),
+      ]);
+      const current = await readManualOwnEntry(workDate, {
+        ...manualOwnEntryPorts, readWorkspace: () => sameWorkspaceSelection(binding),
+      });
+      return current.state === 'ready' || current.state === 'submitted' ? current.state : null;
     },
     async recheckScopedPeriod(binding, period) {
       const context = admitted;
-      if (!context || !isAttendanceV2RuntimePermitted() || !await sameBrowserWorkspace(binding)) return null;
+      if (!context || !isAttendanceV2RuntimePermitted() || !await sameWorkspaceSelection(binding)) return null;
       // The stored workspace preference is a selector only. Re-read the same
       // authenticated session and workspace before observing the live receipt.
       const observed = await readAttendanceV2SelfMonthHeads(context, period);
