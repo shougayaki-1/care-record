@@ -1,5 +1,6 @@
 import { AppButton } from '@/components/ui/AppButton';
-import { PageBody, PageHeader, PageLayout } from '@/components/ui/Layout';
+import { AppTextField } from '@/components/ui/Fields';
+import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Stack, Typography } from '@/components/ui/mui';
 import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
@@ -26,6 +27,33 @@ export function SelfAttendancePageView({ page }: {
             <Typography role="status" color="text.secondary">
               必要な承認がすべて完了したことを確認できないため、実働と時間外の表示を保留しています。
             </Typography>
+          )}
+          {page.view.state === 'ready' && page.sourceDay && (
+            <SectionCard component="section" aria-labelledby="my-attendance-source-title">
+              <Stack spacing={1.5}>
+                <Typography component="h2" variant="h6" id="my-attendance-source-title">勤務の出典</Typography>
+                <Typography color="text.secondary">対象月の勤務日を1日選んで、その日の出典の確認状況を表示します。</Typography>
+                <Stack component="form" action={pathname} method="get" direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
+                  <input type="hidden" name="month" value={month} />
+                  <AppTextField type="date" label="勤務日（日本時間）" name="sourceDate" size="small" required
+                    defaultValue={page.sourceDay.state === 'choose' ? '' : page.sourceDay.workDate}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: {
+                      min: page.month.period.startDate,
+                      max: page.month.period.endDate === '9999-12-31' ? '9999-12-30' : page.month.period.endDate,
+                    } }} />
+                  <AppButton type="submit" variant="outlined">出典の確認状況を表示</AppButton>
+                </Stack>
+                {page.sourceDay.state !== 'choose' && (
+                  <Typography role="status" color="text.secondary">
+                    <time dateTime={page.sourceDay.workDate}>{page.sourceDay.workDate}</time>：
+                    {page.sourceDay.state === 'unconfirmed-approvals'
+                      ? 'すべての勤務について必要な承認を確認できないため、この日の実働は表示していません。'
+                      : '勤務の出典をまだ確認できません。事業所の勤怠担当者へご確認ください。'}
+                  </Typography>
+                )}
+              </Stack>
+            </SectionCard>
           )}
           <SelfAttendanceDashboard view={page.view} />
           {page.view.state === 'failed' && (
