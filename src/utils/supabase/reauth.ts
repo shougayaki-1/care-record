@@ -25,7 +25,7 @@ type BoundScope =
   | Readonly<{ purpose: 'attendance_v2_identity_setup_decision'; scope: IdentityDecisionScope }>
   | Readonly<{ purpose: 'attendance_v2_privilege_decision' | AttendanceV2OnboardingReauthPurpose | 'attendance_v2_setup_mode_decision'
     | 'attendance_v2_office_settings_grant_review' | 'attendance_v2_office_source_selection_decision'; scope: PrivilegeDecisionScope }>
-  | Readonly<{ purpose: 'attendance_v2_formal_mode_decision'; scope: ModeReviewDecisionScope }>;
+  | Readonly<{ purpose: 'attendance_v2_formal_mode_decision' | 'attendance_v2_ordinary_payroll_setup_decision'; scope: ModeReviewDecisionScope }>;
 
 function scopeId(input: unknown): boolean {
   return typeof input === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(input);
@@ -40,7 +40,7 @@ function scopedColumns(binding: BoundScope) {
     if (!Number.isSafeInteger(version) || version <= 0) return null;
     return { ...shared, attendance_v2_mode_version: version, attendance_v2_review_id: null };
   }
-  if (binding.purpose === 'attendance_v2_formal_mode_decision') {
+  if (binding.purpose === 'attendance_v2_formal_mode_decision' || binding.purpose === 'attendance_v2_ordinary_payroll_setup_decision') {
     const { modeVersion, reviewId } = binding.scope;
     if (!Number.isSafeInteger(modeVersion) || modeVersion <= 0 || !scopeId(reviewId)) return null;
     return { ...shared, attendance_v2_mode_version: modeVersion, attendance_v2_review_id: reviewId };
@@ -141,6 +141,11 @@ export async function issueAttendanceV2OfficeSourceSelectionDecisionReauth(passw
 /** Internal: only a freshly authorized, exact formal transition stage. */
 export async function issueAttendanceV2FormalModeDecisionReauth(password: string, scope: ModeReviewDecisionScope) {
   return issueAttendanceV2BoundPasswordProof(password, { purpose: 'attendance_v2_formal_mode_decision', scope });
+}
+
+/** Internal: independently authorized exact ordinary payroll setting stage. */
+export async function issueAttendanceV2OrdinaryPayrollSetupDecisionReauth(password: string, scope: ModeReviewDecisionScope) {
+  return issueAttendanceV2BoundPasswordProof(password, { purpose: 'attendance_v2_ordinary_payroll_setup_decision', scope });
 }
 
 async function verifyCurrentPassword(password: string) {

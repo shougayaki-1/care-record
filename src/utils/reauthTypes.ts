@@ -14,16 +14,17 @@ export const REAUTH_PURPOSES = [
   'mcp_connection', 'attendance_v2_identity_setup_decision', 'attendance_v2_privilege_decision', ...ATTENDANCE_V2_ONBOARDING_REAUTH_PURPOSES,
   'attendance_v2_setup_mode_decision',
   'attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision',
-  'attendance_v2_formal_mode_decision',
+  'attendance_v2_formal_mode_decision', 'attendance_v2_ordinary_payroll_setup_decision',
 ] as const;
 export type ReauthPurpose = (typeof REAUTH_PURPOSES)[number];
 export function isAttendanceV2BoundReauthPurpose(purpose: unknown): purpose is
   'attendance_v2_identity_setup_decision' | 'attendance_v2_privilege_decision' | AttendanceV2OnboardingReauthPurpose | 'attendance_v2_setup_mode_decision'
-  | 'attendance_v2_office_settings_grant_review' | 'attendance_v2_office_source_selection_decision' | 'attendance_v2_formal_mode_decision' {
+  | 'attendance_v2_office_settings_grant_review' | 'attendance_v2_office_source_selection_decision' | 'attendance_v2_formal_mode_decision'
+  | 'attendance_v2_ordinary_payroll_setup_decision' {
   return purpose === 'attendance_v2_identity_setup_decision' || purpose === 'attendance_v2_privilege_decision'
     || isAttendanceV2OnboardingReauthPurpose(purpose) || purpose === 'attendance_v2_setup_mode_decision'
     || purpose === 'attendance_v2_office_settings_grant_review' || purpose === 'attendance_v2_office_source_selection_decision'
-    || purpose === 'attendance_v2_formal_mode_decision';
+    || purpose === 'attendance_v2_formal_mode_decision' || purpose === 'attendance_v2_ordinary_payroll_setup_decision';
 }
 
 export type SsoProvider = 'google' | 'azure';
