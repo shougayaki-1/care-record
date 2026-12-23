@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public,extensions;
-select plan(33);
+select plan(40);
 -- pgTAP owns transaction-local state in the fixture owner. RPC arguments
 -- are still evaluated under the selected runtime role before the assertion.
 create function pg_temp.bootstrap_is(got anyelement,wanted anyelement,description text) returns text
@@ -205,6 +205,58 @@ select pg_temp.bootstrap_ok(not public.check_attendance_v2_office_settings_autho
   'a real Web permission never proves an OAuth connection consent');
 reset role;
 select pg_catalog.set_config('test.ogrant.readversion',(select version::text from private.attendance_v2_privilege_events where decision_id=pg_temp.ogrant_case()),true);
+select pg_temp.oactor(15);
+select pg_temp.bootstrap_ok(public.check_attendance_v2_office_settings_privilege(pg_temp.ov(1))
+  and public.check_attendance_v2_office_settings_authority(pg_temp.ov(1),pg_temp.ov(104),'read-office-settings'),
+  'both supported read contracts admit the same single current new grant');
+savepoint withdrawing_new_read;
+select private.withdraw_attendance_v2_office_grant_source(pg_temp.ov(1),
+  (select source_id from private.attendance_v2_office_grant_sources where case_id=pg_temp.ogrant_case()),pg_temp.ov(265));
+select pg_temp.oactor(15);
+select public.check_attendance_v2_office_settings_privilege(pg_temp.ov(1)) as former_after_withdraw,
+  public.check_attendance_v2_office_settings_authority(pg_temp.ov(1),pg_temp.ov(104),'read-office-settings') as exact_after_withdraw \gset
+rollback to withdrawing_new_read;
+release withdrawing_new_read;
+select pg_temp.bootstrap_ok(not :'former_after_withdraw'::boolean,'old organization-scoped read contract stops when the new approval is withdrawn');
+select pg_temp.bootstrap_ok(not :'exact_after_withdraw'::boolean,'exact office read contract also stops when the new approval is withdrawn');
+
+create function pg_temp.ogrant_legacy_read()
+returns void language plpgsql as $$
+declare old_binding bigint; issuer private.attendance_v2_privilege_events%rowtype; target jsonb;
+begin
+  select * into strict issuer from private.attendance_v2_privilege_events where kind='responsible' and organization_id=pg_temp.ov(1);
+  target:=private.resolve_attendance_v2_identity_person(pg_temp.ov(5),pg_temp.ov(55),pg_temp.ov(15));
+  insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,
+    scope_basis_id,valid_from,valid_until,active)
+  values(pg_temp.ov(267),pg_temp.ov(1),pg_temp.ov(5),pg_temp.ov(105),'office-settings',pg_temp.ov(268),pg_temp.od()-1,pg_temp.od()+7,true)
+  returning version into old_binding;
+  insert into private.attendance_v2_privilege_decisions(decision_id,organization_id,employer_id,action,actor_id,actor_staff_id,actor_person_id,
+    actor_account_version,actor_authority_version,binding_version,target_record_id,target_actor_id,target_staff_id,target_person_id,
+    target_account_version,target_authority_version,operation,relation,independent_source_id,authorization_date,recorded_at,available_at,expires_at,reason)
+  values(pg_temp.ov(269),pg_temp.ov(1),pg_temp.ov(5),'issue',issuer.holder_actor_id,issuer.holder_staff_id,issuer.holder_person_id,
+    issuer.holder_account_version,issuer.holder_authority_version,old_binding,pg_temp.ov(270),
+    pg_temp.ov(15),pg_temp.ov(55),pg_temp.ov(25),(target->>'accountVersion')::bigint,(target->>'actorAuthorityVersion')::bigint,
+    'read-office-settings','office',pg_temp.ov(271),pg_temp.od(),now()-interval '1 minute',now()-interval '1 minute',
+    now()+interval '10 minutes','Synthetic independently admitted original permission');
+  insert into private.attendance_v2_privilege_events(record_id,organization_id,employer_id,kind,active,decision_id,holder_actor_id,holder_person_id,
+    holder_staff_id,holder_account_version,holder_authority_version,operation,relation,binding_version,scope_from,scope_until,valid_from,
+    valid_until,issued_by_person_id,basis_version,mode_version,recorded_at)
+  values(pg_temp.ov(270),pg_temp.ov(1),pg_temp.ov(5),'grant',true,pg_temp.ov(269),pg_temp.ov(15),pg_temp.ov(25),pg_temp.ov(55),
+    (target->>'accountVersion')::bigint,(target->>'actorAuthorityVersion')::bigint,'read-office-settings','office',old_binding,
+    pg_temp.od(),pg_temp.od()+3,pg_temp.od(),pg_temp.od()+3,issuer.holder_person_id,issuer.version,pg_temp.omode(),now());
+end
+$$;
+savepoint ambiguous_two_offices;
+select pg_temp.oactor(14);
+select pg_temp.ogrant_legacy_read();
+select pg_temp.oactor(15);
+select public.check_attendance_v2_office_settings_privilege(pg_temp.ov(1)) as ambiguous_org,
+  public.check_attendance_v2_office_settings_authority(pg_temp.ov(1),pg_temp.ov(104),'read-office-settings') as coherent_office \gset
+rollback to ambiguous_two_offices;
+release ambiguous_two_offices;
+select pg_temp.bootstrap_ok(not :'ambiguous_org'::boolean,'compatibility contract rejects rather than choosing between two office scopes');
+select pg_temp.bootstrap_ok(:'coherent_office'::boolean,'exact office contract only reads the explicitly selected authorized office');
+
 select pg_temp.oactor(14);
 select pg_catalog.set_config('test.ogrant.case',pg_temp.ogrant_prepare('configure-office-settings')::text,true);
 select pg_temp.bootstrap_ok(pg_temp.ogrant_admit(240) is not null,'separate configure grant has its own protected approval');
@@ -255,5 +307,13 @@ select pg_temp.bootstrap_ok(not public.check_attendance_v2_office_settings_autho
   'a withdrawn source shuts the existing configure grant without rewriting history');
 select pg_temp.bootstrap_is((select count(*) from private.attendance_v2_privilege_events where kind='grant'),3::bigint,
   'two grants and one revoke remain immutable, including after proof withdrawal');
+select pg_temp.oactor(14);
+select pg_temp.ogrant_legacy_read();
+select pg_temp.oactor(15);
+select pg_temp.bootstrap_ok(public.check_attendance_v2_office_settings_privilege(pg_temp.ov(1)),
+  'an original independent read grant without a new 210 publication keeps its prior organization-scoped behavior');
+select pg_temp.bootstrap_ok(public.check_attendance_v2_office_settings_authority(pg_temp.ov(1),pg_temp.ov(105),'read-office-settings')
+  and not public.check_attendance_v2_office_settings_authority(pg_temp.ov(1),pg_temp.ov(105),'configure-office-settings'),
+  'the compatible original grant is still read only');
 select * from finish();
 rollback;

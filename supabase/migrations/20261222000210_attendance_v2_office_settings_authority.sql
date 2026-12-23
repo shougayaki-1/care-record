@@ -651,6 +651,63 @@ returns boolean language sql volatile security definer set search_path='' as $$
   select private.authorize_attendance_v2_office_settings_current(p_org_id,p_office_id,p_permission,today,today+1) is not null from day
 $$;
 
+-- The older organization-only preflight keeps its one-grant rule and
+-- original authorization contract for original grants. A newly sealed #210
+-- read grant always has its protected source rechecked by the exact resolver.
+create or replace function public.check_attendance_v2_office_settings_privilege(p_org_id uuid)
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+declare
+  g private.attendance_v2_privilege_events%rowtype;
+  v_actor uuid := auth.uid();
+  v_today date := (pg_catalog.clock_timestamp() at time zone 'Asia/Tokyo')::date;
+  v_count bigint;
+  v_grant bigint;
+  v_mode bigint;
+  v_pin jsonb;
+  v_office uuid;
+  v_grant_after bigint;
+begin
+  if p_org_id is null or v_actor is null or auth.role() is distinct from 'authenticated'
+    or (auth.jwt()->>'client_id') is not null or not private.is_session_active()
+    or public.is_org_member(p_org_id) is distinct from true then return false; end if;
+  select pg_catalog.count(*),pg_catalog.min(e.version) into v_count,v_grant
+    from private.attendance_v2_privilege_events e
+    where e.organization_id=p_org_id and e.holder_actor_id=v_actor and e.kind='grant' and e.active
+      and e.operation='read-office-settings' and e.relation='office' and e.scope_from<=v_today and e.scope_until>v_today
+      and e.valid_from<=v_today and e.valid_until>v_today
+      and not exists(select 1 from private.attendance_v2_privilege_events n where n.replaces_version=e.version);
+  -- Never choose one legal employer, office or grant from an ambiguity.
+  if v_count<>1 then return false; end if;
+  select * into strict g from private.attendance_v2_privilege_events where version=v_grant;
+  select c.state_version into v_mode from private.attendance_v2_office_controls c where c.organization_id=p_org_id;
+  if exists (select 1 from private.attendance_v2_office_grant_cases c where c.case_id=g.decision_id) then
+    select b.office_id into v_office from private.attendance_v2_privilege_bindings b
+      where (b.version,b.organization_id,b.employer_id,b.binding_kind)
+        =(g.binding_version,p_org_id,g.employer_id,'office-settings');
+    if not found then return false; end if;
+    v_pin := private.resolve_attendance_v2_office_settings_authority(p_org_id,v_office,g.employer_id,g.binding_version,
+      g.version,v_mode,'read-office-settings',v_today,v_today+1);
+  else
+    v_pin := private.attendance_v2_privilege_read_candidate(p_org_id,g.employer_id,g.version,g.binding_version,
+      'read-office-settings','office',v_today,v_today+1,v_mode,v_today);
+  end if;
+  if v_pin is null then return false; end if;
+  -- Another grant for this organization may have been committed while we
+  -- waited. The private reader holds the selected employer/mode/session locks.
+  select pg_catalog.count(*),pg_catalog.min(e.version) into v_count,v_grant_after from private.attendance_v2_privilege_events e
+    where e.organization_id=p_org_id and e.holder_actor_id=v_actor and e.kind='grant' and e.active
+      and e.operation='read-office-settings' and e.relation='office' and e.scope_from<=v_today and e.scope_until>v_today
+      and e.valid_from<=v_today and e.valid_until>v_today
+      and not exists(select 1 from private.attendance_v2_privilege_events n where n.replaces_version=e.version);
+  return v_count=1 and v_grant_after=v_grant and public.is_org_member(p_org_id) is true
+    and (pg_catalog.clock_timestamp() at time zone 'Asia/Tokyo')::date=v_today
+    and private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp());
+end
+$$;
+revoke all on function public.check_attendance_v2_office_settings_privilege(uuid)
+  from public,anon,authenticated,service_role,mcp_import;
+grant execute on function public.check_attendance_v2_office_settings_privilege(uuid) to authenticated;
+
 revoke all on function public.prepare_attendance_v2_office_settings_grant(uuid,uuid,text,text,uuid,uuid,bigint,date,date,text),
   public.review_attendance_v2_office_settings_grant(uuid,uuid),public.confirm_attendance_v2_office_settings_grant_review(uuid,uuid,uuid,text),
   public.apply_attendance_v2_office_settings_grant(uuid,uuid,uuid,text),public.check_attendance_v2_office_settings_authority(uuid,uuid,text)
