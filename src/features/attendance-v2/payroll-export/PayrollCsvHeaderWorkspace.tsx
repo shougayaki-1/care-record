@@ -111,7 +111,7 @@ function HeaderInspector() {
   }
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} sx={{ '& .MuiInputLabel-root:not(.Mui-error)': { color: 'text.primary' } }}>
       <Typography id={hintId} variant="body2">
         合成の見出し1行だけを入力してください。明細・個人情報は貼らないでください。ファイルの読込、サーバーへの送信、保存は行いません。
       </Typography>
