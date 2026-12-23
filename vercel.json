@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/attendance-v2-initial-setup": false,
       "dots/integrate-care-record-correction-closing-payroll-20261223": false,
       "dots/issue-291-v2-correction-catalog-acl": false,
       "dots/issue-292-closing-read-clean": false,
