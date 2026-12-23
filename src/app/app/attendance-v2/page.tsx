@@ -42,7 +42,7 @@ export default async function AttendanceV2EntryPage() {
             <PageSection component="section">
               <Typography component="h2" variant="subtitle1">自分の勤務入力</Typography>
               <Typography color="text.secondary">対象日を選び、勤務を手入力するか提出状況を確認できます。</Typography>
-              <AppButton href={MANUAL_DAY_ENTRY} prefetch={false} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
+              <AppButton href={MANUAL_DAY_ENTRY} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
             </PageSection>
           )}
           {canOpenInitialReview && (

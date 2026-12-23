@@ -71,7 +71,8 @@ export function ordinaryPayrollWeb(ports:Ports) {
       // sure it approves the exact same view. No further awaited operation
       // precedes returning that sensitive snapshot.
       const fresh = reply.safeParse(await ports.read({caseId:parsed.data,organizationId:after.data.organizationId}));
-      if (!fresh.success || !ports.permitted() || JSON.stringify(fresh.data)!==JSON.stringify(data.data)) return denied;
+      if (!fresh.success || !ports.permitted() || fresh.data.status==='denied'
+        || JSON.stringify(fresh.data)!==JSON.stringify(data.data)) return denied;
       const row = fresh.data;
       if (row.status==='held') return {view:row} as const;
       if (row.status==='historical') return exact(row)?{view:row} as const:denied;

@@ -2900,6 +2900,15 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      apply_attendance_v2_formal_mode_decision: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       apply_attendance_v2_identity_setup_decision: {
         Args: {
           p_decision_id: string
@@ -2931,6 +2940,15 @@ export type Database = {
         Args: {
           p_decision_id: string
           p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      apply_attendance_v2_ordinary_approval_case: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
           p_reauth_token: string
           p_review_id: string
         }
@@ -3088,6 +3106,25 @@ export type Database = {
         }
         Returns: undefined
       }
+      confirm_attendance_v2_additional_identity_case: {
+        Args: {
+          p_case_id: string
+          p_expected_mode_version: number
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: boolean
+      }
+      confirm_attendance_v2_formal_mode_decision: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       confirm_attendance_v2_manual_grant_review: {
         Args: {
           p_decision_id: string
@@ -3097,12 +3134,59 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_month_close_case: {
+        Args: {
+          p_candidate_revision: string
+          p_case_id: string
+          p_organization_id: string
+          p_proof: string
+          p_review_id: string
+        }
+        Returns: boolean
+      }
+      confirm_attendance_v2_nonwork_case: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_proof: string
+          p_review_id: string
+        }
+        Returns: boolean
+      }
       confirm_attendance_v2_office_settings_grant_review: {
         Args: {
           p_case_id: string
           p_org_id: string
           p_review_id: string
           p_token: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_ordinary_approval_case: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_ordinary_payroll: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+          p_stage: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_ordinary_payroll_setup: {
+        Args: {
+          p_decision_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
         }
         Returns: Json
       }
@@ -3490,12 +3574,24 @@ export type Database = {
       is_org_admin: { Args: { _org_id: string }; Returns: boolean }
       is_org_member: { Args: { _org_id: string }; Returns: boolean }
       is_super_admin: { Args: never; Returns: boolean }
+      issue_attendance_v2_ordinary_payroll_csv: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
       leave_organization_atomic: {
         Args: { p_org_id: string }
         Returns: undefined
       }
       list_attendance_v2_identity_onboarding: {
         Args: { p_organization_id: string; p_purpose: string }
+        Returns: Json
+      }
+      list_attendance_v2_manual_review_queue: {
+        Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
@@ -3608,6 +3704,14 @@ export type Database = {
         }
         Returns: string
       }
+      prepare_attendance_v2_additional_identity_case: {
+        Args: {
+          p_organization_id: string
+          p_source_id: string
+          p_source_version: number
+        }
+        Returns: Json
+      }
       prepare_attendance_v2_identity_onboarding: {
         Args: {
           p_organization_id: string
@@ -3717,6 +3821,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_additional_identity_case: {
+        Args: { p_case_id: string; p_organization_id: string; p_stage: string }
+        Returns: Json
+      }
       read_attendance_v2_correction: {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
@@ -3729,8 +3837,36 @@ export type Database = {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
+      read_attendance_v2_manual_review_day: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_month_close_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_nonwork_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_office_source_selection: {
         Args: { p_office_id: string; p_on_date: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_approval_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_payroll: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_payroll_setup: {
+        Args: {
+          p_decision_id: string
+          p_lane: string
+          p_organization_id: string
+        }
         Returns: Json
       }
       read_attendance_v2_privilege_bootstrap: {
@@ -3818,6 +3954,15 @@ export type Database = {
           p_review_id: string
         }
         Returns: boolean
+      }
+      register_attendance_v2_ordinary_payroll_setup: {
+        Args: {
+          p_decision_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
       }
       register_attendance_v2_privilege_bootstrap: {
         Args: {
@@ -3912,6 +4057,23 @@ export type Database = {
       restore_reports_authorized: {
         Args: { p_organization_id: string; p_report_ids: string[] }
         Returns: undefined
+      }
+      retrieve_attendance_v2_ordinary_payroll_csv: {
+        Args: {
+          p_case_id: string
+          p_issuance_id: string
+          p_organization_id: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_formal_mode_confirmation: {
+        Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_attendance_v2_formal_mode_decision: {
+        Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
       }
       review_attendance_v2_identity_onboarding: {
         Args: {
@@ -4162,6 +4324,22 @@ export type Database = {
           p_reason: string
           p_request_id: string
           p_review_key: string
+          p_view_grant_version: number
+        }
+        Returns: Json
+      }
+      write_attendance_v2_manual_review_day: {
+        Args: {
+          p_approve_grant_version: number
+          p_case_id: string
+          p_expected_decision_version?: number
+          p_mode_version: number
+          p_operation: string
+          p_organization_id: string
+          p_policy_version: number
+          p_reason?: string
+          p_request_id: string
+          p_source_revision: number
           p_view_grant_version: number
         }
         Returns: Json

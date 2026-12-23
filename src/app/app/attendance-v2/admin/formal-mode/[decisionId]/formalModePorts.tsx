@@ -7,24 +7,26 @@ import { formalModeWeb,type FormalModeLane } from './formalModeWeb';
 import { FormalModeScreen,type FormalModeAction } from './FormalModeScreen';
 
 function permitted() {return process.env.CARE_RECORD_ATTENDANCE_V2_FORMAL_MODE_CONTROL_ENABLED==='true';}
-type Scope=Readonly<{p_org_id:string;p_decision_id:string}>;
-type Rpc=(name:'review_attendance_v2_formal_mode_confirmation'|'confirm_attendance_v2_formal_mode_decision'|
-  'review_attendance_v2_formal_mode_decision'|'apply_attendance_v2_formal_mode_decision',
-  args:Scope&Readonly<Record<string,string>>)=>PromiseLike<{data:unknown;error:unknown}>;
-async function invoke(name:Parameters<Rpc>[0],args:Parameters<Rpc>[1]) {
+type SessionClient=Awaited<ReturnType<typeof createSessionClient>>;
+type RpcCall=(client:SessionClient)=>PromiseLike<{data:unknown;error:unknown}>;
+async function invoke(call:RpcCall) {
   if (!permitted()) return {status:'denied'};
   const client=await createSessionClient();
   if (!permitted()) return {status:'denied'};
-  const rpc=client.rpc.bind(client) as unknown as Rpc;
-  const {data,error}=await rpc(name,args);
+  const {data,error}=await call(client);
   return error?null:data;
 }
 const scope=(ref:Readonly<{organizationId:string;decisionId:string}>)=>({p_org_id:ref.organizationId,p_decision_id:ref.decisionId});
 const web=formalModeWeb({
   permitted,workspace:readSelfAttendanceActiveWorkspace,proof:issueAttendanceV2FormalModeDecisionReauth,
-  read:(ref,lane)=>invoke(lane==='review'?'review_attendance_v2_formal_mode_confirmation':'review_attendance_v2_formal_mode_decision',scope(ref)),
-  submit:(ref,lane)=>invoke(lane==='review'?'confirm_attendance_v2_formal_mode_decision':'apply_attendance_v2_formal_mode_decision',
-    {...scope(ref),p_review_id:ref.reviewId,p_reauth_token:ref.token}),
+  read:(ref,lane)=>invoke(client=>lane==='review'
+    ? client.rpc('review_attendance_v2_formal_mode_confirmation',scope(ref))
+    : client.rpc('review_attendance_v2_formal_mode_decision',scope(ref))),
+  submit:(ref,lane)=>invoke(client=>{
+    const args={...scope(ref),p_review_id:ref.reviewId,p_reauth_token:ref.token};
+    return lane==='review' ? client.rpc('confirm_attendance_v2_formal_mode_decision',args)
+      : client.rpc('apply_attendance_v2_formal_mode_decision',args);
+  }),
 });
 export async function renderFormalMode(id:string,lane:FormalModeLane) {
   if (!permitted()) notFound();
