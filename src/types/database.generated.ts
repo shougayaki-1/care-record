@@ -2909,6 +2909,15 @@ export type Database = {
         }
         Returns: boolean
       }
+      apply_attendance_v2_manual_grant_decision: {
+        Args: {
+          p_decision_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       apply_attendance_v2_office_settings_grant: {
         Args: {
           p_case_id: string
@@ -3078,6 +3087,15 @@ export type Database = {
           p_status: string
         }
         Returns: undefined
+      }
+      confirm_attendance_v2_manual_grant_review: {
+        Args: {
+          p_decision_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
       }
       confirm_attendance_v2_office_settings_grant_review: {
         Args: {
@@ -3703,6 +3721,14 @@ export type Database = {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
       }
+      read_attendance_v2_manual_grant_decision: {
+        Args: { p_decision_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_manual_initial_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
       read_attendance_v2_office_source_selection: {
         Args: { p_office_id: string; p_on_date: string; p_org_id: string }
         Returns: Json
@@ -4052,6 +4078,21 @@ export type Database = {
           p_sync_status: string
         }
         Returns: number
+      }
+      submit_attendance_v2_manual_initial_day: {
+        Args: {
+          p_binding_version: number
+          p_confirm_complete: boolean
+          p_grant_version: number
+          p_intervals: Json
+          p_mode_version: number
+          p_organization_id: string
+          p_request_id: string
+          p_selection_head_version: number
+          p_selection_revision: number
+          p_work_date: string
+        }
+        Returns: Json
       }
       submit_mcp_batch_candidates: {
         Args: { p_items: Json; p_organization_id: string }
