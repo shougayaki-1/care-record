@@ -1,5 +1,5 @@
 import { AppButton } from '@/components/ui/AppButton';
-import { Stack } from '@/components/ui/mui';
+import { Stack, Typography } from '@/components/ui/mui';
 import { PayrollTrialContent } from '@/features/attendance-v2/payroll-trial/PayrollTrialWorkspace';
 import { PayrollTrialTargetPicker, payrollTrialPath } from '@/features/attendance-v2/payroll-trial/PayrollTrialTargetPicker';
 import { SyntheticPayrollTrialExamples } from '@/features/attendance-v2/payroll-trial/SyntheticPayrollTrialExamples';
@@ -24,6 +24,7 @@ export default async function PayrollTrialPage({ searchParams }: {
     <Stack spacing={2}>
       <PayrollTrialContent view={{ state: context.state === 'admitted' ? 'held' : 'unavailable' }} />
       {context.state === 'admitted' && <>
+        <Typography variant="body2">入力した対象月（日本時間）：{context.selectedInputMonth}</Typography>
         <AppButton href={payrollTrialPath} intent="secondary" sx={{ alignSelf: 'flex-start' }}>別の対象・月を選ぶ</AppButton>
         <SyntheticPayrollTrialExamples />
       </>}

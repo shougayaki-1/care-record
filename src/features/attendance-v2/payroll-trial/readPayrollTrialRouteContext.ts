@@ -24,12 +24,14 @@ function parseSelection(search: unknown) {
   const [office, staff, extra] = picker.data.target.split('.');
   return extra === undefined ? request.safeParse({ office, staff, month: picker.data.month }) : direct;
 }
-type RouteContext = Readonly<{ state: 'unavailable' | 'admitted' }>;
+type RouteContext = Readonly<{ state: 'unavailable' }>
+  | Readonly<{ state: 'admitted'; selectedInputMonth: string }>;
 const unavailable = { state: 'unavailable' } as const;
 
 /**
  * Browser-only admission to the hypothetical workspace. Month is a validated
- * UI input, not a data selector. No finalized-data lookup or freshness pins.
+ * UI input, not a data selector. Only echo it after admission, never as
+ * evidence of a finalized-data lookup or a current source version.
  */
 export async function readPayrollTrialRouteContext(search: unknown): Promise<RouteContext> {
   if (!isAttendanceV2RuntimePermitted()) return unavailable;
@@ -37,12 +39,14 @@ export async function readPayrollTrialRouteContext(search: unknown): Promise<Rou
     const parsed = parseSelection(search);
     if (!parsed.success) return unavailable;
     await getAuthedUser();
+    if (!isAttendanceV2RuntimePermitted()) return unavailable;
     const db = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return unavailable;
     const result = await db.rpc('can_attendance_v2_payroll_trial', {
       p_organization_id: parsed.data.office, p_staff_id: parsed.data.staff,
     });
     return !result.error && result.data === true && isAttendanceV2RuntimePermitted()
-      ? { state: 'admitted' } : unavailable;
+      ? { state: 'admitted', selectedInputMonth: parsed.data.month } : unavailable;
   } catch {
     return unavailable;
   }
@@ -53,7 +57,9 @@ export async function readPayrollTrialTargets(): Promise<readonly PayrollTrialTa
   if (!isAttendanceV2RuntimePermitted()) return null;
   try {
     const actor = await getAuthedUser();
+    if (!isAttendanceV2RuntimePermitted()) return null;
     const db = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return null;
     const result = await db.rpc('list_attendance_v2_payroll_trial_targets');
     if (result.error || !isAttendanceV2RuntimePermitted()) return null;
     const parsed = pickerReceipt.safeParse(result.data);

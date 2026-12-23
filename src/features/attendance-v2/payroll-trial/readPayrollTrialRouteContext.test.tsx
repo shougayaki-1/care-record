@@ -32,6 +32,7 @@ describe('actual admin payroll trial URL (#304)', () => {
     render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
     expect(screen.getByRole('status').textContent).toContain('給与の試算は表示できません');
     expect(screen.queryByRole('region', { name: '架空データの基本給試算デモ' })).toBeNull();
+    expect(screen.queryByText(/入力した対象月/)).toBeNull();
     expect(mocks.auth).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
@@ -44,6 +45,7 @@ describe('actual admin payroll trial URL (#304)', () => {
     });
     expect(screen.getByRole('status').textContent).toContain('試算保留');
     expect(screen.getByText(/正式な実働・単価の読み取りに接続していません/)).toBeTruthy();
+    expect(screen.getByText('入力した対象月（日本時間）：2032-02')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/a304|fixture-/)).toBeNull();
   });
@@ -103,6 +105,30 @@ describe('actual admin payroll trial URL (#304)', () => {
   });
 });
 
+
+describe.each([
+  { label: 'selected trial target', request: () => readPayrollTrialRouteContext(input), unavailable: { state: 'unavailable' } },
+  { label: 'target picker', request: readPayrollTrialTargets, unavailable: null },
+])('in-flight process switch for $label', ({ request, unavailable }) => {
+  it('does not create a client or read after the switch turns OFF while authenticating', async () => {
+    mocks.auth.mockImplementationOnce(async () => {
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+      return { id: actor, sessionId: 'fixture-session' };
+    });
+    expect(await request()).toEqual(unavailable);
+    expect(mocks.client).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('does not start the RPC after the switch turns OFF while creating the client', async () => {
+    mocks.client.mockImplementationOnce(async () => {
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+      return { rpc: mocks.rpc };
+    });
+    expect(await request()).toEqual(unavailable);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
 
 describe('trial target picker entry', () => {
   const choices = { actorId: actor, targets: [{
@@ -168,6 +194,8 @@ describe('trial target picker entry', () => {
     const initial = screen.getByRole('status').textContent;
     display.rerender(await PayrollTrialPage({ searchParams: Promise.resolve({ ...input, month: '2032-03' }) }));
     expect(screen.getByRole('status').textContent).toBe(initial);
+    expect(screen.queryByText('入力した対象月（日本時間）：2032-02')).toBeNull();
+    expect(screen.getByText('入力した対象月（日本時間）：2032-03')).toBeTruthy();
     expect(screen.queryByText(/確定版は確認できました|この対象月の現在の確定実績/)).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
     expect(mocks.rpc.mock.calls).toEqual([
@@ -182,6 +210,7 @@ describe('trial target picker entry', () => {
     expect(screen.getByRole('status').textContent).toContain('給与の試算は表示できません');
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText(/入力した対象月/)).toBeNull();
     expect(screen.queryByRole('region', { name: '架空データの基本給試算デモ' })).toBeNull();
   });
 });
