@@ -10,7 +10,7 @@ const workspaceCall = ['list_mcp_workspaces'];
 const staffCall = ['get_mcp_self_staff_names', { p_organization_id: organization }];
 const connectionError = '処理できませんでした。接続状態を確認し、必要なら再接続してください。';
 
-test('the tracked form entry distinguishes denied membership from unavailable results', async t => {
+test('tracked form and workspace entries distinguish a denied or unavailable read', async t => {
   const sdk = new URL('./fixtures/mcp-form-sdk.mjs', import.meta.url).href;
   const replacements = new Map([
     ['jsr:@supabase/functions-js/edge-runtime.d.ts', new URL('./fixtures/deno-types.mjs', import.meta.url).href],
@@ -42,12 +42,12 @@ test('the tracked form entry distinguishes denied membership from unavailable re
   await import('../../supabase/functions/care-record-mcp/index.ts');
   assert.deepEqual(adapters, ['user', 'oauth']);
 
-  function invoke(outcomes) {
+  function invoke(outcomes, name = 'get_record_form', args = { organization_id: organization }) {
     assert.equal(outcomeQueue.length, 0);
     outcomeQueue.push(...outcomes);
     return handle(new Request('https://fixture.invalid/mcp', {
       method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: { name: 'get_record_form', arguments: { organization_id: organization } } }),
+        params: { name, arguments: args } }),
     }));
   }
   async function reject(outcomes, message) {
@@ -86,4 +86,38 @@ test('the tracked form entry distinguishes denied membership from unavailable re
       await reject([{ data: [workspace] }, reply], connectionError);
     }
   });
+  await t.test('workspace records use the same public fields and order through the registered read', async () => {
+    for (const [data, workspaces] of [
+      [[{ ...nonMember, metadata: 'must not be returned' }, workspace], [nonMember, workspace]],
+      [[], []],
+      [null, []],
+    ]) {
+      const before = rpcCalls.length;
+      const reply = await invoke([{ data }], 'list_workspaces', {});
+      assert.equal(reply.status, 200);
+      const { result } = await reply.json();
+      assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+      assert.deepEqual(result.structuredContent, { workspaces });
+      assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify({ workspaces }) }]);
+    }
+  });
+  await t.test('invalid identifier, duplicate workspace and failed lookup do not look like a successful empty list', async () => {
+    const alpha = { ...workspace, id: '00000000-0000-4000-8000-00000000000a' };
+    for (const failure of [
+      { data: [workspace, { ...nonMember, id: 'invalid-organization' }] },
+      { data: [alpha, { ...alpha, id: alpha.id.toUpperCase(), name: '不一致の合成名' }] },
+      { data: [{ ...workspace, name: null }] }, { data: {} }, {}, { reject: 'synthetic_transport_error' },
+      { data: [workspace], error: { message: 'synthetic_rpc_error' } },
+    ]) {
+      const before = rpcCalls.length;
+      await assert.rejects(invoke([failure], 'list_workspaces', {}), { message: connectionError });
+      assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+    }
+    const before = rpcCalls.length;
+    const next = await invoke([{ data: [workspace] }], 'list_workspaces', {});
+    const { result } = await next.json();
+    assert.deepEqual(result.structuredContent, { workspaces: [workspace] });
+    assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+  });
+
 });

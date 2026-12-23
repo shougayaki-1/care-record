@@ -140,9 +140,15 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         const { data, error } = await supabase.rpc('list_mcp_workspaces');
         const rows = data === null ? [] : data;
         if (error || !Array.isArray(rows)) throw new Error(connectionError);
+        const organizationId = z.guid();
+        const seen = new Set<string>();
         workspaces = rows.map((item: { id?: unknown; name?: unknown } | null) => {
-          if (typeof item?.id !== 'string' || typeof item.name !== 'string') throw new Error(connectionError);
-          return { id: item.id, name: item.name };
+          const id = organizationId.safeParse(item?.id);
+          if (!id.success || typeof item?.name !== 'string') throw new Error(connectionError);
+          const key = id.data.toLowerCase();
+          if (seen.has(key)) throw new Error(connectionError);
+          seen.add(key);
+          return { id: id.data, name: item.name };
         });
       } catch {
         // The MCP SDK uses thrown error messages as tool text. Keep transport

@@ -24,6 +24,7 @@ function fakeServer({ sse = false, mutate = tools => tools, page = {} } = {}) {
   const fetchImpl = async (url, options) => {
     assert.equal(url, endpoint);
     assert.equal(options.redirect, 'error');
+    assert.equal(options.cache, 'no-store');
     assert.equal(options.headers.Authorization, `Bearer ${token}`);
     const call = JSON.parse(options.body); calls.push(call);
     if (call.method === 'notifications/initialized') return new Response(null, { status: 202 });
@@ -89,6 +90,60 @@ test('treats HTTP and JSON-RPC failures as failures without leaking response det
   }
   await assert.rejects(checkMcpContract({ token, fetchImpl: async () => { throw new Error('private-provider-details'); } }),
     error => error.message === 'transport_failure');
+});
+
+test('classifies authentication and forbidden responses at the notification as well as metadata requests', async () => {
+  for (const [status, classification] of [[401, 'authentication_required'], [403, 'access_forbidden'], [503, 'http_failure']]) {
+    for (const stage of ['initialize', 'notifications/initialized', 'tools/list']) {
+      const server = fakeServer();
+      const methods = [];
+      await assert.rejects(checkMcpContract({
+        token,
+        async fetchImpl(url, options) {
+          const { method } = JSON.parse(options.body);
+          methods.push(method);
+          if (method === stage) return new Response('private synthetic provider detail', { status });
+          return server.fetchImpl(url, options);
+        },
+      }), { message: classification });
+      assert.equal(methods.at(-1), stage, 'failure neither retries nor goes on to another request');
+      assert.equal(new Set(methods).size, methods.length);
+    }
+  }
+});
+
+test('rejects malformed SSE or UTF-8 and never treats a stream interruption as a result', async () => {
+  const enc = new TextEncoder();
+  for (const [body, contentType, classification] of [
+    ['data: null\n\n', 'text/event-stream', 'invalid_response'],
+    [new Uint8Array([...enc.encode('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"detail":"'), 195, 40,
+      ...enc.encode('"}}')]), 'application/json', 'invalid_response'],
+    [new ReadableStream({ start(controller) { controller.error(new Error('private synthetic interruption')); } }),
+      'text/event-stream', 'transport_failure'],
+  ]) {
+    const methods = [];
+    await assert.rejects(checkMcpContract({
+      token,
+      async fetchImpl(_url, options) {
+        methods.push(JSON.parse(options.body).method);
+        return new Response(body, { headers: { 'content-type': contentType } });
+      },
+    }), { message: classification });
+    assert.deepEqual(methods, ['initialize']);
+  }
+});
+
+test('requires the absence of JSON-RPC error even when a result is present', async () => {
+  const methods = [];
+  const fetchImpl = async (_url, options) => {
+    const { method, id } = JSON.parse(options.body);
+    methods.push(method);
+    if (method === 'notifications/initialized') return new Response(null, { status:202 });
+    return Response.json({ jsonrpc:'2.0', id, error:null,
+      result: method === 'initialize' ? { protocolVersion:'2025-11-25', capabilities:{tools:{}} } : { tools:contract() } });
+  };
+  await assert.rejects(checkMcpContract({ token, fetchImpl }), { message:'protocol_failure' });
+  assert.deepEqual(methods, ['initialize']);
 });
 
 test('bounds provider response size', async () => {

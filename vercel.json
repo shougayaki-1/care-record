@@ -93,6 +93,7 @@
       "dots/issue-330-trim-statistics-response": false,
       "dots/issue-329-real-pdf-501": false,
       "dots/issue-312-mcp-workspace-boundary": false,
+      "dots/issue-312-workspace-entry-evidence": false,
       "dots/issue-278-staff-variance-ids": false,
       "dots/issue-278-statistics-stable-staff": false,
       "dots/care-record-integration-8-20261221": false,
@@ -205,7 +206,9 @@
       "dots/issue-455-v2-self-month-validity": false,
       "dots/issue-284-v2-setting-version-read": false,
       "dots/issue-509-v2-canonical-identity": false,
-      "dots/integrate-care-record-agent2-20261222": false
+      "dots/integrate-care-record-agent2-20261222": false,
+      "dots/issue-512-statistics-read-retry": false,
+      "dots/integrate-care-record-ui-recovery-20261223": false
     }
   }
 }
