@@ -165,8 +165,13 @@ begin
   if not found then return null; end if;
   perform 1 from private.attendance_v2_office_controls x where (x.organization_id,x.state_version,x.mode)
     =(p_org,c.mode_version,'formal') for share;
-  if not found or not private.attendance_v2_privilege_lock_session()
-    or private.attendance_v2_nonwork_pin(c) is distinct from c.pin
+  if not found or not private.attendance_v2_privilege_lock_session() then return null; end if;
+  -- A browser can belong to both organizations. Lock its actual selected
+  -- workspace, without treating the selector as any business authority.
+  perform 1 from public.profiles p where p.id=auth.uid() and p.last_organization_id=p_org
+    and p.deleted_at is null for share;
+  if not found then return null; end if;
+  if private.attendance_v2_nonwork_pin(c) is distinct from c.pin
     or exists(select 1 from private.attendance_v2_nonwork_withdrawals w where w.case_id=c.case_id)
   then return null; end if;
   t:=pg_catalog.clock_timestamp();

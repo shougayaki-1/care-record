@@ -51,6 +51,11 @@ begin
   perform 1 from private.attendance_v2_office_controls m where (m.organization_id,m.state_version,m.mode)
     =(c.organization_id,c.mode_version,'formal') for share;
   if not found or not private.attendance_v2_privilege_lock_session() then return null; end if;
+  -- Bind only this browser's selected organization. The two dedicated
+  -- native grants below still determine whether this person can close.
+  perform 1 from public.profiles p where p.id=auth.uid() and p.last_organization_id=c.organization_id
+    and p.deleted_at is null for share;
+  if not found then return null; end if;
   perform 1 from auth.users u where u.id=c.operator_id for share;
   if not found then return null; end if;
   perform 1 from public.organization_members g where (g.organization_id,g.user_id)=(c.organization_id,c.operator_id) for share;
