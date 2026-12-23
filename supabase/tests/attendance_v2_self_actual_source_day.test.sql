@@ -159,6 +159,36 @@ select ok(exists (select 1 from public.record_versions v
   where v.id=(current_setting('fixture_actual_day.evidence')::jsonb->'visits'->0->>'approvalBearingRevisionId')::uuid
     and v.snapshot->>'status'='approved'),'earlier native approval evidence remains immutable');
 
+-- A legitimate approver can also save as approved. That produces one
+-- complete V1 snapshot, not independent evidence following that snapshot.
+set local role authenticated;
+select pg_temp.aactor(13);
+select pg_catalog.set_config('fixture_actual_day.one_full_result',public.save_report_versioned(
+  p_organization_id=>pg_temp.aid(1),p_report_id=>current_setting('fixture_actual_day.report_id')::uuid,
+  p_client_id=>pg_temp.aid(41),p_shift_id=>null,p_segment_id=>null,
+  p_start_at=>(pg_temp.aday()+time '09:00') at time zone 'Asia/Tokyo',
+  p_end_at=>(pg_temp.aday()+time '10:00') at time zone 'Asia/Tokyo',
+  p_status=>'approved',p_values=>'{"note":"Synthetic single save approval"}',
+  p_expected_version=>(current_setting('fixture_actual_day.report')::jsonb->>'version')::bigint,
+  p_idempotency_key=>pg_temp.aid(102),p_session_id=>'fixture-actual-day-13',
+  p_actual_staffs=>pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('staff_id',pg_temp.aid(31))))::text,true);
+select pg_temp.aactor(11);
+reset role;
+select ok(exists(select 1 from public.reports r join public.record_versions v on v.id=r.current_revision_id
+  where r.id=current_setting('fixture_actual_day.report_id')::uuid and r.status='approved'
+    and v.id=(current_setting('fixture_actual_day.one_full_result')::jsonb->>'revisionId')::uuid
+    and v.snapshot->'report'->>'status'='approved' and v.change_reason='update:approved'
+    and not exists(select 1 from public.record_versions later where later.resource_id=r.id
+      and later.resource_type='report' and later.version_number>v.version_number)),
+  'valid native save-as-approved creates only one current full snapshot');
+select pg_catalog.set_config('fixture_actual_day.one_full_evidence',private.attendance_v2_read_v1_service_source_day(
+  pg_temp.aid(1),pg_temp.aid(31),pg_temp.aday(),clock_timestamp())::text,true);
+select is(current_setting('fixture_actual_day.one_full_evidence')::jsonb->'visits','[]'::jsonb,
+  'a single native full approved version may not be reused as its own independent review');
+select is(current_setting('fixture_actual_day.one_full_evidence')::jsonb->>'holdsVisitEvidence','true',
+  'a known V1 record with missing independent evidence is held, not measured zero');
+select pg_catalog.set_config('care_record.skip_version','off',true);
+
 update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=pg_temp.aid(1);
 set local role authenticated;
 select pg_temp.aactor(11);

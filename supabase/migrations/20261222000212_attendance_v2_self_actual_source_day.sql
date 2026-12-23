@@ -53,8 +53,9 @@ $$;
 
 -- Narrow reconstruction from actual V1 workflow, not shift, helper name,
 -- submitted form, service totals or a timestamp used as a made-up revision.
--- The native approval trigger may make a flat latest version: keeping both
--- references preserves its separation from the full source with assignments.
+-- Only an independently authored native status transition captured by the
+-- append-only V1 history may follow the full source. A bulk Web audit entry
+-- is written later without a version pin; it cannot substitute for this.
 create function private.attendance_v2_read_v1_service_source_day(p_org uuid,p_v1_staff uuid,p_day date,p_at timestamptz)
 returns jsonb language sql stable security invoker set search_path='' set timezone='UTC' as $$
   with bounds as (
@@ -74,19 +75,24 @@ returns jsonb language sql stable security invoker set search_path='' set timezo
     group by r.id order by r.id limit 65
   ), matched as materialized (
     select r.*, source.id source_revision_id,approval.id approval_revision_id,
-      approval.body matches_approval,source.snapshot matches_source
+      approval.snapshot matches_approval,source.snapshot matches_source
     from rows r
     left join public.record_versions source on source.id=r.current_revision_id
       and (source.organization_id,source.resource_type,source.resource_id,source.version_number)
         =(p_org,'report',r.id,r.current_version)
       and source.created_at<=p_at
     left join lateral (
-      select v.id,v.version_number,v.created_at,
-        case when pg_catalog.jsonb_typeof(v.snapshot->'report')='object' then v.snapshot->'report' else v.snapshot end body
+      -- Resolve the latest row before validating it. Filtering by actor,
+      -- origin, shape or time here would silently fall back to older approval.
+      select v.id,v.organization_id,v.version_number,v.created_at,v.actor_id,v.snapshot
       from public.record_versions v where (v.resource_type,v.resource_id)=('report',r.id)
       order by v.version_number desc limit 1
-    ) approval on approval.created_at<=p_at and approval.version_number>=source.version_number
-      and exists (select 1 from public.record_versions v where v.id=approval.id and v.organization_id=p_org)
+    ) approval on approval.created_at<=p_at and approval.created_at=r.approved_at
+      and approval.organization_id=p_org and approval.id<>source.id
+      and approval.version_number=source.version_number+1
+      and approval.actor_id=r.approved_by and source.actor_id is not null and approval.actor_id<>source.actor_id
+      and not (approval.snapshot ?| array['report','report_actual_staffs','report_values'])
+      and source.snapshot->'report'->>'status' in ('pending','remanded')
   ), evidence as (
     select r.id,r.source_revision_id,r.approval_revision_id,r.start_at,r.end_at,
       coalesce(r.status='approved' and r.approved_by is not null and r.approved_at<=p_at
