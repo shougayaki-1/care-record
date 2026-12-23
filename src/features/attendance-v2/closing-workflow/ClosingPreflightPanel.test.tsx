@@ -47,7 +47,7 @@ describe('attendance V2 close review view', () => {
       .toEqual({ state: 'unavailable' });
   });
 
-  it('names separate follow-up for already closed, new approval for changed inputs, and no authority for operations', () => {
+  it('shows closed guidance without deriving payroll status from attendance', () => {
     const html = markup(projectClosingPreflight(selection, source([
       { label: '締め済みの合成職員', evidence: { ...row, target: 'a', phase: 'closed' } },
       { label: '支給済みの合成職員', evidence: { ...row, target: 'b', phase: 'paid' } },
@@ -55,14 +55,29 @@ describe('attendance V2 close review view', () => {
       { label: '操作不可の合成職員', evidence: { ...row, target: 'd', actionPermitted: false, phase: 'paid' } },
     ])));
     expect(html).toContain('締め済み：解除の承認と再計算は別の手続です');
-    expect(html).toContain('支給済み：元の確定版と出力を残し');
-    expect(html.match(/支給済み：元の確定版と出力を残し/g)).toHaveLength(1);
+    expect(html).toContain('現在の確認とは別の手続が必要です');
+    expect(html).not.toMatch(/支給済み：|承認済みの差額/);
     expect(html).toContain('保留のまま期日が近づいた場合は');
     expect(html).toContain('責任者に引き継いでください');
     expect(html).toContain('支払期限は自動では変わりません');
     expect(html).not.toMatch(/private-.*revision|private-epoch|<button|<form/);
     expect(html).toContain('現在の版の承認が必要です');
     expect(html).toContain('現在の条件では対象にできません');
+  });
+
+  it('shows post-payment guidance only for admitted payroll evidence', () => {
+    const payroll = { ...selection, kind: 'payroll' } as const;
+    const html = markup(projectClosingPreflight(payroll, {
+      selection: payroll, completeAuthorizedSelection: true,
+      targets: [
+        { label: '確認可能な合成対象', evidence: { ...row, kind: 'payroll', phase: 'paid' } },
+        { label: '操作不可の合成対象', evidence: { ...row, target: 'other', kind: 'payroll', phase: 'paid', actionPermitted: false } },
+      ],
+    }));
+    expect(html).toContain('支給済み：元の確定版と出力を残し');
+    expect(html.match(/支給済み：元の確定版と出力を残し/g)).toHaveLength(1);
+    expect(html).toContain('承認済みの差額だけを別の手続で精算します');
+    expect(html).not.toMatch(/<button|<form/);
   });
 
   it('does not infer payroll actions from the billing workflow', () => {

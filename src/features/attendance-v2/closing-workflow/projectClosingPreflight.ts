@@ -72,9 +72,9 @@ export function projectClosingPreflight(
     let reason: DisplayExclusion = row.reason;
     if (reason === 'separate_review_required') {
       if (display.evidence.phase === 'closed') reason = 'closed_review_required';
-      if (display.evidence.phase === 'paid') {
-        reason = selection.kind === 'billing' ? 'processed_billing_review_required' : 'paid_adjustment_required';
-      }
+      if (display.evidence.phase === 'paid' && selection.kind === 'payroll') reason = 'paid_adjustment_required';
+      if (display.evidence.phase === 'paid' && selection.kind === 'billing') reason = 'processed_billing_review_required';
+      // An attendance-only source cannot attest the separate payroll phase.
     }
     excluded.push({ label: display.label, reason });
   }
