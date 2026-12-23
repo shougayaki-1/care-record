@@ -1374,6 +1374,10 @@ export type Database = {
       }
       reauth_grants: {
         Row: {
+          attendance_v2_decision_id: string | null
+          attendance_v2_mode_version: number | null
+          attendance_v2_organization_id: string | null
+          attendance_v2_review_id: string | null
           auth_session_id: string
           created_at: string
           expires_at: string
@@ -1383,6 +1387,10 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          attendance_v2_decision_id?: string | null
+          attendance_v2_mode_version?: number | null
+          attendance_v2_organization_id?: string | null
+          attendance_v2_review_id?: string | null
           auth_session_id: string
           created_at?: string
           expires_at: string
@@ -1392,6 +1400,10 @@ export type Database = {
           user_id: string
         }
         Update: {
+          attendance_v2_decision_id?: string | null
+          attendance_v2_mode_version?: number | null
+          attendance_v2_organization_id?: string | null
+          attendance_v2_review_id?: string | null
           auth_session_id?: string
           created_at?: string
           expires_at?: string
@@ -2888,6 +2900,42 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      apply_attendance_v2_identity_setup_decision: {
+        Args: {
+          p_decision_id: string
+          p_expected_mode_version: number
+          p_organization_id: string
+          p_reauth_token: string
+        }
+        Returns: boolean
+      }
+      apply_attendance_v2_privilege_office_decision: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      apply_attendance_v2_setup_initial_responsible: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      apply_attendance_v2_setup_mode_decision: {
+        Args: {
+          p_decision_id: string
+          p_org_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       approve_ai_import_candidate: {
         Args: {
           p_candidate_id: string
@@ -2902,6 +2950,40 @@ export type Database = {
           p_values: Json
         }
         Returns: string
+      }
+      attendance_v2_privilege_bootstrap_inbox: {
+        Args: { p_org_id: string }
+        Returns: Json
+      }
+      attendance_v2_privilege_bootstrap_inbox_setup: {
+        Args: { p_org_id: string }
+        Returns: Json
+      }
+      attendance_v2_privilege_bootstrap_prepare_from_intake: {
+        Args: { p_intake_id: string; p_org_id: string }
+        Returns: Json
+      }
+      attendance_v2_privilege_bootstrap_prepare_from_intake_setup: {
+        Args: { p_intake_id: string; p_org_id: string }
+        Returns: Json
+      }
+      attendance_v2_privilege_bootstrap_review_from_intake: {
+        Args: {
+          p_intake_id: string
+          p_org_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: Json
+      }
+      attendance_v2_privilege_bootstrap_review_from_intake_setup: {
+        Args: {
+          p_intake_id: string
+          p_org_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: Json
       }
       attest_report_image_machine: {
         Args: { p_reservation: string; p_sha: string; p_size: number }
@@ -2935,6 +3017,10 @@ export type Database = {
       }
       can_attendance_v2_payroll_trial: {
         Args: { p_organization_id: string; p_staff_id: string }
+        Returns: boolean
+      }
+      check_attendance_v2_office_settings_privilege: {
+        Args: { p_org_id: string }
         Returns: boolean
       }
       check_mcp_shift_read: {
@@ -3154,6 +3240,19 @@ export type Database = {
         Args: { p_completed: boolean; p_reservation_id: string }
         Returns: undefined
       }
+      get_attendance_v2_identity_onboarding: {
+        Args: {
+          p_intent_id: string
+          p_organization_id: string
+          p_purpose: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      get_attendance_v2_identity_setup_decision: {
+        Args: { p_decision_id: string; p_organization_id: string }
+        Returns: Json
+      }
       get_backup_notification_recipients: {
         Args: { p_org_id?: string }
         Returns: {
@@ -3337,6 +3436,10 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_v2_identity_onboarding: {
+        Args: { p_organization_id: string; p_purpose: string }
+        Returns: Json
+      }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
       list_attendance_v2_setting_comparison_selections: {
         Args: { p_organization_id: string }
@@ -3447,6 +3550,14 @@ export type Database = {
         }
         Returns: string
       }
+      prepare_attendance_v2_identity_onboarding: {
+        Args: {
+          p_organization_id: string
+          p_source_id: string
+          p_source_version: number
+        }
+        Returns: Json
+      }
       prepare_mcp_master_edit: {
         Args: {
           p_changes: Json
@@ -3537,6 +3648,14 @@ export type Database = {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
       }
+      read_attendance_v2_privilege_bootstrap: {
+        Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_privilege_bootstrap_setup: {
+        Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
       read_attendance_v2_self_context: {
         Args: { p_organization_id: string; p_projection: string }
         Returns: Json
@@ -3597,6 +3716,33 @@ export type Database = {
       }
       refresh_shift_staffs: { Args: { p_shift_id: string }; Returns: undefined }
       refresh_shift_title: { Args: { p_shift_id: string }; Returns: undefined }
+      register_attendance_v2_identity_onboarding: {
+        Args: {
+          p_intent_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: boolean
+      }
+      register_attendance_v2_privilege_bootstrap: {
+        Args: {
+          p_case_id: string
+          p_org_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: Json
+      }
+      register_attendance_v2_privilege_bootstrap_setup: {
+        Args: {
+          p_case_id: string
+          p_org_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: Json
+      }
       remove_report_shift_link: {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
@@ -3672,6 +3818,28 @@ export type Database = {
       restore_reports_authorized: {
         Args: { p_organization_id: string; p_report_ids: string[] }
         Returns: undefined
+      }
+      review_attendance_v2_identity_onboarding: {
+        Args: {
+          p_independent_basis_id: string
+          p_intent_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: boolean
+      }
+      review_attendance_v2_privilege_office_decision: {
+        Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_attendance_v2_setup_initial_responsible: {
+        Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_attendance_v2_setup_mode_decision: {
+        Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
       }
       run_mcp_business_alerts: { Args: never; Returns: number }
       save_generated_shift_atomic: {

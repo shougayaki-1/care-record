@@ -27,6 +27,7 @@ export const ProtectedSheet: Story = {
 };
 
 export const IndependentIdentityReview: Story = {
+  args: { cases: [] },
   render: () => <IdentityOnboardingCaseDetail view={{
     purpose: 'review', caseCode: 'CR-FIXTURE-01', expiresAt: '2027-01-01T00:00:00Z', issuerValidUntil: '2027-04-01',
     periods: [

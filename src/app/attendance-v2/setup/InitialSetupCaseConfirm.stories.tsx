@@ -41,6 +41,7 @@ export const RegistrationDoesNotActivateOperations: Story = {
 };
 
 export const MissingEvidence: Story = {
+  args: { summary: mark, confirmAction: async () => 'held' },
   render: () => <InitialSetupCaseView outcome="held" />,
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
