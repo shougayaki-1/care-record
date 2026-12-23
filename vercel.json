@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/fix-mcp-record-form-uuid-case": false,
       "dots/integrate-care-record-correction-closing-payroll-20261223": false,
       "dots/issue-291-v2-correction-catalog-acl": false,
       "dots/issue-292-closing-read-clean": false,
