@@ -27,7 +27,18 @@ export const Review: Story = {
         { label: 'サンプル職員 A', evidence: ready },
         { label: 'サンプル職員 B', evidence: { ...ready, target: 'synthetic-two', dependencyState: 'incomplete' } },
         { label: 'サンプル職員 C', evidence: { ...ready, target: 'synthetic-three', approvedRevision: null } },
+        { label: 'サンプル職員 D', evidence: { ...ready, target: 'synthetic-closed', phase: 'closed' } },
       ],
+    }),
+  },
+};
+
+const payrollSelection = { ...selection, kind: 'payroll' } as const;
+export const PayrollFollowUp: Story = {
+  args: {
+    view: projectClosingPreflight(payrollSelection, {
+      selection: payrollSelection, completeAuthorizedSelection: true,
+      targets: [{ label: 'サンプル職員 E', evidence: { ...ready, kind: 'payroll', phase: 'paid' } }],
     }),
   },
 };

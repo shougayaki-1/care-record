@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { compileFunction } from 'node:vm';
 import ts from 'typescript';
+import { z } from 'zod';
 import { observeMcpTool } from '../../supabase/functions/_shared/mcp-observability.ts';
 
 const source = ts.createSourceFile(
@@ -32,7 +33,7 @@ assert.equal(errors.length, 1);
 const { outputText } = ts.transpileModule(`const callback = ${callbacks[0].getText(source)};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 });
-const createHandler = compileFunction(`${outputText}\nreturn callback;`, ['supabase', 'observeMcpTool', 'connectionError']);
+const createHandler = compileFunction(`${outputText}\nreturn callback;`, ['supabase', 'observeMcpTool', 'connectionError', 'z']);
 const workspace = { id: '00000000-0000-4000-8000-000000000001', name: '合成事業所' };
 
 for (const [label, run] of [
@@ -47,7 +48,7 @@ for (const [label, run] of [
     const supabase = { async rpc(...args) { calls.push(args); return calls.length === 1 ? run() : { data: [workspace], error: null }; } };
     const handler = createHandler(supabase, (tool, operation) => observeMcpTool(tool, operation, {
       now: () => 0, traceId: () => 'fixture-trace', emit: line => observed.push(JSON.parse(line)),
-    }), errors[0]);
+    }), errors[0], z);
     await assert.rejects(handler({}), { message: '処理できませんでした。接続状態を確認し、必要なら再接続してください。' });
     assert.deepEqual(calls, [['list_mcp_workspaces']], 'a failed call never retries');
     const result = await handler({});

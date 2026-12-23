@@ -3338,6 +3338,10 @@ export type Database = {
         Returns: undefined
       }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
+      list_attendance_v2_setting_comparison_selections: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_mcp_approval_queue: {
         Args: {
           p_end: string
@@ -3531,6 +3535,42 @@ export type Database = {
       }
       read_attendance_v2_self_context: {
         Args: { p_organization_id: string; p_projection: string }
+        Returns: Json
+      }
+      read_attendance_v2_self_month_heads: {
+        Args: {
+          p_end_date: string
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_start_date: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_self_month_snapshot: {
+        Args: {
+          p_end_date: string
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_start_date: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_setting_comparison_head: {
+        Args: {
+          p_on_date: string
+          p_organization_id: string
+          p_selection: number
+        }
+        Returns: Json
+      }
+      read_attendance_v2_setting_comparison_value: {
+        Args: {
+          p_on_date: string
+          p_organization_id: string
+          p_selection: number
+        }
         Returns: Json
       }
       read_audit_archive: {
