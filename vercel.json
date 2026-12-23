@@ -21,7 +21,7 @@
   "git": {
     "deploymentEnabled": {
       "dots/issue-292-closing-read-clean": false,
-      "dots/issue-285-v2-self-read-boundary": false,
+      "dots/issue-510-authority-main": false,
       "dots/integrate-care-record-wave6-audit-cli": false,
       "dots/issue-151-cutover-cli-help": false,
       "dots/issue-152-schedule-watch-cli-help": false,
@@ -94,6 +94,7 @@
       "dots/issue-330-trim-statistics-response": false,
       "dots/issue-329-real-pdf-501": false,
       "dots/issue-312-mcp-workspace-boundary": false,
+      "dots/issue-312-workspace-entry-evidence": false,
       "dots/issue-278-staff-variance-ids": false,
       "dots/issue-278-statistics-stable-staff": false,
       "dots/care-record-integration-8-20261221": false,
@@ -193,7 +194,22 @@
       "dots/issue-395-mobile-shards": false,
       "dots/issue-395-draft-ci-shadow": false,
       "codex/batch-merge-20261221": false,
-      "dots/issue-395-e2e-shard-evidence": false
+      "dots/issue-395-e2e-shard-evidence": false,
+      "dots/issue-279-statistics-jst-fetch": false,
+      "dots/issue-278-segment-staff-preview": false,
+      "dots/issue-330-trim-internal-statistics-payload": false,
+      "dots/issue-282-provenance-read-feedback": false,
+      "dots/integrate-care-record-v1-phase1-20261222": false,
+      "dots/issue-285-v2-self-read-boundary": false,
+      "dots/issue-288-v2-self-month-read": false,
+      "dots/issue-288-v2-self-month-source-safe": false,
+      "dots/issue-306-native-self-attendance-clean": false,
+      "dots/issue-455-v2-self-month-validity": false,
+      "dots/issue-284-v2-setting-version-read": false,
+      "dots/issue-509-v2-canonical-identity": false,
+      "dots/integrate-care-record-agent2-20261222": false,
+      "dots/issue-512-statistics-read-retry": false,
+      "dots/integrate-care-record-ui-recovery-20261223": false
     }
   }
 }

@@ -11,6 +11,7 @@ const names = ['同名 A', '同名  A', '同名 A', '同名\u00a0A'];
 const shift = (name: string, index: number) => ({
   id: `synthetic-shift-${index}`, start_at: '2026-12-14T00:00:00Z', end_at: '2026-12-14T06:00:00Z',
   status: 'published', client_id: `client-${index}`, clients: { name: `利用者 ${index}` },
+  shift_segments: [],
   shift_staffs: [{ staff_id: `synthetic-staff-${index}`, staffs: { name } }],
 });
 const premium: LaborPremiumType = {

@@ -80,6 +80,117 @@ it('shows how to reconnect a removed AI app without reconnecting it automaticall
   expect(mocks.listGrants).toHaveBeenCalledTimes(2);
 });
 
+it.each(['error response', 'rejection'])(
+  'hides the stale grant after a failed post-revocation read (%s) and retries only the read',
+  async (failure) => {
+    mocks.listGrants.mockResolvedValueOnce({ error: null, data: [grant] });
+    if (failure === 'rejection') {
+      mocks.listGrants.mockRejectedValueOnce(new Error('private post-revocation read failure'));
+    } else {
+      mocks.listGrants.mockResolvedValueOnce({
+        error: { message: 'private post-revocation read failure' }, data: [grant],
+      });
+    }
+    mocks.listGrants.mockResolvedValueOnce({ error: null, data: [] });
+    mocks.confirm.mockResolvedValueOnce(true);
+    mocks.revokeGrant.mockResolvedValueOnce({ error: null });
+
+    render(<AiConnectionsPage />);
+    await screen.findByText(grant.client.name);
+    fireEvent.click(screen.getByRole('button', { name: '接続を解除' }));
+
+    expect(await screen.findByText('接続一覧を取得できませんでした')).toBeTruthy();
+    expect(screen.queryByText(grant.client.name)).toBeNull();
+    expect(screen.queryByText(emptyMessage)).toBeNull();
+    expect(screen.queryByText(/private post-revocation/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '接続を解除' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    expect(await screen.findByText(emptyMessage)).toBeTruthy();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: grant.client.id });
+    expect(mocks.listGrants).toHaveBeenCalledTimes(3);
+  },
+);
+
+it.each(['error response', 'rejection'])(
+  'does not assume a revocation result (%s) and retries only the read on request',
+  async (failure) => {
+    mocks.listGrants.mockResolvedValueOnce({ error: null, data: [grant] })
+      .mockResolvedValueOnce({ error: null, data: [grant] });
+    mocks.confirm.mockResolvedValueOnce(true);
+    if (failure === 'rejection') {
+      mocks.revokeGrant.mockRejectedValueOnce(new Error('private revoke failure'));
+    } else {
+      mocks.revokeGrant.mockResolvedValueOnce({ error: { message: 'private revoke failure' } });
+    }
+
+    render(<AiConnectionsPage />);
+    await screen.findByText(grant.client.name);
+    fireEvent.click(screen.getByRole('button', { name: '接続を解除' }));
+
+    expect(await screen.findByText('解除結果を確認できませんでした。接続一覧を再取得して状態を確認してください。')).toBeTruthy();
+    expect(screen.queryByText(grant.client.name)).toBeNull();
+    expect(screen.queryByText(emptyMessage)).toBeNull();
+    expect(screen.queryByText(/private revoke failure/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '接続を解除' })).toBeNull();
+    expect(mocks.listGrants).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '接続一覧を再取得' }));
+    expect(await screen.findByText(grant.client.name)).toBeTruthy();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: grant.client.id });
+    expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('does not start another revocation while the first is pending', async () => {
+  const secondGrant = { ...grant, client: { ...grant.client, id: 'other-client', name: '別のAIアプリ' } };
+  mocks.listGrants.mockResolvedValueOnce({ error: null, data: [grant, secondGrant] })
+    .mockResolvedValueOnce({ error: null, data: [secondGrant] });
+  mocks.confirm.mockResolvedValueOnce(true);
+  let finish!: (result: { error: null }) => void;
+  mocks.revokeGrant.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+
+  render(<AiConnectionsPage />);
+  const buttons = await screen.findAllByRole<HTMLButtonElement>('button', { name: '接続を解除' });
+  fireEvent.click(buttons[0]);
+  await act(async () => {});
+  expect(buttons.every(button => button.disabled)).toBe(true);
+  fireEvent.click(buttons[1]);
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
+  expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: grant.client.id });
+  await act(async () => finish({ error: null }));
+  expect(await screen.findByText(secondGrant.client.name)).toBeTruthy();
+  expect(screen.queryByText(grant.client.name)).toBeNull();
+  expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+});
+
+it.each([null, { grants: [] }])(
+  'keeps a non-array list result (%j) distinct from a verified empty list after an uncertain revoke',
+  async (data) => {
+    mocks.listGrants.mockResolvedValueOnce({ error: null, data: [grant] })
+      .mockResolvedValueOnce({ error: null, data })
+      .mockResolvedValueOnce({ error: null, data: [] });
+    mocks.confirm.mockResolvedValueOnce(true);
+    mocks.revokeGrant.mockRejectedValueOnce(new Error('private uncertain revoke outcome'));
+
+    render(<AiConnectionsPage />);
+    await screen.findByText(grant.client.name);
+    fireEvent.click(screen.getByRole('button', { name: '接続を解除' }));
+    fireEvent.click(await screen.findByRole('button', { name: '接続一覧を再取得' }));
+
+    expect(await screen.findByText('接続一覧を取得できませんでした')).toBeTruthy();
+    expect(screen.queryByText(emptyMessage)).toBeNull();
+    expect(screen.queryByText(grant.client.name)).toBeNull();
+    expect(screen.queryByRole('button', { name: '接続を解除' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+
+    expect(await screen.findByText(emptyMessage)).toBeTruthy();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: grant.client.id });
+    expect(mocks.listGrants).toHaveBeenCalledTimes(3);
+  },
+);
+
 it('guides a first-time connection without starting authorization or changing an existing grant', async () => {
   vi.clearAllMocks();
   mocks.listGrants.mockResolvedValueOnce({ error: null, data: [] });
