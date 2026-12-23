@@ -10,27 +10,18 @@ import { manualGrantCaseWeb } from './manualGrantCaseWeb';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 
-type Scope = { p_organization_id: string; p_decision_id: string };
-type Reply = PromiseLike<{ data: unknown; error: unknown }>;
-type Rpc = {
-  (name: 'read_attendance_v2_manual_grant_decision', args: Scope): Reply;
-  (name: 'confirm_attendance_v2_manual_grant_review' | 'apply_attendance_v2_manual_grant_decision',
-    args: Scope & { p_review_id: string; p_reauth_token: string }): Reply;
-};
-
-async function browserRpc() {
+async function browserClient() {
   if (!isAttendanceV2RuntimePermitted()) return null;
   const client = await createSessionClient();
   if (!isAttendanceV2RuntimePermitted()) return null;
-  // The named RPCs belong to the SDK-generated types in the 213/214 integration.
-  return client.rpc.bind(client) as unknown as Rpc;
+  return client;
 }
 
 async function mutate(name: 'confirm_attendance_v2_manual_grant_review' | 'apply_attendance_v2_manual_grant_decision',
   args: { organizationId: string; decisionId: string; reviewId: string }, proof: string) {
-  const rpc = await browserRpc();
-  if (!rpc) return { status: 'denied' };
-  const { data, error } = await rpc(name, {
+  const client = await browserClient();
+  if (!client) return { status: 'denied' };
+  const { data, error } = await client.rpc(name, {
     p_organization_id: args.organizationId, p_decision_id: args.decisionId, p_review_id: args.reviewId, p_reauth_token: proof,
   });
   return error ? null : data;
@@ -40,9 +31,9 @@ const access = manualGrantCaseWeb({
   readWorkspace: readSelfAttendanceActiveWorkspace,
   issueProof: issueAttendanceV2PrivilegeDecisionReauth,
   async readCase({ organizationId, decisionId }) {
-    const rpc = await browserRpc();
-    if (!rpc) return { status: 'denied' };
-    const { data, error } = await rpc('read_attendance_v2_manual_grant_decision', {
+    const client = await browserClient();
+    if (!client) return { status: 'denied' };
+    const { data, error } = await client.rpc('read_attendance_v2_manual_grant_decision', {
       p_organization_id: organizationId, p_decision_id: decisionId,
     });
     return error ? null : data;
