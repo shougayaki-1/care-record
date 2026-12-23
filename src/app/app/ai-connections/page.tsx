@@ -23,11 +23,11 @@ export default function AiConnectionsPage() {
       try {
         const result = await supabase.auth.oauth.listGrants();
         if (!active) return;
-        if (result.error) {
+        if (result.error || !Array.isArray(result.data)) {
           setListStatus('error');
           return;
         }
-        setGrants((result.data ?? []) as Grant[]);
+        setGrants(result.data as Grant[]);
         setListStatus('ready');
       } catch {
         if (active) setListStatus('error');

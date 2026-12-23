@@ -164,6 +164,33 @@ it('does not start another revocation while the first is pending', async () => {
   expect(mocks.listGrants).toHaveBeenCalledTimes(2);
 });
 
+it.each([null, { grants: [] }])(
+  'keeps a non-array list result (%j) distinct from a verified empty list after an uncertain revoke',
+  async (data) => {
+    mocks.listGrants.mockResolvedValueOnce({ error: null, data: [grant] })
+      .mockResolvedValueOnce({ error: null, data })
+      .mockResolvedValueOnce({ error: null, data: [] });
+    mocks.confirm.mockResolvedValueOnce(true);
+    mocks.revokeGrant.mockRejectedValueOnce(new Error('private uncertain revoke outcome'));
+
+    render(<AiConnectionsPage />);
+    await screen.findByText(grant.client.name);
+    fireEvent.click(screen.getByRole('button', { name: '接続を解除' }));
+    fireEvent.click(await screen.findByRole('button', { name: '接続一覧を再取得' }));
+
+    expect(await screen.findByText('接続一覧を取得できませんでした')).toBeTruthy();
+    expect(screen.queryByText(emptyMessage)).toBeNull();
+    expect(screen.queryByText(grant.client.name)).toBeNull();
+    expect(screen.queryByRole('button', { name: '接続を解除' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+
+    expect(await screen.findByText(emptyMessage)).toBeTruthy();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.revokeGrant).toHaveBeenCalledExactlyOnceWith({ clientId: grant.client.id });
+    expect(mocks.listGrants).toHaveBeenCalledTimes(3);
+  },
+);
+
 it('guides a first-time connection without starting authorization or changing an existing grant', async () => {
   vi.clearAllMocks();
   mocks.listGrants.mockResolvedValueOnce({ error: null, data: [] });
