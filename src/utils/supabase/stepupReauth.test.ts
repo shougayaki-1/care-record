@@ -69,7 +69,8 @@ describe('completeStepUpReauth', () => {
 
 it.each(['attendance_v2_identity_setup_decision', 'attendance_v2_privilege_decision',
   'attendance_v2_identity_onboarding_review', 'attendance_v2_identity_onboarding_register',
-  'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register', 'attendance_v2_setup_mode_decision'] as const)(
+  'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register', 'attendance_v2_setup_mode_decision',
+  'attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision'] as const)(
   'does not start unbound provider step-up for %s', async purpose => {
     mocks.createSessionClient.mockClear();
     await expect(beginStepUpReauth(purpose, 'google')).rejects.toThrow('不正');

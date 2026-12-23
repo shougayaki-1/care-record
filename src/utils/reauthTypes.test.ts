@@ -23,6 +23,8 @@ it('recognizes only attendance v2 scoped proof purposes', () => {
   expect(isAttendanceV2BoundReauthPurpose('attendance_v2_privilege_decision')).toBe(true);
   expect(isAttendanceV2BoundReauthPurpose('attendance_v2_privilege_bootstrap_register')).toBe(true);
   expect(isAttendanceV2BoundReauthPurpose('attendance_v2_setup_mode_decision')).toBe(true);
+  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_office_settings_grant_review')).toBe(true);
+  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_office_source_selection_decision')).toBe(true);
   expect(isAttendanceV2BoundReauthPurpose('owner_add')).toBe(false);
   expect(isAttendanceV2BoundReauthPurpose('mcp_connection')).toBe(false);
 });

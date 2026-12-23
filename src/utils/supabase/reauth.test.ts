@@ -7,6 +7,7 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { signInW
 import {
   consumeReauthGrant, issueReauthGrant, issueGrantToken,
   issueAttendanceV2IdentitySetupDecisionReauth, issueAttendanceV2PrivilegeDecisionReauth, issueAttendanceV2OnboardingDecisionReauth, issueAttendanceV2SetupModeDecisionReauth,
+  issueAttendanceV2OfficeSettingsGrantReviewReauth, issueAttendanceV2OfficeSourceSelectionDecisionReauth,
 } from './reauth';
 beforeEach(() => { vi.resetAllMocks(); mocks.limited.mockResolvedValue(false); mocks.signOut.mockResolvedValue({ error: null }); });
 describe('password reauth and existing grant guarantees', () => {
@@ -46,7 +47,8 @@ describe('fixed attendance v2 password proof boundaries', () => {
 
   it.each(['attendance_v2_identity_setup_decision', 'attendance_v2_privilege_decision',
     'attendance_v2_identity_onboarding_review', 'attendance_v2_identity_onboarding_register',
-    'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register', 'attendance_v2_setup_mode_decision'] as const)(
+    'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register', 'attendance_v2_setup_mode_decision',
+  'attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision'] as const)(
     'denies unscoped issuance and consumption of %s before database/auth access', async purpose => {
       await expect(issueReauthGrant(purpose, 'synthetic-only')).rejects.toThrow('不正');
       await expect(issueGrantToken(purpose, 'user', 'browser-session')).rejects.toThrow('不正');
@@ -106,6 +108,22 @@ describe('fixed attendance v2 password proof boundaries', () => {
       attendance_v2_review_id: reviewId, attendance_v2_mode_version: null,
     }));
     expect(JSON.stringify(insert.mock.calls)).not.toContain(result.token);
+  });
+
+  it('pins separate office grant review and office settings configuration proofs', async () => {
+    mocks.signIn.mockResolvedValue({ data: { user: { id: 'user' }, session: {} }, error: null });
+    const insert = vi.fn(async () => ({ error: null }));
+    mocks.from.mockReturnValue({ insert });
+    const scope = { organizationId, decisionId, reviewId };
+    await issueAttendanceV2OfficeSettingsGrantReviewReauth('synthetic', scope);
+    await issueAttendanceV2OfficeSourceSelectionDecisionReauth('synthetic', scope);
+    expect(insert).toHaveBeenCalledTimes(2);
+    for (const [index, purpose] of ['attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision'].entries()) {
+      expect(insert).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({
+        purpose, user_id: 'user', auth_session_id: 'browser-session', attendance_v2_organization_id: organizationId,
+        attendance_v2_decision_id: decisionId, attendance_v2_review_id: reviewId, attendance_v2_mode_version: null,
+      }));
+    }
   });
 
   it('rejects malformed scope before attempting to verify a password', async () => {
