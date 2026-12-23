@@ -16,7 +16,7 @@ const emptyInput: Input = {
   rawShifts: [], rawReports: [], internalWorkRecords: [], targetMonth: '2026-12', premiumTypes: [premium],
 };
 const makeShift = (id: string, ...staffIds: string[]): Input['rawShifts'][number] => ({
-  ...sixHours, ...client, id, status: 'scheduled',
+  ...sixHours, ...client, id, status: 'scheduled', shift_segments: [],
   shift_staffs: staffIds.map(staff_id => ({ staff_id, staffs: { name: '同名' } })),
 });
 const makeReport = (id: string, ...staffIds: string[]): Input['rawReports'][number] => ({
@@ -74,6 +74,117 @@ describe('staff ID statistics preview', () => {
     expect(b).toMatchObject({ plannedHours: 6, actualHours: 6, internalHours: 0, statusCounts: { pending: 1 } });
     expect(view.detailItemsPerStaff['staff:staff-a'].map(item => item.kind)).toEqual(['planned', 'actual', 'internal']);
     expect(view.detailItemsPerStaff['staff:staff-b'].map(item => item.kind)).toEqual(['planned', 'actual']);
+  });
+
+  it('deduplicates links per segment and keeps missing or withheld links unresolved', () => {
+    const segments = [
+      ['segment-a', '09', '11', [{ staff_id: 'staff-a', staff: { name: '同名' } }, { staff_id: 'staff-a', staff: { name: '同名' } }]],
+      ['segment-a2', '11', '12', [{ staff_id: 'staff-a', staff: { name: '同名' } }]],
+      ['segment-hidden', '12', '13', [{ staff_id: 'hidden-segment-staff', staff: null }]],
+      ['segment-unassigned', '13', '14', []],
+      ['segment-b', '14', '18', [{ staff_id: 'staff-b', staff: { name: '同名' } }]],
+    ] as const;
+    const input: Input = {
+      ...emptyInput,
+      rawShifts: [{
+        ...makeShift('segmented-shift', 'staff-a', 'staff-b'), ...nineHours,
+        shift_segments: segments.map(([id, start, end, links]) => ({
+          id, start_at: `2026-12-15T${start}:00:00+09:00`, end_at: `2026-12-15T${end}:00:00+09:00`,
+          shift_segment_staffs: [...links],
+        })),
+      }],
+    };
+    const legacy = aggregateStatisticsForDisplay(input);
+    const result = preview(input);
+    const byStaff = result.byStaff.data;
+    const find = (key: string) => byStaff.rows.find(row => getStatisticsRowKey(row) === key);
+    expect(find('staff:staff-a')?.plannedHours).toBe(3);
+    expect(find('staff:staff-b')?.plannedHours).toBe(4);
+    expect(find('unresolved:planned')).toMatchObject({ plannedHours: 2, staffIdentity: 'unresolved' });
+    expect(byStaff.detailItemsPerStaff['staff:staff-a']).toEqual([
+      expect.objectContaining({ shiftId: 'segmented-shift', segmentId: 'segment-a', hours: 2 }),
+      expect.objectContaining({ shiftId: 'segmented-shift', segmentId: 'segment-a2', hours: 1 }),
+    ]);
+    expect(new Set(byStaff.detailItemsPerStaff['staff:staff-a'].map(detail => detail.id)).size).toBe(2);
+    expect(byStaff.premiumComparisonPerStaff['unresolved:planned']).toBeUndefined();
+    expect(JSON.stringify(byStaff)).not.toContain('hidden-segment-staff');
+    expect(legacy.byStaff.data.rows).toMatchObject([{ name: '同名', plannedHours: 18 }]);
+    expect(result.byClient).toEqual(legacy.byClient);
+  });
+
+  it('clips a planned segment at the JST month boundary without changing its parent or segment ID', () => {
+    const bounds = { start_at: '2026-12-31T22:30:00+09:00', end_at: '2027-01-01T02:00:00+09:00' };
+    const input: Input = {
+      ...emptyInput,
+      rawShifts: [{
+        ...makeShift('overnight-shift', 'staff-a'), ...bounds,
+        shift_segments: [{
+          ...bounds, id: 'overnight-segment',
+          shift_segment_staffs: [{ staff_id: 'staff-a', staff: { name: '同名' } }],
+        }],
+      }],
+    };
+    expect(preview(input).byStaff.data.detailItemsPerStaff['staff:staff-a']).toEqual([
+      expect.objectContaining({
+        shiftId: 'overnight-shift', segmentId: 'overnight-segment', hours: 1.5, isMonthClipped: true,
+        startAt: '2026-12-31T13:30:00.000Z', endAt: '2026-12-31T15:00:00.000Z',
+      }),
+    ]);
+  });
+
+  it.each(['missing segments', 'invalid date', 'outside parent', 'duplicate segment ID', 'overlap'] as const)(
+    'holds only affected staff plans when there are %s', (failure) => {
+      const one = {
+        id: 'segment-one', start_at: '2026-12-14T09:00:00+09:00', end_at: '2026-12-14T13:00:00+09:00',
+        shift_segment_staffs: [{ staff_id: 'staff-a', staff: { name: '同名' } }],
+      };
+      const two = { ...one, id: 'segment-two', start_at: '2026-12-14T12:00:00+09:00', end_at: sixHours.end_at };
+      const bad = {
+        'missing segments': undefined,
+        'invalid date': [{ ...one, end_at: 'invalid-date' }],
+        'outside parent': [{ ...one, end_at: '2026-12-14T16:00:00+09:00' }],
+        'duplicate segment ID': [one, { ...two, id: one.id, start_at: one.end_at }],
+        overlap: [one, two],
+      }[failure];
+      const input: Input = {
+        ...emptyInput,
+        rawShifts: [{ ...makeShift('affected', 'staff-a'), shift_segments: bad }, makeShift('unaffected', 'staff-b')],
+        rawReports: [makeReport('actual-a', 'staff-a')],
+      };
+      const result = preview(input);
+      const view = result.byStaff;
+      const row = (key: string) => view.data.rows.find(item => getStatisticsRowKey(item) === key);
+      expect(view.data.heldPlannedShiftCount).toBe(1);
+      expect(row('staff:staff-a')).toMatchObject({ staffPlanHeld: true, actualHours: 6 });
+      expect(view.data.detailItemsPerStaff['staff:staff-a'].map(item => item.kind)).toEqual(['actual']);
+      expect(view.data.premiumComparisonPerStaff['staff:staff-a']).toBeUndefined();
+      expect(view.overtimeReference?.byStaff.has('staff:staff-a')).toBe(false);
+      expect(row('staff:staff-b')).toMatchObject({ plannedHours: 6 });
+      expect(row('staff:staff-b')).not.toHaveProperty('staffPlanHeld');
+      expect(result.byClient).toEqual(aggregateStatisticsForDisplay(input).byClient);
+    },
+  );
+
+  it('does not hold different staff assigned concurrently, but holds the same staff across overlapping shifts', () => {
+    const assigned = (staff_id: string) => ({ staff_id, staff: { name: '同名' } });
+    const input: Input = {
+      ...emptyInput,
+      rawShifts: [{
+        ...makeShift('segmented', 'staff-a', 'staff-b'),
+        shift_segments: [
+          { ...sixHours, id: 'segment-a', shift_segment_staffs: [assigned('staff-a')] },
+          { ...sixHours, id: 'segment-b', shift_segment_staffs: [assigned('staff-b')] },
+        ],
+      }],
+    };
+    const normal = preview(input).byStaff.data;
+    expect(normal).not.toHaveProperty('heldPlannedShiftCount');
+    expect(normal.rows.map(row => row.plannedHours)).toEqual([6, 6]);
+
+    const result = preview({ ...input, rawShifts: [...input.rawShifts, makeShift('overlapping', 'staff-a')] }).byStaff.data;
+    expect(result.heldPlannedShiftCount).toBe(2);
+    expect(result.rows.find(row => row.staffKey === 'staff:staff-a')).toMatchObject({ staffPlanHeld: true });
+    expect(result.rows.find(row => row.staffKey === 'staff:staff-b')).toMatchObject({ plannedHours: 6 });
   });
 
   it('preserves hours and legacy name hints without attaching them to the confirmed person or calculating unknown premiums', () => {

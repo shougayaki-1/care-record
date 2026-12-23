@@ -5,23 +5,37 @@ import { ExpectedActionError } from '@/utils/errors';
 import { toStatisticsSource } from '@/utils/statisticsSource';
 import { buildShiftVarianceRows, buildStatisticsCsv } from '@/utils/statisticsAggregation';
 import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
+import { compareStatisticsSnapshot } from '@/lib/statistics/statisticsSnapshotComparison';
 
 const mocks = vi.hoisted(() => ({
   assertPermission: vi.fn(),
   select: vi.fn(),
   scope: vi.fn(),
+  filter: vi.fn(),
   dataFor: vi.fn<(table: string) => unknown[]>(),
   from: vi.fn((table: string) => {
+    let selected = '';
     const query = {
-      select: (fields: string) => { mocks.select(table, fields); return query; },
+      select: (fields: string) => { selected = fields; mocks.select(table, fields); return query; },
       eq: (column: string, value: string) => { mocks.scope(table, column, value); return query; },
       neq: () => query,
-      is: () => query,
+      is: (name: string, value: unknown) => { mocks.filter(table, 'is', name, value); return query; },
       in: () => query,
-      gte: () => query,
-      lte: () => query,
-      order: () => query,
-      then: (resolve: (data: { data: unknown[]; error: null }) => unknown) => resolve({ data: mocks.dataFor(table), error: null }),
+      gte: (name: string, value: string) => { mocks.filter(table, 'gte', name, value); return query; },
+      lte: (name: string, value: string) => { mocks.filter(table, 'lte', name, value); return query; },
+      order: (name: string, options?: unknown) => { mocks.filter(table, 'order', name, options); return query; },
+      then: (resolve: (data: { data: unknown[]; error: null }) => unknown) => {
+        const data = mocks.dataFor(table);
+        // Exercise the real internal-work Action and model its scalar/nested
+        // projection; other fixtures model the database response directly.
+        const columns = selected.split(',').map(key => key.trim().replace(/^staffs\(name\)$/, 'staffs'));
+        return resolve({
+          data: table === 'internal_work_records'
+            ? data.map(row => Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([key]) => columns.includes(key))))
+            : data,
+          error: null,
+        });
+      },
     };
     return query;
   }),
@@ -30,9 +44,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/utils/supabase/auth', () => ({
   assertOrgPermission: mocks.assertPermission,
   createSessionClient: async () => ({ from: mocks.from }),
-}));
-vi.mock('@/app/actions/internalWork', () => ({
-  listInternalWorkRecordsForStatistics: async () => ({ ok: true, data: [] }),
 }));
 
 import { getStatisticsData } from './statistics';
@@ -106,7 +117,7 @@ describe('statistics server action payload', () => {
     expect(result.shiftsWithLinks[0].report_shifts[1].reports).toBeNull();
     expect(JSON.stringify(result)).not.toContain('SYNTHETIC_UNUSED_DETAIL_');
     expect(mocks.assertPermission).toHaveBeenCalledWith('fixture-org', 'reports');
-    expect(mocks.from.mock.calls.map(([table]) => table).sort()).toEqual(['labor_premium_types', 'reports', 'shifts']);
+    expect(mocks.from.mock.calls.map(([table]) => table).sort()).toEqual(['internal_work_records', 'labor_premium_types', 'reports', 'shifts']);
     const source = toStatisticsSource(result);
     expect(source.rawShifts[0]).not.toHaveProperty('shift_segments');
     expect(source.rawShiftsWithLinks[0].report_shifts[0].reports?.report_values?.[0].data.service_time).toBe(1);
@@ -122,5 +133,133 @@ describe('statistics server action payload', () => {
         + `"${label}",2.00,1.50,1.00,0.50,0.00,-0.50,1,0`,
       );
     }
+  });
+});
+
+
+describe('statistics internal work projection', () => {
+  it('reads only the eight aggregate fields while keeping the scoped request and the exact CSV of the full fixture', async () => {
+    vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
+    const projected = {
+      id: 'synthetic-work', staff_id: 'synthetic-staff', title: '合成内勤',
+      start_at: '2026-12-04T01:00:00.000Z', end_at: '2026-12-04T02:15:00.000Z',
+      work_hours: 1.25, status: 'pending', staffs: { name: '合成職員' },
+    };
+    const full = {
+      ...projected,
+      organization_id: 'fixture-org', work_type: 'meeting', note: '合成自由記入'.repeat(40),
+    };
+    mocks.dataFor.mockImplementation(table => table === 'internal_work_records' ? [full] : []);
+
+    const result = await load();
+    expect(mocks.select).toHaveBeenCalledWith(
+      'internal_work_records', 'id, staff_id, title, start_at, end_at, work_hours, status, staffs(name)',
+    );
+    expect(mocks.assertPermission.mock.calls).toEqual([['fixture-org', 'reports'], ['fixture-org', 'reports']]);
+    expect(mocks.from.mock.calls.filter(([table]) => table === 'internal_work_records')).toHaveLength(1);
+    expect(mocks.scope).toHaveBeenCalledWith('internal_work_records', 'organization_id', 'fixture-org');
+    expect(mocks.filter.mock.calls.filter(([table]) => table === 'internal_work_records')).toEqual([
+      ['internal_work_records', 'is', 'deleted_at', null],
+      ['internal_work_records', 'gte', 'end_at', '2026-12-01T00:00:00Z'],
+      ['internal_work_records', 'lte', 'start_at', '2026-12-31T00:00:00Z'],
+      ['internal_work_records', 'order', 'start_at', { ascending: true }],
+    ]);
+    expect(result.internalWorkRecords).toEqual([projected]);
+    expect(Buffer.byteLength(JSON.stringify([full]))).toBe(1005);
+    expect(Buffer.byteLength(JSON.stringify(result.internalWorkRecords))).toBe(221);
+    expect(JSON.stringify(result)).not.toContain('合成自由記入');
+
+    const source = toStatisticsSource(result);
+    const sourceWithFullRecord = toStatisticsSource({ ...result, internalWorkRecords: [full] });
+    const actual = aggregateStatisticsForDisplay({ ...source, targetMonth: '2026-12' }).byStaff.data;
+    const before = aggregateStatisticsForDisplay({ ...sourceWithFullRecord, targetMonth: '2026-12' }).byStaff.data;
+    expect(actual).toEqual(before);
+    expect(actual.detailItemsPerStaff['合成職員']).toEqual([
+      expect.objectContaining({ id: 'internal-synthetic-work', hours: 1.25, clientName: '合成内勤' }),
+    ]);
+    const exportCsv = (d: typeof actual) => buildStatisticsCsv(d.rows, d.premiumComparisonPerStaff, [], 0);
+    expect(exportCsv(actual)).toBe(exportCsv(before));
+    expect(exportCsv(actual)).toContain('"合成職員",0.00,1.25,0.00,0.00,1.25,1.25,1,0');
+  });
+});
+
+
+describe('unconnected atomic candidate against the four-source V1 Action', () => {
+  it('holds on wrong scope or a mixed report revision; identical data gives the same display, variance and CSV bytes', async () => {
+    vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
+    const dates = { start_at: '2026-12-04T01:00:00Z', end_at: '2026-12-04T03:00:00Z' };
+    const staff = { name: '同一条件職員' };
+    const client = { name: '同一条件利用者' };
+    const values = { _helpers: [staff.name], service_time: 1.5, travel_time: 0.5 };
+    const report = {
+      id: 'synthetic-report', ...dates, segment_id: null, status: 'pending',
+      actual_service_type_id: null, actual_service_type: null,
+      report_values: values, report_actual_staffs: [{ staff }],
+    };
+    const shiftReport = {
+      ...report, deleted_at: null, report_actual_staffs: [{ staff: { ...staff, id: 'staff' } }],
+    };
+    const rootReport = {
+      ...report, client_id: 'client', clients: { ...client, id: 'client', organization_id: 'fixture-org' },
+      helper: { name: '合成記録者' }, report_shifts: [{ shift_id: 'shift' }],
+    };
+    const shift = {
+      id: 'shift', ...dates, status: 'published', client_id: 'client', clients: client,
+      shift_staffs: [{ staff_id: 'staff', staffs: staff }], shift_segments: [],
+      report_shifts: [{ is_primary: true, reports: shiftReport }],
+    };
+    const policy = {
+      id: 'overtime', name: '時間外', organization_id: 'fixture-org', is_enabled: true, display_order: 1,
+      rate: 0.25, calc_method: 'additive', builtin_type: 'overtime',
+      created_at: dates.start_at, updated_at: dates.end_at,
+      night_start_hour: null, night_end_hour: null,
+      overtime_daily_threshold_hours: 8, overtime_weekly_threshold_hours: 40,
+      variable_working_hours_enabled: false, variable_overtime_period: null, variable_overtime_threshold_hours: null,
+    };
+    const work = {
+      id: 'work', start_at: '2026-12-04T04:00:00Z', end_at: '2026-12-04T05:00:00Z',
+      staff_id: 'staff', title: '合成内勤', work_hours: 1, status: 'approved', staffs: staff,
+    };
+    const projections: Record<string, unknown[]> = {
+      shifts: [shift], reports: [rootReport], labor_premium_types: [policy], internal_work_records: [work],
+    };
+    mocks.dataFor.mockImplementation(table => projections[table]);
+    const current = await load();
+    const scope = { organizationId: 'fixture-org', month: '2026-12' };
+    const candidate: typeof current = {
+      shiftsWithLinks: [{
+        ...shift,
+        report_shifts: [{ is_primary: true, reports: { ...shiftReport, report_values: { data: values } } }],
+      }],
+      reports: [{ ...rootReport, report_values: { data: values } }],
+      premiumTypes: [policy],
+      internalWorkRecords: [work],
+    };
+    const receipt = { status: 'comparison_only', version: 1, ...scope, data: candidate };
+    expect(mocks.from.mock.calls.map(([table]) => table).sort())
+      .toEqual(['internal_work_records', 'labor_premium_types', 'reports', 'shifts']);
+    expect(compareStatisticsSnapshot(scope, current, receipt)).toEqual({ status: 'match' });
+
+    const viewAndCsv = (input: typeof current) => {
+      const source = toStatisticsSource(input);
+      const result = aggregateStatisticsForDisplay({ ...source, targetMonth: scope.month });
+      const csv = ([result.byStaff.data, result.byClient.data]).map((row, tab) =>
+        buildStatisticsCsv(row.rows, row.premiumComparisonPerStaff, source.premiumTypes, tab));
+      return { result, csv, variance: buildShiftVarianceRows({ ...source, targetMonth: scope.month }) };
+    };
+    const expected = viewAndCsv(current);
+    expect(viewAndCsv(candidate)).toEqual(expected);
+    expect(expected.result.byStaff.data.rows[0]).toMatchObject({ actualHours: 3, internalHours: 1 });
+    expect(expected.result.byClient.data.rows[0]).toMatchObject({ actualHours: 2 });
+    expect(expected.variance[0]).toMatchObject({ reportId: 'synthetic-report', plannedH: 2, actualH: 2 });
+    expect(expected.csv[0]).toContain('時間外実績(h)');
+
+    const altered = { ...candidate, reports: [{ ...candidate.reports[0], status: 'approved' }] };
+    expect(compareStatisticsSnapshot(scope, current, { ...receipt, data: altered }))
+      .toEqual({ status: 'held', reason: 'output_mismatch' });
+    expect(compareStatisticsSnapshot(scope, current, { ...receipt, organizationId: 'other-org' }))
+      .toEqual({ status: 'held', reason: 'scope_mismatch' });
+    expect(compareStatisticsSnapshot(scope, current, { status: 'incomplete', reason: 'scope_unverified' }))
+      .toEqual({ status: 'held', reason: 'scope_unverified' });
   });
 });
