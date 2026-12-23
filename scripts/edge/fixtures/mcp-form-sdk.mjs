@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 
-// Capture just the real form tool and inject read-only synthetic RPC replies.
+// Capture the real form and workspace tools; inject read-only synthetic RPC replies.
 export const outcomeQueue = [];
 export const rpcCalls = [];
 export const adapters = [];
 
 export class McpServer {
+  readTools = new Map();
+
   registerTool(name, config, run) {
-    if (name !== 'get_record_form') return;
-    assert.equal(this.form, undefined);
+    if (name !== 'get_record_form' && name !== 'list_workspaces') return;
+    assert.ok(!this.readTools.has(name));
     assert.deepEqual(config.annotations, { readOnlyHint: true, openWorldHint: false, destructiveHint: false });
-    this.form = args => run(config.inputSchema.parse(args));
+    this.readTools.set(name, args => run(config.inputSchema.parse(args)));
   }
 }
 
@@ -19,8 +21,9 @@ export function createMcpHandler(factory) {
     async fetch(request) {
       const { method, id, params } = await request.json();
       assert.equal(method, 'tools/call');
-      assert.equal(params.name, 'get_record_form');
-      return Response.json({ jsonrpc: '2.0', id, result: await factory().form(params.arguments) });
+      const tool = factory().readTools.get(params.name);
+      assert.ok(tool, 'only the two mock read paths are allowed');
+      return Response.json({ jsonrpc: '2.0', id, result: await tool(params.arguments) });
     },
   };
 }
