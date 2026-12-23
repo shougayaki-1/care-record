@@ -1,3 +1,5 @@
+import { selectFixedPremiums } from './selectFixedPremiums'
+
 type Evidence = Readonly<{ ref: string; version: string }>
 type Scope = Readonly<{
   employerId: string
@@ -265,31 +267,8 @@ export function classifyPremiumOverlap(input: PremiumOverlapInput): Result {
     }
   }
 
-  const maxGroups: Extract<Result, { status: 'synthetic-breakdown' }>['maxGroups'][number][] = []
-  const grouped = new Map<string, typeof fixed>()
-  const included = new Set<string>()
-  for (const component of fixed) {
-    const group = assignedGroup.get(component.id)
-    if (group === undefined) included.add(component.id)
-    else {
-      const members = grouped.get(group) ?? []
-      members.push(component)
-      grouped.set(group, members)
-    }
-  }
-  for (const [group, members] of [...grouped].sort(([a], [b]) => byId(a, b))) {
-    const maximum = members.reduce((highest, member) => Math.max(highest, member.syntheticYen), 0)
-    const winners = members.filter(member => member.syntheticYen === maximum)
-    if (winners.length !== 1) return held('unresolved-max-tie')
-    const winner = winners[0]
-    included.add(winner.id)
-    maxGroups.push({ group, included: winner.id, excluded: members.filter(x => x !== winner).map(x => x.id) })
-  }
-  let fixedTotal = 0
-  for (const component of fixed) {
-    if (included.has(component.id)) fixedTotal += component.syntheticYen
-    if (!validInteger(fixedTotal)) return held('unsupported-total')
-  }
+  const selected = selectFixedPremiums(fixed, assignedGroup)
+  if (selected.status === 'held') return held(selected.reason)
   return {
     status: 'synthetic-breakdown',
     scope: {
@@ -310,8 +289,8 @@ export function classifyPremiumOverlap(input: PremiumOverlapInput): Result {
       const identity = { left: rule.left, right: rule.right, source: copyEvidence(rule.source) }
       return rule.kind === 'max-fixed' ? { ...identity, kind: rule.kind, group: rule.group } : { ...identity, kind: rule.kind }
     }),
-    includedFixedIds: [...included].sort(byId),
-    maxGroups,
-    syntheticFixedExtrasYen: fixedTotal,
+    includedFixedIds: selected.includedFixedIds,
+    maxGroups: selected.maxGroups,
+    syntheticFixedExtrasYen: selected.syntheticFixedExtrasYen,
   }
 }
