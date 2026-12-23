@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/attendance-v2-ordinary-flow": false,
       "dots/attendance-v2-own-initial-submit": false,
       "dots/attendance-v2-office-source-ui": false,
       "dots/attendance-v2-initial-setup": false,
