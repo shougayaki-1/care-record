@@ -6,6 +6,7 @@ import { assertOrgRole, assertOrgPermission, createSessionClient, getAuthedUser 
 import { asJsonRecord } from '@/types/json';
 import type { InternalWorkAction } from '@/utils/permissions';
 import { normalizePermissions } from '@/utils/permissions';
+import type { InternalWorkRecordForAggregation } from '@/utils/statisticsAggregation';
 
 export type InternalWorkStatus = 'pending' | 'approved' | 'remanded';
 
@@ -294,14 +295,15 @@ export async function listInternalWorkRecordsForStatistics(
   organizationId: string,
   startAt: string,
   endAt: string,
-): Promise<ActionResult<InternalWorkRecord[]>> {
+): Promise<ActionResult<InternalWorkRecordForAggregation[]>> {
   return withActionResult('listInternalWorkRecordsForStatistics', async () => {
     await assertOrgPermission(organizationId, 'reports');
 
     const sessionClient = await createSessionClient();
     const { data, error } = await sessionClient
       .from('internal_work_records')
-      .select('id, organization_id, staff_id, title, work_type, start_at, end_at, work_hours, status, note, staffs(name)')
+      // The statistics view has no use for free-text notes or editor metadata.
+      .select('id, staff_id, title, start_at, end_at, work_hours, status, staffs(name)')
       .eq('organization_id', organizationId)
       .is('deleted_at', null)
       .gte('end_at', startAt)
@@ -309,7 +311,7 @@ export async function listInternalWorkRecordsForStatistics(
       .order('start_at', { ascending: true });
 
     if (error) throw sanitizeDbError(error, 'action.internalWork');
-    return (data ?? []) as unknown as InternalWorkRecord[];
+    return data ?? [];
   });
 }
 

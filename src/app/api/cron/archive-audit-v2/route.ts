@@ -11,12 +11,18 @@ const headers = { 'Cache-Control': 'private, no-store, max-age=0' };
 const json = (body: unknown, status: number) => NextResponse.json(body, { status, headers });
 
 export async function GET(request: NextRequest) {
-  if (!process.env.CRON_SECRET || request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  const healthCheck = request.nextUrl.searchParams.get('mode') === 'health';
+  const auth = request.headers.get('authorization');
+  const monitor = process.env.AUDIT_MONITOR_SECRET;
+  const cron = process.env.CRON_SECRET;
+  const monitorRead = healthCheck && process.env.APP_ENV === 'production'
+    && process.env.AUDIT_ARCHIVE_STORAGE_AUTH === 'vercel-wif'
+    && monitor && auth === `Bearer ${monitor}`;
+  if (!cron || cron === monitor || (auth !== `Bearer ${cron}` && !monitorRead)) {
     return json({ error: 'unauthorized' }, 401);
   }
   let stage: 'archive_config' | 'writer_setup' | 'control_read' | 'health' | 'publish' = 'archive_config';
   try {
-    const healthCheck = request.nextUrl.searchParams.get('mode') === 'health';
     const deadline = archiveWriterAuthMode() === 'vercel-wif'
       ? archiveDeadline(request.signal, healthCheck ? 24_000 : 50_000) : undefined;
     const config = archiveConfig();
@@ -51,6 +57,6 @@ export async function GET(request: NextRequest) {
     if (process.env.AUDIT_ARCHIVE_STORAGE_AUTH === 'vercel-wif') {
       console.warn('[audit-writer] failure', writerAuthStage(error) ?? stage);
     }
-    return json({ ok: false, status: category }, category === 'incomplete' && request.nextUrl.searchParams.get('mode') !== 'health' ? 202 : 503);
+    return json({ ok: false, status: category }, category === 'incomplete' && !healthCheck ? 202 : 503);
   }
 }

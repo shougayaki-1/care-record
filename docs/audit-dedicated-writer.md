@@ -137,3 +137,13 @@ Cron 認証通過後に専用 WIF 経路で例外が起きた場合、サーバ�
 
 成功は固定 HTTPS 宛先で認証済みの未完了応答を確認できたことだけを示す。
 保存完了、Vercel Cron の実入口、毎時監視、通知到達は別途検証する。
+
+## 定期保存と監視の分離
+
+専用 Production の監視にはサーバー専用の `AUDIT_MONITOR_SECRET` を使う。
+`CRON_SECRET` と異なる値を設定する。同一値では要求を拒否する。
+監視の資格情報は WIF 経路の `?mode=health` にのみ使える。
+初回 inventory は手動で実施する。baseline 確定後に v2 の完全保存と
+独立読戻しを確認してから、試験用の `AUDIT_WRITER_HEALTH_SCHEDULE` を外し、
+`AUDIT_WRITER_DAILY_ENABLED=true` を明示した配備で日次保存を登録する。
+UTC 00:15 の登録を管理画面で照合する。旧経路の停止は別途確認する。
