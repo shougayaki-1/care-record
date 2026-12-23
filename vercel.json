@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-510-office-grant-web": false,
       "dots/attendance-v2-office-source-ui": false,
       "dots/attendance-v2-initial-setup": false,
       "dots/issue-510-office-settings-authority": false,
