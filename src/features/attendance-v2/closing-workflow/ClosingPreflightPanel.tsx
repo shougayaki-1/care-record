@@ -14,7 +14,10 @@ const exclusionLabels = {
   unavailable: '現在の条件では対象にできません',
   approval_required: '現在の版の承認が必要です',
   dependency_pending: '関連する記録・集計の確認が必要です',
-  separate_review_required: '締め済み・支給済みの場合は別の手続が必要です',
+  separate_review_required: '現在の確認とは別の手続が必要です',
+  closed_review_required: '締め済み：解除の承認と再計算は別の手続です。',
+  paid_adjustment_required: '支給済み：元の確定版と出力を残し、承認済みの差額だけを別の手続で精算します。',
+  processed_billing_review_required: '処理済み：元の確定版を残し、請求の担当者に確認してください。',
   changed: '確認後に変更されました。再確認が必要です',
 } as const;
 
@@ -33,7 +36,9 @@ export function ClosingPreflightPanel({ view }: { view: ClosingPreflightView }) 
           </Typography>
           {view.excluded.length > 0 && (
             <Alert severity="warning">
-              保留の理由を確認してください。期日までに解消できない場合も、支払期限は自動では変わりません。
+              {view.selection.kind === 'billing'
+                ? '保留の理由を確認し、解消できない場合は請求の担当者に引き継いでください。'
+                : '保留のまま期日が近づいた場合は、代わりの確認・支払手続について責任者に引き継いでください。支払期限は自動では変わりません。'}
             </Alert>
           )}
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>

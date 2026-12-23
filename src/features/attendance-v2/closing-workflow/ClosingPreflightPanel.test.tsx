@@ -50,12 +50,39 @@ describe('attendance V2 close review view', () => {
   it('names separate follow-up for already closed, new approval for changed inputs, and no authority for operations', () => {
     const html = markup(projectClosingPreflight(selection, source([
       { label: '締め済みの合成職員', evidence: { ...row, target: 'a', phase: 'closed' } },
-      { label: '未承認の合成職員', evidence: { ...row, target: 'b', approvedRevision: null } },
-      { label: '操作不可の合成職員', evidence: { ...row, target: 'c', actionPermitted: false } },
+      { label: '支給済みの合成職員', evidence: { ...row, target: 'b', phase: 'paid' } },
+      { label: '未承認の合成職員', evidence: { ...row, target: 'c', approvedRevision: null } },
+      { label: '操作不可の合成職員', evidence: { ...row, target: 'd', actionPermitted: false, phase: 'paid' } },
     ])));
-    expect(html).toContain('締め済み・支給済みの場合は別の手続が必要です');
+    expect(html).toContain('締め済み：解除の承認と再計算は別の手続です');
+    expect(html).toContain('支給済み：元の確定版と出力を残し');
+    expect(html.match(/支給済み：元の確定版と出力を残し/g)).toHaveLength(1);
+    expect(html).toContain('保留のまま期日が近づいた場合は');
+    expect(html).toContain('責任者に引き継いでください');
+    expect(html).toContain('支払期限は自動では変わりません');
+    expect(html).not.toMatch(/private-.*revision|private-epoch|<button|<form/);
     expect(html).toContain('現在の版の承認が必要です');
     expect(html).toContain('現在の条件では対象にできません');
+  });
+
+  it('does not infer payroll actions from the billing workflow', () => {
+    const billing = { ...selection, kind: 'billing' } as const;
+    const html = markup(projectClosingPreflight(billing, {
+      selection: billing, completeAuthorizedSelection: true,
+      targets: [{ label: '処理済みの合成対象', evidence: { ...row, kind: 'billing', phase: 'paid' } }],
+    }));
+    expect(html).toContain('処理済み：元の確定版を残し、請求の担当者に確認してください');
+    expect(html).not.toMatch(/承認済みの差額|支払期限|<button|<form/);
+  });
+
+  it('does not expose closed or paid guidance from ambiguous or blocked evidence', () => {
+    const html = markup(projectClosingPreflight(selection, source([
+      { label: '版が重複する合成職員', evidence: { ...row, phase: 'closed' } },
+      { label: '版が重複する合成職員', evidence: { ...row, phase: 'paid' } },
+      { label: '状態を確認できない合成職員', evidence: { ...row, target: 'other', phase: 'paid', operationState: 'blocked' } },
+    ])));
+    expect(html).toContain('保留：2件');
+    expect(html).not.toMatch(/締め済み：|支給済み：|承認済みの差額/);
   });
 
   it('never considers duplicate target facts eligible or displays competing identity labels', () => {
