@@ -112,7 +112,28 @@ describe('read-only comparison settings date page', () => {
       .mockResolvedValueOnce({ data:{ head,state:'unset' },error:null })
       .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_head'));
     expect(await readSettingComparisonPage(date)).toMatchObject({
-      kind:'ready',rows:[{ held:'この日に適用される比較値はありません。' }],
+      kind:'ready',rows:[{ held:'この日に適用される比較値はありません。',noApplicableValue:true }],
+    });
+  });
+  it('holds a version not visible in the authorized listing without presuming it has not been configured', async () => {
+    mocks.rpc.mockResolvedValue({ data:[{ ...choice,headVersion:null,label:null }],error:null });
+    await expect(readSettingComparisonPage(date)).resolves.toEqual({
+      kind:'ready',date,rows:[{
+        key:'比較設定',axisLabel:'勤務先',held:'この照会では比較に使える版を確認できません。',
+      }],
+    });
+    expect(mocks.rpc.mock.calls.map(([name])=>name)).toEqual([
+      'list_attendance_v2_setting_comparison_selections','list_attendance_v2_setting_comparison_selections',
+    ]);
+  });
+  it('does not mark a priority conflict as no applicable comparison value', async () => {
+    mocks.rpc.mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'))
+      .mockResolvedValueOnce({ data:{ head,state:'priority-held' },error:null })
+      .mockResolvedValueOnce(native('read_attendance_v2_setting_comparison_head'));
+    await expect(readSettingComparisonPage(date)).resolves.toEqual({
+      kind:'ready',date,rows:[{
+        key:'勤務予定のルール',axisLabel:'勤務先',held:'グループの優先順位を確認してください。',
+      }],
     });
   });
   it('withholds the whole page if the feature changes to OFF during the last authorized listing',async()=>{

@@ -27,8 +27,17 @@ const cases = {
 const boundariesUrl = new URL('../../scripts/testing/overtime-jst-boundaries.ts', import.meta.url).href;
 const comparisonUrl = new URL('../../scripts/testing/overtime-v2-synthetic.ts', import.meta.url).href;
 const child = `
-  import { splitSyntheticJstBoundaries } from ${JSON.stringify(boundariesUrl)};
-  import { compareSyntheticOrdinaryOvertime } from ${JSON.stringify(comparisonUrl)};
+  import { registerHooks } from 'node:module';
+  const shims = new Set([${JSON.stringify(boundariesUrl)}, ${JSON.stringify(comparisonUrl)}]);
+  const modules = new Set(['jstBoundaries', 'attributedOvertime']);
+  registerHooks({ resolve(specifier, context, nextResolve) {
+    const fromShim = shims.has(context.parentURL)
+      && specifier.startsWith('../../src/features/attendance-v2/comparison-service/kernels/')
+      && modules.has(specifier.split('/').at(-1));
+    return nextResolve(fromShim ? specifier + '.ts' : specifier, context);
+  } });
+  const { splitSyntheticJstBoundaries } = await import(${JSON.stringify(boundariesUrl)});
+  const { compareSyntheticOrdinaryOvertime } = await import(${JSON.stringify(comparisonUrl)});
   const cases = ${JSON.stringify(cases)};
   const nightWindow = ${JSON.stringify(nightWindow)};
   const daySeconds = 86400;

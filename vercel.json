@@ -20,6 +20,13 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-care-record-attendance-ui-comparison-20261223": false,
+      "dots/issue-283-scoped-comparison-service": false,
+      "dots/issue-284-comparison-availability": false,
+      "dots/issue-285-v2-available-entry": false,
+      "dots/issue-293-duty-evidence": false,
+      "dots/issue-296-holiday-comparison": false,
+      "dots/issue-300-rest-seconds-comparison": false,
       "dots/issue-510-authority-main": false,
       "dots/integrate-care-record-wave6-audit-cli": false,
       "dots/issue-151-cutover-cli-help": false,

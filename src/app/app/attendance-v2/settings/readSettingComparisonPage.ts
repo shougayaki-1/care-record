@@ -36,6 +36,7 @@ type Choice = z.infer<typeof choices>[number];
 type OriginLabel = { layer: string; from: string; until: string | null };
 type DisplayRow = Readonly<{
   key:string; axisLabel:string; value?: string; source?: readonly OriginLabel[]; held?: string;
+  noApplicableValue?: true;
 }>;
 type ComparisonPage =
   | Readonly<{ kind:'hidden' }>
@@ -81,15 +82,20 @@ async function listing() {
 async function view(row: Choice,date: string): Promise<DisplayRow> {
   const { axis,organizationId,grantVersion } = row;
   const label = { key:row.label ? displayLabels[row.label] : '比較設定',axisLabel:labels[axis] };
-  if (row.headVersion === null) return { ...label, held:'比較に使える版がまだありません。' };
+  // A missing visible head can also mean the current head is unavailable in
+  // this read scope. Only the resolver's verified unset result proves absence
+  // of a comparison value for the selected date.
+  if (row.headVersion === null) return { ...label, held:'この照会では比較に使える版を確認できません。' };
   const result = await readPersistedAttendanceSettingComparison({ organizationId,grantVersion,onDate:date }, {
     actorId:row.actorId,axis,label:row.label,modeVersion:row.modeVersion,headVersion:row.headVersion,
   });
   if (result.status !== 'comparison-only') {
     const cause = result.status === 'unresolved' ? result.reason : null;
+    if (cause === 'unset') {
+      return { ...label, held:'この日に適用される比較値はありません。', noApplicableValue:true };
+    }
     return { ...label, held: cause==='priority-held' ? 'グループの優先順位を確認してください。'
-      : cause==='projection-held' ? 'この設定値は表示対象外です。'
-      : cause==='unset' ? 'この日に適用される比較値はありません。' : 'この日の設定値を確認できません。' };
+      : cause==='projection-held' ? 'この設定値は表示対象外です。' : 'この日の設定値を確認できません。' };
   }
   const value = typeof result.value === 'boolean' ? result.value ? '有効' : '無効' : result.value.toLocaleString('ja-JP');
   const origins = result.origins.map(o => ({ layer:layers[o.layer],from:o.from,until:o.until }));
