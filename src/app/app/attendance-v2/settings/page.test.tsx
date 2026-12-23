@@ -51,8 +51,26 @@ describe('/app/attendance-v2/settings read-only route', () => {
     expect(html).toContain('href="/app/attendance-v2/settings?date=2026-12-21"');
     expect(html).toContain('href="/app/attendance-v2/settings?date=2026-12-23"');
     expect(html).toContain('href="/app/attendance-v2/settings"');
-    expect(html).toMatch(/値を表示：.*1.*件／値なし・保留：.*1/);
+    expect(html).toMatch(/値を表示：.*1.*件／比較値なし：.*0.*件／保留：.*1/);
+    expect(html).not.toContain('比較値がない項目は、担当者に適用日と比較用の設定を確認してください。');
     expect(html).toContain('この設定値は表示対象外です。');
+    expect(html).not.toContain('保存する');
+  });
+  it('separates verified missing comparison values from uncertainty and explicit zero or disabled values', async () => {
+    const date = '2026-12-22';
+    mocked.read.mockResolvedValue({ kind:'ready',date,rows:[
+      { key:'勤務予定のルール',axisLabel:'勤務先',value:'0' },
+      { key:'勤怠の表示',axisLabel:'勤務先',value:'無効' },
+      { key:'入力元',axisLabel:'勤務先',held:'この日に適用される比較値はありません。',noApplicableValue:true },
+      { key:'比較設定',axisLabel:'使用者・職員',held:'この照会では比較に使える版を確認できません。' },
+    ] });
+    const page = await AttendanceV2SettingComparisonPage({ searchParams:Promise.resolve({ date }) });
+    const html = renderToStaticMarkup(<ThemeProvider theme={createTheme()}>{page}</ThemeProvider>);
+    expect(html).toMatch(/値を表示：.*2.*件／比較値なし：.*1.*件／保留：.*1/);
+    expect(html).toContain('比較値がない項目は、担当者に適用日と比較用の設定を確認してください。');
+    expect(html).toContain('この照会では正式な設定の有無は判断できません。');
+    expect(html).toContain('比較値：0');
+    expect(html).toContain('比較値：無効');
     expect(html).not.toContain('保存する');
   });
   it.each([
