@@ -54,9 +54,11 @@ export function SelfAttendancePageView({ page }: {
                           : '勤務の出典をまだ確認できません。事業所の勤怠担当者へご確認ください。'}
                   </Typography>
                 )}
-                {page.sourceDay.state === 'manual-ready' && (
+                {(page.sourceDay.state === 'manual-ready' || page.sourceDay.state === 'manual-submitted') && (
                   <Box>
-                    <AppButton variant="outlined" href={`${pathname}/manual/${page.sourceDay.workDate}`}>この日の勤務を手入力</AppButton>
+                    <AppButton variant="outlined" href={`${pathname}/manual/${page.sourceDay.workDate}`}>
+                      {page.sourceDay.state === 'manual-ready' ? 'この日の勤務を手入力' : 'この日の提出状況を確認'}
+                    </AppButton>
                   </Box>
                 )}
               </Stack>

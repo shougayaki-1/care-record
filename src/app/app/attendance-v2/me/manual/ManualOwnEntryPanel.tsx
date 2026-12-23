@@ -19,6 +19,14 @@ type EntryResult = ManualOwnEntryOutcome | 'sending';
 
 type Row = ManualClockInterval & Readonly<{ key: number }>;
 type AuthorizedView = 'ready' | 'submitted' | 'held';
+export type OwnManualReview = Readonly<{ state: 'pending' | 'approved' | 'unknown' }>
+  | Readonly<{ state: 'remanded'; reason: string }>;
+const ownReviewMessages: Record<OwnManualReview['state'], string> = {
+  pending: '承認待ちです。提出は記録されていますが、この勤務はまだ承認されていません。',
+  approved: 'この日の提出は承認済みです。月締め・給与確定とは別の状態です。',
+  remanded: 'この日の提出は差し戻されました。',
+  unknown: '提出は記録されていますが、現在の承認状況は確認できません。',
+};
 const captions: Record<ManualIntervalKind, string> = { work: '勤務', break: '休憩' };
 const unentered: Row = { key: 0, kind: 'work', from: '', until: '' };
 const validation: Record<ManualIntervalIssue, string> = {
@@ -49,7 +57,7 @@ function CurrentOutcome({ outcome, readbackHref }: Readonly<{ outcome: EntryResu
       <Alert severity={outcome === 'submitted' ? 'success' : 'warning'} role={outcome === 'submitted' ? 'status' : 'alert'}>
         {outcomes[outcome]}
       </Alert>
-      {outcome !== 'submitted' && <AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton>}
+      <AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton>
     </Stack>
   );
 }
@@ -165,8 +173,8 @@ function InitialManualForm({ workDate, readbackHref, submitAction }: Readonly<{
   );
 }
 
-export function ManualOwnEntryPanel({ workDate, readbackHref, state, submitAction }: Readonly<{
-  workDate: string; readbackHref: string; state: AuthorizedView; submitAction?: SubmitManualOwnEntry;
+export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction }: Readonly<{
+  workDate: string; readbackHref: string; state: AuthorizedView; review?: OwnManualReview; submitAction?: SubmitManualOwnEntry;
 }>) {
   return (
     <PageLayout>
@@ -174,9 +182,20 @@ export function ManualOwnEntryPanel({ workDate, readbackHref, state, submitActio
       <PageBody maxWidth="sm">
         <Stack spacing={2}>
           <WorkDay day={workDate} />
-          {state === 'submitted' ? <Alert severity="info" role="status">
-            この日の初回提出の記録があります。ここでは承認済みの実働や給与は表示しません。
-          </Alert> :
+          {state === 'submitted' ? (
+            <>
+              <Alert severity={review?.state === 'remanded' ? 'warning' : 'info'} role="status">
+                {review ? ownReviewMessages[review.state] : ownReviewMessages.unknown}
+              </Alert>
+              {review?.state === 'remanded' && (
+                <SectionCard>
+                  <Typography component="h2" variant="subtitle1">差し戻し理由</Typography>
+                  <Typography sx={{ overflowWrap: 'anywhere' }}>{review.reason}</Typography>
+                </SectionCard>
+              )}
+              <Box><AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton></Box>
+            </>
+          ) :
             state === 'ready' && submitAction ? <InitialManualForm workDate={workDate} readbackHref={readbackHref} submitAction={submitAction} /> :
               <Alert severity="info">この日の入力は提出できません。空欄や未確認を、勤務なしとして記録することはありません。</Alert>}
         </Stack>

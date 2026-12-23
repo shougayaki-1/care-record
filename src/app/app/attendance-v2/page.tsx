@@ -2,21 +2,28 @@ import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
+import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewPorts';
+import { manualReviewTodayJst, readManualReviewQueue } from './initial-reviews/manualInitialReviewWeb';
+import { INITIAL_REVIEW_PATH } from './initial-reviews/reviewPresentation';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const entry = await readAuthorizedAttendanceV2Entry();
-  if (!isAttendanceV2RuntimePermitted() || entry.kind === 'hidden') notFound();
+  const [entry, manualReview] = await Promise.all([
+    readAuthorizedAttendanceV2Entry(),
+    readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
+  ]);
+  const canOpenInitialReview = manualReview.state !== 'denied';
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview)) notFound();
 
   return (
     <PageLayout>
       <PageBody maxWidth={760}>
         <PageHeader title="勤怠V2" description="現在の作業先で確認できる機能を表示しています。" />
         <Stack spacing={2}>
-          {entry.selfCurrent && (
+          {entry.kind === 'available' && entry.selfCurrent && (
             <PageSection component="section">
               <Typography component="h2" variant="subtitle1">自分の勤怠・申請</Typography>
               <Typography color="text.secondary" variant="body2" mb={1.5}>勤務予定や申請の状況を確認する画面です。確認済みの実働は表示していません。</Typography>
@@ -28,20 +35,27 @@ export default async function AttendanceV2EntryPage() {
               </Stack>
             </PageSection>
           )}
-          {entry.settings === 'available' && (
+          {canOpenInitialReview && (
+            <PageSection component="section">
+              <Typography component="h2" variant="subtitle1">本人提出の審査</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>勤務日を指定して、担当範囲の本人提出を確認します。</Typography>
+              <AppButton href={INITIAL_REVIEW_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>本人提出の審査を開く</AppButton>
+            </PageSection>
+          )}
+          {entry.kind === 'available' && entry.settings === 'available' && (
             <PageSection component="section">
               <Typography component="h2" variant="subtitle1">設定照会（比較用）</Typography>
               <Typography color="text.secondary" variant="body2" mb={1.5}>指定した日付の設定候補と適用元を確認します。設定は変更しません。</Typography>
               <AppButton href="/app/attendance-v2/settings" sx={{ minHeight:{ xs:44,sm:40 } }}>設定照会を開く</AppButton>
             </PageSection>
           )}
-          {entry.settings === 'held' && (
+          {entry.kind === 'available' && entry.settings === 'held' && (
             <PageSection component="section">
               <Typography component="h2" variant="subtitle1">設定照会（比較用）</Typography>
               <Typography color="text.secondary" variant="body2">表示対象を確定できないため、設定は表示していません。</Typography>
             </PageSection>
           )}
-          {entry.selfComparison && (
+          {entry.kind === 'available' && entry.selfComparison && (
             <PageSection component="section">
               <Typography component="h2" variant="subtitle1">本人向けの勤怠比較</Typography>
               <Typography color="text.secondary" variant="body2">比較結果の表示はまだ利用できません。</Typography>

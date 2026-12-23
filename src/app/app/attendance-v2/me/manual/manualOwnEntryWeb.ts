@@ -2,7 +2,8 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { ManualOwnEntryOutcome } from './ManualOwnEntryPanel';
+import { validManualReviewReason } from '../../initial-reviews/reviewPresentation';
+import type { ManualOwnEntryOutcome, OwnManualReview } from './ManualOwnEntryPanel';
 import { checkManualClockIntervals, isManualWorkDate, maxManualDayIntervals, type ManualEpochInterval } from './manualIntervalInput';
 
 const version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -12,11 +13,15 @@ const workspace = z.strictObject({ actorId: uid, organizationId: uid, sessionId:
 const deniedReply = z.strictObject({ status: z.literal('denied') });
 const heldReply = z.strictObject({ status: z.literal('held') });
 const submittedReply = z.strictObject({ status: z.literal('submitted'), workDate: date });
+const initialReviewReadback = submittedReply.extend({
+  decisionState: z.enum(['pending', 'approved', 'remanded', 'unknown']).optional(),
+  reason: z.string().max(1_500).nullable().optional(),
+});
 const admission = z.strictObject({
   status: z.literal('ready'), workDate: date,
   modeVersion: version, grantVersion: version, bindingVersion: version, selectionRevision: version, selectionHeadVersion: version,
 });
-const readReply = z.discriminatedUnion('status', [deniedReply, heldReply, submittedReply, admission]);
+const readReply = z.discriminatedUnion('status', [deniedReply, heldReply, initialReviewReadback, admission]);
 const writeReply = z.union([
   deniedReply, heldReply, z.strictObject({ status: z.literal('changed') }), submittedReply.extend({ receiptId: uid }),
 ]);
@@ -43,7 +48,8 @@ export type ManualEntryPorts = ReadPorts & Readonly<{
   submitDay(request: ManualSubmitPortRequest): Promise<unknown>;
 }>;
 type Pin = Readonly<DayRequest & { workspacePin: string; receipt: Ready }>;
-export type ManualEntryPageState = Readonly<{ state: 'submitted' | 'held' | 'denied' }>
+export type ManualEntryPageState = Readonly<{ state: 'held' | 'denied' }>
+  | Readonly<{ state: 'submitted'; review?: OwnManualReview }>
   | Readonly<{ state: 'ready'; pin: Pin }>;
 const denied = { state: 'denied' } as const;
 
@@ -69,7 +75,14 @@ export async function readManualOwnEntry(workDate: unknown, ports: ReadPorts, pr
     const proof = observed.data;
     if (proof.status === 'held') return { state: 'held' };
     if (proof.workDate !== workDate) return denied;
-    if (proof.status === 'submitted') return { state: 'submitted' };
+    if (proof.status === 'submitted') {
+      if (proof.decisionState === undefined && proof.reason == null) return { state: 'submitted' };
+      if (proof.decisionState === 'remanded' && typeof proof.reason === 'string' && validManualReviewReason(proof.reason))
+        return { state: 'submitted', review: { state: 'remanded', reason: proof.reason } };
+      if ((proof.decisionState === 'pending' || proof.decisionState === 'approved') && proof.reason == null)
+        return { state: 'submitted', review: { state: proof.decisionState } };
+      return { state: 'submitted', review: { state: 'unknown' } };
+    }
     return { state: 'ready', pin: { organizationId: selected.organizationId, workDate, workspacePin: selected.hash, receipt: proof } };
   } catch {
     return denied;

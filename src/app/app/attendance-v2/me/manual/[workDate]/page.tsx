@@ -13,7 +13,8 @@ export default async function ManualOwnEntryPage({ params }: Readonly<{ params: 
   const page = await readManualOwnEntry(workDate, manualOwnEntryPorts);
   if (!manualOwnEntryPorts.permitted() || page.state === 'denied') notFound();
   const readbackHref = `/app/attendance-v2/me/manual/${workDate}`;
-  if (page.state !== 'ready') return <ManualOwnEntryPanel workDate={workDate} readbackHref={readbackHref} state={page.state} />;
+  if (page.state !== 'ready') return <ManualOwnEntryPanel workDate={workDate} readbackHref={readbackHref}
+    state={page.state} review={page.state === 'submitted' ? page.review : undefined} />;
   const { pin } = page;
   const submit: SubmitManualOwnEntry = async (input) => {
     'use server';
