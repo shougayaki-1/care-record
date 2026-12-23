@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-303-fixed-allocation-from-510": false,
       "dots/issue-510-authority-main": false,
       "dots/integrate-care-record-wave6-audit-cli": false,
       "dots/issue-151-cutover-cli-help": false,
