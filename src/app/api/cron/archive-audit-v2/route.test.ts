@@ -178,3 +178,19 @@ it('does not report healthy after the shared deadline even if the provider retur
     now.mockRestore();
   }
 });
+
+it('restricts the independent monitor to health and rejects shared credentials', async () => {
+  useProductionV2();
+  vi.stubEnv('APP_ENV', 'production');
+  vi.stubEnv('AUDIT_ARCHIVE_STORAGE_AUTH', 'vercel-wif');
+  vi.stubEnv('AUDIT_MONITOR_SECRET', 'read-only-fixture');
+  mocks.health.mockResolvedValue({ critical: false });
+  const monitor = (query = '') => request('Bearer read-only-fixture', 'production', query);
+  expect((await GET(monitor('?mode=health'))).status).toBe(200);
+  expect((await GET(monitor())).status).toBe(401);
+  vi.stubEnv('AUDIT_ARCHIVE_STORAGE_AUTH', 'legacy');
+  expect((await GET(monitor('?mode=health'))).status).toBe(401);
+  vi.stubEnv('CRON_SECRET', 'read-only-fixture');
+  expect((await GET(monitor())).status).toBe(401);
+  expect(mocks.source).not.toHaveBeenCalled();
+});

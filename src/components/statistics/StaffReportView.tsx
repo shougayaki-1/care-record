@@ -32,10 +32,10 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
   const rows = visibleAggregatedData.rows.map((row) => {
     const key = getStatisticsRowKey(row);
     const diff = row.actualHours - row.plannedHours;
-    const premiumDiff = premiumTypes.some(type => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id]?.diff ?? 0) >= 1);
-    const canExpand = Math.abs(diff) >= 0.01 || premiumDiff
+    const premiumDiff = !row.staffPlanHeld && premiumTypes.some(type => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id]?.diff ?? 0) >= 1);
+    const canExpand = (!row.staffPlanHeld && Math.abs(diff) >= 0.01) || premiumDiff
       || (!!row.staffIdentity && (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0);
-    return { row, key, diff, canExpand, isExpanded: Boolean(expandedRows[key]), isAlert: diff < -2 || diff > 2 || premiumDiff };
+    return { row, key, diff, canExpand, isExpanded: Boolean(expandedRows[key]), isAlert: !row.staffPlanHeld && (diff < -2 || diff > 2 || premiumDiff) };
   });
 
   return (
@@ -81,7 +81,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                               <Typography fontWeight="bold">{row.name}{row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}</Typography>
                                           </Stack>
                                       </TableCell>
-                                      <TableCell align="right">{row.plannedHours.toFixed(2)}</TableCell>
+                                      <TableCell align="right">{row.staffPlanHeld ? '保留' : row.plannedHours.toFixed(2)}</TableCell>
                                       <TableCell align="right" sx={{ fontWeight: 'bold', color: 'primary.main' }}>{row.actualHours.toFixed(2)}</TableCell>
                                       <TableCell>
                                           <Stack direction="row" spacing={0.5} flexWrap="wrap" justifyContent="flex-start">
@@ -90,7 +90,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                               {tabIndex === 0 && row.internalHours > 0 && <Chip size="small" variant="outlined" label={`内勤 ${row.internalHours.toFixed(1)}h`} />}
                                           </Stack>
                                       </TableCell>
-                                      <TableCell align="right" sx={{ color: isAlert ? 'error.main' : 'inherit', fontWeight: isAlert ? 'bold' : 'normal' }}>{diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}</TableCell>
+                                      <TableCell align="right" sx={{ color: isAlert ? 'error.main' : 'inherit', fontWeight: isAlert ? 'bold' : 'normal' }}>{row.staffPlanHeld ? '—' : diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}</TableCell>
                                       <TableCell>
                                           <Stack direction="row" spacing={0.5} flexWrap="wrap">
                                               {row.statusCounts.pending > 0 && <Chip size="small" color={getReportStatusChipColor('pending')} label={`${getReportStatusLabel('pending')}あり ${row.statusCounts.pending}`} />}
@@ -99,7 +99,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           </Stack>
                                       </TableCell>
                                       {tabIndex === 0 && premiumTypes.map(t => {
-                                          if (row.staffIdentity === 'unresolved') return <TableCell key={t.id} align="right">—</TableCell>;
+                                          if (row.staffIdentity === 'unresolved' || row.staffPlanHeld) return <TableCell key={t.id} align="right">—</TableCell>;
                                           const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
                                           const diffHours = premium.diff / 60;
                                           const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
@@ -176,7 +176,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={1} mt={1.5}>
                           <Box>
                               <Typography variant="caption" color="text.secondary">予定</Typography>
-                              <Typography fontWeight="bold">{row.plannedHours.toFixed(2)}h</Typography>
+                              <Typography fontWeight="bold">{row.staffPlanHeld ? '保留' : `${row.plannedHours.toFixed(2)}h`}</Typography>
                           </Box>
                           <Box>
                               <Typography variant="caption" color="text.secondary">実績</Typography>
@@ -185,7 +185,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                           <Box>
                               <Typography variant="caption" color="text.secondary">差異</Typography>
                               <Typography fontWeight={isAlert ? 'bold' : 'normal'} color={isAlert ? 'error.main' : 'text.primary'}>
-                                  {diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}h
+                                  {row.staffPlanHeld ? '—' : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}h`}
                               </Typography>
                           </Box>
                       </Box>
@@ -198,7 +198,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       </Stack>
                       {tabIndex === 0 && premiumTypes.length > 0 && (
                           <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
-                              {row.staffIdentity === 'unresolved'
+                              {(row.staffIdentity === 'unresolved' || row.staffPlanHeld)
                                 ? <Typography variant="caption" color="text.secondary">割増：未確定</Typography>
                                 : premiumTypes.map(t => {
                                   const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
