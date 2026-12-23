@@ -1,9 +1,26 @@
+export const ATTENDANCE_V2_ONBOARDING_REAUTH_PURPOSES = [
+  'attendance_v2_identity_onboarding_review', 'attendance_v2_identity_onboarding_register',
+  'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register',
+] as const;
+export type AttendanceV2OnboardingReauthPurpose = (typeof ATTENDANCE_V2_ONBOARDING_REAUTH_PURPOSES)[number];
+
+export function isAttendanceV2OnboardingReauthPurpose(purpose: unknown): purpose is AttendanceV2OnboardingReauthPurpose {
+  return typeof purpose === 'string' && (ATTENDANCE_V2_ONBOARDING_REAUTH_PURPOSES as readonly string[]).includes(purpose);
+}
+
 export const REAUTH_PURPOSES = [
   'owner_transfer', 'owner_add', 'organization_delete', 'external_secret_change',
   'account_password_change', 'account_email_change', 'account_delete', 'account_password_reset',
-  'mcp_connection',
+  'mcp_connection', 'attendance_v2_identity_setup_decision', 'attendance_v2_privilege_decision', ...ATTENDANCE_V2_ONBOARDING_REAUTH_PURPOSES,
+  'attendance_v2_setup_mode_decision',
 ] as const;
 export type ReauthPurpose = (typeof REAUTH_PURPOSES)[number];
+export function isAttendanceV2BoundReauthPurpose(purpose: unknown): purpose is
+  'attendance_v2_identity_setup_decision' | 'attendance_v2_privilege_decision' | AttendanceV2OnboardingReauthPurpose | 'attendance_v2_setup_mode_decision' {
+  return purpose === 'attendance_v2_identity_setup_decision' || purpose === 'attendance_v2_privilege_decision'
+    || isAttendanceV2OnboardingReauthPurpose(purpose) || purpose === 'attendance_v2_setup_mode_decision';
+}
+
 export type SsoProvider = 'google' | 'azure';
 export type ReauthMethod = 'password' | SsoProvider;
 
