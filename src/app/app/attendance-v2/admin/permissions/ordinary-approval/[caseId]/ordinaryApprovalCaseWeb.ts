@@ -4,14 +4,15 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { isPrivilegeJstDate } from '@/features/attendance-v2/privileged-delegation/privilegeScope';
 
+import { ordinaryApprovalOperations } from '../ordinaryApprovalPresentation';
+
 const id = z.uuid().regex(/^[0-9a-f-]+$/);
 const day = z.string().refine(isPrivilegeJstDate);
 const label = z.string().min(1).max(120).refine(x => x === x.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(x));
 const status = z.strictObject({ status: z.enum(['denied', 'held', 'confirmed', 'applied']) });
 const ticket = z.strictObject({
   status: z.literal('ready'), stage: z.enum(['review', 'apply']), caseId: id, reviewId: id,
-  operation: z.enum(['attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage',
-    'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen', 'payroll-export-formal', 'payroll-retrieve-output']),
+  operation: z.enum(ordinaryApprovalOperations),
   action: z.enum(['issue', 'revoke-grant']),
   scopeFrom: day, scopeUntil: day, validFrom: day, validUntil: day, expiresAt: z.iso.datetime({ offset: true }), canReauthenticateWithPassword: z.boolean(),
   officeLabel: label, workerLabel: label.nullable(), targetLabel: label.nullable(),

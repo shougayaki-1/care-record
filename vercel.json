@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+    "dots/issue-294-own-and-confirmed-schedule": false,
       "dots/payroll-individual-revoke-234": false,
       "dots/integrate-v1-workflow-four-20261224": false,
       "dots/integrate-v2-ordinary-revision-four-20261224": false,
