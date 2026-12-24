@@ -10,8 +10,8 @@ type SearchParams = Readonly<Record<string, string | string[] | undefined>>;
 export function createSelfAttendanceRoute(reads: SelfAttendancePageReads) {
   return async function SelfAttendanceRoute({ searchParams }: { searchParams: Promise<SearchParams> }) {
     // No staff, actor, organization, feature flag or source versions are read from the URL.
-    const { month } = await searchParams;
-    const page = await readSelfAttendancePage(month, new Date(), reads);
+    const { month, sourceDate } = await searchParams;
+    const page = await readSelfAttendancePage(month, new Date(), reads, sourceDate);
     if (page.state === 'unavailable') notFound();
     return <SelfAttendancePageView page={page} />;
   };
