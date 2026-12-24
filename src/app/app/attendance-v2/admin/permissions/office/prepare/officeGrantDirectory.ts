@@ -18,7 +18,7 @@ export type OfficePrepareScope=z.infer<typeof office>;
 export type OfficePrepareTarget=z.infer<typeof target>;
 export type OfficePreparePorts=Readonly<{permitted():boolean;readWorkspace():Promise<unknown>;
  readPage(org:string,officeId:string|null,afterStaff:string|null):Promise<unknown>;
- prepare(org:string,office:OfficePrepareScope,target:OfficePrepareTarget,proposal:z.infer<typeof proposal>):Promise<unknown>;
+ prepare(org:string,office:OfficePrepareScope,target:OfficePrepareTarget,input:z.infer<typeof proposal>):Promise<unknown>;
 }>;
 export type OfficePrepareOutcome={status:'idle'|'held'|'denied'|'unknown'}|{status:'prepared';caseId:string};
 export const officeGrantDirectoryPath='/app/attendance-v2/admin/permissions/office/prepare';
