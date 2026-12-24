@@ -459,7 +459,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
-    currentOrg, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
+    currentOrg, userId, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
   });

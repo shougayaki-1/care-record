@@ -8,6 +8,7 @@ import theme from '@/theme';
 const state = vi.hoisted(() => ({
   userId: 'notification-receiver' as string | null,
   unread: 2,
+  pendingSelection: false,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
   selectUnread: vi.fn(),
@@ -22,7 +23,7 @@ const state = vi.hoisted(() => ({
   removeChannel: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ orgList: [], currentOrg: null, switchOrg: vi.fn(), userId: state.userId }),
+  useWorkspace: () => ({ orgList: [], currentOrg: null, switchOrg: vi.fn(), userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -60,6 +61,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   state.userId = 'notification-receiver';
   state.unread = 2;
+  state.pendingSelection = false;
   state.listener = undefined;
   state.status = undefined;
   state.subscribe.mockImplementation(callback => callback('SUBSCRIBED'));
@@ -80,7 +82,7 @@ beforeEach(() => {
     }
     return {
       select: (columns: string, options?: object) => columns === '*'
-        ? { order: () => ({ limit: state.list }) }
+        ? { eq: () => ({ order: () => ({ limit: state.list }) }) }
         : state.selectUnread(columns, options),
     };
   });
@@ -228,7 +230,7 @@ describe('notification bell count refresh', () => {
 
   it('refreshes the badge after the user marks a notification read', async () => {
     const notification = {
-      id: 'local-notification', type: 'report.remanded', category: 'action_required',
+      id: 'local-notification', user_id: 'notification-receiver', type: 'report.remanded', category: 'action_required',
       content: '合成通知を確認', is_read: false, created_at: null, link_url: null,
     };
     state.list.mockResolvedValueOnce({ data: [notification], error: null })
@@ -286,4 +288,18 @@ describe('notification bell count refresh', () => {
     act(() => state.listener?.());
     expect(state.from.mock.calls).toHaveLength(calls);
   });
+});
+
+it('withholds the protected page while workspace selection is unresolved but keeps the notification header mounted', async () => {
+  const view = render(application());
+  const header = await screen.findByRole('button', {name:'通知（未読2件）'});
+  const oldPage = screen.getByText('Application');
+  state.pendingSelection = true;
+  view.rerender(application());
+  expect(screen.queryByText('Application')).toBeNull();
+  expect(screen.getByRole('status', {name:'事業所の選択状態を確認中'})).toBeTruthy();
+  expect(screen.getByRole('button', {name:'通知（未読2件）'})).toBe(header);
+  state.pendingSelection = false;
+  view.rerender(application());
+  expect(screen.getByText('Application')).not.toBe(oldPage);
 });

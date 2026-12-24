@@ -20,6 +20,11 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-v1-workflow-four-20261224": false,
+      "dots/v1-534-client-settings-list-return": false,
+      "dots/issue-330-require-statistics-month": false,
+      "dots/wf09-wf10-v1-backup-notifications": false,
+      "dots/v1-534-statistics-record-return": false,
       "dots/attendance-v2-ordinary-flow": false,
       "dots/attendance-v2-own-initial-submit": false,
       "dots/attendance-v2-office-source-ui": false,

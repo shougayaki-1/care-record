@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Typography, CircularProgress, Stack, TextField, MenuItem, InputAdornment,
 } from '@/components/ui/mui';
@@ -89,6 +89,11 @@ export default function BackupPage() {
   const [clientFilter, setClientFilter] = useState('');
   const [helperFilter, setHelperFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const detailOpener = useRef<{ button: HTMLButtonElement; scope: string; snapshot: readonly BackupRecord[] } | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const canViewDetails = !!currentOrg && !wsLoading && checkManagementPermission(currentOrg.effectivePermissions, 'backupStatus');
+  const visibleRecord = canViewDetails ? selectedRecord : null;
+  const detailScope = JSON.stringify([currentOrg?.id ?? '', selectedBackupPath]);
   useEffect(() => {
     if (!wsLoading && currentOrg) {
       if (!checkManagementPermission(currentOrg.effectivePermissions, 'backupStatus')) {
@@ -107,6 +112,43 @@ export default function BackupPage() {
     if (statusFilter && r.status !== statusFilter) return false;
     return matchesBackupRecord(r, query);
   });
+
+  function openRecord(record: BackupRecord, button?: HTMLButtonElement) {
+    if (!canViewDetails || loadingRecords) return;
+    detailOpener.current = button ? { button, scope: detailScope, snapshot: records } : null;
+    setSelectedRecord(record);
+  }
+
+  function restoreDetailFocus() {
+    const opener = detailOpener.current;
+    detailOpener.current = null;
+    if (!canViewDetails) return;
+    if (opener?.scope === detailScope && opener.snapshot === records && opener.button.isConnected) {
+      opener.button.focus();
+    } else {
+      // A refresh can reuse the same DOM node for another snapshot. If either
+      // the source or the button changed, return to a stable visible control.
+      searchInput.current?.focus();
+    }
+  }
+
+  function renderDetailButton(record: BackupRecord) {
+    return (
+      <AppButton
+        type="button"
+        size="small"
+        variant="text"
+        aria-haspopup="dialog"
+        aria-label={`詳細を表示: ${record.clientName || '利用者名なし'}（${formatDateTime(record.startAt)}）`}
+        onClick={(event) => {
+          event.stopPropagation();
+          openRecord(record, event.currentTarget);
+        }}
+      >
+        詳細を表示
+      </AppButton>
+    );
+  }
 
   if (wsLoading || !currentOrg) {
     return <Box p={5} textAlign="center"><CircularProgress /></Box>;
@@ -253,9 +295,13 @@ export default function BackupPage() {
                 <TextField
                   size="small"
                   placeholder="キーワード検索"
+                  inputRef={searchInput}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+                  slotProps={{
+                    input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> },
+                    htmlInput: { 'aria-label': 'キーワード検索' },
+                  }}
                   fullWidth
                 />
                 <TextField
@@ -296,7 +342,7 @@ export default function BackupPage() {
                 rows={filtered}
                 loading={loadingRecords}
                 getRowKey={(record) => record.id}
-                onRowClick={(record) => setSelectedRecord(record)}
+                onRowClick={(record) => openRecord(record)}
                 emptyTitle={records.length === 0 ? 'この日のバックアップに記録がありません' : '条件に一致する記録がありません'}
                 minWidth={820}
                 mobileCardRender={(record) => (
@@ -318,6 +364,7 @@ export default function BackupPage() {
                         <Box>終了</Box>
                         <Box>{formatDateTime(record.endAt)}</Box>
                       </Box>
+                      <Box sx={{ alignSelf: 'flex-end' }}>{renderDetailButton(record)}</Box>
                     </Stack>
                   </Box>
                 )}
@@ -340,18 +387,7 @@ export default function BackupPage() {
                     key: 'detail',
                     header: '詳細',
                     align: 'right',
-                    render: (record) => (
-                      <AppButton
-                        size="small"
-                        variant="text"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedRecord(record);
-                        }}
-                      >
-                        表示
-                      </AppButton>
-                    ),
+                    render: renderDetailButton,
                   },
                 ]}
               />
@@ -361,13 +397,15 @@ export default function BackupPage() {
       </PageContainer>
 
       <AppDialog
-        open={!!selectedRecord}
+        open={!!visibleRecord}
         onClose={() => setSelectedRecord(null)}
+        disableRestoreFocus
+        slotProps={{ transition: { onExited: restoreDetailFocus } }}
         title="提供記録の詳細"
         maxWidth="md"
         actions={<AppButton variant="text" intent="secondary" onClick={() => setSelectedRecord(null)}>閉じる</AppButton>}
       >
-        {selectedRecord && (
+        {visibleRecord && (
           <Stack spacing={2}>
             <Box sx={{ p: 2, bgcolor: 'background.subtle', borderTop: 1, borderBottom: 1, borderColor: 'divider' }}>
               <Box
@@ -379,18 +417,18 @@ export default function BackupPage() {
                 }}
               >
                 <Typography color="text.secondary">利用者</Typography>
-                <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{selectedRecord.clientName || '-'}</Typography>
+                <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{visibleRecord.clientName || '-'}</Typography>
                 <Typography color="text.secondary">担当者</Typography>
-                <Typography sx={{ overflowWrap: 'anywhere' }}>{selectedRecord.helperName || '-'}</Typography>
+                <Typography sx={{ overflowWrap: 'anywhere' }}>{visibleRecord.helperName || '-'}</Typography>
                 <Typography color="text.secondary">開始</Typography>
-                <Typography>{formatDateTime(selectedRecord.startAt)}</Typography>
+                <Typography>{formatDateTime(visibleRecord.startAt)}</Typography>
                 <Typography color="text.secondary">終了</Typography>
-                <Typography>{formatDateTime(selectedRecord.endAt)}</Typography>
+                <Typography>{formatDateTime(visibleRecord.endAt)}</Typography>
                 <Typography color="text.secondary">ステータス</Typography>
                 <Box>
                   <StatusChip
-                    label={getReportStatusLabel(selectedRecord.status, selectedRecord.status)}
-                    tone={getReportStatusChipColor(selectedRecord.status)}
+                    label={getReportStatusLabel(visibleRecord.status, visibleRecord.status)}
+                    tone={getReportStatusChipColor(visibleRecord.status)}
                   />
                 </Box>
               </Box>
@@ -400,11 +438,11 @@ export default function BackupPage() {
               <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
                 記録内容
               </Typography>
-              {detailEntries(selectedRecord.values).length === 0 ? (
+              {detailEntries(visibleRecord.values).length === 0 ? (
                 <Typography variant="body2" color="text.secondary">詳細内容は保存されていません</Typography>
               ) : (
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(9em, 14em) minmax(0, 1fr)' }, borderTop: 1, borderColor: 'divider' }}>
-                  {detailEntries(selectedRecord.values).map((entry) => (
+                  {detailEntries(visibleRecord.values).map((entry) => (
                     <Box
                       key={`${entry.label}:${entry.value}`}
                       sx={{

@@ -3,7 +3,7 @@
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import React, { useDeferredValue, useState, useMemo, useCallback, useTransition } from 'react';
+import React, { useDeferredValue, useEffect, useState, useMemo, useCallback, useTransition } from 'react';
 import { Alert, Box, Typography, Paper, CircularProgress, LinearProgress, Tabs, Tab, Stack, Button, Chip } from '@/components/ui/mui';
 import DownloadIcon from '@mui/icons-material/Download';
 import AssessmentIcon from '@mui/icons-material/Assessment';
@@ -30,6 +30,8 @@ import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay'
 import { OvertimeReferenceSummary } from '@/components/statistics/OvertimeReferenceValues';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
 import { ShiftVarianceView } from '@/components/statistics/ShiftVarianceView';
+import { buildRecordPath } from '@/utils/recordNavigation';
+import { isSelectableStatisticsMonth, rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 
 
 
@@ -40,7 +42,7 @@ type StatisticsSnapshot = {
 
 export default function StatisticsPage() {
     const router = useRouter();
-    const { currentOrg, loading: wsLoading } = useWorkspace();
+    const { currentOrg, loading: wsLoading, userId } = useWorkspace();
     const { showToast } = useToast();
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
@@ -58,11 +60,27 @@ export default function StatisticsPage() {
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
     const organizationId = currentOrg?.id;
-    const scope = `${organizationId ?? ''}:${targetMonth}`;
-    const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot> => {
-        if (!organizationId || !targetMonth) return { scope, source: initialStatisticsSourceData };
+    useEffect(() => {
+        if (wsLoading || !userId || !organizationId) return;
+        const token = new URLSearchParams(window.location.search).get('recordReturn');
+        if (!token) return;
+        // The receipt exists only in this browser document. Delay consumption
+        // until the mounted workspace is settled, including StrictMode remounts.
+        const frame = requestAnimationFrame(() => {
+            const month = takeStatisticsRecordReturn({ userId, organizationId }, token);
+            if (month !== null) {
+                setTargetMonth(month);
+                setTabIndex(2);
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [organizationId, userId, wsLoading]);
+    const selectedMonth = isSelectableStatisticsMonth(targetMonth) ? targetMonth : null;
+    const scope = `${organizationId ?? ''}:${selectedMonth ?? ''}`;
+    const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot | null> => {
+        if (!organizationId || selectedMonth === null) return null;
 
-        const { monthStart, monthEnd } = getJstMonthBounds(targetMonth);
+        const { monthStart, monthEnd } = getJstMonthBounds(selectedMonth);
         const dayMs = 24 * 60 * 60 * 1000;
         // Keep the existing one-day padding and inclusive query end.
         const shiftStartRange = new Date(monthStart.getTime() - dayMs).toISOString();
@@ -70,18 +88,18 @@ export default function StatisticsPage() {
 
         const data = await readActionResult(getStatisticsData(organizationId, shiftStartRange, shiftEndRange));
         return { scope, source: toStatisticsSource(data) };
-    }, [organizationId, scope, targetMonth]);
+    }, [organizationId, scope, selectedMonth]);
 
     const {
         data: snapshot,
         loading: fetching, error: loadError, refetch: retryStatistics,
-    } = useFetchData<StatisticsSnapshot | null>(fetchStatisticsData, null, !wsLoading && Boolean(organizationId), (message) => {
+    } = useFetchData<StatisticsSnapshot | null>(fetchStatisticsData, null, !wsLoading && Boolean(organizationId) && selectedMonth !== null, (message) => {
         showToast(`データの取得に失敗しました: ${message}`, 'error');
     }, scope);
     // The fetch hook clears state in an effect. Do not consume a result from the
     // previous organization/month in the render before the new effect runs.
-    const hasLoadError = loadError != null;
-    const currentSource = !hasLoadError && snapshot?.scope === scope ? snapshot.source : null;
+    const hasLoadError = selectedMonth !== null && loadError != null;
+    const currentSource = selectedMonth !== null && !hasLoadError && snapshot?.scope === scope ? snapshot.source : null;
     const loading = fetching || currentSource === null;
     const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords, staffIdentityPreviewEnabled } = currentSource ?? initialStatisticsSourceData;
     // The preview only affects the staff aggregate. Its screen visibility
@@ -93,10 +111,10 @@ export default function StatisticsPage() {
         rawShifts,
         rawReports,
         internalWorkRecords,
-        targetMonth,
+        targetMonth: selectedMonth ?? '',
         premiumTypes,
         staffIdentityPreview: staffIdentityPreviewActive,
-    }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes, staffIdentityPreviewActive]);
+    }), [rawShifts, rawReports, internalWorkRecords, selectedMonth, premiumTypes, staffIdentityPreviewActive]);
 
     const display = tabIndex === 0 ? displayByTab.byStaff : displayByTab.byClient;
     const deferredDisplay = useDeferredValue(display);
@@ -114,8 +132,8 @@ export default function StatisticsPage() {
     const shiftVarianceRows = useMemo(() => buildShiftVarianceRows({
         rawShiftsWithLinks,
         rawReports,
-        targetMonth,
-    }), [rawShiftsWithLinks, rawReports, targetMonth]);
+        targetMonth: selectedMonth ?? '',
+    }), [rawShiftsWithLinks, rawReports, selectedMonth]);
 
     const unregisteredCount = useMemo(
         () => shiftVarianceRows.filter(row => !row.reportId).length,
@@ -166,6 +184,22 @@ export default function StatisticsPage() {
             : null
     );
 
+    const navigateVarianceRecord = (href: string) => {
+        const match = /^\/app\/record\/([^/?#]+)\?reportId=([^&#]+)$/.exec(href);
+        if (!match || !userId || !organizationId || tabIndex !== 2 || loading || selectedMonth === null) {
+            router.push(href);
+            return;
+        }
+        const [, clientId, reportId] = match;
+        const path = buildRecordPath(clientId, { reportId });
+        const draftKey = new URL(path, 'https://care-record.invalid').searchParams.get('draftKey');
+        if (!draftKey || !rememberStatisticsRecordReturn({ userId, organizationId, clientId, reportId, draftKey }, selectedMonth)) {
+            router.push(href);
+            return;
+        }
+        router.push(path);
+    };
+
     const getDetailRecordHref = (item: StaffDetailItem) => (
         item.reportId && item.clientId
             ? `/app/record/${item.clientId}?reportId=${item.reportId}`
@@ -197,7 +231,7 @@ export default function StatisticsPage() {
         downloadBlob(blob, `稼働集計_${targetMonth}_${tabIndex === 0 ? 'スタッフ別' : '利用者別'}.csv`);
     };
 
-    if (hasLoadError && needsActionRecovery(loadError)) return <Box p={3}><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError)}</Alert></Box>;
+    if (loadError != null && needsActionRecovery(loadError)) return <Box p={3}><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError)}</Alert></Box>;
     if (wsLoading || !currentOrg) return <TablePageSkeleton />;
 
     return (
@@ -240,7 +274,7 @@ export default function StatisticsPage() {
                             職員ID別の試算
                         </Button>
                     )}
-                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} aria-describedby={hasLoadError ? 'statistics-export-unavailable' : undefined} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
+                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} aria-describedby={selectedMonth === null ? 'statistics-month-required' : hasLoadError ? 'statistics-export-unavailable' : undefined} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
                 </Stack>
 
                 {showStaffIdentityPreview && (
@@ -296,7 +330,9 @@ export default function StatisticsPage() {
                     </Paper>
                 )}
 
-                {hasLoadError ? (
+                {selectedMonth === null ? (
+                    <Alert severity="info" role="status" id="statistics-month-required">対象月を指定してください。選択するまで集計とCSVは利用できません。</Alert>
+                ) : hasLoadError ? (
                     <Alert severity="error" action={
                         <Button color="inherit" size="small" onClick={() => void retryStatistics()} sx={{ whiteSpace: 'nowrap' }}>再試行</Button>
                     }>
@@ -327,7 +363,7 @@ export default function StatisticsPage() {
                             shiftVarianceTotals={shiftVarianceTotals}
                             getRecordHref={getRecordHref}
                             getShiftHref={getShiftHref}
-                            onNavigate={router.push}
+                            onNavigate={navigateVarianceRecord}
                         />
                         )
                     )}

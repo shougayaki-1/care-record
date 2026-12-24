@@ -9,11 +9,13 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
+import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
   currentOrg: Workspace | null;
+  userId?: string | null;
   clientId: string;
   shiftId: string | null;
   segmentId: string | null;
@@ -33,7 +35,7 @@ type RecordActionsOptions = {
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
-  currentOrg, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
+  currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
 }: RecordActionsOptions) {
   const router = useRouter();
@@ -192,8 +194,11 @@ export function useRecordActions({
       confirm: () => confirm({ title: '承認の確認', message: 'この記録を承認しますか？', confirmText: '承認する', confirmColor: 'primary' }),
       successMessage: '承認しました', errorMessage: '承認に失敗しました。もう一度操作してください。',
     });
-    if (outcome.ok) router.push('/app/reports');
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending]);
+    if (outcome.ok) {
+      const returnPath = userId ? completeStatisticsRecordReturn({ userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey }) : null;
+      router.push(returnPath ?? '/app/reports');
+    }
+  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey]);
   const handleRemand = useCallback(async () => {
     if (externalPending.current) return;
     if (!currentOrg || !currentReportId) return;
@@ -201,8 +206,11 @@ export function useRecordActions({
       confirm: () => confirm({ title: '承認取消の確認', message: '承認を取り消し、差し戻しますか？', confirmText: '差し戻す', confirmColor: 'warning' }),
       successMessage: '記録を差し戻しました', successSeverity: 'info', errorMessage: '差し戻しに失敗しました。もう一度操作してください。',
     });
-    if (outcome.ok) router.push('/app/reports');
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending]);
+    if (outcome.ok) {
+      const returnPath = userId ? completeStatisticsRecordReturn({ userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey }) : null;
+      router.push(returnPath ?? '/app/reports');
+    }
+  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey]);
 
   const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else router.back(); }, [imageSubmitting, isDirty, isRunning, router, applyUi, externalPending]);
   const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); router.back(); }, [isRunning, router, applyUi]);

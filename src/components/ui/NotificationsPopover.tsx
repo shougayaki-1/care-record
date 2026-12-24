@@ -1,6 +1,7 @@
 'use client';
 
 import { useId } from 'react';
+import { AppButton } from './AppButton';
 import AssignmentLateOutlinedIcon from '@mui/icons-material/AssignmentLateOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
@@ -14,11 +15,15 @@ export type NotificationsPopoverProps = {
   loading: boolean;
   error?: string | null;
   pendingId?: string | null;
+  openFailed?: boolean;
+  onRetryOpen?: () => void;
   onClose: () => void;
   onSelect: (notification: NotificationItem) => void;
 };
 
-export function NotificationsPopover({ anchorEl, notifications, loading, error, pendingId, onClose, onSelect }: NotificationsPopoverProps) {
+export function NotificationsPopover({
+  anchorEl, notifications, loading, error, pendingId, openFailed, onRetryOpen, onClose, onSelect,
+}: NotificationsPopoverProps) {
   const titleId = useId();
   return (
     <Popover open={Boolean(anchorEl)} anchorEl={anchorEl} onClose={onClose}
@@ -35,6 +40,15 @@ export function NotificationsPopover({ anchorEl, notifications, loading, error, 
       </Box>
       <Box sx={{ minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
       {error && <Typography role="alert" sx={{ p: 2, overflowWrap: 'anywhere' }}>{error}</Typography>}
+      {openFailed && (
+        <Box sx={{ p: 2, display: 'grid', gap: 1, justifyItems: 'start', overflowWrap: 'anywhere' }}>
+          <Typography role="alert" variant="body2">通知は既読ですが、リンクを開けませんでした。業務の完了を示すものではありません。</Typography>
+          {onRetryOpen
+            ? <AppButton variant="outlined" size="small" disabled={Boolean(pendingId) || loading}
+                onClick={onRetryOpen}>リンクを再試行</AppButton>
+            : <Typography variant="body2" color="text.secondary">通知一覧で内容を確認してください。</Typography>}
+        </Box>
+      )}
       {loading ? <Box p={2} textAlign="center"><CircularProgress size={20} aria-label="通知を読み込み中" /></Box> : (
         <List aria-label="通知一覧" sx={{ p: 0 }}>
           {notifications.length === 0 && <ListItem><Typography color="text.secondary">通知はありません</Typography></ListItem>}
