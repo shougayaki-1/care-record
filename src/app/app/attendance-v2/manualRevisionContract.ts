@@ -19,6 +19,7 @@ const correction = z.strictObject({
   scope: z.union([ownScope, reviewScope]), previousApprovedSeconds: seconds.nullable(), proposedSeconds: seconds.nullable(),
   intervals: z.array(interval).min(1).max(32), reason: reason.nullable(),
   canSubmit: z.boolean(), canWithdraw: z.boolean(), canReview: z.boolean(), workerLabel: label.nullable(),
+  heldForReseal: z.boolean().default(false),
 });
 export const correctionInput = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('submit'), requestId: uuid, rows: z.array(clockInterval).min(1).max(32), reason, confirmComplete: z.literal(true) }),
@@ -31,7 +32,7 @@ export type CorrectionOutcome = 'submitted' | 'withdrawn' | 'approved' | 'remand
 export type CorrectionAction = (command: CorrectionInput) => Promise<CorrectionOutcome>;
 export type CorrectionTarget = Readonly<{ workDate: string }> | Readonly<{ caseId: string }>;
 export type ManualCorrectionView = Pick<z.output<typeof correction>, 'workDate' | 'state' | 'previousApprovedSeconds' | 'proposedSeconds'
-  | 'reason' | 'canSubmit' | 'canWithdraw' | 'canReview' | 'workerLabel'> & { rows: ManualClockInterval[] };
+  | 'reason' | 'canSubmit' | 'canWithdraw' | 'canReview' | 'workerLabel' | 'heldForReseal'> & { rows: ManualClockInterval[] };
 
 function clock(midnight: number, stamp: number): string | null {
   const offset = stamp - midnight;
@@ -46,7 +47,8 @@ export function parseCorrection(raw: unknown, target: CorrectionTarget) {
   if (('workDate' in target && (target.workDate !== workDate || workerLabel !== null || canReview || !('grantVersion' in scope)))
     || ('caseId' in target && (target.caseId !== caseId || workerLabel === null || canSubmit || canWithdraw || !('viewGrantVersion' in scope)))
     || (canReview && state !== 'pending') || (canWithdraw && state !== 'pending') || (canSubmit && state === 'pending')
-    || (state === 'pending' && proposedSeconds === null)) return null;
+    || (state === 'pending' && proposedSeconds === null)
+    || (result.data.heldForReseal && (canSubmit || canReview))) return null;
   const midnight = Date.parse(`${workDate}T00:00:00+09:00`) / 1000;
   const rows: ManualClockInterval[] = [];
   for (const i of intervals) {
@@ -69,7 +71,7 @@ export const reopenTicket = z.strictObject({ status: z.literal('ready'), workDat
   .refine(value => value.workDate.startsWith(value.periodStart.slice(0, 7)));
 export const recloseQueue = z.strictObject({ status: z.literal('ready'), cases: z.array(z.strictObject({
   caseId: uuid, operation: z.enum(['reopen', 'reclose']), workerLabel: label, officeLabel: label,
-})).max(20) }).refine(value => new Set(value.cases.map(c => c.caseId)).size === value.cases.length);
+})).max(20), nextCaseId: uuid.nullable() }).refine(value => new Set(value.cases.map(c => c.caseId)).size === value.cases.length);
 export const preparedReseal = z.strictObject({ status: z.literal('prepared'), caseId: uuid });
 export const reopened = z.strictObject({ status: z.literal('reopened'), referenceId: uuid });
 export const ref = uuid;

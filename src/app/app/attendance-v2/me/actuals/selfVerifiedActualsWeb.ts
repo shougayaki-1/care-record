@@ -70,7 +70,26 @@ export async function readSelfVerifiedActualsPage(
     if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
         !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
     const result = parseSelfVerifiedActuals(data, { month: month.month, ...month.period, selectedDate });
-    return result ? { month, result } : null;
+    if (!result) return null;
+
+    // A valid admission for this month does not imply any neighboring month.
+    // Probe the same read-only admission (not the neighbor's personal data)
+    // for each exact month. Keep the currently viewed scope pinned afterward.
+    const canNavigate = async (neighbor: string | null): Promise<string | null> => {
+      if (!neighbor || neighbor > '9999-11' || !ports.permitted()) return null;
+      try {
+        const adjacent = parseAdmission(await ports.readAdmission(workspace.organizationId, neighbor + '-01'));
+        return adjacent?.month === neighbor && adjacent.modeVersion === admitted.modeVersion ? neighbor : null;
+      } catch {
+        return null;
+      }
+    };
+    const [previousMonth, nextMonth] = await Promise.all([
+      canNavigate(month.previousMonth), canNavigate(month.nextMonth),
+    ]);
+    if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
+        !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
+    return { month: { ...month, previousMonth, nextMonth }, result };
   } catch {
     return null;
   }

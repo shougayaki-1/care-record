@@ -4,7 +4,7 @@ import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, Section
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { readSelfAttendanceActiveWorkspace } from '../../../me/readSelfAttendanceWorkspace';
-import { recloseMonth } from '../../../manualRevisionContract';
+import { recloseMonth, ref } from '../../../manualRevisionContract';
 import { prepareResealQueue, requestAttendanceReseal } from '../../../manualRevisionServer';
 import { ResealPreparation } from './MonthRevisionForms';
 export const dynamic = 'force-dynamic';
@@ -15,13 +15,15 @@ function previousJstMonth() {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
 }
 export default async function AttendanceResealQueue({ searchParams }: Readonly<{
-  searchParams: Promise<{ month?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; after?: string | string[] }>;
 }>) {
   if (!isAttendanceV2RuntimePermitted() || !await readSelfAttendanceActiveWorkspace()) notFound();
-  const { month } = await searchParams;
+  const { month, after } = await searchParams;
   const fallback = previousJstMonth();
   const parsed = recloseMonth.safeParse(month ?? fallback);
-  const queue = parsed.success && parsed.data.slice(0, 7) <= fallback ? await prepareResealQueue(parsed.data) : null;
+  const cursor = after === undefined ? undefined : ref.safeParse(after);
+  const queue = parsed.success && parsed.data.slice(0, 7) <= fallback && (cursor === undefined || cursor.success)
+    ? await prepareResealQueue(parsed.data, cursor?.success ? cursor.data : undefined) : null;
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const selected = parsed.success ? parsed.data.slice(0, 7) : fallback;
   const href = `${root}?month=${selected}`;
@@ -33,10 +35,12 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
           slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: '1000-01', max: fallback } }} />
         <AppButton type="submit">対象月の担当を確認</AppButton>
       </Stack>
-      {!queue || queue.length === 0 ? <Alert severity="info" role="status">
-        この月の締め解除・締め直しは表示できません。対象月と専用の担当権限を確認してください。
+      {!queue || queue.cases.length === 0 ? <Alert severity="info" role="status">
+        {queue?.nextCaseId ? 'このページに操作できる担当案件はありません。続きの案件も確認できます。'
+          : after !== undefined ? 'このページは表示できません。最初のページから担当案件を確認してください。'
+          : 'この月の締め解除・締め直しは表示できません。対象月と専用の担当権限を確認してください。'}
       </Alert> : <Stack component="ul" spacing={1.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
-        {queue.map(c => {
+        {queue.cases.map(c => {
           const { pin } = c;
           async function prepare() {
             'use server';
@@ -49,6 +53,10 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
           </Stack></SectionCard></li>;
         })}
       </Stack>}
+      <Stack direction="row" spacing={1}>
+        {after !== undefined && <AppButton href={href} variant="text">最初のページへ</AppButton>}
+        {queue?.nextCaseId && <AppButton href={href + '&after=' + encodeURIComponent(queue.nextCaseId)} variant="outlined">続きの担当案件を確認</AppButton>}
+      </Stack>
       <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;

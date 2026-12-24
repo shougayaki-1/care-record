@@ -12,8 +12,16 @@ export default async function ManualOwnEntryPage({ params }: Readonly<{ params: 
   if (!manualOwnEntryPorts.permitted()) notFound();
   const { workDate } = await params;
   const page = await readManualOwnEntry(workDate, manualOwnEntryPorts);
-  if (!manualOwnEntryPorts.permitted() || page.state === 'denied') notFound();
+  if (!manualOwnEntryPorts.permitted()) notFound();
   const readbackHref = `/app/attendance-v2/me/manual/${workDate}`;
+  if (page.state === 'denied') {
+    // A denied initial-submit read is not a denial of the independent
+    // correction grant. The revision boundary confirms the original receipt.
+    const revision = await prepareManualCorrection({ workDate });
+    if (!manualOwnEntryPorts.permitted() || !revision) notFound();
+    return <ManualOwnEntryPanel workDate={workDate} readbackHref={readbackHref} state="submitted"
+      revisionHref={readbackHref + '/revision'} />;
+  }
   if (page.state !== 'ready') {
     const revision = page.state === 'submitted' ? await prepareManualCorrection({ workDate }) : null;
     if (!manualOwnEntryPorts.permitted()) notFound();

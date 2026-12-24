@@ -46,6 +46,15 @@ describe('ordinary correction receipts', () => {
       .toMatchObject({ state: 'remanded', previousApprovedSeconds: 21600, proposedSeconds: 25200, canSubmit: true });
     expect(parseCorrection({ ...work, canSubmit: true }, { workDate })).toBeNull();
   });
+  it('holds new correction or approval during a pending reseal and never invents controls', () => {
+    const sealed = { ...work, state: 'approved', proposedSeconds: null,
+      canSubmit: false, canWithdraw: false, heldForReseal: true };
+    expect(parseCorrection(sealed, { workDate })).toMatchObject({ heldForReseal: true, canSubmit: false });
+    expect(parseCorrection({ ...sealed, canSubmit: true }, { workDate })).toBeNull();
+    const reviewer = { ...work, heldForReseal: true, scope: { viewGrantVersion: 207, approveGrantVersion: 208 },
+      workerLabel: '合成職員', canWithdraw: false, canReview: true };
+    expect(parseCorrection(reviewer, { caseId })).toBeNull();
+  });
   it('requires explicit complete submission, bounded reasons, and strict command fields', () => {
     const x = { action: 'submit', requestId: caseId, rows: [{ kind: 'work', from: '09:00', until: '16:00' }], reason: '訂正' };
     expect(correctionInput.safeParse({ ...x, confirmComplete: true }).success).toBe(true);
@@ -60,7 +69,7 @@ describe('ordinary correction receipts', () => {
 
 describe('ordinary close revision receipts', () => {
   it('accepts only a completed calendar month and rejects duplicate or unknown operations', () => {
-    const ready = { status: 'ready', cases: [{ caseId, operation: 'reopen', workerLabel: '職員', officeLabel: '事業所' }] };
+    const ready = { status: 'ready', cases: [{ caseId, operation: 'reopen', workerLabel: '職員', officeLabel: '事業所' }], nextCaseId: null };
     expect(recloseMonth.parse('2026-06')).toBe('2026-06-01');
     for (const value of ['2026-13', '2026-06-30', '9999-12', '0001-06', '2026-6']) {
       expect(recloseMonth.safeParse(value).success).toBe(false);
@@ -68,6 +77,17 @@ describe('ordinary close revision receipts', () => {
     expect(recloseQueue.safeParse(ready).success).toBe(true);
     expect(recloseQueue.safeParse({ ...ready, cases: [...ready.cases, ...ready.cases] }).success).toBe(false);
     expect(recloseQueue.safeParse({ ...ready, cases: [{ ...ready.cases[0], operation: 'finalize' }] }).success).toBe(false);
+  });
+  it('preserves an admitted page even when no actionable cases are visible, and bounds the receipt', () => {
+    const row = { operation: 'reopen', workerLabel: '職員', officeLabel: '事業所' };
+    const id = (n: number) => '26500000-0000-4000-8000-' + String(n).padStart(12, '0');
+    const twenty = Array.from({ length: 20 }, (_, i) => ({ ...row, caseId: id(i + 1) }));
+    expect(recloseQueue.safeParse({ status: 'ready', cases: twenty, nextCaseId: id(20) }).success).toBe(true);
+    expect(recloseQueue.safeParse({ status: 'ready', cases: [], nextCaseId: id(20) }).success).toBe(true);
+    expect(recloseQueue.safeParse({ status: 'ready', cases: twenty, nextCaseId: null }).success).toBe(true);
+    expect(recloseQueue.safeParse({ status: 'ready', cases: [...twenty, { ...row, caseId: id(21) }], nextCaseId: id(21) }).success).toBe(false);
+    expect(recloseQueue.safeParse({ status: 'ready', cases: [], nextCaseId: 'untrusted-cursor' }).success).toBe(false);
+    expect(recloseQueue.safeParse({ status: 'ready', cases: [], nextCaseId: null, rawCandidateCount: 21 }).success).toBe(false);
   });
   it('binds displayed workday to the month and verifies exact internal proof shape', () => {
     const body = { status: 'ready', workDate, approvalVersion: 300, decisionId: caseId,

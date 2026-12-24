@@ -77,6 +77,46 @@ describe('owner-only verified attendance browser boundary', () => {
     expect(stopped.readAdmission).toHaveBeenCalledTimes(1);
   });
 
+  it('only links neighboring months with their own exact full-month admission', async () => {
+    const denied = ports();
+    const page = await readSelfVerifiedActualsPage({}, now, denied);
+    expect(page?.month).toMatchObject({ previousMonth: null, nextMonth: null });
+    expect(denied.readAdmission).toHaveBeenCalledWith('org-a', '2026-05-01');
+    expect(denied.readAdmission).toHaveBeenCalledWith('org-a', '2026-07-01');
+    expect(denied.readMonth).toHaveBeenCalledTimes(1);
+
+    const granted = ports();
+    granted.readAdmission.mockImplementation(async (org, periodStart) => {
+      void org;
+      if (periodStart === '2026-05-01') return { ...admission, month: '2026-05', grantVersion: 110 };
+      if (periodStart === '2026-07-01') return { ...admission, month: '2026-07', modeVersion: 8 };
+      return admission;
+    });
+    expect((await readSelfVerifiedActualsPage({}, now, granted))?.month).toMatchObject({
+      previousMonth: '2026-05', nextMonth: null,
+    });
+    expect(granted.readMonth).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not return a previously read month after its authority or feature changes while checking navigation', async () => {
+    const revoked = ports();
+    let currentRead = 0;
+    revoked.readAdmission.mockImplementation(async (org, periodStart) => {
+      void org;
+      if (periodStart === '2026-05-01' || periodStart === '2026-07-01') return null;
+      currentRead++;
+      return currentRead === 3 ? null : admission;
+    });
+    expect(await readSelfVerifiedActualsPage({}, now, revoked)).toBeNull();
+    const stopped = ports();
+    stopped.readAdmission.mockImplementation(async (org, periodStart) => {
+      void org;
+      if (periodStart === '2026-05-01') stopped.permitted.mockReturnValue(false);
+      return admission;
+    });
+    expect(await readSelfVerifiedActualsPage({}, now, stopped)).toBeNull();
+  });
+
   it('rejects parameters for another organization, duplicate dates, and out-of-month requests', async () => {
     const test = ports();
     for (const query of [

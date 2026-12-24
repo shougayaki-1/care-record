@@ -11,8 +11,8 @@ const reason = z.enum([
 const day = z.discriminatedUnion('state', [
   z.strictObject({ date, state: z.literal('verified-work'), seconds: positiveSeconds, previousApprovedSeconds: positiveSeconds.optional() }),
   z.strictObject({ date, state: z.literal('confirmed-nonwork'), seconds: z.literal(0) }),
-  z.strictObject({ date, state: z.literal('pending'), seconds: positiveSeconds }),
-  z.strictObject({ date, state: z.literal('remanded') }),
+  z.strictObject({ date, state: z.literal('pending'), seconds: positiveSeconds, previousApprovedSeconds: positiveSeconds.optional() }),
+  z.strictObject({ date, state: z.literal('remanded'), previousApprovedSeconds: positiveSeconds.optional() }),
   z.strictObject({ date, state: z.literal('future') }),
   z.strictObject({
     date, state: z.literal('unknown'), reason,

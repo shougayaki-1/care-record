@@ -86,6 +86,16 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     ]);
   });
 
+  it('admits only independent correction when initial-entry permission is denied', async () => {
+    readReply = { status: 'denied' };
+    await expect(Page(params)).rejects.toThrow('synthetic not found');
+    mocks.prepareCorrection.mockResolvedValue({ view: { workDate, state: 'approved' }, pin: {} });
+    const admitted = await Page(params);
+    expect(admitted.props.revisionHref).toBe('/app/attendance-v2/me/manual/' + workDate + '/revision');
+    expect(admitted.props.submitAction).toBeUndefined();
+    expect(renderToStaticMarkup(admitted)).not.toContain('入力内容を確認');
+  });
+
   it('uses the actual authenticated 214 submission RPC with the fresh server versions and JST midnight endpoint', async () => {
     const page = await Page(params);
     expect(await page.props.submitAction(input)).toBe('submitted');

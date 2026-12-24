@@ -15,7 +15,7 @@ type Lane = 'correction' | 'reopen' | 'reclose';
 type Pin<L extends Lane, K> = Readonly<{ lane: L; target: K; workspace: string; snapshot: string }>;
 type CorrectionPin = Pin<'correction', CorrectionTarget>;
 type ReopenPin = Pin<'reopen', string>;
-type ResealPin = Pin<'reclose', { periodStart: string; caseId: string }>;
+type ResealPin = Pin<'reclose', { periodStart: string; caseId: string; afterCaseId?: string }>;
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const workspaceKey = (w: Workspace) => digest([w.actorId, w.organizationId, w.sessionId]);
 async function workspace(expected?: string) {
@@ -48,13 +48,26 @@ async function readCorrection(w: Workspace, target: CorrectionTarget) {
   return error || !permitted() ? null : parseCorrection(data, target);
 }
 
+// Only the independent current correction grant admits navigation.
+export async function readOwnCorrectionEntry(): Promise<boolean> {
+  try {
+    const read = await fresh(async w => {
+      const db = await createSessionClient();
+      if (!permitted()) return null;
+      const { data, error } = await db.rpc('read_attendance_v2_own_correction_admission', { p_organization_id: w.organizationId });
+      return !error && permitted() && data === true ? true : null;
+    });
+    return read?.value === true;
+  } catch { return false; }
+}
+
 export async function prepareManualCorrection(target: CorrectionTarget) {
   if ('workDate' in target ? !isManualWorkDate(target.workDate) : !ref.safeParse(target.caseId).success) return null;
   try {
     const read = await fresh(w => readCorrection(w, target));
     if (!read) return null;
-    const { workDate, state, previousApprovedSeconds, proposedSeconds, reason, canSubmit, canWithdraw, canReview, workerLabel, rows } = read.value;
-    const view: ManualCorrectionView = { workDate, state, previousApprovedSeconds, proposedSeconds, reason, canSubmit, canWithdraw, canReview, workerLabel, rows };
+    const { workDate, state, previousApprovedSeconds, proposedSeconds, reason, canSubmit, canWithdraw, canReview, workerLabel, rows, heldForReseal } = read.value;
+    const view: ManualCorrectionView = { workDate, state, previousApprovedSeconds, proposedSeconds, reason, canSubmit, canWithdraw, canReview, workerLabel, rows, heldForReseal };
     return { view, pin: { lane: 'correction', target, ...read.binding } satisfies CorrectionPin };
   } catch { return null; }
 }
@@ -148,30 +161,37 @@ export async function reopenAttendanceMonth(pin: ReopenPin, previous: ReopenOutc
   } catch { return dispatched ? 'unknown' : 'held'; }
 }
 
-async function readQueue(w: Workspace, periodStart: string) {
+async function readQueue(w: Workspace, periodStart: string, afterCaseId?: string) {
   const db = await createSessionClient();
   if (!permitted()) return null;
-  const { data, error } = await db.rpc('list_attendance_v2_month_revisions', {
+  const { data, error } = await db.rpc('list_attendance_v2_month_revisions_page', {
     p_organization_id: w.organizationId, p_period_start: periodStart,
+    ...(afterCaseId ? { p_after_case_id: afterCaseId } : {}),
   });
   if (error || !permitted()) return null;
   const parsed = recloseQueue.safeParse(data);
   return parsed.success ? parsed.data : null;
 }
-export async function prepareResealQueue(periodStart: string) {
-  if (!isManualWorkDate(periodStart) || !periodStart.endsWith('-01')) return null;
+export async function prepareResealQueue(periodStart: string, afterCaseId?: string) {
+  if (!isManualWorkDate(periodStart) || !periodStart.endsWith('-01') ||
+      (afterCaseId !== undefined && !ref.safeParse(afterCaseId).success)) return null;
   try {
-    const read = await fresh(w => readQueue(w, periodStart));
-    return read?.value.cases.map(item => ({
-      ...item, pin: { lane: 'reclose', target: { periodStart, caseId: item.caseId }, ...read.binding } satisfies ResealPin,
-    })) ?? null;
+    const read = await fresh(w => readQueue(w, periodStart, afterCaseId));
+    if (!read || (afterCaseId && read.value.nextCaseId === afterCaseId)) return null;
+    return {
+      cases: read.value.cases.map(item => ({
+        ...item, pin: { lane: 'reclose', target: { periodStart, caseId: item.caseId, ...(afterCaseId ? { afterCaseId } : {}) },
+          ...read.binding } satisfies ResealPin,
+      })),
+      nextCaseId: read.value.nextCaseId,
+    };
   } catch { return null; }
 }
 
 export async function requestAttendanceReseal(pin: ResealPin): Promise<{ status: 'prepared'; caseId: string } | { status: 'held' | 'unknown' }> {
   let dispatched = false;
   try {
-    const read = await fresh(w => readQueue(w, pin.target.periodStart), pin);
+    const read = await fresh(w => readQueue(w, pin.target.periodStart, pin.target.afterCaseId), pin);
     if (!read?.value.cases.some(c => c.caseId === pin.target.caseId && c.operation === 'reclose')) return { status: 'held' };
     const db = await createSessionClient();
     if (!await workspace(pin.workspace)) return { status: 'held' };

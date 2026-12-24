@@ -19,13 +19,26 @@ function wire(overrides: Record<number, Record<string, unknown>> = {}, asOf = '2
 describe('self verified attendance wire contract', () => {
   it('never misrepresents missing work, pending totals or historic versions as verified', () => {
     const observed = wire({
-      0: { state: 'pending', seconds: 25_200 },
+      0: { state: 'pending', seconds: 25_200, previousApprovedSeconds: 21_600 },
       1: { reason: 'recheck-required', previousApprovedSeconds: 21_600 },
       2: { reason: 'evidence-conflict' },
     });
     expect(parseSelfVerifiedActuals(observed, period)).toMatchObject({
       verifiedSubtotalSeconds: null, verifiedDayCount: 0, coveredMonth: false,
     });
+  });
+
+  it('retains the last approved correction as display-only while a newer correction is pending or remanded', () => {
+    const observed = wire({
+      0: { state: 'pending', seconds: 27_000, previousApprovedSeconds: 25_200 },
+      1: { state: 'remanded', previousApprovedSeconds: 21_600 },
+      2: { state: 'verified-work', seconds: 21_600 },
+    });
+    const result = parseSelfVerifiedActuals(observed, period);
+    expect(result?.days[0]).toMatchObject({ state: 'pending', seconds: 27_000, previousApprovedSeconds: 25_200 });
+    expect(result?.days[1]).toMatchObject({ state: 'remanded', previousApprovedSeconds: 21_600 });
+    expect(result).toMatchObject({ verifiedSubtotalSeconds: 21_600, verifiedDayCount: 1, coveredMonth: false });
+    expect(parseSelfVerifiedActuals(wire({ 0: { state: 'pending', seconds: 27_000, previousApprovedSeconds: -1 } }), period)).toBeNull();
   });
 
   it('includes positive verified time and explicit signed zero but refuses to certify a partial month', () => {

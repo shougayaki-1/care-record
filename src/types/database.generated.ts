@@ -3626,6 +3626,14 @@ export type Database = {
         Args: { p_organization_id: string; p_period_start: string }
         Returns: Json
       }
+      list_attendance_v2_month_revisions_page: {
+        Args: {
+          p_after_case_id?: string
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_approval_tasks: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -3897,6 +3905,10 @@ export type Database = {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_month_revision_entry: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_nonwork_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
@@ -3928,6 +3940,10 @@ export type Database = {
           p_organization_id: string
         }
         Returns: Json
+      }
+      read_attendance_v2_own_correction_admission: {
+        Args: { p_organization_id: string }
+        Returns: boolean
       }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }
