@@ -3642,6 +3642,14 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_ordinary_payroll_offers: {
+        Args: { p_organization_id: string; p_period_start: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_payroll_tasks: {
+        Args: { p_organization_id: string; p_period_start: string }
+        Returns: Json
+      }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
       list_attendance_v2_setting_comparison_selections: {
         Args: { p_organization_id: string }
@@ -3853,6 +3861,16 @@ export type Database = {
         Args: { p_items: Json; p_organization_id: string }
         Returns: Json
       }
+      preview_attendance_v2_ordinary_payroll_trial: {
+        Args: {
+          p_candidate_hourly_yen: number
+          p_case_id: string
+          p_expected_close_version: number
+          p_expected_rate_version: number
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       propose_mcp_shift_change: {
         Args: {
           p_end: string
@@ -3943,6 +3961,10 @@ export type Database = {
           p_lane: string
           p_organization_id: string
         }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_payroll_trial: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_own_correction_admission: {
@@ -4345,6 +4367,10 @@ export type Database = {
         Returns: number
       }
       start_attendance_v2_ordinary_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      start_attendance_v2_ordinary_payroll_offer: {
         Args: { p_offer_id: string; p_organization_id: string }
         Returns: Json
       }
