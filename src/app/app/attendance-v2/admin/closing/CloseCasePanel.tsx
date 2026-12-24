@@ -62,6 +62,9 @@ export function CloseCasePanel({ lane, view, action }: Readonly<Props>) {
                   <AppButton type="submit" loading={pending}>{lane === 'nonwork' ? '本人確認して非勤務を記録' : '本人確認して勤怠を締める'}</AppButton>
                 </Stack>
               </Box> : <Alert severity="info">このアカウントではこの操作のパスワード再認証を利用できません。</Alert>}
+            {lane === 'month' && done && <AppButton
+              href={`/app/attendance-v2/admin/closing/revisions${'periodStart' in view ? `?month=${view.periodStart.slice(0, 7)}` : ''}`}
+              variant="outlined">締め解除・締め直しを確認</AppButton>}
           </Stack>
         </SectionCard>
       </PageBody>

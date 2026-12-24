@@ -97,6 +97,24 @@ describe('ordinary approval authority protected case route', () => {
     expect(ports.screen).not.toHaveBeenCalled();
   });
 
+  it.each(['attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen'])(
+    'accepts only a server-pinned %s case, not an alternate operation in the submitted form',
+    async (operation) => {
+      current = { ...template, operation };
+      const { action } = await page();
+      const request = form();
+      request.set('operation', 'attendance-finalize');
+      expect(ports.screen.mock.lastCall?.[0]?.view?.operation).toBe(operation);
+      expect(await action!('ready', request)).toBe('confirmed');
+      expect(writes()).toEqual([[names.review, {
+        p_organization_id: organizationId, p_case_id: caseId, p_review_id: reviewId, p_reauth_token: token,
+      }]]);
+      current = { ...template, operation: 'attendance-finalize' };
+      expect(await action!('ready', request)).toBe('held');
+      expect(writes()).toHaveLength(1);
+    },
+  );
+
   it('only the policy case has no worker or recipient; it cannot revoke a personal grant', async () => {
     current = { ...template, operation: 'ordinary-one-stage', targetLabel: null, workerLabel: null };
     expect((await page()).action).toBeDefined();

@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './page';
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), client: vi.fn(), from: vi.fn(), rpc: vi.fn(),
+  auth: vi.fn(), client: vi.fn(), from: vi.fn(), rpc: vi.fn(), prepareCorrection: vi.fn(),
   notFound: vi.fn(() => { throw new Error('synthetic not found'); }),
 }));
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound }));
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: mocks.auth, createSessionClient: mocks.client }));
+// This suite exercises the first-submission transport, not the independent correction authorization lane.
+vi.mock('../../../manualRevisionServer', () => ({ prepareManualCorrection: mocks.prepareCorrection }));
 
 const id = (suffix: string) => '21321400-0000-4000-8000-' + suffix.padStart(12, '0');
 const actor = { id: id('1'), sessionId: id('2') };
@@ -27,6 +29,7 @@ beforeEach(() => {
   readReply = approvedScope;
   submitReply = { status: 'submitted', workDate, receiptId: id('5') };
   mocks.auth.mockResolvedValue(actor);
+  mocks.prepareCorrection.mockResolvedValue(null);
   mocks.from.mockImplementation(() => ({ select: () => ({ eq: () => ({
     maybeSingle: async () => ({ data: { last_organization_id: organizationId }, error: null }),
   }) }) }));
@@ -43,6 +46,7 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     await expect(Page(params)).rejects.toThrow('synthetic not found');
     expect(mocks.auth).not.toHaveBeenCalled();
     expect(mocks.client).not.toHaveBeenCalled();
+    expect(mocks.prepareCorrection).not.toHaveBeenCalled();
   });
 
   it('renders an executable form only for an exact scoped readiness response', async () => {
@@ -54,12 +58,42 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('read_attendance_v2_manual_initial_day', {
       p_organization_id: organizationId, p_work_date: workDate,
     });
+    expect(mocks.prepareCorrection).not.toHaveBeenCalled();
     readReply = { status: 'submitted', workDate };
     const readback = await Page(params);
     expect(renderToStaticMarkup(readback)).toContain('提出は記録されていますが、現在の承認状況は確認できません。');
     readReply = { status: 'submitted', workDate, decisionState: 'pending' };
     expect(renderToStaticMarkup(await Page(params))).toContain('承認待ちです。提出は記録されていますが、この勤務はまだ承認されていません。');
     expect(readback.props.submitAction).toBeUndefined();
+    expect(readback.props.revisionHref).toBeUndefined();
+  });
+
+  it('links a correction only after its independent authorization on an existing submission', async () => {
+    readReply = { status: 'submitted', workDate, decisionState: 'approved' };
+    const denied = await Page(params);
+    expect(denied.props.revisionHref).toBeUndefined();
+    expect(renderToStaticMarkup(denied)).not.toContain('勤務の訂正を確認');
+    expect(mocks.prepareCorrection).toHaveBeenCalledExactlyOnceWith({ workDate });
+
+    mocks.prepareCorrection.mockResolvedValue({ view: { workDate, state: 'approved' }, pin: {} });
+    const admitted = await Page(params);
+    expect(admitted.props.revisionHref).toBe('/app/attendance-v2/me/manual/' + workDate + '/revision');
+    expect(renderToStaticMarkup(admitted)).toContain('勤務の訂正を確認');
+    expect(admitted.props.submitAction).toBeUndefined();
+    expect(mocks.rpc.mock.calls).toEqual([
+      ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }],
+      ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }],
+    ]);
+  });
+
+  it('admits only independent correction when initial-entry permission is denied', async () => {
+    readReply = { status: 'denied' };
+    await expect(Page(params)).rejects.toThrow('synthetic not found');
+    mocks.prepareCorrection.mockResolvedValue({ view: { workDate, state: 'approved' }, pin: {} });
+    const admitted = await Page(params);
+    expect(admitted.props.revisionHref).toBe('/app/attendance-v2/me/manual/' + workDate + '/revision');
+    expect(admitted.props.submitAction).toBeUndefined();
+    expect(renderToStaticMarkup(admitted)).not.toContain('入力内容を確認');
   });
 
   it('uses the actual authenticated 214 submission RPC with the fresh server versions and JST midnight endpoint', async () => {

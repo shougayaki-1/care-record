@@ -12,6 +12,9 @@ const operationLabel = {
   'attendance-view-detail': '勤務明細を閲覧する権限',
   'attendance-approve': '日ごとの本人提出を承認する権限',
   'attendance-finalize': '勤怠を確定する権限',
+  'attendance-view-own': '本人が自分の勤怠を閲覧する権限',
+  'attendance-request-own-correction': '本人が自分の勤怠の訂正を申請する権限',
+  'attendance-reopen': '他の職員の月締めを解除する権限',
   'ordinary-one-stage': '通常勤務を1段階で承認する設定',
 } as const;
 

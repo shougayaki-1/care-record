@@ -10,7 +10,8 @@ const label = z.string().min(1).max(120).refine(x => x === x.trim() && !/[\p{Cc}
 const status = z.strictObject({ status: z.enum(['denied', 'held', 'confirmed', 'applied']) });
 const ticket = z.strictObject({
   status: z.literal('ready'), stage: z.enum(['review', 'apply']), caseId: id, reviewId: id,
-  operation: z.enum(['attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage']),
+  operation: z.enum(['attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage',
+    'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen']),
   action: z.enum(['issue', 'revoke-grant']),
   scopeFrom: day, scopeUntil: day, validFrom: day, validUntil: day, expiresAt: z.iso.datetime({ offset: true }), canReauthenticateWithPassword: z.boolean(),
   officeLabel: label, workerLabel: label.nullable(), targetLabel: label.nullable(),

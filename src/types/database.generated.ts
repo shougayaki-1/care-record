@@ -3005,6 +3005,15 @@ export type Database = {
         }
         Returns: Json
       }
+      approve_attendance_v2_ordinary_adjustment: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
         Returns: Json
@@ -3143,6 +3152,17 @@ export type Database = {
           p_review_id: string
         }
         Returns: boolean
+      }
+      confirm_attendance_v2_month_reopen: {
+        Args: {
+          p_case_id: string
+          p_decision_id: string
+          p_expected_pin: string
+          p_organization_id: string
+          p_proof: string
+          p_reason: string
+        }
+        Returns: Json
       }
       confirm_attendance_v2_nonwork_case: {
         Args: {
@@ -3574,6 +3594,14 @@ export type Database = {
       is_org_admin: { Args: { _org_id: string }; Returns: boolean }
       is_org_member: { Args: { _org_id: string }; Returns: boolean }
       is_super_admin: { Args: never; Returns: boolean }
+      issue_attendance_v2_ordinary_adjustment_csv: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
       issue_attendance_v2_ordinary_payroll_csv: {
         Args: {
           p_case_id: string
@@ -3592,6 +3620,22 @@ export type Database = {
       }
       list_attendance_v2_manual_review_queue: {
         Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      list_attendance_v2_month_revisions: {
+        Args: { p_organization_id: string; p_period_start: string }
+        Returns: Json
+      }
+      list_attendance_v2_month_revisions_page: {
+        Args: {
+          p_after_case_id?: string
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_approval_tasks: {
+        Args: { p_organization_id: string }
         Returns: Json
       }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
@@ -3720,6 +3764,10 @@ export type Database = {
         }
         Returns: Json
       }
+      prepare_attendance_v2_month_reseal: {
+        Args: { p_organization_id: string; p_prior_case_id: string }
+        Returns: Json
+      }
       prepare_attendance_v2_office_settings_grant: {
         Args: {
           p_action: string
@@ -3841,8 +3889,24 @@ export type Database = {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_manual_revision: {
+        Args: {
+          p_case_id?: string
+          p_organization_id: string
+          p_work_date?: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_month_close_case: {
         Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_month_reopen: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_month_revision_entry: {
+        Args: { p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_nonwork_case: {
@@ -3853,11 +3917,19 @@ export type Database = {
         Args: { p_office_id: string; p_on_date: string; p_org_id: string }
         Returns: Json
       }
+      read_attendance_v2_ordinary_adjustment: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_ordinary_approval_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_ordinary_payroll: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_payroll_revision: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
@@ -3868,6 +3940,10 @@ export type Database = {
           p_organization_id: string
         }
         Returns: Json
+      }
+      read_attendance_v2_own_correction_admission: {
+        Args: { p_organization_id: string }
+        Returns: boolean
       }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }
@@ -3908,6 +3984,20 @@ export type Database = {
           p_organization_id: string
           p_start_date: string
         }
+        Returns: Json
+      }
+      read_attendance_v2_self_verified_actuals: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+          p_work_date?: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_self_verified_actuals_admission: {
+        Args: { p_organization_id: string; p_period_start?: string }
         Returns: Json
       }
       read_attendance_v2_setting_comparison_head: {
@@ -4057,6 +4147,15 @@ export type Database = {
       restore_reports_authorized: {
         Args: { p_organization_id: string; p_report_ids: string[] }
         Returns: undefined
+      }
+      retrieve_attendance_v2_ordinary_adjustment_csv: {
+        Args: {
+          p_case_id: string
+          p_issuance_id: string
+          p_organization_id: string
+          p_request_id: string
+        }
+        Returns: Json
       }
       retrieve_attendance_v2_ordinary_payroll_csv: {
         Args: {
@@ -4241,6 +4340,10 @@ export type Database = {
         }
         Returns: number
       }
+      start_attendance_v2_ordinary_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
       submit_attendance_v2_manual_initial_day: {
         Args: {
           p_binding_version: number
@@ -4341,6 +4444,20 @@ export type Database = {
           p_request_id: string
           p_source_revision: number
           p_view_grant_version: number
+        }
+        Returns: Json
+      }
+      write_attendance_v2_manual_revision: {
+        Args: {
+          p_action: string
+          p_case_id?: string
+          p_confirm_complete?: boolean
+          p_expected: Json
+          p_intervals?: Json
+          p_organization_id: string
+          p_reason?: string
+          p_request_id: string
+          p_work_date?: string
         }
         Returns: Json
       }

@@ -6,11 +6,23 @@ import AttendanceV2EntryPage from './page';
 
 const fake=vi.hoisted(()=>({
   entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
-  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),
+  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),
 }));
 const syntheticId=(n:number)=>'21400000-5000-4000-8000-'+String(n).padStart(12,'0');
+vi.mock('./admin/closing/monthRevisionEntryWeb',()=>({
+  MONTH_REVISION_ENTRY_PATH:'/app/attendance-v2/admin/closing/revisions', readMonthRevisionEntry:fake.monthRevision,
+}));
+vi.mock('./admin/closing/monthRevisionEntryPorts',()=>({monthRevisionEntryPorts:{}}));
+vi.mock('./manualRevisionServer',()=>({readOwnCorrectionEntry:fake.ownCorrection}));
 vi.mock('./readAuthorizedEntry',()=>({ readAuthorizedAttendanceV2Entry:fake.entry }));
 vi.mock('next/navigation',()=>({ notFound:fake.notFound }));
+vi.mock('./admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts',()=>({
+  ordinaryApprovalInboxHandler: { read:fake.ordinaryInbox },
+}));
+vi.mock('./me/actuals/selfVerifiedActualsWeb',()=>({
+  readSelfVerifiedActualsEntry:fake.selfActuals,
+}));
+vi.mock('./me/actuals/selfVerifiedActualsPorts',()=>({selfVerifiedActualsPorts:{}}));
 vi.mock('./initial-reviews/manualInitialReviewPorts',()=>({
   manualInitialReviewPorts: { permitted:()=>true,readWorkspace:fake.reviewWorkspace },
 }));
@@ -29,6 +41,10 @@ describe('V2 navigation entry render',()=>{
     fake.notFound.mockImplementation(()=>{ throw new Error('synthetic notFound'); });
     fake.reviewWorkspace.mockResolvedValue(null);
     fake.manualWorkspace.mockResolvedValue(null);
+    fake.ordinaryInbox.mockResolvedValue(null);
+    fake.selfActuals.mockResolvedValue(false);
+    fake.monthRevision.mockResolvedValue(null);
+    fake.ownCorrection.mockResolvedValue(false);
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
   });
   afterEach(()=>vi.unstubAllEnvs());
@@ -39,6 +55,10 @@ describe('V2 navigation entry render',()=>{
     expect(fake.entry).not.toHaveBeenCalled();
     expect(fake.reviewWorkspace).not.toHaveBeenCalled();
     expect(fake.manualWorkspace).not.toHaveBeenCalled();
+    expect(fake.ordinaryInbox).not.toHaveBeenCalled();
+    expect(fake.selfActuals).not.toHaveBeenCalled();
+    expect(fake.monthRevision).not.toHaveBeenCalled();
+    expect(fake.ownCorrection).not.toHaveBeenCalled();
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
     fake.entry.mockResolvedValue({ kind:'hidden' });
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
@@ -63,6 +83,51 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/compare');
     expect(html).not.toContain('href="/app/attendance-v2/payroll');
     expect(html).not.toContain('href="/app/attendance-v2/export');
+  });
+  it('links the assigned authority inbox after the server readback, never from the V1 role or a guessed case',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.ordinaryInbox.mockResolvedValue({tasks:[{stage:'review',caseId:syntheticId(4)}]});
+    const html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/admin/permissions/ordinary-approval"');
+    expect(html).not.toContain(syntheticId(4));
+    fake.ordinaryInbox.mockResolvedValue(null);
+    await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
+  it('shows each independently admitted actuals and authority inbox route without exposing case identifiers',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    const caseId=syntheticId(6);
+    fake.selfActuals.mockResolvedValue(true);
+    let html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/me/actuals"');
+    expect(html).not.toContain('href="/app/attendance-v2/admin/permissions/ordinary-approval"');
+    fake.ordinaryInbox.mockResolvedValue({tasks:[{stage:'review',caseId}]});
+    html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/me/actuals"');
+    expect(html).toContain('href="/app/attendance-v2/admin/permissions/ordinary-approval"');
+    expect(html).not.toContain(caseId);
+    fake.selfActuals.mockResolvedValue(false);
+    html=await renderEntry();
+    expect(html).not.toContain('href="/app/attendance-v2/me/actuals"');
+    expect(html).toContain('href="/app/attendance-v2/admin/permissions/ordinary-approval"');
+  });
+  it('lets only an independently admitted reopener or reseal operator discover the assigned month',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.monthRevision.mockResolvedValue('2026-04');
+    const html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/admin/closing/revisions?month=2026-04"');
+    expect(html).not.toContain('href="/app/attendance-v2/me/manual"');
+    expect(html).not.toContain('href="/app/attendance-v2/admin/permissions/ordinary-approval"');
+    fake.monthRevision.mockResolvedValue(null);
+    await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
+  it('exposes the independently authorized correction-only entry without initial-submit authority',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.ownCorrection.mockResolvedValue(true);
+    const html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/me/corrections"');
+    expect(html).not.toContain('href="/app/attendance-v2/me/manual"');
+    fake.ownCorrection.mockResolvedValue(false);
+    await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
   });
   it('links the fixed own-entry route only after the real day resolver admits it',async()=>{
     fake.entry.mockResolvedValue({kind:'hidden'});
