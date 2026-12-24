@@ -276,7 +276,7 @@ it('serializes a newer manual workspace intent after an already in-flight notifi
   mocks.select.mockImplementationOnce(() => new Promise(resolve => { write = () => {fixture.select('destination');resolve(success);}; }));
   await initialize();
   await openNotification();
-  await act(async () => fireEvent.click(screen.getByRole('button', {name:'手動切替'})));
+  await act(async () => { fireEvent.click(screen.getByRole('button', {name:'手動切替'})); });
   expect(mocks.select).toHaveBeenCalledTimes(1);
   expect(screen.getByText('保護画面を保留')).toBeTruthy();
   await act(async () => { write(); });
@@ -386,7 +386,7 @@ it('keeps the old body hidden after auth reconciliation times out on an unsettle
   expect(screen.getByText(/タイムアウト/)).toBeTruthy();
   await act(async () => { finish(); });
   expect(mocks.navigate).not.toHaveBeenCalled();
-  await act(async () => fireEvent.click(screen.getByRole('button', {name:'再試行'})));
+  await act(async () => { fireEvent.click(screen.getByRole('button', {name:'再試行'})); });
   expect(mocks.select).toHaveBeenCalledTimes(1);
   expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
 });
