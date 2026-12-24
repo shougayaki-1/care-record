@@ -244,7 +244,8 @@
       "dots/issue-509-v2-canonical-identity": false,
       "dots/integrate-care-record-agent2-20261222": false,
       "dots/issue-512-statistics-read-retry": false,
-      "dots/integrate-care-record-ui-recovery-20261223": false
+      "dots/integrate-care-record-ui-recovery-20261223": false,
+      "dots/integrate-v2-month-review-workbenches": false
     }
   }
 }

@@ -10,10 +10,11 @@ export default async function OwnManualCorrection({ params }: Readonly<{ params:
   const correction = await prepareManualCorrection({ workDate });
   if (!correction) notFound();
   const { pin, view } = correction;
-  const back = `/app/attendance-v2/me/manual/${workDate}`;
+  const href = `/app/attendance-v2/me/manual/${workDate}/revision`;
+  const back = `/app/attendance-v2/me/corrections?workDate=${workDate}`;
   async function action(input: CorrectionInput) {
     'use server';
     return writeManualCorrection(pin, input);
   }
-  return <ManualCorrectionPanel view={view} action={action} href={`${back}/revision`} back={back} />;
+  return <ManualCorrectionPanel view={view} action={action} href={href} back={back} backLabel="訂正の日付選択へ戻る" />;
 }

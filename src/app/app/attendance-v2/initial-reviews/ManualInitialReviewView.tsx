@@ -20,8 +20,8 @@ const resultMessages: Record<ReviewOutcome, string> = {
   unknown: '結果を確認できません。再送せず、現在の状態を確認してください。',
 };
 
-export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref }: Readonly<{
-  record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string;
+export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref, backHref }: Readonly<{
+  record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string; backHref?: string;
 }>) {
   const dialogId = useId();
   const attempt = useRef(false);
@@ -94,8 +94,8 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
               )}
             </>
           )}
-          <Box><AppButton href={result ? INITIAL_REVIEW_PATH : `${INITIAL_REVIEW_PATH}?workDate=${record.workDate}`}
-            variant="text">{result ? '審査一覧へ' : '対象日の審査一覧へ'}</AppButton></Box>
+          <Box><AppButton href={backHref ?? (result ? INITIAL_REVIEW_PATH : `${INITIAL_REVIEW_PATH}?workDate=${record.workDate}`)}
+            variant="text">{backHref ? '担当案件一覧へ戻る' : result ? '審査一覧へ' : '対象日の審査一覧へ'}</AppButton></Box>
         </Stack>
         {decision && (
           <AppDialog open onClose={clearDialog} aria-labelledby={dialogId}

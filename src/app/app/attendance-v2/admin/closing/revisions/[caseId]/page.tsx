@@ -5,16 +5,29 @@ import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { reviewWorkedDuration } from '../../../../initial-reviews/reviewPresentation';
 import { prepareMonthReopen, reopenAttendanceMonth, type ReopenOutcome } from '../../../../manualRevisionServer';
 import { ReopenAttendanceForm } from '../MonthRevisionForms';
+import { recloseMonth, ref } from '../../../../manualRevisionContract';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const root = '/app/attendance-v2/admin/closing/revisions';
-export default async function AttendanceReopen({ params }: Readonly<{ params: Promise<{ caseId: string }> }>) {
+export default async function AttendanceReopen({ params, searchParams }: Readonly<{
+  params: Promise<{ caseId: string }>; searchParams?: Promise<{ month?: string | string[]; after?: string | string[] }>;
+}>) {
   const { caseId } = await params;
   const page = await prepareMonthReopen(caseId);
   if (!page) notFound();
   const ticket = page.status === 'ready' ? page : null;
-  const listHref = ticket ? `${root}?month=${ticket.view.periodStart.slice(0, 7)}` : root;
-  const href = `${root}/${caseId}`;
+  // Navigation context is not an authorization pin. The list RPC will
+  // independently recheck the cursor, month and current exact role.
+  const search = await searchParams ?? {};
+  const requested = recloseMonth.safeParse(search.month);
+  const expectedMonth = ticket?.view.periodStart.slice(0, 7);
+  const selected = requested.success && (!expectedMonth || requested.data.slice(0, 7) === expectedMonth)
+    ? requested.data.slice(0, 7) : expectedMonth;
+  const cursor = ref.safeParse(search.after);
+  const query = selected ? '?month=' + selected + (cursor.success && requested.success && requested.data.slice(0, 7) === selected
+    ? '&after=' + encodeURIComponent(cursor.data) : '') : '';
+  const listHref = root + query;
+  const href = `${root}/${caseId}` + query;
   const pin = ticket?.pin;
   async function confirm(previous: ReopenOutcome, form: FormData) {
     'use server';
