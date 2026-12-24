@@ -1,12 +1,13 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { AppButton, AppDialog, DateTimeField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { AppButton, AppDialog, AppTextField, DateTimeField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Checkbox, FormControlLabel, Stack, Typography } from '@/components/ui/mui';
 import {
   checkManualClockIntervals, maxManualDayIntervals, type ManualClockInterval, type ManualIntervalIssue,
   type ManualIntervalKind,
 } from './manualIntervalInput';
+import { validManualReviewReason } from '../../initial-reviews/reviewPresentation';
 
 export type ManualOwnEntryCommand = Readonly<{
   requestId: string;
@@ -62,15 +63,17 @@ function CurrentOutcome({ outcome, readbackHref }: Readonly<{ outcome: EntryResu
   );
 }
 
-function InitialManualForm({ workDate, readbackHref, submitAction }: Readonly<{
+export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, amendment }: Readonly<{
   workDate: string; readbackHref: string; submitAction: SubmitManualOwnEntry;
+  amendment?: { initialRows: readonly ManualClockInterval[]; submit: (input: ManualOwnEntryCommand, reason: string) => Promise<ManualOwnEntryOutcome> };
 }>) {
-  const [rows, setRows] = useState<Row[]>([unentered]);
+  const [rows, setRows] = useState<Row[]>(() => amendment ? amendment.initialRows.map((row, key) => ({ ...row, key })) : [unentered]);
+  const [reason, setReason] = useState('');
   const [triedPreview, setTriedPreview] = useState(false);
   const [verify, setVerify] = useState(false);
   const [complete, setComplete] = useState(false);
   const [outcome, setOutcome] = useState<EntryResult | null>(null);
-  const nextKey = useRef(1);
+  const nextKey = useRef(amendment?.initialRows.length ?? 1);
   const attempted = useRef(false);
   const dialogTitle = useId();
   const result = checkManualClockIntervals(workDate, rows);
@@ -86,18 +89,21 @@ function InitialManualForm({ workDate, readbackHref, submitAction }: Readonly<{
     setRows(previous => previous.map(row => row.key === key ? { ...row, [field]: value } : row));
   }
 
+  const validReason = !amendment || validManualReviewReason(reason.trim());
+
   async function submit() {
-    if (!verify || !complete || 'issue' in result || attempted.current) return;
+    if (!verify || !complete || 'issue' in result || !validReason || attempted.current) return;
     // Set the attempt lock before any asynchronous work in this mounted page.
     attempted.current = true;
     setVerify(false);
     setOutcome('sending');
     try {
-      const result = await submitAction({
+      const input: ManualOwnEntryCommand = {
         rows: rows.map(({ kind, from, until }) => ({ kind, from, until })),
         confirmComplete: true,
         requestId: globalThis.crypto.randomUUID(),
-      });
+      };
+      const result = await (amendment ? amendment.submit(input, reason.trim()) : submitAction(input));
       setOutcome(Object.hasOwn(outcomes, result) ? result : 'unknown');
     } catch {
       setOutcome('unknown');
@@ -142,15 +148,19 @@ function InitialManualForm({ workDate, readbackHref, submitAction }: Readonly<{
       {triedPreview && 'issue' in result && <Alert severity="warning">
         {result.index !== undefined && `区間${result.index + 1}：`}{validation[result.issue]}
       </Alert>}
+      {amendment && <AppTextField label="訂正理由" multiline minRows={2} value={reason} required
+        onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }}
+        helperText="承認担当者に伝わる理由を500文字以内で入力します。" />}
+      {triedPreview && !validReason && <Alert severity="warning">訂正理由を500文字以内で入力してください。</Alert>}
       <Box><AppButton type="button" onClick={() => {
         setTriedPreview(true);
-        if ('issue' in result) return;
+        if ('issue' in result || !validReason) return;
         setComplete(false);
         setVerify(true);
       }}>入力内容を確認</AppButton></Box>
       {verify && (
         <AppDialog open onClose={() => setVerify(false)} aria-labelledby={dialogTitle}
-          title={<span id={dialogTitle}>未承認として提出しますか？</span>}
+          title={<span id={dialogTitle}>{amendment ? 'この訂正を未承認として提出しますか？' : '未承認として提出しますか？'}</span>}
           actions={<>
             <AppButton type="button" variant="outlined" onClick={() => setVerify(false)}>入力に戻る</AppButton>
             <AppButton type="button" disabled={!complete} onClick={() => void submit()}>未承認として提出</AppButton>
@@ -162,6 +172,7 @@ function InitialManualForm({ workDate, readbackHref, submitAction }: Readonly<{
                 {captions[row.kind]}：{row.from} ～ {row.until}
               </Typography>)}
             </Box>
+            {amendment && <Typography>訂正理由：{reason.trim()}</Typography>}
             <Typography>提出しても、承認済みの勤怠と給与は変わりません。</Typography>
             {!hasBreak && <Typography>休憩は入力されていません。休憩を取った場合は入力に戻ってください。</Typography>}
             <FormControlLabel control={<Checkbox checked={complete} onChange={(_, checked) => setComplete(checked)} />}
@@ -173,8 +184,8 @@ function InitialManualForm({ workDate, readbackHref, submitAction }: Readonly<{
   );
 }
 
-export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction }: Readonly<{
-  workDate: string; readbackHref: string; state: AuthorizedView; review?: OwnManualReview; submitAction?: SubmitManualOwnEntry;
+export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction, revisionHref }: Readonly<{
+  workDate: string; readbackHref: string; state: AuthorizedView; review?: OwnManualReview; submitAction?: SubmitManualOwnEntry; revisionHref?: string;
 }>) {
   return (
     <PageLayout>
@@ -193,10 +204,11 @@ export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, sub
                   <Typography sx={{ overflowWrap: 'anywhere' }}>{review.reason}</Typography>
                 </SectionCard>
               )}
+              {revisionHref && <Box><AppButton href={revisionHref}>勤務の訂正を確認</AppButton></Box>}
               <Box><AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton></Box>
             </>
           ) :
-            state === 'ready' && submitAction ? <InitialManualForm workDate={workDate} readbackHref={readbackHref} submitAction={submitAction} /> :
+            state === 'ready' && submitAction ? <ManualWorkIntervalForm workDate={workDate} readbackHref={readbackHref} submitAction={submitAction} /> :
               <Alert severity="info">この日の入力は提出できません。空欄や未確認を、勤務なしとして記録することはありません。</Alert>}
         </Stack>
       </PageBody>

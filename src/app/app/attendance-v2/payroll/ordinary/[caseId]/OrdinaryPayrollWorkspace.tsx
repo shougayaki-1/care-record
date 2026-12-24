@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useActionState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
@@ -27,7 +28,9 @@ function download(csv:string) {
     a.click();
   } finally { window.setTimeout(()=>URL.revokeObjectURL(url),1000); }
 }
-export function OrdinaryPayrollWorkspace({view,action}:Readonly<{view:OrdinaryPayrollView;action?:PayrollActions}>) {
+export function OrdinaryPayrollWorkspace({view,action,revisionHref,adjustmentHref}:Readonly<{
+  view:OrdinaryPayrollView;action?:PayrollActions;revisionHref?:string;adjustmentHref?:string;
+}>) {
   const [state,submit,pending]=useActionState<Outcome,FormData>(async (prior,form)=>{
     if (!action || prior!=='idle') return prior;
     const op=form.get('operation');
@@ -63,6 +66,8 @@ export function OrdinaryPayrollWorkspace({view,action}:Readonly<{view:OrdinaryPa
               <Typography component="dt">時給設定版</Typography><Typography component="dd">{view.rateRevision}</Typography>
             </Box>:<Typography variant="body2">この操作権限では給与明細を表示しません。</Typography>}
           </Stack></SectionCard>}
+        {revisionHref ? <Typography><Link href={revisionHref} prefetch={false}>訂正後の明細と差額を比較</Link></Typography> : null}
+        {adjustmentHref ? <Typography><Link href={adjustmentHref} prefetch={false}>検証用差額CSVの操作へ</Link></Typography> : null}
         {state!=='idle' ? <>
           <Alert severity={fail?'warning':'success'} role={fail?'alert':'status'}>{message[state]}</Alert>
           {state!=='unknown'?<AppButton onClick={()=>window.location.reload()}>状態を読み直す</AppButton>:null}

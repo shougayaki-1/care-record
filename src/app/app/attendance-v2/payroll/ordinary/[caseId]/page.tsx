@@ -34,7 +34,8 @@ const web=ordinaryPayrollWeb({
 });
 export default async function OrdinaryPayrollPage({params}:Readonly<{params:Promise<{caseId:string}>}>) {
   if (!permitted()) notFound();
-  const result=await web.read((await params).caseId);
+  const {caseId}=await params;
+  const result=await web.read(caseId);
   if (result.view.status==='denied' || !permitted()) notFound();
   const pin='pin' in result ? result.pin : null;
   if (!pin || result.view.status==='held' || result.view.status==='historical') return <OrdinaryPayrollWorkspace view={result.view} />;
@@ -44,5 +45,8 @@ export default async function OrdinaryPayrollPage({params}:Readonly<{params:Prom
     if (operation!=='confirm' && operation!=='issue' && operation!=='retrieve') return {status:'denied'};
     return web.dispatch(pin,operation,ids[operation],form);
   };
-  return <OrdinaryPayrollWorkspace view={result.view} action={act} />;
+  const revision=`/app/attendance-v2/payroll/ordinary/${encodeURIComponent(caseId)}/revision`;
+  return <OrdinaryPayrollWorkspace view={result.view} action={act}
+    revisionHref={result.view.revisionAvailable ? revision : undefined}
+    adjustmentHref={result.view.adjustmentAvailable ? `${revision}/adjustment` : undefined} />;
 }

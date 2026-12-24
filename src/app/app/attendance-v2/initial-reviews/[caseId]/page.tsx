@@ -5,6 +5,7 @@ import { Alert, Stack } from '@/components/ui/mui';
 import { ManualInitialReviewView } from '../ManualInitialReviewView';
 import { manualInitialReviewPorts } from '../manualInitialReviewPorts';
 import { confirmManualInitialReview, readManualInitialReview } from '../manualInitialReviewWeb';
+import { prepareManualCorrection } from '../../manualRevisionServer';
 import { INITIAL_REVIEW_PATH, type ReviewOperation } from '../reviewPresentation';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,8 @@ export default async function ManualInitialReviewDayPage({ params }: Readonly<{ 
     'use server';
     return pin ? confirmManualInitialReview(pin, command, manualInitialReviewPorts) : 'denied';
   };
+  const revision = page.view.decisionState !== 'pending' ? await prepareManualCorrection({ caseId }) : null;
+  if (!manualInitialReviewPorts.permitted()) notFound();
   return <ManualInitialReviewView key={caseId} record={page.view} readbackHref={`${INITIAL_REVIEW_PATH}/${caseId}`}
-    submit={pin ? confirm : undefined} />;
+    submit={pin ? confirm : undefined} revisionHref={revision ? `${INITIAL_REVIEW_PATH}/${caseId}/revision` : undefined} />;
 }

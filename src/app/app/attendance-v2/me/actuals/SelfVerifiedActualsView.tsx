@@ -1,0 +1,118 @@
+import { AppButton } from '@/components/ui/AppButton';
+import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
+import { Stack, Typography } from '@/components/ui/mui';
+import {
+  formatVerifiedSeconds, formatVisitClock,
+  type SelfVerifiedActuals, type SelfVerifiedDay,
+} from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
+
+const currentPath = '/app/attendance-v2/me/actuals';
+
+function status(day: SelfVerifiedDay): string {
+  switch (day.state) {
+    case 'verified-work': return `承認済み実働：${formatVerifiedSeconds(day.seconds)}`;
+    case 'confirmed-nonwork': return '非勤務確認済み：0時間';
+    case 'pending': return `承認待ち（本人の提出値）：${formatVerifiedSeconds(day.seconds)}`;
+    case 'remanded': return '差戻し。承認済みの実働には含まれません。';
+    case 'future': return 'これからの日付';
+    case 'unknown':
+      switch (day.reason) {
+        case 'visit-only': return '提供記録から、勤務全体の実働は確定できません。';
+        case 'evidence-conflict': return '勤務と非勤務の根拠が一致せず、確認が必要です。';
+        case 'source-unconfirmed': return '事業所の勤務の出典を確認できません。';
+        case 'source-not-connected': return '選択された勤務の出典は未接続です。';
+        case 'identity-unconfirmed': return 'この日の在籍や配属を確認できません。';
+        case 'no-confirmed-evidence': return '承認済みの実働・非勤務の根拠は確認できません。';
+        case 'recheck-required': return '実働の根拠が更新されたか、再確認が必要です。';
+      }
+  }
+}
+
+export function SelfVerifiedActualsView({
+  month, result,
+}: {
+  month: SelfAttendanceMonth; result: SelfVerifiedActuals;
+}) {
+  const selected = result.days.find(day => day.date === result.selectedDate);
+  return (
+    <PageLayout>
+      <PageBody>
+        <PageHeader title="マイ勤怠・実働の確認" description="承認済みの実働と、承認待ち・確認できない日を分けて表示します。" />
+        <Stack spacing={3}>
+          <Stack component="nav" aria-label="実働の対象月" direction="row" spacing={1} useFlexGap
+            sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+            <AppButton variant="text" href={`/app/attendance-v2/me?month=${month.month}`}>マイ勤怠に戻る</AppButton>
+            {month.previousMonth && <AppButton variant="text" href={`${currentPath}?month=${month.previousMonth}`}>前の月</AppButton>}
+            <Typography component="span" variant="subtitle1">{month.label}</Typography>
+            {month.nextMonth && month.nextMonth <= '9999-11' &&
+              <AppButton variant="text" href={`${currentPath}?month=${month.nextMonth}`}>次の月</AppButton>}
+            <AppButton variant="text" href={currentPath}>表示できる最新月</AppButton>
+          </Stack>
+          <SectionCard component="section" aria-labelledby="verified-actuals-month-title">
+            <Stack spacing={1.5}>
+              <Typography component="h2" variant="h6" id="verified-actuals-month-title">月の実働</Typography>
+              {result.verifiedSubtotalSeconds === null ? (
+                <Typography role="status">確認できた実働・非勤務はまだありません。0時間という意味ではありません。</Typography>
+              ) : (
+                <Typography role="status">
+                  {result.coveredMonth ? '月の確認済み実働：' : '確認できた日だけの小計：'}
+                  {formatVerifiedSeconds(result.verifiedSubtotalSeconds)}（{result.verifiedDayCount}日）
+                </Typography>
+              )}
+              <Typography color="text.secondary">
+                承認待ち、過去の承認版、提供記録だけの時間は足していません。この表示は月締めや給与の確定ではありません。
+              </Typography>
+            </Stack>
+          </SectionCard>
+          {selected && (
+            <SectionCard component="section" aria-labelledby="verified-actuals-selected-title">
+              <Stack spacing={1.5}>
+                <Typography component="h2" variant="h6" id="verified-actuals-selected-title">
+                  <time dateTime={selected.date}>{selected.date}</time> の内訳
+                </Typography>
+                <Typography>{status(selected)}</Typography>
+                {'previousApprovedSeconds' in selected && selected.previousApprovedSeconds !== undefined && (
+                  <Typography>過去の承認版（現在の合計には含みません）：{formatVerifiedSeconds(selected.previousApprovedSeconds)}</Typography>
+                )}
+                {selected.state === 'unknown' && selected.reason === 'visit-only' && (
+                  <>
+                    <Typography color="text.secondary">
+                      承認を照合できた提供記録の時間帯だけを表示します。移動・内勤・休憩を含む勤務全体の証明ではありません。
+                    </Typography>
+                    {selected.verifiedVisits ? (
+                      <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
+                        {selected.verifiedVisits.map(([start, end], index) => (
+                          <Typography component="li" key={`${start}-${end}-${index}`}>
+                            {formatVisitClock(start)}〜{formatVisitClock(end)}
+                          </Typography>
+                        ))}
+                      </Stack>
+                    ) : <Typography>この日に表示できる提供時間帯は確認できませんでした。</Typography>}
+                  </>
+                )}
+              </Stack>
+            </SectionCard>
+          )}
+          <SectionCard component="section" aria-labelledby="verified-actuals-days-title">
+            <Stack spacing={1.5}>
+              <Typography component="h2" variant="h6" id="verified-actuals-days-title">日別の確認状況</Typography>
+              <Stack component="ul" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
+                {result.days.map(day => (
+                  <Stack component="li" direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1.5 }}
+                    key={day.date} sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}>
+                    <AppButton variant="text" href={`${currentPath}?month=${month.month}&date=${day.date}`}
+                      aria-current={day.date === result.selectedDate ? 'true' : undefined}>
+                      <time dateTime={day.date}>{day.date}</time>の内訳
+                    </AppButton>
+                    <Typography>{status(day)}</Typography>
+                  </Stack>
+                ))}
+              </Stack>
+            </Stack>
+          </SectionCard>
+        </Stack>
+      </PageBody>
+    </PageLayout>
+  );
+}

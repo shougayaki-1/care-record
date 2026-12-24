@@ -92,4 +92,27 @@ describe('ordinary payroll verification',()=>{
     });
     expect(ports.retrieve).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the revised comparison after the native guard without enabling full-gross issuance',async()=>{
+    const {web,ports}=setup();
+    const revised={...data,status:'finalized',attendanceCloseVersion:23,decision:null,
+      amount:{confirmedWorkedSeconds:554400,hourlyYen:1600,grossYen:246400},
+      revisionAvailable:true,adjustmentAvailable:true};
+    ports.read.mockResolvedValue(revised);
+    const state=await web.read(ids.caseId);
+    expect(state.view).toMatchObject({status:'finalized',revisionAvailable:true,adjustmentAvailable:true,canIssue:false,canRetrieve:false});
+    if (!('pin' in state) || !state.pin) throw Error('missing pin');
+    expect(await web.dispatch(state.pin,'issue',ids.request,new FormData())).toEqual({status:'denied'});
+    expect(ports.issue).not.toHaveBeenCalled();
+    ports.read.mockResolvedValue({...revised,canIssue:true});
+    expect((await web.read(ids.caseId)).view).toEqual({status:'denied'});
+  });
+  it('keeps comparison figures hidden from adjustment-only authorities',async()=>{
+    const {web,ports}=setup();
+    const revised={...data,status:'finalized',decision:null,amount:null,adjustmentAvailable:true};
+    ports.read.mockResolvedValue(revised);
+    expect((await web.read(ids.caseId)).view).toMatchObject({status:'finalized',amount:null,adjustmentAvailable:true});
+    ports.read.mockResolvedValue({...revised,revisionAvailable:true});
+    expect((await web.read(ids.caseId)).view).toEqual({status:'denied'});
+  });
 });

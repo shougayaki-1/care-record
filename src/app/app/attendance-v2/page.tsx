@@ -2,24 +2,30 @@ import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
+import { ordinaryApprovalInboxHandler } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts';
+import { ORDINARY_APPROVAL_INBOX_PATH } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxWeb';
 import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewPorts';
 import { manualReviewTodayJst, readManualReviewQueue } from './initial-reviews/manualInitialReviewWeb';
 import { INITIAL_REVIEW_PATH } from './initial-reviews/reviewPresentation';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { MANUAL_DAY_ENTRY, resolveColdManualDayEntry } from './me/manual/coldManualDayEntry';
 import { manualOwnEntryPorts } from './me/manual/manualOwnEntryPorts';
+import { readSelfVerifiedActualsEntry } from './me/actuals/selfVerifiedActualsWeb';
+import { selfVerifiedActualsPorts } from './me/actuals/selfVerifiedActualsPorts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const [entry, manualReview, manualDay] = await Promise.all([
+  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals] = await Promise.all([
     readAuthorizedAttendanceV2Entry(),
     readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
     resolveColdManualDayEntry(undefined, manualOwnEntryPorts),
+    ordinaryApprovalInboxHandler.read(),
+    readSelfVerifiedActualsEntry(selfVerifiedActualsPorts),
   ]);
   const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose')) notFound();
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals)) notFound();
 
   return (
     <PageLayout>
@@ -38,11 +44,25 @@ export default async function AttendanceV2EntryPage() {
               </Stack>
             </PageSection>
           )}
+          {selfActuals && (
+            <PageSection component="section">
+              <Typography component="h2" variant="subtitle1">自分の実働</Typography>
+              <Typography color="text.secondary">承認済みの実働と、承認待ちや確認できない日を月別に確認します。</Typography>
+              <AppButton href="/app/attendance-v2/me/actuals" sx={{ minHeight:{ xs:44,sm:40 } }}>自分の実働を確認</AppButton>
+            </PageSection>
+          )}
           {manualDay.state === 'choose' && (
             <PageSection component="section">
               <Typography component="h2" variant="subtitle1">自分の勤務入力</Typography>
               <Typography color="text.secondary">対象日を選び、勤務を手入力するか提出状況を確認できます。</Typography>
               <AppButton href={MANUAL_DAY_ENTRY} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
+            </PageSection>
+          )}
+          {ordinaryApproval && (
+            <PageSection component="section">
+              <Typography component="h2" variant="subtitle1">勤怠の権限・設定の確認</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>受け付け、独立確認、反映の担当案件を開きます。</Typography>
+              <AppButton href={ORDINARY_APPROVAL_INBOX_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>担当案件を開く</AppButton>
             </PageSection>
           )}
           {canOpenInitialReview && (

@@ -20,7 +20,8 @@ const reply = z.discriminatedUnion('status', [
   z.strictObject({ status:z.literal('held') }),
   z.strictObject({ status:z.literal('historical'), ...pins, ...amount.shape }),
   z.strictObject({ status:z.enum(['unfinalized','finalized']), caseId:id, ...pins,
-    amount:amount.nullable(), decision:decision.nullable(), canIssue:z.boolean(), downloadableIssuanceId:id.nullable() }),
+    amount:amount.nullable(), decision:decision.nullable(), canIssue:z.boolean(), downloadableIssuanceId:id.nullable(),
+    revisionAvailable:z.literal(true).optional(), adjustmentAvailable:z.literal(true).optional() }),
 ]);
 const statusOnly = z.strictObject({status:z.enum(['denied','held','reviewed','finalized','released','issued'])});
 const retrieved = z.strictObject({status:z.literal('retrieved'),caseId:id,issuanceId:id,recordId:id,
@@ -32,7 +33,7 @@ type Stage = z.infer<typeof decision>['stage'];
 type Ref = Readonly<{organizationId:string;caseId:string}>;
 type Pin = Readonly<{ current:Current; workspace:Workspace }>;
 type CurrentView = Readonly<Pick<Current,'status'|'periodStart'|'attendanceCloseVersion'|'rateRevision'|'amount'|'canIssue'> & {
-  stage:Stage|null;canConfirm:boolean;canRetrieve:boolean;
+  stage:Stage|null;canConfirm:boolean;canRetrieve:boolean;revisionAvailable?:true;adjustmentAvailable?:true;
 }>;
 export type OrdinaryPayrollView = Readonly<{status:'held'}> | Readonly<Historical> | CurrentView;
 export type OrdinaryPayrollActionReply =
@@ -79,12 +80,17 @@ export function ordinaryPayrollWeb(ports:Ports) {
       if (row.caseId!==parsed.data || (row.amount && !exact(row.amount))
         || (row.status==='unfinalized' && (!row.amount || row.canIssue || row.downloadableIssuanceId || row.decision?.stage==='release'))
         || (row.status==='finalized' && row.decision && row.decision.stage!=='release')
+        || (row.revisionAvailable && !row.amount)
+        || (row.adjustmentAvailable && row.status!=='finalized')
+        || ((row.revisionAvailable || row.adjustmentAvailable) && (row.canIssue || row.downloadableIssuanceId || row.decision?.stage==='release'))
         || (row.decision && (!row.amount || (row.decision.stage==='finalize')!==(row.caseId===row.decision.proofActionId)))) return denied;
       const view:CurrentView = {
         status:row.status,periodStart:row.periodStart,attendanceCloseVersion:row.attendanceCloseVersion,rateRevision:row.rateRevision,
         amount:row.amount,stage:row.decision?.stage??null,
         canConfirm:!!row.decision?.canReauthenticateWithPassword && Date.parse(row.decision.expiresAt)>Date.now(),
         canIssue:row.canIssue,canRetrieve:row.downloadableIssuanceId!==null,
+        ...(row.revisionAvailable ? {revisionAvailable:true as const} : {}),
+        ...(row.adjustmentAvailable ? {adjustmentAvailable:true as const} : {}),
       };
       return {view,pin:{current:row,workspace:after.data}} as const;
     } catch { return denied; }

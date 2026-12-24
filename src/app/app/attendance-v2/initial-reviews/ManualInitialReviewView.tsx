@@ -20,8 +20,8 @@ const resultMessages: Record<ReviewOutcome, string> = {
   unknown: '結果を確認できません。再送せず、現在の状態を確認してください。',
 };
 
-export function ManualInitialReviewView({ record, submit, readbackHref }: Readonly<{
-  record: InitialReviewDisplay; submit?: ReviewOperation; readbackHref: string;
+export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref }: Readonly<{
+  record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string;
 }>) {
   const dialogId = useId();
   const attempt = useRef(false);
@@ -117,6 +117,7 @@ export function ManualInitialReviewView({ record, submit, readbackHref }: Readon
             </Stack>
           </AppDialog>
         )}
+      {revisionHref && <Box sx={{ mt: 2 }}><AppButton href={revisionHref}>提出後の訂正を確認</AppButton></Box>}
       </PageBody>
     </PageLayout>
   );
