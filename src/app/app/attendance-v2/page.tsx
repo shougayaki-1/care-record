@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection, pendingReviewMonth] = await Promise.all([
+  const legacyReads = Promise.all([
     readAuthorizedAttendanceV2Entry(),
     readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
     resolveColdManualDayEntry(undefined, manualOwnEntryPorts),
@@ -30,8 +30,9 @@ export default async function AttendanceV2EntryPage() {
     readSelfVerifiedActualsEntry(selfVerifiedActualsPorts),
     readMonthRevisionEntry(monthRevisionEntryPorts),
     readOwnCorrectionEntry(),
-    readPendingReviewEntry(pendingReviewPorts),
   ]);
+  const pendingReviewMonth=await readPendingReviewEntry(pendingReviewPorts,undefined,legacyReads.then(()=>undefined,()=>undefined));
+  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection]=await legacyReads;
   const canOpenInitialReview = manualReview.state !== 'denied';
   if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth)) notFound();
 

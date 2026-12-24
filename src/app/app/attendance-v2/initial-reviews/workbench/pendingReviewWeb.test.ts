@@ -52,4 +52,22 @@ describe('pending review workbench',()=>{
     changed.readEntry.mockResolvedValueOnce({status:'ready',month:'2026-06'}).mockResolvedValueOnce({status:'ready',month:'2026-05'});
     expect(await readPendingReviewWorkbench(changed,{},now)).toBeNull();
   });
+  it.each(['actorId','organizationId','sessionId'] as const)('rejects a root month if %s changes while legacy reads finish',async key=>{
+    const p=ports();let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
+    const result=readPendingReviewEntry(p,now,legacy);
+    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(2));
+    expect(p.readWorkspace).toHaveBeenCalledTimes(2);
+    p.readWorkspace.mockResolvedValue({...w,[key]:'other'});finish();
+    expect(await result).toBeNull();
+  });
+  it('keeps a stable root admission without extra native probes and drops it on late OFF',async()=>{
+    const p=ports();let finish:()=>void=()=>{};let legacy=new Promise<void>(resolve=>{finish=resolve;});
+    let result=readPendingReviewEntry(p,now,legacy);
+    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(2));
+    finish();expect(await result).toBe('2026-06');expect(p.readWorkspace).toHaveBeenCalledTimes(3);
+    const off=ports();legacy=new Promise<void>(resolve=>{finish=resolve;});
+    result=readPendingReviewEntry(off,now,legacy);
+    await vi.waitFor(()=>expect(off.readEntry).toHaveBeenCalledTimes(2));
+    off.permitted.mockReturnValue(false);finish();expect(await result).toBeNull();
+  });
 });

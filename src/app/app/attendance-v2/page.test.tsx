@@ -168,4 +168,15 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/me/freshness');
     expect(html).not.toContain('本人向けの勤怠比較');
   });
+  it('passes the actual unfinished legacy root reads to the month admission before rendering',async()=>{
+    let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
+    let legacyDone=false;
+    fake.entry.mockImplementation(async()=>{await legacy;legacyDone=true;return {kind:'hidden'};});
+    fake.pendingReview.mockImplementation(async(_ports,_now,otherRootReads:Promise<unknown>)=>{
+      await otherRootReads;expect(legacyDone).toBe(true);return '2026-06';
+    });
+    const rendered=renderEntry();
+    await vi.waitFor(()=>expect(fake.pendingReview).toHaveBeenCalledTimes(1));
+    expect(legacyDone).toBe(false);finish();expect(await rendered).toContain('workbench?month=2026-06');
+  });
 });

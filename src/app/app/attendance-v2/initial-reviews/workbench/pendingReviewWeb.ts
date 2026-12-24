@@ -27,7 +27,7 @@ export function parsePendingSearch(value:{ month?:unknown; workDate?:unknown; af
   if(!m.success||m.data>today.slice(0,7)||(d&&(!d.success||!d.data.startsWith(m.data+'-')||d.data>today))||(cursor&&!cursor.success))return null;
   return {month:m.data,workDate:d?.data,after:cursor?.data};
 }
-async function stable<T>(ports:PendingReviewPorts,fetch:(org:string,scope:Workspace)=>Promise<T|null>){
+async function stable<T>(ports:PendingReviewPorts,fetch:(org:string,scope:Workspace)=>Promise<T|null>,otherRootReads?:Promise<unknown>){
   if(!ports.permitted())return null;
   try{
     const w=await ports.readWorkspace();
@@ -35,8 +35,11 @@ async function stable<T>(ports:PendingReviewPorts,fetch:(org:string,scope:Worksp
     const first=await fetch(w.organizationId,w);
     if(first===null||!ports.permitted()||!same(w,await ports.readWorkspace()))return null;
     const next=await fetch(w.organizationId,w);
-    if(next===null||JSON.stringify(first)!==JSON.stringify(next)||!ports.permitted()||
-      !same(w,await ports.readWorkspace())||!ports.permitted())return null;
+    if(next===null||JSON.stringify(first)!==JSON.stringify(next)||!ports.permitted())return null;
+    // Root siblings can finish later. Pin this newly admitted month to the
+    // same actor, workspace and session immediately before root rendering.
+    if(otherRootReads)await otherRootReads;
+    if(!ports.permitted()||!same(w,await ports.readWorkspace())||!ports.permitted())return null;
     return next;
   }catch{return null;}
 }
@@ -52,8 +55,8 @@ function parsePage(raw:unknown,parsed:PendingSearch,now:Date){
       (parsed.workDate!==undefined&&c.workDate!==parsed.workDate)))return null;
   return r.data;
 }
-export async function readPendingReviewEntry(ports:PendingReviewPorts,now=new Date()){
-  return stable(ports,async org=>parseEntry(await ports.readEntry(org),now));
+export async function readPendingReviewEntry(ports:PendingReviewPorts,now=new Date(),otherRootReads?:Promise<unknown>){
+  return stable(ports,async org=>parseEntry(await ports.readEntry(org),now),otherRootReads);
 }
 export async function readPendingReviewPage(ports:PendingReviewPorts,query:{ month?:unknown;workDate?:unknown;after?:unknown },now=new Date()){
   const parsed=parsePendingSearch(query,now);
