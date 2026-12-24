@@ -62,6 +62,13 @@ vi.mock('@/lib/supabase', () => {
 import ClientSettingsPage from './page';
 
 describe('ClientSettingsPage', () => {
+  it('links directly to the client list rather than depending on browser history', async () => {
+    render(<ClientSettingsPage />);
+
+    const link = await screen.findByRole('link', { name: '利用者一覧に戻る' });
+    expect(link.getAttribute('href')).toBe('/app/clients');
+  });
+
   it('still renders the client name when permission hints fail to load', async () => {
     render(<ClientSettingsPage />);
     await waitFor(() => {
