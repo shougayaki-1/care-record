@@ -53,6 +53,18 @@ describe('protected ordinary approval role inbox', () => {
     }
   });
 
+  it.each(['payroll-export-formal', 'payroll-retrieve-output'])(
+    'allows only withdrawal of the exact already issued payroll capability %s',
+    async (operation) => {
+      ports.list.mockResolvedValueOnce(asTasks({ ...offer, operation, action: 'issue' }));
+      expect(await inbox.read()).toBeNull();
+      ports.list.mockResolvedValue(asTasks({ ...offer, operation, action: 'revoke-grant' }));
+      const initial = (await inbox.read())!;
+      expect(await inbox.start(inbox.bind(initial.workspace, initial.tasks[0]), 'initial', validForm())).toBe('started');
+      expect(ports.start).toHaveBeenCalledExactlyOnceWith(scope.organizationId, offer.caseId);
+    },
+  );
+
   it('starts only the server-pinned offer and ignores submitted actor/scope/identity data', async () => {
     const initial = (await inbox.read())!;
     const bound = inbox.bind(initial.workspace, initial.tasks[0]);

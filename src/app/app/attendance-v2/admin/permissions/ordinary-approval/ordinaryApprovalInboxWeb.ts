@@ -14,7 +14,8 @@ const cardSchema = z.strictObject({
   caseId: id, stage: z.enum(['start', 'review', 'apply']),
   operation: z.enum(ordinaryApprovalOperations), action: z.enum(['issue', 'revoke-grant']),
   expiresAt: z.iso.datetime({ offset: true }), officeLabel: office, scopeFrom: day, scopeUntil: day,
-}).refine(c => c.scopeFrom < c.scopeUntil && (c.operation !== 'ordinary-one-stage' || c.action === 'issue'));
+}).refine(c => c.scopeFrom < c.scopeUntil && (c.operation !== 'ordinary-one-stage' || c.action === 'issue')
+  && (!c.operation.startsWith('payroll-') || c.action === 'revoke-grant'));
 const listSchema = z.strictObject({ status: z.literal('ready'), tasks: z.array(cardSchema).min(1).max(24) });
 const receiptSchema = z.strictObject({ status: z.enum(['started', 'denied', 'held']) });
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');

@@ -115,6 +115,19 @@ describe('ordinary approval authority protected case route', () => {
     },
   );
 
+  it.each(['payroll-export-formal', 'payroll-retrieve-output'])(
+    'allows separate independent review of an existing %s revoke, never issue',
+    async (operation) => {
+      current = { ...template, operation, action: 'issue' };
+      await expect(page()).rejects.toThrow('masked not found');
+      current = { ...template, operation, action: 'revoke-grant' };
+      const { action } = await page();
+      expect(await action!('ready', form())).toBe('confirmed');
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]?.[0]).toBe(names.review);
+    },
+  );
+
   it('only the policy case has no worker or recipient; it cannot revoke a personal grant', async () => {
     current = { ...template, operation: 'ordinary-one-stage', targetLabel: null, workerLabel: null };
     expect((await page()).action).toBeDefined();

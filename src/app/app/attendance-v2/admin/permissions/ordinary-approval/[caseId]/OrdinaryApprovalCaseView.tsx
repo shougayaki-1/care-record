@@ -15,6 +15,8 @@ const operationLabel = {
   'attendance-view-own': '本人が自分の勤怠を閲覧する権限',
   'attendance-request-own-correction': '本人が自分の勤怠の訂正を申請する権限',
   'attendance-reopen': '他の職員の月締めを解除する権限',
+  'payroll-export-formal': '給与検証の正式出力権限',
+  'payroll-retrieve-output': '給与検証の出力取得権限',
   'ordinary-one-stage': '通常勤務を1段階で承認する設定',
 } as const;
 

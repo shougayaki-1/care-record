@@ -11,12 +11,13 @@ const status = z.strictObject({ status: z.enum(['denied', 'held', 'confirmed', '
 const ticket = z.strictObject({
   status: z.literal('ready'), stage: z.enum(['review', 'apply']), caseId: id, reviewId: id,
   operation: z.enum(['attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage',
-    'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen']),
+    'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen', 'payroll-export-formal', 'payroll-retrieve-output']),
   action: z.enum(['issue', 'revoke-grant']),
   scopeFrom: day, scopeUntil: day, validFrom: day, validUntil: day, expiresAt: z.iso.datetime({ offset: true }), canReauthenticateWithPassword: z.boolean(),
   officeLabel: label, workerLabel: label.nullable(), targetLabel: label.nullable(),
 }).refine(t => t.scopeFrom < t.scopeUntil && t.validFrom < t.validUntil
   && (t.stage === 'review' ? t.reviewId !== t.caseId : t.reviewId === t.caseId)
+  && (!t.operation.startsWith('payroll-') || t.action === 'revoke-grant')
   && (t.operation === 'ordinary-one-stage'
     ? t.action === 'issue' && t.workerLabel === null && t.targetLabel === null
     : t.workerLabel !== null && t.targetLabel !== null));
