@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
-import { Stack, Typography } from '@/components/ui/mui';
+import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { prepareCase, type Source, type PrepareOutcome } from '../additionalIdentityWeb';
-import { identityInboxPorts } from './identityTaskInboxPorts';
-import { identityTaskUrl, readIdentityTaskInbox } from './identityTaskInbox';
+import { identityInboxPorts, identityPagePorts } from './identityTaskInboxPorts';
+import { identityTaskUrl, identityTaskInboxPath, identityTaskPageUrl, parseIdentityTaskCursor, readIdentityTaskPage } from './identityTaskInbox';
 import { PrepareIdentityTask, type PrepareIdentityTaskAction } from './PrepareIdentityTask';
 
 export const dynamic = 'force-dynamic';
@@ -25,20 +25,33 @@ const preparePorts = {
   },
 };
 
-export default async function IdentityTasksPage() {
-  const current = await readIdentityTaskInbox(identityInboxPorts);
-  if (!current || !identityInboxPorts.permitted()) notFound();
+export default async function IdentityTasksPage({ searchParams }: Readonly<{
+  searchParams: Promise<{ after?: string | string[]; stage?: string | string[] }>;
+}>) {
+  if (!identityInboxPorts.permitted()) notFound();
+  const search = await searchParams;
+  const after = parseIdentityTaskCursor(search.after, search.stage);
+  const current = after === undefined ? null : await readIdentityTaskPage(identityPagePorts, after);
+  if (!identityInboxPorts.permitted()) notFound();
+  if (!current) {
+    if (after === null) notFound();
+    return <PageLayout><PageBody maxWidth={760}><PageHeader title="追加職員の担当案件" />
+      <Stack spacing={2}><Alert severity="warning">現在の担当案件を確認できません。最初のページから確認してください。</Alert>
+        <AppButton href={identityTaskInboxPath}>最初のページへ</AppButton>
+        <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton></Stack>
+    </PageBody></PageLayout>;
+  }
   return <PageLayout><PageBody maxWidth={760}>
     <PageHeader title="追加職員の担当案件" description="現在の作業先と担当権限に一致する受付済み案件だけを表示します。" />
     <Stack spacing={2}>
-      <Typography color="text.secondary">最大20件を確認できます。本人確認・雇用資料そのものはここには表示されません。</Typography>
+      <Typography color="text.secondary">1ページ最大20件。本人確認・雇用資料そのものはここには表示されません。</Typography>
       {current.tasks.map(card => {
         const workspacePin = current.workspace;
         const action: PrepareIdentityTaskAction = async (previous: PrepareOutcome, data: FormData) => {
           'use server';
           if (card.stage !== 'prepare' || previous.state !== 'idle' || data.getAll('intent').length !== 1 ||
               data.get('intent') !== 'prepare-case') return { state: 'unavailable' };
-          const refreshed = await readIdentityTaskInbox(identityInboxPorts);
+          const refreshed = await readIdentityTaskPage(identityPagePorts, after ?? null);
           if (!refreshed || refreshed.workspace !== workspacePin || !refreshed.tasks.some(t =>
             t.stage === 'prepare' && t.sourceId === card.sourceId && t.sourceVersion === card.sourceVersion)) return { state: 'unavailable' };
           const pinned = new FormData();
@@ -61,6 +74,9 @@ export default async function IdentityTasksPage() {
           </Stack>
         </PageSection>;
       })}
+      {!current.tasks.length ? <Alert severity="info">現在表示できる続きの案件はありません。</Alert> : null}
+      {current.next ? <AppButton href={identityTaskPageUrl(current.next)}>次の担当案件へ</AppButton> : null}
+      {after ? <AppButton variant="text" href={identityTaskInboxPath}>最初のページへ</AppButton> : null}
       <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
