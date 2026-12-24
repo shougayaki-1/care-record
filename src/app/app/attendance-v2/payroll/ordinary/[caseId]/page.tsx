@@ -7,6 +7,7 @@ import { ordinaryPayrollWeb } from '@/features/attendance-v2/ordinary-payroll/or
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { readSelfAttendanceActiveWorkspace } from '../../../me/readSelfAttendanceWorkspace';
 import { OrdinaryPayrollWorkspace, type PayrollActions } from './OrdinaryPayrollWorkspace';
+import { ordinaryTrialHandler } from './trial/ordinaryTrialPorts';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index:false,follow:false },referrer:'no-referrer' };
@@ -35,6 +36,8 @@ const web=ordinaryPayrollWeb({
 export default async function OrdinaryPayrollPage({params}:Readonly<{params:Promise<{caseId:string}>}>) {
   if (!permitted()) notFound();
   const {caseId}=await params;
+  // Check optional dual trial capability before the detail's final native read.
+  const trial=await ordinaryTrialHandler.read(caseId);
   const result=await web.read(caseId);
   if (result.view.status==='denied' || !permitted()) notFound();
   const pin='pin' in result ? result.pin : null;
@@ -46,7 +49,13 @@ export default async function OrdinaryPayrollPage({params}:Readonly<{params:Prom
     return web.dispatch(pin,operation,ids[operation],form);
   };
   const revision=`/app/attendance-v2/payroll/ordinary/${encodeURIComponent(caseId)}/revision`;
+  const canTrial=trial&&pin.workspace.organizationId===trial.workspace.organizationId
+    &&pin.workspace.actorId===trial.workspace.actorId&&pin.workspace.sessionId===trial.workspace.sessionId
+    &&pin.current.attendanceCloseVersion===trial.context.attendanceCloseVersion
+    &&pin.current.rateRevision===trial.context.rateRevision
+    &&JSON.stringify(pin.current.amount)===JSON.stringify(trial.context.current);
   return <OrdinaryPayrollWorkspace view={result.view} action={act}
+    trialHref={canTrial ? `/app/attendance-v2/payroll/ordinary/${encodeURIComponent(caseId)}/trial`:undefined}
     revisionHref={result.view.revisionAvailable ? revision : undefined}
     adjustmentHref={result.view.adjustmentAvailable ? `${revision}/adjustment` : undefined} />;
 }
