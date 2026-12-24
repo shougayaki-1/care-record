@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   callback: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
   getSession: vi.fn(),
   query: vi.fn(),
+  select: vi.fn(),
+  navigate: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/app' }));
 vi.mock('@/lib/supabase', () => ({ supabase: {
@@ -21,14 +23,15 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
   from: (table: string) => ({ select: () => ({ eq: () => table === 'profiles'
     ? { maybeSingle: () => mocks.query(table) } : mocks.query(table) }) }),
 } }));
-vi.mock('@/app/actions/user', () => ({ setLastOrganization: vi.fn() }));
+vi.mock('@/app/actions/user', () => ({ setLastOrganization: mocks.select }));
+vi.mock('./workspaceNavigation', () => ({ navigateWorkspace: mocks.navigate }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => <button>ログアウト</button> }));
 
 import { WorkspaceProvider, useWorkspace } from './WorkspaceContext';
 function Status() { return <div>{useWorkspace().status}</div>; }
 const session = { user: { id: 'user' } } as Session;
 
-beforeEach(() => { vi.useFakeTimers(); mocks.callback = null; mocks.getSession.mockReset(); mocks.query.mockReset(); });
+beforeEach(() => { vi.useFakeTimers(); mocks.callback = null; mocks.getSession.mockReset(); mocks.query.mockReset(); mocks.select.mockReset(); mocks.navigate.mockReset(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('workspace initialization', () => {
@@ -197,50 +200,193 @@ describe('workspace initialization', () => {
 
 });
 
-function NotificationReceiver() {
-  const { currentOrg, userId, refreshWorkspaceForNotification } = useWorkspace();
+function NotificationReceiver({ active = () => true }: {active?: () => boolean}) {
+  const { currentOrg, userId, selectWorkspaceForNotification, switchOrg, workspaceSelectionPending } = useWorkspace();
   const [result, setResult] = useState<boolean | null>(null);
   return <>
     <span>{currentOrg?.id}</span>
+    <span>{workspaceSelectionPending ? '保護画面を保留' : '保護画面を表示'}</span>
     <button onClick={() => {
-      if (userId && refreshWorkspaceForNotification) {
-        void refreshWorkspaceForNotification({ organizationId: 'destination', userId }).then(setResult);
+      if (userId && selectWorkspaceForNotification) {
+        void selectWorkspaceForNotification({ organizationId: 'destination', userId, link: '/app/reports', isActive: active }).then(setResult);
       }
     }}>通知の事業所を確認</button>
+    <button onClick={() => void switchOrg('manual')}>手動切替</button>
     <span>{result === null ? '復帰待ち' : result ? '確認済み' : '復帰可能'}</span>
   </>;
 }
 
 const sourceOrg = { role: 'owner', organizations: { id: 'source', name: 'Synthetic source' }, organization_member_roles: [] };
 const destinationOrg = { ...sourceOrg, organizations: { id: 'destination', name: 'Synthetic destination' } };
+const manualOrg = { ...sourceOrg, organizations: { id: 'manual', name: 'Synthetic manual' } };
+const success = { ok: true, data: { success: true } };
 
-it.each(['network', 'fallback', 'removed', 'actor-change', 'exact'])(
-  'keeps the notification mounted until matching authenticated selection is resolved: %s', async outcome => {
-    let finish!: (value: unknown) => void;
-    let initial = true;
-    mocks.getSession.mockResolvedValue({ data: { session: outcome === 'actor-change' ? { user: { id: 'other' } } : session }, error: null });
-    mocks.query.mockImplementation((table: string) => {
-      if (table === 'profiles') {
-        return Promise.resolve({ data: { last_organization_id: initial || outcome === 'fallback' ? 'source' : 'destination' }, error: null });
-      }
-      if (initial) return Promise.resolve({ data: [sourceOrg, destinationOrg], error: null });
-      return new Promise(resolve => { finish = resolve; });
+function selectionFixture() {
+  let persisted = 'source';
+  mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+  mocks.query.mockImplementation((table: string) => Promise.resolve({
+    data: table === 'profiles' ? { last_organization_id: persisted } : [sourceOrg, destinationOrg, manualOrg], error: null,
+  }));
+  mocks.select.mockImplementation(async (id: string) => { persisted = id; return success; });
+  return { select: (id:string) => { persisted = id; }, persisted: () => persisted };
+}
+async function initialize(active?: () => boolean) {
+  render(<WorkspaceProvider><NotificationReceiver active={active} /></WorkspaceProvider>);
+  await act(async () => { mocks.callback!('INITIAL_SESSION', session); await vi.advanceTimersByTimeAsync(0); });
+}
+async function openNotification() {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '通知の事業所を確認' })); });
+}
+
+it('keeps the notification header and protects old route state until authoritative selection and clean navigation', async () => {
+  const fixture = selectionFixture();
+  let write!: () => void;
+  mocks.select.mockImplementationOnce(() => new Promise(resolve => { write = () => { fixture.select('destination'); resolve(success); }; }));
+  await initialize();
+  await openNotification();
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('destination', 'user');
+  expect(screen.getByText('source')).toBeTruthy();
+  expect(screen.getByText('保護画面を保留')).toBeTruthy();
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  await act(async () => { write(); });
+  expect(screen.getByText('destination')).toBeTruthy();
+  expect(screen.getByText('保護画面を保留')).toBeTruthy();
+  expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app/reports');
+});
+
+it('reconciles a saved selector after notification dismissal, without navigating to the dismissed record or writing again', async () => {
+  const fixture = selectionFixture();
+  let active = true;
+  let write!: () => void;
+  mocks.select.mockImplementationOnce(() => new Promise(resolve => { write = () => {fixture.select('destination');resolve(success);}; }));
+  await initialize(() => active);
+  await openNotification();
+  active = false;
+  await act(async () => { write(); });
+  expect(fixture.persisted()).toBe('destination');
+  expect(screen.getByText('destination')).toBeTruthy();
+  expect(mocks.select).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
+  expect(screen.getByText('復帰可能')).toBeTruthy();
+});
+
+it('serializes a newer manual workspace intent after an already in-flight notification write', async () => {
+  const fixture = selectionFixture();
+  let write!: () => void;
+  mocks.select.mockImplementationOnce(() => new Promise(resolve => { write = () => {fixture.select('destination');resolve(success);}; }));
+  await initialize();
+  await openNotification();
+  await act(async () => fireEvent.click(screen.getByRole('button', {name:'手動切替'})));
+  expect(mocks.select).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('保護画面を保留')).toBeTruthy();
+  await act(async () => { write(); });
+  expect(mocks.select.mock.calls).toEqual([['destination','user'], ['manual','user']]);
+  expect(fixture.persisted()).toBe('manual');
+  expect(screen.getByText('manual')).toBeTruthy();
+  expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
+});
+
+it('keeps the verified old workspace and retry control when the write is denied', async () => {
+  selectionFixture();
+  mocks.select.mockResolvedValueOnce({ok:false,error:{code:'FORBIDDEN',message:'denied'}});
+  await initialize();
+  const button=screen.getByRole('button',{name:'通知の事業所を確認'});
+  await openNotification();
+  expect(screen.getByText('source')).toBeTruthy();
+  expect(screen.getByText('保護画面を表示')).toBeTruthy();
+  expect(screen.getByText('復帰可能')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'通知の事業所を確認'})).toBe(button);
+  expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+it('does not expose the old protected route or resend when a successful write cannot be read back', async () => {
+  selectionFixture();
+  await initialize();
+  mocks.query.mockResolvedValue({data:null,error:{code:'network'}});
+  await openNotification();
+  expect(screen.queryByText('source')).toBeNull();
+  expect(screen.getByText(/事業所の選択状態を確認できませんでした/)).toBeTruthy();
+  expect(mocks.select).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+it('refuses to issue a selection write when the actual browser session differs from the captured recipient', async () => {
+  selectionFixture();
+  await initialize();
+  mocks.getSession.mockResolvedValue({data:{session:{user:{id:'other-user'}}},error:null});
+  await openNotification();
+  expect(mocks.select).not.toHaveBeenCalled();
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  expect(screen.queryByText('source')).toBeNull();
+});
+
+it.each(['SIGNED_IN', 'TOKEN_REFRESHED'] as const)(
+  'reconciles an unresolved same-actor write across transient SIGNED_OUT then %s', async event => {
+    const fixture = selectionFixture();
+    let finish!: () => void;
+    mocks.select.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => { fixture.select('destination'); resolve(success); };
+    }));
+    await initialize();
+    await openNotification();
+    expect(mocks.select).toHaveBeenCalledExactlyOnceWith('destination','user');
+    await act(async () => {
+      mocks.callback!('SIGNED_OUT', null);
+      mocks.callback!(event, session);
+      await vi.advanceTimersByTimeAsync(0);
     });
-    render(<WorkspaceProvider><NotificationReceiver /></WorkspaceProvider>);
-    await act(async () => { mocks.callback!('INITIAL_SESSION', session); await vi.advanceTimersByTimeAsync(0); });
-    const button = screen.getByRole('button', { name: '通知の事業所を確認' });
-    initial = false;
-    await act(async () => { fireEvent.click(button); });
-    expect(screen.getByRole('button', { name: '通知の事業所を確認' })).toBe(button);
-    expect(screen.getByText('source')).toBeTruthy();
-    if (outcome !== 'actor-change') {
-      const response = outcome === 'network'
-        ? { data: null, error: { code: 'network' } }
-        : { data: outcome === 'removed' ? [sourceOrg] : [sourceOrg, destinationOrg], error: null };
-      await act(async () => { finish(response); });
-    }
-    expect(screen.getByRole('button', { name: '通知の事業所を確認' })).toBe(button);
-    expect(screen.getByText(outcome === 'exact' ? '確認済み' : '復帰可能')).toBeTruthy();
-    expect(screen.getByText(outcome === 'exact' ? 'destination' : 'source')).toBeTruthy();
+    expect(screen.queryByText('source')).toBeNull();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    await act(async () => { finish(); });
+    expect(fixture.persisted()).toBe('destination');
+    expect(mocks.select).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
+    expect(screen.queryByText('source')).toBeNull();
   },
 );
+
+it('keeps the protected body withheld across A→B→A while the prior actor write is unsettled', async () => {
+  const fixture = selectionFixture();
+  let finish!: () => void;
+  mocks.select.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => { fixture.select('destination'); resolve(success); };
+  }));
+  await initialize();
+  await openNotification();
+  const second = { user: { id: 'other' } } as Session;
+  mocks.getSession.mockResolvedValue({ data: { session: second }, error: null });
+  await act(async () => { mocks.callback!('SIGNED_IN', second); await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.queryByRole('button', { name: '手動切替' })).toBeNull();
+  expect(screen.queryByText('source')).toBeNull();
+  expect(mocks.select).toHaveBeenCalledTimes(1);
+  mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+  await act(async () => { mocks.callback!('SIGNED_IN', session); await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.queryByText('source')).toBeNull();
+  await act(async () => { finish(); });
+  expect(fixture.persisted()).toBe('destination');
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('destination','user');
+  expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
+  expect(screen.queryByText('source')).toBeNull();
+});
+
+it('keeps the old body hidden after auth reconciliation times out on an unsettled write', async () => {
+  const fixture = selectionFixture();
+  let finish!: () => void;
+  mocks.select.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => { fixture.select('destination'); resolve(success); };
+  }));
+  await initialize(); await openNotification();
+  await act(async () => {
+    mocks.callback!('SIGNED_OUT', null);
+    mocks.callback!('SIGNED_IN', session);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+  expect(screen.queryByText('source')).toBeNull();
+  expect(screen.getByText(/タイムアウト/)).toBeTruthy();
+  await act(async () => { finish(); });
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByRole('button', {name:'再試行'})));
+  expect(mocks.select).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
+});

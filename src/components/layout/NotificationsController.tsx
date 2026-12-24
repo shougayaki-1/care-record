@@ -4,7 +4,7 @@ import { readActionResult } from '@/utils/actionResult';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { markNotificationRead, setLastOrganization } from '@/app/actions/user';
+import { markNotificationRead } from '@/app/actions/user';
 import { NotificationsPopover } from '@/components/ui/NotificationsPopover';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { getNotificationLink, type NotificationItem } from '@/lib/notifications/model';
@@ -17,11 +17,11 @@ function getDestination(notification: NotificationItem): Destination | null {
   return link ? { link, organizationId: notification.organization_id ?? null } : null;
 }
 
-async function fetchRecentNotifications(): Promise<NotificationItem[]> {
+async function fetchRecentNotifications(userId: string): Promise<NotificationItem[]> {
   const { data, error } = await supabase.from('notifications')
-    .select('*').order('created_at', { ascending: false }).limit(20);
+    .select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(20);
   if (error) throw new Error('notification_fetch_failed');
-  return data ?? [];
+  return (data ?? []).filter(item => item.user_id === userId);
 }
 
 export const NotificationsController = React.memo(function NotificationsController({ anchorEl, onClose, onRead, refreshKey }: {
@@ -35,21 +35,25 @@ export const NotificationsController = React.memo(function NotificationsControll
   const [pendingId, setPendingId] = useState<string | null>(null);
   const attempt = useRef<{ key: symbol; userId: string | null } | null>(null);
   const router = useRouter();
-  const { currentOrg, userId, refreshWorkspaceForNotification } = useWorkspace();
+  const { currentOrg, userId, selectWorkspaceForNotification, workspaceSelectionPending } = useWorkspace();
   const receiver = useRef(userId);
   const failure = openFailure?.userId === userId ? openFailure : null;
   const retryTarget = failure?.retry;
   const notifications = notificationList?.userId === userId ? notificationList.rows : [];
   useLayoutEffect(() => { receiver.current = userId; }, [userId]);
+  useLayoutEffect(() => {
+    if (!anchorEl) attempt.current = null;
+    return () => { attempt.current = null; };
+  }, [anchorEl]);
 
   useEffect(() => {
-    if (!anchorEl) return;
+    if (!anchorEl || !userId) return;
     let cancelled = false;
     const fetchNotifications = async () => {
       setLoading(true);
       setListError(null);
       try {
-        const data = await fetchRecentNotifications();
+        const data = await fetchRecentNotifications(userId);
         if (!cancelled) setNotificationList({ userId, rows: data });
       } catch {
         if (!cancelled) setListError('通知を取得できませんでした。閉じてからもう一度お試しください。');
@@ -70,7 +74,7 @@ export const NotificationsController = React.memo(function NotificationsControll
   };
 
   const runOpen = async (id: string, notification?: NotificationItem, retry?: Destination) => {
-    if (!anchorEl || (attempt.current && attempt.current.userId === userId)) return;
+    if (!anchorEl || !userId || (attempt.current && attempt.current.userId === userId)) return;
     const operation = Symbol();
     attempt.current = { key: operation, userId };
     const active = () => attempt.current?.key === operation && receiver.current === userId;
@@ -81,7 +85,7 @@ export const NotificationsController = React.memo(function NotificationsControll
     let destination = retry ?? (notification && getDestination(notification)) ?? null;
     try {
       if (retry) {
-        const rows = await fetchRecentNotifications();
+        const rows = await fetchRecentNotifications(userId);
         if (!active()) return;
         setNotificationList({ userId, rows });
         const latest = rows.find(item => item.id === id);
@@ -110,13 +114,14 @@ export const NotificationsController = React.memo(function NotificationsControll
       }
       const organizationId = destination.organizationId;
       const changeWorkspace = Boolean(organizationId && organizationId !== currentOrg?.id);
-      if (organizationId && (changeWorkspace || retry)) {
-        if (!userId || !refreshWorkspaceForNotification) throw new Error('notification_workspace_unavailable');
-        await readActionResult(setLastOrganization(organizationId));
-        if (!active()) return;
-        if (!await refreshWorkspaceForNotification({ organizationId, userId })) {
-          throw new Error('notification_workspace_unavailable');
-        }
+      if (organizationId && (changeWorkspace || retry || workspaceSelectionPending)) {
+        if (!selectWorkspaceForNotification || !await selectWorkspaceForNotification({
+          organizationId, userId, link: destination.link, isActive: active,
+        })) throw new Error('notification_workspace_unavailable');
+        // A verified cross-workspace operation uses a clean document, rather
+        // than mounting the previous route with the new organization's state.
+        if (active()) handleClose();
+        return;
       }
       if (!active()) return;
       // This is only a navigation request; the destination decides whether
@@ -136,7 +141,7 @@ export const NotificationsController = React.memo(function NotificationsControll
   };
 
   return <NotificationsPopover anchorEl={anchorEl} onClose={handleClose} notifications={notifications}
-    loading={loading} error={readError ?? listError} pendingId={pendingId} onSelect={notification => void runOpen(notification.id, notification)}
+    loading={Boolean(userId) && loading} error={readError ?? listError} pendingId={pendingId} onSelect={notification => void runOpen(notification.id, notification)}
     openFailed={Boolean(failure)} onRetryOpen={failure && retryTarget
       ? () => { void runOpen(failure.id, undefined, retryTarget); } : undefined} />;
 });
