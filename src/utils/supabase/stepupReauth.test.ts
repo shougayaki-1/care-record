@@ -26,7 +26,7 @@ vi.mock('@/utils/supabase/auth', () => ({
   getAuthedUser: vi.fn(),
 }));
 
-import { completeStepUpReauth } from './stepupReauth';
+import { beginStepUpReauth, completeStepUpReauth } from './stepupReauth';
 
 describe('completeStepUpReauth', () => {
   it('rejects when the challenge nonce is unknown, expired, or already consumed', async () => {
@@ -66,3 +66,14 @@ describe('completeStepUpReauth', () => {
     expect(result.token.length).toBeGreaterThan(0);
   });
 });
+
+it.each(['attendance_v2_identity_setup_decision', 'attendance_v2_privilege_decision',
+  'attendance_v2_identity_onboarding_review', 'attendance_v2_identity_onboarding_register',
+  'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register', 'attendance_v2_setup_mode_decision',
+  'attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision'] as const)(
+  'does not start unbound provider step-up for %s', async purpose => {
+    mocks.createSessionClient.mockClear();
+    await expect(beginStepUpReauth(purpose, 'google')).rejects.toThrow('不正');
+    expect(mocks.createSessionClient).not.toHaveBeenCalled();
+  },
+);

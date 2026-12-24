@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(43);
+select plan(45);
 
 create function pg_temp.vi(i int) returns uuid language sql immutable
 as $$select ('15100000-7800-4000-8000-'||pg_catalog.lpad(i::text,12,'0'))::uuid$$;
@@ -201,8 +201,16 @@ values('account',pg_temp.vi(197),pg_temp.vi(5),pg_temp.vi(55),pg_temp.vi(12),'ap
 select throws_ok($$select pg_temp.vchange(137,165,'issue','grant',12,14,true,
   'attendance-approve','other',pg_temp.vevent(141))$$,'23514','attendance privilege transition unavailable',
   'a current person with a stale stored responsible issuer pin cannot issue');
-select throws_ok($$truncate table private.attendance_v2_privilege_events$$,'55000',
-  'attendance privilege evidence is append-only','the private history also rejects accidental truncate');
+-- 218 references the ledger: ordinary TRUNCATE stops at the foreign key.
+-- CASCADE reaches the ledger's append-only trigger and is still denied.
+create temp table privilege_events_before_truncate as
+  select count(*) as event_count from private.attendance_v2_privilege_events;
+select throws_ok($$truncate table private.attendance_v2_privilege_events$$,'0A000',
+  'cannot truncate a table referenced in a foreign key constraint','the dependent identity evidence blocks an ordinary truncate');
+select throws_ok($$truncate table private.attendance_v2_privilege_events cascade$$,'55000',
+  'attendance privilege evidence is append-only','the private history still rejects a cascading truncate');
+select is((select count(*) from private.attendance_v2_privilege_events),
+  (select event_count from privilege_events_before_truncate),'both denied attempts preserve the private event history');
 -- Same JST calendar day, different elapsed approval instant. The
 -- resolved permission must follow the captured clock, not reevaluate now.
 create function pg_temp.vprevious_clock(p_time time) returns timestamptz language sql stable

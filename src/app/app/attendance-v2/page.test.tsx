@@ -6,9 +6,17 @@ import AttendanceV2EntryPage from './page';
 
 const fake=vi.hoisted(()=>({
   entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
+  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),
 }));
+const syntheticId=(n:number)=>'21400000-5000-4000-8000-'+String(n).padStart(12,'0');
 vi.mock('./readAuthorizedEntry',()=>({ readAuthorizedAttendanceV2Entry:fake.entry }));
 vi.mock('next/navigation',()=>({ notFound:fake.notFound }));
+vi.mock('./initial-reviews/manualInitialReviewPorts',()=>({
+  manualInitialReviewPorts: { permitted:()=>true,readWorkspace:fake.reviewWorkspace },
+}));
+vi.mock('./me/manual/manualOwnEntryPorts',()=>({
+  manualOwnEntryPorts: { permitted:()=>true,readWorkspace:fake.manualWorkspace,readDay:fake.readManualDay },
+}));
 
 async function renderEntry() {
   const element=await AttendanceV2EntryPage();
@@ -19,6 +27,8 @@ describe('V2 navigation entry render',()=>{
   beforeEach(()=>{
     vi.resetAllMocks();
     fake.notFound.mockImplementation(()=>{ throw new Error('synthetic notFound'); });
+    fake.reviewWorkspace.mockResolvedValue(null);
+    fake.manualWorkspace.mockResolvedValue(null);
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
   });
   afterEach(()=>vi.unstubAllEnvs());
@@ -27,6 +37,8 @@ describe('V2 navigation entry render',()=>{
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
     expect(fake.entry).not.toHaveBeenCalled();
+    expect(fake.reviewWorkspace).not.toHaveBeenCalled();
+    expect(fake.manualWorkspace).not.toHaveBeenCalled();
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
     fake.entry.mockResolvedValue({ kind:'hidden' });
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
@@ -51,6 +63,16 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/compare');
     expect(html).not.toContain('href="/app/attendance-v2/payroll');
     expect(html).not.toContain('href="/app/attendance-v2/export');
+  });
+  it('links the fixed own-entry route only after the real day resolver admits it',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.manualWorkspace.mockResolvedValue({organizationId:syntheticId(1),actorId:syntheticId(2),sessionId:syntheticId(3)});
+    fake.readManualDay.mockImplementation(async ({workDate}:{workDate:string})=>({
+      status:'ready',workDate,modeVersion:1,grantVersion:2,bindingVersion:3,selectionRevision:4,selectionHeadVersion:5,
+    }));
+    const html=await renderEntry();
+    expect(html).toMatch(/<a[^>]*href="\/app\/attendance-v2\/me\/manual"/u);
+    expect(html).not.toContain('href="/app/attendance-v2/me"');
   });
   it('grant to see a comparison explanation never links the current schedule',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:false,selfComparison:true,settings:'unavailable' });
