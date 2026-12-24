@@ -3614,6 +3614,10 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_v2_additional_identity_tasks: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_identity_onboarding: {
         Args: { p_organization_id: string; p_purpose: string }
         Returns: Json

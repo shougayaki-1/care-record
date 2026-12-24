@@ -21,8 +21,13 @@
   "git": {
     "deploymentEnabled": {
       "dots/payroll-individual-revoke-234": false,
+    "dots/integrate-v2-ordinary-setup-20261224": false,
       "dots/integrate-v1-workflow-four-20261224": false,
       "dots/integrate-v2-ordinary-revision-four-20261224": false,
+      "dots/issue-509-normal-identity-registration": false,
+      "dots/issue-510-normal-initial-submit-grant": false,
+      "dots/issue-510-normal-payroll-setup": false,
+      "dots/issue-509-ordinary-identity-inbox": false,
       "dots/v1-534-client-settings-list-return": false,
       "dots/issue-330-require-statistics-month": false,
       "dots/wf09-wf10-v1-backup-notifications": false,
