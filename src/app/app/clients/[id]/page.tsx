@@ -16,6 +16,7 @@ import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import PersonIcon from '@mui/icons-material/Person';
 
+import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -425,7 +426,9 @@ export default function ClientSettingsPage() {
         <PageLayout>
             <Box sx={{ p: { xs: 1.5, sm: 2 }, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
                 <Stack direction="row" alignItems="center" spacing={2} mb={2}>
-                    <IconButton onClick={() => router.back()}><ArrowBackIcon /></IconButton>
+                    <IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る">
+                        <ArrowBackIcon />
+                    </IconButton>
                     <Box sx={{ minWidth: 0 }}>
                         <Typography variant="caption" color="text.secondary">利用者設定</Typography>
                         <Typography variant="h5" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{clientName} 様</Typography>

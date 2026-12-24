@@ -35,9 +35,12 @@ export async function acceptCurrentTerms() {
   });
 }
 
-export async function setLastOrganization(organizationId: string) {
+export async function setLastOrganization(organizationId: string, expectedUserId?: string) {
   return withActionResult('setLastOrganization', async () => {
       const { id: userId } = await getAuthedUser();
+      if (expectedUserId !== undefined && userId !== expectedUserId) {
+        throw new ExpectedActionError('FORBIDDEN', '事業所の選択主体を確認できません');
+      }
       const sessionClient = await createSessionClient();
       const { data: member, error: memberError } = await sessionClient.from('organization_members').select('id').eq('organization_id', organizationId).eq('user_id', userId).maybeSingle();
       if (memberError) throw sanitizeDbError(memberError, 'action.user.membership');

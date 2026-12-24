@@ -15,8 +15,15 @@ function ports() {
   return {
     permitted: vi.fn(() => true),
     readWorkspace: vi.fn(async () => workspace as typeof workspace | null),
-    readAdmission: vi.fn(async (_org: string, _periodStart?: string) => admission as unknown),
-    readMonth: vi.fn(async (_request: unknown) => response as unknown),
+    readAdmission: vi.fn(async (org: string, periodStart?: string) => {
+      void org;
+      void periodStart;
+      return admission as unknown;
+    }),
+    readMonth: vi.fn(async (request: unknown) => {
+      void request;
+      return response as unknown;
+    }),
   };
 }
 
