@@ -3210,6 +3210,16 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_schedule: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_proof: string
+          p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
       confirm_mcp_master_edit: { Args: { p_proposal: string }; Returns: Json }
       confirm_mcp_record_edit: { Args: { p_proposal: string }; Returns: Json }
       confirm_mcp_report_transition: {
@@ -3849,6 +3859,16 @@ export type Database = {
         Args: { p_items: Json; p_organization_id: string }
         Returns: Json
       }
+      propose_attendance_v2_schedule: {
+        Args: {
+          p_expected_previous?: string
+          p_grant_version: number
+          p_organization_id: string
+          p_source_pin: string
+          p_work_date: string
+        }
+        Returns: string
+      }
       propose_mcp_shift_change: {
         Args: {
           p_end: string
@@ -3941,9 +3961,27 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_own_confirmed_schedule: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_own_correction_admission: {
         Args: { p_organization_id: string }
         Returns: boolean
+      }
+      read_attendance_v2_own_current_schedule: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
       }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }
@@ -3951,6 +3989,14 @@ export type Database = {
       }
       read_attendance_v2_privilege_bootstrap_setup: {
         Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_schedule_admission: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_schedule_day: {
+        Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
       read_attendance_v2_self_actual_source_day: {
