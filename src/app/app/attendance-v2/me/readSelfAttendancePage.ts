@@ -6,7 +6,8 @@ import {
   type SelfAttendanceSourceSnapshot,
 } from '@/features/attendance-v2/self-service/projectSelfAttendanceView';
 import type { SelfAttendanceView } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
-import { resolveSelfAttendanceMonth, type SelfAttendanceMonth } from './selfAttendanceMonth';
+import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay, type SelfAttendanceMonth } from './selfAttendanceMonth';
+import type { AttendanceV2ActualSourceDayResult } from '@/features/attendance-v2/actual-source/selfActualSourceDay';
 
 type Request = SelfAttendanceProjectionInput['request'];
 type Decision = Extract<NonNullable<SelfAttendanceProjectionInput['decision']>, { state: 'authorized_self_read' }>;
@@ -41,6 +42,8 @@ export type SelfAttendancePageReads = Readonly<{
   resolveCurrentSelfScope: () => Promise<CurrentSelfAttendanceScope | null>;
   readScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<ScopedSnapshot | null>;
   recheckScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<CurrentReceipt | null>;
+  readScopedActualSourceDay?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<AttendanceV2ActualSourceDayResult | null>;
+  readScopedManualDayEntry?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<'ready' | 'submitted' | null>;
 }>;
 
 type SourceReady = Extract<SelfAttendanceView, { state: 'ready' }>;
@@ -49,9 +52,14 @@ type ReadyWithoutFormalTotals = Omit<SourceReady, 'attendance'> & Readonly<{
   requiredApprovalsUnverified?: true;
 }>;
 type VisibleView = ReadyWithoutFormalTotals | Readonly<{ state: 'failed' }>;
+export type SelfSourceDayDisplay = Readonly<{ state: 'choose' }> | Readonly<{
+  state: 'unconfirmed-source' | 'unconfirmed-approvals' | 'manual-ready' | 'manual-submitted';
+  workDate: string;
+}>;
+
 export type SelfAttendancePageResult =
   | Readonly<{ state: 'unavailable' }>
-  | Readonly<{ state: 'visible'; month: SelfAttendanceMonth; view: VisibleView }>;
+  | Readonly<{ state: 'visible'; month: SelfAttendanceMonth; view: VisibleView; sourceDay?: SelfSourceDayDisplay }>;
 
 const unavailable = { state: 'unavailable' } as const;
 
@@ -93,9 +101,12 @@ export async function readSelfAttendancePage(
   queryMonth: string | string[] | undefined,
   now: Date,
   reads: SelfAttendancePageReads,
+  sourceDate?: string | string[],
 ): Promise<SelfAttendancePageResult> {
   const month = resolveSelfAttendanceMonth(queryMonth, now);
   if (!month) return unavailable;
+  const workDate = resolveSelfAttendanceSourceDay(sourceDate, month.period);
+  if (sourceDate !== undefined && (!workDate || !reads.readScopedActualSourceDay)) return unavailable;
   try {
     const binding = snapshotBinding(await reads.resolveCurrentSelfScope());
     if (!binding) return unavailable;
@@ -110,6 +121,26 @@ export async function readSelfAttendancePage(
     if (!sameBinding(response.binding, binding) || !version(response.snapshotVersion) || !version(response.headVersion) ||
       !response.snapshot || !samePeriod(response.snapshot.period, period) ||
       !exactScope(response.snapshot.scope, binding.scope)) return unavailable;
+
+    // A normal month visit performs no additional source read. An explicitly
+    // selected day never changes the approved month total or reads another person.
+    let sourceDay: SelfSourceDayDisplay | undefined;
+    if (workDate && reads.readScopedActualSourceDay) {
+      const observed = await reads.readScopedActualSourceDay(binding, workDate);
+      if (!observed) return unavailable;
+      // The approved day adapter has no formal-positive result. Discard all
+      // comparison receipts, even if they contain approved V1 visits.
+      const manualStatus = observed.status === 'held' && observed.reason === 'source-not-connected'
+        ? await reads.readScopedManualDayEntry?.(binding, workDate) : null;
+      sourceDay = {
+        state: manualStatus === 'ready' ? 'manual-ready' : manualStatus === 'submitted' ? 'manual-submitted' :
+          observed.status === 'held' && observed.reason === 'attendance-approvals-unattested'
+            ? 'unconfirmed-approvals' : 'unconfirmed-source',
+        workDate,
+      };
+    } else if (reads.readScopedActualSourceDay) {
+      sourceDay = { state: 'choose' };
+    }
 
     // Do not return a view after a scope, feature, permission, or source-head change.
     const receipt = await reads.recheckScopedPeriod(binding, period);
@@ -135,7 +166,7 @@ export async function readSelfAttendancePage(
     const safeView: ReadyWithoutFormalTotals = view.attendance.state === 'current'
       ? { ...view, attendance: { state: 'unavailable' }, requiredApprovalsUnverified: true }
       : { ...view, attendance: view.attendance };
-    return { state: 'visible', month, view: safeView };
+    return { state: 'visible', month, view: safeView, ...(sourceDay ? { sourceDay } : {}) };
   } catch {
     return unavailable;
   }

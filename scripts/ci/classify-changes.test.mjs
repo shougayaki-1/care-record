@@ -38,6 +38,39 @@ test('migration changes run database and critical E2E checks', () => {
   assert.equal(result.e2eCritical, true);
 });
 
+test('ready payroll migrations require both browser matrices and dependency audit', () => {
+  for (const path of [
+    'supabase/migrations/20261222000230_attendance_v2_ordinary_payroll.sql',
+    './supabase/migrations/20261222000231_attendance_v2_ordinary_payroll_setup.sql',
+    'supabase/migrations/20261222000232_payroll.sql',
+  ]) {
+    for (const opts of [{ draft: false }, undefined]) {
+      const result = classifyFiles([path], 'pull_request', opts);
+      for (const check of ['core', 'database', 'databaseUpgrade', 'ui', 'transport', 'e2eAll', 'dependencies']) {
+        assert.equal(result[check], true, `${path}: ${check}`);
+      }
+      assert.equal(result.e2eCritical, false);
+    }
+    for (const result of [classifyFiles([path], 'pull_request', { draft: true }), classifyFiles([path], 'push')]) {
+      assert.equal(result.e2eAll, false);
+      assert.equal(result.dependencies, false);
+      assert.equal(result.databaseUpgrade, true);
+      assert.equal(result.e2eCritical, true);
+    }
+  }
+});
+
+test('only standard payroll migration paths escalate a ready PR', () => {
+  for (const path of ['docs/payroll.sql', 'supabase/tests/payroll.test.sql',
+    'supabase/migrations/20261222000230_payroll_backup/readme.sql',
+    'supabase/migrations/20261222000230_notpayroll.sql',
+    'supabase/migrations/20261222000230_payroll.sql.bak']) {
+    const result = classifyFiles([path], 'pull_request', { draft: false });
+    assert.equal(result.e2eAll, false, path);
+    assert.equal(result.dependencies, false, path);
+  }
+});
+
 test('auth and data action changes also run database checks', () => {
   const result = classifyFiles(['src/app/actions/clients.ts'], 'pull_request');
   assert.equal(result.database, true);
@@ -215,12 +248,12 @@ test('the Ready event selects the same mandatory checks after the merge candidat
 
   const eventPath = join(cwd, 'event.json');
   const entry = realpathSync(fileURLToPath(new URL('./classify-changes.mjs', import.meta.url)));
-  function scope(action, draft, merge) {
+  function scope(action, draft, merge, headSha = head) {
     const outputPath = join(cwd, action + '.txt');
     git('checkout', '-q', '--detach', merge);
     writeFileSync(eventPath, JSON.stringify({
       action,
-      pull_request: { draft, base: { sha: base }, head: { sha: head }, merge_commit_sha: merge },
+      pull_request: { draft, base: { sha: base }, head: { sha: headSha }, merge_commit_sha: merge },
     }));
     execFileSync(process.execPath, [entry], { cwd, env: {
       ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath,
@@ -234,4 +267,20 @@ test('the Ready event selects the same mandatory checks after the merge candidat
   for (const selected of ['core', 'database', 'databaseUpgrade', 'e2eCritical', 'secretScan']) {
     assert.match(ready, new RegExp('^' + selected + '=true$', 'm'), selected);
   }
+
+  git('checkout', '-q', '--detach', head);
+  const payroll = 'supabase/migrations/20261221000001_ordinary_payroll.sql';
+  writeFileSync(join(cwd, payroll), '-- Path-only payroll migration fixture.\n');
+  git('add', payroll);
+  git('commit', '-qm', 'Synthetic payroll migration change');
+  const payrollHead = git('rev-parse', 'HEAD');
+  const payrollTree = git('rev-parse', 'HEAD^{tree}');
+  const payrollMerge = git('commit-tree', payrollTree, '-p', base, '-p', payrollHead, '-m', 'Payroll candidate');
+  const payrollDraft = scope('synchronize', true, payrollMerge, payrollHead);
+  const payrollReady = scope('ready_for_review', false, payrollMerge, payrollHead);
+  assert.match(payrollDraft, /^e2eAll=false$/m);
+  assert.match(payrollDraft, /^dependencies=false$/m);
+  assert.match(payrollReady, /^e2eAll=true$/m);
+  assert.match(payrollReady, /^dependencies=true$/m);
+  assert.match(payrollReady, /^databaseUpgrade=true$/m);
 });

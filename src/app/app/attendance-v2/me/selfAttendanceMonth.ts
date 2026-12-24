@@ -48,3 +48,11 @@ export function resolveSelfAttendanceMonth(
     nextMonth: monthNumber === 12 ? monthText(year + 1, 1) : monthText(year, monthNumber + 1),
   };
 }
+
+/** Accept a single real JST date in the already selected civil month.
+ * The backend also needs a representable next day for its exclusive end. */
+export function resolveSelfAttendanceSourceDay(input: unknown, period: DateRange): string | null {
+  if (typeof input !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input) ||
+      input < period.startDate || input > period.endDate || input > '9999-12-30') return null;
+  return input;
+}

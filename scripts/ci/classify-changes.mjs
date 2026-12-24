@@ -12,6 +12,7 @@ const authAndDataPath = /^(src\/app\/auth\/|src\/app\/actions\/|src\/lib\/supaba
 const migrationPath = /^supabase\/migrations\/[^/]+\.sql$/;
 const uiPath = /^(\.storybook\/|src\/components\/|src\/.*\.(stories|story)\.[^/]+$|vitest\.config\.[^/]+$)/;
 const testPath = /^tests\//;
+const payrollMigrationPath = /^supabase\/migrations\/\d{14}_(?:[^/]+[_-])?payroll(?:[_-][^/]+)?\.sql$/;
 const dependencyPath = /^(package\.json|package-lock\.json)$/;
 const unitTestPath = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const ciInfrastructurePath = /^(\.github\/(workflows\/ci(?:-mobile-e2e)?\.yml|actions\/)|scripts\/ci\/|scripts\/e2e\/|playwright\.config\.[^/]+$)/;
@@ -28,7 +29,7 @@ const featureSuites = [
     ['tests/admin-features.spec.ts', 'tests/integration-flow.spec.ts']],
 ];
 
-export function classifyFiles(paths, eventName) {
+export function classifyFiles(paths, eventName, { draft = false } = {}) {
   if (eventName === 'schedule') {
     return {
       core: true,
@@ -68,7 +69,11 @@ export function classifyFiles(paths, eventName) {
   const infrastructure = runtimePaths.some(path => ciInfrastructurePath.test(path));
   const database = infrastructure || runtimePaths.some(path => dbPath.test(path) || authAndDataPath.test(path));
   const databaseUpgrade = infrastructure || runtimePaths.some(path => migrationPath.test(path) || /^scripts\/db\/(check-upgrade-fixture\.mjs|upgrade-fixture-.*\.sql)$/.test(path));
-  const dependencies = changedPaths.some(path => dependencyPath.test(path));
+  // Require both full browser matrices and dependency audit for a payroll
+  // migration before merge. A Draft keeps the usual path-based fast checks.
+  const payrollSchemaReview = eventName === 'pull_request' && draft !== true
+    && changedPaths.some(path => payrollMigrationPath.test(path));
+  const dependencies = payrollSchemaReview || changedPaths.some(path => dependencyPath.test(path));
   const ui = infrastructure || dependencies || runtimePaths.some(path => browserDependencyPath.test(path))
     || changedPaths.some(path => uiPath.test(path) && !unitTestPath.test(path));
   const transport = infrastructure || dependencies || runtimePaths.some(path => transportPath.test(path));
@@ -100,12 +105,9 @@ export function classifyFiles(paths, eventName) {
   };
 }
 
-function changedPathsForEvent() {
-  const eventName = process.env.GITHUB_EVENT_NAME;
-  if (eventName === 'schedule') return [];
-  if (eventName === 'workflow_dispatch') return [];
+function changedPathsForEvent(eventName, event) {
+  if (eventName === 'schedule' || eventName === 'workflow_dispatch') return [];
 
-  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const baseSha = eventName === 'pull_request'
     ? event.pull_request?.base?.sha
     : event.before;
@@ -123,7 +125,10 @@ function changedPathsForEvent() {
 }
 
 if (process.env.GITHUB_OUTPUT && process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const result = classifyFiles(changedPathsForEvent(), process.env.GITHUB_EVENT_NAME);
+  const eventName = process.env.GITHUB_EVENT_NAME;
+  const event = eventName === 'schedule' || eventName === 'workflow_dispatch' ? {}
+    : JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+  const result = classifyFiles(changedPathsForEvent(eventName, event), eventName, { draft: event.pull_request?.draft });
   const output = Object.entries(result).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join('\n');
   appendFileSync(process.env.GITHUB_OUTPUT, `${output}\n`);
   process.stdout.write(`${output}\n`);

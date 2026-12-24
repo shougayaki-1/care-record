@@ -24,6 +24,7 @@ vi.mock('next/navigation', () => ({ notFound: fakes.notFound }));
 const organizationId = 'f0000001-0000-4000-8000-000000000001';
 const actorId = 'f0000001-0000-4000-8000-000000000002';
 const staffId = 'f0000001-0000-4000-8000-000000000003';
+const sessionId = 'f0000001-0000-4000-8000-000000000033';
 const unrelated = 'f0000001-0000-4000-8000-000000000004';
 const period = { startDate: '2028-02-01', endDate: '2028-02-29' };
 const scope = { tenantId: organizationId, organizationId, staffId };
@@ -55,7 +56,7 @@ const props = () => ({ searchParams: Promise.resolve({ month: '2028-02', organiz
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'true');
-  fakes.auth.mockResolvedValue({ id: actorId, sessionId: 'synthetic-session-only' });
+  fakes.auth.mockResolvedValue({ id: actorId, sessionId });
   fakes.createSession.mockResolvedValue({ from: fakes.from, rpc: fakes.rpc });
   fakes.from.mockReturnValue({ select: fakes.select });
   fakes.select.mockReturnValue({ eq: fakes.eq });
@@ -127,4 +128,70 @@ describe('native MY attendance route through the application adapters; only sess
     expect(screen.queryByText('0時間0分')).toBeNull();
     expect(fakes.rpc).toHaveBeenCalledTimes(3);
   });
+
+  it('uses both actual day-adapter reads but shows no V1 evidence, hours or zero in the authenticated view', async () => {
+    const date = '2028-02-29';
+    const observation = {
+      ...admission, workDate: date, status: 'held', reason: 'attendance-approvals-unattested',
+      identityVersions: { employer: 1, staff: 2, employment: 3, assignment: 4, account: 5, authority: 6,
+        authorizationDate: date, incident: null, dayIncident: null },
+      officeBindingVersion: 7,
+      selection: { status: 'configured', sourceSelection: 'care_records', selectionRevision: 8, headVersion: 9,
+        from: '2028-02-01', until: '2028-03-01' },
+      v1CareEvidence: { visits: [], holdsVisitEvidence: false, unversionedInternalCanNotBeVerified: true },
+    };
+    const { mode, projection, ...day } = observation;
+    void mode;
+    void projection;
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: day, error: null })
+      .mockResolvedValueOnce({ data: day, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date, staffId: unrelated }) });
+    render(result);
+    const payload = { p_organization_id: organizationId, p_work_date: date,
+      p_mode_version: admission.modeVersion, p_grant_version: admission.grantVersion };
+    expect(fakes.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_self_actual_source_day'))
+      .toEqual([['read_attendance_v2_self_actual_source_day', payload], ['read_attendance_v2_self_actual_source_day', payload]]);
+    expect(fakes.rpc.mock.lastCall?.[0]).toBe('read_attendance_v2_self_month_heads');
+    expect(screen.getByText(/すべての勤務について必要な承認を確認できない/)).toBeTruthy();
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    for (const field of ['v1CareEvidence', 'identityVersions', 'selectionRevision', sessionId, staffId]) {
+      expect(JSON.stringify(result.props)).not.toContain(field);
+    }
+  });
+
+  it.each(['ready', 'denied', 'submitted'] as const)(
+    'offers initial manual entry only after a ready selected-day response, never a %s response', async manual => {
+      const date = '2028-02-29';
+      const day = { ...scope, actorId, workDate: date, modeVersion: admission.modeVersion, grantVersion: admission.grantVersion,
+        status: 'held', reason: 'source-not-connected', officeBindingVersion: 4,
+        identityVersions: { employer: 1, staff: 2, employment: 3, assignment: 4, account: 5, authority: 6,
+          authorizationDate: date, incident: null, dayIncident: null },
+        selection: { status: 'configured', sourceSelection: 'manual', selectionRevision: 8, headVersion: 9,
+          from: '2028-02-01', until: '2028-03-01' },
+      };
+      const { tenantId, ...exactDay } = day;
+      void tenantId;
+      fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+        .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+        .mockResolvedValueOnce({ data: exactDay, error: null })
+        .mockResolvedValueOnce({ data: exactDay, error: null })
+        .mockResolvedValueOnce({ data: manual === 'ready' ? { status: 'ready', workDate: date, modeVersion: 26, grantVersion: 19,
+          bindingVersion: 32, selectionRevision: 8, selectionHeadVersion: 9 } : manual === 'submitted' ? { status: manual, workDate: date }
+          : { status: manual }, error: null })
+        .mockResolvedValueOnce({ data: facts, error: null });
+      const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date }) });
+      render(result);
+      const link = screen.queryByRole('link', { name: 'この日の勤務を手入力' });
+      if (manual === 'ready') expect(link?.getAttribute('href')).toBe(`/app/attendance-v2/me/manual/${date}`);
+      else expect(link).toBeNull();
+      expect(fakes.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_manual_initial_day')).toEqual([
+        ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: date }],
+      ]);
+      expect(fakes.rpc.mock.lastCall?.[0]).toBe('read_attendance_v2_self_month_heads');
+      expect(JSON.stringify(result.props)).not.toMatch(/selectionHeadVersion|bindingVersion|grantVersion/);
+    },
+  );
 });

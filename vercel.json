@@ -21,6 +21,11 @@
   "git": {
     "deploymentEnabled": {
       "dots/issue-330-require-statistics-month": false,
+      "dots/attendance-v2-ordinary-flow": false,
+      "dots/attendance-v2-own-initial-submit": false,
+      "dots/attendance-v2-office-source-ui": false,
+      "dots/attendance-v2-initial-setup": false,
+      "dots/issue-510-office-settings-authority": false,
       "dots/integrate-care-record-correction-closing-payroll-20261223": false,
       "dots/issue-291-v2-correction-catalog-acl": false,
       "dots/issue-292-closing-read-clean": false,

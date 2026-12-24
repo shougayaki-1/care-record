@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readSelfAttendanceWorkspace } from './readSelfAttendanceWorkspace';
+import { readSelfAttendanceActiveWorkspace, readSelfAttendanceWorkspace } from './readSelfAttendanceWorkspace';
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: mocks.actor, createSess
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.actor.mockResolvedValue({ id: 'synthetic-self' });
+  mocks.actor.mockResolvedValue({ id: 'synthetic-self', sessionId: 'synthetic-session' });
   mocks.sessionClient.mockResolvedValue({ from: mocks.from });
   mocks.from.mockReturnValue({ select: mocks.select });
   mocks.select.mockReturnValue({ eq: mocks.eq });
@@ -42,4 +42,15 @@ describe('readSelfAttendanceWorkspace', () => {
     expect(await readSelfAttendanceWorkspace()).toBeNull();
     expect(await readSelfAttendanceWorkspace()).toBeNull();
   });
+
+  it('uses the active session internally without changing the old selector projection', async () => {
+    expect(await readSelfAttendanceActiveWorkspace()).toEqual({
+      actorId: 'synthetic-self', organizationId: 'synthetic-org', sessionId: 'synthetic-session',
+    });
+    mocks.actor.mockResolvedValueOnce({ id: 'synthetic-self', sessionId: '' });
+    mocks.sessionClient.mockClear();
+    expect(await readSelfAttendanceActiveWorkspace()).toBeNull();
+    expect(mocks.sessionClient).not.toHaveBeenCalled();
+  });
+
 });
