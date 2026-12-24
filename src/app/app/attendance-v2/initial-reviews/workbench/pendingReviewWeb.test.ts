@@ -55,19 +55,26 @@ describe('pending review workbench',()=>{
   it.each(['actorId','organizationId','sessionId'] as const)('rejects a root month if %s changes while legacy reads finish',async key=>{
     const p=ports();let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
     const result=readPendingReviewEntry(p,now,legacy);
-    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(2));
-    expect(p.readWorkspace).toHaveBeenCalledTimes(2);
+    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(1));
+    expect(p.readWorkspace).toHaveBeenCalledTimes(1);
     p.readWorkspace.mockResolvedValue({...w,[key]:'other'});finish();
     expect(await result).toBeNull();
   });
   it('keeps a stable root admission without extra native probes and drops it on late OFF',async()=>{
     const p=ports();let finish:()=>void=()=>{};let legacy=new Promise<void>(resolve=>{finish=resolve;});
     let result=readPendingReviewEntry(p,now,legacy);
-    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(2));
-    finish();expect(await result).toBe('2026-06');expect(p.readWorkspace).toHaveBeenCalledTimes(3);
+    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(1));
+    finish();expect(await result).toBe('2026-06');expect(p.readEntry).toHaveBeenCalledTimes(2);expect(p.readWorkspace).toHaveBeenCalledTimes(3);
     const off=ports();legacy=new Promise<void>(resolve=>{finish=resolve;});
     result=readPendingReviewEntry(off,now,legacy);
-    await vi.waitFor(()=>expect(off.readEntry).toHaveBeenCalledTimes(2));
+    await vi.waitFor(()=>expect(off.readEntry).toHaveBeenCalledTimes(1));
     off.permitted.mockReturnValue(false);finish();expect(await result).toBeNull();
+  });
+  it.each([null,{status:'ready',month:'2026-05'}])('rechecks same-scope native admission after the root barrier: %s',async(next)=>{
+    const p=ports();let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
+    const result=readPendingReviewEntry(p,now,legacy);
+    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(1));
+    p.readEntry.mockResolvedValue(next);finish();
+    expect(await result).toBeNull();expect(p.readEntry).toHaveBeenCalledTimes(2);
   });
 });

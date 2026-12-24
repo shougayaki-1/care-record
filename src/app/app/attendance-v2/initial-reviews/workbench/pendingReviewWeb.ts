@@ -33,13 +33,14 @@ async function stable<T>(ports:PendingReviewPorts,fetch:(org:string,scope:Worksp
     const w=await ports.readWorkspace();
     if(!w?.sessionId||!ports.permitted())return null;
     const first=await fetch(w.organizationId,w);
-    if(first===null||!ports.permitted()||!same(w,await ports.readWorkspace()))return null;
-    const next=await fetch(w.organizationId,w);
-    if(next===null||JSON.stringify(first)!==JSON.stringify(next)||!ports.permitted())return null;
-    // Root siblings can finish later. Pin this newly admitted month to the
-    // same actor, workspace and session immediately before root rendering.
+    if(first===null||!ports.permitted())return null;
+    // Root siblings can finish later. Re-read the native admission itself
+    // only after they finish, under the same actor, workspace and session.
     if(otherRootReads)await otherRootReads;
     if(!ports.permitted()||!same(w,await ports.readWorkspace())||!ports.permitted())return null;
+    const next=await fetch(w.organizationId,w);
+    if(next===null||JSON.stringify(first)!==JSON.stringify(next)||!ports.permitted()||
+      !same(w,await ports.readWorkspace())||!ports.permitted())return null;
     return next;
   }catch{return null;}
 }
