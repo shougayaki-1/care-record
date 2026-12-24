@@ -3,7 +3,7 @@
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import React, { useDeferredValue, useState, useMemo, useCallback, useTransition } from 'react';
+import React, { useDeferredValue, useEffect, useState, useMemo, useCallback, useTransition } from 'react';
 import { Alert, Box, Typography, Paper, CircularProgress, LinearProgress, Tabs, Tab, Stack, Button, Chip } from '@/components/ui/mui';
 import DownloadIcon from '@mui/icons-material/Download';
 import AssessmentIcon from '@mui/icons-material/Assessment';
@@ -30,6 +30,8 @@ import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay'
 import { OvertimeReferenceSummary } from '@/components/statistics/OvertimeReferenceValues';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
 import { ShiftVarianceView } from '@/components/statistics/ShiftVarianceView';
+import { buildRecordPath } from '@/utils/recordNavigation';
+import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 
 
 
@@ -40,7 +42,7 @@ type StatisticsSnapshot = {
 
 export default function StatisticsPage() {
     const router = useRouter();
-    const { currentOrg, loading: wsLoading } = useWorkspace();
+    const { currentOrg, loading: wsLoading, userId } = useWorkspace();
     const { showToast } = useToast();
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
@@ -58,6 +60,21 @@ export default function StatisticsPage() {
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
     const organizationId = currentOrg?.id;
+    useEffect(() => {
+        if (wsLoading || !userId || !organizationId) return;
+        const token = new URLSearchParams(window.location.search).get('recordReturn');
+        if (!token) return;
+        // The receipt exists only in this browser document. Delay consumption
+        // until the mounted workspace is settled, including StrictMode remounts.
+        const frame = requestAnimationFrame(() => {
+            const month = takeStatisticsRecordReturn({ userId, organizationId }, token);
+            if (month !== null) {
+                setTargetMonth(month);
+                setTabIndex(2);
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [organizationId, userId, wsLoading]);
     const scope = `${organizationId ?? ''}:${targetMonth}`;
     const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot> => {
         if (!organizationId || !targetMonth) return { scope, source: initialStatisticsSourceData };
@@ -165,6 +182,22 @@ export default function StatisticsPage() {
             ? `/app/shifts/manage?shiftId=${row.shiftId}&start=${encodeURIComponent(row.startAt)}&month=${targetMonth}`
             : null
     );
+
+    const navigateVarianceRecord = (href: string) => {
+        const match = /^\/app\/record\/([^/?#]+)\?reportId=([^&#]+)$/.exec(href);
+        if (!match || !userId || !organizationId || tabIndex !== 2 || loading) {
+            router.push(href);
+            return;
+        }
+        const [, clientId, reportId] = match;
+        const path = buildRecordPath(clientId, { reportId });
+        const draftKey = new URL(path, 'https://care-record.invalid').searchParams.get('draftKey');
+        if (!draftKey || !rememberStatisticsRecordReturn({ userId, organizationId, clientId, reportId, draftKey }, targetMonth)) {
+            router.push(href);
+            return;
+        }
+        router.push(path);
+    };
 
     const getDetailRecordHref = (item: StaffDetailItem) => (
         item.reportId && item.clientId
@@ -327,7 +360,7 @@ export default function StatisticsPage() {
                             shiftVarianceTotals={shiftVarianceTotals}
                             getRecordHref={getRecordHref}
                             getShiftHref={getShiftHref}
-                            onNavigate={router.push}
+                            onNavigate={navigateVarianceRecord}
                         />
                         )
                     )}

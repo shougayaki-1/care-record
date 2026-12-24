@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/v1-534-statistics-record-return": false,
       "dots/attendance-v2-ordinary-flow": false,
       "dots/attendance-v2-own-initial-submit": false,
       "dots/attendance-v2-office-source-ui": false,

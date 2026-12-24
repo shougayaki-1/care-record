@@ -97,7 +97,13 @@ export const ShiftVarianceView = React.memo(function ShiftVarianceView({ shiftVa
                                               startIcon={<EditNoteIcon />}
                                               href={recordHref}
                                               component="a"
-                                              onClick={(event) => event.stopPropagation()}
+                                              onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  if (!row.reportId || event.defaultPrevented || event.button !== 0
+                                                      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                                                  event.preventDefault();
+                                                  onNavigate(recordHref);
+                                              }}
                                           >
                                               {row.reportId ? '実績確認' : '実績作成'}
                                           </AppButton>
@@ -187,7 +193,13 @@ export const ShiftVarianceView = React.memo(function ShiftVarianceView({ shiftVa
                                       startIcon={<EditNoteIcon />}
                                       href={recordHref}
                                       component="a"
-                                      onClick={(event) => event.stopPropagation()}
+                                      onClick={(event) => {
+                                          event.stopPropagation();
+                                          if (!row.reportId || event.defaultPrevented || event.button !== 0
+                                              || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                                          event.preventDefault();
+                                          onNavigate(recordHref);
+                                      }}
                                   >
                                       {row.reportId ? '実績確認' : '実績作成'}
                                   </AppButton>
