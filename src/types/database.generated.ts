@@ -4048,6 +4048,20 @@ export type Database = {
         }
         Returns: string
       }
+      propose_attendance_v2_holiday_calendar_with_schedule: {
+        Args: {
+          p_adjustments: Json
+          p_days: Json
+          p_expected_head: string
+          p_expected_schedule_pin: string
+          p_grant_version: number
+          p_organization_id: string
+          p_period_from: string
+          p_period_until: string
+          p_reason: string
+        }
+        Returns: string
+      }
       propose_attendance_v2_ordinary_rule: {
         Args: {
           p_case_id: string

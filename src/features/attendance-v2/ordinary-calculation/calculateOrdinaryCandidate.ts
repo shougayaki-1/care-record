@@ -28,6 +28,7 @@ const holidayDay = z.object({ dateJst: date, evidenceRef: key, basis: z.enum(['f
   statutoryHoliday: z.boolean(), scheduledHoliday: z.boolean(), publicHoliday: z.boolean(),
   officeHoliday: z.boolean(), specialPremiumDay: z.boolean() }).strict();
 const exactMicros=z.string().regex(/^-?(?:0|[1-9][0-9]{0,18})$/u).refine(v=>v!=='-0'&&!v.endsWith('\n')&&!v.endsWith('\r')&&!v.endsWith('\u2028')&&!v.endsWith('\u2029'));
+const scheduleDayPin=z.object({day:date,version}).strict();
 const adjustmentBase = z.object({ verification: z.literal('trusted_adapter_verified'), scope: holidayScope,
   evidenceRef: key, originalDateJst: date, replacementDateJst: date, originalDayRef: key,
   replacementDayRef: key, decidedAtEpochMicroseconds: exactMicros });
@@ -48,7 +49,8 @@ export const ordinaryCalculationFrameSchema = z.object({
     crossWeekAllocation: z.literal('unresolved'), payrollBoundaryAllocation: z.literal('unresolved'),
   }).strict(),
   calendar: z.object({ scope: holidayScope, state: z.literal('approved'),
-    days: z.array(holidayDay).min(1).max(80), adjustments: z.array(adjustment).max(80) }).strict(),
+    days: z.array(holidayDay).min(1).max(80), adjustments: z.array(adjustment).max(80),
+    scheduleApprovalPins:z.array(scheduleDayPin).max(80).optional(),scheduleVersionPins:z.array(scheduleDayPin).max(80).optional() }).strict(),
   actualDays: z.array(actualDay).min(1).max(80),
   externalDays: z.array(externalDay).min(1).max(80),
 }).strict();
@@ -142,11 +144,16 @@ export function calculateOrdinaryCandidate(f:OrdinaryCalculationFrame):OrdinaryC
   if(f.externalDays.length!==dates.length||f.externalDays.some((d,i)=>d.workDate!==dates[i]||d.kind!=='no-external-work'))return hold('external');
   if(f.calendar.days.length!==dates.length||f.calendar.days.some((d,i)=>d.dateJst!==dates[i])
     ||f.calendar.scope.ruleRevision!==String(f.rule.ruleVersion))return hold('calendar');
-  // A current roster does not prove that an earlier shift-designated
-  // holiday was approved against that exact roster revision. Until the
-  // calendar producer has an approval-time native schedule-version link,
-  // only fixed weekday / rule-designated days are supported here.
-  if(f.calendar.days.some(d=>d.basis==='shift_designation'))return hold('schedule');
+  // Approval-time pins are not inferred from the current roster. The
+  // third-wave native consumer independently verifies exact per-day
+  // versions; duplicate, missing, extra or stale projections hold again
+  // here before the arithmetic. Legacy fixed/rule input remains compatible.
+  const shiftDates=f.calendar.days.filter(d=>d.basis==='shift_designation').map(d=>d.dateJst);
+  const approval=f.calendar.scheduleApprovalPins,current=f.calendar.scheduleVersionPins;
+  if(shiftDates.length||approval!==undefined||current!==undefined){
+    if(!approval||!current||approval.length!==shiftDates.length||current.length!==shiftDates.length
+      ||approval.some((p,i)=>p.day!==shiftDates[i]||current[i].day!==p.day||current[i].version!==p.version))return hold('schedule');
+  }
   const calendarKinds=new Map<number,'statutory_holiday'|'scheduled_holiday'|'workday'>();
   for(const day of dates){
     const at=midnight(day)!;

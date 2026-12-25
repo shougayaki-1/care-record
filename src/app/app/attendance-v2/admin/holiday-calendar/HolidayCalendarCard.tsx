@@ -72,6 +72,8 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
     days: rows.map(r => ({ ...r, ...Object.fromEntries(calendarFlags.map(k => [k, r[k] === '' ? null : r[k] === 'yes'])) })),
   };
   const validation = calendarInput.safeParse(input);
+  const needsSchedule = rows.some(r => r.basis === 'shift_designation');
+  const scheduleHeld = needsSchedule && view.scheduleStatus !== 'current';
   const proposal = view.action === 'propose';
   const copy: Record<Exclude<HolidayCalendarOutcome, 'idle'>, string> = {
     proposed: '候補を登録しました。別の担当者の独立確定まで正式な休日暦は変わりません。',
@@ -93,11 +95,13 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
       : <Typography variant="body2">対象期間の休日暦と適用規則の現行版を照合済みです。勤怠・給与の確定ではありません。</Typography>}
     <Stack spacing={0.5}>{view.current.map(h => <HeadRow key={h.day} h={h} />)}</Stack>
     {view.current.some(h => h.adjustment && !('originalDay' in h.adjustment)) && <Alert severity="info">確定済み調整はこの期間の一部だけを含みます。両日を含む権限内の期間でないと変更できません。</Alert>}
+    {view.scheduleStatus === 'held' && <Typography variant="body2">勤務表による指定は、対象期間の独立確定済み勤務表版が揃うまで保留です。固定曜日・規則による明示指定とは別です。</Typography>}
     {view.action === 'confirm' && <>
       <Alert severity="info">独立確認待ちの候補。次の区分は調整前の明示入力です。</Alert>
       <Typography variant="body2">理由：{view.reason}</Typography>
       {view.proposedAt && <Typography variant="body2">登録日時：{dateFormat.format(new Date(view.proposedAt))}</Typography>}
       {view.days?.map(row => <Typography key={row.day} variant="body2">{row.day}：{summarize(row)} ／根拠 {row.evidenceRef} ／{basisOptions.find(b => b.value === row.basis)?.label}</Typography>)}
+      {view.approvedSchedulePins?.map(p => <Typography key={p.day} variant="body2">{p.day}：承認時に照合する確定勤務表版 {p.version}</Typography>)}
       {view.adjustments?.map(adj => <Typography key={adj.originalDay} variant="body2">{adj.kind === 'predesignated_substitute' ? '事前振替（法定休日の移動）' : '事後代休（原日の法定休日は維持）'}：{adj.originalDay} → {adj.replacementDay} ／{adj.evidenceRef}</Typography>)}
       {!view.canReauthenticateWithPassword && <Alert severity="warning">独立確定にはパスワードによる本人確認が必要です。</Alert>}
     </>}
@@ -120,6 +124,7 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
         <Typography component="h3" variant="subtitle2">日ごとの区分と根拠</Typography>
         {rows.map((r, i) => <Stack key={r.day} spacing={1} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
           <Typography component="h4" variant="subtitle2">{r.day}</Typography>
+          {view.scheduleVersions.find(v => v.day === r.day) && <Typography variant="body2">照合済み確定勤務表版 {view.scheduleVersions.find(v => v.day === r.day)?.version}</Typography>}
           <SelectField<DraftDay['basis']> label={r.day+' 根拠区分'} value={r.basis} options={basisOptions}
             onChange={basis => updateRow(i, { basis })} disabled={pending} />
           <AppTextField label={r.day+' 根拠参照'} value={r.evidenceRef} onChange={e => updateRow(i, { evidenceRef: e.target.value })}
@@ -148,14 +153,15 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
         <AppTextField label="提案・訂正理由" value={reason} multiline minRows={2} onChange={e => setReason(e.target.value)}
           required slotProps={{ htmlInput: { maxLength: 500 } }} disabled={pending} />
         <input type="hidden" name="payload" value={JSON.stringify(input)} />
-        {!validation.success && <Typography variant="body2">未確認の区分、根拠、調整の対応または理由が残っています。</Typography>}
+                  {scheduleHeld && <Alert severity="info">勤務表指定の根拠版を確認できないため、この候補は登録できません。</Alert>}
+          {!validation.success && <Typography variant="body2">未確認の区分、根拠、調整の対応または理由が残っています。</Typography>}
       </> : <>
         <Typography variant="body2">表示された候補と根拠を別の担当者として確認した場合のみ、独立確定します。実働・給与を変更しません。</Typography>
         <AppTextField name="password" type="password" label="現在のパスワード" autoComplete="current-password" required disabled={pending}
           slotProps={{ htmlInput: { maxLength: 1024 } }} />
       </>}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <AppButton type="submit" disabled={pending || (proposal && !validation.success)}>{pending ? '確認中' : proposal ? '全日の候補を提案' : 'この個人暦を独立確定'}</AppButton>
+        <AppButton type="submit" disabled={pending || (proposal && (!validation.success || scheduleHeld))}>{pending ? '確認中' : proposal ? '全日の候補を提案' : 'この個人暦を独立確定'}</AppButton>
         <AppButton type="button" variant="outlined" disabled={pending} onClick={() => setOpen(false)}>やめる</AppButton>
       </Stack>
     </Stack>}

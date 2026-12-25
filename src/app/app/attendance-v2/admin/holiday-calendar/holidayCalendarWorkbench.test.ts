@@ -8,10 +8,10 @@ const range = { from:'2027-01-31',until:'2027-02-02' };
 const days = ['2027-01-31','2027-02-01'].map((day,i) => ({day,basis:'rule_designation',evidenceRef:'合成',
   statutoryHoliday:i===0,scheduledHoliday:false,publicHoliday:false,officeHoliday:false,specialPremiumDay:false}));
 const current = days.map(d => ({day:d.day,version:null,row:null,recordedAt:null,confirmedAt:null,adjustment:null}));
-const common = {grantVersion:4,workerLabel:'合成職員',officeLabel:'合成事業所',current,ruleStatus:'resolved',ruleVersion:2,calendarStatus:'held'};
-const propose = {...common,action:'propose',headPin:'a'.repeat(64)};
+const common = {grantVersion:4,workerLabel:'合成職員',officeLabel:'合成事業所',current,ruleStatus:'resolved',ruleVersion:2,calendarStatus:'held',scheduleStatus:'held',scheduleVersions:[]};
+const propose = {...common,action:'propose',headPin:'a'.repeat(64),schedulePin:null};
 const confirm = {...common,action:'confirm',proposalId,reviewId,proposedAt:'2099-01-01T00:00:00Z',expiresAt:'2099-01-01T00:30:00Z',
-  reason:'合成確認',days,adjustments:[],canReauthenticateWithPassword:true};
+  reason:'合成確認',days,adjustments:[],approvedSchedulePins:[],canReauthenticateWithPassword:true};
 const input={range,days,adjustments:[],reason:'合成確認'};
 const ports=(card:unknown=propose) => ({
   permitted:vi.fn(()=>true),workspace:vi.fn(async():Promise<unknown>=>scope),admission:vi.fn(async():Promise<unknown>=>range),
@@ -74,6 +74,29 @@ describe('holiday authorized workbench',()=>{
     expect((await readHolidayCalendarWorkbench(p,range))?.entries[0].view.current[0].adjustment).toEqual(h.adjustment);
     p.read.mockResolvedValue({...range,cards:[{...common,action:'none',calendarStatus:'current',current:[h,current[1]]}]});
     expect(await readHolidayCalendarWorkbench(p,range)).toBeNull();
+  });
+  it('shift-designation proposal requires exact displayed native roster pin; fixed designation remains independent',async()=>{
+    const shifted={...input,days:[{...days[0],basis:'shift_designation'},days[1]]};
+    const p=ports();const noPin=(await readHolidayCalendarWorkbench(p,range))!.entries[0].pin!;
+    expect(await sendHolidayCalendarAction(p,noPin,'idle',form('propose',shifted))).toBe('held');
+    expect(p.propose).not.toHaveBeenCalled();
+    const roster={...propose,scheduleStatus:'current',schedulePin:'b'.repeat(64),scheduleVersions:days.map((d,i)=>({day:d.day,version:i+1}))};
+    p.read.mockResolvedValue({...range,cards:[roster]});
+    const exact=(await readHolidayCalendarWorkbench(p,range))!.entries[0].pin!;
+    expect(await sendHolidayCalendarAction(p,exact,'idle',form('propose',shifted))).toBe('proposed');
+    expect(p.propose).toHaveBeenLastCalledWith({...range,organizationId:org,grantVersion:4,headPin:propose.headPin,schedulePin:roster.schedulePin,input:shifted});
+    p.read.mockResolvedValue({...range,cards:[{...roster,schedulePin:'c'.repeat(64),scheduleVersions:[{day:days[0].day,version:3},{day:days[1].day,version:2}]}]});
+    expect(await sendHolidayCalendarAction(p,exact,'idle',form('propose',shifted))).toBe('held');
+    expect(await sendHolidayCalendarAction(p,exact,'idle',form('propose',input))).toBe('proposed');
+    expect(p.propose).toHaveBeenCalledTimes(2);
+  });
+  it('shift-designation confirmation rejected without matching sealed approval-day version',async()=>{
+    const shifted=[{...days[0],basis:'shift_designation'},days[1]];
+    const p=ports({...confirm,days:shifted});
+    expect(await readHolidayCalendarWorkbench(p,range)).toBeNull();
+    p.read.mockResolvedValue({...range,cards:[{...confirm,days:shifted,scheduleStatus:'current',
+      scheduleVersions:days.map((d,i)=>({day:d.day,version:i+1})),approvedSchedulePins:[{day:days[0].day,version:1}]}]});
+    expect((await readHolidayCalendarWorkbench(p,range))?.entries[0].view.approvedSchedulePins).toEqual([{day:days[0].day,version:1}]);
   });
   it('root final admission after sibling reads hides a late revocation',async()=>{
     const p=ports();

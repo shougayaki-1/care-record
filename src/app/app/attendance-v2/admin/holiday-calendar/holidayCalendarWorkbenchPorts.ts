@@ -28,9 +28,12 @@ export const holidayCalendarPorts: HolidayCalendarPorts = {
     if (!isAttendanceV2RuntimePermitted()) return 'held';
     const db = await createSessionClient();
     if (!isAttendanceV2RuntimePermitted()) return 'held';
-    const r = await db.rpc('propose_attendance_v2_holiday_calendar', { p_organization_id: q.organizationId,
+    const args = { p_organization_id: q.organizationId,
       p_period_from: q.from, p_period_until: q.until, p_grant_version: q.grantVersion, p_expected_head: q.headPin,
-      p_days: q.input.days, p_adjustments: q.input.adjustments, p_reason: q.input.reason });
+      p_days: q.input.days, p_adjustments: q.input.adjustments, p_reason: q.input.reason };
+    const r = q.schedulePin
+      ? await db.rpc('propose_attendance_v2_holiday_calendar_with_schedule', { ...args, p_expected_schedule_pin: q.schedulePin })
+      : await db.rpc('propose_attendance_v2_holiday_calendar', args);
     return !isAttendanceV2RuntimePermitted() || r.error ? null : r.data;
   },
   async proof(password, scope) {

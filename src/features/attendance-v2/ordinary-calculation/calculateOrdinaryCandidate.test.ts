@@ -102,6 +102,20 @@ describe('ordinary candidate from complete approved sources',()=>{
     const f=fixture();f.calendar.days[0].basis='shift_designation';
     expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'schedule'});
   });
+  it('uses only exact approving roster pins for shift-designated calendar entries',()=>{
+    const f=fixture(),d=f.calendar.days[0].dateJst;
+    f.calendar.days[0].basis='shift_designation';
+    f.calendar.scheduleApprovalPins=[{day:d,version:23}];
+    f.calendar.scheduleVersionPins=[{day:d,version:23}];
+    expect(ordinaryCalculationFrameSchema.safeParse(f).success).toBe(true);
+    expect(calculateOrdinaryCandidate(f).status).toBe('candidate');
+    f.calendar.scheduleVersionPins[0].version=24;
+    expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'schedule'});
+    f.calendar.scheduleVersionPins=[{day:d,version:23},{day:d,version:23}];
+    expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'schedule'});
+    f.calendar.scheduleVersionPins=[{day:f.calendar.days[1].dateJst,version:23}];
+    expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'schedule'});
+  });
   it('only the approved ordinary thresholds, explicit night band and pin are accepted',()=>{
     const f=fixture();
     expect(ordinaryCalculationFrameSchema.safeParse({...f,rule:{...f.rule,regime:'variable'}}).success).toBe(false);
