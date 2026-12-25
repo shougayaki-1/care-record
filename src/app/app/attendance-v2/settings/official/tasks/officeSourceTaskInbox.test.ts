@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from 'vitest';
 import {parseOfficeSourceCursor,readOfficeSourceTasks,startOfficeSourceTask,officeSourceDecisionUrl} from './officeSourceTaskInbox';
 vi.mock('server-only',()=>({}));
 const org='28400000-0000-4000-8000-000000000001',actor='28400000-0000-4000-8000-000000000002',id='28400000-0000-4000-8000-000000000003';
-const ws={organizationId:org,actorId:actor,sessionId:'session'};
+const ws={organizationId:org,actorId:actor,sessionId:'59000000-0000-4000-8000-000000000091'};
 const card={id,stage:'start' as const,officeLabel:'合成事業所',source:'manual' as const,from:'2026-08-01',until:'2026-08-10',expiresAt:'2999-07-01T12:00:00Z'};
 const ready={status:'ready',tasks:[card],next:null};
 function ports(){return {permitted:vi.fn(()=>true),readWorkspace:vi.fn(async()=>ws),
@@ -29,7 +29,7 @@ describe('formal office source protected intake',()=>{
   expect(await readOfficeSourceTasks(p)).toBeNull();
  });
  it('honors final session and uncertain outcome, no repeat',async()=>{
-  const p=ports(),pin=await readOfficeSourceTasks(p);p.start.mockImplementationOnce(async()=>{p.readWorkspace.mockResolvedValue({...ws,sessionId:'changed'});return{status:'started'};});
+  const p=ports(),pin=await readOfficeSourceTasks(p);p.start.mockImplementationOnce(async()=>{p.readWorkspace.mockResolvedValue({...ws,sessionId:'59000000-0000-4000-8000-000000000092'});return{status:'started'};});
   expect(await startOfficeSourceTask(p,pin!.workspace,card,null,'idle',form())).toBe('unknown');
   expect(await startOfficeSourceTask(p,pin!.workspace,card,null,'unknown',form())).toBe('held');expect(p.start).toHaveBeenCalledTimes(1);
  });

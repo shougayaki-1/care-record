@@ -3,7 +3,7 @@ import {parseOfficeDirectorySelection,readOfficeGrantDirectory,prepareOfficeGran
 vi.mock('server-only',()=>({}));
 const org='51000000-0000-4000-8000-000000000001',actor='51000000-0000-4000-8000-000000000002',id='51000000-0000-4000-8000-000000000003',
  staff='51000000-0000-4000-8000-000000000004',worker='51000000-0000-4000-8000-000000000005';
-const ws={organizationId:org,actorId:actor,sessionId:'session'};
+const ws={organizationId:org,actorId:actor,sessionId:'59000000-0000-4000-8000-000000000091'};
 const office={officeId:id,officeLabel:'合成事業所',issuerVersion:1,bindingVersion:2,modeVersion:3,minFrom:'2026-07-01',maxUntil:'2026-08-15'};
 const target={staffId:staff,actorId:worker,label:'合成職員',assignmentVersion:4,accountVersion:5,authorityVersion:1,incidentVersion:null};
 const ready={status:'ready',office,targets:[target],next:null};
@@ -35,7 +35,7 @@ describe('office grant preparation directory',()=>{
   const p=ports();expect(parseOfficeDirectorySelection(undefined,staff)).toBeUndefined();
   p.readPage.mockResolvedValue({...ready,office:{...office,officeId:worker}});expect(await readOfficeGrantDirectory(p,id)).toBeNull();
   p.readPage.mockResolvedValue({...ready,targets:[{...target,email:'not allowed'}]});expect(await readOfficeGrantDirectory(p,id)).toBeNull();
-  p.readPage.mockResolvedValue(ready);p.readWorkspace.mockResolvedValueOnce(ws).mockResolvedValueOnce(ws).mockResolvedValueOnce({...ws,sessionId:'changed'});
+  p.readPage.mockResolvedValue(ready);p.readWorkspace.mockResolvedValueOnce(ws).mockResolvedValueOnce(ws).mockResolvedValueOnce({...ws,sessionId:'59000000-0000-4000-8000-000000000092'});
   expect(await readOfficeGrantDirectory(p,id)).toBeNull();
  });
  it('keeps uncertain dispatch unknown, never repeats same form',async()=>{
