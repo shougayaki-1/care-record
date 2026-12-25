@@ -12,7 +12,7 @@
 | #220 明示非勤務 | 確認/取下INSERT | 確認revision／取下case UUID、FKの非勤務case scope |
 | #390–392 訪問勤務・明示非勤務 | 本人提出/訂版、独立確認/差戻しINSERT | 各revision、本人提出scopeまたは審査FKの本人提出scope |
 
-全7テーブルは既存private・追記専用要件を維持する。手入力の未承認・訪問の差戻しも「変更があった」だけであり、実働、承認済み、0秒または給与結果を意味しない。#220の人間確認前の受付case作成は確定実働源ではないため、確認/取下を捕捉する。参照先はFKで一意、列の読み取りはscopeだけ。actor、本文、理由、勤務区間、時間数、認証、給与、利用者情報を複製しない。
+全7テーブルは既存private・追記専用要件を維持する。手入力の未承認・訪問の差戻しも「変更があった」だけであり、実働、承認済み、0秒または給与結果を意味しない。#220の人間確認前の受付case作成は確定実働源ではないため、確認/取下を捕捉する。参照先はFKで一意、列の読み取りはscope・出典キーだけ。子行が重複して持つ組織/対象/日/世代とFK親、訂正の基底・前版、および訪問前版の対象日scopeが不整合なら、正しい親scopeと誤記せず元書込を拒む（既存の正規writerが満たす条件）。actor、本文、理由、勤務区間、時間数、認証、給与、利用者情報を複製しない。
 
 `private.attendance_v2_actual_change_receipts` は source_kind と元の不変キー、organization/employer/office/worker、JST日、mode世代、受領時刻だけ。既存元行にたどるためのプライベート識別子であり、ユーザー向けの処理ID・認可情報・業務監査記録ではない。business auditは元の正規書込の監査をそのまま維持する。内部受領は業務行と同じトランザクションの追記のみで、同じ受領を別の監査イベントとして重複記録しない。
 
@@ -34,6 +34,6 @@
 
 `supabase/tests/attendance_v2_actual_change_capture.test.sql` は隔離DB内の技術fixtureだけを使う。7trigger、private ACL/RLS、payload最小化、元FK scope、同日複数訂版、非勤務の受付と確定の分離、別scope、重複再送、矛盾拒否、トランザクションrollback、追記専用、監査への重複書込なしを検査する。合成SQLテストから真正人間承認や業務受入を認定しない。
 
-追加migrationのみ。空DBと既存247/後続migrationの隔離upgrade、strict lint、pgTAP 25件、旧テーブル/catalog/監査の保全、公式public型生成の差異なしの実測が必要。正式候補または実業務全体の完成は主張しない。
+追加migrationのみ。空DBと既存247/後続migrationの隔離upgrade、strict lint、pgTAP 32件、旧テーブル/catalog/監査の保全、公式public型生成の差異なしの実測が必要。正式候補または実業務全体の完成は主張しない。
 
 設計根拠：PostgreSQL 17公式 [Trigger Behavior](https://www.postgresql.org/docs/17/trigger-definition.html)、[CREATE TRIGGER](https://www.postgresql.org/docs/17/sql-createtrigger.html)、[INSERT](https://www.postgresql.org/docs/17/sql-insert.html)。同一トランザクション／実際の変更行のAFTER trigger／競合時の非更新を利用し、DB上の実挙動は上記native試験で確かめる。

@@ -68,6 +68,10 @@ begin
   select x.organization_id,x.employer_id,x.office_id,x.worker_id,x.work_date,x.mode_version
     into strict s from private.attendance_v2_manual_initial_submissions x
     where x.revision=new.source_revision;
+  if (new.organization_id,new.employer_id,new.office_id,new.worker_id,new.work_date,new.mode_version)
+    is distinct from (s.organization_id,s.employer_id,s.office_id,s.worker_id,s.work_date,s.mode_version) then
+    raise exception using errcode='23514', message='attendance change source scope mismatch';
+  end if;
   perform private.attendance_v2_capture_actual_change('manual-initial-review',new.version::text,
     s.organization_id,s.employer_id,s.office_id,s.worker_id,s.work_date,s.mode_version);
   return new;
@@ -80,6 +84,17 @@ begin
   select x.organization_id,x.employer_id,x.office_id,x.worker_id,x.work_date,x.mode_version
     into strict s from private.attendance_v2_manual_initial_submissions x
     where x.revision=new.initial_revision;
+  if (new.organization_id,new.mode_version) is distinct from (s.organization_id,s.mode_version)
+    or not exists(select 1 from private.attendance_v2_manual_initial_reviews r
+      where r.version=new.initial_review_version and
+        (r.source_revision,r.organization_id,r.employer_id,r.office_id,r.worker_id,r.work_date,r.mode_version)
+        =(new.initial_revision,s.organization_id,s.employer_id,s.office_id,s.worker_id,s.work_date,s.mode_version))
+    or (new.previous_version is not null and not exists(select 1 from private.attendance_v2_manual_revision_events r
+      where r.version=new.previous_version and
+        (r.initial_revision,r.initial_review_version,r.organization_id,r.mode_version)
+        =(new.initial_revision,new.initial_review_version,new.organization_id,new.mode_version))) then
+    raise exception using errcode='23514', message='attendance change source scope mismatch';
+  end if;
   perform private.attendance_v2_capture_actual_change('manual-revision',new.version::text,
     s.organization_id,s.employer_id,s.office_id,s.worker_id,s.work_date,s.mode_version);
   return new;
@@ -111,6 +126,14 @@ end $$;
 create function private.attendance_v2_capture_visit_declaration()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
 begin
+  -- The existing writer only permits a same-subject current predecessor.
+  -- Do not publish a new-day receipt that silently loses an old-day scope.
+  if new.previous_id is not null and not exists(select 1 from private.attendance_v2_visit_duty_declarations p
+    where p.declaration_id=new.previous_id and
+      (p.organization_id,p.employer_id,p.office_id,p.worker_id,p.work_date,p.mode_version)
+      =(new.organization_id,new.employer_id,new.office_id,new.worker_id,new.work_date,new.mode_version)) then
+    raise exception using errcode='23514', message='attendance change source scope mismatch';
+  end if;
   perform private.attendance_v2_capture_actual_change('visit-declaration',new.revision::text,
     new.organization_id,new.employer_id,new.office_id,new.worker_id,new.work_date,new.mode_version);
   return new;
@@ -122,6 +145,9 @@ declare d record;
 begin
   select x.organization_id,x.employer_id,x.office_id,x.worker_id,x.work_date,x.mode_version
     into strict d from private.attendance_v2_visit_duty_declarations x where x.declaration_id=new.declaration_id;
+  if new.organization_id is distinct from d.organization_id then
+    raise exception using errcode='23514', message='attendance change source scope mismatch';
+  end if;
   perform private.attendance_v2_capture_actual_change('visit-review',new.revision::text,
     d.organization_id,d.employer_id,d.office_id,d.worker_id,d.work_date,d.mode_version);
   return new;

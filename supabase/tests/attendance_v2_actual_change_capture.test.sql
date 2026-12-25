@@ -1,7 +1,7 @@
 -- Technical trigger/rollback/ACL test on synthetic rows only. Direct
 -- privileged fixture inserts do NOT attest human approval or authorization.
 begin;
-select plan(25);
+select plan(32);
 
 create temporary table capture_test_ids as
 select pg_catalog.gen_random_uuid() org,pg_catalog.gen_random_uuid() employer,
@@ -228,6 +228,73 @@ select pg_catalog.gen_random_uuid(),other_org,employer,office,other_worker,own_a
 select is((select count(*) from private.attendance_v2_actual_change_receipts r cross join capture_test_ids i
   where (r.organization_id,r.worker_id,r.work_date,r.mode_version)=(i.other_org,i.other_worker,date '2026-09-10',72)),
   1::bigint,'separate scope has exactly its own day receipt');
+-- Redundant child scope and revision lineage must agree with immutable
+-- parents. Otherwise no receipt may misattribute a change to the wrong day.
+select throws_ok($$insert into private.attendance_v2_manual_initial_reviews
+  (source_revision,organization_id,employer_id,office_id,worker_id,work_date,mode_version,policy_version,
+   view_grant_version,approve_grant_version,actor_id,request_id,actor_person_id,selection_revision,selection_head_version,state,decided_at)
+select s.revision,i.org,s.employer_id,s.office_id,s.worker_id,s.work_date,s.mode_version,1,2,3,
+  i.other_actor,pg_catalog.gen_random_uuid(),i.other_actor,4,5,'approved',pg_catalog.clock_timestamp()
+  from private.attendance_v2_manual_initial_submissions s join capture_test_ids i on s.organization_id=i.other_org$$,
+  '23514','attendance change source scope mismatch','manual initial review cannot contradict immutable parent scope');
+
+select throws_ok($$insert into private.attendance_v2_manual_revision_events
+  (initial_revision,initial_review_version,previous_version,organization_id,actor_id,request_id,action,mode_version,policy_version,actor_scope,recorded_at)
+select r.initial_revision,r.initial_review_version,r.version,i.other_org,i.other_actor,pg_catalog.gen_random_uuid(),
+  'approve',r.mode_version,1,'{}'::jsonb,pg_catalog.clock_timestamp()
+  from private.attendance_v2_manual_revision_events r join capture_test_ids i on r.organization_id=i.org
+  order by r.version desc limit 1$$,'23514','attendance change source scope mismatch','manual revision cannot change organization at same root');
+select throws_ok($$insert into private.attendance_v2_manual_revision_events
+  (initial_revision,initial_review_version,previous_version,organization_id,actor_id,request_id,action,mode_version,policy_version,actor_scope,recorded_at)
+select r.initial_revision,r.initial_review_version,r.version,r.organization_id,i.other_actor,pg_catalog.gen_random_uuid(),
+  'approve',r.mode_version+1,1,'{}'::jsonb,pg_catalog.clock_timestamp()
+  from private.attendance_v2_manual_revision_events r join capture_test_ids i on r.organization_id=i.org
+  order by r.version desc limit 1$$,'23514','attendance change source scope mismatch','manual revision cannot reinterpret mode generation');
+
+insert into private.attendance_v2_manual_initial_reviews
+  (source_revision,organization_id,employer_id,office_id,worker_id,work_date,mode_version,policy_version,
+   view_grant_version,approve_grant_version,actor_id,request_id,actor_person_id,selection_revision,selection_head_version,state,decided_at)
+select s.revision,s.organization_id,s.employer_id,s.office_id,s.worker_id,s.work_date,s.mode_version,1,2,3,
+  i.other_actor,pg_catalog.gen_random_uuid(),i.other_actor,4,5,'approved',pg_catalog.clock_timestamp()
+  from private.attendance_v2_manual_initial_submissions s join capture_test_ids i on s.organization_id=i.other_org;
+
+select throws_ok($$insert into private.attendance_v2_manual_revision_events
+  (initial_revision,initial_review_version,previous_version,organization_id,actor_id,request_id,action,mode_version,policy_version,actor_scope,recorded_at)
+select r.initial_revision,a.version,r.version,r.organization_id,i.other_actor,pg_catalog.gen_random_uuid(),
+  'approve',r.mode_version,1,'{}'::jsonb,pg_catalog.clock_timestamp()
+  from private.attendance_v2_manual_revision_events r join capture_test_ids i on r.organization_id=i.org
+  join private.attendance_v2_manual_initial_reviews a on a.organization_id=i.other_org
+  order by r.version desc limit 1$$,'23514','attendance change source scope mismatch','unrelated initial review cannot be represented as this revision');
+select throws_ok($$insert into private.attendance_v2_manual_revision_events
+  (initial_revision,initial_review_version,previous_version,organization_id,actor_id,request_id,action,mode_version,policy_version,actor_scope,recorded_at)
+select a.source_revision,a.version,r.version,a.organization_id,i.other_actor,pg_catalog.gen_random_uuid(),
+  'approve',a.mode_version,1,'{}'::jsonb,pg_catalog.clock_timestamp()
+  from private.attendance_v2_manual_revision_events r join capture_test_ids i on r.organization_id=i.org
+  join private.attendance_v2_manual_initial_reviews a on a.organization_id=i.other_org
+  order by r.version desc limit 1$$,'23514','attendance change source scope mismatch','unrelated previous revision cannot be represented as this root');
+
+select throws_ok($$insert into private.attendance_v2_visit_duty_declarations
+  (request_id,organization_id,employer_id,office_id,worker_id,subject_person_id,actor_id,work_date,mode_version,
+   assignment_version,employment_version,binding_version,view_grant_version,submit_grant_version,evidence_pins,
+   source_pin,source_observed,previous_id,duty_kind,intervals,complete,revision_reason,recorded_at)
+select pg_catalog.gen_random_uuid(),other_org,employer,office,other_worker,own_actor,own_actor,date '2026-09-12',72,
+  1,2,3,4,5,'{}'::jsonb,repeat('d',64),true,next_visit_id,'work','[]'::jsonb,true,'correction',pg_catalog.clock_timestamp()
+  from capture_test_ids$$,'23514','attendance change source scope mismatch','visit successor cannot silently lose old subject and day scope');
+
+insert into private.attendance_v2_visit_duty_declarations
+  (request_id,organization_id,employer_id,office_id,worker_id,subject_person_id,actor_id,work_date,mode_version,
+   assignment_version,employment_version,binding_version,view_grant_version,submit_grant_version,evidence_pins,
+   source_pin,source_observed,duty_kind,intervals,complete,revision_reason,recorded_at)
+select pg_catalog.gen_random_uuid(),other_org,employer,office,other_worker,own_actor,own_actor,date '2026-09-12',72,
+  1,2,3,4,5,'{}'::jsonb,repeat('d',64),true,'work','[]'::jsonb,true,'initial',pg_catalog.clock_timestamp() from capture_test_ids;
+
+select throws_ok($$insert into private.attendance_v2_visit_duty_reviews
+  (declaration_id,request_id,organization_id,actor_id,reviewer_person_id,confirm_grant_version,evidence_pins,source_pin,outcome,recorded_at)
+select d.declaration_id,pg_catalog.gen_random_uuid(),i.org,i.other_actor,i.other_actor,6,'{}'::jsonb,repeat('d',64),
+  'confirmed',pg_catalog.clock_timestamp() from private.attendance_v2_visit_duty_declarations d
+  join capture_test_ids i on d.organization_id=i.other_org$$,'23514','attendance change source scope mismatch',
+  'visit review cannot contradict declaration organization');
+
 select set_eq($$select * from private.attendance_v2_actual_change_receipts where organization_id=(select org from capture_test_ids)$$,
   $$select * from capture_original$$,'other scope does not change previously captured scope');
 
