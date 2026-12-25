@@ -173,7 +173,7 @@ exception when no_data_found or too_many_rows or data_exception or serialization
 end$$;
 
 create function private.mcp_assigned_candidate_payload_pin(p_payload jsonb)
-returns bytea language plpgsql immutable security invoker set search_path='' as $$
+returns bytea language plpgsql stable security invoker set search_path='' as $$
 begin
  if jsonb_typeof(p_payload) is distinct from 'object' or octet_length(p_payload::text)>100000
   or jsonb_typeof(p_payload->'meta') is distinct from 'object' or jsonb_typeof(p_payload->'values') is distinct from 'object'
