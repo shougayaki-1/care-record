@@ -4007,9 +4007,36 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_own_approved_day_intervals: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_own_correction_admission: {
         Args: { p_organization_id: string }
         Returns: boolean
+      }
+      read_attendance_v2_own_month_closure_status: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_own_visit_reference_day: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: Json
       }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }

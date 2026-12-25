@@ -63,6 +63,10 @@ export function SelfVerifiedActualsView({
               <Typography color="text.secondary">
                 承認待ち、過去の承認版、提供記録だけの時間は足していません。この表示は月締めや給与の確定ではありません。
               </Typography>
+              <AppButton variant="outlined" href={`/app/attendance-v2/me/month-closure?month=${month.month}`}
+                sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
+                この月の締めの状態を確認する
+              </AppButton>
             </Stack>
           </SectionCard>
           {selected && (
@@ -72,6 +76,11 @@ export function SelfVerifiedActualsView({
                   <time dateTime={selected.date}>{selected.date}</time> の内訳
                 </Typography>
                 <Typography>{status(selected)}</Typography>
+                {selected.state === 'verified-work' && <AppButton variant="outlined"
+                  href={`/app/attendance-v2/me/approved-intervals?month=${month.month}&date=${selected.date}`}
+                  sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
+                  承認済みの勤務・休憩を確認する
+                </AppButton>}
                 {'previousApprovedSeconds' in selected && selected.previousApprovedSeconds !== undefined && (
                   <Typography>過去の承認版（現在の合計には含みません）：{formatVerifiedSeconds(selected.previousApprovedSeconds)}</Typography>
                 )}
@@ -89,6 +98,9 @@ export function SelfVerifiedActualsView({
                         ))}
                       </Stack>
                     ) : <Typography>この日に表示できる提供時間帯は確認できませんでした。</Typography>}
+                    <AppButton variant="outlined"
+                      href={`/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${selected.date}`}
+                      sx={{ alignSelf: 'flex-start' }}>提供記録の時間帯を照合</AppButton>
                   </>
                 )}
               </Stack>
