@@ -7,16 +7,20 @@ import { OrdinaryPayrollCandidateList,OrdinaryPayrollCandidateScreen,exactYenTex
 const amount=(numeratorYen:string,denominator='1')=>({numeratorYen,denominator});
 const zero=amount('0');
 const periodStart='2027-01-01',periodEndExclusive='2027-02-01';
-const base={periodStart,periodEndExclusive,sourceFamily:'legacy-manual' as const,formalPayroll:false as const,hourlyYen:'1600.125',base:amount('9007199254740993','7'),
+const base={periodStart,periodEndExclusive,sourceFamily:'legacy-manual' as const,formalPayroll:false as const,hourlyYen:'1600.125',
+ workedSeconds:3661,overtimeNightSeconds:61,holidayNightSeconds:0,base:amount('9007199254740993','7'),
  statutory:[
-  {category:'ordinary-overtime' as const,required:amount('1000','3'),proposed:amount('100'),creditApplied:amount('5','7'),shortfall:amount('99','7')},
-  {category:'over60' as const,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
-  {category:'holiday' as const,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
-  {category:'night' as const,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
+  {category:'ordinary-overtime' as const,seconds:61,requiredBps:2500,proposedBps:2001,required:amount('1000','3'),proposed:amount('100'),creditApplied:amount('5','7'),shortfall:amount('99','7')},
+  {category:'over60' as const,seconds:0,requiredBps:5000,proposedBps:5000,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
+  {category:'holiday' as const,seconds:0,requiredBps:3500,proposedBps:3500,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
+  {category:'night' as const,seconds:61,requiredBps:2500,proposedBps:0,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
  ],
- discretionary:[{label:'合成の手当A',amount:amount('123','11'),selected:true,creditApplied:amount('5','7')},
-  {label:'合成の手当B',amount:amount('67','13'),selected:false,creditApplied:zero}],
+ discretionary:[{label:'合成の手当A',amount:amount('123','11'),selected:true,creditApplied:amount('5','7'),
+   stackingMode:'max-fixed' as const,comparisonGroup:1,creditCategory:'ordinary-overtime' as const},
+  {label:'合成の手当B',amount:amount('67','13'),selected:false,creditApplied:zero,
+   stackingMode:'max-fixed' as const,comparisonGroup:1,creditCategory:null}],
  expenses:[{label:'合成の経費',amount:amount('29','3')}],totalStatutoryRequired:amount('1000','3'),totalShortfall:amount('99','7'),
+ totalProposedStatutory:amount('100'),selectedAllowanceTotal:amount('123','11'),
  proposedGross:amount('9007199254740993','7'),expenseTotal:amount('29','3')};
 const render=(el:React.ReactNode)=>renderToStaticMarkup(<ThemeProvider theme={theme}>{el}</ThemeProvider>);
 describe('payroll candidate exact synthetic read-only presentation',()=>{
@@ -28,7 +32,9 @@ describe('payroll candidate exact synthetic read-only presentation',()=>{
  it('internal formal-source candidate keeps four statutory categories, proposed/credit/shortfall separate, expense outside wages',()=>{
   const html=render(<OrdinaryPayrollCandidateScreen view={{...base,status:'candidate',sourceKind:'internal',reviewState:'shortfall-held'}}/>);
   for(const text of ['通常の時間外','月60時間超','法定休日','深夜','法定必要額（候補）','設定に基づく割増候補','根拠確認済みの充当候補',
-   '不足候補','合成の手当A','合成の手当B','非採用候補','合成の経費','経費を除く','9,007,199,254,740,993 ÷ 7 円','1600.125','給与確定に進めません'])expect(html).toContain(text);
+   '不足候補','合成の手当A','合成の手当B','非採用候補','合成の経費','経費を除く','9,007,199,254,740,993 ÷ 7 円','1600.125','給与確定に進めません',
+   '1時間1分1秒','0時間1分1秒','法定必要割増率（候補）','確認済み設定割増率','20.01%','0%','時間外と深夜の交差時間',
+   '法定休日と深夜の交差時間','この候補の比較群1内で最大金額','根拠で指定された充当先','採用候補の独自手当合計'])expect(html).toContain(text);
   expect(html).not.toContain('外部結果の金額や正式な採用');expect(html).not.toContain('<form');
  });
  it('external selected contractual source remains internal comparison only',()=>{
@@ -43,7 +49,8 @@ describe('payroll candidate exact synthetic read-only presentation',()=>{
   for(const reason of ['source','master','value','actual','rule','scope','boundary','rounding','basis','credit','eligibility','overlap','versions'] as const){
    const html=render(<OrdinaryPayrollCandidateScreen view={{status:'held',reason,periodStart,periodEndExclusive}}/>);
    expect(html).toContain('支給額算定を保留しています');expect(html).toContain('0円として表示しません');
-   expect(html).not.toContain('基本給候補');expect(html).not.toContain('控除前総支給候補');expect(html).not.toContain('<form');
+   expect(html).not.toContain('基本給候補');expect(html).not.toContain('控除前総支給候補');expect(html).not.toContain('算定対象時間');
+   expect(html).not.toContain('確認済み設定割増率');expect(html).not.toContain('<form');
   }
  });
  it('read-only list and empty state expose only authorized card, not a default wage',()=>{
