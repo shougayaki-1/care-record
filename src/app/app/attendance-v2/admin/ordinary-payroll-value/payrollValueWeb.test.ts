@@ -4,7 +4,7 @@ import { payrollValueWeb,type PayrollValuePorts } from './payrollValueWeb';
 const id=(n:number)=>'c0000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const w={organizationId:id(1),actorId:id(2),sessionId:id(3)};
 const caseId=id(4),actionId=id(5);
-const card={caseId,workerLabel:'架空職員',stage:'propose',sourceKind:'internal',from:'2026-07-01',until:'2026-08-01',replacesPrior:false,expiresAt:'2099-01-01T00:00:00Z'};
+const card={caseId,workerLabel:'架空職員',stage:'propose',sourceKind:'internal',sourceFamily:'legacy-manual',from:'2026-07-01',until:'2026-08-01',replacesPrior:false,expiresAt:'2099-01-01T00:00:00Z'};
 const base={label:'基本給',kind:'base-pay',method:'contract-hourly',amountYen:null,proposedBps:null,premiumCategory:null,creditCategory:null};
 const premium={label:'設定時間外率',kind:'statutory-premium',method:'category-rate',amountYen:null,proposedBps:0,premiumCategory:'ordinary-overtime',creditCategory:null};
 const statutoryRates=[

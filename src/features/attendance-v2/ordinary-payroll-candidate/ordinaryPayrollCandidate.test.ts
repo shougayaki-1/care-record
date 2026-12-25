@@ -45,7 +45,7 @@ function put(f: OrdinaryCalculationFrame, workDate:string, startHour:number, sec
   f.calendar.days.find(x=>x.dateJst===workDate)!.statutoryHoliday=holiday;
 }
 const money=():OrdinaryPayrollMoney=>({
-  sourceKind:'internal',hourlyYen:'1600',roundingMode:'none',
+  sourceKind:'internal',sourceFamily:'legacy-manual',hourlyYen:'1600',roundingMode:'none',
   statutory:payrollCategories.map((category,i)=>({category,requiredBps:[2500,5000,3500,2500][i],proposedBps:[2000,5000,3500,2500][i]})),
   allowances:[
     {label:'合成の手当一',amountYen:'100',stackingMode:'max-fixed',stackingGroup:pin,creditCategory:null},
@@ -133,6 +133,18 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
     expect(ordinaryPayrollMoneySchema.safeParse({...m,externalAmount:'1000'}).success).toBe(false);
     expect(ordinaryPayrollMoneySchema.safeParse({...m,hourlyYen:'01'}).success).toBe(false);
   });
+  it('only prices a visit-inclusive approved month with its own admitted family; legacy attestation cannot substitute',()=>{
+    const f=workedFrame(),m=money();
+    f.actualDays[0].sourceKind='visit-duty';
+    f.actualDays.find(d=>d.workDate==='2026-06-07')!.sourceKind='visit-duty-nonwork';
+    expect(calculateOrdinaryPayrollCandidate(f,m)).toMatchObject({status:'held',reason:'versions'});
+    const actual=calculateOrdinaryPayrollCandidate(f,{...m,sourceFamily:'visit-included'});
+    const manual=calculateOrdinaryPayrollCandidate(workedFrame(),m);
+    expect(actual).toEqual({...manual,sourceFamily:'visit-included'});
+    expect(calculateOrdinaryPayrollCandidate(workedFrame(),{...m,sourceFamily:'visit-included'})).toMatchObject({status:'held',reason:'versions'});
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,sourceFamily:'visit-included',sourceKind:'external-confirmed'}))
+      .toMatchObject({status:'internal-comparison',sourceFamily:'visit-included',formalPayroll:false});
+  });
   it('preserves explicit zero without silently turning missing amount into zero',()=>{
     const m=money();m.allowances[2].amountYen='0';
     const r=calculateOrdinaryPayrollCandidate(workedFrame(),m);
@@ -157,7 +169,7 @@ describe('salary candidate reader observation boundaries',()=>{
     expect(current).not.toHaveProperty('valuePin');expect(current).not.toHaveProperty('frame');expect(current).not.toHaveProperty('expiresAt');
   });
   it('drops any stale monetary pin, amount input, authoritative denial or actor change at final read',async()=>{
-    for(const second of [{...ready(),valuePin:'b'.repeat(64)},ready(workedFrame(),{...money(),hourlyYen:'1601'}),{status:'denied'}]){
+    for(const second of [{...ready(),valuePin:'b'.repeat(64)},ready(workedFrame(),{...money(),hourlyYen:'1601'}),ready(workedFrame(),{...money(),sourceFamily:'visit-included'}),{status:'denied'}]){
       const p=ports();p.read.mockResolvedValueOnce(ready()).mockResolvedValueOnce(second);
       expect(await ordinaryPayrollCandidateReader(p).read(caseId)).toBeNull();
     }

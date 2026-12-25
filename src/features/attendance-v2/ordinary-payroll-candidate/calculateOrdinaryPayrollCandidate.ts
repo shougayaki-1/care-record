@@ -20,6 +20,7 @@ const label = z.string().min(1).max(120).refine(s => s === s.trim() && !/[\p{Cc}
 const limitBps = z.number().int().min(0).max(100000);
 export const ordinaryPayrollMoneySchema = z.strictObject({
   sourceKind: z.enum(['internal', 'external-confirmed']),
+  sourceFamily: z.enum(['legacy-manual', 'visit-included']),
   hourlyYen,
   roundingMode: z.enum(['none', 'documented-final-held']),
   statutory: z.array(z.strictObject({
@@ -42,6 +43,7 @@ type StatutoryLine = Readonly<{
   category: Category; required: ExactYen; proposed: ExactYen; creditApplied: ExactYen; shortfall: ExactYen;
 }>;
 type MonetaryView = Readonly<{
+  sourceFamily: OrdinaryPayrollMoney['sourceFamily'];
   hourlyYen: string; base: ExactYen; statutory: readonly StatutoryLine[];
   discretionary: readonly Readonly<{ label: string; amount: ExactYen; selected: boolean; creditApplied: ExactYen }>[];
   expenses: readonly Readonly<{ label: string; amount: ExactYen }>[];
@@ -93,6 +95,9 @@ export function calculateOrdinaryPayrollCandidate(
     if (time.reason === 'versions') return hold('versions');
     return hold('actual');
   }
+  const visitIncluded = frame.actualDays.some(d => d.workDate >= frame.periodStart && d.workDate < frame.periodEndExclusive
+    && (d.sourceKind === 'visit-duty' || d.sourceKind === 'visit-duty-nonwork'));
+  if (visitIncluded !== (m.sourceFamily === 'visit-included')) return hold('versions');
   const worked = time.worked.seconds;
   const overtime = time.ordinaryOvertime.seconds;
   const over60 = time.monthlyOver60.seconds;
@@ -153,7 +158,7 @@ export function calculateOrdinaryPayrollCandidate(
 
   const allowanceSum = m.allowances.reduce((sum, v, i) => selected[i] ? sum + amount(v.amountYen) : sum, ZERO);
   const funds: MonetaryView = {
-    formalPayroll: false, hourlyYen: m.hourlyYen, base: exact(baseUnits), statutory,
+    formalPayroll: false, sourceFamily: m.sourceFamily, hourlyYen: m.hourlyYen, base: exact(baseUnits), statutory,
     discretionary: m.allowances.map((v, i) => ({
       label: v.label, selected: selected[i], amount: exact(amount(v.amountYen)), creditApplied: exact(credits[i]),
     })),

@@ -9,7 +9,7 @@ const fake=vi.hoisted(()=>({enabled:true,readInbox:vi.fn(),load:vi.fn(),submit:v
 vi.mock('next/navigation',()=>({notFound:fake.notFound}));
 vi.mock('./payrollValuePorts',()=>({payrollValueEvidenceEnabled:()=>fake.enabled,payrollValueReader:fake}));
 const caseId='c0000000-0000-4000-8000-000000000001';
-const card={caseId,stage:'confirm',sourceKind:'external-confirmed',workerLabel:'架空職員',from:'2026-07-01',until:'2026-08-01',replacesPrior:true,expiresAt:'2099-01-01T00:00:00Z'};
+const card={caseId,stage:'confirm',sourceKind:'external-confirmed',sourceFamily:'visit-included',workerLabel:'架空職員',from:'2026-07-01',until:'2026-08-01',replacesPrior:true,expiresAt:'2099-01-01T00:00:00Z'};
 const view={...card,canAct:true,hourlyYen:1700,roundingMode:'none',items:[
   {label:'基礎時給',kind:'base-pay',method:'contract-hourly',amountYen:null,proposedBps:null,premiumCategory:null,creditCategory:null},
   {label:'深夜規程',kind:'statutory-premium',method:'category-rate',amountYen:null,proposedBps:0,premiumCategory:'night',creditCategory:null},

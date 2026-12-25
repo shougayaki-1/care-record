@@ -7,7 +7,7 @@ import { OrdinaryPayrollCandidateList,OrdinaryPayrollCandidateScreen,exactYenTex
 const amount=(numeratorYen:string,denominator='1')=>({numeratorYen,denominator});
 const zero=amount('0');
 const periodStart='2027-01-01',periodEndExclusive='2027-02-01';
-const base={periodStart,periodEndExclusive,formalPayroll:false as const,hourlyYen:'1600.125',base:amount('9007199254740993','7'),
+const base={periodStart,periodEndExclusive,sourceFamily:'legacy-manual' as const,formalPayroll:false as const,hourlyYen:'1600.125',base:amount('9007199254740993','7'),
  statutory:[
   {category:'ordinary-overtime' as const,required:amount('1000','3'),proposed:amount('100'),creditApplied:amount('5','7'),shortfall:amount('99','7')},
   {category:'over60' as const,required:zero,proposed:zero,creditApplied:zero,shortfall:zero},
@@ -32,8 +32,9 @@ describe('payroll candidate exact synthetic read-only presentation',()=>{
   expect(html).not.toContain('外部結果の金額や正式な採用');expect(html).not.toContain('<form');
  });
  it('external selected contractual source remains internal comparison only',()=>{
-  const html=render(<OrdinaryPayrollCandidateScreen view={{...base,status:'internal-comparison',sourceKind:'external-confirmed',reviewState:'internal-comparison-only'}}/>);
+  const html=render(<OrdinaryPayrollCandidateScreen view={{...base,status:'internal-comparison',sourceKind:'external-confirmed',sourceFamily:'visit-included',reviewState:'internal-comparison-only'}}/>);
   expect(html).toContain('正式な算定元は外部確認済み');
+  expect(html).toContain('訪問日の確定を含む締め');
   expect(html).toContain('外部結果の金額や正式な採用・支払を示しません');
   expect(html).not.toContain('正式な算定元に内部算定を選択');
   expect(html).not.toContain('<form');

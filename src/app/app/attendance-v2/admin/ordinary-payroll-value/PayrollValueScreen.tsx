@@ -19,6 +19,7 @@ function summary(v:PayrollValueCard){
     <Typography component="h2" variant="subtitle1">{v.workerLabel}：{phase[v.stage]}</Typography>
     <Typography>対象期間（日本時間）：{v.from} から {v.until} の前日まで</Typography>
     <Typography>正式算定元：{v.sourceKind==='internal'?'内部算定':'確認済み外部算定'}</Typography>
+    <Typography>締めの実働出典：{v.sourceFamily==='visit-included'?'訪問日の確定を含む締め':'確認済み手入力の締め'}</Typography>
     <Typography color="text.secondary" variant="body2">{v.replacesPrior?'既存の金額根拠を切り替える案件（旧版は保全）':'新規の金額根拠を確認する案件'}</Typography>
   </Stack>;
 }

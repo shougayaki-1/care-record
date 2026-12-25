@@ -61,6 +61,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
  return <>
   {external?<Alert severity="warning" role="status">正式な算定元は外部確認済みです。この画面の金額は内部候補との比較用であり、外部結果の金額や正式な採用・支払を示しません。</Alert>:
    <Alert severity="info">正式な算定元に内部算定を選択した給与契約の候補です。給与結果の独立確定・支払は行っていません。</Alert>}
+  <Typography color="text.secondary" variant="body2">締めの実働出典：{view.sourceFamily==='visit-included'?'訪問日の確定を含む締め':'確認済み手入力の締め'}</Typography>
   {view.reviewState==='shortfall-held'&&<Alert severity="warning" role="status">対応範囲に法定必要額に対する不足候補があり、給与確定に進めません。候補金額を給与額として採用しません。</Alert>}
   {view.reviewState==='no-shortfall-in-supported-scope'&&!external&&<Alert severity="info" role="status">現在の対応範囲では不足候補がありません。すべての法的要件や給与の確定を保証する表示ではありません。</Alert>}
   {view.reviewState==='internal-comparison-only'&&<Typography color="text.secondary" variant="body2">内部比較の候補としてのみ確認できます。</Typography>}

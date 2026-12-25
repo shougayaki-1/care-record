@@ -27,6 +27,7 @@ const item=z.strictObject({
     :v.method==='monthly-fixed'&&v.amountYen!==null&&v.proposedBps===null&&v.premiumCategory===null&&(v.kind==='allowance'||v.creditCategory===null));
 const base=z.strictObject({
   caseId:id,stage,workerLabel:label,from:z.iso.date(),until:z.iso.date(),sourceKind:source,
+  sourceFamily:z.enum(['legacy-manual','visit-included']),
   replacesPrior:z.boolean(),expiresAt:z.iso.datetime({offset:true}).nullable(),
 });
 function validCard(v:z.infer<typeof base>){
