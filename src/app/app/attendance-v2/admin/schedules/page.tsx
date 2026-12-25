@@ -2,8 +2,9 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { ScheduleAbsenceCard } from './ScheduleAbsenceCard';
 import { ScheduleVersionCard } from './ScheduleVersionCard';
-import { readScheduleWorkbench, SCHEDULE_WORKBENCH, sendScheduleAction, type ScheduleOutcome } from './scheduleWorkbench';
+import { readScheduleWorkbench, SCHEDULE_WORKBENCH, sendScheduleAction, sendScheduleAbsenceAction, type ScheduleOutcome } from './scheduleWorkbench';
 import { scheduleWorkbenchPorts } from './scheduleWorkbenchPorts';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ export default async function ScheduleWorkbenchPage({ searchParams }: Readonly<{
           InputLabelProps={{ shrink: true }} />
         <AppButton type="submit">選んだ日を開く</AppButton>
       </Stack>
-      {result.entries.length === 0 && <Alert severity="info" role="status">
+      {result.entries.length === 0 && !result.absenceEntries?.length && <Alert severity="info" role="status">
         提案・確認できる勤務予定はありません。割当・区間に矛盾がある予定や日をまたぐ担当区間は表示しません。
       </Alert>}
       {result.entries.map((entry, i) => {
@@ -37,6 +38,14 @@ export default async function ScheduleWorkbenchPage({ searchParams }: Readonly<{
         }
         return <ScheduleVersionCard key={`${result.day}/${pin?.cardHash ?? i}`} view={card}
           action={pin && (card.action !== 'confirm' || card.canReauthenticateWithPassword) ? send : undefined} readback={readback} />;
+      })}
+      {result.absenceEntries?.map(({view,pin},i) => {
+        async function send(prior: ScheduleOutcome, form: FormData) {
+          'use server';
+          return pin ? sendScheduleAbsenceAction(scheduleWorkbenchPorts,pin,prior,form) : 'unavailable';
+        }
+        return <ScheduleAbsenceCard key={pin?.cardHash ?? `absence-${i}`} view={view} readback={readback}
+          action={pin && (view.action !== 'confirm-absence' || view.canReauthenticateWithPassword) ? send : undefined}/>;
       })}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <AppButton href="/app/shifts/manage" variant="outlined">シフト管理を開く</AppButton>

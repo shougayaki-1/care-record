@@ -28,6 +28,22 @@ const card = z.discriminatedUnion('action', [
 const workbench = z.strictObject({ day, cards: z.array(card).max(64) }).refine(x =>
   x.cards.every(c => c.day === x.day) && new Set(x.cards.map(c => c.grantVersion)).size === x.cards.length);
 
+const absentCommon = {
+  grantVersion: safeRevision, workerLabel: label, officeLabel: label, day,
+  previous: version.nullable().refine(v => !v || v.plan.kind === 'no-schedule'),
+};
+const absenceCard = z.discriminatedUnion('action', [
+  z.strictObject({ ...absentCommon, action: z.literal('none') }),
+  z.strictObject({ ...absentCommon, action: z.literal('propose-absence'), absencePin: digest, expectedPrevious: id.nullable() }),
+  z.strictObject({ ...absentCommon, action: z.literal('confirm-absence'), proposalId: id, reviewId: id, reason: z.string().min(1).max(500),
+    proposedAt: instant, expiresAt: instant, canReauthenticateWithPassword: z.boolean() }),
+]).refine(c => c.action !== 'confirm-absence'
+  || (c.proposalId !== c.reviewId && Date.parse(c.proposedAt) < Date.parse(c.expiresAt)));
+const absenceWorkbench = z.strictObject({ day, cards: z.array(absenceCard).max(64) }).refine(x =>
+  x.cards.every(c => c.day === x.day) && new Set(x.cards.map(c => c.grantVersion)).size === x.cards.length);
+type AbsenceCard = z.output<typeof absenceCard>;
+type AbsenceDraft = Extract<AbsenceCard, { action: 'propose-absence' }>;
+type AbsenceConfirm = Extract<AbsenceCard, { action: 'confirm-absence' }>;
 type Card = z.output<typeof card>;
 export type ScheduleVersion = Readonly<z.output<typeof version>>;
 type Workbench = z.output<typeof workbench>;
@@ -42,6 +58,9 @@ export type SchedulePorts = Readonly<{
   workspace: () => Promise<unknown>;
   admission: (organizationId: string) => Promise<unknown>;
   read: (scope: Scope) => Promise<unknown>;
+  readAbsences?: (scope: Scope) => Promise<unknown>;
+  proposeAbsence?: (scope: Scope & Pick<AbsenceDraft, 'grantVersion'|'absencePin'|'expectedPrevious'> & { reason: string }) => Promise<unknown>;
+  confirmAbsence?: (scope: Scope & Pick<AbsenceConfirm,'grantVersion'|'proposalId'|'reviewId'> & { proof: string }) => Promise<unknown>;
   propose: (scope: Scope & Pick<Draft, 'grantVersion' | 'sourcePin' | 'expectedPrevious'>) => Promise<unknown>;
   proof: (password: string, scope: { organizationId: string; decisionId: string; reviewId: string }) => Promise<unknown>;
   confirm: (scope: Scope & Pick<Confirm, 'grantVersion' | 'proposalId' | 'reviewId'> & { proof: string }) => Promise<unknown>;
@@ -84,12 +103,21 @@ async function pinnedDay(ports: SchedulePorts, raw?: unknown, expectedWorkspace?
   const selected = parsed.data ?? (await resolveAdmission(ports, current))?.day;
   if (!selected || !ports.permitted()) return null;
   const scope = { organizationId: current.organizationId, day: selected };
-  const a = workbench.safeParse(await ports.read(scope));
-  if (!a.success || a.data.day !== selected || (await readWorkspace(ports))?.hash !== current.hash) return null;
-  const b = workbench.safeParse(await ports.read(scope));
-  if (!b.success || b.data.day !== selected || pinOf(a.data) !== pinOf(b.data)
+  async function readPair() {
+    const ordinary = workbench.safeParse(await ports.read(scope));
+    if (!ordinary.success || ordinary.data.day !== selected || !ports.permitted()) return null;
+    const rawAbsence = ports.readAbsences ? await ports.readAbsences(scope) : null;
+    const absence = rawAbsence === null ? null : absenceWorkbench.safeParse(rawAbsence);
+    if (absence !== null && (!absence.success || absence.data.day !== selected)) return null;
+    return { ordinary: ordinary.data, absences: absence?.data.cards ?? [] };
+  }
+  const a = await readPair();
+  if (!a || (await readWorkspace(ports))?.hash !== current.hash) return null;
+  const b = await readPair();
+  if (!b || pinOf(a) !== pinOf(b)
     || (await readWorkspace(ports))?.hash !== current.hash) return null;
-  return { scope, data: b.data, workspaceHash: current.hash };
+  return { scope, data: b.ordinary, absences: b.absences, workspaceHash: current.hash };
+
 }
 
 function toCards(data: Workbench, workspaceHash: string) {
@@ -107,13 +135,26 @@ function toCards(data: Workbench, workspaceHash: string) {
   }));
 }
 
+function toAbsenceCards(cards: AbsenceCard[], workspaceHash: string) {
+  return cards.map(c => {
+    const expired = c.action === 'confirm-absence' && Date.parse(c.expiresAt) <= Date.now();
+    return {
+      view: { action: expired ? 'none' as const : c.action, workerLabel: c.workerLabel, officeLabel: c.officeLabel, previous: c.previous,
+        ...(c.action === 'confirm-absence' && !expired ? { reason: c.reason, proposedAt: c.proposedAt, expiresAt: c.expiresAt,
+          canReauthenticateWithPassword: c.canReauthenticateWithPassword } : {}) },
+      pin: c.action === 'none' || expired ? null : { workspaceHash, day: c.day, cardHash: pinOf(c) },
+    };
+  });
+}
+export type ScheduleAbsenceCardView = ReturnType<typeof toAbsenceCards>[number]['view'];
 export type ScheduleCardView = ReturnType<typeof toCards>[number]['card'];
 
 export async function readScheduleWorkbench(ports: SchedulePorts, target?: unknown) {
   try {
     const result = await pinnedDay(ports, target);
     if (!result) return null;
-    return { day: result.data.day, entries: toCards(result.data, result.workspaceHash) };
+    return { day: result.data.day, entries: toCards(result.data, result.workspaceHash),
+      absenceEntries: toAbsenceCards(result.absences, result.workspaceHash) };
   } catch { return null; }
 }
 
@@ -159,6 +200,46 @@ export async function sendScheduleAction(
     if (reply === 'held') return 'unavailable';
     if (c.action === 'propose' && reply === 'proposed') return 'proposed';
     if (c.action === 'confirm' && reply === 'confirmed') return 'confirmed';
+    return 'unknown';
+  } catch { return dispatched ? 'unknown' : 'unavailable'; }
+}
+
+export async function sendScheduleAbsenceAction(ports: SchedulePorts, pin: ScheduleActionPin, prior: ScheduleOutcome, form: FormData): Promise<ScheduleOutcome> {
+  if (prior !== 'idle') return prior;
+  const intent = form.get('intent');
+  if (!ports.permitted() || form.getAll('intent').length !== 1 || (intent !== 'propose-absence' && intent !== 'confirm-absence')) return 'unavailable';
+  const reason = z.string().min(1).max(500).refine(x => x === x.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(x)).safeParse(form.get('reason'));
+  const password = z.string().min(1).max(1024).safeParse(form.get('password'));
+  if (intent === 'propose-absence' ? !reason.success || form.getAll('reason').length !== 1 || form.has('password')
+    : !password.success || form.getAll('password').length !== 1 || form.has('reason')) return 'unavailable';
+  let dispatched = false;
+  try {
+    const selected = await pinnedDay(ports, pin.day, pin.workspaceHash);
+    const card = selected?.absences.find(x => pinOf(x) === pin.cardHash);
+    if (!selected || !card || card.action !== intent || !ports.permitted()) return 'unavailable';
+    let reply: unknown;
+    if (card.action === 'propose-absence') {
+      if (!reason.success || !ports.proposeAbsence) return 'unavailable';
+      dispatched = true;
+      reply = await ports.proposeAbsence({ ...selected.scope, grantVersion: card.grantVersion,
+        absencePin: card.absencePin, expectedPrevious: card.expectedPrevious, reason: reason.data });
+    } else {
+      if (!password.success || !card.canReauthenticateWithPassword || Date.parse(card.expiresAt) <= Date.now() || !ports.confirmAbsence) return 'unavailable';
+      const proof = proofSchema.safeParse(await ports.proof(password.data, { organizationId: selected.scope.organizationId,
+        decisionId: card.proposalId, reviewId: card.reviewId }));
+      if (!proof.success || !ports.permitted()) return 'unavailable';
+      const fresh = await pinnedDay(ports, pin.day, pin.workspaceHash);
+      const next = fresh?.absences.find(x => pinOf(x) === pin.cardHash);
+      if (!fresh || next?.action !== 'confirm-absence' || !next.canReauthenticateWithPassword || Date.parse(next.expiresAt) <= Date.now()
+        || !ports.permitted()) return 'unavailable';
+      dispatched = true;
+      reply = await ports.confirmAbsence({ ...fresh.scope, grantVersion: next.grantVersion,
+        proposalId: next.proposalId, reviewId: next.reviewId, proof: proof.data });
+    }
+    if ((await readWorkspace(ports))?.hash !== pin.workspaceHash) return 'unknown';
+    if (reply === 'held') return 'unavailable';
+    if (intent === 'propose-absence' && reply === 'proposed') return 'proposed';
+    if (intent === 'confirm-absence' && reply === 'confirmed') return 'confirmed';
     return 'unknown';
   } catch { return dispatched ? 'unknown' : 'unavailable'; }
 }
