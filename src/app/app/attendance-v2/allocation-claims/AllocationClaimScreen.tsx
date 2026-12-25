@@ -69,7 +69,7 @@ export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationCla
          <AppButton type="submit" name="decision" value="confirmed" loading={pending}>本人確認して独立確認</AppButton>
          <AppButton type="submit" name="decision" value="returned" variant="outlined" disabled={pending}>確認できないため返戻</AppButton>
         </Stack>}
-      </Stack></Box>:<Typography variant="body2" color="text.secondary">{view.stage==='pending'?'独立確認前の値です。':view.stage==='confirmed'?'確認済み原本ですが、給与額や支払の確定ではありません。':view.stage==='returned'?'返戻された値は確認済み根拠ではありません。':'現在の権限では操作できません。'}</Typography>}
+      </Stack></Box>:<Typography variant="body2" color="text.secondary">{view.stage==='pending'?'独立確認前の値です。':view.stage==='confirmed'?'確認済み原本ですが、給与額や支払の確定ではありません。月締め後、別の専用権限と変動項目の確認済み単価・規程が揃う場合に給与候補画面から個別候補を確認できます。':view.stage==='returned'?'返戻された値は確認済み根拠ではありません。':'現在の権限では操作できません。'}</Typography>}
       {response&&<>
        <Typography color="text.secondary" variant="body2">操作前に表示していた状態は現在の状態とは限りません。現在の専用読取権限で読み直してください。確認者の権限で読めなくなった場合は担当一覧を確認してください。</Typography>
        <AppButton href={path+'/'+view.caseId} variant="outlined">同じ受付の最新状態を読み戻す</AppButton>

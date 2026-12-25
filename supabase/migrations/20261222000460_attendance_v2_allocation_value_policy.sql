@@ -99,7 +99,7 @@ end$$;
 -- newly observed overlap rather than trusting an old preflight forever.
 create function private.attendance_v2_allocation_value_evidence_is_new(ids uuid[])
 returns boolean language sql stable security invoker set search_path='' as $$
- select coalesce(array_length(ids,1)>0 and not exists(select 1 from private.attendance_v2_payroll_ordinary_value_evidence_keys x where x.evidence_id=any(ids))
+ select coalesce(array_length(ids,1)>0 and (select count(distinct v) from unnest(ids) x(v))=cardinality(ids) and not exists(select 1 from private.attendance_v2_payroll_ordinary_value_evidence_keys x where x.evidence_id=any(ids))
   and not exists(select 1 from private.attendance_v2_allocation_claim_materials x where x.evidence_id=any(ids)),false)
 $$;
 

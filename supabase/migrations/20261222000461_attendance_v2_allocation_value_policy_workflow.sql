@@ -28,7 +28,8 @@ returns boolean language sql stable security invoker set search_path='' as $$
   and g.valid_from<=(p_at at time zone 'Asia/Tokyo')::date and g.valid_until>(p_at at time zone 'Asia/Tokyo')::date
   and (b.organization_id,b.employer_id,b.office_id,b.staff_id,b.assignment_version,b.employment_version,b.payroll_version,b.binding_kind)
     =(o.organization_id,o.employer_id,o.office_id,o.worker_id,o.assignment_version,o.employment_version,o.payroll_version,'worker')
-  and b.active and b.valid_from<=o.period_from and b.valid_until>=o.period_until and b.valid_until>(p_at at time zone 'Asia/Tokyo')::date
+  and b.active and b.valid_from<=o.period_from and b.valid_until>=o.period_until
+  and b.valid_from<=(p_at at time zone 'Asia/Tokyo')::date and b.valid_until>(p_at at time zone 'Asia/Tokyo')::date
   and (sc.organization_id,sc.employer_id,sc.office_id,sc.staff_id,sc.assignment_version,sc.employment_version,sc.mode_version)
     =(o.organization_id,o.employer_id,o.office_id,o.worker_id,o.assignment_version,o.employment_version,o.mode_version)
   and sf.reviewer_id=sc.reviewer_id and sf.confirmed_at>=sc.recorded_at and sf.confirmed_at<=sr.created_at
@@ -58,7 +59,7 @@ returns boolean language sql stable security invoker set search_path='' as $$
    is not distinct from (c.office_id,c.mode_version,c.binding_version,c.issuer_actor_id,c.operation,c.action,c.prior_version,c.target_actor_id,c.target_staff_id,
     c.scope_from,c.scope_until,c.valid_from,c.valid_until,c.reason,c.expires_at)
   and st.started_at between c.recorded_at and g.recorded_at and g.recorded_at<q.expires_at
-  and not exists(select 1 from private.attendance_v2_ordinary_offer_withdrawals w where w.offer_id=q.offer_id and w.withdrawn_at<=g.recorded_at)
+  and not exists(select 1 from private.attendance_v2_ordinary_offer_withdrawals w where w.offer_id=q.offer_id and w.withdrawn_at<=p_at)
   and f.actor_id=c.reviewer_actor_id and c.reviewer_actor_id not in(c.issuer_actor_id,g.holder_actor_id)
   and (c.reviewer_pin->'identity'->>'personId')::uuid not in(g.issued_by_person_id,g.holder_person_id,c.worker_person_id)
   and c.recorded_at<=f.confirmed_at and f.confirmed_at<=g.recorded_at and g.recorded_at<c.expires_at
