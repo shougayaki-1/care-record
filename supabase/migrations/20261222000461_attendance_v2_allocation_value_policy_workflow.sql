@@ -218,7 +218,7 @@ end$$;
 create function public.list_attendance_v2_allocation_value_policies(p_organization_id uuid,p_after uuid default null)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare actor uuid:=auth.uid();t timestamptz:=pg_catalog.clock_timestamp();o private.attendance_v2_allocation_value_offers%rowtype;
- ids uuid[]:=array[]::uuid[];candidate_count integer:=0;overflow boolean:=false;selected_id uuid;cards jsonb:='[]'::jsonb;v jsonb;card jsonb;next_cursor uuid;
+ ids uuid[]:=array[]::uuid[];candidate_count integer:=0;overflow boolean:=false;selected_id uuid;cards jsonb:='[]'::jsonb;v jsonb;card jsonb;next_cursor uuid;extra_case jsonb;extra_id uuid;
 begin
  if pg_catalog.current_setting('transaction_isolation')<>'read committed' or actor is null or auth.role() is distinct from 'authenticated'
   or auth.jwt()->>'client_id' is not null or private.attendance_v2_privilege_session_at(t) is distinct from true
@@ -249,14 +249,14 @@ begin
  foreach selected_id in array ids loop
   v:=private.attendance_v2_allocation_value_policy_case(p_organization_id,selected_id,false);
   if v is null then continue;end if;
-  if jsonb_array_length(cards)=20 then next_cursor:=(cards->19->>'caseId')::uuid;exit;end if;
+  if jsonb_array_length(cards)=20 then next_cursor:=(cards->19->>'caseId')::uuid;extra_case:=v;extra_id:=selected_id;exit;end if;
   cards:=cards||pg_catalog.jsonb_build_array(v-'status'-'actionId'-'unitYen'-'canReauthenticateWithPassword');
  end loop;
  for card in select value from jsonb_array_elements(cards) loop
   v:=private.attendance_v2_allocation_value_policy_case(p_organization_id,(card->>'caseId')::uuid,false);
   if v is null or (v-'status'-'actionId'-'unitYen'-'canReauthenticateWithPassword') is distinct from card then return '{"status":"denied"}'::jsonb;end if;
  end loop;
- if next_cursor is not null and private.attendance_v2_allocation_value_policy_case(p_organization_id,selected_id,false) is null then return '{"status":"denied"}'::jsonb;end if;
+ if extra_id is not null and private.attendance_v2_allocation_value_policy_case(p_organization_id,extra_id,false) is distinct from extra_case then return '{"status":"denied"}'::jsonb;end if;
  if (overflow and next_cursor is null) or cards='[]'::jsonb or private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp()) is distinct from true
   or not exists(select 1 from public.profiles p where p.id=actor and p.last_organization_id=p_organization_id and p.deleted_at is null)
   or exists(select 1 from jsonb_array_elements(cards) c(v) where (c.v->>'expiresAt')::timestamptz<=pg_catalog.clock_timestamp())
