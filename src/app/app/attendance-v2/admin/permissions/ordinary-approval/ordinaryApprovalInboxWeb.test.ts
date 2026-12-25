@@ -65,6 +65,32 @@ describe('protected ordinary approval role inbox', () => {
     },
   );
 
+  it.each(['payroll-allocation-submit-own','payroll-allocation-view-own','payroll-allocation-confirm','payroll-allocation-read'])(
+    'uses the exact protected allocation purpose for issue and revoke without repurposing existing payroll authority: %s',
+    async (operation) => {
+      for (const action of ['issue','revoke-grant']) {
+        ports.list.mockResolvedValue(asTasks({ ...offer, operation, action }));
+        const initial = (await inbox.read())!;
+        expect(initial.tasks[0]).toMatchObject({ operation, action });
+        expect(await inbox.start(inbox.bind(initial.workspace, initial.tasks[0]), 'initial', validForm())).toBe('started');
+      }
+      expect(ports.start).toHaveBeenCalledTimes(2);
+      ports.list.mockResolvedValueOnce(asTasks({ ...offer, operation, workerLabel: '非公開' }));
+      expect(await inbox.read()).toBeNull();
+    },
+  );
+
+  it('rejects an unrecognized allocation purpose and does not swap a pinned grant purpose', async () => {
+    ports.list.mockResolvedValueOnce(asTasks({ ...offer, operation: 'payroll-allocation-export' }));
+    expect(await inbox.read()).toBeNull();
+    ports.list.mockResolvedValueOnce(asTasks({ ...offer, operation: 'payroll-allocation-submit-own' }));
+    const initial = (await inbox.read())!;
+    const pin = inbox.bind(initial.workspace, initial.tasks[0]);
+    ports.list.mockResolvedValueOnce(asTasks({ ...offer, operation: 'payroll-allocation-view-own' }));
+    expect(await inbox.start(pin, 'initial', validForm())).toBe('denied');
+    expect(ports.start).not.toHaveBeenCalled();
+  });
+
   it('starts only the server-pinned offer and ignores submitted actor/scope/identity data', async () => {
     const initial = (await inbox.read())!;
     const bound = inbox.bind(initial.workspace, initial.tasks[0]);

@@ -59,7 +59,9 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
       return { workspace: pinWorkspace(w), deadline: Math.min(...latest.data.cases.map(c => Date.parse(c.expiresAt))), cases };
     } catch { return null; }
   }
-  async function read(id: string): Promise<OrdinaryPayrollCandidateView | null> {
+  // Internal-only receipt: use the exact final authorization observation to
+  // combine independently protected presentation bits without crossing actors.
+  async function readReceipt(id: string): Promise<{view:OrdinaryPayrollCandidateView;workspace:string;deadline:number}|null> {
     if (!caseId.safeParse(id).success) return null;
     try {
       const w = await workspace();
@@ -77,8 +79,11 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
       const latest = readReply.safeParse(await p.read(w.organizationId, id));
       if (!latest.success || JSON.stringify(input) !== JSON.stringify(latest.data)
         || !await same(w) || !p.permitted() || !live(latest.data.expiresAt)) return null;
-      return result;
+      return {view:result,workspace:pinWorkspace(w),deadline:Date.parse(latest.data.expiresAt)};
     } catch { return null; }
   }
-  return { list, read };
+  async function read(id: string): Promise<OrdinaryPayrollCandidateView | null> {
+    return (await readReceipt(id))?.view??null;
+  }
+  return { list, read, readReceipt };
 }

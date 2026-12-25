@@ -30,6 +30,8 @@ import { VISIT_DUTY_ADMIN_PATH,VISIT_DUTY_OWN_PATH } from '@/features/attendance
 import { RULE_HISTORY_PATH } from './admin/rules/ordinary/history/ruleHistoryWeb';
 import { ORDINARY_PAYROLL_CANDIDATE_PATH } from './admin/ordinary-payroll-candidate/OrdinaryPayrollCandidateScreen';
 import { PAYROLL_VALUE_PATH } from './admin/ordinary-payroll-value/payrollValueWeb';
+import { ALLOCATION_CLAIM_PATH } from './allocation-claims/allocationClaimWeb';
+import { ALLOCATION_VALUE_POLICY_PATH } from './admin/allocation-value-policy/allocationValueWeb';
 import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { readOwnCorrectionEntry } from './manualRevisionServer';
@@ -85,7 +87,7 @@ export default async function AttendanceV2EntryPage() {
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
   const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate);
   const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview)) notFound();
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
 
   // Display only independently admitted routes. A missing/hidden entry is
   // not proof of incomplete setup or permission to reveal a held result.
@@ -98,6 +100,16 @@ export default async function AttendanceV2EntryPage() {
       <PageBody maxWidth={760}>
         <PageHeader title="勤怠V2" description="現在の作業先と担当権限で確認できる入口を業務別に表示します。設定・承認・締め・給与は別の工程です。" />
         <Stack spacing={3}>
+          {section11.allocationValuePolicies&&<RootStage title="変動項目の単価・実費規程" description="現在の変動項目専用保護原本と担当権限の範囲で根拠を提案・独立確認します。給与・支払の確定ではありません。">
+            <PageSection component="section">
+              <AppButton href={ALLOCATION_VALUE_POLICY_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>変動項目の単価根拠を開く</AppButton>
+            </PageSection>
+          </RootStage>}
+          {section11.allocationClaims&&<RootStage title="訪問・距離・実費の根拠" description="現在の専用権限の範囲で本人提出、独立確認または確認済み根拠を開きます。給与額の確定・支払とは別です。">
+            <PageSection component="section">
+              <AppButton href={ALLOCATION_CLAIM_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問・距離・実費の担当案件を開く</AppButton>
+            </PageSection>
+          </RootStage>}
           {ownStage && <RootStage title="本人の勤怠" description="自分の記録・申請・確認を、現在の専用権限の範囲で開きます。">
           {entry.kind === 'available' && entry.selfCurrent && (
             <PageSection component="section">

@@ -5,20 +5,22 @@ import theme from '@/theme';
 import ListPage from './page';
 import CasePage from './[caseId]/page';
 
-const f=vi.hoisted(()=>({enabled:true,list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
+const f=vi.hoisted(()=>({enabled:true,variableEnabled:false,variable:vi.fn(),list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
 vi.mock('next/navigation',()=>({notFound:f.notFound}));
 vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({
-  ordinaryPayrollCandidateEnabled:()=>f.enabled,listOrdinaryPayrollCandidateCases:f.list,readOrdinaryPayrollCandidateCase:f.read,
+  ordinaryPayrollCandidateEnabled:()=>f.enabled,listOrdinaryPayrollCandidateCases:f.list,readOrdinaryPayrollCandidateReceipt:f.read,
 }));
+vi.mock('../allocation-value-policy/allocationValuePorts',()=>({allocationValueCandidateEnabled:()=>f.variableEnabled,allocationValueReader:{readClaims:f.variable}}));
 const caseId='a0000000-0000-4000-8000-000000000001';
 const periodStart='2027-01-01',periodEndExclusive='2027-02-01';
 const card={caseId,workerLabel:'合成職員',periodStart,periodEndExclusive};
 const held={status:'held',reason:'master',periodStart,periodEndExclusive};
+const receipt=()=>({view:held,workspace:'synthetic-actor-and-session-A',deadline:Date.now()+60000});
 const render=(element:React.ReactNode)=>renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
 const href='/app/attendance-v2/admin/ordinary-payroll-candidate/'+caseId;
 
 describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=>{
-  beforeEach(()=>{f.enabled=true;f.list.mockReset();f.read.mockReset();});
+  beforeEach(()=>{f.enabled=true;f.variableEnabled=false;f.variable.mockReset();f.list.mockReset();f.read.mockReset();});
   it('stops before parameters or read when the switch is OFF',async()=>{
     f.enabled=false;
     await expect(ListPage()).rejects.toThrow('synthetic notFound');
@@ -44,18 +46,42 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(f.read).not.toHaveBeenCalled();
   });
   it('shows the held detail reason without synthetic zero or mutation',async()=>{
-    f.read.mockResolvedValue(held);
+    f.read.mockResolvedValue(receipt());
     const html=render(await CasePage({params:Promise.resolve({caseId})}));
     expect(html).toContain('支給額算定を保留しています');
     expect(html).toContain('確認済み支給項目マスターが確定していません');
     expect(html).not.toContain('0 円');
     expect(html).not.toContain('<form');
   });
+  it('adds only the separately authorized variable-line route, even on a fixed-value HOLD',async()=>{
+    f.read.mockResolvedValue(receipt());
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/allocation-values');
+    expect(f.variable).not.toHaveBeenCalled();
+    f.variableEnabled=true;f.variable.mockResolvedValue({tasks:[{claimId:caseId}],workspace:receipt().workspace,deadline:Date.now()+60000});
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).toContain(href+'/allocation-values');
+    f.variable.mockResolvedValue({tasks:[{claimId:caseId}],workspace:receipt().workspace,deadline:Date.now()-1});
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/allocation-values');
+    f.variable.mockResolvedValue(null);
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/allocation-values');
+  });
+  it('does not reveal variable availability from another actor, session, or unknown proof',async()=>{
+    f.variableEnabled=true;f.read.mockResolvedValue(receipt());
+    for(const workspace of ['synthetic-actor-B', 'synthetic-session-B', undefined]){
+      f.variable.mockResolvedValue({tasks:[{claimId:caseId}],workspace,deadline:Date.now()+60000});
+      const html=render(await CasePage({params:Promise.resolve({caseId})}));
+      expect(html).toContain('支給額算定を保留しています');
+      expect(html).not.toContain(href+'/allocation-values');
+      expect(html).not.toContain(receipt().workspace);
+    }
+    f.variable.mockResolvedValue({tasks:[{claimId:caseId}],workspace:receipt().workspace,deadline:Date.now()+60000});
+    f.read.mockImplementationOnce(async()=>{f.variableEnabled=false;return receipt();});
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/allocation-values');
+  });
   it('drops both case and list when the switch changes during the protected read',async()=>{
     f.list.mockImplementationOnce(async()=>{f.enabled=false;return [card];});
     await expect(ListPage()).rejects.toThrow('synthetic notFound');
     f.enabled=true;
-    f.read.mockImplementationOnce(async()=>{f.enabled=false;return held;});
+    f.read.mockImplementationOnce(async()=>{f.enabled=false;return receipt();});
     await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
   });
 });

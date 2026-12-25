@@ -43,7 +43,11 @@ const operationLabel = {
   'payroll-ordinary-value-read': '給与契約の単価・支給額根拠の閲覧の専用権限',
   'payroll-ordinary-candidate-read': '給与候補金額の閲覧の専用権限（正式出力なし）',
   'payroll-item-master-read': '給与契約の支給項目版の閲覧の専用権限',
-} as const;
+  'payroll-allocation-submit-own': '本人の訪問・距離・実費根拠を申告する専用権限（給与額確定なし）',
+  'payroll-allocation-view-own': '本人の訪問・距離・実費根拠を閲覧する専用権限',
+  'payroll-allocation-confirm': '他の職員の訪問・距離・実費根拠を独立確認する専用権限',
+  'payroll-allocation-read': '確認済み訪問・距離・実費根拠を限定閲覧する専用権限',
+} as const satisfies Record<OrdinaryApprovalView['operation'], string>;
 
 const confirmed = {
   confirmed: '独立確認を記録しました。権限や設定は変更していません。',

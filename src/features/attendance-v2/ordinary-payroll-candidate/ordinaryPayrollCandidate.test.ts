@@ -74,16 +74,19 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
     const r=calculateOrdinaryPayrollCandidate(workedFrame(),money());
     expect(r).toMatchObject({status:'candidate',sourceKind:'internal',reviewState:'shortfall-held',formalPayroll:false,
       base:amount('83200'),proposedGross:amount('88820'),expenseTotal:amount('150'),
-      totalStatutoryRequired:amount('5920'),totalShortfall:amount('500')});
+      workedSeconds:52*3600,overtimeNightSeconds:0,holidayNightSeconds:2*3600,
+      totalStatutoryRequired:amount('5920'),totalShortfall:amount('500'),
+      totalProposedStatutory:amount('5120'),selectedAllowanceTotal:amount('500')});
     if(r.status==='held')throw Error('expected monetary candidate');
     expect(r.statutory).toEqual([
-      {category:'ordinary-overtime',required:amount('4000'),proposed:amount('3200'),creditApplied:amount('300'),shortfall:amount('500')},
-      {category:'over60',required:amount('0'),proposed:amount('0'),creditApplied:amount('0'),shortfall:amount('0')},
-      {category:'holiday',required:amount('1120'),proposed:amount('1120'),creditApplied:amount('0'),shortfall:amount('0')},
-      {category:'night',required:amount('800'),proposed:amount('800'),creditApplied:amount('0'),shortfall:amount('0')},
+      {category:'ordinary-overtime',seconds:10*3600,requiredBps:2500,proposedBps:2000,required:amount('4000'),proposed:amount('3200'),creditApplied:amount('300'),shortfall:amount('500')},
+      {category:'over60',seconds:0,requiredBps:5000,proposedBps:5000,required:amount('0'),proposed:amount('0'),creditApplied:amount('0'),shortfall:amount('0')},
+      {category:'holiday',seconds:2*3600,requiredBps:3500,proposedBps:3500,required:amount('1120'),proposed:amount('1120'),creditApplied:amount('0'),shortfall:amount('0')},
+      {category:'night',seconds:2*3600,requiredBps:2500,proposedBps:2500,required:amount('800'),proposed:amount('800'),creditApplied:amount('0'),shortfall:amount('0')},
     ]);
-    expect(r.discretionary.map(v=>[v.amount,v.selected,v.creditApplied]))
-      .toEqual([[amount('100'),false,amount('0')],[amount('200'),true,amount('0')],[amount('300'),true,amount('300')]]);
+    expect(r.discretionary.map(v=>[v.amount,v.selected,v.creditApplied,v.stackingMode,v.comparisonGroup,v.creditCategory]))
+      .toEqual([[amount('100'),false,amount('0'),'max-fixed',1,null],[amount('200'),true,amount('0'),'max-fixed',1,null],
+        [amount('300'),true,amount('300'),'coexist',null,'ordinary-overtime']]);
   });
   it('uses the higher monthly overtime amount instead of counting an hour in both buckets',()=>{
     const f=frame();
@@ -93,6 +96,8 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
     const r=calculateOrdinaryPayrollCandidate(f,m);
     if(r.status==='held')throw Error('expected monetary candidate');
     expect(r.statutory[0].required).toEqual(amount('24000')); // Exactly first 60h.
+    expect(r.statutory[0].seconds).toBe(60*3600);
+    expect(r.statutory[1].seconds).toBeGreaterThan(0);
     expect(BigInt(r.statutory[1].required.numeratorYen)).toBeGreaterThan(BigInt(0));
     expect(r.totalShortfall).toEqual(amount('0'));
   });
@@ -106,8 +111,10 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
       {reference:'early',kind:'confirmed-attendance',startSecond,endSecond:startSecond+1}];
     const b=calculateOrdinaryPayrollCandidate(f,m);
     expect(a).toEqual(b);
-    expect(a).toMatchObject({base:amount('1601','1800'),totalStatutoryRequired:amount('1601','7200'),
+    expect(a).toMatchObject({workedSeconds:2,base:amount('1601','1800'),totalStatutoryRequired:amount('1601','7200'),
       proposedGross:amount('1601','1440')});
+    if(a.status==='held') throw Error('expected exact candidate');
+    expect(a.statutory[3]).toMatchObject({seconds:2,requiredBps:2500,proposedBps:2500});
   });
   it('does not present an external result or formal output when external source was selected',()=>{
     const m=money();
@@ -167,6 +174,22 @@ describe('salary candidate reader observation boundaries',()=>{
     expect(p.read.mock.calls).toEqual([[organizationId,caseId],[organizationId,caseId]]);
     const current=await r.read(caseId);
     expect(current).not.toHaveProperty('valuePin');expect(current).not.toHaveProperty('frame');expect(current).not.toHaveProperty('expiresAt');
+    const output=JSON.stringify(current);
+    expect(output).not.toContain(pin);expect(output).not.toContain(caseId);
+    expect(output).not.toContain('duty:');expect(output).not.toContain('stackingGroup');
+    expect(current).toMatchObject({workedSeconds:52*3600,holidayNightSeconds:2*3600});
+  });
+  it('only mints the internal shared-surface receipt after the final exact session check',async()=>{
+    const p=ports(),r=ordinaryPayrollCandidateReader(p);
+    const got=await r.readReceipt(caseId);
+    expect(got).toMatchObject({view:{status:'candidate',formalPayroll:false},deadline:Date.parse(expiresAt)});
+    expect(got?.workspace).toMatch(/^[0-9a-f]{64}$/u);
+    expect(got?.view).not.toHaveProperty('workspace');
+    expect(got?.view).not.toHaveProperty('deadline');
+    expect(p.read.mock.calls).toEqual([[organizationId,caseId],[organizationId,caseId]]);
+    const q=ports();
+    q.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace).mockResolvedValueOnce({...workspace,sessionId:caseId});
+    expect(await ordinaryPayrollCandidateReader(q).readReceipt(caseId)).toBeNull();
   });
   it('drops any stale monetary pin, amount input, authoritative denial or actor change at final read',async()=>{
     for(const second of [{...ready(),valuePin:'b'.repeat(64)},ready(workedFrame(),{...money(),hourlyYen:'1601'}),ready(workedFrame(),{...money(),sourceFamily:'visit-included'}),{status:'denied'}]){

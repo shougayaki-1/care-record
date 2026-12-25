@@ -2,6 +2,7 @@ export const ordinaryApprovalOperations = [
   'attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage',
   'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen', 'payroll-export-formal', 'payroll-retrieve-output',
   'attendance-schedule-propose', 'attendance-schedule-confirm',
+  'payroll-allocation-submit-own', 'payroll-allocation-view-own', 'payroll-allocation-confirm', 'payroll-allocation-read',
   'attendance-external-work-submit-own', 'attendance-external-work-view-own', 'attendance-holiday-calendar-propose', 'attendance-holiday-calendar-confirm', 'attendance-external-work-confirm', 'attendance-external-work-view-confirmed', 'attendance-rule-propose', 'attendance-rule-confirm', 'attendance-rule-read','attendance-ordinary-calculation-read','attendance-visit-duty-submit-own','attendance-visit-duty-view-own','attendance-visit-duty-confirm', 'payroll-source-propose', 'payroll-source-confirm', 'payroll-source-read', 'payroll-item-master-propose', 'payroll-item-master-confirm', 'payroll-item-master-read','payroll-ordinary-value-propose','payroll-ordinary-value-confirm','payroll-ordinary-value-read','payroll-ordinary-candidate-read',
 ] as const;
 
@@ -40,4 +41,8 @@ export const ordinaryApprovalOperationLabels = {
   'payroll-ordinary-value-read': '給与契約の単価・支給額根拠の閲覧',
   'payroll-ordinary-candidate-read': '給与候補金額の閲覧（正式出力なし）',
   'payroll-item-master-read': '給与契約の支給項目版の閲覧',
+  'payroll-allocation-submit-own': '本人の訪問・距離・実費根拠の申告（給与額確定なし）',
+  'payroll-allocation-view-own': '本人の訪問・距離・実費根拠の閲覧',
+  'payroll-allocation-confirm': '他の職員の訪問・距離・実費根拠の独立確認',
+  'payroll-allocation-read': '確認済み訪問・距離・実費根拠の限定閲覧',
 } as const satisfies Record<typeof ordinaryApprovalOperations[number], string>;

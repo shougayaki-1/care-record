@@ -34,6 +34,8 @@ import { readOrdinaryRuleHistoryEntry } from './admin/rules/ordinary/history/rul
 import { ruleHistoryPorts } from './admin/rules/ordinary/history/ruleHistoryPorts';
 import { ordinaryPayrollCandidateEnabled,readOrdinaryPayrollCandidateEntry } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
 import { payrollValueEvidenceEnabled,readPayrollValueEntry } from './admin/ordinary-payroll-value/payrollValuePorts';
+import { allocationClaimEnabled,readAllocationClaimEntry } from './allocation-claims/allocationClaimPorts';
+import { allocationValuePolicyEnabled,readAllocationValuePolicyEntry } from './admin/allocation-value-policy/allocationValuePorts';
 import type { AdditionalEntryPorts } from './rootAdditionalEntryWeb';
 
 export const additionalRootEntryPorts:AdditionalEntryPorts={
@@ -66,4 +68,8 @@ export const additionalRootEntryPorts:AdditionalEntryPorts={
   payrollCandidate:readOrdinaryPayrollCandidateEntry,
   payrollValueEvidencePermitted:payrollValueEvidenceEnabled,
   payrollValueEvidence:readPayrollValueEntry,
+  allocationClaimPermitted:allocationClaimEnabled,
+  allocationClaims:readAllocationClaimEntry,
+  allocationValuePolicyPermitted:allocationValuePolicyEnabled,
+  allocationValuePolicies:readAllocationValuePolicyEntry,
 };
