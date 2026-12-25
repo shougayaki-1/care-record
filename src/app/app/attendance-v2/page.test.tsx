@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -106,6 +106,25 @@ describe('V2 navigation entry render',()=>{
     expect(html).toContain('href="'+route+'"');
     expect(html).not.toContain('href="'+route+'?');
     expect(html).not.toContain('href="/app/attendance-v2/admin/rules/ordinary"');
+  });
+  it('separates a monetary candidate reader from the working-time candidate route',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,calculationCandidate:true}});
+    const path='/app/attendance-v2/admin/ordinary-payroll-candidate';
+    expect(await renderEntry()).not.toContain(path);
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,payrollCandidate:true}});
+    const candidate=await renderEntry();
+    expect(candidate).toContain('href="'+path+'"');
+    expect(candidate).not.toContain('href="/app/attendance-v2/admin/ordinary-calculation"');
+    expect(candidate).not.toContain('href="'+path+'?');
+  });
+  it('discovers the evidence inbox only for an independent protected stage receipt',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,payrollValueEvidence:{propose:false,confirm:true,selected:false}}});
+    const result=await renderEntry();
+    expect(result).toContain('href="/app/attendance-v2/admin/ordinary-payroll-value"');
+    expect(result).not.toContain('href="/app/attendance-v2/admin/ordinary-payroll-candidate"');
+    expect(result).toContain('独立確認待ちの案件');
   });
   it('only links the authorized actual self route; never invents a comparison, export, or payroll link',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' });

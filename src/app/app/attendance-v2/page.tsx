@@ -28,6 +28,8 @@ import { PAYROLL_ITEM_MASTER_PATH } from './admin/payroll-item-master/payrollIte
 import { ORDINARY_CALCULATION_PATH } from './admin/ordinary-calculation/OrdinaryCalculationScreen';
 import { VISIT_DUTY_ADMIN_PATH,VISIT_DUTY_OWN_PATH } from '@/features/attendance-v2/visit-duty/visitDutyWeb';
 import { RULE_HISTORY_PATH } from './admin/rules/ordinary/history/ruleHistoryWeb';
+import { ORDINARY_PAYROLL_CANDIDATE_PATH } from './admin/ordinary-payroll-candidate/OrdinaryPayrollCandidateScreen';
+import { PAYROLL_VALUE_PATH } from './admin/ordinary-payroll-value/payrollValueWeb';
 import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { readOwnCorrectionEntry } from './manualRevisionServer';
@@ -79,9 +81,9 @@ export default async function AttendanceV2EntryPage() {
   const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection]=await legacyReads;
   const {identity,setup,officeSource,officePrepare,officeGrant,taskPhases,scheduleDay,pendingMonth:pendingReviewMonth,payrollMonth,section11}=additional;
   const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
-  const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory);
+  const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory||hasDecision(section11.payrollValueEvidence));
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
-  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay);
+  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate);
   const canOpenInitialReview = manualReview.state !== 'denied';
   if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview)) notFound();
 
@@ -222,6 +224,12 @@ export default async function AttendanceV2EntryPage() {
             <DecisionStageText state={section11.payrollItemMaster} selectedLabel="マスター版確認済み案件（給与計算未実施）"/>
             <AppButton href={PAYROLL_ITEM_MASTER_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>支給項目の担当案件を開く</AppButton>
           </PageSection>}
+          {hasDecision(section11.payrollValueEvidence)&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">給与候補の金額根拠の確認</Typography>
+            <Typography color="text.secondary">登録済みの保護資料を基に、時給・割増・支給項目の根拠を担当者が確認します。給与の確定ではありません。</Typography>
+            <DecisionStageText state={section11.payrollValueEvidence} selectedLabel="金額根拠の独立確認済み（給与結果未確定）"/>
+            <AppButton href={PAYROLL_VALUE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>金額根拠の担当案件を開く</AppButton>
+          </PageSection>}
           {scheduleDay && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">勤務予定の管理</Typography>
@@ -254,6 +262,11 @@ export default async function AttendanceV2EntryPage() {
             <Typography component="h3" variant="subtitle1">訪問日の勤務申告の独立確認</Typography>
             <Typography color="text.secondary">申告と提供記録の根拠を照合し、担当する申告だけを確認します。</Typography>
             <AppButton href={VISIT_DUTY_ADMIN_PATH+'?date='+section11.visitDutyAdminDay} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問日の担当申告を開く</AppButton>
+          </PageSection>}
+          {section11.payrollCandidate&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">通常勤務の支給額候補</Typography>
+            <Typography color="text.secondary">給与契約ごとの候補と不足の内訳を、専用閲覧権限の範囲で確認します。給与確定・出力・支払は行いません。</Typography>
+            <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>支給額候補を開く</AppButton>
           </PageSection>}
           {section11.calculationCandidate&&<PageSection component="section">
             <Typography component="h3" variant="subtitle1">通常勤務の算定候補</Typography>

@@ -26,8 +26,8 @@ const section11Empty=()=>({
   externalOwnDay:null as string|null,externalAdminDay:null as string|null,
   visitDutyOwnDay:null as string|null,visitDutyAdminDay:null as string|null,
   calendarRange:null as Readonly<{from:string;until:string}>|null,calendarOwnMonth:null as string|null,
-  payrollSource:noChoice(),payrollItemMaster:noChoice(),
-  workerBinding:[] as RootTaskPhase[],ordinaryRule:{propose:false,confirm:false},calculationCandidate:false,ordinaryRuleHistory:false,
+  payrollSource:noChoice(),payrollItemMaster:noChoice(),payrollValueEvidence:noChoice(),
+  workerBinding:[] as RootTaskPhase[],ordinaryRule:{propose:false,confirm:false},calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,
 });
 export type AdditionalEntryPorts=Readonly<{
   permitted:()=>boolean;
@@ -51,6 +51,10 @@ export type AdditionalEntryPorts=Readonly<{
   payrollItemMasterPermitted:()=>boolean;
   calculationPermitted:()=>boolean;
   calculation:()=>Promise<ScopedCalculation|null>;
+  payrollCandidatePermitted:()=>boolean;
+  payrollCandidate:()=>Promise<ScopedCalculation|null>;
+  payrollValueEvidencePermitted:()=>boolean;
+  payrollValueEvidence:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedPayrollChoice|null>;
   workerBinding:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedOfficeGrantTasks|null>;
   ordinaryRule:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedRuleChoice|null>;
   payrollSource:()=>Promise<ScopedPayrollChoice|null>;
@@ -73,7 +77,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
     if(!w.success||!p.permitted())return empty();
     const pin=pinWorkspace(w.data);
     const setupPay=p.setupPayrollPermitted(),pay=p.payrollPermitted();
-    const sourcePay=p.payrollSourcePermitted(),itemPay=p.payrollItemMasterPermitted(),calculate=p.calculationPermitted();
+    const sourcePay=p.payrollSourcePermitted(),itemPay=p.payrollItemMasterPermitted(),calculate=p.calculationPermitted(),payrollCandidateOn=p.payrollCandidatePermitted(),payrollValueEvidenceOn=p.payrollValueEvidencePermitted();
     // New independent domain's final native read awaits only legacy reads.
     // The pending-review #571 admission waits all sibling results instead.
     const legacyOnly=()=>Promise.resolve(otherRootReads);
@@ -89,12 +93,14 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       itemPay?safe(()=>afterLegacy(p.payrollItemMasterPermitted,p.payrollItemMaster)):null,
       calculate?safe(()=>afterLegacy(p.calculationPermitted,p.calculation)):null,
       safe(()=>p.visitDuty(legacyOnly)),safe(()=>p.ordinaryRuleHistory(legacyOnly)),
+      payrollCandidateOn?safe(()=>afterLegacy(p.payrollCandidatePermitted,p.payrollCandidate)):null,
+      payrollValueEvidenceOn?safe(()=>p.payrollValueEvidence(legacyOnly)):null,
     ]);
     // Pending month performs its second native admission only after all
     // siblings settle (not a scope-only check). Start its first read in
     // parallel; avoid a third native probe and never wait on itself.
     const barrier=Promise.all([others,otherRootReads]).then(()=>undefined);
-    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation,visitDuty,ordinaryRuleHistory],pending]=await Promise.all([
+    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation,visitDuty,ordinaryRuleHistory,payrollCandidate,payrollValueEvidence],pending]=await Promise.all([
       others,safe(()=>p.pendingReview(barrier)),
     ]);
     await barrier;
@@ -136,6 +142,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
     const section11={
       calculationCandidate:calculate&&p.calculationPermitted()&&calculation?.workspace===pin&&calculation.available===true&&liveDeadline(calculation.deadline),
       ordinaryRuleHistory:ordinaryRuleHistory?.workspace===pin&&liveDeadline(ordinaryRuleHistory.expiresAt),
+      payrollCandidate:payrollCandidateOn&&p.payrollCandidatePermitted()&&payrollCandidate?.workspace===pin&&payrollCandidate.available===true&&liveDeadline(payrollCandidate.deadline),
       workerBinding:phases(workerBinding,['review','apply']),
       ordinaryRule:ordinaryRule?.workspace===pin?{propose:liveDeadline(ordinaryRule.proposalUntil),confirm:liveDeadline(ordinaryRule.confirmationUntil)}:{propose:false,confirm:false},
       externalOwnDay:external&&same(external.workspace)?completedDay(external.ownDate):null,
@@ -146,6 +153,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       calendarOwnMonth:ownCalendar&&same(ownCalendar.workspace)&&ownMonth.success?ownMonth.data:null,
       payrollSource:stage(payrollSource,sourcePay&&p.payrollSourcePermitted()),
       payrollItemMaster:stage(payrollItemMaster,itemPay&&p.payrollItemMasterPermitted()),
+      payrollValueEvidence:stage(payrollValueEvidence,payrollValueEvidenceOn&&p.payrollValueEvidencePermitted()),
     };
     return {
       section11,

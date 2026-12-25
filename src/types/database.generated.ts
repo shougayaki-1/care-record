@@ -3248,6 +3248,16 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_payroll_ordinary_value_stage: {
+        Args: {
+          p_action_id: string
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       confirm_attendance_v2_payroll_source_stage: {
         Args: {
           p_action_id: string
@@ -3751,6 +3761,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_ordinary_payroll_candidate_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_payroll_offers: {
         Args: { p_organization_id: string; p_period_start: string }
         Returns: Json
@@ -3774,6 +3788,10 @@ export type Database = {
         Returns: Json
       }
       list_attendance_v2_payroll_item_master_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_payroll_ordinary_value_cases: {
         Args: { p_organization_id: string }
         Returns: Json
       }
@@ -4223,6 +4241,10 @@ export type Database = {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_ordinary_payroll_candidate_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_ordinary_payroll_revision: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
@@ -4306,6 +4328,10 @@ export type Database = {
         Returns: Json
       }
       read_attendance_v2_payroll_item_master_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_ordinary_value_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }

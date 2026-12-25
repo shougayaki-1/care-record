@@ -1,0 +1,124 @@
+import { AppButton,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
+import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
+import type { OrdinaryPayrollCandidateView } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
+
+export const ORDINARY_PAYROLL_CANDIDATE_PATH='/app/attendance-v2/admin/ordinary-payroll-candidate';
+type Card=Readonly<{caseId:string;workerLabel:string;periodStart:string;periodEndExclusive:string}>;
+type Candidate=Exclude<OrdinaryPayrollCandidateView,{status:'held'}>;
+type Held=Extract<OrdinaryPayrollCandidateView,{status:'held'}>;
+type ExactYen=Candidate['base'];
+const heldReasons={
+ source:'対象の給与契約について、正式な算定元や現在の版を確認できません。',
+ master:'対象期間に適用する確認済み支給項目マスターが確定していません。',
+ value:'現在の単価や金額の確認済み根拠を取得できません。',
+ actual:'確認済みの実働・勤怠締め版に必要な根拠を確認できません。',
+ rule:'現在の適用規則または算定条件を確認できません。',
+ scope:'対象の雇用契約・対象期間・必要な専用閲覧権限の組み合わせを確定できません。',
+ boundary:'日・週・給与期間をまたぐ配分の根拠が確定していません。',
+ rounding:'許容された終端丸めの規程を確定できません。途中の値を丸めません。',
+ basis:'支給項目の基礎算入・除外や適用基礎を確定できません。',
+ credit:'法定額への充当の根拠や帰属を確定できません。',
+ eligibility:'対象の手当や割増の適用条件を確定できません。',
+ overlap:'法定割増や独自手当の重複・併給の扱いを確定できません。',
+ versions:'算定根拠の現在版の一致を確認できません。',
+} satisfies Record<Held['reason'],string>;
+const category:Readonly<Record<Candidate['statutory'][number]['category'],string>>={
+ 'ordinary-overtime':'通常の時間外','over60':'月60時間超','holiday':'法定休日','night':'深夜',
+};
+/** Exact integer/rational display: no Number, decimal conversion, rounding or
+ * arithmetic for the supplied exact amounts. The denominator is never hidden
+ * except the exact integer case. */
+function groupInteger(s:string){return s.replace(/\B(?=(?:\d{3})+(?!\d))/gu,',');}
+export function exactYenText(value:ExactYen){
+ return value.denominator==='1'?`${groupInteger(value.numeratorYen)} 円`:
+  `${groupInteger(value.numeratorYen)} ÷ ${groupInteger(value.denominator)} 円（原精度）`;
+}
+function Money({amount}:Readonly<{amount:ExactYen}>){return <>{exactYenText(amount)}</>;}
+function Period({from,until}:Readonly<{from:string;until:string}>){
+ return <Typography variant="body2">対象期間（日本時間）：{from} から {until} の前日まで</Typography>;
+}
+function Pair({label,amount}:Readonly<{label:string;amount:ExactYen}>){
+ return <><Typography component="dt" color="text.secondary" variant="body2">{label}</Typography><Typography component="dd" sx={{m:0,overflowWrap:'anywhere'}}><Money amount={amount}/></Typography></>;
+}
+const definitionGrid={m:0,display:'grid',gridTemplateColumns:{xs:'1fr',sm:'auto minmax(0,1fr)'},columnGap:2,rowGap:0.75};
+export function OrdinaryPayrollCandidateList({cases}:Readonly<{cases:readonly Card[]}>){
+ return <PageLayout><PageBody maxWidth={860}>
+  <PageHeader title="通常勤務の支給額候補" description="現在の専用閲覧権限で確認できる給与契約の支給額候補を開きます。"/>
+  <Stack spacing={2}>
+   <Alert severity="info">給与の確定・出力・支払を行う画面ではありません。外部算定元を選択した契約は、内部候補の比較として区別します。</Alert>
+   {!cases.length?<Alert severity="info">表示できる対象はありません。未算定を0円とはみなしません。</Alert>:cases.map(c=>
+    <PageSection component="section" key={c.caseId}><Stack spacing={1}>
+     <Typography component="h2" variant="subtitle1">{c.workerLabel}</Typography>
+     <Period from={c.periodStart} until={c.periodEndExclusive}/>
+     <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+c.caseId}>支給額候補と根拠を確認する</AppButton>
+    </Stack></PageSection>)}
+   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+  </Stack>
+ </PageBody></PageLayout>;
+}
+function Calculated({view}:Readonly<{view:Candidate}>){
+ const external=view.status==='internal-comparison';
+ return <>
+  {external?<Alert severity="warning" role="status">正式な算定元は外部確認済みです。この画面の金額は内部候補との比較用であり、外部結果の金額や正式な採用・支払を示しません。</Alert>:
+   <Alert severity="info">正式な算定元に内部算定を選択した給与契約の候補です。給与結果の独立確定・支払は行っていません。</Alert>}
+  {view.reviewState==='shortfall-held'&&<Alert severity="warning" role="status">対応範囲に法定必要額に対する不足候補があり、給与確定に進めません。候補金額を給与額として採用しません。</Alert>}
+  {view.reviewState==='no-shortfall-in-supported-scope'&&!external&&<Alert severity="info" role="status">現在の対応範囲では不足候補がありません。すべての法的要件や給与の確定を保証する表示ではありません。</Alert>}
+  {view.reviewState==='internal-comparison-only'&&<Typography color="text.secondary" variant="body2">内部比較の候補としてのみ確認できます。</Typography>}
+  <PageSection component="section"><Stack spacing={1.5}>
+   <Typography component="h2" variant="h6">単一時給と基本給候補</Typography>
+   <Box component="dl" sx={definitionGrid}>
+    <Typography component="dt" color="text.secondary" variant="body2">確認済み時給</Typography><Typography component="dd" sx={{m:0,overflowWrap:'anywhere'}}>{view.hourlyYen} 円 / 時間（原精度）</Typography>
+    <Pair label="基本給候補" amount={view.base}/>
+   </Box>
+  </Stack></PageSection>
+  <PageSection component="section"><Stack spacing={2}>
+   <Typography component="h2" variant="h6">法定割増の必要額・設定候補・充当・不足</Typography>
+   <Typography color="text.secondary" variant="body2">必要額と候補額は別の値です。充当は確認根拠に基づく内訳であり、金額にもう一度加算しません。</Typography>
+   {view.statutory.map(line=><Box component="section" aria-label={category[line.category]} key={line.category}>
+    <Typography component="h3" variant="subtitle1">{category[line.category]}</Typography>
+    <Box component="dl" sx={definitionGrid}>
+     <Pair label="法定必要額（候補）" amount={line.required}/>
+     <Pair label="設定に基づく割増候補" amount={line.proposed}/>
+     <Pair label="根拠確認済みの充当候補" amount={line.creditApplied}/>
+     <Pair label="不足候補" amount={line.shortfall}/>
+    </Box>
+   </Box>)}
+   <Box component="dl" sx={definitionGrid}>
+    <Pair label="法定必要額の合計（候補）" amount={view.totalStatutoryRequired}/>
+    <Pair label="不足候補の合計" amount={view.totalShortfall}/>
+   </Box>
+  </Stack></PageSection>
+  <PageSection component="section"><Stack spacing={2}>
+   <Typography component="h2" variant="h6">独自手当候補と充当の内訳</Typography>
+   <Typography color="text.secondary" variant="body2">採用候補かどうかと、法定額への充当は別です。充当分を独自手当に重ねて足しません。</Typography>
+   {view.discretionary.length?view.discretionary.map((line,i)=><Box component="section" key={i} aria-label={line.label}>
+    <Typography component="h3" variant="subtitle1" sx={{overflowWrap:'anywhere'}}>{line.label}</Typography>
+    <Typography color="text.secondary" variant="body2">{line.selected?'設定に基づく採用候補':'設定に基づく非採用候補'}</Typography>
+    <Box component="dl" sx={definitionGrid}>
+     <Pair label="項目金額候補" amount={line.amount}/><Pair label="法定額への充当候補" amount={line.creditApplied}/>
+    </Box>
+   </Box>):<Typography variant="body2">この対応範囲に独自手当候補はありません。</Typography>}
+  </Stack></PageSection>
+  <PageSection component="section"><Stack spacing={2}>
+   <Typography component="h2" variant="h6">控除前の支給額候補と別扱いの経費</Typography>
+   <Box component="dl" sx={definitionGrid}><Pair label="賃金の控除前総支給候補（経費を除く）" amount={view.proposedGross}/></Box>
+   {view.expenses.length?view.expenses.map((line,i)=><Box component="dl" key={i} sx={definitionGrid}><Pair label={line.label} amount={line.amount}/></Box>):
+    <Typography variant="body2">この対応範囲に別扱いの経費候補はありません。</Typography>}
+   <Box component="dl" sx={definitionGrid}><Pair label="別扱いの経費候補合計" amount={view.expenseTotal}/></Box>
+   <Alert severity="info">端数を丸めず、供給された原精度で表示しています。賃金候補に経費を混ぜず、税・社会保険・控除・支払状況を推測しません。</Alert>
+  </Stack></PageSection>
+ </>;
+}
+export function OrdinaryPayrollCandidateScreen({view}:Readonly<{view:OrdinaryPayrollCandidateView}>){
+ return <PageLayout><PageBody maxWidth={860}>
+  <PageHeader title="通常勤務の支給額候補の根拠" description="単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。"/>
+  <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
+   {view.status==='held'?<PageSection component="section"><Stack spacing={1}>
+    <Typography component="h2" variant="h6">支給額算定を保留しています</Typography>
+    <Alert severity="warning" role="status">{heldReasons[view.reason]}未算定の金額を0円として表示しません。</Alert>
+    <Typography color="text.secondary" variant="body2">担当の根拠を確認してから、現在の候補を読み直してください。</Typography>
+   </Stack></PageSection>:<Calculated view={view}/>}
+   <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined">担当一覧へ戻る</AppButton>
+  </Stack>
+ </PageBody></PageLayout>;
+}

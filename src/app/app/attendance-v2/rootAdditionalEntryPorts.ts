@@ -32,6 +32,8 @@ import { ordinaryCalculationEnabled,readOrdinaryCalculationEntry } from '@/featu
 import { readVisitDutyNavigation } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
 import { readOrdinaryRuleHistoryEntry } from './admin/rules/ordinary/history/ruleHistoryWeb';
 import { ruleHistoryPorts } from './admin/rules/ordinary/history/ruleHistoryPorts';
+import { ordinaryPayrollCandidateEnabled,readOrdinaryPayrollCandidateEntry } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
+import { payrollValueEvidenceEnabled,readPayrollValueEntry } from './admin/ordinary-payroll-value/payrollValuePorts';
 import type { AdditionalEntryPorts } from './rootAdditionalEntryWeb';
 
 export const additionalRootEntryPorts:AdditionalEntryPorts={
@@ -60,4 +62,8 @@ export const additionalRootEntryPorts:AdditionalEntryPorts={
   payrollItemMaster:readPayrollItemMasterEntry,
   calculationPermitted:ordinaryCalculationEnabled,
   calculation:readOrdinaryCalculationEntry,
+  payrollCandidatePermitted:ordinaryPayrollCandidateEnabled,
+  payrollCandidate:readOrdinaryPayrollCandidateEntry,
+  payrollValueEvidencePermitted:payrollValueEvidenceEnabled,
+  payrollValueEvidence:readPayrollValueEntry,
 };
