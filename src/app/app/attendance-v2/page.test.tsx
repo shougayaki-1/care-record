@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -268,4 +268,19 @@ describe('§11 fixed current admitted root links',()=>{
       expect(html).not.toContain('/app/attendance-v2'+path);
     expect(html).not.toContain('算定元選択済み案件');
   });
+});
+
+describe('second-wave formal candidate entry',()=>{
+ it('only a separate admitted receipt opens the fixed formal read route',async()=>{
+  vi.resetAllMocks();fake.notFound.mockImplementation(()=>{throw Error('synthetic notFound');});
+  fake.entry.mockResolvedValue({kind:'hidden'});fake.reviewWorkspace.mockResolvedValue(null);fake.manualWorkspace.mockResolvedValue(null);
+  fake.ordinaryInbox.mockResolvedValue(null);fake.selfActuals.mockResolvedValue(false);fake.monthRevision.mockResolvedValue(null);fake.ownCorrection.mockResolvedValue(false);
+  vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
+  try{
+   fake.additional.mockResolvedValue({...none,section11:{...noneSection11,calculationCandidate:true}});
+   const html=await renderEntry();expect(html).toContain('/app/attendance-v2/admin/ordinary-calculation');expect(html).toContain('通常勤務の算定候補');
+   fake.additional.mockResolvedValue({...none,section11:{...noneSection11,externalOwnDay:'2026-06-01'}});
+   expect(await renderEntry()).not.toContain('/app/attendance-v2/admin/ordinary-calculation');
+  }finally{vi.unstubAllEnvs();}
+ });
 });

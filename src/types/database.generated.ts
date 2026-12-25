@@ -3747,6 +3747,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_ordinary_calculation_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_payroll_offers: {
         Args: { p_organization_id: string; p_period_start: string }
         Returns: Json
@@ -4179,6 +4183,10 @@ export type Database = {
         Returns: Json
       }
       read_attendance_v2_ordinary_approval_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_calculation_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }

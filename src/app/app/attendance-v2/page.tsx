@@ -25,6 +25,7 @@ import { HOLIDAY_CALENDAR_WORKBENCH } from './admin/holiday-calendar/holidayCale
 import { OWN_HOLIDAY_CALENDAR } from './me/holiday-calendar/ownHolidayCalendar';
 import { PAYROLL_SOURCE_PATH } from './admin/payroll-source/payrollSourceWeb';
 import { PAYROLL_ITEM_MASTER_PATH } from './admin/payroll-item-master/payrollItemMasterWeb';
+import { ORDINARY_CALCULATION_PATH } from './admin/ordinary-calculation/OrdinaryCalculationScreen';
 import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { readOwnCorrectionEntry } from './manualRevisionServer';
@@ -77,7 +78,7 @@ export default async function AttendanceV2EntryPage() {
   const {identity,setup,officeSource,officePrepare,officeGrant,taskPhases,scheduleDay,pendingMonth:pendingReviewMonth,payrollMonth,section11}=additional;
   const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
   const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem);
-  const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth),newReview=Boolean(section11.externalAdminDay);
+  const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth),newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate);
   const canOpenInitialReview = manualReview.state !== 'denied';
   if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview)) notFound();
 
@@ -235,6 +236,11 @@ export default async function AttendanceV2EntryPage() {
             <Typography component="h3" variant="subtitle1">外部雇用勤務の使用者確認</Typography>
             <Typography color="text.secondary">他の職員の申告について、現在の専用確認権限で担当日を開きます。外部使用者との直接連携はしません。</Typography>
             <AppButton href={'/app/attendance-v2/admin/external-work?date='+section11.externalAdminDay} sx={{ minHeight:{ xs:44,sm:40 } }}>外部勤務の担当確認を開く</AppButton>
+          </PageSection>}
+          {section11.calculationCandidate&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">通常勤務の算定候補</Typography>
+            <Typography color="text.secondary">現在の専用閲覧権限で確認できる締め版の算定根拠を開きます。正式な給与確定・支払、仮条件の比較とは別です。</Typography>
+            <AppButton href={ORDINARY_CALCULATION_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>通常勤務の算定候補を確認</AppButton>
           </PageSection>}
           {canOpenInitialReview && (
             <PageSection component="section">
