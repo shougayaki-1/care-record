@@ -3644,6 +3644,10 @@ export type Database = {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
+      list_attendance_v2_month_revision_months_page: {
+        Args: { p_after_case_id?: string; p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_month_revisions: {
         Args: { p_organization_id: string; p_period_start: string }
         Returns: Json
@@ -3687,6 +3691,15 @@ export type Database = {
         Returns: Json
       }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
+      list_attendance_v2_pending_review_work_page: {
+        Args: {
+          p_after_case_id?: string
+          p_organization_id: string
+          p_period_start: string
+          p_work_date?: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_setting_comparison_selections: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -4074,6 +4087,10 @@ export type Database = {
           p_organization_id: string
           p_work_date: string
         }
+        Returns: Json
+      }
+      read_attendance_v2_pending_review_entry: {
+        Args: { p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_privilege_bootstrap: {

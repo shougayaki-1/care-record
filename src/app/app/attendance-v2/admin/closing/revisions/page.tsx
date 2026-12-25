@@ -7,6 +7,7 @@ import { readSelfAttendanceActiveWorkspace } from '../../../me/readSelfAttendanc
 import { recloseMonth, ref } from '../../../manualRevisionContract';
 import { prepareResealQueue, requestAttendanceReseal } from '../../../manualRevisionServer';
 import { ResealPreparation } from './MonthRevisionForms';
+import { discoveryPath } from './discover/monthDiscoveryWeb';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const root = '/app/attendance-v2/admin/closing/revisions';
@@ -27,9 +28,12 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const selected = parsed.success ? parsed.data.slice(0, 7) : fallback;
   const href = `${root}?month=${selected}`;
+  const pageHref = cursor?.success ? href + '&after=' + encodeURIComponent(cursor.data) : href;
+  const returnQuery = '?month=' + selected + (cursor?.success ? '&after=' + encodeURIComponent(cursor.data) : '');
   return <PageLayout><InnerPageHeader title="勤怠の締め解除・締め直し" titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
       <Typography>締めた月の勤務1日分が訂正承認された場合に使います。複数日の訂正や未確認の日がある月はここから締め直せません。給与・請求の締めは変更しません。</Typography>
+      <AppButton href={discoveryPath} variant="outlined">担当がある月を探す</AppButton>
       <Stack component="form" action={root} method="get" direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <AppTextField name="month" type="month" required label="対象月（日本時間）" defaultValue={selected}
           slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: '1000-01', max: fallback } }} />
@@ -48,8 +52,8 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
           }
           return <li key={c.caseId}><SectionCard><Stack spacing={1.5}>
             <Typography>{c.officeLabel} / {c.workerLabel}</Typography>
-            {c.operation === 'reopen' ? <AppButton href={`${root}/${c.caseId}`}>締めの解除を確認</AppButton>
-              : <ResealPreparation prepare={prepare} href={href} />}
+            {c.operation === 'reopen' ? <AppButton href={`${root}/${c.caseId}${returnQuery}`}>締めの解除を確認</AppButton>
+              : <ResealPreparation prepare={prepare} href={pageHref} />}
           </Stack></SectionCard></li>;
         })}
       </Stack>}

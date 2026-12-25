@@ -9,6 +9,8 @@ import { ORDINARY_APPROVAL_INBOX_PATH } from './admin/permissions/ordinary-appro
 import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewPorts';
 import { manualReviewTodayJst, readManualReviewQueue } from './initial-reviews/manualInitialReviewWeb';
 import { INITIAL_REVIEW_PATH } from './initial-reviews/reviewPresentation';
+import { pendingReviewPath, readPendingReviewEntry } from './initial-reviews/workbench/pendingReviewWeb';
+import { pendingReviewPorts } from './initial-reviews/workbench/pendingReviewPorts';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { readOwnCorrectionEntry } from './manualRevisionServer';
 import { MANUAL_DAY_ENTRY, resolveColdManualDayEntry } from './me/manual/coldManualDayEntry';
@@ -20,7 +22,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection] = await Promise.all([
+  const legacyReads = Promise.all([
     readAuthorizedAttendanceV2Entry(),
     readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
     resolveColdManualDayEntry(undefined, manualOwnEntryPorts),
@@ -29,8 +31,10 @@ export default async function AttendanceV2EntryPage() {
     readMonthRevisionEntry(monthRevisionEntryPorts),
     readOwnCorrectionEntry(),
   ]);
+  const pendingReviewMonth=await readPendingReviewEntry(pendingReviewPorts,undefined,legacyReads.then(()=>undefined,()=>undefined));
+  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection]=await legacyReads;
   const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection)) notFound();
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth)) notFound();
 
   return (
     <PageLayout>
@@ -82,6 +86,13 @@ export default async function AttendanceV2EntryPage() {
               <Typography component="h2" variant="subtitle1">勤怠の締め解除・締め直し</Typography>
               <Typography color="text.secondary" variant="body2" mb={1.5}>専用権限のある月の担当案件を確認します。</Typography>
               <AppButton href={`${MONTH_REVISION_ENTRY_PATH}?month=${revisionMonth}`} sx={{ minHeight:{ xs:44,sm:40 } }}>締め解除・締め直しを確認</AppButton>
+            </PageSection>
+          )}
+          {pendingReviewMonth && (
+            <PageSection component="section">
+              <Typography component="h2" variant="subtitle1">本人提出・訂正の担当案件</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>過去の勤務日も含め、現在の権限で審査できる担当案件を確認します。</Typography>
+              <AppButton href={pendingReviewPath + '?month=' + pendingReviewMonth} sx={{ minHeight:{ xs:44,sm:40 } }}>審査の担当案件を探す</AppButton>
             </PageSection>
           )}
           {canOpenInitialReview && (

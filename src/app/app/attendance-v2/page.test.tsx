@@ -6,7 +6,7 @@ import AttendanceV2EntryPage from './page';
 
 const fake=vi.hoisted(()=>({
   entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
-  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),
+  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),pendingReview:vi.fn(),
 }));
 const syntheticId=(n:number)=>'21400000-5000-4000-8000-'+String(n).padStart(12,'0');
 vi.mock('./admin/closing/monthRevisionEntryWeb',()=>({
@@ -14,6 +14,8 @@ vi.mock('./admin/closing/monthRevisionEntryWeb',()=>({
 }));
 vi.mock('./admin/closing/monthRevisionEntryPorts',()=>({monthRevisionEntryPorts:{}}));
 vi.mock('./manualRevisionServer',()=>({readOwnCorrectionEntry:fake.ownCorrection}));
+vi.mock('./initial-reviews/workbench/pendingReviewWeb',()=>({pendingReviewPath:'/app/attendance-v2/initial-reviews/workbench',readPendingReviewEntry:fake.pendingReview}));
+vi.mock('./initial-reviews/workbench/pendingReviewPorts',()=>({pendingReviewPorts:{}}));
 vi.mock('./readAuthorizedEntry',()=>({ readAuthorizedAttendanceV2Entry:fake.entry }));
 vi.mock('next/navigation',()=>({ notFound:fake.notFound }));
 vi.mock('./admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts',()=>({
@@ -45,6 +47,7 @@ describe('V2 navigation entry render',()=>{
     fake.selfActuals.mockResolvedValue(false);
     fake.monthRevision.mockResolvedValue(null);
     fake.ownCorrection.mockResolvedValue(false);
+    fake.pendingReview.mockResolvedValue(null);
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
   });
   afterEach(()=>vi.unstubAllEnvs());
@@ -53,6 +56,7 @@ describe('V2 navigation entry render',()=>{
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
     expect(fake.entry).not.toHaveBeenCalled();
+    expect(fake.pendingReview).not.toHaveBeenCalled();
     expect(fake.reviewWorkspace).not.toHaveBeenCalled();
     expect(fake.manualWorkspace).not.toHaveBeenCalled();
     expect(fake.ordinaryInbox).not.toHaveBeenCalled();
@@ -110,6 +114,15 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/me/actuals"');
     expect(html).toContain('href="/app/attendance-v2/admin/permissions/ordinary-approval"');
   });
+  it('exposes the separately authorized past-month review workbench even without today grant',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.pendingReview.mockResolvedValue('2026-06');
+    const html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/initial-reviews/workbench?month=2026-06"');
+    expect(html).not.toContain('href="/app/attendance-v2/initial-reviews"');
+    fake.pendingReview.mockResolvedValue(null);
+    await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
   it('lets only an independently admitted reopener or reseal operator discover the assigned month',async()=>{
     fake.entry.mockResolvedValue({kind:'hidden'});
     fake.monthRevision.mockResolvedValue('2026-04');
@@ -154,5 +167,16 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/current-schedule');
     expect(html).not.toContain('href="/app/attendance-v2/me/freshness');
     expect(html).not.toContain('本人向けの勤怠比較');
+  });
+  it('passes the actual unfinished legacy root reads to the month admission before rendering',async()=>{
+    let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
+    let legacyDone=false;
+    fake.entry.mockImplementation(async()=>{await legacy;legacyDone=true;return {kind:'hidden'};});
+    fake.pendingReview.mockImplementation(async(_ports,_now,otherRootReads:Promise<unknown>)=>{
+      await otherRootReads;expect(legacyDone).toBe(true);return '2026-06';
+    });
+    const rendered=renderEntry();
+    await vi.waitFor(()=>expect(fake.pendingReview).toHaveBeenCalledTimes(1));
+    expect(legacyDone).toBe(false);finish();expect(await rendered).toContain('workbench?month=2026-06');
   });
 });
