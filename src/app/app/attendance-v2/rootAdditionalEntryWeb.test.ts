@@ -7,7 +7,7 @@ const w={organizationId:uuid(1),actorId:uuid(2),sessionId:uuid(3)}, secret=uuid(
 const taskPhases={identity:[],setup:[],officeSource:[],officeGrant:[]};
 const expiry=()=>new Date(Date.now()+60000).toISOString();
 const noChoice={propose:false,confirm:false,selected:false};
-const section11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,payrollValueEvidence:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const section11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,payrollValueEvidence:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const empty={section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:null,pendingMonth:null,payrollMonth:null};
 function make(){
   return {
@@ -34,6 +34,8 @@ function make(){
     payrollCandidatePermitted:vi.fn(()=>true),payrollCandidate:vi.fn<AdditionalEntryPorts['payrollCandidate']>().mockResolvedValue(null),
     payrollValueEvidencePermitted:vi.fn(()=>true),payrollValueEvidence:vi.fn<AdditionalEntryPorts['payrollValueEvidence']>().mockResolvedValue(null),
     allocationClaimPermitted:vi.fn(()=>true),allocationClaims:vi.fn<AdditionalEntryPorts['allocationClaims']>().mockResolvedValue(null),
+    allocationValuePolicyPermitted:vi.fn(()=>true),
+    allocationValuePolicies:vi.fn<AdditionalEntryPorts['allocationValuePolicies']>().mockResolvedValue(null),
   } satisfies AdditionalEntryPorts;
 }
 describe('shared root additional scoped projection',()=>{
@@ -49,7 +51,17 @@ describe('shared root additional scoped projection',()=>{
     expect((await readAdditionalRootEntries(p)).section11.allocationClaims).toBe(false);
     expect(p.allocationClaims).not.toHaveBeenCalled();
   });
-  it('never reads when V2 OFF',async()=>{const p=make();p.permitted.mockReturnValue(false);expect(await readAdditionalRootEntries(p)).toEqual(empty);expect(p.workspace).not.toHaveBeenCalled();expect(p.identity).not.toHaveBeenCalled();expect(p.setup).not.toHaveBeenCalled();expect(p.officeSource).not.toHaveBeenCalled();expect(p.officePrepare).not.toHaveBeenCalled();expect(p.officeGrant).not.toHaveBeenCalled();expect(p.schedule).not.toHaveBeenCalled();expect(p.pendingReview).not.toHaveBeenCalled();expect(p.payroll).not.toHaveBeenCalled();expect(p.workerBinding).not.toHaveBeenCalled();expect(p.ordinaryRule).not.toHaveBeenCalled();expect(p.externalWork).not.toHaveBeenCalled();expect(p.visitDuty).not.toHaveBeenCalled();expect(p.ordinaryRuleHistory).not.toHaveBeenCalled();expect(p.payrollCandidate).not.toHaveBeenCalled();expect(p.payrollValueEvidence).not.toHaveBeenCalled();expect(p.allocationClaims).not.toHaveBeenCalled();expect(p.calendar).not.toHaveBeenCalled();expect(p.ownCalendar).not.toHaveBeenCalled();expect(p.payrollSource).not.toHaveBeenCalled();expect(p.payrollItemMaster).not.toHaveBeenCalled();});
+  it('admits variable policy root only for its independent scope, current workspace and deadline',async()=>{
+    const p=make();p.allocationValuePolicies.mockResolvedValue({workspace:pinWorkspace(w),available:true,deadline:Date.now()+60000});
+    expect((await readAdditionalRootEntries(p)).section11.allocationValuePolicies).toBe(true);
+    p.allocationValuePolicies.mockResolvedValue({workspace:'another',available:true,deadline:Date.now()+60000});
+    expect((await readAdditionalRootEntries(p)).section11.allocationValuePolicies).toBe(false);
+    p.allocationValuePolicies.mockResolvedValue({workspace:pinWorkspace(w),available:true,deadline:Date.now()-1});
+    expect((await readAdditionalRootEntries(p)).section11.allocationValuePolicies).toBe(false);
+    p.allocationValuePolicyPermitted.mockReturnValue(false);p.allocationValuePolicies.mockClear();
+    expect((await readAdditionalRootEntries(p)).section11.allocationValuePolicies).toBe(false);expect(p.allocationValuePolicies).not.toHaveBeenCalled();
+  });
+  it('never reads when V2 OFF',async()=>{const p=make();p.permitted.mockReturnValue(false);expect(await readAdditionalRootEntries(p)).toEqual(empty);expect(p.workspace).not.toHaveBeenCalled();expect(p.identity).not.toHaveBeenCalled();expect(p.setup).not.toHaveBeenCalled();expect(p.officeSource).not.toHaveBeenCalled();expect(p.officePrepare).not.toHaveBeenCalled();expect(p.officeGrant).not.toHaveBeenCalled();expect(p.schedule).not.toHaveBeenCalled();expect(p.pendingReview).not.toHaveBeenCalled();expect(p.payroll).not.toHaveBeenCalled();expect(p.workerBinding).not.toHaveBeenCalled();expect(p.ordinaryRule).not.toHaveBeenCalled();expect(p.externalWork).not.toHaveBeenCalled();expect(p.visitDuty).not.toHaveBeenCalled();expect(p.ordinaryRuleHistory).not.toHaveBeenCalled();expect(p.payrollCandidate).not.toHaveBeenCalled();expect(p.payrollValueEvidence).not.toHaveBeenCalled();expect(p.allocationClaims).not.toHaveBeenCalled();expect(p.allocationValuePolicies).not.toHaveBeenCalled();expect(p.calendar).not.toHaveBeenCalled();expect(p.ownCalendar).not.toHaveBeenCalled();expect(p.payrollSource).not.toHaveBeenCalled();expect(p.payrollItemMaster).not.toHaveBeenCalled();});
   it('projects only the fixed navigation bits and dates from real adapter-shaped admissions',async()=>{const p=make();const r=await readAdditionalRootEntries(p);expect(r).toEqual({section11,identity:true,setup:true,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{...taskPhases,identity:['review'],setup:['apply']},scheduleDay:'2026-07-01',pendingMonth:'2026-06',payrollMonth:'2026-05'});expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain('private');expect(JSON.stringify(r)).not.toContain(w.sessionId);});
   it('keeps other admitted links when one domain fails or has no tasks',async()=>{const p=make();p.identity.mockRejectedValue(Error('held'));p.setup.mockResolvedValue({workspace:pinWorkspace(w),tasks:[]});expect(await readAdditionalRootEntries(p)).toEqual({section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:'2026-07-01',pendingMonth:'2026-06',payrollMonth:'2026-05'});});
   it.each(['actorId','organizationId','sessionId'] as const)('never combines parallel admissions when final %s changes',async key=>{const p=make();p.workspace.mockResolvedValueOnce(w).mockResolvedValue({...w,[key]:uuid(4)});expect(await readAdditionalRootEntries(p)).toEqual(empty);});
@@ -149,7 +161,7 @@ describe('§11 actual adapter root projection',()=>{
     p.payrollSource.mockResolvedValue({...{caseId:secret},workspace:pinWorkspace(w),proposalUntil:d,confirmationUntil:null,selected:true});
     p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:null,confirmationUntil:d,selected:false});
     const r=await readAdditionalRootEntries(p);
-    expect(r.section11).toEqual({calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
+    expect(r.section11).toEqual({calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
       payrollSource:{propose:true,confirm:false,selected:true},payrollItemMaster:{propose:false,confirm:true,selected:false},payrollValueEvidence:noChoice,workerBinding:['review'],ordinaryRule:{propose:true,confirm:false}});
     expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain(pinWorkspace(w));
   });

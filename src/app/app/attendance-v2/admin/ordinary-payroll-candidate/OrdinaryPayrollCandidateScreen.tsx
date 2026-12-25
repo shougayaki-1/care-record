@@ -136,7 +136,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view}:Readonly<{view:OrdinaryPayrollCandidateView}>){
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref}:Readonly<{view:OrdinaryPayrollCandidateView;allocationValuesHref?:string}>){
  return <PageLayout><PageBody maxWidth={860}>
   <PageHeader title="通常勤務の支給額候補の根拠" description="単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。"/>
   <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
@@ -145,6 +145,7 @@ export function OrdinaryPayrollCandidateScreen({view}:Readonly<{view:OrdinaryPay
     <Alert severity="warning" role="status">{heldReasons[view.reason]}未算定の金額を0円として表示しません。</Alert>
     <Typography color="text.secondary" variant="body2">担当の根拠を確認してから、現在の候補を読み直してください。</Typography>
    </Stack></PageSection>:<Calculated view={view}/>}
+   {allocationValuesHref&&<AppButton href={allocationValuesHref} variant="outlined">確認済み変動項目の個別候補（総額に合算しない）</AppButton>}
    <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined">担当一覧へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;

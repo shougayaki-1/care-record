@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -136,6 +136,14 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/admin/ordinary-payroll-candidate"');
     fake.additional.mockResolvedValue(none);
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
+  it('links only an admitted variable-policy inbox when no other entry is authorized',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,allocationValuePolicies:true}});
+    const html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/admin/allocation-value-policy"');
+    expect(html).not.toContain('href="/app/attendance-v2/allocation-claims"');
+    expect(html).not.toContain('href="/app/attendance-v2/admin/ordinary-payroll-candidate"');
   });
   it('only links the authorized actual self route; never invents a comparison, export, or payroll link',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' });

@@ -34,6 +34,11 @@ export async function listOrdinaryPayrollCandidateCases() {
 export async function readOrdinaryPayrollCandidateCase(id: string) {
   return reader.read(id);
 }
+// Server-only proof; never pass workspace/deadline through a page component.
+export async function readOrdinaryPayrollCandidateReceipt(id: string) {
+  const found=await reader.readReceipt(id);
+  return found&&ordinaryPayrollCandidateEnabled()&&found.deadline>Date.now()?found:null;
+}
 export async function readOrdinaryPayrollCandidateEntry() {
   const found = await reader.list();
   if (!found?.cases.length || !ordinaryPayrollCandidateEnabled() || found.deadline <= Date.now()) return null;
