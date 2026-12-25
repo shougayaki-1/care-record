@@ -1,6 +1,8 @@
 -- Technical trigger/rollback/ACL test on synthetic rows only. Direct
 -- privileged fixture inserts do NOT attest human approval or authorization.
 begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
 select plan(32);
 
 create temporary table capture_test_ids as
