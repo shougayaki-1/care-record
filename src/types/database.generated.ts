@@ -3791,6 +3791,21 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_rule_history: {
+        Args: {
+          p_after_version?: number
+          p_as_of?: string
+          p_from: string
+          p_grant_version: number
+          p_organization_id: string
+          p_until: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_rule_history_scopes: {
+        Args: { p_after_grant?: number; p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_setting_comparison_selections: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -4308,6 +4323,14 @@ export type Database = {
       }
       read_attendance_v2_privilege_bootstrap_setup: {
         Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_rule_history_version: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_rule_version: number
+        }
         Returns: Json
       }
       read_attendance_v2_schedule_admission: {

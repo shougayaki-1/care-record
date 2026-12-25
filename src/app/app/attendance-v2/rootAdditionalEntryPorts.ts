@@ -30,6 +30,8 @@ import { readOrdinaryRuleEntry } from './admin/rules/ordinary/ordinaryRuleWeb';
 import { ordinaryRulePorts } from './admin/rules/ordinary/ordinaryRulePorts';
 import { ordinaryCalculationEnabled,readOrdinaryCalculationEntry } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
 import { readVisitDutyNavigation } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
+import { readOrdinaryRuleHistoryEntry } from './admin/rules/ordinary/history/ruleHistoryWeb';
+import { ruleHistoryPorts } from './admin/rules/ordinary/history/ruleHistoryPorts';
 import type { AdditionalEntryPorts } from './rootAdditionalEntryWeb';
 
 export const additionalRootEntryPorts:AdditionalEntryPorts={
@@ -49,6 +51,7 @@ export const additionalRootEntryPorts:AdditionalEntryPorts={
   ordinaryRule:beforeFinal=>readOrdinaryRuleEntry(ordinaryRulePorts,beforeFinal),
   externalWork:readExternalWorkNavigation,
   visitDuty:readVisitDutyNavigation,
+  ordinaryRuleHistory:beforeFinal=>readOrdinaryRuleHistoryEntry(ruleHistoryPorts,beforeFinal),
   calendar:beforeFinal=>readHolidayCalendarEntry(holidayCalendarPorts,beforeFinal),
   ownCalendar:beforeFinal=>readOwnHolidayCalendarEntry(ownHolidayCalendarPorts,beforeFinal),
   payrollSourcePermitted:payrollSourceEnabled,

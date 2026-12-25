@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -95,6 +95,17 @@ describe('V2 navigation entry render',()=>{
     html=await renderEntry();
     expect(html).toContain('href="'+admin+'"');
     expect(html).not.toContain('href="'+own+'"');
+  });
+  it('offers the generic rule history reader only with its own admission, no guessed grant or subject',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,ordinaryRule:{propose:true,confirm:false}}});
+    const route='/app/attendance-v2/admin/rules/ordinary/history';
+    expect(await renderEntry()).not.toContain(route);
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,ordinaryRuleHistory:true}});
+    const html=await renderEntry();
+    expect(html).toContain('href="'+route+'"');
+    expect(html).not.toContain('href="'+route+'?');
+    expect(html).not.toContain('href="/app/attendance-v2/admin/rules/ordinary"');
   });
   it('only links the authorized actual self route; never invents a comparison, export, or payroll link',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' });

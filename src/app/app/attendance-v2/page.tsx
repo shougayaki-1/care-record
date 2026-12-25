@@ -27,6 +27,7 @@ import { PAYROLL_SOURCE_PATH } from './admin/payroll-source/payrollSourceWeb';
 import { PAYROLL_ITEM_MASTER_PATH } from './admin/payroll-item-master/payrollItemMasterWeb';
 import { ORDINARY_CALCULATION_PATH } from './admin/ordinary-calculation/OrdinaryCalculationScreen';
 import { VISIT_DUTY_ADMIN_PATH,VISIT_DUTY_OWN_PATH } from '@/features/attendance-v2/visit-duty/visitDutyWeb';
+import { RULE_HISTORY_PATH } from './admin/rules/ordinary/history/ruleHistoryWeb';
 import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { readOwnCorrectionEntry } from './manualRevisionServer';
@@ -78,7 +79,7 @@ export default async function AttendanceV2EntryPage() {
   const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection]=await legacyReads;
   const {identity,setup,officeSource,officePrepare,officeGrant,taskPhases,scheduleDay,pendingMonth:pendingReviewMonth,payrollMonth,section11}=additional;
   const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
-  const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem);
+  const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory);
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
   const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay);
   const canOpenInitialReview = manualReview.state !== 'denied';
@@ -198,6 +199,11 @@ export default async function AttendanceV2EntryPage() {
             <Typography color="text.secondary">確認済み保護根拠に基づく案件だけを開きます。確認は給与の確定を意味しません。</Typography>
             <DecisionStageText state={section11.ordinaryRule}/>
             <AppButton href={ORDINARY_RULE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務規則の担当案件を開く</AppButton>
+          </PageSection>}
+          {section11.ordinaryRuleHistory&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">確定済み勤務規則の確認履歴</Typography>
+            <Typography color="text.secondary">現在の専用閲覧権限の範囲で、採用している版と過去の確定根拠を確認します。</Typography>
+            <AppButton href={RULE_HISTORY_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務規則版の履歴を開く</AppButton>
           </PageSection>}
           {section11.calendarRange&&<PageSection component="section">
             <Typography component="h3" variant="subtitle1">個人休日暦の管理</Typography>
