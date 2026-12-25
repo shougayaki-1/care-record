@@ -12,7 +12,7 @@ import { reservePasswordReset } from '@/utils/supabase/passwordResetLimit';
 import { validatePassword } from '@/utils/passwordPolicy';
 import { STEPUP_GRANT_COOKIE, STEPUP_NONCE_COOKIE, REAUTH_GRANT_TTL_MINUTES } from '@/utils/authConstants';
 import { RECOVERY_GRANT_COOKIE } from '@/utils/passwordRecovery';
-import { REAUTH_PURPOSES, type ReauthPurpose, type ReauthMethod, type SsoProvider } from '@/utils/reauthTypes';
+import { isAttendanceV2BoundReauthPurpose, REAUTH_PURPOSES, type ReauthPurpose, type ReauthMethod, type SsoProvider } from '@/utils/reauthTypes';
 
 export async function getReauthMethods(): Promise<ActionResult<ReauthMethod[]>> {
   return withActionResult('getReauthMethods', async () => {
@@ -40,6 +40,7 @@ export async function verifyReauthPassword(purpose: ReauthPurpose, password: str
 
 export async function startProviderReauth(purpose: ReauthPurpose, provider: SsoProvider) {
   return withActionResult('startProviderReauth', async () => {
+    if (isAttendanceV2BoundReauthPurpose(purpose)) throw new ExpectedActionError('VALIDATION_ERROR', '再認証情報が不正です');
     await getAuthedUser();
     const result = await beginStepUpReauth(purpose, provider);
     const store = await cookies();
@@ -54,7 +55,7 @@ export async function startProviderReauth(purpose: ReauthPurpose, provider: SsoP
 
 export async function takeProviderReauthGrant(purpose: ReauthPurpose) {
   return withActionResult('takeProviderReauthGrant', async () => {
-    if (!REAUTH_PURPOSES.includes(purpose) || purpose === 'account_password_reset') return null;
+    if (!REAUTH_PURPOSES.includes(purpose) || purpose === 'account_password_reset' || isAttendanceV2BoundReauthPurpose(purpose)) return null;
     const store = await cookies();
     const token = store.get(STEPUP_GRANT_COOKIE)?.value;
     store.delete(STEPUP_GRANT_COOKIE);

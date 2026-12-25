@@ -1,0 +1,38 @@
+-- Isolated QA only, after real protected initial grant revocation or expiry.
+-- Required psql variables: fixture_org, reviewed_revision, pending_revision.
+-- No fixture creation, grant mutations, public endpoint replay, or row output.
+\set ON_ERROR_STOP on
+begin;
+create temporary table qa262_input(org uuid,reviewed bigint,pending bigint) on commit drop;
+insert into qa262_input values (:'fixture_org'::uuid,:'reviewed_revision'::bigint,:'pending_revision'::bigint);
+do $$
+declare cfg record; reviewed_row private.attendance_v2_manual_initial_submissions%rowtype;
+  pending_row private.attendance_v2_manual_initial_submissions%rowtype; t timestamptz:=pg_catalog.clock_timestamp();
+begin
+  select * into strict cfg from qa262_input;
+  if cfg.reviewed=cfg.pending then raise exception 'expected distinct genuine receipt revisions'; end if;
+  select * into strict reviewed_row from private.attendance_v2_manual_initial_submissions s
+    where (s.organization_id,s.revision)=(cfg.org,cfg.reviewed);
+  select * into strict pending_row from private.attendance_v2_manual_initial_submissions s
+    where (s.organization_id,s.revision)=(cfg.org,cfg.pending);
+  if not private.attendance_v2_manual_initial_origin(reviewed_row)
+    or not private.attendance_v2_manual_initial_origin(pending_row)
+    or not private.attendance_v2_manual_initial_reviewed(reviewed_row)
+    or exists(select 1 from private.attendance_v2_manual_initial_reviews d where d.source_revision=pending_row.revision)
+    or private.attendance_v2_manual_initial_reviewed(pending_row)
+    or (private.attendance_v2_privilege_current_event(reviewed_row.grant_version,t)).version is not null
+    or (private.attendance_v2_privilege_current_event(pending_row.grant_version,t)).version is not null
+    or private.attendance_v2_manual_initial_origin_live(reviewed_row,t)
+    or private.attendance_v2_manual_initial_origin_live(pending_row,t) then
+    raise exception 'missing exact genuine historical/current-grant and baseline contrast';
+  end if;
+  if private.read_attendance_v2_manual_pending_candidate(reviewed_row.organization_id,reviewed_row.employer_id,
+      reviewed_row.worker_id,reviewed_row.work_date,reviewed_row.revision) is null then
+    raise exception 'immutable reviewed receipt was lost after original privilege revocation';
+  end if;
+  if private.read_attendance_v2_manual_pending_candidate(pending_row.organization_id,pending_row.employer_id,
+      pending_row.worker_id,pending_row.work_date,pending_row.revision) is not null then
+    raise exception 'unreviewed initial receipt became eligible after original privilege revocation';
+  end if;
+end $$;
+rollback;

@@ -41,6 +41,12 @@ describe('account and profile result contracts', () => {
     expect(mocks.log).toHaveBeenCalledWith('[db:action.user.membership]', { organizationId: undefined, code: 'DATABASE_ERROR' });
     expect(JSON.stringify(mocks.log.mock.calls)).not.toContain(privateMessage);
   });
+  it('rejects a mismatched expected selection actor before any database operation', async () => {
+    await expect(setLastOrganization('org', 'another-actor')).resolves.toMatchObject({
+      ok: false, error: { code: 'FORBIDDEN' },
+    });
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
   it('does not accept a missing organization RPC result as success', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: null });
     await expect(createOrganization('事業所')).resolves.toMatchObject({ ok: false, error: { code: 'UNEXPECTED_ERROR' } });

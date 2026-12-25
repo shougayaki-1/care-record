@@ -160,3 +160,46 @@ describe('holiday calendar classification (#296)', () => {
       .toMatchObject({ status: 'held', reason: 'conflicting_evidence' });
   });
 });
+
+describe('exact native adjustment chronology (backward-compatible #296)',()=>{
+  const micros=(d:string,h='00',m='00')=>BigInt(at(d,h,m))*BigInt(60_000_000);
+  const {decidedAtMinute:legacyMinute,...nativeTransfer}=transfer;
+  void legacyMinute;
+  const one=BigInt(1);
+  it('predesignated decision one microsecond before JST midnight moves only the statutory holiday; equality or later holds',()=>{
+    const cutoff=micros(originalDate);
+    const positive:Calendar={...approved,adjustments:[{...nativeTransfer,decidedAtEpochMicroseconds:String(cutoff-one)}]};
+    expect(classify(originalDate,positive)).toMatchObject({status:'classified',kind:'workday'});
+    expect(classify(replacementDate,positive)).toMatchObject({status:'classified',kind:'statutory_holiday'});
+    for(const decision of [cutoff,cutoff+one]){
+      const bad:Calendar={...approved,adjustments:[{...nativeTransfer,decidedAtEpochMicroseconds:String(decision)}]};
+      expect(classify(originalDate,bad)).toMatchObject({status:'held',reason:'unverified_adjustment'});
+    }
+  });
+  it('retrospective rest requires a complete remaining JST day at microsecond precision; no statutory transfer',()=>{
+    const boundary=micros(replacementDate);
+    const rest:Calendar={...approved,adjustments:[{...nativeTransfer,kind:'retroactive_rest',
+      decidedAtEpochMicroseconds:String(boundary+one),originalDutyEndedAtEpochMicroseconds:String(boundary)}]};
+    expect(classify(originalDate,rest)).toMatchObject({status:'classified',kind:'statutory_holiday'});
+    expect(classify(replacementDate,rest)).toMatchObject({status:'classified',kind:'workday'});
+    const crossed:Calendar={...rest,adjustments:[{...nativeTransfer,kind:'retroactive_rest',
+      decidedAtEpochMicroseconds:String(boundary+one),originalDutyEndedAtEpochMicroseconds:String(boundary+one)}]};
+    expect(classify(replacementDate,crossed)).toMatchObject({status:'held',reason:'unverified_adjustment'});
+    const chronology:Calendar={...rest,adjustments:[{...nativeTransfer,kind:'retroactive_rest',
+      decidedAtEpochMicroseconds:String(boundary-one),originalDutyEndedAtEpochMicroseconds:String(boundary)}]};
+    expect(classify(originalDate,chronology)).toMatchObject({status:'held',reason:'unverified_adjustment'});
+  });
+  it.each(['001','-0','1.2','1e6','+123','9999999999999999999','123\n','',undefined,null])('invalid or missing exact instant %s is held',bad=>{
+    const got={...approved,adjustments:[{...nativeTransfer,decidedAtEpochMicroseconds:bad}]} as unknown as Calendar;
+    expect(classify(originalDate,got)).toMatchObject({status:'held',reason:'unverified_adjustment'});
+  });
+  it('refuses mixed precision and preserves old minute inputs unchanged',()=>{
+    const mixed={...approved,adjustments:[{...transfer,decidedAtEpochMicroseconds:String(micros(originalDate)-one)}]} as unknown as Calendar;
+    expect(classify(originalDate,mixed)).toMatchObject({status:'held',reason:'unverified_adjustment'});
+    const endMixed={...approved,adjustments:[{...nativeTransfer,kind:'retroactive_rest',
+      decidedAtEpochMicroseconds:String(micros(replacementDate)),
+      originalDutyEndedAtMinute:at(replacementDate)}]} as unknown as Calendar;
+    expect(classify(originalDate,endMixed)).toMatchObject({status:'held',reason:'unverified_adjustment'});
+    expect(classify(originalDate,{...approved,adjustments:[transfer]})).toMatchObject({status:'classified',kind:'workday'});
+  });
+});

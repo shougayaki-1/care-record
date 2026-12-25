@@ -116,6 +116,7 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { useRecordForm } from './useRecordForm';
+import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import RecordDetailPage from '@/app/app/record/[clientId]/page';
 import { addShiftLink, getLinkedShifts, getShiftSuggestions, removeShiftLink } from '@/app/actions/reportShifts';
 import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, saveReportAutosave, transitionReports } from '@/app/actions/reports';
@@ -1170,4 +1171,31 @@ describe('useRecordForm', () => {
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
   });
 
+  it.each(['handleApprove', 'handleRemand'] as const)('returns to the originating statistics month only after successful %s', async handler => {
+    const reportId = '00000000-0000-4000-8000-000000000101';
+    const draftKey = '00000000-0000-4000-8000-000000000102';
+    const clientId = '00000000-0000-4000-8000-000000000103';
+    testState.clientId = clientId;
+    testState.search = `reportId=${reportId}&draftKey=${draftKey}`;
+    testState.reports.set(reportId, deferred());
+    const origin = { organizationId: 'organization-1', userId: 'user-1', clientId, reportId, draftKey };
+    expect(rememberStatisticsRecordReturn(origin, '2026-07')).toBe(true);
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get(reportId)!.resolve(report(reportId, '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '操作できません' } })
+      .mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+    await act(async () => { await result.current[handler](); });
+    expect(transitionReports).not.toHaveBeenCalled();
+    await act(async () => { await result.current[handler](); });
+    expect(testState.router.push).not.toHaveBeenCalled();
+    await act(async () => { await result.current[handler](); });
+    expect(transitionReports).toHaveBeenLastCalledWith('organization-1', [reportId], handler === 'handleApprove' ? 'approve' : 'remand');
+    expect(testState.router.push).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/app\/statistics\?recordReturn=[\da-f-]+$/i));
+    const href = testState.router.push.mock.calls[0][0] as string;
+    const token = new URL(href, 'https://example.test').searchParams.get('recordReturn');
+    expect(takeStatisticsRecordReturn(origin, token)).toBe('2026-07');
+    expect(takeStatisticsRecordReturn(origin, token)).toBeNull();
+  });
 });

@@ -1,0 +1,12 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select plan(6);
+select ok(private.attendance_v2_privilege_use_kind('attendance-ordinary-calculation-read','other'),'dedicated other-subject calculation candidate read');
+select ok(not private.attendance_v2_privilege_use_kind('attendance-ordinary-calculation-read','own'),'own not inferred');
+select ok(not private.attendance_v2_privilege_use_kind('attendance-ordinary-calculation-read','office'),'office not inferred');
+select ok(not private.attendance_v2_q11_binding_for_purpose(9007199254740991,'attendance-ordinary-calculation-read',clock_timestamp()),'unknown worker binding denied');
+select ok(private.attendance_v2_privilege_use_kind('attendance-rule-read','other') and private.attendance_v2_privilege_use_kind('attendance-schedule-confirm','other') and private.attendance_v2_privilege_use_kind('payroll-item-master-read','other'),'previous purpose definitions retained');
+select ok(not has_function_privilege('authenticated','private.attendance_v2_ordinary_grant_provenance(bigint,timestamptz)','execute'),'protected provenance remains private');
+select * from finish();
+rollback;

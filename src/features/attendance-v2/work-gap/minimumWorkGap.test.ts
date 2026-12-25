@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkMinimumWorkGap } from './minimumWorkGap';
+import { checkMinimumWorkGap, checkMinimumWorkGapInSeconds } from './minimumWorkGap';
 
 type Request = Parameters<typeof checkMinimumWorkGap>[0];
 type Policy = NonNullable<Parameters<typeof checkMinimumWorkGap>[1]>;
 type Snapshot = NonNullable<Parameters<typeof checkMinimumWorkGap>[2]['actual']>;
-type Duty = Snapshot['duties'][number];
+type Duty = NonNullable<Snapshot['duties']>[number];
 const scope = { employerId: 'employer-1', workerId: 'worker-1' } as const;
 const request: Request = {
   scope, startDateJst: '2027-01-01', policyRevision: 'gap-policy-r1',
@@ -28,7 +28,7 @@ const actualNext = duty('actual', 'actual-next', minute('2027-01-01', '06:00'), 
 const scheduledPrevious = duty('scheduled', 'planned-previous', minute('2026-12-31', '12:00'), minute('2026-12-31', '20:00'));
 const scheduledNext = duty('scheduled', 'planned-next', minute('2027-01-01', '06:00'), minute('2027-01-01', '09:00'));
 
-function snapshot(evidence: Snapshot['evidence'], duties: readonly Duty[]): Snapshot {
+function snapshot(evidence: Snapshot['evidence'], duties: readonly Duty[]): Snapshot & Readonly<{ duties: readonly Duty[] }> {
   return {
     scope, evidence, duties, revision: request.evidenceRevisions[evidence], coverage: 'verified_complete',
     coveredFromMinute: minute('2026-12-31', '14:00'), coveredUntilMinute: minute('2027-01-02', '00:00'),
@@ -49,6 +49,12 @@ describe('minimum work gap with explicit evidence (#300)', () => {
     expect(result.scheduled).toEqual({ status: 'checked', evidenceRevision: 'schedule-r1', checkedDutyStarts: 1, warnings: [] });
     const smaller = checkMinimumWorkGap(request, { ...policy, minimumGapMinutes: 90 }, { actual, scheduled });
     expect(smaller.actual).toMatchObject({ status: 'checked', warnings: [] });
+  });
+
+  it('does not extend the whole-minute API to silently accept fractional-minute inputs', () => {
+    const fractional = { ...actualNext, startMinute: actualNext.startMinute - 1 / 60 };
+    expect(checkMinimumWorkGap(request, policy, { actual: snapshot('actual', [actualPrevious, fractional]), scheduled }).actual)
+      .toEqual({ status: 'held', reason: 'unverified_duty' });
   });
 
   it('checks a midnight duty start against the previous JST day and never assumes a missing predecessor is zero', () => {
@@ -79,6 +85,57 @@ describe('minimum work gap with explicit evidence (#300)', () => {
     // An overnight carry-in can still be work on this date. Only duty starts are assessed here.
     expect(checkMinimumWorkGap(request, policy, { actual: { ...actual, duties: [actualPrevious] }, scheduled }).actual)
       .toEqual({ status: 'no_duty_start_on_date', evidenceRevision: 'actual-r1' });
+  });
+
+  it('preserves early hold ordering in both minute and second reads and never treats missing rows as zero duties', () => {
+    const second = { scope, evidence: 'actual' as const, revision: 'actual-r1', coverage: 'verified_complete' as const,
+      coveredFromSecond: actual.coveredFromMinute * 60, coveredUntilSecond: actual.coveredUntilMinute * 60, duties: null };
+    const minuteInput = { ...actual, duties: null };
+    const calls = [
+      (p: Policy | null, patch: Partial<Snapshot>) => checkMinimumWorkGap(request, p,
+        { actual: { ...minuteInput, ...patch }, scheduled }).actual,
+      (p: Policy | null, patch: Partial<Snapshot>) => checkMinimumWorkGapInSeconds(request, p,
+        { actual: { ...second, scope: patch.scope ?? second.scope, coverage: patch.coverage ?? second.coverage }, scheduled: null }).actual,
+    ];
+    for (const read of calls) {
+      expect(read(null, { coverage: 'unknown' })).toEqual({ status: 'held', reason: 'unverified_policy' });
+      expect(read(policy, { scope: { ...scope, employerId: 'other' }, coverage: 'unknown' }))
+        .toEqual({ status: 'held', reason: 'stale_evidence' });
+      expect(read(policy, { coverage: 'unknown' })).toEqual({ status: 'held', reason: 'insufficient_coverage' });
+      expect(read(policy, {})).toEqual({ status: 'held', reason: 'unverified_duty' });
+    }
+    expect(checkMinimumWorkGap(request, policy, { actual: { ...minuteInput, duties: [] }, scheduled }).actual)
+      .toEqual({ status: 'no_duty_start_on_date', evidenceRevision: 'actual-r1' });
+    expect(checkMinimumWorkGapInSeconds(request, policy, { actual: { ...second, duties: [] }, scheduled: null }).actual)
+      .toEqual({ status: 'no_duty_start_on_date', evidenceRevision: 'actual-r1' });
+  });
+
+  it('never opens evidence before policy or loads duties before scope and coverage pass', () => {
+    const unused = {
+      get actual(): null { throw new Error('read evidence during policy hold'); },
+      get scheduled(): null { throw new Error('read evidence during policy hold'); },
+    };
+    for (const check of [checkMinimumWorkGap, checkMinimumWorkGapInSeconds]) {
+      expect(check(request, null, unused).actual).toEqual({ status: 'held', reason: 'unverified_policy' });
+    }
+    const unavailableRows = { ...actual, coverage: 'unknown' as const,
+      get duties(): never { throw new Error('read duties before coverage'); } };
+    const wrongScope = { ...actual, scope: { ...scope, workerId: 'other' },
+      get duties(): never { throw new Error('read duties before scope'); } };
+    const insufficientRange = { ...actual, coveredUntilMinute: actual.coveredFromMinute,
+      get duties(): never { throw new Error('read duties before sufficient range'); } };
+    expect(checkMinimumWorkGap(request, policy, { actual: unavailableRows, scheduled }).actual)
+      .toEqual({ status: 'held', reason: 'insufficient_coverage' });
+    expect(checkMinimumWorkGap(request, policy, { actual: wrongScope, scheduled }).actual)
+      .toEqual({ status: 'held', reason: 'stale_evidence' });
+    expect(checkMinimumWorkGap(request, policy, { actual: insufficientRange, scheduled }).actual)
+      .toEqual({ status: 'held', reason: 'insufficient_coverage' });
+    expect(checkMinimumWorkGapInSeconds(request, policy, {
+      actual: { scope, evidence: 'actual', revision: 'actual-r1', coverage: 'incomplete',
+        coveredFromSecond: 0, coveredUntilSecond: 0,
+        get duties(): never { throw new Error('read second duties before coverage'); },
+      }, scheduled: null,
+    }).actual).toEqual({ status: 'held', reason: 'insufficient_coverage' });
   });
 
   it('will not fill actuals with planned records, an earlier version, or the wrong scoped snapshot', () => {

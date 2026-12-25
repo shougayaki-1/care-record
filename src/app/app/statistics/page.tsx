@@ -3,7 +3,7 @@
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import React, { useDeferredValue, useState, useMemo, useCallback, useTransition } from 'react';
+import React, { useDeferredValue, useEffect, useState, useMemo, useCallback, useTransition } from 'react';
 import { Alert, Box, Typography, Paper, CircularProgress, LinearProgress, Tabs, Tab, Stack, Button, Chip } from '@/components/ui/mui';
 import DownloadIcon from '@mui/icons-material/Download';
 import AssessmentIcon from '@mui/icons-material/Assessment';
@@ -17,6 +17,7 @@ import { initialStatisticsSourceData, toStatisticsSource, type StatisticsSourceD
 import {
     buildShiftVarianceRows,
     buildStatisticsCsv,
+    getJstMonthBounds,
     getStatisticsRowKey,
     summarizeStatisticsRows,
     type PremiumComparison,
@@ -29,6 +30,8 @@ import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay'
 import { OvertimeReferenceSummary } from '@/components/statistics/OvertimeReferenceValues';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
 import { ShiftVarianceView } from '@/components/statistics/ShiftVarianceView';
+import { buildRecordPath } from '@/utils/recordNavigation';
+import { isSelectableStatisticsMonth, rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 
 
 
@@ -39,7 +42,7 @@ type StatisticsSnapshot = {
 
 export default function StatisticsPage() {
     const router = useRouter();
-    const { currentOrg, loading: wsLoading } = useWorkspace();
+    const { currentOrg, loading: wsLoading, userId } = useWorkspace();
     const { showToast } = useToast();
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
@@ -57,33 +60,46 @@ export default function StatisticsPage() {
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
     const organizationId = currentOrg?.id;
-    const scope = `${organizationId ?? ''}:${targetMonth}`;
-    const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot> => {
-        if (!organizationId || !targetMonth) return { scope, source: initialStatisticsSourceData };
+    useEffect(() => {
+        if (wsLoading || !userId || !organizationId) return;
+        const token = new URLSearchParams(window.location.search).get('recordReturn');
+        if (!token) return;
+        // The receipt exists only in this browser document. Delay consumption
+        // until the mounted workspace is settled, including StrictMode remounts.
+        const frame = requestAnimationFrame(() => {
+            const month = takeStatisticsRecordReturn({ userId, organizationId }, token);
+            if (month !== null) {
+                setTargetMonth(month);
+                setTabIndex(2);
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [organizationId, userId, wsLoading]);
+    const selectedMonth = isSelectableStatisticsMonth(targetMonth) ? targetMonth : null;
+    const scope = `${organizationId ?? ''}:${selectedMonth ?? ''}`;
+    const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot | null> => {
+        if (!organizationId || selectedMonth === null) return null;
 
-        const [yearStr, monthStr] = targetMonth.split('-');
-        const year = parseInt(yearStr, 10);
-        const month = parseInt(monthStr, 10) - 1;
-
-        const monthStart = new Date(year, month, 1, 0, 0, 0);
-        const monthEnd = new Date(year, month + 1, 0, 23, 59, 59, 999);
-
-        const shiftStartRange = new Date(monthStart.getTime() - (24 * 60 * 60 * 1000)).toISOString();
-        const shiftEndRange = new Date(monthEnd.getTime() + (24 * 60 * 60 * 1000)).toISOString();
+        const { monthStart, monthEnd } = getJstMonthBounds(selectedMonth);
+        const dayMs = 24 * 60 * 60 * 1000;
+        // Keep the existing one-day padding and inclusive query end.
+        const shiftStartRange = new Date(monthStart.getTime() - dayMs).toISOString();
+        const shiftEndRange = new Date(monthEnd.getTime() + dayMs - 1).toISOString();
 
         const data = await readActionResult(getStatisticsData(organizationId, shiftStartRange, shiftEndRange));
         return { scope, source: toStatisticsSource(data) };
-    }, [organizationId, scope, targetMonth]);
+    }, [organizationId, scope, selectedMonth]);
 
     const {
         data: snapshot,
         loading: fetching, error: loadError, refetch: retryStatistics,
-    } = useFetchData<StatisticsSnapshot | null>(fetchStatisticsData, null, !wsLoading && Boolean(organizationId), (message) => {
+    } = useFetchData<StatisticsSnapshot | null>(fetchStatisticsData, null, !wsLoading && Boolean(organizationId) && selectedMonth !== null, (message) => {
         showToast(`データの取得に失敗しました: ${message}`, 'error');
     }, scope);
     // The fetch hook clears state in an effect. Do not consume a result from the
     // previous organization/month in the render before the new effect runs.
-    const currentSource = snapshot?.scope === scope ? snapshot.source : null;
+    const hasLoadError = selectedMonth !== null && loadError != null;
+    const currentSource = selectedMonth !== null && !hasLoadError && snapshot?.scope === scope ? snapshot.source : null;
     const loading = fetching || currentSource === null;
     const { rawShifts, rawReports, premiumTypes, rawShiftsWithLinks, internalWorkRecords, staffIdentityPreviewEnabled } = currentSource ?? initialStatisticsSourceData;
     // The preview only affects the staff aggregate. Its screen visibility
@@ -95,10 +111,10 @@ export default function StatisticsPage() {
         rawShifts,
         rawReports,
         internalWorkRecords,
-        targetMonth,
+        targetMonth: selectedMonth ?? '',
         premiumTypes,
         staffIdentityPreview: staffIdentityPreviewActive,
-    }), [rawShifts, rawReports, internalWorkRecords, targetMonth, premiumTypes, staffIdentityPreviewActive]);
+    }), [rawShifts, rawReports, internalWorkRecords, selectedMonth, premiumTypes, staffIdentityPreviewActive]);
 
     const display = tabIndex === 0 ? displayByTab.byStaff : displayByTab.byClient;
     const deferredDisplay = useDeferredValue(display);
@@ -107,14 +123,17 @@ export default function StatisticsPage() {
     const overtimeReference = tabIndex === 0 && !isAggregatedStale ? deferredDisplay.overtimeReference : null;
     // Wait until the visible rows and current filter/column metadata agree.
     const summaryLoading = loading || isPending || isAggregatedStale;
+    const heldPlannedShiftCount = showStaffIdentityPreview && !summaryLoading
+        ? visibleAggregatedData.heldPlannedShiftCount ?? 0
+        : 0;
     const canExport = tabIndex < 2 && !showStaffIdentityPreview && !summaryLoading
         && visibleAggregatedData.rows.length > 0;
 
     const shiftVarianceRows = useMemo(() => buildShiftVarianceRows({
         rawShiftsWithLinks,
         rawReports,
-        targetMonth,
-    }), [rawShiftsWithLinks, rawReports, targetMonth]);
+        targetMonth: selectedMonth ?? '',
+    }), [rawShiftsWithLinks, rawReports, selectedMonth]);
 
     const unregisteredCount = useMemo(
         () => shiftVarianceRows.filter(row => !row.reportId).length,
@@ -165,11 +184,27 @@ export default function StatisticsPage() {
             : null
     );
 
+    const navigateVarianceRecord = (href: string) => {
+        const match = /^\/app\/record\/([^/?#]+)\?reportId=([^&#]+)$/.exec(href);
+        if (!match || !userId || !organizationId || tabIndex !== 2 || loading || selectedMonth === null) {
+            router.push(href);
+            return;
+        }
+        const [, clientId, reportId] = match;
+        const path = buildRecordPath(clientId, { reportId });
+        const draftKey = new URL(path, 'https://care-record.invalid').searchParams.get('draftKey');
+        if (!draftKey || !rememberStatisticsRecordReturn({ userId, organizationId, clientId, reportId, draftKey }, selectedMonth)) {
+            router.push(href);
+            return;
+        }
+        router.push(path);
+    };
+
     const getDetailRecordHref = (item: StaffDetailItem) => (
         item.reportId && item.clientId
             ? `/app/record/${item.clientId}?reportId=${item.reportId}`
             : item.shiftId && item.clientId
-                ? `/app/record/${item.clientId}?shiftId=${item.shiftId}`
+                ? `/app/record/${item.clientId}?shiftId=${item.shiftId}${item.segmentId ? `&segmentId=${encodeURIComponent(item.segmentId)}` : ''}`
                 : null
     );
 
@@ -196,7 +231,7 @@ export default function StatisticsPage() {
         downloadBlob(blob, `稼働集計_${targetMonth}_${tabIndex === 0 ? 'スタッフ別' : '利用者別'}.csv`);
     };
 
-    if (loadError != null) return <Box p={3}><Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <Button onClick={() => void retryStatistics()}>再試行</Button>}>{getActionErrorMessage(loadError)}</Alert></Box>;
+    if (loadError != null && needsActionRecovery(loadError)) return <Box p={3}><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError)}</Alert></Box>;
     if (wsLoading || !currentOrg) return <TablePageSkeleton />;
 
     return (
@@ -239,13 +274,20 @@ export default function StatisticsPage() {
                             職員ID別の試算
                         </Button>
                     )}
-                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
+                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} aria-describedby={selectedMonth === null ? 'statistics-month-required' : hasLoadError ? 'statistics-export-unavailable' : undefined} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
                 </Stack>
 
                 {showStaffIdentityPreview && (
                     <Alert severity="info" sx={{ mb: 2 }}>
                         閲覧できる職員IDだけで区別します。担当未解決の時間は明細に残し、割増は試算しません。
                         勤怠や給与の確定には使えません。CSVは試算をオフにして従来表示から出力できます。
+                    </Alert>
+                )}
+
+                {heldPlannedShiftCount > 0 && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                        予定を確認できないシフトが{heldPlannedShiftCount}件あります。該当する予定・差異・割増は保留です。
+                        確認できた予定と実績は引き続き表示します。
                     </Alert>
                 )}
 
@@ -257,18 +299,18 @@ export default function StatisticsPage() {
                                 <Typography variant="caption" color="text.secondary">選択月に重なる時間だけで集計しています</Typography>
                             </Box>
                             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                                <Chip size="small" color="default" variant="outlined" label={`予定 ${aggregatedTotals.plannedHours.toFixed(2)}h`} />
+                                <Chip size="small" color="default" variant="outlined" label={`予定 ${aggregatedTotals.plannedHours.toFixed(2)}h${heldPlannedShiftCount > 0 ? '（確認済み分）' : ''}`} />
                                 <Chip size="small" color="primary" label={`実績 ${aggregatedTotals.actualHours.toFixed(2)}h`} />
-                                <Chip
+                                {heldPlannedShiftCount === 0 && <Chip
                                     size="small"
                                     color={Math.abs(aggregatedTotals.actualHours - aggregatedTotals.plannedHours) >= 0.01 ? 'warning' : 'default'}
                                     variant="outlined"
                                     label={`差異 ${(aggregatedTotals.actualHours - aggregatedTotals.plannedHours) >= 0 ? '+' : ''}${(aggregatedTotals.actualHours - aggregatedTotals.plannedHours).toFixed(2)}h`}
-                                />
+                                />}
                                 <Chip size="small" variant="outlined" label={`サービス ${aggregatedTotals.serviceHours.toFixed(1)}h`} />
                                 <Chip size="small" variant="outlined" label={`移動 ${aggregatedTotals.travelHours.toFixed(1)}h`} />
                                 {tabIndex === 0 && aggregatedTotals.internalHours > 0 && <Chip size="small" variant="outlined" label={`内勤 ${aggregatedTotals.internalHours.toFixed(1)}h`} />}
-                                {tabIndex === 0 && premiumTypes.map((type) => {
+                                {tabIndex === 0 && heldPlannedShiftCount === 0 && premiumTypes.map((type) => {
                                     const premium = premiumTotals[type.id] ?? { planned: 0, actual: 0, diff: 0 };
                                     return (
                                         <Chip
@@ -282,12 +324,26 @@ export default function StatisticsPage() {
                                 })}
                             </Stack>
                         </Stack>
-                        {overtimeReference && visibleAggregatedData.rows.length > 0 && (
+                        {overtimeReference && heldPlannedShiftCount === 0 && visibleAggregatedData.rows.length > 0 && (
                             <OvertimeReferenceSummary premiumTypes={premiumTypes} totals={overtimeReference.totals} />
                         )}
                     </Paper>
                 )}
 
+                {selectedMonth === null ? (
+                    <Alert severity="info" role="status" id="statistics-month-required">対象月を指定してください。選択するまで集計とCSVは利用できません。</Alert>
+                ) : hasLoadError ? (
+                    <Alert severity="error" action={
+                        <Button color="inherit" size="small" onClick={() => void retryStatistics()} sx={{ whiteSpace: 'nowrap' }}>再試行</Button>
+                    }>
+                        {getActionErrorMessage(loadError)}
+                        {tabIndex < 2 && (
+                            <Typography component="p" variant="caption" id="statistics-export-unavailable">
+                                データを読み込めるまでCSVは出力できません。
+                            </Typography>
+                        )}
+                    </Alert>
+                ) : (
                 <Paper sx={{ p: 0, minHeight: 400, borderRadius: 1, overflow: 'hidden', boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
                     {(tabIndex < 2 ? summaryLoading : loading) ? <Box display="flex" justifyContent="center" alignItems="center" height={300}><CircularProgress /></Box> : (
                         tabIndex < 2 ? (
@@ -307,11 +363,12 @@ export default function StatisticsPage() {
                             shiftVarianceTotals={shiftVarianceTotals}
                             getRecordHref={getRecordHref}
                             getShiftHref={getShiftHref}
-                            onNavigate={router.push}
+                            onNavigate={navigateVarianceRecord}
                         />
                         )
                     )}
                 </Paper>
+                )}
             </Box>
         </Box>
     );
