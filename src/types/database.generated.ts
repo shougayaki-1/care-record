@@ -3143,6 +3143,16 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_holiday_calendar: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_proof: string
+          p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
       confirm_attendance_v2_manual_grant_review: {
         Args: {
           p_decision_id: string
@@ -3983,6 +3993,19 @@ export type Database = {
         }
         Returns: Json
       }
+      propose_attendance_v2_holiday_calendar: {
+        Args: {
+          p_adjustments: Json
+          p_days: Json
+          p_expected_head: string
+          p_grant_version: number
+          p_organization_id: string
+          p_period_from: string
+          p_period_until: string
+          p_reason: string
+        }
+        Returns: string
+      }
       propose_attendance_v2_ordinary_rule: {
         Args: {
           p_case_id: string
@@ -4040,6 +4063,18 @@ export type Database = {
       }
       read_attendance_v2_external_work_review_day: {
         Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_holiday_calendar: {
+        Args: {
+          p_organization_id: string
+          p_period_from: string
+          p_period_until: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_holiday_calendar_admission: {
+        Args: { p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_manual_grant_decision: {
@@ -4145,6 +4180,15 @@ export type Database = {
         Returns: boolean
       }
       read_attendance_v2_own_current_schedule: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_own_holiday_calendar: {
         Args: {
           p_grant_version: number
           p_mode_version: number
