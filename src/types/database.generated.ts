@@ -4030,6 +4030,18 @@ export type Database = {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
       }
+      read_attendance_v2_external_work_navigation: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_work_own_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_work_review_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
       read_attendance_v2_manual_grant_decision: {
         Args: { p_decision_id: string; p_organization_id: string }
         Returns: Json
@@ -4396,6 +4408,19 @@ export type Database = {
         }
         Returns: Json
       }
+      review_attendance_v2_external_work_day: {
+        Args: {
+          p_declaration_id: string
+          p_grant: number
+          p_mode: number
+          p_organization_id: string
+          p_outcome: string
+          p_reason: string
+          p_request_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
       review_attendance_v2_formal_mode_confirmation: {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
@@ -4580,6 +4605,21 @@ export type Database = {
       }
       start_attendance_v2_ordinary_payroll_offer: {
         Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      submit_attendance_v2_external_work_day: {
+        Args: {
+          p_expected_head: string
+          p_intervals: Json
+          p_kind: string
+          p_mode: number
+          p_organization_id: string
+          p_request_id: string
+          p_revision_reason: string
+          p_submit_grant: number
+          p_view_grant: number
+          p_work_date: string
+        }
         Returns: Json
       }
       submit_attendance_v2_manual_initial_day: {
