@@ -6,7 +6,7 @@ import AttendanceV2EntryPage from './page';
 
 const fake=vi.hoisted(()=>({
   entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
-  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),pendingReview:vi.fn(),
+  reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),additional:vi.fn(),
 }));
 const syntheticId=(n:number)=>'21400000-5000-4000-8000-'+String(n).padStart(12,'0');
 vi.mock('./admin/closing/monthRevisionEntryWeb',()=>({
@@ -14,8 +14,13 @@ vi.mock('./admin/closing/monthRevisionEntryWeb',()=>({
 }));
 vi.mock('./admin/closing/monthRevisionEntryPorts',()=>({monthRevisionEntryPorts:{}}));
 vi.mock('./manualRevisionServer',()=>({readOwnCorrectionEntry:fake.ownCorrection}));
-vi.mock('./initial-reviews/workbench/pendingReviewWeb',()=>({pendingReviewPath:'/app/attendance-v2/initial-reviews/workbench',readPendingReviewEntry:fake.pendingReview}));
-vi.mock('./initial-reviews/workbench/pendingReviewPorts',()=>({pendingReviewPorts:{}}));
+vi.mock('./initial-reviews/workbench/pendingReviewWeb',()=>({pendingReviewPath:'/app/attendance-v2/initial-reviews/workbench'}));
+vi.mock('./admin/identity/additional/tasks/identityTaskInbox',()=>({identityTaskInboxPath:'/app/attendance-v2/admin/identity/additional/tasks'}));
+vi.mock('./admin/setup-tasks/setupTaskInbox',()=>({setupTaskInboxPath:'/app/attendance-v2/admin/setup-tasks'}));
+vi.mock('./admin/schedules/scheduleWorkbench',()=>({SCHEDULE_WORKBENCH:'/app/attendance-v2/admin/schedules'}));
+vi.mock('@/features/attendance-v2/ordinary-payroll/ordinaryPayrollTasksWeb',()=>({ORDINARY_PAYROLL_TASK_PATH:'/app/attendance-v2/payroll/ordinary'}));
+vi.mock('./rootAdditionalEntryWeb',()=>({readAdditionalRootEntries:fake.additional}));
+vi.mock('./rootAdditionalEntryPorts',()=>({additionalRootEntryPorts:{}}));
 vi.mock('./readAuthorizedEntry',()=>({ readAuthorizedAttendanceV2Entry:fake.entry }));
 vi.mock('next/navigation',()=>({ notFound:fake.notFound }));
 vi.mock('./admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts',()=>({
@@ -32,6 +37,10 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
   manualOwnEntryPorts: { permitted:()=>true,readWorkspace:fake.manualWorkspace,readDay:fake.readManualDay },
 }));
 
+const noneChoice={propose:false,confirm:false,selected:false};
+const noneSection11={externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
+
 async function renderEntry() {
   const element=await AttendanceV2EntryPage();
   return renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
@@ -47,7 +56,7 @@ describe('V2 navigation entry render',()=>{
     fake.selfActuals.mockResolvedValue(false);
     fake.monthRevision.mockResolvedValue(null);
     fake.ownCorrection.mockResolvedValue(false);
-    fake.pendingReview.mockResolvedValue(null);
+    fake.additional.mockResolvedValue(none);
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
   });
   afterEach(()=>vi.unstubAllEnvs());
@@ -56,7 +65,7 @@ describe('V2 navigation entry render',()=>{
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
     expect(fake.entry).not.toHaveBeenCalled();
-    expect(fake.pendingReview).not.toHaveBeenCalled();
+    expect(fake.additional).not.toHaveBeenCalled();
     expect(fake.reviewWorkspace).not.toHaveBeenCalled();
     expect(fake.manualWorkspace).not.toHaveBeenCalled();
     expect(fake.ordinaryInbox).not.toHaveBeenCalled();
@@ -116,12 +125,22 @@ describe('V2 navigation entry render',()=>{
   });
   it('exposes the separately authorized past-month review workbench even without today grant',async()=>{
     fake.entry.mockResolvedValue({kind:'hidden'});
-    fake.pendingReview.mockResolvedValue('2026-06');
+    fake.additional.mockResolvedValue({...none,pendingMonth:'2026-06'});
     const html=await renderEntry();
     expect(html).toContain('href="/app/attendance-v2/initial-reviews/workbench?month=2026-06"');
     expect(html).not.toContain('href="/app/attendance-v2/initial-reviews"');
-    fake.pendingReview.mockResolvedValue(null);
+    fake.additional.mockResolvedValue(none);
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
+  it('shows each additional authorized route only for its independent admission',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    const links={identity:'/app/attendance-v2/admin/identity/additional/tasks',setup:'/app/attendance-v2/admin/setup-tasks',scheduleDay:'/app/attendance-v2/admin/schedules?day=2026-07-01',payrollMonth:'/app/attendance-v2/payroll/ordinary?month=2026-06'};
+    for(const [key,href] of Object.entries(links)){
+      const value=key==='identity'||key==='setup'?true:key==='scheduleDay'?'2026-07-01':'2026-06';
+      fake.additional.mockResolvedValue({...none,[key]:value});
+      const html=await renderEntry();expect(html).toContain('href="'+href+'"');
+      for(const other of Object.values(links).filter(x=>x!==href))expect(html).not.toContain('href="'+other+'"');
+    }
   });
   it('lets only an independently admitted reopener or reseal operator discover the assigned month',async()=>{
     fake.entry.mockResolvedValue({kind:'hidden'});
@@ -168,15 +187,85 @@ describe('V2 navigation entry render',()=>{
     expect(html).not.toContain('href="/app/attendance-v2/me/freshness');
     expect(html).not.toContain('本人向けの勤怠比較');
   });
-  it('passes the actual unfinished legacy root reads to the month admission before rendering',async()=>{
-    let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
-    let legacyDone=false;
-    fake.entry.mockImplementation(async()=>{await legacy;legacyDone=true;return {kind:'hidden'};});
-    fake.pendingReview.mockImplementation(async(_ports,_now,otherRootReads:Promise<unknown>)=>{
-      await otherRootReads;expect(legacyDone).toBe(true);return '2026-06';
-    });
-    const rendered=renderEntry();
-    await vi.waitFor(()=>expect(fake.pendingReview).toHaveBeenCalledTimes(1));
-    expect(legacyDone).toBe(false);finish();expect(await rendered).toContain('workbench?month=2026-06');
+  it.each([
+    ['officeSource','/app/attendance-v2/settings/official/tasks'],
+    ['officePrepare','/app/attendance-v2/admin/permissions/office/prepare'],
+    ['officeGrant','/app/attendance-v2/admin/permissions/office/tasks'],
+  ] as const)('opens root for the independently admitted %s only without guessing another office permission',async(key,href)=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,[key]:true});
+    const html=await renderEntry();
+    expect(html).toContain('href="'+href+'"');
+    for(const other of ['/app/attendance-v2/settings/official/tasks','/app/attendance-v2/admin/permissions/office/prepare','/app/attendance-v2/admin/permissions/office/tasks']) {
+      if(other!==href)expect(html).not.toContain('href="'+other+'"');
+    }
+    expect(html).not.toContain('href="/app/attendance-v2/admin/setup-tasks"');
+  });
+  it('shows only the admitted stage group, without claiming hidden stages are held',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});fake.selfActuals.mockResolvedValue(true);
+    const html=await renderEntry();
+    expect(html).toContain('aria-label="本人の勤怠"');
+    for(const stage of ['設定・勤務の準備','審査・締め','給与の検証','設定の比較'])expect(html).not.toContain('aria-label="'+stage+'"');
+    expect(html).not.toContain('表示を再確認する');
+    expect(html).toContain('href="/app/attendance-v2/me/actuals"');
+  });
+  it('keeps an explicitly held comparison local and preserves independent authorized workflow links',async()=>{
+    fake.entry.mockResolvedValue({kind:'available',selfCurrent:false,selfComparison:false,settings:'held'});
+    fake.selfActuals.mockResolvedValue(true);
+    fake.additional.mockResolvedValue({...none,pendingMonth:'2026-06',payrollMonth:'2026-07'});
+    const html=await renderEntry();
+    expect(html).toContain('これは設定照会だけの保留表示です。');
+    expect(html).toContain('表示を再確認する');
+    expect(html).toContain('href="/app/attendance-v2/me/actuals"');
+    expect(html).toContain('href="/app/attendance-v2/initial-reviews/workbench?month=2026-06"');
+    expect(html).toContain('href="/app/attendance-v2/payroll/ordinary?month=2026-07"');
+    expect(html).not.toContain('href="/app/attendance-v2/settings"');
+    expect(html).not.toContain('aria-label="設定・勤務の準備"');
+  });
+  it('shows real task-stage projections only with their direct admitted list and no implied applied state',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,identity:true,setup:true,officeSource:true,officePrepare:true,
+      taskPhases:{identity:['sign'],setup:['review'],officeSource:['start','apply'],officeGrant:[]}});
+    const html=await renderEntry();
+    expect(html).toContain('署名待ち');expect(html).toContain('独立確認待ち');expect(html).toContain('受付できる案件／反映待ち');
+    expect(html).toContain('href="/app/attendance-v2/admin/identity/additional/tasks"');
+    expect(html).toContain('href="/app/attendance-v2/admin/setup-tasks"');
+    expect(html).toContain('href="/app/attendance-v2/settings/official/tasks"');
+    expect(html).toContain('href="/app/attendance-v2/admin/permissions/office/prepare"');
+    expect(html).not.toContain('href="/app/attendance-v2/admin/permissions/office/tasks"');
+    expect(html).toContain('全体の適用済み状態を示すものではありません。');
+  });
+});
+
+describe('§11 fixed current admitted root links',()=>{
+  beforeEach(()=>{
+    vi.resetAllMocks();fake.notFound.mockImplementation(()=>{throw Error('synthetic notFound');});
+    fake.entry.mockResolvedValue({kind:'hidden'});fake.reviewWorkspace.mockResolvedValue(null);
+    fake.manualWorkspace.mockResolvedValue(null);fake.ordinaryInbox.mockResolvedValue(null);fake.selfActuals.mockResolvedValue(false);
+    fake.monthRevision.mockResolvedValue(null);fake.ownCorrection.mockResolvedValue(false);fake.additional.mockResolvedValue(none);
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
+  });
+  afterEach(()=>vi.unstubAllEnvs());
+  it('shows only admitted own/admin scoped destinations and explicit first-page stage labels',async()=>{
+    fake.additional.mockResolvedValue({...none,section11:{
+      ...noneSection11,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',
+      calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
+      workerBinding:['review'],ordinaryRule:{propose:true,confirm:false},
+      payrollSource:{propose:false,confirm:false,selected:true},payrollItemMaster:{propose:false,confirm:true,selected:false},
+    }});
+    const html=await renderEntry();
+    for(const path of ['/me/external-work?date=2026-06-01','/admin/external-work?date=2026-06-02','/admin/holiday-calendar?from=2026-06-01&amp;until=2026-07-01',
+      '/me/holiday-calendar?month=2026-06','/admin/permissions/worker-bindings','/admin/rules/ordinary','/admin/payroll-source','/admin/payroll-item-master'])
+      expect(html).toContain('/app/attendance-v2'+path);
+    expect(html).toContain('算定元選択済み案件（給与結果未確定）');expect(html).not.toContain('マスター版確認済み案件（給与計算未実施）');
+    expect(html).toContain('独立確認待ちの案件');
+  });
+  it('one authorized own domain does not disclose other links or imply global setting completion',async()=>{
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,calendarOwnMonth:'2026-06'}});
+    const html=await renderEntry();
+    expect(html).toContain('/app/attendance-v2/me/holiday-calendar?month=2026-06');
+    for(const path of ['/admin/holiday-calendar','/admin/payroll-source','/admin/payroll-item-master','/admin/permissions/worker-bindings','/admin/rules/ordinary','/admin/external-work','/me/external-work'])
+      expect(html).not.toContain('/app/attendance-v2'+path);
+    expect(html).not.toContain('算定元選択済み案件');
   });
 });

@@ -2,7 +2,7 @@ import { describe,expect,it,vi } from 'vitest';
 import { parseSetupTaskCursor,readSetupTaskInbox,setupTaskUrl } from './setupTaskInbox';
 vi.mock('server-only',()=>({}));
 const org='51000000-0000-4000-8000-000000000001',actor='51000000-0000-4000-8000-000000000002',id='51000000-0000-4000-8000-000000000003';
-const ws={organizationId:org,actorId:actor,sessionId:'59000000-0000-4000-8000-000000000091'};
+const ws={organizationId:org,actorId:actor,sessionId:'session'};
 const manual={kind:'manual-issue' as const,stage:'review' as const,decisionId:id,label:'合成職員',
  expiresAt:'2999-07-01T12:00:00Z',effectiveFrom:'2026-07-01',effectiveUntil:'2026-08-01'};
 const payroll={...manual,kind:'payroll-setup' as const,stage:'apply' as const};
@@ -32,7 +32,7 @@ describe('ordinary setup authorized task discovery',()=>{
   expect(await readSetupTaskInbox(p)).toBeNull();
   p.readPage.mockResolvedValueOnce(ok).mockResolvedValueOnce({status:'ready',tasks:[{...manual,stage:'apply'}],next:null});
   expect(await readSetupTaskInbox(p)).toBeNull();
-  p.readPage.mockResolvedValue(ok);p.readWorkspace.mockResolvedValueOnce(ws).mockResolvedValueOnce(ws).mockResolvedValueOnce({...ws,sessionId:'59000000-0000-4000-8000-000000000092'});
+  p.readPage.mockResolvedValue(ok);p.readWorkspace.mockResolvedValueOnce(ws).mockResolvedValueOnce(ws).mockResolvedValueOnce({...ws,sessionId:'changed'});
   expect(await readSetupTaskInbox(p)).toBeNull();
  });
  it('requires continuation to be last admitted current card',async()=>{

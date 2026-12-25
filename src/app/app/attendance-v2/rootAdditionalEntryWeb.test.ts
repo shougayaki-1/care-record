@@ -1,0 +1,173 @@
+import { describe,expect,it,vi } from 'vitest';
+import { pinWorkspace } from './admin/identity/additional/additionalIdentityWeb';
+import { readAdditionalRootEntries,type AdditionalEntryPorts } from './rootAdditionalEntryWeb';
+
+const uuid=(n:number)=>'21400000-5000-4000-8000-'+String(n).padStart(12,'0');
+const w={organizationId:uuid(1),actorId:uuid(2),sessionId:uuid(3)}, secret=uuid(99);
+const taskPhases={identity:[],setup:[],officeSource:[],officeGrant:[]};
+const expiry=()=>new Date(Date.now()+60000).toISOString();
+const noChoice={propose:false,confirm:false,selected:false};
+const section11={externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const empty={section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:null,pendingMonth:null,payrollMonth:null};
+function make(){
+  return {
+    permitted:vi.fn(()=>true),setupPayrollPermitted:vi.fn(()=>true),payrollPermitted:vi.fn(()=>true),workspace:vi.fn<()=>Promise<unknown>>().mockResolvedValue(w),
+    identity:vi.fn<AdditionalEntryPorts['identity']>().mockResolvedValue({workspace:pinWorkspace(w),tasks:[{...{caseId:secret,label:'private'},stage:'review',expiresAt:expiry()}]}),
+    setup:vi.fn<AdditionalEntryPorts['setup']>().mockResolvedValue({workspace:pinWorkspace(w),tasks:[{kind:'manual-issue',stage:'apply',expiresAt:expiry()}]}),
+    officeSource:vi.fn<AdditionalEntryPorts['officeSource']>().mockResolvedValue(null),
+    officePrepare:vi.fn<AdditionalEntryPorts['officePrepare']>().mockResolvedValue(null),
+    officeGrant:vi.fn<AdditionalEntryPorts['officeGrant']>().mockResolvedValue(null),
+    schedule:vi.fn<AdditionalEntryPorts['schedule']>().mockResolvedValue({workspace:w,day:'2026-07-01'}),
+    pendingReview:vi.fn<AdditionalEntryPorts['pendingReview']>().mockResolvedValue({workspace:w,month:'2026-06'}),
+    payroll:vi.fn<AdditionalEntryPorts['payroll']>().mockResolvedValue({workspace:w,month:'2026-05'}),
+    workerBinding:vi.fn<AdditionalEntryPorts['workerBinding']>().mockResolvedValue(null),
+    ordinaryRule:vi.fn<AdditionalEntryPorts['ordinaryRule']>().mockResolvedValue(null),
+    externalWork:vi.fn<AdditionalEntryPorts['externalWork']>().mockResolvedValue(null),
+    calendar:vi.fn<AdditionalEntryPorts['calendar']>().mockResolvedValue(null),
+    ownCalendar:vi.fn<AdditionalEntryPorts['ownCalendar']>().mockResolvedValue(null),
+    payrollSourcePermitted:vi.fn(()=>true),payrollItemMasterPermitted:vi.fn(()=>true),
+    payrollSource:vi.fn<AdditionalEntryPorts['payrollSource']>().mockResolvedValue(null),
+    payrollItemMaster:vi.fn<AdditionalEntryPorts['payrollItemMaster']>().mockResolvedValue(null),
+  } satisfies AdditionalEntryPorts;
+}
+describe('shared root additional scoped projection',()=>{
+  it('never reads when V2 OFF',async()=>{const p=make();p.permitted.mockReturnValue(false);expect(await readAdditionalRootEntries(p)).toEqual(empty);expect(p.workspace).not.toHaveBeenCalled();expect(p.identity).not.toHaveBeenCalled();expect(p.setup).not.toHaveBeenCalled();expect(p.officeSource).not.toHaveBeenCalled();expect(p.officePrepare).not.toHaveBeenCalled();expect(p.officeGrant).not.toHaveBeenCalled();expect(p.schedule).not.toHaveBeenCalled();expect(p.pendingReview).not.toHaveBeenCalled();expect(p.payroll).not.toHaveBeenCalled();expect(p.workerBinding).not.toHaveBeenCalled();expect(p.ordinaryRule).not.toHaveBeenCalled();expect(p.externalWork).not.toHaveBeenCalled();expect(p.calendar).not.toHaveBeenCalled();expect(p.ownCalendar).not.toHaveBeenCalled();expect(p.payrollSource).not.toHaveBeenCalled();expect(p.payrollItemMaster).not.toHaveBeenCalled();});
+  it('projects only the fixed navigation bits and dates from real adapter-shaped admissions',async()=>{const p=make();const r=await readAdditionalRootEntries(p);expect(r).toEqual({section11,identity:true,setup:true,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{...taskPhases,identity:['review'],setup:['apply']},scheduleDay:'2026-07-01',pendingMonth:'2026-06',payrollMonth:'2026-05'});expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain('private');expect(JSON.stringify(r)).not.toContain(w.sessionId);});
+  it('keeps other admitted links when one domain fails or has no tasks',async()=>{const p=make();p.identity.mockRejectedValue(Error('held'));p.setup.mockResolvedValue({workspace:pinWorkspace(w),tasks:[]});expect(await readAdditionalRootEntries(p)).toEqual({section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:'2026-07-01',pendingMonth:'2026-06',payrollMonth:'2026-05'});});
+  it.each(['actorId','organizationId','sessionId'] as const)('never combines parallel admissions when final %s changes',async key=>{const p=make();p.workspace.mockResolvedValueOnce(w).mockResolvedValue({...w,[key]:uuid(4)});expect(await readAdditionalRootEntries(p)).toEqual(empty);});
+  it('waits later legacy root reads before final current scope recheck',async()=>{
+    const p=make();let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
+    const read=readAdditionalRootEntries(p,legacy);await vi.waitFor(()=>expect(p.pendingReview).toHaveBeenCalled());
+    expect(p.workspace).toHaveBeenCalledTimes(1);p.workspace.mockResolvedValue({...w,sessionId:uuid(7)});finish();
+    expect(await read).toEqual(empty);
+  });
+  it('rejects independent adapter results bound to a different actor, workspace or session even if outer scope remains stable',async()=>{const p=make();p.identity.mockResolvedValue({workspace:pinWorkspace({...w,actorId:uuid(4)}),tasks:[{stage:'review',expiresAt:expiry()}]});p.setup.mockResolvedValue({workspace:pinWorkspace({...w,sessionId:uuid(4)}),tasks:[{kind:'manual-issue',stage:'apply',expiresAt:expiry()}]});p.schedule.mockResolvedValue({workspace:{...w,organizationId:uuid(4)},day:'2026-07-01'});p.pendingReview.mockResolvedValue({workspace:{...w,actorId:uuid(4)},month:'2026-06'});p.payroll.mockResolvedValue({workspace:{...w,sessionId:uuid(4)},month:'2026-05'});expect(await readAdditionalRootEntries(p)).toEqual(empty);});
+  it('does not query payroll verification if its switch is OFF; separate setup switch remains independent',async()=>{const p=make();p.payrollPermitted.mockReturnValue(false);p.setupPayrollPermitted.mockReturnValue(false);const r=await readAdditionalRootEntries(p);expect(r.payrollMonth).toBeNull();expect(r.setup).toBe(true);expect(p.payroll).not.toHaveBeenCalled();});
+  it('does not admit a payroll-only setup receipt when its outer switch is OFF despite a transient inner ON',async()=>{
+    const p=make();p.setupPayrollPermitted.mockReturnValue(false);
+    p.setup.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{kind:'payroll-setup',stage:'review',expiresAt:expiry()}]});
+    expect((await readAdditionalRootEntries(p)).setup).toBe(false);
+  });
+  it('suppresses payroll and setup if either feature switch changes during parallel reads',async()=>{const p=make();p.payrollPermitted.mockReturnValueOnce(true).mockReturnValue(false);p.setupPayrollPermitted.mockReturnValueOnce(true).mockReturnValue(false);const r=await readAdditionalRootEntries(p);expect(r.payrollMonth).toBeNull();expect(r.setup).toBe(false);expect(r.identity).toBe(true);});
+  it('drops every additional receipt if V2 becomes OFF while awaiting reads',async()=>{const p=make();p.identity.mockImplementation(async()=>{p.permitted.mockReturnValue(false);return null;});expect(await readAdditionalRootEntries(p)).toEqual(empty);});
+  it('rejects malformed date/month values instead of constructing an uncontrolled internal URL',async()=>{const p=make();p.schedule.mockResolvedValue({workspace:w,day:'2026-02-31'});p.pendingReview.mockResolvedValue({workspace:w,month:'2026-06?next=/'});p.payroll.mockResolvedValue({workspace:w,month:'2026-06\n'});const r=await readAdditionalRootEntries(p);expect(r.scheduleDay).toBeNull();expect(r.pendingMonth).toBeNull();expect(r.payrollMonth).toBeNull();});
+  it('projects each dedicated office admission independently on the same scope, never its labels or target IDs',async()=>{
+    const p=make();const expiry=new Date(Date.now()+60000).toISOString();
+    const card={expiresAt:expiry,caseId:secret,label:'private'};
+    p.officeSource.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{...card,stage:'approve'}]});
+    p.officePrepare.mockResolvedValue({workspace:pinWorkspace(w),page:{status:'offices',offices:[card]}});
+    p.officeGrant.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{...card,stage:'review'}]});
+    const result=await readAdditionalRootEntries(p);
+    expect(result).toMatchObject({officeSource:true,officePrepare:true,officeGrant:true});
+    expect(JSON.stringify(result)).not.toContain(secret);expect(JSON.stringify(result)).not.toContain('private');
+    p.officeGrant.mockRejectedValue(Error('held'));
+    expect(await readAdditionalRootEntries(p)).toMatchObject({officeSource:true,officePrepare:true,officeGrant:false});
+  });
+  it('rejects cross-scope, empty, and non-directory office receipts independently',async()=>{
+    const p=make(); const expiry=new Date(Date.now()+60000).toISOString();
+    p.officeSource.mockResolvedValue({workspace:pinWorkspace({...w,sessionId:uuid(9)}),tasks:[{expiresAt:expiry,stage:'start'}]});
+    p.officePrepare.mockResolvedValue({workspace:pinWorkspace(w),page:{status:'ready'}});
+    p.officeGrant.mockResolvedValue({workspace:pinWorkspace(w),tasks:[]});
+    expect(await readAdditionalRootEntries(p)).toMatchObject({officeSource:false,officePrepare:false,officeGrant:false});
+  });
+  it('drops office actions that expire while other root reads are still settling',async()=>{
+    const p=make();const now=Date.now(), expiry=new Date(now+1000).toISOString();
+    vi.spyOn(Date,'now').mockReturnValue(now);
+    try{
+      p.officeSource.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{expiresAt:expiry,stage:'start'}]});
+      p.officeGrant.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{expiresAt:expiry,stage:'review'}]});
+      let finish:()=>void=()=>{};const legacy=new Promise<void>(resolve=>{finish=resolve;});
+      const read=readAdditionalRootEntries(p,legacy);
+      await vi.waitFor(()=>expect(p.officeSource).toHaveBeenCalled());
+      vi.mocked(Date.now).mockReturnValue(now+1001);finish();
+      expect(await read).toMatchObject({officeSource:false,officeGrant:false});
+    }finally{vi.restoreAllMocks();}
+  });
+  it('waits all other domain and legacy reads before the pending admission second live probe',async()=>{
+    const p=make();let finishDomain:()=>void=()=>{},finishLegacy:()=>void=()=>{};
+    const domain=new Promise<void>(resolve=>{finishDomain=resolve;});
+    const legacy=new Promise<void>(resolve=>{finishLegacy=resolve;});
+    p.officeSource.mockImplementation(async()=>{await domain;return null;});
+    let second=false;
+    p.pendingReview.mockImplementation(async barrier=>{await barrier;second=true;return null;});
+    const result=readAdditionalRootEntries(p,legacy);
+    await vi.waitFor(()=>expect(p.pendingReview).toHaveBeenCalledTimes(1));
+    finishLegacy();await Promise.resolve();expect(second).toBe(false);
+    finishDomain();expect(await result).toMatchObject({pendingMonth:null,identity:true});
+    expect(second).toBe(true);
+  });
+  it('reduces only the current domain stages to fixed phase labels, no duplicate or unauthorized payroll phase',async()=>{
+    const p=make(),at=expiry();
+    p.setupPayrollPermitted.mockReturnValue(false);
+    p.identity.mockResolvedValue({workspace:pinWorkspace(w),tasks:['apply','prepare','sign','review','review'].map(stage=>({stage:stage as 'apply'|'prepare'|'sign'|'review',expiresAt:at}))});
+    p.setup.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{kind:'manual-issue',stage:'apply',expiresAt:at},{kind:'payroll-setup',stage:'review',expiresAt:at}]});
+    p.officeSource.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{stage:'approve',expiresAt:at},{stage:'start',expiresAt:at}]});
+    p.officeGrant.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{stage:'apply',expiresAt:at}]});
+    const r=await readAdditionalRootEntries(p);
+    expect(r.taskPhases).toEqual({identity:['prepare','sign','review','apply'],setup:['apply'],officeSource:['start','review'],officeGrant:['apply']});
+    expect(JSON.stringify(r)).not.toContain(at);expect(JSON.stringify(r)).not.toContain('payroll-setup');
+  });
+  it('never exposes stale or malformed task phases and does not invent applied/missing states from empty results',async()=>{
+    const p=make();
+    p.identity.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{stage:'prepare',expiresAt:new Date(Date.now()-100).toISOString()}]});
+    p.setup.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{kind:'manual-issue',stage:'apply',expiresAt:'invalid'}]});
+    p.officeSource.mockResolvedValue({workspace:pinWorkspace(w),tasks:[]});
+    p.officeGrant.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{stage:'apply',expiresAt:expiry()}]});
+    const r=await readAdditionalRootEntries(p);
+    expect(r).toMatchObject({identity:false,setup:false,officeSource:false,officeGrant:true,taskPhases:{...taskPhases,officeGrant:['apply']}});
+    expect(JSON.stringify(r)).not.toContain('applied');expect(JSON.stringify(r)).not.toContain('missing');
+  });
+});
+
+describe('§11 actual adapter root projection',()=>{
+  const until=()=>Date.now()+60000;
+  it('only projects exact admitted scope and finite phase deadlines; no private data',async()=>{
+    const p=make(),d=until();
+    p.workerBinding.mockResolvedValue({workspace:pinWorkspace(w),tasks:[{stage:'review',expiresAt:expiry()}]});
+    p.ordinaryRule.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:d,confirmationUntil:null});
+    p.externalWork.mockResolvedValue({workspace:w,ownDate:'2026-06-01',adminDate:'2026-06-02'});
+    p.calendar.mockResolvedValue({workspace:w,from:'2026-06-01',until:'2026-07-01'});
+    p.ownCalendar.mockResolvedValue({workspace:w,month:'2026-06'});
+    p.payrollSource.mockResolvedValue({...{caseId:secret},workspace:pinWorkspace(w),proposalUntil:d,confirmationUntil:null,selected:true});
+    p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:null,confirmationUntil:d,selected:false});
+    const r=await readAdditionalRootEntries(p);
+    expect(r.section11).toEqual({externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
+      payrollSource:{propose:true,confirm:false,selected:true},payrollItemMaster:{propose:false,confirm:true,selected:false},workerBinding:['review'],ordinaryRule:{propose:true,confirm:false}});
+    expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain(pinWorkspace(w));
+  });
+  it('rejects disjoint scopes, malformed or out-of-range date values and future external dates',async()=>{
+    const p=make(),other={...w,sessionId:uuid(6)},d=until();
+    p.workerBinding.mockResolvedValue({workspace:pinWorkspace(other),tasks:[{stage:'apply',expiresAt:expiry()}]});
+    p.ordinaryRule.mockResolvedValue({workspace:pinWorkspace(other),proposalUntil:d,confirmationUntil:d});
+    p.externalWork.mockResolvedValue({workspace:w,ownDate:'2099-01-01',adminDate:'2026-06-01?next=/'});
+    p.calendar.mockResolvedValue({workspace:w,from:'2026-06-01',until:'2028-07-01'});
+    p.ownCalendar.mockResolvedValue({workspace:other,month:'2026-06'});
+    p.payrollSource.mockResolvedValue({workspace:pinWorkspace(other),proposalUntil:d,confirmationUntil:d,selected:true});
+    p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:Number.NaN,confirmationUntil:Date.now()-10,selected:false});
+    expect((await readAdditionalRootEntries(p)).section11).toEqual(section11);
+  });
+  it('separate payroll feature switches gate admissions; expired action does not fabricate confirmation',async()=>{
+    const p=make();p.payrollSourcePermitted.mockReturnValue(false);p.payrollItemMasterPermitted.mockReturnValueOnce(true).mockReturnValue(false);
+    p.payrollSource.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:until(),confirmationUntil:until(),selected:true});
+    p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:until(),confirmationUntil:until(),selected:true});
+    const r=await readAdditionalRootEntries(p);expect(r.section11.payrollSource).toEqual(noChoice);expect(r.section11.payrollItemMaster).toEqual(noChoice);
+    expect(p.payrollSource).not.toHaveBeenCalled();expect(p.payrollItemMaster).not.toHaveBeenCalled();
+    const q=make(),now=Date.now();q.ordinaryRule.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:now-10,confirmationUntil:now+60000});
+    q.payrollSource.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:now-10,confirmationUntil:now+60000,selected:false});
+    const active=(await readAdditionalRootEntries(q)).section11;
+    expect(active.ordinaryRule).toEqual({propose:false,confirm:true});expect(active.payrollSource).toEqual({propose:false,confirm:true,selected:false});
+  });
+  it('dual-read callbacks wait legacy only, pending final waits every sibling, no circular barrier',async()=>{
+    const p=make();let finishLegacy:()=>void=()=>{},finishCalendar:()=>void=()=>{},pendingFinal=false,externalFinal=false;
+    const legacy=new Promise<void>(r=>{finishLegacy=r;}),calendarTail=new Promise<void>(r=>{finishCalendar=r;});
+    p.externalWork.mockImplementation(async callback=>{await callback();externalFinal=true;return null;});
+    p.calendar.mockImplementation(async callback=>{await callback();await calendarTail;return null;});
+    p.pendingReview.mockImplementation(async barrier=>{await barrier;pendingFinal=true;return null;});
+    const result=readAdditionalRootEntries(p,legacy);
+    await vi.waitFor(()=>expect(p.pendingReview).toHaveBeenCalledTimes(1));
+    expect(externalFinal).toBe(false);expect(p.payrollSource).not.toHaveBeenCalled();
+    finishLegacy();await vi.waitFor(()=>expect(externalFinal).toBe(true));
+    expect(pendingFinal).toBe(false);expect(p.payrollSource).toHaveBeenCalledTimes(1);
+    finishCalendar();expect((await result).section11).toEqual(section11);expect(pendingFinal).toBe(true);
+  });
+});

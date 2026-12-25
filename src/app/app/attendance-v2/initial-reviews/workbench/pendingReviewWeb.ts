@@ -59,6 +59,14 @@ function parsePage(raw:unknown,parsed:PendingSearch,now:Date){
 export async function readPendingReviewEntry(ports:PendingReviewPorts,now=new Date(),otherRootReads?:Promise<unknown>){
   return stable(ports,async org=>parseEntry(await ports.readEntry(org),now),otherRootReads);
 }
+/** Root-only receipt: carry the same proven principal snapshot so parallel
+ * admissions cannot combine different current actors, organizations or sessions. */
+export async function readPendingReviewRootEntry(ports:PendingReviewPorts,now=new Date(),otherRootReads?:Promise<unknown>){
+  return stable(ports,async (org,w)=>{
+    const m=parseEntry(await ports.readEntry(org),now);
+    return m?{month:m,workspace:{...w}}:null;
+  },otherRootReads);
+}
 export async function readPendingReviewPage(ports:PendingReviewPorts,query:{ month?:unknown;workDate?:unknown;after?:unknown },now=new Date()){
   const parsed=parsePendingSearch(query,now);
   if(!parsed)return null;

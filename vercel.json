@@ -260,7 +260,21 @@
       "dots/section11-external-work-340": false,
       "dots/section11-holiday-calendar-350-353": false,
       "dots/section11-payroll-source-360": false,
-      "dots/section11-payroll-master-361": false
+      "dots/section11-payroll-master-361": false,
+      "dots/attendance-v2-normal-workflow-discovery": false,
+      "dots/attendance-v2-pending-review-workbench": false,
+      "dots/integrate-v2-full-source-preview-clean2-20261224": false,
+      "dots/integrate-office-root-entry-source": false,
+      "dots/integrate-v2-full-source-after-567": false,
+      "dots/attendance-v2-stage-navigation-source": false,
+      "dots/attendance-v2-stage-task-status-source": false,
+      "dots/issue-572-external-work-declarations": false,
+      "dots/issue-296-personal-holiday-calendar": false,
+      "dots/section11-root-first-wave-source": false,
+      "dots/worker-binding-independent-330": false,
+      "dots/ordinary-rule-web-334-335": false,
+      "dots/integrate-section11-complete-20261225": false,
+      "dots/section11-batch-root-lint-362-363": false
     }
   }
 }

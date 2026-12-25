@@ -1,5 +1,5 @@
 import { describe,expect,it,vi } from 'vitest';
-import { readPendingReviewEntry,readPendingReviewPage,readPendingReviewWorkbench } from './pendingReviewWeb';
+import { readPendingReviewEntry,readPendingReviewRootEntry,readPendingReviewPage,readPendingReviewWorkbench } from './pendingReviewWeb';
 const now=new Date('2026-07-01T00:00:00+09:00');
 const w={actorId:'actor',organizationId:'org',sessionId:'session'};
 const first='31100000-0000-4000-8000-000000000001';
@@ -17,6 +17,11 @@ describe('pending review workbench',()=>{
     const p=ports();expect(await readPendingReviewEntry(p,now)).toBe('2026-06');
     expect(p.readEntry.mock.calls).toEqual([['org'],['org']]);
     expect(p.readPage).not.toHaveBeenCalled();
+  });
+  it('binds the root navigation month to the exact native reader workspace',async()=>{
+    const p=ports();expect(await readPendingReviewRootEntry(p,now)).toEqual({month:'2026-06',workspace:w});
+    const changed=ports();changed.readWorkspace.mockResolvedValueOnce(w).mockResolvedValueOnce({...w,sessionId:'other'});
+    expect(await readPendingReviewRootEntry(changed,now)).toBeNull();
   });
   it('distinguishes exact initial and correction work with continuation',async()=>{
     const p=ports();expect(await readPendingReviewPage(p,{month:'2026-06'},now)).toEqual(data);
@@ -76,5 +81,12 @@ describe('pending review workbench',()=>{
     await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(1));
     p.readEntry.mockResolvedValue(next);finish();
     expect(await result).toBeNull();expect(p.readEntry).toHaveBeenCalledTimes(2);
+  });
+  it('keeps the root receipt bound to the same actor/session and re-reads after other root domains',async()=>{
+    const p=ports();let finish:()=>void=()=>{};const barrier=new Promise<void>(resolve=>{finish=resolve;});
+    const result=readPendingReviewRootEntry(p,now,barrier);
+    await vi.waitFor(()=>expect(p.readEntry).toHaveBeenCalledTimes(1));
+    p.readEntry.mockResolvedValue(null);finish();expect(await result).toBeNull();
+    const current=ports();expect(await readPendingReviewRootEntry(current,now,Promise.resolve())).toEqual({month:'2026-06',workspace:w});
   });
 });
