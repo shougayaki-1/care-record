@@ -40,14 +40,21 @@ export type OrdinaryPayrollCandidateHeldReason =
 type Period = Readonly<{ periodStart: string; periodEndExclusive: string }>;
 export type ExactYen = Readonly<{ numeratorYen: string; denominator: string }>;
 type StatutoryLine = Readonly<{
-  category: Category; required: ExactYen; proposed: ExactYen; creditApplied: ExactYen; shortfall: ExactYen;
+  category: Category; seconds: number; requiredBps: number; proposedBps: number;
+  required: ExactYen; proposed: ExactYen; creditApplied: ExactYen; shortfall: ExactYen;
 }>;
 type MonetaryView = Readonly<{
   sourceFamily: OrdinaryPayrollMoney['sourceFamily'];
-  hourlyYen: string; base: ExactYen; statutory: readonly StatutoryLine[];
-  discretionary: readonly Readonly<{ label: string; amount: ExactYen; selected: boolean; creditApplied: ExactYen }>[];
+  hourlyYen: string; workedSeconds: number; base: ExactYen; statutory: readonly StatutoryLine[];
+  overtimeNightSeconds: number; holidayNightSeconds: number;
+  discretionary: readonly Readonly<{
+    label: string; amount: ExactYen; selected: boolean; creditApplied: ExactYen;
+    creditCategory: Category | null; stackingMode: OrdinaryPayrollMoney['allowances'][number]['stackingMode'];
+    comparisonGroup: number | null;
+  }>[];
   expenses: readonly Readonly<{ label: string; amount: ExactYen }>[];
-  totalStatutoryRequired: ExactYen; totalShortfall: ExactYen; proposedGross: ExactYen;
+  totalStatutoryRequired: ExactYen; totalShortfall: ExactYen;
+  totalProposedStatutory: ExactYen; selectedAllowanceTotal: ExactYen; proposedGross: ExactYen;
   expenseTotal: ExactYen; formalPayroll: false;
 }>;
 export type OrdinaryPayrollCandidateView = Period & (
@@ -119,7 +126,12 @@ export function calculateOrdinaryPayrollCandidate(
       groups.set(v.stackingGroup, [...(groups.get(v.stackingGroup) ?? []), i]);
     }
   }
+  // Display a case-local group number, never the native group digest.
+  const comparisonGroups = m.allowances.map((): number | null => null);
+  let groupNumber = 0;
   for (const group of groups.values()) {
+    groupNumber++;
+    for (const i of group) comparisonGroups[i] = groupNumber;
     const greatest = group.reduce((a, i) => {
       const v = amount(m.allowances[i].amountYen);
       return v > a ? v : a;
@@ -152,18 +164,23 @@ export function calculateOrdinaryPayrollCandidate(
     requiredSum += required;
     proposedSum += proposed;
     shortfallSum += shortfall;
-    statutory.push({ category: line.category, required: exact(required), proposed: exact(proposed),
-      creditApplied: exact(applied), shortfall: exact(shortfall) });
+    statutory.push({ category: line.category, seconds: seconds[line.category],
+      requiredBps: line.requiredBps, proposedBps: line.proposedBps,
+      required: exact(required), proposed: exact(proposed), creditApplied: exact(applied), shortfall: exact(shortfall) });
   }
 
   const allowanceSum = m.allowances.reduce((sum, v, i) => selected[i] ? sum + amount(v.amountYen) : sum, ZERO);
   const funds: MonetaryView = {
-    formalPayroll: false, sourceFamily: m.sourceFamily, hourlyYen: m.hourlyYen, base: exact(baseUnits), statutory,
+    formalPayroll: false, sourceFamily: m.sourceFamily, hourlyYen: m.hourlyYen, workedSeconds: worked,
+    base: exact(baseUnits), statutory, overtimeNightSeconds: time.overtimeNight.seconds,
+    holidayNightSeconds: time.holidayNight.seconds,
     discretionary: m.allowances.map((v, i) => ({
       label: v.label, selected: selected[i], amount: exact(amount(v.amountYen)), creditApplied: exact(credits[i]),
+      creditCategory: v.creditCategory, stackingMode: v.stackingMode, comparisonGroup: comparisonGroups[i],
     })),
     expenses: m.expenses.map(v => ({ label: v.label, amount: exact(amount(v.amountYen)) })),
     totalStatutoryRequired: exact(requiredSum), totalShortfall: exact(shortfallSum),
+    totalProposedStatutory: exact(proposedSum), selectedAllowanceTotal: exact(allowanceSum),
     proposedGross: exact(baseUnits + proposedSum + allowanceSum),
     expenseTotal: exact(m.expenses.reduce((sum, v) => sum + amount(v.amountYen), ZERO)),
   };
