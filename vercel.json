@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/attendance-review-binding-430-431-20261225": false,
       "dots/issue-302-payroll-candidate-evidence": false,
       "dots/integrate-mcp-residual-fixes-20261225": false,
       "dots/fix-mcp-record-form-uuid-case": false,
