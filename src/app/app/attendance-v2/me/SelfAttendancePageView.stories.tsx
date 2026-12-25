@@ -104,3 +104,14 @@ export const SameMonthVerifiedNavigation: Story = {
     await expect(nav.getByRole('link',{name:'月締めの状態を開く'})).toHaveAttribute('href','/app/attendance-v2/me/month-closure?month=2026-12');
   },
 };
+
+export const SnapshotHeldWithVerifiedNavigation: Story = {
+  name: '月次スナップショット保留・本人確認入口あり',
+  args: { page: { state: 'visible', month, view: { state: 'failed' }, verifiedMonthEntry: true } },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    await expect(screen.getByRole('navigation',{name:'この月の本人確認'})).toBeVisible();
+    await expect(screen.getByRole('link',{name:'この月を再読み込み'})).toBeVisible();
+    await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
+  },
+};

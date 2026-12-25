@@ -23,7 +23,7 @@ export function SelfAttendancePageView({ page }: {
             {nextMonth && <AppButton variant="text" href={`${pathname}?month=${nextMonth}`}>次の月</AppButton>}
             <AppButton variant="text" href={pathname}>今月</AppButton>
           </Stack>
-          {page.view.state === 'ready' && page.verifiedMonthEntry === true && (
+          {page.verifiedMonthEntry === true && (
             <SectionCard component="section" aria-labelledby="my-attendance-month-entries">
               <Stack spacing={1.5}>
                 <Typography component="h2" variant="h6" id="my-attendance-month-entries">この月の確認</Typography>

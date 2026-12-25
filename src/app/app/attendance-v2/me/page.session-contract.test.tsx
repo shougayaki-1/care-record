@@ -80,6 +80,7 @@ describe('native MY attendance route through the application adapters; only sess
   it('renders schedules and application states but no totals when the authenticated source withholds them', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null }) // independent verified-month navigation denied
       .mockResolvedValueOnce({ data: facts, error: null });
     const { container } = render(await SelfAttendancePage(props()));
     expect(screen.queryByText('2時間0分')).toBeNull();
@@ -96,10 +97,10 @@ describe('native MY attendance route through the application adapters; only sess
     expect(container.innerHTML).not.toContain(applicationId);
     expect(container.innerHTML).not.toContain(currentRevisions.attendance);
     expect(container.innerHTML).not.toContain(staffId);
-    expect(fakes.from.mock.calls).toEqual([['profiles'], ['profiles']]);
-    expect(fakes.select.mock.calls).toEqual([['last_organization_id'], ['last_organization_id']]);
-    expect(fakes.eq.mock.calls).toEqual([['id', actorId], ['id', actorId]]);
-    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+    expect(fakes.from.mock.calls).toEqual(Array.from({ length: 4 }, () => ['profiles']));
+    expect(fakes.select.mock.calls).toEqual(Array.from({ length: 4 }, () => ['last_organization_id']));
+    expect(fakes.eq.mock.calls).toEqual(Array.from({ length: 4 }, () => ['id', actorId]));
+    expect(fakes.rpc).toHaveBeenCalledTimes(4);
     expect(fakes.rpc).toHaveBeenNthCalledWith(1, 'read_attendance_v2_self_context',
       { p_organization_id: organizationId, p_projection: 'current' });
     const monthRequest = {
@@ -107,26 +108,49 @@ describe('native MY attendance route through the application adapters; only sess
       p_mode_version: admission.modeVersion, p_grant_version: admission.grantVersion,
     };
     expect(fakes.rpc).toHaveBeenNthCalledWith(2, 'read_attendance_v2_self_month_snapshot', monthRequest);
-    expect(fakes.rpc).toHaveBeenNthCalledWith(3, 'read_attendance_v2_self_month_heads', monthRequest);
+    expect(fakes.rpc).toHaveBeenNthCalledWith(3, 'read_attendance_v2_self_verified_actuals_admission', { p_organization_id: organizationId, p_period_start: period.startDate });
+    expect(fakes.rpc).toHaveBeenNthCalledWith(4, 'read_attendance_v2_self_month_heads', monthRequest);
     expect(JSON.stringify(fakes.rpc.mock.calls)).not.toContain(unrelated);
+  });
+
+  it('connects the requested month to four existing self routes without reading their business data', async () => {
+    const nav = { month: '2028-02', modeVersion: admission.modeVersion, grantVersion: 19 };
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: nav, error: null })
+      .mockResolvedValueOnce({ data: nav, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    const result = await SelfAttendancePage(props());
+    render(result);
+    const actual = screen.getByRole('navigation', { name: 'この月の本人確認' });
+    expect(actual.querySelectorAll('a')).toHaveLength(4);
+    expect([...actual.querySelectorAll('a')].every(a => a.getAttribute('href')?.endsWith('?month=2028-02'))).toBe(true);
+    expect(fakes.rpc.mock.calls.map(([name]) => name)).toEqual([
+      'read_attendance_v2_self_context', 'read_attendance_v2_self_month_snapshot',
+      'read_attendance_v2_self_verified_actuals_admission', 'read_attendance_v2_self_verified_actuals_admission',
+      'read_attendance_v2_self_month_heads',
+    ]);
+    expect(JSON.stringify(result.props)).not.toMatch(/grantVersion|sessionId|modeVersion/);
   });
 
   it('fails closed after the authoritative current head changes during the request', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
       .mockResolvedValueOnce({ data: { ...facts, headVersion: 68 }, error: null });
     await expect(SelfAttendancePage(props())).rejects.toThrow('synthetic_not_found');
-    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+    expect(fakes.rpc).toHaveBeenCalledTimes(4);
   });
 
   it('treats an unavailable scoped snapshot as a retry message, never a zero attendance result', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: null, error: null })
-      .mockResolvedValueOnce({ data: admission, error: null });
+      .mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
     render(await SelfAttendancePage(props()));
     expect(screen.getByText('勤怠・申請を読み込めませんでした。')).toBeTruthy();
     expect(screen.queryByText('0時間0分')).toBeNull();
-    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+    expect(fakes.rpc).toHaveBeenCalledTimes(4);
   });
 
   it('uses both actual day-adapter reads but shows no V1 evidence, hours or zero in the authenticated view', async () => {
@@ -147,6 +171,7 @@ describe('native MY attendance route through the application adapters; only sess
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
       .mockResolvedValueOnce({ data: day, error: null })
       .mockResolvedValueOnce({ data: day, error: null })
+      .mockResolvedValueOnce({ data: null, error: null }) // independent verified-month navigation denied
       .mockResolvedValueOnce({ data: facts, error: null });
     const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date, staffId: unrelated }) });
     render(result);
@@ -181,6 +206,7 @@ describe('native MY attendance route through the application adapters; only sess
         .mockResolvedValueOnce({ data: manual === 'ready' ? { status: 'ready', workDate: date, modeVersion: 26, grantVersion: 19,
           bindingVersion: 32, selectionRevision: 8, selectionHeadVersion: 9 } : manual === 'submitted' ? { status: manual, workDate: date }
           : { status: manual }, error: null })
+        .mockResolvedValueOnce({ data: null, error: null }) // independent verified-month navigation denied
         .mockResolvedValueOnce({ data: facts, error: null });
       const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date }) });
       render(result);

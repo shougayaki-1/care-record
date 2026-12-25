@@ -43,6 +43,7 @@ export type SelfAttendancePageReads = Readonly<{
   readScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<ScopedSnapshot | null>;
   recheckScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<CurrentReceipt | null>;
   readScopedActualSourceDay?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<AttendanceV2ActualSourceDayResult | null>;
+  recheckCurrentSelfScope?: (binding: CurrentSelfAttendanceScope) => Promise<CurrentSelfAttendanceScope | null>;
   readScopedVerifiedMonthEntry?: (binding: CurrentSelfAttendanceScope, month: string) => Promise<boolean>;
   readScopedManualDayEntry?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<'ready' | 'submitted' | null>;
 }>;
@@ -112,10 +113,27 @@ export async function readSelfAttendancePage(
     const binding = snapshotBinding(await reads.resolveCurrentSelfScope());
     if (!binding) return unavailable;
     const period = Object.freeze({ ...month.period });
+    // Navigation is independently admitted and carries no business data.
+    // On a neutral snapshot failure, only a freshly re-admitted self scope
+    // may attempt this same-month probe, never the failed snapshot itself.
+    const verifiedMonthNavigation = async () => {
+      if (!reads.readScopedVerifiedMonthEntry) return {};
+      try {
+        return await reads.readScopedVerifiedMonthEntry(binding, month.month) === true
+          ? { verifiedMonthEntry: true as const } : {};
+      } catch { return {}; }
+    };
     const response = await reads.readScopedPeriod(binding, period);
     if (!response) {
       // A missing/unavailable DB observation proves neither empty work nor a
       // right to read it. Only a still-authorized page can show a neutral error.
+      // A navigation-admitting recheck must retain the original session,
+      // not capture a replacement session from another login.
+      if (reads.recheckCurrentSelfScope) {
+        const current = await reads.recheckCurrentSelfScope(binding);
+        if (!sameBinding(current, binding)) return unavailable;
+        return { state: 'visible', month, view: { state: 'failed' }, ...await verifiedMonthNavigation() };
+      }
       const current = await reads.resolveCurrentSelfScope();
       return sameBinding(current, binding) ? { state: 'visible', month, view: { state: 'failed' } } : unavailable;
     }
@@ -145,11 +163,7 @@ export async function readSelfAttendancePage(
 
     // The separate verified-month admission only controls navigation, not
     // totals or this page's admission. Failure must not block existing business.
-    let verifiedMonthEntry = false;
-    if (reads.readScopedVerifiedMonthEntry) {
-      try { verifiedMonthEntry = await reads.readScopedVerifiedMonthEntry(binding, month.month) === true; }
-      catch { /* No navigation on missing evidence. */ }
-    }
+    const navigation = await verifiedMonthNavigation();
     // Do not return a view after a scope, feature, permission, or source-head change.
     const receipt = await reads.recheckScopedPeriod(binding, period);
     if (!receipt || !sameBinding(receipt.binding, binding) || !samePeriod(receipt.period, period) ||
@@ -170,12 +184,12 @@ export async function readSelfAttendancePage(
     // completed (#281 §10 Q20). Remove current amounts before serializing the
     // page; retaining a provisional number under a formal label would be wrong.
     // Scheduled entries and application status are read independently.
-    if (view.state !== 'ready') return { state: 'visible', month, view: { state: 'failed' } };
+    if (view.state !== 'ready') return { state: 'visible', month, view: { state: 'failed' }, ...navigation };
     const safeView: ReadyWithoutFormalTotals = view.attendance.state === 'current'
       ? { ...view, attendance: { state: 'unavailable' }, requiredApprovalsUnverified: true }
       : { ...view, attendance: view.attendance };
     return { state: 'visible', month, view: safeView, ...(sourceDay ? { sourceDay } : {}),
-      ...(verifiedMonthEntry ? { verifiedMonthEntry: true as const } : {}) };
+      ...navigation };
   } catch {
     return unavailable;
   }

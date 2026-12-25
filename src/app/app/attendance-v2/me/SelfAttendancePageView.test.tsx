@@ -167,13 +167,30 @@ describe('same-month verified routes (#306)', () => {
       cleanup();
     }
   });
-  it('does not render a previously admitted navigation after self receipt changes or month data cannot be read',async()=>{
+  it('does not render a previously admitted navigation after a self receipt changes',async()=>{
     const probe=vi.fn(async()=>true);
     expect(await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,recheckScopedPeriod:async()=>null}))).toEqual({state:'unavailable'});
+  });
+  it('offers the independently admitted read-only destinations when the snapshot is not generated, but never after failed reauthorization',async()=>{
+    const probe=vi.fn(async()=>true);
+    const resolve=vi.fn<SelfAttendancePageReads['resolveCurrentSelfScope']>().mockResolvedValue(binding);
+    const recheck=vi.fn<NonNullable<SelfAttendancePageReads['recheckCurrentSelfScope']>>().mockResolvedValue(binding);
+    const page=await readSelfAttendancePage('2027-01',now,reads({resolveCurrentSelfScope:resolve,recheckCurrentSelfScope:recheck,readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}));
+    expect(page).toMatchObject({state:'visible',view:{state:'failed'},verifiedMonthEntry:true});
+    expect(probe).toHaveBeenCalledAfter(recheck);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    if(page.state!=='visible')throw Error('expected independently admitted navigation');
+    render(<SelfAttendancePageView page={page}/>);
+    expect(screen.getByRole('navigation',{name:'この月の本人確認'})).toBeTruthy();
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    cleanup();
     probe.mockClear();
-    const page=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}));
-    expect(page).toMatchObject({state:'visible',view:{state:'failed'}});
-    expect(page).not.toHaveProperty('verifiedMonthEntry');
+    recheck.mockResolvedValueOnce(null);
+    expect(await readSelfAttendancePage('2027-01',now,reads({resolveCurrentSelfScope:resolve,recheckCurrentSelfScope:recheck,readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}))).toEqual({state:'unavailable'});
+    expect(probe).not.toHaveBeenCalled();
+    const legacy=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}));
+    expect(legacy).toMatchObject({state:'visible',view:{state:'failed'}});
+    expect(legacy).not.toHaveProperty('verifiedMonthEntry');
     expect(probe).not.toHaveBeenCalled();
   });
 });
