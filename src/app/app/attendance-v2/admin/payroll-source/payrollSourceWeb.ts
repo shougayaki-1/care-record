@@ -64,6 +64,7 @@ export function payrollSourceWeb(p:PayrollSourcePorts){
       const w=await workspace();if(!w)return null;
       const state=await current(w,caseId);if(!state)return null;
       const {actionId,canReauthenticateWithPassword,status,...visible}=state;
+      if(status!=='ready')return null;
       const view:PayrollSourceView={...visible,canConfirm:actionId!==null&&canReauthenticateWithPassword};
       return {workspace:pinned(w),view,pin:{w,state}};
     }catch{return null;}
