@@ -259,7 +259,8 @@
       "dots/section11-authority-330-336": false,
       "dots/section11-external-work-340": false,
       "dots/section11-holiday-calendar-350-353": false,
-      "dots/section11-payroll-source-360": false
+      "dots/section11-payroll-source-360": false,
+      "dots/section11-payroll-master-361": false
     }
   }
 }
