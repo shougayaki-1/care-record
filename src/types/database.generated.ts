@@ -3238,6 +3238,16 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_payroll_source_stage: {
+        Args: {
+          p_action_id: string
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       confirm_attendance_v2_schedule: {
         Args: {
           p_grant_version: number
@@ -3739,6 +3749,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_payroll_source_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
       list_attendance_v2_pending_review_work_page: {
         Args: {
@@ -4213,6 +4227,10 @@ export type Database = {
           p_organization_id: string
           p_work_date: string
         }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_source_case: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_pending_review_entry: {

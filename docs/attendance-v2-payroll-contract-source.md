@@ -1,0 +1,16 @@
+# #573 — 給与契約別・期間付き単一算定元
+#281 第11節 Q42/R25/N21–23。新しい source-selection のみで、給与や支給額の計算・決済・正式出力は行いません。既存 #230–268 / 320–323 の ordinary-only 検証業務を変更しない。正式利用は別承認。既定 OFF の独立スイッチ CARE_RECORD_ATTENDANCE_V2_PAYROLL_SOURCE_ENABLED と既存runtime switchを使用。
+
+## 依存・真正業務
+- ① #332 の専用 payroll-source-propose / payroll-source-confirm / payroll-source-read（other、同一給与契約の正規 worker binding、payroll_version 必須、専用保護発行の provenance）と既存 #201 の現在認可。一般フラグ・office configure / 旧給与計算・出力 / 本人権限から導出しない。
+- #200 の給与契約 entity ID と current revision、同一使用者・職員・配属と雇用契約、対象有効期間を独立確認。保護資料を正規管理者が精査（本人、別人担当者の実証は別工程）。private admit は owner/custodian 側の入力に限り、公開/サービスロール/MCP の実行権なし・自動seedなし。
+- 正規資料が選ぶ internal 又は external-confirmed registration（後者は個別の外部**結果**が検証済みという意味ではなく、確認済み外部元の登録資料に基づく選択）。独自 source / independent basis / external registration UUID の充当・raw document digest を保全、異用途/撤回への再利用不可。金額、製品名、個人資料を表示しない。対象別に明示された査読資料のみを真正なcustody担当者が用意。
+- 実際のブラウザ担当案件一覧（/app/attendance-v2/admin/payroll-source）から選択、別人の提案と確認。両方で同じ case UUID・異なる stage action UUID・現在の認証済みセッションに結ぶ generic bound password proof。途中の workspace / 操作権限 / 期限再評価、成否不明は再送せず状態を確認。既存root入口は④別担当と調整し本PRでは変えない。
+- 保護台帳は追記専用、RLS強制、元版/提案/確認/撤回/根拠保持。使用者行排他ロックで、同じ給与契約の全office/版を跨ぐ重複期間・競合の正式元選択を禁止。初期狭い範囲では遡及不可、既存ordinary検証casesが既にある範囲への新設定・変更と部分重複は保留。明示変更は未来/当日開始の同一使用者・職員・office/組織と全く同じ旧期間に対する exact previous UUID のみ。別office移動や部分期間切替は旧版保全を伴う別仕様の実装が必要。未承認の提案は現在値を変えない。2つの提案が存在しても更新排他で選択済み1件を守る。撤回/競合で自動的に旧選択へ戻らない。
+- private resolve_attendance_v2_payroll_contract_source は将来の別途真正認可済み消費元向けだけのスコープ/期待 selection pin/current binding/readback。完全な requested期間をカバーする current source 1件のみ。途中欠損・競合・異版・撤回・旧selection・identity incident は null。不変の旧証跡を閲覧・保全する将来工程と、現在の採用を混同しない。必ず formalResultReady:false。外部登録は実際の外部確定結果の承認証跡を代替しない。内部算定も別の実算定・依存版・独立確定・出力取得権限が必要。このPRでは formal output/result のconsumerを追加しないので N21–23 の正式結果/出力直前実証は未達として保持。
+
+## 受入（合成のみ）
+1. #332 正規の新専用用途発行/別人確認で一人の対象 payroll contract に提案/確認/別の読取権限を用意。既存認可や実データの直接seedは禁止。既存7月workerを変更しない別の受入済み合成正規cohortを選ぶ。実例、実case未計算の翌月/当日からの scope で現行勤務/契約/権限を照合。
+2. custodianが真正の合成内部source資料をチェックして独立basisとともに protected admit。別のブラウザセッションで提案者本人確認; 未選択、提案監査1。本人/同一人物別アカウント・他者/失効は拒否。独立確認者が実画面から本人確認し、初めて単一選択・確認監査1、別read役の実画面とprivate readback（selection pin、source、formalResultReady:false）。競合や unknown dispatch は読み取り再照合のみ、無条件再送禁止。
+3. 別の真正確認済み外部元登録資料で exact old period/expected previous を指定する新提案。旧sourceは提案段階で維持。人間確認後、新source1件、旧証跡保持、旧期待pinを現在値に採用不可。外部登録時点では実際の外部給与 result は存在せず、正式利用は保留。別期間/部分重複・異契約・別tenant・無関係な grant・旧版・撤回・再利用 IDs・期限競合を否定。退会/権限失効時の各処理停止を実証。既存ordinary case/CSV等を再発行しない。
+4. native strict lint, pgTAP 境界、公式型（この変更の3公開RPCだけ）、独立review、対象Web unit と真正Web→RPC→nativereadback、通常CI。現source作成段階では native/type/business 未実施。#332の正規grantと実source custody発行が成立するまで本候補は公開/Ready不可。本番/実給与/外部通信なし。
