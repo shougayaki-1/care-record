@@ -7,7 +7,7 @@ const w={organizationId:uuid(1),actorId:uuid(2),sessionId:uuid(3)}, secret=uuid(
 const taskPhases={identity:[],setup:[],officeSource:[],officeGrant:[]};
 const expiry=()=>new Date(Date.now()+60000).toISOString();
 const noChoice={propose:false,confirm:false,selected:false};
-const section11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const section11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const empty={section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:null,pendingMonth:null,payrollMonth:null};
 function make(){
   return {
@@ -23,6 +23,7 @@ function make(){
     workerBinding:vi.fn<AdditionalEntryPorts['workerBinding']>().mockResolvedValue(null),
     ordinaryRule:vi.fn<AdditionalEntryPorts['ordinaryRule']>().mockResolvedValue(null),
     externalWork:vi.fn<AdditionalEntryPorts['externalWork']>().mockResolvedValue(null),
+    visitDuty:vi.fn<AdditionalEntryPorts['visitDuty']>().mockResolvedValue(null),
     calendar:vi.fn<AdditionalEntryPorts['calendar']>().mockResolvedValue(null),
     ownCalendar:vi.fn<AdditionalEntryPorts['ownCalendar']>().mockResolvedValue(null),
     payrollSourcePermitted:vi.fn(()=>true),payrollItemMasterPermitted:vi.fn(()=>true),
@@ -32,7 +33,7 @@ function make(){
   } satisfies AdditionalEntryPorts;
 }
 describe('shared root additional scoped projection',()=>{
-  it('never reads when V2 OFF',async()=>{const p=make();p.permitted.mockReturnValue(false);expect(await readAdditionalRootEntries(p)).toEqual(empty);expect(p.workspace).not.toHaveBeenCalled();expect(p.identity).not.toHaveBeenCalled();expect(p.setup).not.toHaveBeenCalled();expect(p.officeSource).not.toHaveBeenCalled();expect(p.officePrepare).not.toHaveBeenCalled();expect(p.officeGrant).not.toHaveBeenCalled();expect(p.schedule).not.toHaveBeenCalled();expect(p.pendingReview).not.toHaveBeenCalled();expect(p.payroll).not.toHaveBeenCalled();expect(p.workerBinding).not.toHaveBeenCalled();expect(p.ordinaryRule).not.toHaveBeenCalled();expect(p.externalWork).not.toHaveBeenCalled();expect(p.calendar).not.toHaveBeenCalled();expect(p.ownCalendar).not.toHaveBeenCalled();expect(p.payrollSource).not.toHaveBeenCalled();expect(p.payrollItemMaster).not.toHaveBeenCalled();});
+  it('never reads when V2 OFF',async()=>{const p=make();p.permitted.mockReturnValue(false);expect(await readAdditionalRootEntries(p)).toEqual(empty);expect(p.workspace).not.toHaveBeenCalled();expect(p.identity).not.toHaveBeenCalled();expect(p.setup).not.toHaveBeenCalled();expect(p.officeSource).not.toHaveBeenCalled();expect(p.officePrepare).not.toHaveBeenCalled();expect(p.officeGrant).not.toHaveBeenCalled();expect(p.schedule).not.toHaveBeenCalled();expect(p.pendingReview).not.toHaveBeenCalled();expect(p.payroll).not.toHaveBeenCalled();expect(p.workerBinding).not.toHaveBeenCalled();expect(p.ordinaryRule).not.toHaveBeenCalled();expect(p.externalWork).not.toHaveBeenCalled();expect(p.visitDuty).not.toHaveBeenCalled();expect(p.calendar).not.toHaveBeenCalled();expect(p.ownCalendar).not.toHaveBeenCalled();expect(p.payrollSource).not.toHaveBeenCalled();expect(p.payrollItemMaster).not.toHaveBeenCalled();});
   it('projects only the fixed navigation bits and dates from real adapter-shaped admissions',async()=>{const p=make();const r=await readAdditionalRootEntries(p);expect(r).toEqual({section11,identity:true,setup:true,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{...taskPhases,identity:['review'],setup:['apply']},scheduleDay:'2026-07-01',pendingMonth:'2026-06',payrollMonth:'2026-05'});expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain('private');expect(JSON.stringify(r)).not.toContain(w.sessionId);});
   it('keeps other admitted links when one domain fails or has no tasks',async()=>{const p=make();p.identity.mockRejectedValue(Error('held'));p.setup.mockResolvedValue({workspace:pinWorkspace(w),tasks:[]});expect(await readAdditionalRootEntries(p)).toEqual({section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:'2026-07-01',pendingMonth:'2026-06',payrollMonth:'2026-05'});});
   it.each(['actorId','organizationId','sessionId'] as const)('never combines parallel admissions when final %s changes',async key=>{const p=make();p.workspace.mockResolvedValueOnce(w).mockResolvedValue({...w,[key]:uuid(4)});expect(await readAdditionalRootEntries(p)).toEqual(empty);});
@@ -132,7 +133,7 @@ describe('§11 actual adapter root projection',()=>{
     p.payrollSource.mockResolvedValue({...{caseId:secret},workspace:pinWorkspace(w),proposalUntil:d,confirmationUntil:null,selected:true});
     p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:null,confirmationUntil:d,selected:false});
     const r=await readAdditionalRootEntries(p);
-    expect(r.section11).toEqual({calculationCandidate:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
+    expect(r.section11).toEqual({calculationCandidate:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
       payrollSource:{propose:true,confirm:false,selected:true},payrollItemMaster:{propose:false,confirm:true,selected:false},workerBinding:['review'],ordinaryRule:{propose:true,confirm:false}});
     expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain(pinWorkspace(w));
   });
@@ -186,4 +187,39 @@ describe('second-wave formal calculation navigation',()=>{
    const p=make();p.calculationPermitted.mockReturnValue(false);
    expect((await readAdditionalRootEntries(p)).section11.calculationCandidate).toBe(false);expect(p.calculation).not.toHaveBeenCalled();
  });
+});
+
+
+describe('independently admitted visit-duty entries',()=>{
+  it('separates the own and reviewer routes and only projects valid completed days in the pinned scope',async()=>{
+    const p=make();
+    p.visitDuty.mockResolvedValue({workspace:w,ownDate:'2026-06-01',adminDate:null});
+    expect((await readAdditionalRootEntries(p)).section11).toMatchObject({visitDutyOwnDay:'2026-06-01',visitDutyAdminDay:null});
+    p.visitDuty.mockResolvedValue({workspace:w,ownDate:'2026-06-01?next=/',adminDate:'2026-06-02'});
+    expect((await readAdditionalRootEntries(p)).section11).toMatchObject({visitDutyOwnDay:null,visitDutyAdminDay:'2026-06-02'});
+    p.visitDuty.mockResolvedValue({workspace:w,ownDate:'2099-01-02',adminDate:'2026-02-31'});
+    expect((await readAdditionalRootEntries(p)).section11).toMatchObject({visitDutyOwnDay:null,visitDutyAdminDay:null});
+    p.visitDuty.mockResolvedValue({workspace:{...w,sessionId:uuid(6)},ownDate:'2026-06-01',adminDate:'2026-06-02'});
+    expect((await readAdditionalRootEntries(p)).section11).toMatchObject({visitDutyOwnDay:null,visitDutyAdminDay:null});
+  });
+  it('waits for legacy reads before the fresh native admission, without making that admission wait on pending review',async()=>{
+    const p=make();
+    let settleLegacy:()=>void=()=>{},settleNative:()=>void=()=>{},nativeFinal=false,pendingFinal=false;
+    const legacy=new Promise<void>(resolve=>{settleLegacy=resolve;});
+    const native=new Promise<void>(resolve=>{settleNative=resolve;});
+    p.visitDuty.mockImplementation(async beforeFinal=>{
+      await beforeFinal();nativeFinal=true;await native;
+      return {workspace:w,ownDate:null,adminDate:'2026-06-02'};
+    });
+    p.pendingReview.mockImplementation(async barrier=>{await barrier;pendingFinal=true;return null;});
+    const result=readAdditionalRootEntries(p,legacy);
+    await vi.waitFor(()=>expect(p.visitDuty).toHaveBeenCalledTimes(1));
+    expect(nativeFinal).toBe(false);
+    settleLegacy();
+    await vi.waitFor(()=>expect(nativeFinal).toBe(true));
+    expect(pendingFinal).toBe(false);
+    settleNative();
+    expect((await result).section11.visitDutyAdminDay).toBe('2026-06-02');
+    expect(pendingFinal).toBe(true);
+  });
 });

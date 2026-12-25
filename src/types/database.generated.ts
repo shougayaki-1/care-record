@@ -4263,6 +4263,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_own_visit_duty_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
       read_attendance_v2_own_visit_reference_day: {
         Args: {
           p_grant_version: number
@@ -4365,6 +4369,14 @@ export type Database = {
           p_organization_id: string
           p_selection: number
         }
+        Returns: Json
+      }
+      read_attendance_v2_visit_duty_navigation: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_visit_duty_review_day: {
+        Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
       read_attendance_v2_worker_binding_case: {
@@ -4572,6 +4584,20 @@ export type Database = {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
       }
+      review_attendance_v2_visit_duty_day: {
+        Args: {
+          p_declaration_id: string
+          p_expected_source_pin: string
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_outcome: string
+          p_reason?: string
+          p_request_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
       run_mcp_business_alerts: { Args: never; Returns: number }
       save_generated_shift_atomic: {
         Args: { p_org_id: string; p_payload: Json; p_shift_id: string }
@@ -4746,6 +4772,23 @@ export type Database = {
           p_request_id: string
           p_selection_head_version: number
           p_selection_revision: number
+          p_work_date: string
+        }
+        Returns: Json
+      }
+      submit_attendance_v2_visit_duty_day: {
+        Args: {
+          p_complete: boolean
+          p_expected_head?: string
+          p_expected_source_pin: string
+          p_intervals: Json
+          p_kind: string
+          p_mode_version: number
+          p_organization_id: string
+          p_reason: string
+          p_request_id: string
+          p_submit_grant: number
+          p_view_grant: number
           p_work_date: string
         }
         Returns: Json

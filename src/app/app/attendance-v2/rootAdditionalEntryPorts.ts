@@ -29,6 +29,7 @@ import { workerBindingPorts } from './admin/permissions/worker-bindings/workerBi
 import { readOrdinaryRuleEntry } from './admin/rules/ordinary/ordinaryRuleWeb';
 import { ordinaryRulePorts } from './admin/rules/ordinary/ordinaryRulePorts';
 import { ordinaryCalculationEnabled,readOrdinaryCalculationEntry } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
+import { readVisitDutyNavigation } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
 import type { AdditionalEntryPorts } from './rootAdditionalEntryWeb';
 
 export const additionalRootEntryPorts:AdditionalEntryPorts={
@@ -47,6 +48,7 @@ export const additionalRootEntryPorts:AdditionalEntryPorts={
   workerBinding:beforeFinal=>readWorkerBindingTasks(workerBindingPorts,null,beforeFinal),
   ordinaryRule:beforeFinal=>readOrdinaryRuleEntry(ordinaryRulePorts,beforeFinal),
   externalWork:readExternalWorkNavigation,
+  visitDuty:readVisitDutyNavigation,
   calendar:beforeFinal=>readHolidayCalendarEntry(holidayCalendarPorts,beforeFinal),
   ownCalendar:beforeFinal=>readOwnHolidayCalendarEntry(ownHolidayCalendarPorts,beforeFinal),
   payrollSourcePermitted:payrollSourceEnabled,

@@ -26,6 +26,7 @@ import { OWN_HOLIDAY_CALENDAR } from './me/holiday-calendar/ownHolidayCalendar';
 import { PAYROLL_SOURCE_PATH } from './admin/payroll-source/payrollSourceWeb';
 import { PAYROLL_ITEM_MASTER_PATH } from './admin/payroll-item-master/payrollItemMasterWeb';
 import { ORDINARY_CALCULATION_PATH } from './admin/ordinary-calculation/OrdinaryCalculationScreen';
+import { VISIT_DUTY_ADMIN_PATH,VISIT_DUTY_OWN_PATH } from '@/features/attendance-v2/visit-duty/visitDutyWeb';
 import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
 import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
 import { readOwnCorrectionEntry } from './manualRevisionServer';
@@ -78,7 +79,8 @@ export default async function AttendanceV2EntryPage() {
   const {identity,setup,officeSource,officePrepare,officeGrant,taskPhases,scheduleDay,pendingMonth:pendingReviewMonth,payrollMonth,section11}=additional;
   const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
   const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem);
-  const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth),newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate);
+  const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
+  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay);
   const canOpenInitialReview = manualReview.state !== 'denied';
   if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview)) notFound();
 
@@ -136,6 +138,11 @@ export default async function AttendanceV2EntryPage() {
             <Typography component="h3" variant="subtitle1">自分の外部雇用勤務の申告</Typography>
             <Typography color="text.secondary">現在の閲覧権限で申告状況を確認します。申告と使用者確認は別の工程です。</Typography>
             <AppButton href={'/app/attendance-v2/me/external-work?date='+section11.externalOwnDay} sx={{ minHeight:{ xs:44,sm:40 } }}>外部勤務の申告状況を確認</AppButton>
+          </PageSection>}
+          {section11.visitDutyOwnDay&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">自分の訪問日の勤務申告</Typography>
+            <Typography color="text.secondary">提供記録を参照し、働いた時間と休憩などを自分で確認・申告します。</Typography>
+            <AppButton href={VISIT_DUTY_OWN_PATH+'?date='+section11.visitDutyOwnDay} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問日の勤務申告を開く</AppButton>
           </PageSection>}
           {entry.kind === 'available' && entry.selfComparison && (
             <PageSection component="section">
@@ -236,6 +243,11 @@ export default async function AttendanceV2EntryPage() {
             <Typography component="h3" variant="subtitle1">外部雇用勤務の使用者確認</Typography>
             <Typography color="text.secondary">他の職員の申告について、現在の専用確認権限で担当日を開きます。外部使用者との直接連携はしません。</Typography>
             <AppButton href={'/app/attendance-v2/admin/external-work?date='+section11.externalAdminDay} sx={{ minHeight:{ xs:44,sm:40 } }}>外部勤務の担当確認を開く</AppButton>
+          </PageSection>}
+          {section11.visitDutyAdminDay&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">訪問日の勤務申告の独立確認</Typography>
+            <Typography color="text.secondary">申告と提供記録の根拠を照合し、担当する申告だけを確認します。</Typography>
+            <AppButton href={VISIT_DUTY_ADMIN_PATH+'?date='+section11.visitDutyAdminDay} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問日の担当申告を開く</AppButton>
           </PageSection>}
           {section11.calculationCandidate&&<PageSection component="section">
             <Typography component="h3" variant="subtitle1">通常勤務の算定候補</Typography>

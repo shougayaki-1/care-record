@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -82,6 +82,19 @@ describe('V2 navigation entry render',()=>{
       return { kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' };
     });
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
+  it('routes an independently admitted subject or reviewer to their own visit-day work, never inferring the counterpart grant',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    const own='/app/attendance-v2/me/visit-duty?date=2026-06-01';
+    const admin='/app/attendance-v2/admin/visit-duty?date=2026-06-02';
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,visitDutyOwnDay:'2026-06-01'}});
+    let html=await renderEntry();
+    expect(html).toContain('href="'+own+'"');
+    expect(html).not.toContain('href="'+admin+'"');
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,visitDutyAdminDay:'2026-06-02'}});
+    html=await renderEntry();
+    expect(html).toContain('href="'+admin+'"');
+    expect(html).not.toContain('href="'+own+'"');
   });
   it('only links the authorized actual self route; never invents a comparison, export, or payroll link',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' });

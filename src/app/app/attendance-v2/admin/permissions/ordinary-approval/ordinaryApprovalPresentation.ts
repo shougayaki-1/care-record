@@ -2,7 +2,7 @@ export const ordinaryApprovalOperations = [
   'attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage',
   'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen', 'payroll-export-formal', 'payroll-retrieve-output',
   'attendance-schedule-propose', 'attendance-schedule-confirm',
-  'attendance-external-work-submit-own', 'attendance-external-work-view-own', 'attendance-holiday-calendar-propose', 'attendance-holiday-calendar-confirm', 'attendance-external-work-confirm', 'attendance-external-work-view-confirmed', 'attendance-rule-propose', 'attendance-rule-confirm', 'attendance-rule-read','attendance-ordinary-calculation-read', 'payroll-source-propose', 'payroll-source-confirm', 'payroll-source-read', 'payroll-item-master-propose', 'payroll-item-master-confirm', 'payroll-item-master-read',
+  'attendance-external-work-submit-own', 'attendance-external-work-view-own', 'attendance-holiday-calendar-propose', 'attendance-holiday-calendar-confirm', 'attendance-external-work-confirm', 'attendance-external-work-view-confirmed', 'attendance-rule-propose', 'attendance-rule-confirm', 'attendance-rule-read','attendance-ordinary-calculation-read','attendance-visit-duty-submit-own','attendance-visit-duty-view-own','attendance-visit-duty-confirm', 'payroll-source-propose', 'payroll-source-confirm', 'payroll-source-read', 'payroll-item-master-propose', 'payroll-item-master-confirm', 'payroll-item-master-read',
 ] as const;
 
 export const ordinaryApprovalOperationLabels = {
@@ -25,6 +25,9 @@ export const ordinaryApprovalOperationLabels = {
   'attendance-external-work-view-confirmed': '確認済み外部勤務の限定閲覧',
   'attendance-rule-propose': '他の職員の勤務規則版の提案',
   'attendance-rule-confirm': '他の職員の勤務規則版の独立確定',
+  'attendance-visit-duty-submit-own': '本人の提供記録実働の申告',
+  'attendance-visit-duty-view-own': '本人の提供記録実働の閲覧',
+  'attendance-visit-duty-confirm': '他の職員の提供記録実働の独立確認',
   'attendance-ordinary-calculation-read': '通常勤務算定候補の閲覧（給与額なし）',
   'attendance-rule-read': '他の職員の勤務規則版の閲覧',
   'payroll-source-propose': '給与契約の正式算定元の提案',
