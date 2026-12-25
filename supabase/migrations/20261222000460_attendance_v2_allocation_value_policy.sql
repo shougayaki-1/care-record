@@ -38,10 +38,16 @@ create table private.attendance_v2_allocation_value_offers (
 );
 create unique index allocation_value_item_root on private.attendance_v2_allocation_value_offers(employer_id,contract_id,period_from,item_id) where previous_id is null;
 create unique index allocation_value_economic_root on private.attendance_v2_allocation_value_offers(employer_id,contract_id,period_from,economic_key) where previous_id is null;
+-- A single UUID reservation covers every new policy, reader authority
+-- and withdrawal across employers/columns, not merely a preflight EXISTS.
 create table private.attendance_v2_allocation_value_materials (
  evidence_id uuid primary key,offer_id uuid not null references private.attendance_v2_allocation_value_offers,
- purpose text not null check(purpose in ('source','policy','independent','variable-authority','withdrawal')),unique(offer_id,purpose)
+ authority_id uuid,
+ purpose text not null check(purpose in ('source','policy','independent','variable-authority','withdrawal','reader-source','reader-independent','reader-withdrawal')),
+ check((purpose in ('reader-source','reader-independent','reader-withdrawal'))=(authority_id is not null))
 );
+create unique index allocation_value_offer_material on private.attendance_v2_allocation_value_materials(offer_id,purpose) where authority_id is null;
+create unique index allocation_value_reader_material on private.attendance_v2_allocation_value_materials(authority_id,purpose) where authority_id is not null;
 create table private.attendance_v2_allocation_value_proposals (
  offer_id uuid primary key references private.attendance_v2_allocation_value_offers,
  actor_id uuid not null,person_id uuid not null,grant_version bigint not null,action_ref uuid not null unique,
@@ -71,6 +77,9 @@ create table private.attendance_v2_allocation_value_reader_authorities (
  check((purpose='candidate-read')=(allocation_grant is not null)),check(basis_id<>independent_basis_id),
  unique nulls not distinct(offer_id,purpose,primary_grant,allocation_grant)
 );
+alter table private.attendance_v2_allocation_value_reader_authorities add constraint allocation_value_reader_offer_key unique(offer_id,authority_id);
+alter table private.attendance_v2_allocation_value_materials add constraint allocation_value_material_reader_key
+ foreign key(offer_id,authority_id) references private.attendance_v2_allocation_value_reader_authorities(offer_id,authority_id);
 create table private.attendance_v2_allocation_value_reader_withdrawals (
  authority_id uuid primary key references private.attendance_v2_allocation_value_reader_authorities,
  basis_id uuid not null unique,withdrawn_at timestamptz not null
@@ -84,6 +93,15 @@ do $$declare t text;begin
   execute pg_catalog.format('create trigger allocation_value_immutable before update or delete or truncate on private.%I for each statement execute function private.attendance_v2_privilege_immutable()',t);
  end loop;
 end$$;
+
+-- Fixed or quantity-only evidence may not be promoted to a variable rate
+-- document. The older ledgers are left unchanged; current reads also veto
+-- newly observed overlap rather than trusting an old preflight forever.
+create function private.attendance_v2_allocation_value_evidence_is_new(ids uuid[])
+returns boolean language sql stable security invoker set search_path='' as $$
+ select coalesce(array_length(ids,1)>0 and not exists(select 1 from private.attendance_v2_payroll_ordinary_value_evidence_keys x where x.evidence_id=any(ids))
+  and not exists(select 1 from private.attendance_v2_allocation_claim_materials x where x.evidence_id=any(ids)),false)
+$$;
 
 -- This narrow slice never decides statutory exclusions, multiple credits,
 -- partial reimbursement or rounding. Wages included in the premium basis
@@ -187,7 +205,8 @@ returns boolean language sql stable security invoker set search_path='' as $$
  select coalesce(o.offer_id is not null
   and not exists(select 1 from private.attendance_v2_allocation_value_offers n where n.previous_id=o.offer_id)
   and not exists(select 1 from private.attendance_v2_allocation_value_withdrawals w where w.offer_id=o.offer_id)
-  and (select count(*) from private.attendance_v2_allocation_value_materials m where m.offer_id=o.offer_id and
+  and private.attendance_v2_allocation_value_evidence_is_new(array[o.source_id,o.policy_basis_id,o.independent_basis_id,o.authority_basis_id])
+  and (select count(*) from private.attendance_v2_allocation_value_materials m where m.offer_id=o.offer_id and m.authority_id is null and
    (m.evidence_id,m.purpose) in ((o.source_id,'source'),(o.policy_basis_id,'policy'),(o.independent_basis_id,'independent'),(o.authority_basis_id,'variable-authority')))=4,false)
 $$;
 
@@ -242,8 +261,7 @@ begin
  o.source_id:=p_src;o.source_fingerprint:=p_fingerprint;o.policy_basis_id:=p_policy;o.independent_basis_id:=p_independent;o.authority_basis_id:=p_authority;
  o.previous_id:=p_previous;o.proposer_grant:=p_proposer;o.confirmer_grant:=p_confirmer;
  t:=pg_catalog.clock_timestamp();
- if exists(select 1 from private.attendance_v2_allocation_value_reader_authorities x
-   where x.basis_id in(p_src,p_policy,p_independent,p_authority) or x.independent_basis_id in(p_src,p_policy,p_independent,p_authority)) then return null;end if;
+ if private.attendance_v2_allocation_value_evidence_is_new(array[p_src,p_policy,p_independent,p_authority]) is distinct from true then return null;end if;
  if p_expires<=t or p_expires>t+interval '30 minutes' or private.attendance_v2_allocation_value_available(o) is distinct from true then return null;end if;
  basis:=private.attendance_v2_allocation_value_basis(o,t);
  if basis is null then return null;end if;
@@ -267,7 +285,8 @@ begin
   o.source_selection,o.master_selection,o.item_id,o.economic_key,o.item_label,o.item_kind,o.valuation_unit,o.method,o.unit_yen,o.source_id,o.source_fingerprint,
   o.policy_basis_id,o.independent_basis_id,o.authority_basis_id,o.basis_pin,p_proposer,p_confirmer,a.holder_actor_id,a.holder_person_id,i.holder_actor_id,i.holder_person_id,t,p_expires)
  returning offer_id into v_id;
- insert into private.attendance_v2_allocation_value_materials values(p_src,v_id,'source'),(p_policy,v_id,'policy'),(p_independent,v_id,'independent'),(p_authority,v_id,'variable-authority');
+ insert into private.attendance_v2_allocation_value_materials(evidence_id,offer_id,purpose)
+ values(p_src,v_id,'source'),(p_policy,v_id,'policy'),(p_independent,v_id,'independent'),(p_authority,v_id,'variable-authority');
  insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
  values(o.organization_id,'attendance_v2.allocation-value.admitted','attendance_v2_allocation_value',v_id::text,p_src::text,'success');
  return v_id;
@@ -278,11 +297,11 @@ create function private.withdraw_attendance_v2_allocation_value_policy(p_org uui
 returns boolean language plpgsql volatile security invoker set search_path='' as $$
 declare o private.attendance_v2_allocation_value_offers%rowtype;
 begin
- if pg_catalog.current_setting('transaction_isolation')<>'read committed' or p_basis is null then return false;end if;
+ if pg_catalog.current_setting('transaction_isolation')<>'read committed' or p_basis is null or private.attendance_v2_allocation_value_evidence_is_new(array[p_basis]) is distinct from true then return false;end if;
  select x.* into strict o from private.attendance_v2_allocation_value_offers x where (x.organization_id,x.offer_id)=(p_org,p_offer);
  perform 1 from private.attendance_v2_identity_employers e where e.employer_id=o.employer_id for update;
  if not found then return false;end if;
- insert into private.attendance_v2_allocation_value_materials values(p_basis,p_offer,'withdrawal');
+ insert into private.attendance_v2_allocation_value_materials(evidence_id,offer_id,purpose) values(p_basis,p_offer,'withdrawal');
  insert into private.attendance_v2_allocation_value_withdrawals values(p_offer,p_basis,pg_catalog.clock_timestamp());
  insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
  values(p_org,'attendance_v2.allocation-value.withdrawn','attendance_v2_allocation_value',p_offer::text,p_basis::text,'success');
@@ -334,9 +353,7 @@ begin
  perform 1 from private.attendance_v2_identity_employers e where e.employer_id=o.employer_id for update;
  if not found then return null;end if;
  if private.attendance_v2_allocation_value_open(o) is distinct from true
-  or exists(select 1 from private.attendance_v2_allocation_value_materials x where x.evidence_id in(p_basis,p_independent))
-  or exists(select 1 from private.attendance_v2_allocation_value_reader_authorities x
-    where x.basis_id in(p_basis,p_independent) or x.independent_basis_id in(p_basis,p_independent)) then return null;end if;
+  or private.attendance_v2_allocation_value_evidence_is_new(array[p_basis,p_independent]) is distinct from true then return null;end if;
  t:=pg_catalog.clock_timestamp();basis:=private.attendance_v2_allocation_value_basis(o,t);
  if basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin then return null;end if;
  op:=case when p_purpose='policy-read' then 'payroll-ordinary-value-read' else 'payroll-ordinary-candidate-read' end;
@@ -354,6 +371,8 @@ begin
    basis_id,independent_basis_id,fingerprint,recorded_at)
  values(o.offer_id,p_purpose,p_primary,p_allocation,g.holder_actor_id,g.holder_person_id,p_basis,p_independent,p_fingerprint,pg_catalog.clock_timestamp())
  returning authority_id into v_id;
+ insert into private.attendance_v2_allocation_value_materials(evidence_id,offer_id,authority_id,purpose)
+ values(p_basis,p_offer,v_id,'reader-source'),(p_independent,p_offer,v_id,'reader-independent');
  insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
  values(p_org,'attendance_v2.allocation-value.reader-admitted','attendance_v2_allocation_value_reader',v_id::text,p_basis::text,'success');
  return v_id;
@@ -362,14 +381,16 @@ end$$;
 
 create function private.withdraw_attendance_v2_allocation_value_reader(p_org uuid,p_authority uuid,p_basis uuid)
 returns boolean language plpgsql volatile security invoker set search_path='' as $$
-declare emp uuid;
+declare emp uuid;off uuid;
 begin
- if pg_catalog.current_setting('transaction_isolation')<>'read committed' or p_basis is null then return false;end if;
- select o.employer_id into strict emp from private.attendance_v2_allocation_value_reader_authorities v
+ if pg_catalog.current_setting('transaction_isolation')<>'read committed' or p_basis is null
+  or private.attendance_v2_allocation_value_evidence_is_new(array[p_basis]) is distinct from true then return false;end if;
+ select o.employer_id,o.offer_id into strict emp,off from private.attendance_v2_allocation_value_reader_authorities v
   join private.attendance_v2_allocation_value_offers o on o.offer_id=v.offer_id
   where (o.organization_id,v.authority_id)=(p_org,p_authority);
  perform 1 from private.attendance_v2_identity_employers e where e.employer_id=emp for update;
  if not found then return false;end if;
+ insert into private.attendance_v2_allocation_value_materials(evidence_id,offer_id,authority_id,purpose) values(p_basis,off,p_authority,'reader-withdrawal');
  insert into private.attendance_v2_allocation_value_reader_withdrawals values(p_authority,p_basis,pg_catalog.clock_timestamp());
  insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
  values(p_org,'attendance_v2.allocation-value.reader-withdrawn','attendance_v2_allocation_value_reader',p_authority::text,p_basis::text,'success');
@@ -387,6 +408,9 @@ begin
  select x.* into strict a from private.attendance_v2_allocation_value_reader_authorities x where
   (x.offer_id,x.purpose,x.primary_grant)=(o.offer_id,p_purpose,p_primary) and x.allocation_grant is not distinct from p_allocation
   and x.recorded_at<=p_at and not exists(select 1 from private.attendance_v2_allocation_value_reader_withdrawals w where w.authority_id=x.authority_id);
+ if private.attendance_v2_allocation_value_evidence_is_new(array[a.basis_id,a.independent_basis_id]) is distinct from true
+   or (select count(*) from private.attendance_v2_allocation_value_materials m where (m.offer_id,m.authority_id)=(o.offer_id,a.authority_id)
+      and (m.evidence_id,m.purpose) in ((a.basis_id,'reader-source'),(a.independent_basis_id,'reader-independent')))<>2 then return null;end if;
  op:=case when p_purpose='policy-read' then 'payroll-ordinary-value-read' else 'payroll-ordinary-candidate-read' end;
  g:=private.attendance_v2_allocation_value_grant(o,op,p_primary,p_at);
  if g.version is null or (g.holder_actor_id,g.holder_person_id) is distinct from (a.holder_actor,a.holder_person) then return null;end if;
@@ -398,7 +422,7 @@ begin
 exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
 end$$;
 
-revoke all on function private.attendance_v2_allocation_value_policy_valid(jsonb,text,text),
+revoke all on function private.attendance_v2_allocation_value_evidence_is_new(uuid[]),private.attendance_v2_allocation_value_policy_valid(jsonb,text,text),
  private.attendance_v2_allocation_value_basis(private.attendance_v2_allocation_value_offers,timestamptz),
  private.attendance_v2_allocation_value_grant(private.attendance_v2_allocation_value_offers,text,bigint,timestamptz),
  private.attendance_v2_allocation_value_open(private.attendance_v2_allocation_value_offers),
