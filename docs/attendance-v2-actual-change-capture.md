@@ -34,6 +34,6 @@
 
 `supabase/tests/attendance_v2_actual_change_capture.test.sql` は隔離DB内の技術fixtureだけを使う。7trigger、private ACL/RLS、payload最小化、元FK scope、同日複数訂版、非勤務の受付と確定の分離、別scope、重複再送、矛盾拒否、トランザクションrollback、追記専用、監査への重複書込なしを検査する。合成SQLテストから真正人間承認や業務受入を認定しない。
 
-追加migrationのみ。空DBと既存247/後続migrationの隔離upgrade、strict lint、pgTAP 32件、旧テーブル/catalog/監査の保全、公式public型生成の差異なしの実測が必要。正式候補または実業務全体の完成は主張しない。
+合成既存247の停止済み物理コピーで、480のみ正順適用して248へ更新。厳密lint警告0、新pgTAP 32/32＋旧関連suite 88/88、旧277表のdigestおよび旧6676 catalog recordを保全。新しい空private table 1個、既存native sourceへのtrigger 7個、invoker関数8個など許容追加30 recordのみ。試験rollback後も同じdigest。公式public生成型は既存と完全一致。元DB/VMは変更せず、試験DBも正常停止（合成証跡SHA-256: 69ea633703a6f31140cbf2498fc27a591302de9ae1ed0d096fcd6007433c7f52）。空DBからの通常CIは別。正式候補または実業務全体の完成は主張しない。
 
 設計根拠：PostgreSQL 17公式 [Trigger Behavior](https://www.postgresql.org/docs/17/trigger-definition.html)、[CREATE TRIGGER](https://www.postgresql.org/docs/17/sql-createtrigger.html)、[INSERT](https://www.postgresql.org/docs/17/sql-insert.html)。同一トランザクション／実際の変更行のAFTER trigger／競合時の非更新を利用し、DB上の実挙動は上記native試験で確かめる。
