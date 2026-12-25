@@ -177,15 +177,23 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: { workspaces }, content: [{ type: 'text', text: JSON.stringify({ workspaces }) }] };
     }));
 
+    // The own subscription RPC has one public response shape, including its
+    // stopped-by-default reply. A missing read is not a stopped preference.
+    const ownAlertPreference = z.strictObject({
+      enabled: z.boolean(),
+      frequency: z.enum(['daily', 'weekly']),
+      pending_reports: z.boolean(),
+      unassigned_shifts: z.boolean(),
+    });
     server.registerTool('get_business_alert_status', {
       title: '自分の業務通知設定を確認',
       description: '指定事業所における自分自身のアプリ内業務通知の設定を確認します。変更や停止は CareRecord のプロフィール画面で本人が行います。',
       inputSchema: z.object({ organization_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('get_business_alert_status', async () => {
-      const { data, error } = await supabase.rpc('get_mcp_business_alert_status', { p_organization_id: args.organization_id });
-      if (error || !data) throw new Error(connectionError);
-      const output = { preferences: data, settings_url: appOrigin ? `${appOrigin}/app/profile` : null };
+      const preferences = await readFormDependency(ownAlertPreference, () =>
+        supabase.rpc('get_mcp_business_alert_status', { p_organization_id: args.organization_id }));
+      const output = { preferences, settings_url: appOrigin ? `${appOrigin}/app/profile` : null };
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
@@ -196,11 +204,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id }) => observeMcpTool('get_record_form', async () => {
       const workspaces = await readFormDependency(formWorkspaces, () => supabase.rpc('list_mcp_workspaces'));
-      if (!workspaces.some(item => item.id === organization_id)) {
+      // Both IDs have been validated; UUID hex letter case doesn't change identity.
+      const organizationId = organization_id.toLowerCase();
+      if (!workspaces.some(item => item.id.toLowerCase() === organizationId)) {
         throw new Error('この事業所へのアクセス権がありません');
       }
       const selfStaffNames = await readFormDependency(formStaffNames, () => supabase.rpc('get_mcp_self_staff_names', {
-        p_organization_id: organization_id,
+        p_organization_id: organizationId,
       }));
       const output = {
         form: template,
