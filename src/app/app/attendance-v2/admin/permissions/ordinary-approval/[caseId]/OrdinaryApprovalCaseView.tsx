@@ -18,6 +18,8 @@ const operationLabel = {
   'payroll-export-formal': '給与検証の正式出力権限',
   'payroll-retrieve-output': '給与検証の出力取得権限',
   'ordinary-one-stage': '通常勤務を1段階で承認する設定',
+  'attendance-schedule-propose': '他の職員の勤務予定版を提案する権限',
+  'attendance-schedule-confirm': '他の職員の勤務予定版を独立確定する権限',
 } as const;
 
 const confirmed = {

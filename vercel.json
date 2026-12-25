@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+    "dots/issue-294-own-and-confirmed-schedule": false,
       "dots/payroll-individual-revoke-234": false,
     "dots/integrate-v2-ordinary-setup-20261224": false,
     "dots/issue-509-ordinary-identity-inbox-page": false,

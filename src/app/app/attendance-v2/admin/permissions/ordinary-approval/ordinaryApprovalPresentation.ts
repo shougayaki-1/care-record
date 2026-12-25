@@ -1,6 +1,7 @@
 export const ordinaryApprovalOperations = [
   'attendance-view-detail', 'attendance-approve', 'attendance-finalize', 'ordinary-one-stage',
   'attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen', 'payroll-export-formal', 'payroll-retrieve-output',
+  'attendance-schedule-propose', 'attendance-schedule-confirm',
 ] as const;
 
 export const ordinaryApprovalOperationLabels = {
@@ -13,4 +14,6 @@ export const ordinaryApprovalOperationLabels = {
   'attendance-reopen': '他の職員の月締め解除',
   'payroll-export-formal': '給与検証の正式出力権限',
   'payroll-retrieve-output': '給与検証の出力取得権限',
+  'attendance-schedule-propose': '他の職員の勤務予定版の提案',
+  'attendance-schedule-confirm': '他の職員の勤務予定版の独立確定',
 } as const satisfies Record<typeof ordinaryApprovalOperations[number], string>;
