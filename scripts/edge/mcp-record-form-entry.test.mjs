@@ -119,5 +119,33 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     assert.deepEqual(result.structuredContent, { workspaces: [workspace] });
     assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
   });
+  await t.test('a different UUID still denies before staff lookup and an invalid UUID performs no lookup', async () => {
+    const before = rpcCalls.length;
+    await assert.rejects(invoke([{ data: [workspace] }], 'get_record_form',
+      { organization_id: 'a0000000-0000-4000-8000-00000000000F' }),
+    { message: 'この事業所へのアクセス権がありません' });
+    assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+    await assert.rejects(invoke([], 'get_record_form', { organization_id: 'not-a-uuid' }), { name: 'ZodError' });
+    assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+    assert.equal(outcomeQueue.length, 0);
+  });
+  await t.test('either UUID letter case reaches the same authorized form and canonical staff lookup', async () => {
+    const id = 'a0000000-0000-4000-8000-00000000000f';
+    const member = { ...workspace, id };
+    const alphaStaffCall = ['get_mcp_self_staff_names', { p_organization_id: id }];
+    const names = ['合成職員'];
+    let expected;
+    for (const [workspaceId, requestId] of [[id, id], [id, id.toUpperCase()], [id.toUpperCase(), id]]) {
+      const before = rpcCalls.length;
+      const response = await invoke([{ data: [{ ...member, id: workspaceId }] }, { data: names }],
+        'get_record_form', { organization_id: requestId });
+      const { result } = await response.json();
+      assert.deepEqual(rpcCalls.slice(before), [workspaceCall, alphaStaffCall]);
+      assert.deepEqual(result.structuredContent.self_staff_names, names);
+      assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+      expected ??= result;
+      assert.deepEqual(result, expected);
+    }
+  });
 
 });

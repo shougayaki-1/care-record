@@ -38,4 +38,32 @@ describe('MCP operational observations', () => {
       emit: () => { throw new Error('logging-failed'); },
     })).resolves.toBe('successful-result');
   });
+
+  it('performs the operation exactly once if observation setup fails', async () => {
+    const diagnosticFailure = () => { throw new Error('private-diagnostic-failure'); };
+    for (const options of [{ now: diagnosticFailure }, { traceId: diagnosticFailure }]) {
+      const emit = vi.fn();
+      const result = { structuredContent: { status: 'saved' } };
+      const operation = vi.fn().mockResolvedValue(result);
+      await expect(observeMcpTool('submit_record_candidate', operation, { ...options, emit })).resolves.toBe(result);
+      expect(operation).toHaveBeenCalledTimes(1);
+      expect(emit).not.toHaveBeenCalled();
+    }
+  });
+
+  it('preserves the business result and original error if final measurement fails', async () => {
+    const now = () => vi.fn().mockReturnValueOnce(100).mockImplementation(() => {
+      throw new Error('private-diagnostic-failure');
+    });
+    const emit = vi.fn();
+    const result = { structuredContent: { status: 'saved' } };
+    const successful = vi.fn().mockResolvedValue(result);
+    await expect(observeMcpTool('submit_record_candidate', successful, { now: now(), emit })).resolves.toBe(result);
+    expect(successful).toHaveBeenCalledTimes(1);
+    const error = new Error('original-business-error');
+    const unsuccessful = vi.fn().mockRejectedValue(error);
+    await expect(observeMcpTool('list_workspaces', unsuccessful, { now: now(), emit })).rejects.toBe(error);
+    expect(unsuccessful).toHaveBeenCalledTimes(1);
+    expect(emit).not.toHaveBeenCalled();
+  });
 });
