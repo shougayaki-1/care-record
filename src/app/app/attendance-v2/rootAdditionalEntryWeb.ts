@@ -27,7 +27,7 @@ const section11Empty=()=>({
   visitDutyOwnDay:null as string|null,visitDutyAdminDay:null as string|null,
   calendarRange:null as Readonly<{from:string;until:string}>|null,calendarOwnMonth:null as string|null,
   payrollSource:noChoice(),payrollItemMaster:noChoice(),payrollValueEvidence:noChoice(),
-  workerBinding:[] as RootTaskPhase[],ordinaryRule:{propose:false,confirm:false},calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,
+  workerBinding:[] as RootTaskPhase[],ordinaryRule:{propose:false,confirm:false},calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,
 });
 export type AdditionalEntryPorts=Readonly<{
   permitted:()=>boolean;
@@ -55,6 +55,8 @@ export type AdditionalEntryPorts=Readonly<{
   payrollCandidate:()=>Promise<ScopedCalculation|null>;
   payrollValueEvidencePermitted:()=>boolean;
   payrollValueEvidence:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedPayrollChoice|null>;
+  allocationClaimPermitted:()=>boolean;
+  allocationClaims:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedCalculation|null>;
   workerBinding:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedOfficeGrantTasks|null>;
   ordinaryRule:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedRuleChoice|null>;
   payrollSource:()=>Promise<ScopedPayrollChoice|null>;
@@ -77,7 +79,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
     if(!w.success||!p.permitted())return empty();
     const pin=pinWorkspace(w.data);
     const setupPay=p.setupPayrollPermitted(),pay=p.payrollPermitted();
-    const sourcePay=p.payrollSourcePermitted(),itemPay=p.payrollItemMasterPermitted(),calculate=p.calculationPermitted(),payrollCandidateOn=p.payrollCandidatePermitted(),payrollValueEvidenceOn=p.payrollValueEvidencePermitted();
+    const sourcePay=p.payrollSourcePermitted(),itemPay=p.payrollItemMasterPermitted(),calculate=p.calculationPermitted(),payrollCandidateOn=p.payrollCandidatePermitted(),payrollValueEvidenceOn=p.payrollValueEvidencePermitted(),allocationClaimsOn=p.allocationClaimPermitted();
     // New independent domain's final native read awaits only legacy reads.
     // The pending-review #571 admission waits all sibling results instead.
     const legacyOnly=()=>Promise.resolve(otherRootReads);
@@ -95,12 +97,13 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       safe(()=>p.visitDuty(legacyOnly)),safe(()=>p.ordinaryRuleHistory(legacyOnly)),
       payrollCandidateOn?safe(()=>afterLegacy(p.payrollCandidatePermitted,p.payrollCandidate)):null,
       payrollValueEvidenceOn?safe(()=>p.payrollValueEvidence(legacyOnly)):null,
+      allocationClaimsOn?safe(()=>p.allocationClaims(legacyOnly)):null,
     ]);
     // Pending month performs its second native admission only after all
     // siblings settle (not a scope-only check). Start its first read in
     // parallel; avoid a third native probe and never wait on itself.
     const barrier=Promise.all([others,otherRootReads]).then(()=>undefined);
-    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation,visitDuty,ordinaryRuleHistory,payrollCandidate,payrollValueEvidence],pending]=await Promise.all([
+    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation,visitDuty,ordinaryRuleHistory,payrollCandidate,payrollValueEvidence,allocationClaims],pending]=await Promise.all([
       others,safe(()=>p.pendingReview(barrier)),
     ]);
     await barrier;
@@ -154,6 +157,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       payrollSource:stage(payrollSource,sourcePay&&p.payrollSourcePermitted()),
       payrollItemMaster:stage(payrollItemMaster,itemPay&&p.payrollItemMasterPermitted()),
       payrollValueEvidence:stage(payrollValueEvidence,payrollValueEvidenceOn&&p.payrollValueEvidencePermitted()),
+      allocationClaims:allocationClaimsOn&&p.allocationClaimPermitted()&&allocationClaims?.workspace===pin&&allocationClaims.available===true&&liveDeadline(allocationClaims.deadline),
     };
     return {
       section11,

@@ -2888,6 +2888,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      act_attendance_v2_allocation_claim: {
+        Args: {
+          p_action_id: string
+          p_case_id: string
+          p_decision: string
+          p_operand: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       add_organization_owner_atomic: {
         Args: {
           p_org_id: string
@@ -3713,6 +3725,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_allocation_claims: {
+        Args: { p_after?: string; p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_identity_onboarding: {
         Args: { p_organization_id: string; p_purpose: string }
         Returns: Json
@@ -4147,6 +4163,10 @@ export type Database = {
       }
       read_attendance_v2_additional_identity_case: {
         Args: { p_case_id: string; p_organization_id: string; p_stage: string }
+        Returns: Json
+      }
+      read_attendance_v2_allocation_claim: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_correction: {
