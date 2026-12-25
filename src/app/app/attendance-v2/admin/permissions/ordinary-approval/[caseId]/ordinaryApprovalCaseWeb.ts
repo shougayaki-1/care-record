@@ -18,7 +18,7 @@ const ticket = z.strictObject({
   officeLabel: label, workerLabel: label.nullable(), targetLabel: label.nullable(),
 }).refine(t => t.scopeFrom < t.scopeUntil && t.validFrom < t.validUntil
   && (t.stage === 'review' ? t.reviewId !== t.caseId : t.reviewId === t.caseId)
-  && (!t.operation.startsWith('payroll-') || t.action === 'revoke-grant')
+  && (!['payroll-export-formal','payroll-retrieve-output'].includes(t.operation) || t.action === 'revoke-grant')
   && (t.operation === 'ordinary-one-stage'
     ? t.action === 'issue' && t.workerLabel === null && t.targetLabel === null
     : t.workerLabel !== null && t.targetLabel !== null));

@@ -20,6 +20,21 @@ const operationLabel = {
   'ordinary-one-stage': '通常勤務を1段階で承認する設定',
   'attendance-schedule-propose': '他の職員の勤務予定版を提案する権限',
   'attendance-schedule-confirm': '他の職員の勤務予定版を独立確定する権限',
+  'attendance-holiday-calendar-propose': '他の職員の個人休日暦の提案の専用権限',
+  'attendance-holiday-calendar-confirm': '他の職員の個人休日暦の独立確定の専用権限',
+  'attendance-external-work-submit-own': '本人による外部雇用勤務の申告の専用権限',
+  'attendance-external-work-view-own': '本人の外部雇用勤務申告の閲覧の専用権限',
+  'attendance-external-work-confirm': '他の職員の外部勤務申告の確認の専用権限',
+  'attendance-external-work-view-confirmed': '確認済み外部勤務の限定閲覧の専用権限',
+  'attendance-rule-propose': '他の職員の勤務規則版の提案の専用権限',
+  'attendance-rule-confirm': '他の職員の勤務規則版の独立確定の専用権限',
+  'attendance-rule-read': '他の職員の勤務規則版の閲覧の専用権限',
+  'payroll-source-propose': '給与契約の正式算定元の提案の専用権限',
+  'payroll-source-confirm': '給与契約の正式算定元の独立確定の専用権限',
+  'payroll-source-read': '給与契約の正式算定元の閲覧の専用権限',
+  'payroll-item-master-propose': '給与契約の支給項目版の提案の専用権限',
+  'payroll-item-master-confirm': '給与契約の支給項目版の独立確定の専用権限',
+  'payroll-item-master-read': '給与契約の支給項目版の閲覧の専用権限',
 } as const;
 
 const confirmed = {

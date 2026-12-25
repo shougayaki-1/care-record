@@ -2981,6 +2981,15 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_attendance_v2_worker_binding_case: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       approve_ai_import_candidate: {
         Args: {
           p_candidate_id: string
@@ -3210,6 +3219,15 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_ordinary_rule: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       confirm_attendance_v2_schedule: {
         Args: {
           p_grant_version: number
@@ -3219,6 +3237,15 @@ export type Database = {
           p_review_id: string
         }
         Returns: string
+      }
+      confirm_attendance_v2_worker_binding_case: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
       }
       confirm_mcp_master_edit: { Args: { p_proposal: string }; Returns: Json }
       confirm_mcp_record_edit: { Args: { p_proposal: string }; Returns: Json }
@@ -3688,6 +3715,10 @@ export type Database = {
         Args: { p_organization_id: string; p_period_start: string }
         Returns: Json
       }
+      list_attendance_v2_ordinary_rule_tasks: {
+        Args: { p_after_id?: string; p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_setup_tasks: {
         Args: {
           p_after_id?: string
@@ -3710,6 +3741,10 @@ export type Database = {
       }
       list_attendance_v2_setting_comparison_selections: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_worker_binding_tasks: {
+        Args: { p_after_id?: string; p_organization_id: string }
         Returns: Json
       }
       list_mcp_approval_queue: {
@@ -3948,6 +3983,15 @@ export type Database = {
         }
         Returns: Json
       }
+      propose_attendance_v2_ordinary_rule: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       propose_attendance_v2_schedule: {
         Args: {
           p_expected_previous?: string
@@ -4059,6 +4103,10 @@ export type Database = {
         Returns: Json
       }
       read_attendance_v2_ordinary_payroll_trial: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_rule_task: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
@@ -4192,6 +4240,10 @@ export type Database = {
           p_organization_id: string
           p_selection: number
         }
+        Returns: Json
+      }
+      read_attendance_v2_worker_binding_case: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_audit_archive: {
