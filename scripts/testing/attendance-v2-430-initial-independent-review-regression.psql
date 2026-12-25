@@ -4,9 +4,9 @@
 -- phase 'pending' or 'decided'. IDs/amounts are not printed.
 \set ON_ERROR_STOP on
 begin;
-select pg_catalog.set_config('qa.initial_revision',:'source_revision',true);
-select pg_catalog.set_config('qa.independent_binding',:'independent_binding',true);
-select pg_catalog.set_config('qa.phase',:'phase',true);
+select pg_catalog.set_config('qa.initial_revision',:'source_revision',true) as discard_revision,
+  pg_catalog.set_config('qa.independent_binding',:'independent_binding',true) as discard_binding,
+  pg_catalog.set_config('qa.phase',:'phase',true) as discard_phase \gset
 do $$
 declare s private.attendance_v2_manual_initial_submissions%rowtype;
   changed private.attendance_v2_manual_initial_submissions%rowtype;
@@ -44,6 +44,12 @@ begin
   if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'unknown original grant';end if;
   changed:=s;changed.person_pins:=jsonb_set(s.person_pins,'{account}','0'::jsonb);
   if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'changed account generation';end if;
+  changed:=s;changed.person_pins:=jsonb_set(s.person_pins,'{assignment}','0'::jsonb);
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'changed assignment generation';end if;
+  changed:=s;changed.person_pins:=jsonb_set(s.person_pins,'{employment}','0'::jsonb);
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'changed employment generation';end if;
+  changed:=s;changed.mode_version:=0;
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'different mode generation';end if;
   if private.attendance_v2_manual_independent_review_binding_matches(s,0,t)
     or private.attendance_v2_manual_independent_review_binding_matches(s,b,t+interval '400 days')
     then raise exception 'unknown or expired new binding';end if;
