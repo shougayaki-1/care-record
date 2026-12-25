@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  Box, Avatar, Tooltip, IconButton, Divider, List, ListItem, ListItemButton,
+  Box, CircularProgress, Avatar, Tooltip, IconButton, Divider, List, ListItem, ListItemButton,
   ListItemIcon, ListItemText, Typography, Drawer, useMediaQuery, Collapse, Badge,
   Alert, AppBar, Toolbar, Button, Menu, MenuItem
 } from '@/components/ui/mui';
@@ -538,7 +538,7 @@ export default function AppLayout({
     const stored = window.localStorage.getItem('care-record-sidebar-open');
     return stored === null ? true : stored === 'true';
   });
-  const { orgList, currentOrg, switchOrg, userId } = useWorkspace();
+  const { orgList, currentOrg, switchOrg, userId, workspaceSelectionPending } = useWorkspace();
   const sidebarWidth = sidebarOpen ? SIDEBAR_WIDTH : SIDEBAR_COLLAPSED_WIDTH;
   const handleMenuClick = useCallback(() => setMobileOpen(true), []);
   const handleMobileClose = useCallback(() => setMobileOpen(false), []);
@@ -615,13 +615,17 @@ export default function AppLayout({
             overflow: 'hidden'
           }}
         >
-          {accessDenied ? (
+          {workspaceSelectionPending ? (
+            <Box role="status" aria-label="事業所の選択状態を確認中" sx={{ m: 'auto' }}>
+              <CircularProgress size={28} />
+            </Box>
+          ) : accessDenied ? (
             <Box maxWidth={560} mx="auto" mt={8} px={2} width="100%">
               <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => router.replace('/app')}>戻る</Button>}>
                 この画面を表示する権限がありません。
               </Alert>
             </Box>
-          ) : children}
+          ) : <React.Fragment key={JSON.stringify([userId, currentOrg?.id])}>{children}</React.Fragment>}
         </Box>
       </Box>
     </Box>

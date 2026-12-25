@@ -6,7 +6,7 @@ import { assertAuthResponse, createSessionClient } from './auth';
 import { serviceRoleForStepupReauth } from './serviceRole';
 import { issueGrantToken, REAUTH_PURPOSES, type ReauthPurpose } from './reauth';
 import { REAUTH_GRANT_TTL_MINUTES } from '@/utils/authConstants';
-import type { SsoProvider } from '@/utils/reauthTypes';
+import { isAttendanceV2BoundReauthPurpose, type SsoProvider } from '@/utils/reauthTypes';
 
 const supabaseAdmin = serviceRoleForStepupReauth();
 
@@ -22,7 +22,7 @@ function hashNonce(nonce: string): string {
 }
 
 export async function beginStepUpReauth(purpose: ReauthPurpose, requestedProvider?: SsoProvider): Promise<{ nonce: string; provider: SsoProvider }> {
-  if (!REAUTH_PURPOSES.includes(purpose) || purpose === 'account_password_reset') throw new ExpectedActionError('VALIDATION_ERROR', '再認証情報が不正です');
+  if (!REAUTH_PURPOSES.includes(purpose) || purpose === 'account_password_reset' || isAttendanceV2BoundReauthPurpose(purpose)) throw new ExpectedActionError('VALIDATION_ERROR', '再認証情報が不正です');
 
   const supabase = await createSessionClient();
   const { data: { user }, error } = await supabase.auth.getUser();

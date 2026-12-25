@@ -1,0 +1,92 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
+import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
+import { reviewWorkedDuration, validManualReviewReason } from './initial-reviews/reviewPresentation';
+import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
+
+type Status = CorrectionOutcome | 'sending';
+type ReviewAction = 'approve' | 'remand' | 'withdraw';
+const copy: Record<CorrectionOutcome, string> = {
+  submitted: '訂正を未承認で提出しました。元の承認版は変わりません。',
+  withdrawn: '訂正申請を取り下げました。以前の承認は変更していません。',
+  approved: '新しい勤務版を承認しました。締め済みの場合は別途、締め直しが必要です。',
+  remanded: '訂正を差し戻しました。本人は内容を見直して再提出できます。',
+  held: 'この操作は現在利用できません。最新の状態を確認してください。',
+  changed: '確認中に対象または権限が変わりました。再送せず最新の状態を確認してください。',
+  unknown: '結果を確認できません。この操作を再送せず、現在の状態を読み直してください。',
+};
+const decisions = { pending: '訂正の承認待ち', approved: '承認済み', remanded: '差し戻し', withdrawn: '訂正取下げ済み' } as const;
+const actionLabel = { approve: 'この訂正版を承認', remand: 'この訂正版を差し戻す', withdraw: 'この訂正申請を取り下げる' } as const;
+
+export function ManualCorrectionPanel({ view, action, href, back, backLabel = '元の勤務へ戻る' }: Readonly<{
+  view: ManualCorrectionView; action: CorrectionAction; href: string; back: string; backLabel?: string;
+}>) {
+  const [selected, setSelected] = useState<ReviewAction | null>(null);
+  const [reason, setReason] = useState('');
+  const [outcome, setOutcome] = useState<Status | null>(null);
+  const attempted = useRef(false);
+  async function review(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || attempted.current || (selected !== 'approve' && !validManualReviewReason(reason.trim()))) return;
+    attempted.current = true;
+    setOutcome('sending');
+    try {
+      const requestId = crypto.randomUUID();
+      setOutcome(await action(selected === 'approve' ? { action: selected, requestId } : { action: selected, requestId, reason: reason.trim() }));
+    } catch { setOutcome('unknown'); }
+  }
+  async function send(command: ManualOwnEntryCommand, reason: string) {
+    if (attempted.current) return 'unknown' as const;
+    attempted.current = true;
+    try {
+      const result = await action({ ...command, rows: command.rows.map(row => ({ ...row })), action: 'submit', reason });
+      return result === 'submitted' || result === 'changed' || result === 'held' || result === 'unknown' ? result : 'unknown';
+    } catch { return 'unknown' as const; }
+  }
+  return <PageLayout><InnerPageHeader title={view.workerLabel ? '勤務の訂正を審査' : '自分の勤務を訂正'} titleComponent="h1" />
+    <PageBody maxWidth="sm"><Stack spacing={2}>
+      <Typography>勤務日（日本時間）：<time dateTime={view.workDate}>{view.workDate}</time></Typography>
+      {view.workerLabel && <Typography>職員：{view.workerLabel}</Typography>}
+      <SectionCard><Stack spacing={1}>
+        <Typography component="h2" variant="subtitle1">{decisions[view.state]}</Typography>
+        <Typography>直近承認版の実働：{view.previousApprovedSeconds === null ? '承認済みの値なし' : reviewWorkedDuration(view.previousApprovedSeconds)}</Typography>
+        {view.proposedSeconds !== null && <Typography>訂正後の実働（未承認）：{reviewWorkedDuration(view.proposedSeconds)}</Typography>}
+        {view.reason !== null && <Typography sx={{ overflowWrap: 'anywhere' }}>{view.state === 'remanded' ? '差し戻し理由' : '理由'}：{view.reason}</Typography>}
+        <Typography variant="body2">承認・締め・給与確定は別です。以前の承認・締めの記録は削除しません。</Typography>
+      </Stack></SectionCard>
+      {view.heldForReseal && <Alert severity="info" role="status">この月は締め直し中です。完了するまで新しい訂正や再承認はできません。</Alert>}
+      {outcome ? <Alert severity={outcome === 'unknown' || outcome === 'changed' || outcome === 'held' ? 'warning' : 'info'}
+        role="status">{outcome === 'sending' ? '確認結果を記録中です。' : copy[outcome]}</Alert> : <>
+        {view.canSubmit && (
+          <ManualWorkIntervalForm workDate={view.workDate} readbackHref={href}
+            submitAction={async () => 'held'} amendment={{ initialRows: view.rows, submit: send }} />
+        )}
+        {view.canReview && <SectionCard><Stack spacing={1}>
+          <Typography component="h2" variant="subtitle1">提出された勤務・休憩（日本時間）</Typography>
+          <Box component="ol" sx={{ m: 0, pl: 3 }}>{view.rows.map((r, i) => <li key={i}>{r.kind === 'work' ? '勤務' : '休憩'}：{r.from} ～ {r.until}</li>)}</Box>
+          {!selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <AppButton type="button" onClick={() => setSelected('approve')}>承認を確認</AppButton>
+            <AppButton type="button" onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
+          </Stack>}
+        </Stack></SectionCard>}
+        {view.canWithdraw && !selected && <Box><AppButton type="button" variant="outlined" onClick={() => setSelected('withdraw')}>取下げを確認</AppButton></Box>}
+        {selected && <Box component="form" onSubmit={review}><Stack spacing={1.5}>
+          {selected !== 'approve' && <AppTextField label={selected === 'remand' ? '差し戻し理由' : '取下げ理由'} multiline minRows={2} required
+            value={reason} onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
+          <Typography variant="body2">いま表示している版だけが対象です。給与や請求の状態は変更しません。</Typography>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <AppButton type="submit" disabled={selected !== 'approve' && !validManualReviewReason(reason.trim())}>{actionLabel[selected]}</AppButton>
+            <AppButton type="button" variant="outlined" onClick={() => { setSelected(null); setReason(''); }}>戻る</AppButton>
+          </Stack>
+        </Stack></Box>}
+      </>}
+      {outcome !== 'sending' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+        <AppButton href={href} variant="outlined">現在の訂正状況を確認</AppButton>
+        <AppButton href={back} variant="text">{backLabel}</AppButton>
+      </Stack>}
+    </Stack></PageBody>
+  </PageLayout>;
+}

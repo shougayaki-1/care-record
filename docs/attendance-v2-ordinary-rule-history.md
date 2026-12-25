@@ -1,0 +1,13 @@
+# 通常勤務規則版の現行閲覧・確定履歴（#284 / #281 §11）
+## 利用する権限と状態
+- 現在のワークスペース、ブラウザセッション、正式モード、独立 #330 職員範囲、専用 #233 `attendance-rule-read`（他者）が全て有効な職員・雇用契約・期間だけを表示する。提案・確定、V1役割、旧権限、同じ氏名から閲覧権限を推定しない。重なる複数の閲覧権限は保留。失効・別組織・不明なIDは開示なし。
+- 現行採用状態と記録時点の確定状態を分離する。指定日時以前に成立した版の、当時有効だった前後関係を参照する。未設定表示は対象期間の確定済み版が存在しない場合に限り、承認待ち案件の有無を意味しない。期間途中の版変更、重複、証跡不足、現在の有効条件が不明なら保留。
+- 過去版は immutable offer・proposal・revision、当時の付与記録・独立承認・保護原本リンク、置換の記録時刻を照合する。今の権限失効は過去の確定を消さないが、閲覧には別途今の専用権限が必要。過去の表示は給与正式算定・実働変更・法令適合証明ではない。
+
+## 実装境界
+- 398: 3 authenticated-only read RPCs, fixed search_path, private proof helpers, sorted scoped locks, bounded 20+1 cursor. Current authorization and historic publication proof are independent. All lists reread exact current proof; no receipt source IDs / grant target account identities to browser. The visible per-item provenance identifies selected layer, rank and effective dates, not original protected document. Original item source/revision/basis identifiers remain in immutable offer for protected reconciliation.
+- 399: independent history route /app/attendance-v2/admin/rules/ordinary/history, scope list → period/date-time selection → version records → exact old-version detail; no write path. Actual reader adapter can inform shared navigation only by authorized current scope and live expiry; no inferred root status.
+- This is an additive third-wave candidate after 330–335 and prior purpose migration; no earlier migration rewrite, no feature activation, no formal payroll. Historical replay is limited to current authorized employer/person/contract and entire recorded version interval. If current grant cannot cover the old version fully, fail closed. Cross-contract or departed-person disclosure requires separate approved policy and is not supplied here.
+
+## 受入（source tests are not proof of actual admission）
+Use the same synthetic proven #330 worker and #233 dedicated reader from Q36 acceptance. Genuine F1/F2/F1 grant issuance, two independently proposed/confirmed versions with exact same effective interval and separate checked evidence (before JST day advances). Verify previous/current immutable rows + distinct old/new summary; actual reader Web list & direct detail, historical as-of before replacement selects old; now selects new; conflicting range held, genuine no committed version displayed as absent. Negative same proposer without read, other viewer, scope crossing and revoked read grant should deny. Actual current service and historical native proof, browser and official type generated, strict lint and normal CI separately. No replay of old dispatch, no data repairs or assumed real acceptance.
