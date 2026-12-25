@@ -16,6 +16,7 @@ type ScopedDay=Readonly<{workspace:unknown;day:string}>;
 type ScopedMonth=Readonly<{workspace:unknown;month:string}>;
 type ScopedExternal=Readonly<{workspace:unknown;ownDate:string|null;adminDate:string|null}>;
 type ScopedCalendarRange=Readonly<{workspace:unknown;from:string;until:string}>;
+type ScopedCalculation=Readonly<{workspace:string;available:true;deadline:number}>;
 type ScopedRuleChoice=Readonly<{workspace:string;proposalUntil:number|null;confirmationUntil:number|null}>;
 type ScopedPayrollChoice=Readonly<{workspace:string;proposalUntil:number|null;confirmationUntil:number|null;selected:boolean}>;
 type ChoicePhases=Readonly<{propose:boolean;confirm:boolean;selected:boolean}>;
@@ -24,7 +25,7 @@ const section11Empty=()=>({
   externalOwnDay:null as string|null,externalAdminDay:null as string|null,
   calendarRange:null as Readonly<{from:string;until:string}>|null,calendarOwnMonth:null as string|null,
   payrollSource:noChoice(),payrollItemMaster:noChoice(),
-  workerBinding:[] as RootTaskPhase[],ordinaryRule:{propose:false,confirm:false},
+  workerBinding:[] as RootTaskPhase[],ordinaryRule:{propose:false,confirm:false},calculationCandidate:false,
 });
 export type AdditionalEntryPorts=Readonly<{
   permitted:()=>boolean;
@@ -44,6 +45,8 @@ export type AdditionalEntryPorts=Readonly<{
   ownCalendar:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedMonth|null>;
   payrollSourcePermitted:()=>boolean;
   payrollItemMasterPermitted:()=>boolean;
+  calculationPermitted:()=>boolean;
+  calculation:()=>Promise<ScopedCalculation|null>;
   workerBinding:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedOfficeGrantTasks|null>;
   ordinaryRule:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedRuleChoice|null>;
   payrollSource:()=>Promise<ScopedPayrollChoice|null>;
@@ -66,7 +69,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
     if(!w.success||!p.permitted())return empty();
     const pin=pinWorkspace(w.data);
     const setupPay=p.setupPayrollPermitted(),pay=p.payrollPermitted();
-    const sourcePay=p.payrollSourcePermitted(),itemPay=p.payrollItemMasterPermitted();
+    const sourcePay=p.payrollSourcePermitted(),itemPay=p.payrollItemMasterPermitted(),calculate=p.calculationPermitted();
     // New independent domain's final native read awaits only legacy reads.
     // The pending-review #571 admission waits all sibling results instead.
     const legacyOnly=()=>Promise.resolve(otherRootReads);
@@ -80,12 +83,13 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       safe(()=>p.externalWork(legacyOnly)),safe(()=>p.calendar(legacyOnly)),safe(()=>p.ownCalendar(legacyOnly)),
       sourcePay?safe(()=>afterLegacy(p.payrollSourcePermitted,p.payrollSource)):null,
       itemPay?safe(()=>afterLegacy(p.payrollItemMasterPermitted,p.payrollItemMaster)):null,
+      calculate?safe(()=>afterLegacy(p.calculationPermitted,p.calculation)):null,
     ]);
     // Pending month performs its second native admission only after all
     // siblings settle (not a scope-only check). Start its first read in
     // parallel; avoid a third native probe and never wait on itself.
     const barrier=Promise.all([others,otherRootReads]).then(()=>undefined);
-    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster],pending]=await Promise.all([
+    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation],pending]=await Promise.all([
       others,safe(()=>p.pendingReview(barrier)),
     ]);
     await barrier;
@@ -125,6 +129,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       return {propose:liveDeadline(v.proposalUntil),confirm:liveDeadline(v.confirmationUntil),selected:v.selected};
     };
     const section11={
+      calculationCandidate:calculate&&p.calculationPermitted()&&calculation?.workspace===pin&&calculation.available===true&&liveDeadline(calculation.deadline),
       workerBinding:phases(workerBinding,['review','apply']),
       ordinaryRule:ordinaryRule?.workspace===pin?{propose:liveDeadline(ordinaryRule.proposalUntil),confirm:liveDeadline(ordinaryRule.confirmationUntil)}:{propose:false,confirm:false},
       externalOwnDay:external&&same(external.workspace)?completedDay(external.ownDate):null,
