@@ -1,0 +1,14 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select plan(8);
+select ok(private.attendance_v2_privilege_use_kind('attendance-visit-duty-submit-own','own') and not private.attendance_v2_privilege_use_kind('attendance-visit-duty-submit-own','other'),'own declaration exact');
+select ok(private.attendance_v2_privilege_use_kind('attendance-visit-duty-view-own','own') and not private.attendance_v2_privilege_use_kind('attendance-visit-duty-view-own','office'),'own view exact');
+select ok(private.attendance_v2_privilege_use_kind('attendance-visit-duty-confirm','other') and not private.attendance_v2_privilege_use_kind('attendance-visit-duty-confirm','own'),'independent confirmation exact');
+select ok(not private.attendance_v2_q11_binding_for_purpose(9007199254740991,'attendance-visit-duty-submit-own',clock_timestamp()),'unknown binding cannot submit');
+select ok(not private.attendance_v2_q11_binding_for_purpose(9007199254740991,'attendance-visit-duty-view-own',clock_timestamp()),'unknown binding cannot read');
+select ok(not private.attendance_v2_q11_binding_for_purpose(9007199254740991,'attendance-visit-duty-confirm',clock_timestamp()),'unknown binding cannot confirm');
+select ok(private.attendance_v2_privilege_use_kind('attendance-external-work-submit-own','own') and private.attendance_v2_privilege_use_kind('attendance-rule-confirm','other') and private.attendance_v2_privilege_use_kind('attendance-ordinary-calculation-read','other'),'prior purposes including 379 retained');
+select ok(not has_function_privilege('authenticated','private.attendance_v2_ordinary_grant_provenance(bigint,timestamptz)','execute'),'private provenance no browser execution');
+select * from finish();
+rollback;

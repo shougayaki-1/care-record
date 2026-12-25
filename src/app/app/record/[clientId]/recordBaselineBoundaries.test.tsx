@@ -23,6 +23,8 @@ const fixture = vi.hoisted(() => ({
   toast: vi.fn(),
   save: vi.fn(),
   suggestShifts: vi.fn(),
+  provenance: vi.fn(),
+  provenanceEq: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -73,9 +75,14 @@ vi.mock('@/lib/supabase', () => ({
         ai_import_provenance: null,
       };
       if (!(table in rows)) throw new Error(`Unexpected data source in the unit fixture: ${table}`);
-      const response = Promise.resolve({ data: rows[table], error: null });
+      const response = table === 'ai_import_provenance'
+        ? fixture.provenance() as Promise<{ data: unknown; error: unknown }>
+        : Promise.resolve({ data: rows[table], error: null });
       const query = {
-        select: () => query, eq: () => query, is: () => query, order: () => query,
+        select: () => query, eq: (...args: unknown[]) => {
+          if (table === 'ai_import_provenance') fixture.provenanceEq(...args);
+          return query;
+        }, is: () => query, order: () => query,
         single: () => response, maybeSingle: () => response, then: response.then.bind(response),
       };
       return query;
@@ -88,6 +95,7 @@ import RecordPage from './page';
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.confirm.mockResolvedValue(true);
+  fixture.provenance.mockReset().mockResolvedValue({ data: null, error: null });
   fixture.save.mockResolvedValue({
     ok: true, data: { reportId: 'record-fixture', revisionId: 'fixture-revision', version: 3, replayed: false },
   });
@@ -108,6 +116,7 @@ async function openExistingForm() {
   expect(service.value).toBe('1');
   expect(screen.getByLabelText('移動')).toHaveProperty('value', '0.5');
   expect(screen.queryByLabelText(/直行|直帰|支給枠|請求/)).toBeNull();
+  expect(fixture.provenanceEq).toHaveBeenCalledExactlyOnceWith('report_id', 'record-fixture');
   return { end, service };
 }
 
@@ -139,5 +148,64 @@ describe.each([
     });
     if (status === 'pending') expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
     else expect(fixture.router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('AI provenance is an optional record notice', () => {
+  const unavailable = 'AI下書きかどうかを確認できませんでした。原本がある場合は、送信・承認前に照合してください。';
+
+  it.each([
+    { name: 'a read-access error', reject: false },
+    { name: 'a rejected transport promise', reject: true },
+  ])('shows a fixed warning for $name without changing the submit workflow', async ({ reject }) => {
+    const sensitiveText = 'synthetic detail that must not be rendered';
+    if (reject) fixture.provenance.mockRejectedValue(new Error(sensitiveText));
+    else fixture.provenance.mockResolvedValue({ data: null, error: { code: '42501', message: sensitiveText } });
+    await openExistingForm();
+
+    const warning = await screen.findByText(unavailable);
+    expect(warning.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByText(sensitiveText)).toBeNull();
+    const submit = screen.getByRole('button', { name: '送信' });
+    expect(submit).toHaveProperty('disabled', false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('記録を送信しました', 'success'));
+    expect(fixture.confirm).toHaveBeenCalledTimes(1);
+    expect(fixture.save).toHaveBeenCalledTimes(1);
+    expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
+  });
+
+  it('keeps confirmed AI provenance distinct from unavailable and no provenance', async () => {
+    fixture.provenance.mockResolvedValue({ data: { report_id: 'record-fixture' }, error: null });
+    await openExistingForm();
+    expect((await screen.findByText(/AIが紙の記録から作成した下書きです/)).closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByText(unavailable)).toBeNull();
+  });
+
+  it('does not interpret an unexpected response as confirmed provenance', async () => {
+    fixture.provenance.mockResolvedValue({ data: { report_id: 'different-report' }, error: null });
+    await openExistingForm();
+    expect(await screen.findByText(unavailable)).not.toBeNull();
+    expect(screen.queryByText(/different-report|AIが紙の記録から作成した下書きです/)).toBeNull();
+  });
+
+  it('does not warn or add confirmation when no provenance was found', async () => {
+    await openExistingForm();
+    expect(screen.queryByText(unavailable)).toBeNull();
+    expect(screen.queryByText(/AIが紙の記録から作成した下書きです/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '下書き' }));
+    await waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('下書きを保存しました', 'success'));
+    expect(fixture.confirm).not.toHaveBeenCalled();
+    expect(fixture.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for the provenance lookup before an existing draft can be submitted', async () => {
+    fixture.provenance.mockImplementation(() => new Promise<never>(() => {}));
+    await openExistingForm();
+    expect(screen.queryByText(unavailable)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '送信' }));
+    await waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('記録を送信しました', 'success'));
+    expect(fixture.confirm).toHaveBeenCalledTimes(1);
+    expect(fixture.save).toHaveBeenCalledTimes(1);
   });
 });

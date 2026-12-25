@@ -1,0 +1,61 @@
+import { beforeEach,describe,expect,it,vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ThemeProvider } from '@/components/ui/mui';
+import theme from '@/theme';
+import ListPage from './page';
+import CasePage from './[caseId]/page';
+
+const f=vi.hoisted(()=>({enabled:true,list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
+vi.mock('next/navigation',()=>({notFound:f.notFound}));
+vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({
+  ordinaryPayrollCandidateEnabled:()=>f.enabled,listOrdinaryPayrollCandidateCases:f.list,readOrdinaryPayrollCandidateCase:f.read,
+}));
+const caseId='a0000000-0000-4000-8000-000000000001';
+const periodStart='2027-01-01',periodEndExclusive='2027-02-01';
+const card={caseId,workerLabel:'合成職員',periodStart,periodEndExclusive};
+const held={status:'held',reason:'master',periodStart,periodEndExclusive};
+const render=(element:React.ReactNode)=>renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
+const href='/app/attendance-v2/admin/ordinary-payroll-candidate/'+caseId;
+
+describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=>{
+  beforeEach(()=>{f.enabled=true;f.list.mockReset();f.read.mockReset();});
+  it('stops before parameters or read when the switch is OFF',async()=>{
+    f.enabled=false;
+    await expect(ListPage()).rejects.toThrow('synthetic notFound');
+    await expect(CasePage({params:Promise.resolve({get caseId():never{throw Error('parameter read');}})})).rejects.toThrow('synthetic notFound');
+    expect(f.list).not.toHaveBeenCalled();expect(f.read).not.toHaveBeenCalled();
+  });
+  it('rejects a noncanonical URL parameter and denies unadmitted listings and direct case requests',async()=>{
+    for(const invalidId of ['invalid',caseId.toUpperCase(),caseId+'/download']){
+      await expect(CasePage({params:Promise.resolve({caseId:invalidId})})).rejects.toThrow('synthetic notFound');
+    }
+    expect(f.read).not.toHaveBeenCalled();
+    f.list.mockResolvedValue(null);f.read.mockResolvedValue(null);
+    await expect(ListPage()).rejects.toThrow('synthetic notFound');
+    await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
+    expect(f.read).toHaveBeenCalledWith(caseId);
+  });
+  it('links admitted cases without doing a monetary read or offering an action',async()=>{
+    f.list.mockResolvedValue([card]);
+    const html=render(await ListPage());
+    expect(html).toContain('href="'+href+'"');
+    expect(html).toContain('合成職員');
+    expect(html).not.toContain('<form');
+    expect(f.read).not.toHaveBeenCalled();
+  });
+  it('shows the held detail reason without synthetic zero or mutation',async()=>{
+    f.read.mockResolvedValue(held);
+    const html=render(await CasePage({params:Promise.resolve({caseId})}));
+    expect(html).toContain('支給額算定を保留しています');
+    expect(html).toContain('確認済み支給項目マスターが確定していません');
+    expect(html).not.toContain('0 円');
+    expect(html).not.toContain('<form');
+  });
+  it('drops both case and list when the switch changes during the protected read',async()=>{
+    f.list.mockImplementationOnce(async()=>{f.enabled=false;return [card];});
+    await expect(ListPage()).rejects.toThrow('synthetic notFound');
+    f.enabled=true;
+    f.read.mockImplementationOnce(async()=>{f.enabled=false;return held;});
+    await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
+  });
+});

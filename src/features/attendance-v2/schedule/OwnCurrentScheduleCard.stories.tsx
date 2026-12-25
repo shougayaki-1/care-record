@@ -1,0 +1,37 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { OwnCurrentScheduleCard } from './OwnCurrentScheduleCard';
+
+const meta = {
+  title: 'Attendance/OwnCurrentSchedule',
+  component: OwnCurrentScheduleCard,
+  parameters: { layout: 'padded' },
+  args: { view: { status: 'unavailable' } },
+} satisfies Meta<typeof OwnCurrentScheduleCard>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+const empty = {
+  status: 'visible-current-plan',
+  window: { fromDateJst: '2028-02-01', untilDateJstExclusive: '2028-03-01' },
+  segments: [],
+} as const;
+export const Unavailable: Story = {};
+export const VisibleEmpty: Story = { args: { view: empty } };
+export const PlannedAndCancelled: Story = {
+  args: { view: { ...empty, segments: [{
+    status: 'current-plan', startAt: '2028-02-28T23:00:00.000000Z', endAt: '2028-02-29T00:00:00.000000Z',
+  }, {
+    status: 'cancelled', startAt: '2028-02-29T03:00:00.000000Z', endAt: '2028-02-29T04:00:00.000000Z',
+  }] } },
+};
+
+export const NarrowPlannedAndCancelled: Story = {
+  ...PlannedAndCancelled,
+  render: args => <div style={{ width: 320, maxWidth: '100%' }}><OwnCurrentScheduleCard {...args} /></div>,
+};
+
+export const AcrossMonthBoundaries: Story = {
+  args: { view: { ...empty, segments: [
+    { status: 'current-plan', startAt: '2028-01-31T15:00:00.000000Z', endAt: '2028-01-31T21:00:00.000000Z' },
+    { status: 'current-plan', startAt: '2028-02-29T13:00:00.000000Z', endAt: '2028-02-29T15:00:00.000000Z' },
+  ] } },
+};

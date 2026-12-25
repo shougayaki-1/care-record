@@ -157,9 +157,13 @@ describe('issue #283 synthetic duty boundary comparison', () => {
     // Node's native TypeScript loader expects extensions; the app/test compiler resolves these imports itself.
     const child = `import { registerHooks } from 'node:module';
       const url = ${JSON.stringify(moduleUrl)};
-      const imports = new Set(['./overtime-jst-boundaries', './overtime-v2-synthetic']);
+      const shimImport = '../../src/features/attendance-v2/comparison-service/kernels/compareDutyBoundaries';
+      const kernelUrl = new URL(shimImport + '.ts', url).href;
+      const imports = new Set(['./jstBoundaries', './attributedOvertime']);
       registerHooks({ resolve(specifier, context, nextResolve) {
-        return nextResolve(context.parentURL === url && imports.has(specifier) ? specifier + '.ts' : specifier, context);
+        const known = (context.parentURL === url && specifier === shimImport)
+          || (context.parentURL === kernelUrl && imports.has(specifier));
+        return nextResolve(known ? specifier + '.ts' : specifier, context);
       } });
       const { compareSyntheticDutyBoundaries } = await import(url);
       console.log(JSON.stringify(compareSyntheticDutyBoundaries(${JSON.stringify(input)})));`;

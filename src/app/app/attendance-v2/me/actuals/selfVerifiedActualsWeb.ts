@@ -1,0 +1,96 @@
+import { parseSelfVerifiedActuals } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay } from '../selfAttendanceMonth';
+
+type Workspace = Readonly<{ actorId: string; organizationId: string; sessionId: string }>;
+type Admission = Readonly<{ month: string; modeVersion: number; grantVersion: number }>;
+type Request = Readonly<{
+  p_organization_id: string; p_period_start: string; p_mode_version: number;
+  p_grant_version: number; p_work_date?: string;
+}>;
+
+export type SelfVerifiedActualsPorts = Readonly<{
+  permitted: () => boolean;
+  readWorkspace: () => Promise<Workspace | null>;
+  readAdmission: (organizationId: string, periodStart?: string) => Promise<unknown>;
+  readMonth: (request: Request) => Promise<unknown>;
+}>;
+
+const sameWorkspace = (left: Workspace, right: Workspace | null) =>
+  !!right && left.actorId === right.actorId && left.sessionId === right.sessionId && left.organizationId === right.organizationId;
+const sameAdmission = (left: Admission, right: Admission | null) =>
+  !!right && right.month === left.month && right.modeVersion === left.modeVersion && right.grantVersion === left.grantVersion;
+const validRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+function parseAdmission(input: unknown): Admission | null {
+  if (!input || typeof input !== 'object' || !('month' in input) || !('modeVersion' in input) || !('grantVersion' in input) ||
+      Object.keys(input).length !== 3 || typeof input.month !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(input.month) ||
+      input.month.length !== 7 || input.month > '9999-11' || !validRevision(input.modeVersion) || !validRevision(input.grantVersion)) return null;
+  return { month: input.month, modeVersion: input.modeVersion, grantVersion: input.grantVersion };
+}
+
+export async function readSelfVerifiedActualsEntry(
+  ports: Pick<SelfVerifiedActualsPorts, 'permitted' | 'readWorkspace' | 'readAdmission'>,
+): Promise<boolean> {
+  if (!ports.permitted()) return false;
+  try {
+    const workspace = await ports.readWorkspace();
+    if (!workspace?.sessionId || !ports.permitted()) return false;
+    const admitted = parseAdmission(await ports.readAdmission(workspace.organizationId));
+    return !!admitted && ports.permitted() && sameWorkspace(workspace, await ports.readWorkspace()) && ports.permitted();
+  } catch {
+    return false;
+  }
+}
+
+export async function readSelfVerifiedActualsPage(
+  search: Readonly<Record<string, string | string[] | undefined>>, now: Date, ports: SelfVerifiedActualsPorts,
+) {
+  if (!ports.permitted() || Object.keys(search).some(key => key !== 'month' && key !== 'date')) return null;
+  const requested = search.month === undefined ? undefined : resolveSelfAttendanceMonth(search.month, now);
+  if (requested === null || (requested && requested.month > '9999-11')) return null;
+  if (search.date !== undefined && (!requested || !resolveSelfAttendanceSourceDay(search.date, requested.period))) return null;
+
+  try {
+    const workspace = await ports.readWorkspace();
+    if (!workspace?.sessionId || !ports.permitted()) return null;
+    const admitted = parseAdmission(await ports.readAdmission(workspace.organizationId, requested?.period.startDate));
+    if (!admitted || (requested && admitted.month !== requested.month) ||
+        !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
+    const month = requested ?? resolveSelfAttendanceMonth(admitted.month, now);
+    if (!month) return null;
+    const selectedDate = resolveSelfAttendanceSourceDay(search.date, month.period);
+    const data = await ports.readMonth({
+      p_organization_id: workspace.organizationId,
+      p_period_start: month.period.startDate,
+      p_mode_version: admitted.modeVersion,
+      p_grant_version: admitted.grantVersion,
+      ...(selectedDate ? { p_work_date: selectedDate } : {}),
+    });
+    if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
+        !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
+    const result = parseSelfVerifiedActuals(data, { month: month.month, ...month.period, selectedDate });
+    if (!result) return null;
+
+    // A valid admission for this month does not imply any neighboring month.
+    // Probe the same read-only admission (not the neighbor's personal data)
+    // for each exact month. Keep the currently viewed scope pinned afterward.
+    const canNavigate = async (neighbor: string | null): Promise<string | null> => {
+      if (!neighbor || neighbor > '9999-11' || !ports.permitted()) return null;
+      try {
+        const adjacent = parseAdmission(await ports.readAdmission(workspace.organizationId, neighbor + '-01'));
+        return adjacent?.month === neighbor && adjacent.modeVersion === admitted.modeVersion ? neighbor : null;
+      } catch {
+        return null;
+      }
+    };
+    const [previousMonth, nextMonth] = await Promise.all([
+      canNavigate(month.previousMonth), canNavigate(month.nextMonth),
+    ]);
+    if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
+        !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
+    return { month: { ...month, previousMonth, nextMonth }, result };
+  } catch {
+    return null;
+  }
+}

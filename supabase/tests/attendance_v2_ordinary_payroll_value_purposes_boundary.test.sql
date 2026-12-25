@@ -1,0 +1,13 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select plan(7);
+select ok(private.attendance_v2_privilege_use_kind('payroll-ordinary-value-propose','other') and not private.attendance_v2_privilege_use_kind('payroll-ordinary-value-propose','own'),'independent salary value source proposal');
+select ok(private.attendance_v2_privilege_use_kind('payroll-ordinary-value-confirm','other') and not private.attendance_v2_privilege_use_kind('payroll-ordinary-value-confirm','own'),'independent salary source confirmation');
+select ok(private.attendance_v2_privilege_use_kind('payroll-ordinary-value-read','other') and not private.attendance_v2_privilege_use_kind('payroll-ordinary-value-read','office'),'salary value read distinct');
+select ok(private.attendance_v2_privilege_use_kind('payroll-ordinary-candidate-read','other') and not private.attendance_v2_privilege_use_kind('payroll-ordinary-candidate-read','own'),'calculated money not own inferred');
+select ok(not private.attendance_v2_q11_binding_for_purpose(9007199254740991,'payroll-ordinary-value-propose',clock_timestamp()) and not private.attendance_v2_q11_binding_for_purpose(9007199254740991,'payroll-ordinary-candidate-read',clock_timestamp()),'no payroll source without valid setup binding');
+select ok(private.attendance_v2_privilege_use_kind('attendance-ordinary-calculation-read','other') and private.attendance_v2_privilege_use_kind('attendance-visit-duty-submit-own','own') and private.attendance_v2_privilege_use_kind('payroll-item-master-read','other'),'prior purpose families unchanged');
+select ok(not has_function_privilege('authenticated','private.attendance_v2_ordinary_grant_provenance(bigint,timestamptz)','execute'),'protected native proof stays private');
+select * from finish();
+rollback;

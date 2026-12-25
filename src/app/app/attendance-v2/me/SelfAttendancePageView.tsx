@@ -1,0 +1,77 @@
+import { AppButton } from '@/components/ui/AppButton';
+import { AppTextField } from '@/components/ui/Fields';
+import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
+import { Box, Stack, Typography } from '@/components/ui/mui';
+import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
+import type { SelfAttendancePageResult } from './readSelfAttendancePage';
+
+const pathname = '/app/attendance-v2/me';
+
+export function SelfAttendancePageView({ page }: {
+  page: Extract<SelfAttendancePageResult, { state: 'visible' }>;
+}) {
+  const { previousMonth, nextMonth, label, month } = page.month;
+  return (
+    <PageLayout>
+      <PageBody>
+        <PageHeader title="マイ勤怠" description="自分の勤務予定と申請状況を確認できます。" />
+        <Stack spacing={3}>
+          <Stack component="nav" aria-label="マイ勤怠の対象月" direction="row" spacing={1} useFlexGap
+            sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+            {previousMonth && <AppButton variant="text" href={`${pathname}?month=${previousMonth}`}>前の月</AppButton>}
+            <Typography component="span" variant="subtitle1">{label}</Typography>
+            {nextMonth && <AppButton variant="text" href={`${pathname}?month=${nextMonth}`}>次の月</AppButton>}
+            <AppButton variant="text" href={pathname}>今月</AppButton>
+          </Stack>
+          {page.view.state === 'ready' && page.view.requiredApprovalsUnverified && (
+            <Typography role="status" color="text.secondary">
+              必要な承認がすべて完了したことを確認できないため、実働と時間外の表示を保留しています。
+            </Typography>
+          )}
+          {page.view.state === 'ready' && page.sourceDay && (
+            <SectionCard component="section" aria-labelledby="my-attendance-source-title">
+              <Stack spacing={1.5}>
+                <Typography component="h2" variant="h6" id="my-attendance-source-title">勤務の出典</Typography>
+                <Typography color="text.secondary">対象月の勤務日を1日選んで、その日の出典の確認状況を表示します。</Typography>
+                <Stack component="form" action={pathname} method="get" direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
+                  <input type="hidden" name="month" value={month} />
+                  <AppTextField type="date" label="勤務日（日本時間）" name="sourceDate" size="small" required
+                    defaultValue={page.sourceDay.state === 'choose' ? '' : page.sourceDay.workDate}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: {
+                      min: page.month.period.startDate,
+                      max: page.month.period.endDate === '9999-12-31' ? '9999-12-30' : page.month.period.endDate,
+                    } }} />
+                  <AppButton type="submit" variant="outlined">出典の確認状況を表示</AppButton>
+                </Stack>
+                {page.sourceDay.state !== 'choose' && (
+                  <Typography role="status" color="text.secondary">
+                    <time dateTime={page.sourceDay.workDate}>{page.sourceDay.workDate}</time>：
+                    {page.sourceDay.state === 'unconfirmed-approvals'
+                      ? 'すべての勤務について必要な承認を確認できないため、この日の実働は表示していません。'
+                      : page.sourceDay.state === 'manual-ready' ? 'この日は手入力で初回提出できます。'
+                        : page.sourceDay.state === 'manual-submitted' ? 'この日の初回提出は記録済みです。実働の承認結果ではありません。'
+                          : '勤務の出典をまだ確認できません。事業所の勤怠担当者へご確認ください。'}
+                  </Typography>
+                )}
+                {(page.sourceDay.state === 'manual-ready' || page.sourceDay.state === 'manual-submitted') && (
+                  <Box>
+                    <AppButton variant="outlined" href={`${pathname}/manual/${page.sourceDay.workDate}`}>
+                      {page.sourceDay.state === 'manual-ready' ? 'この日の勤務を手入力' : 'この日の提出状況を確認'}
+                    </AppButton>
+                  </Box>
+                )}
+              </Stack>
+            </SectionCard>
+          )}
+          <SelfAttendanceDashboard view={page.view} />
+          {page.view.state === 'failed' && (
+            <Stack direction="row">
+              <AppButton variant="outlined" href={`${pathname}?month=${month}`}>この月を再読み込み</AppButton>
+            </Stack>
+          )}
+        </Stack>
+      </PageBody>
+    </PageLayout>
+  );
+}

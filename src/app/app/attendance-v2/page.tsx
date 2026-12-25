@@ -1,0 +1,311 @@
+import { notFound } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
+import { Stack, Typography } from '@/components/ui/mui';
+import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
+import { MONTH_REVISION_ENTRY_PATH, readMonthRevisionEntry } from './admin/closing/monthRevisionEntryWeb';
+import { monthRevisionEntryPorts } from './admin/closing/monthRevisionEntryPorts';
+import { ordinaryApprovalInboxHandler } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts';
+import { ORDINARY_APPROVAL_INBOX_PATH } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxWeb';
+import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewPorts';
+import { manualReviewTodayJst, readManualReviewQueue } from './initial-reviews/manualInitialReviewWeb';
+import { INITIAL_REVIEW_PATH } from './initial-reviews/reviewPresentation';
+import { pendingReviewPath } from './initial-reviews/workbench/pendingReviewWeb';
+import { identityTaskInboxPath } from './admin/identity/additional/tasks/identityTaskInbox';
+import { officeSourceTaskInboxPath } from './settings/official/tasks/officeSourceTaskInbox';
+import { officeGrantDirectoryPath } from './admin/permissions/office/prepare/officeGrantDirectory';
+import { officeGrantTaskInboxPath } from './admin/permissions/office/tasks/officeGrantTaskInbox';
+import { setupTaskInboxPath } from './admin/setup-tasks/setupTaskInbox';
+import { SCHEDULE_WORKBENCH } from './admin/schedules/scheduleWorkbench';
+import { ORDINARY_PAYROLL_TASK_PATH } from '@/features/attendance-v2/ordinary-payroll/ordinaryPayrollTasksWeb';
+import { readAdditionalRootEntries, type RootTaskPhase } from './rootAdditionalEntryWeb';
+import { workerBindingPath } from './admin/permissions/worker-bindings/workerBindingWeb';
+import { ORDINARY_RULE_PATH } from './admin/rules/ordinary/ordinaryRuleWeb';
+import { HOLIDAY_CALENDAR_WORKBENCH } from './admin/holiday-calendar/holidayCalendarWorkbench';
+import { OWN_HOLIDAY_CALENDAR } from './me/holiday-calendar/ownHolidayCalendar';
+import { PAYROLL_SOURCE_PATH } from './admin/payroll-source/payrollSourceWeb';
+import { PAYROLL_ITEM_MASTER_PATH } from './admin/payroll-item-master/payrollItemMasterWeb';
+import { ORDINARY_CALCULATION_PATH } from './admin/ordinary-calculation/OrdinaryCalculationScreen';
+import { VISIT_DUTY_ADMIN_PATH,VISIT_DUTY_OWN_PATH } from '@/features/attendance-v2/visit-duty/visitDutyWeb';
+import { RULE_HISTORY_PATH } from './admin/rules/ordinary/history/ruleHistoryWeb';
+import { ORDINARY_PAYROLL_CANDIDATE_PATH } from './admin/ordinary-payroll-candidate/OrdinaryPayrollCandidateScreen';
+import { PAYROLL_VALUE_PATH } from './admin/ordinary-payroll-value/payrollValueWeb';
+import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
+import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
+import { readOwnCorrectionEntry } from './manualRevisionServer';
+import { MANUAL_DAY_ENTRY, resolveColdManualDayEntry } from './me/manual/coldManualDayEntry';
+import { manualOwnEntryPorts } from './me/manual/manualOwnEntryPorts';
+import { readSelfVerifiedActualsEntry } from './me/actuals/selfVerifiedActualsWeb';
+import { selfVerifiedActualsPorts } from './me/actuals/selfVerifiedActualsPorts';
+
+export const dynamic = 'force-dynamic';
+
+const taskPhaseLabels:Readonly<Record<RootTaskPhase,string>>={
+  prepare:'準備できる案件',start:'受付できる案件',sign:'署名待ち',review:'独立確認待ち',apply:'反映待ち',
+};
+function RootTaskPhases({phases}:Readonly<{phases:readonly RootTaskPhase[]}>) {
+  if(!phases.length)return null;
+  return <Typography variant="body2" color="text.secondary">
+    現在の担当一覧（先頭ページ）の処理段階：{phases.map(phase=>taskPhaseLabels[phase]).join('／')}
+  </Typography>;
+}
+type DecisionPhases=Readonly<{propose:boolean;confirm:boolean;selected?:boolean}>;
+function hasDecision(v:DecisionPhases){return v.propose||v.confirm||v.selected===true;}
+function DecisionStageText({state,selectedLabel}:Readonly<{state:DecisionPhases;selectedLabel?:string}>){
+  const labels=[state.propose?'提案できる案件':null,state.confirm?'独立確認待ちの案件':null,state.selected===true?selectedLabel:null].filter(Boolean);
+  return labels.length?<Typography variant="body2" color="text.secondary">
+    現在の担当一覧（先頭ページ）で確認した段階：{labels.join('／')}
+  </Typography>:null;
+}
+type RootStageProps=Readonly<{title:string;description:string;children:ReactNode}>;
+function RootStage({title,description,children}:RootStageProps) {
+  return <Stack component="section" aria-label={title} spacing={1.5}>
+    <Typography component="h2" variant="h6">{title}</Typography>
+    <Typography color="text.secondary" variant="body2">{description}</Typography>
+    {children}
+  </Stack>;
+}
+
+export default async function AttendanceV2EntryPage() {
+  if (!isAttendanceV2RuntimePermitted()) notFound();
+  const legacyReads = Promise.all([
+    readAuthorizedAttendanceV2Entry(),
+    readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
+    resolveColdManualDayEntry(undefined, manualOwnEntryPorts),
+    ordinaryApprovalInboxHandler.read(),
+    readSelfVerifiedActualsEntry(selfVerifiedActualsPorts),
+    readMonthRevisionEntry(monthRevisionEntryPorts),
+    readOwnCorrectionEntry(),
+  ]);
+  const additional=await readAdditionalRootEntries(additionalRootEntryPorts,legacyReads.then(()=>undefined,()=>undefined));
+  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection]=await legacyReads;
+  const {identity,setup,officeSource,officePrepare,officeGrant,taskPhases,scheduleDay,pendingMonth:pendingReviewMonth,payrollMonth,section11}=additional;
+  const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
+  const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory||hasDecision(section11.payrollValueEvidence));
+  const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
+  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate);
+  const canOpenInitialReview = manualReview.state !== 'denied';
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview)) notFound();
+
+  // Display only independently admitted routes. A missing/hidden entry is
+  // not proof of incomplete setup or permission to reveal a held result.
+  const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
+  const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
+  const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||newReview);
+  const comparisonStage=entry.kind==='available'&&entry.settings!=='unavailable';
+  return (
+    <PageLayout>
+      <PageBody maxWidth={760}>
+        <PageHeader title="勤怠V2" description="現在の作業先と担当権限で確認できる入口を業務別に表示します。設定・承認・締め・給与は別の工程です。" />
+        <Stack spacing={3}>
+          {ownStage && <RootStage title="本人の勤怠" description="自分の記録・申請・確認を、現在の専用権限の範囲で開きます。">
+          {entry.kind === 'available' && entry.selfCurrent && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">自分の勤怠・申請</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>勤務予定や申請の状況を確認する画面です。確認済みの実働は表示していません。</Typography>
+              <Stack component="nav" aria-label="自分の勤怠"
+                spacing={1} direction={{ xs:'column', sm:'row' }} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <AppButton href="/app/attendance-v2/me" sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤怠・申請を開く</AppButton>
+                <AppButton href="/app/attendance-v2/me/freshness" variant="outlined"
+                  sx={{ minHeight:{ xs:44,sm:40 } }}>勤怠の表示状態を確認する</AppButton>
+              </Stack>
+            </PageSection>
+          )}
+          {selfActuals && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">自分の実働</Typography>
+              <Typography color="text.secondary">承認済みの実働と、承認待ちや確認できない日を月別に確認します。</Typography>
+              <AppButton href="/app/attendance-v2/me/actuals" sx={{ minHeight:{ xs:44,sm:40 } }}>自分の実働を確認</AppButton>
+            </PageSection>
+          )}
+          {manualDay.state === 'choose' && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">自分の勤務入力</Typography>
+              <Typography color="text.secondary">対象日を選び、勤務を手入力するか提出状況を確認できます。</Typography>
+              <AppButton href={MANUAL_DAY_ENTRY} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
+            </PageSection>
+          )}
+          {ownCorrection && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">自分の勤怠の訂正</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>既に提出した勤務の訂正を、専用権限の範囲で確認します。</Typography>
+              <AppButton href="/app/attendance-v2/me/corrections" sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤怠の訂正を確認</AppButton>
+            </PageSection>
+          )}
+          {section11.calendarOwnMonth&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">自分の個人休日暦</Typography>
+            <Typography color="text.secondary">人間による確定内容と確認できない日を、許可された範囲で確認します。</Typography>
+            <AppButton href={OWN_HOLIDAY_CALENDAR+'?month='+section11.calendarOwnMonth} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の休日暦を確認</AppButton>
+          </PageSection>}
+          {section11.externalOwnDay&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">自分の外部雇用勤務の申告</Typography>
+            <Typography color="text.secondary">現在の閲覧権限で申告状況を確認します。申告と使用者確認は別の工程です。</Typography>
+            <AppButton href={'/app/attendance-v2/me/external-work?date='+section11.externalOwnDay} sx={{ minHeight:{ xs:44,sm:40 } }}>外部勤務の申告状況を確認</AppButton>
+          </PageSection>}
+          {section11.visitDutyOwnDay&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">自分の訪問日の勤務申告</Typography>
+            <Typography color="text.secondary">提供記録を参照し、働いた時間と休憩などを自分で確認・申告します。</Typography>
+            <AppButton href={VISIT_DUTY_OWN_PATH+'?date='+section11.visitDutyOwnDay} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問日の勤務申告を開く</AppButton>
+          </PageSection>}
+          {entry.kind === 'available' && entry.selfComparison && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">本人向けの勤怠比較</Typography>
+              <Typography color="text.secondary" variant="body2">比較結果の表示はまだ利用できません。</Typography>
+            </PageSection>
+          )}
+          </RootStage>}
+          {preparationStage && <RootStage title="設定・勤務の準備" description="担当する設定や予定を個別に確認します。入口の表示だけでは設定完了や確定を意味しません。">
+          {ordinaryApproval && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">勤怠の権限・設定の確認</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>受け付け、独立確認、反映の担当案件を開きます。</Typography>
+              <AppButton href={ORDINARY_APPROVAL_INBOX_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>担当案件を開く</AppButton>
+            </PageSection>
+          )}
+          {identity && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">勤怠の本人・雇用関係の設定</Typography>
+              <Typography color="text.secondary">現在ご自身が担当する本人・雇用関係の確認を開きます。</Typography>
+              <RootTaskPhases phases={taskPhases.identity}/>
+              <AppButton href={identityTaskInboxPath} sx={{ minHeight:{ xs:44,sm:40 } }}>本人・雇用関係の担当案件を開く</AppButton>
+            </PageSection>
+          )}
+          {(setup || officeSource || officePrepare || officeGrant) && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">勤怠・給与の設定担当案件</Typography>
+              <Typography color="text.secondary">現在の担当権限で確認できる設定案件を開きます。処理段階は担当一覧の先頭ページで確認した範囲です。全体の適用済み状態を示すものではありません。</Typography>
+              <Stack component="nav" aria-label="設定の担当業務" spacing={1} direction={{ xs:'column',sm:'row' }} useFlexGap sx={{ flexWrap:'wrap' }}>
+                {setup && <Stack spacing={0.5}><RootTaskPhases phases={taskPhases.setup}/>
+                  <AppButton href={setupTaskInboxPath} sx={{ minHeight:{ xs:44,sm:40 } }}>設定の担当案件を開く</AppButton>
+                </Stack>}
+                {officeSource && <Stack spacing={0.5}><RootTaskPhases phases={taskPhases.officeSource}/>
+                  <AppButton href={officeSourceTaskInboxPath} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務実績の出典設定を確認</AppButton>
+                </Stack>}
+                {officePrepare && <Stack spacing={0.5}><Typography variant="body2" color="text.secondary">申請を準備できる対象があります。権限の付与は別の処理です。</Typography>
+                  <AppButton href={officeGrantDirectoryPath} sx={{ minHeight:{ xs:44,sm:40 } }}>事業所設定権限の申請を準備</AppButton>
+                </Stack>}
+                {officeGrant && <Stack spacing={0.5}><RootTaskPhases phases={taskPhases.officeGrant}/>
+                  <AppButton href={officeGrantTaskInboxPath} sx={{ minHeight:{ xs:44,sm:40 } }}>事業所設定権限の確認・反映案件</AppButton>
+                </Stack>}
+              </Stack>
+            </PageSection>
+          )}
+          {section11.workerBinding.length>0&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">職員・雇用の範囲の登録と停止</Typography>
+            <Typography color="text.secondary">確認済みの根拠に基づく担当案件です。範囲の登録だけで勤怠・給与等の利用権限は付与されません。</Typography>
+            <RootTaskPhases phases={section11.workerBinding}/>
+            <AppButton href={workerBindingPath} sx={{ minHeight:{ xs:44,sm:40 } }}>職員範囲の担当案件を開く</AppButton>
+          </PageSection>}
+          {hasRule&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">通常勤務規則版の提案・確認</Typography>
+            <Typography color="text.secondary">確認済み保護根拠に基づく案件だけを開きます。確認は給与の確定を意味しません。</Typography>
+            <DecisionStageText state={section11.ordinaryRule}/>
+            <AppButton href={ORDINARY_RULE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務規則の担当案件を開く</AppButton>
+          </PageSection>}
+          {section11.ordinaryRuleHistory&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">確定済み勤務規則の確認履歴</Typography>
+            <Typography color="text.secondary">現在の専用閲覧権限の範囲で、採用している版と過去の確定根拠を確認します。</Typography>
+            <AppButton href={RULE_HISTORY_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務規則版の履歴を開く</AppButton>
+          </PageSection>}
+          {section11.calendarRange&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">個人休日暦の管理</Typography>
+            <Typography color="text.secondary">個人別の休日暦の提案・独立確認を、許可された期間の担当範囲で開きます。</Typography>
+            <AppButton href={HOLIDAY_CALENDAR_WORKBENCH+'?from='+section11.calendarRange.from+'&until='+section11.calendarRange.until} sx={{ minHeight:{ xs:44,sm:40 } }}>休日暦を管理する</AppButton>
+          </PageSection>}
+          {hasSource&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">給与契約の算定元選択</Typography>
+            <Typography color="text.secondary">正式算定元を選択する担当案件です。給与結果の確定や支払は別の工程です。</Typography>
+            <DecisionStageText state={section11.payrollSource} selectedLabel="算定元選択済み案件（給与結果未確定）"/>
+            <AppButton href={PAYROLL_SOURCE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>算定元選択の担当案件を開く</AppButton>
+          </PageSection>}
+          {hasItem&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">給与契約の支給項目マスター</Typography>
+            <Typography color="text.secondary">支給項目と規程の担当案件を開きます。金額の決定や丸めの実行は別の工程です。</Typography>
+            <DecisionStageText state={section11.payrollItemMaster} selectedLabel="マスター版確認済み案件（給与計算未実施）"/>
+            <AppButton href={PAYROLL_ITEM_MASTER_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>支給項目の担当案件を開く</AppButton>
+          </PageSection>}
+          {hasDecision(section11.payrollValueEvidence)&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">給与候補の金額根拠の確認</Typography>
+            <Typography color="text.secondary">登録済みの保護資料を基に、時給・割増・支給項目の根拠を担当者が確認します。給与の確定ではありません。</Typography>
+            <DecisionStageText state={section11.payrollValueEvidence} selectedLabel="金額根拠の独立確認済み（給与結果未確定）"/>
+            <AppButton href={PAYROLL_VALUE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>金額根拠の担当案件を開く</AppButton>
+          </PageSection>}
+          {scheduleDay && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">勤務予定の管理</Typography>
+              <Typography color="text.secondary">現在の担当権限で確認できる勤務予定を開きます。</Typography>
+              <AppButton href={`${SCHEDULE_WORKBENCH}?day=${scheduleDay}`} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務予定を管理する</AppButton>
+            </PageSection>
+          )}
+          </RootStage>}
+          {reviewStage && <RootStage title="審査・締め" description="未審査の提出・訂正や締めの担当案件を確認します。審査と確定は別の処理です。">
+          {revisionMonth && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">勤怠の締め解除・締め直し</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>専用権限のある月の担当案件を確認します。</Typography>
+              <AppButton href={`${MONTH_REVISION_ENTRY_PATH}?month=${revisionMonth}`} sx={{ minHeight:{ xs:44,sm:40 } }}>締め解除・締め直しを確認</AppButton>
+            </PageSection>
+          )}
+          {pendingReviewMonth && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">本人提出・訂正の担当案件</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>過去の勤務日も含め、現在の権限で審査できる担当案件を確認します。</Typography>
+              <AppButton href={pendingReviewPath + '?month=' + pendingReviewMonth} sx={{ minHeight:{ xs:44,sm:40 } }}>審査の担当案件を探す</AppButton>
+            </PageSection>
+          )}
+          {section11.externalAdminDay&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">外部雇用勤務の使用者確認</Typography>
+            <Typography color="text.secondary">他の職員の申告について、現在の専用確認権限で担当日を開きます。外部使用者との直接連携はしません。</Typography>
+            <AppButton href={'/app/attendance-v2/admin/external-work?date='+section11.externalAdminDay} sx={{ minHeight:{ xs:44,sm:40 } }}>外部勤務の担当確認を開く</AppButton>
+          </PageSection>}
+          {section11.visitDutyAdminDay&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">訪問日の勤務申告の独立確認</Typography>
+            <Typography color="text.secondary">申告と提供記録の根拠を照合し、担当する申告だけを確認します。</Typography>
+            <AppButton href={VISIT_DUTY_ADMIN_PATH+'?date='+section11.visitDutyAdminDay} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問日の担当申告を開く</AppButton>
+          </PageSection>}
+          {section11.payrollCandidate&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">通常勤務の支給額候補</Typography>
+            <Typography color="text.secondary">給与契約ごとの候補と不足の内訳を、専用閲覧権限の範囲で確認します。給与確定・出力・支払は行いません。</Typography>
+            <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>支給額候補を開く</AppButton>
+          </PageSection>}
+          {section11.calculationCandidate&&<PageSection component="section">
+            <Typography component="h3" variant="subtitle1">通常勤務の算定候補</Typography>
+            <Typography color="text.secondary">現在の専用閲覧権限で確認できる締め版の算定根拠を開きます。正式な給与確定・支払、仮条件の比較とは別です。</Typography>
+            <AppButton href={ORDINARY_CALCULATION_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>通常勤務の算定候補を確認</AppButton>
+          </PageSection>}
+          {canOpenInitialReview && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">本人提出の審査</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>勤務日を指定して、担当範囲の本人提出を確認します。</Typography>
+              <AppButton href={INITIAL_REVIEW_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>本人提出の審査を開く</AppButton>
+            </PageSection>
+          )}
+          </RootStage>}
+          {payrollMonth && <RootStage title="給与の検証" description="担当権限のある検証案件だけを確認します。正式算定や支払の状態とは区別します。">
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">通常勤務の給与検証</Typography>
+              <Typography color="text.secondary">現在の担当案件を確認します。正式給与や支払処理ではありません。</Typography>
+              <AppButton href={`${ORDINARY_PAYROLL_TASK_PATH}?month=${payrollMonth}`} sx={{ minHeight:{ xs:44,sm:40 } }}>給与検証の担当案件を開く</AppButton>
+            </PageSection>
+          </RootStage>}
+          {comparisonStage && <RootStage title="設定の比較" description="読み取り専用の比較です。確認できない項目があっても、独立した他の入口の可否を示すものではありません。">
+          {entry.kind === 'available' && entry.settings === 'available' && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">設定照会（比較用）</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>指定した日付の設定候補と適用元を確認します。設定は変更しません。</Typography>
+              <AppButton href="/app/attendance-v2/settings" sx={{ minHeight:{ xs:44,sm:40 } }}>設定照会を開く</AppButton>
+            </PageSection>
+          )}
+          {entry.kind === 'available' && entry.settings === 'held' && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">設定照会（比較用）</Typography>
+              <Typography color="text.secondary" variant="body2" role="status">表示対象を確定できないため、設定は表示していません。これは設定照会だけの保留表示です。</Typography>
+              <AppButton href="/app/attendance-v2" variant="text" sx={{ minHeight:{ xs:44,sm:40 } }}>表示を再確認する</AppButton>
+            </PageSection>
+          )}
+          </RootStage>}
+        </Stack>
+      </PageBody>
+    </PageLayout>
+  );
+}

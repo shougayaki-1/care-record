@@ -27,11 +27,17 @@ type Adjustment = Readonly<{
   replacementDateJst: string;
   originalDayRef: string;
   replacementDayRef: string;
-  decidedAtMinute: number;
-}> & (Readonly<{ kind: 'predesignated_substitute' }> | Readonly<{
-  kind: 'retroactive_rest';
-  originalDutyEndedAtMinute: number;
-}>);
+}> & (Readonly<{ kind: 'predesignated_substitute' }> & DecisionTime
+  | Readonly<{ kind: 'retroactive_rest' }> & (
+    Readonly<{ decidedAtMinute: number; decidedAtEpochMicroseconds?: never; originalDutyEndedAtMinute: number; originalDutyEndedAtEpochMicroseconds?: never }>
+    | Readonly<{ decidedAtMinute?: never; decidedAtEpochMicroseconds: string; originalDutyEndedAtMinute?: never; originalDutyEndedAtEpochMicroseconds: string }>
+  ));
+/** Existing minute-precision evidence remains compatible. Native protected
+ * evidence may instead use a canonical signed decimal of exact Unix
+ * microseconds (never a JS floating timestamp or rounded minute). */
+type DecisionTime =
+  | Readonly<{ decidedAtMinute: number; decidedAtEpochMicroseconds?: never }>
+  | Readonly<{ decidedAtMinute?: never; decidedAtEpochMicroseconds: string }>;
 type CalendarSnapshot = Readonly<{
   scope: Scope;
   state: 'approved' | 'draft';
@@ -59,6 +65,15 @@ const DATE_LIMIT_MINUTES = 144_000_000_000 - MINUTES_PER_DAY;
 
 function isMinute(value: number): boolean {
   return Number.isSafeInteger(value) && Math.abs(value) <= DATE_LIMIT_MINUTES;
+}
+
+const MICROSECONDS_PER_MINUTE=BigInt(60_000_000);
+const MICROSECOND_LIMIT=BigInt(DATE_LIMIT_MINUTES)*MICROSECONDS_PER_MINUTE;
+function exactMicroseconds(minute:unknown,microseconds:unknown):bigint|null {
+  if(typeof minute==='number'&&microseconds===undefined&&isMinute(minute))return BigInt(minute)*MICROSECONDS_PER_MINUTE;
+  if(minute!==undefined||typeof microseconds!=='string'||!(/^-?(?:0|[1-9][0-9]{0,18})$/u).test(microseconds)||microseconds==='-0')return null;
+  const value=BigInt(microseconds);
+  return value.toString()===microseconds&&value>=-MICROSECOND_LIMIT&&value<=MICROSECOND_LIMIT?value:null;
 }
 
 function dateAtMinute(minute: number): string {
@@ -91,19 +106,25 @@ function adjustmentValid(change: Adjustment, scope: Scope, original: KnownDay, r
   const replacementMidnight = midnightMinute(change.replacementDateJst);
   if (change.verification !== 'trusted_adapter_verified' || !change.evidenceRef?.trim() || !sameScope(scope, change.scope)
     || originalMidnight === null || replacementMidnight === null || originalMidnight === replacementMidnight
-    || original.evidenceRef !== change.originalDayRef || replacement.evidenceRef !== change.replacementDayRef
-    || !isMinute(change.decidedAtMinute)) return false;
+    || original.evidenceRef !== change.originalDayRef || replacement.evidenceRef !== change.replacementDayRef) return false;
+  const decided=exactMicroseconds(change.decidedAtMinute,change.decidedAtEpochMicroseconds);
+  if(decided===null)return false;
+  const originalBoundary=BigInt(originalMidnight)*MICROSECONDS_PER_MINUTE;
+  const replacementBoundary=BigInt(replacementMidnight)*MICROSECONDS_PER_MINUTE;
   if (change.kind === 'predesignated_substitute') {
     // Conservative supported case: an explicitly designated statutory day transfers to a known
     // workday, and verified designation predates both JST dates. Other policies are not inferred.
     return original.statutoryHoliday && !replacement.statutoryHoliday && !replacement.scheduledHoliday
-      && change.decidedAtMinute < Math.min(originalMidnight, replacementMidnight);
+      && decided<originalBoundary&&decided<replacementBoundary;
   }
   if (change.kind !== 'retroactive_rest') return false;
   // This contract classifies whole JST dates only. If any portion of the replacement date passed
   // before the original duty ended, leave both dates held rather than infer partial-day rest.
-  return isMinute(change.originalDutyEndedAtMinute) && change.originalDutyEndedAtMinute > originalMidnight
-    && change.originalDutyEndedAtMinute <= change.decidedAtMinute && change.originalDutyEndedAtMinute <= replacementMidnight;
+  // Both instants must have the same representation. Never compare a
+  // rounded legacy end with an exact native decision (or vice versa).
+  if((change.decidedAtEpochMicroseconds===undefined)!==(change.originalDutyEndedAtEpochMicroseconds===undefined))return false;
+  const ended=exactMicroseconds(change.originalDutyEndedAtMinute,change.originalDutyEndedAtEpochMicroseconds);
+  return ended!==null&&ended>originalBoundary&&ended<=decided&&ended<=replacementBoundary;
 }
 
 export function classifyHolidayAtMinute(instantMinute: number, expected: Scope, snapshot: CalendarSnapshot): Classification {
