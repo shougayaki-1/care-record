@@ -73,13 +73,28 @@ export async function readPendingReviewPage(ports:PendingReviewPorts,query:{ mon
   return stable(ports,async org=>parsePage(await ports.readPage(org,parsed.month+'-01',parsed.workDate,parsed.after),parsed,now));
 }
 
-/** The default month and the page are one principal-bound view. A change
- * between either probe must not render the previous actor's default month. */
+/** The default month and the page are one principal-bound view. An explicit
+ * month/day can instead be independently admitted by the scoped page RPC:
+ * broad month discovery may intentionally HOLD when grants exceed its cap. */
 export async function readPendingReviewWorkbench(ports:PendingReviewPorts,raw:{month?:unknown;workDate?:unknown;after?:unknown},now=new Date()){
+  const normalized={month:raw.month,workDate:raw.workDate===''?undefined:raw.workDate,after:raw.after};
+  const explicit=parsePendingSearch(normalized,now);
   return stable(ports,async (org,w)=>{
+    if(explicit){
+      // This is the same bounded, current-authority, exact-date/continuation
+      // RPC as the established list, not an inference from a broad admission.
+      const found=parsePage(await ports.readPage(org,explicit.month+'-01',explicit.workDate,explicit.after),explicit,now);
+      if(found)return {query:explicit,found,valid:true};
+      if(!ports.permitted()||!same(w,await ports.readWorkspace())||!ports.permitted())return null;
+      // Preserve the neutral narrowing/retry screen only when the original
+      // discovery authorization succeeds. A denied exact page reveals no rows.
+      const entry=parseEntry(await ports.readEntry(org),now);
+      if(!entry)return null;
+      return {query:explicit,found:null,valid:true};
+    }
     const entry=parseEntry(await ports.readEntry(org),now);
     if(!entry||!ports.permitted()||!same(w,await ports.readWorkspace())||!ports.permitted())return null;
-    const requested=parsePendingSearch({month:raw.month??entry,workDate:raw.workDate===''?undefined:raw.workDate,after:raw.after},now);
+    const requested=parsePendingSearch({...normalized,month:normalized.month??entry},now);
     const parsed=requested??parsePendingSearch({month:entry},now);
     if(!parsed)return null;
     const found=requested?parsePage(await ports.readPage(org,parsed.month+'-01',parsed.workDate,parsed.after),parsed,now):null;
