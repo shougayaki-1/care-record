@@ -276,7 +276,9 @@ begin
  insert into private.mcp_assigned_candidate_confirmations values(i.id,actor,sid,p_confirmation,clock_timestamp());
  insert into public.audit_events(organization_id,actor_id,action_type,resource_type,resource_id,session_id,request_id,outcome)
  values(p_org,actor,'mcp.assigned-candidate.intent-confirmed','mcp_assigned_candidate',i.id::text,sid,p_confirmation::text,'success');
- if private.mcp_assigned_candidate_current(i) is distinct from true or private.is_session_active() is distinct from true then
+ if private.mcp_assigned_candidate_current(i) is distinct from true or private.is_session_active() is distinct from true
+  or not exists(select 1 from public.user_session_activity a where a.user_id=actor and a.auth_session_id=sid and a.revoked_at is null
+    and a.last_activity>=clock_timestamp()-interval '24 hours' and a.absolute_expires_at>clock_timestamp()) then
   raise check_violation using message='candidate evidence changed';end if;
  return true;
 exception when no_data_found or too_many_rows or data_exception or integrity_constraint_violation or serialization_failure or deadlock_detected or lock_not_available then return false;
@@ -298,7 +300,8 @@ begin
     and c.confirmed_at>=i.recorded_at and c.confirmed_at<i.expires_at) or i.expires_at<=clock_timestamp() then return null;end if;
  select * into s from private.mcp_assigned_candidate_submissions where intent_id=i.id;
  if found then return case when s.request_id=p_request and private.mcp_assigned_candidate_payload_pin(s.payload)=h
-  and private.mcp_assigned_candidate_current(i) is true then i.id end;end if;
+  and private.mcp_assigned_candidate_current(i) is true
+  and private.check_mcp_assigned_candidate_target(p_org,i.client_id,i.shift_id,actor,i.oauth_client_id,i.oauth_session_id,i.shift_pin) is true then i.id end;end if;
  if private.mcp_assigned_candidate_current(i) is distinct from true
   or private.check_mcp_assigned_candidate_target(p_org,i.client_id,i.shift_id,actor,i.oauth_client_id,i.oauth_session_id,i.shift_pin) is distinct from true then return null;end if;
  insert into private.mcp_assigned_candidate_submissions values(i.id,p_payload,clock_timestamp(),p_request);
@@ -348,7 +351,9 @@ begin
  insert into private.mcp_assigned_candidate_reviews values(i.id,actor,staff,sid,p_review,p_outcome,clock_timestamp());
  insert into public.audit_events(organization_id,actor_id,action_type,resource_type,resource_id,session_id,request_id,outcome)
  values(p_org,actor,'mcp.assigned-candidate.'||p_outcome,'mcp_assigned_candidate',i.id::text,sid,p_review::text,'success');
- if private.mcp_assigned_candidate_current(i) is distinct from true or private.is_session_active() is distinct from true then
+ if private.mcp_assigned_candidate_current(i) is distinct from true or private.is_session_active() is distinct from true
+  or not exists(select 1 from public.user_session_activity a where a.user_id=actor and a.auth_session_id=sid and a.revoked_at is null
+    and a.last_activity>=clock_timestamp()-interval '24 hours' and a.absolute_expires_at>clock_timestamp()) then
   raise check_violation using message='candidate evidence changed';end if;
  return true;
 exception when no_data_found or too_many_rows or data_exception or integrity_constraint_violation or serialization_failure or deadlock_detected or lock_not_available then return false;
@@ -377,6 +382,10 @@ begin
  insert into private.mcp_assigned_candidate_withdrawals values(i,actor,p_withdraw,clock_timestamp());
  insert into public.audit_events(organization_id,actor_id,action_type,resource_type,resource_id,session_id,request_id,outcome)
  values(p_org,actor,'mcp.assigned-candidate.withdrawn','mcp_assigned_candidate',i::text,sid,p_withdraw::text,'success');
+ if private.is_session_active() is distinct from true or private.is_org_member(p_org) is distinct from true
+  or not exists(select 1 from public.user_session_activity a where a.user_id=actor and a.auth_session_id=sid and a.revoked_at is null
+    and a.last_activity>=clock_timestamp()-interval '24 hours' and a.absolute_expires_at>clock_timestamp()) then
+  raise check_violation using message='candidate authority changed';end if;
  return true;
 exception when no_data_found or too_many_rows or data_exception or integrity_constraint_violation or serialization_failure or deadlock_detected or lock_not_available then return false;
 end$$;

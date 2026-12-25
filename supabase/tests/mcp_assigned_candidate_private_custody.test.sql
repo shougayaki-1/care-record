@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions, pg_temp;
-select plan(35);
+select plan(37);
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
 ('31470000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','mcp3147@example.invalid','x',now(),now());
 insert into public.organizations(id,name) values ('31470000-0000-0000-0000-000000000002','Synthetic organization');
@@ -134,6 +134,12 @@ select pg_temp.jwt_mcp();
 select is(pg_temp.send(jsonb_set(pg_temp.payload(),'{confidence}','"high"')),null::uuid,'changed payload cannot reuse human confirmation');
 select is(pg_temp.send(),current_setting('test.mcp3147_intent')::uuid,'same approved payload stored in private queue');
 select is(pg_temp.send(),current_setting('test.mcp3147_intent')::uuid,'same request safe readback not duplicate');
+select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{exp}','1')::text,true);
+select is(pg_temp.send(),null::uuid,'expired actual token cannot reuse submission request');
+select pg_temp.jwt_mcp();
+select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{session_id}','"31470000-0000-0000-0000-000000000099"')::text,true);
+select is(pg_temp.send(),null::uuid,'different actual OAuth session cannot reuse request');
+select pg_temp.jwt_mcp();
 select is(pg_temp.send(pg_temp.payload(),'31470000-0000-0000-0000-000000000026'),null::uuid,'different submission request cannot reuse intent');
 select is((select count(*) from private.mcp_assigned_candidate_submissions where intent_id=current_setting('test.mcp3147_intent')::uuid),1::bigint,'exactly one private candidate');
 select pg_temp.jwt_web(false);
