@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { identityTaskUrl, readIdentityTaskInbox } from './identityTaskInbox';
+import { identityTaskUrl, readIdentityTaskInbox, readIdentityTaskPage, parseIdentityTaskCursor, identityTaskPageUrl } from './identityTaskInbox';
 
 const organizationId = '50900000-0000-4000-8000-000000000001';
 const actorId = '50900000-0000-4000-8000-000000000002';
@@ -48,5 +48,53 @@ describe('ordinary additional identity task guard', () => {
     expect(identityTaskUrl({ ...common, stage: 'sign', caseId })).toBe('/app/attendance-v2/admin/identity/additional/sign/' + caseId);
     expect(identityTaskUrl({ ...common, stage: 'review', caseId })).toBe('/app/attendance-v2/admin/identity/additional/review/' + caseId);
     expect(identityTaskUrl({ ...common, stage: 'apply', caseId })).toBe('/app/attendance-v2/admin/identity/' + caseId);
+  });
+});
+
+describe('role-admitted task page', () => {
+  const cards = Array.from({length:20}, (_, i) => ({ ...prepare,
+    sourceId: '50900000-0000-4000-8000-'+String(100+i).padStart(12,'0') }));
+  const next = { id: cards[19].sourceId, stage: 'prepare' as const };
+  const page = { status: 'ready', tasks: cards, next };
+  const setup = () => ({ ...ports(), readPage: vi.fn(async (): Promise<unknown> => page) });
+  it('uses only the last admitted current role card as a continuation', async () => {
+    const p=setup();const result=await readIdentityTaskPage(p);
+    expect(result?.next).toEqual(next);
+    expect(p.readPage).toHaveBeenCalledWith(organizationId,null);
+    expect(identityTaskPageUrl(next)).toContain('after='+next.id+'&stage=prepare');
+    p.readPage.mockResolvedValue({status:'ready',tasks:[prepare],next:null});
+    expect((await readIdentityTaskPage(p,next))?.tasks).toEqual([prepare]);
+    expect(p.readPage).toHaveBeenLastCalledWith(organizationId,next);
+  });
+  it('rejects raw or wrong-stage cursor and extra counts', async () => {
+    const p=setup();
+    p.readPage.mockResolvedValue({...page,next:{id:caseId,stage:'prepare'}});
+    expect(await readIdentityTaskPage(p)).toBeNull();
+    p.readPage.mockResolvedValue({...page,next:{id:next.id,stage:'review'}});
+    expect(await readIdentityTaskPage(p)).toBeNull();
+    p.readPage.mockResolvedValue({...page,rawCount:45});
+    expect(await readIdentityTaskPage(p)).toBeNull();
+  });
+  it('rejects stale or changed native pages, allows an empty admitted continuation', async () => {
+    const p=setup();
+    p.readPage.mockResolvedValueOnce(page).mockResolvedValueOnce(null);
+    expect(await readIdentityTaskPage(p,next)).toBeNull();
+    p.readPage.mockResolvedValue({status:'ready',tasks:[],next:null});
+    expect((await readIdentityTaskPage(p,next))?.tasks).toEqual([]);
+    expect(await readIdentityTaskPage(p)).toBeNull();
+  });
+  it('rejects malformed cursor before reading, final workspace switch, and OFF', async () => {
+    const p=setup();
+    expect(parseIdentityTaskCursor(undefined,undefined)).toBeNull();
+    expect(parseIdentityTaskCursor([sourceId], 'prepare')).toBeUndefined();
+    expect(parseIdentityTaskCursor(sourceId,undefined)).toBeUndefined();
+    expect(await readIdentityTaskPage(p,{id:'bad',stage:'prepare'})).toBeNull();
+    expect(p.readPage).not.toHaveBeenCalled();
+    p.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace)
+      .mockResolvedValueOnce({...workspace,sessionId:actorId});
+    expect(await readIdentityTaskPage(p)).toBeNull();
+    p.readPage.mockClear();p.permitted.mockReturnValue(false);
+    expect(await readIdentityTaskPage(p)).toBeNull();
+    expect(p.readPage).not.toHaveBeenCalled();
   });
 });

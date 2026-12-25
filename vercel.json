@@ -22,6 +22,12 @@
     "deploymentEnabled": {
       "dots/payroll-individual-revoke-234": false,
     "dots/integrate-v2-ordinary-setup-20261224": false,
+    "dots/issue-509-ordinary-identity-inbox-page": false,
+    "dots/issue-510-ordinary-setup-task-inbox": false,
+    "dots/issue-284-formal-office-source-offer": false,
+    "dots/issue-510-office-grant-prepare-ui": false,
+    "dots/issue-510-office-grant-inbox": false,
+    "dots/integrate-v2-ordinary-management-20261224": false,
       "dots/integrate-v1-workflow-four-20261224": false,
       "dots/integrate-v2-ordinary-revision-four-20261224": false,
       "dots/issue-509-normal-identity-registration": false,

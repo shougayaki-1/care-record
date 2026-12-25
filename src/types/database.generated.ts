@@ -3614,6 +3614,14 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_v2_additional_identity_task_page: {
+        Args: {
+          p_after_id?: string
+          p_after_stage?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_additional_identity_tasks: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -3638,8 +3646,34 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_office_grant_tasks: {
+        Args: {
+          p_after_id?: string
+          p_after_stage?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_office_source_tasks: {
+        Args: {
+          p_after_id?: string
+          p_after_stage?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_approval_tasks: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_setup_tasks: {
+        Args: {
+          p_after_id?: string
+          p_after_kind?: string
+          p_after_stage?: string
+          p_include_payroll?: boolean
+          p_organization_id: string
+        }
         Returns: Json
       }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
@@ -3770,6 +3804,26 @@ export type Database = {
       }
       prepare_attendance_v2_month_reseal: {
         Args: { p_organization_id: string; p_prior_case_id: string }
+        Returns: Json
+      }
+      prepare_attendance_v2_office_grant_from_directory: {
+        Args: {
+          p_expected_account: number
+          p_expected_assignment: number
+          p_expected_authority: number
+          p_expected_binding: number
+          p_expected_incident?: number
+          p_expected_issuer: number
+          p_expected_mode: number
+          p_office_id: string
+          p_organization_id: string
+          p_permission: string
+          p_reason: string
+          p_target_actor: string
+          p_target_staff: string
+          p_valid_from: string
+          p_valid_until: string
+        }
         Returns: Json
       }
       prepare_attendance_v2_office_settings_grant: {
@@ -3915,6 +3969,14 @@ export type Database = {
       }
       read_attendance_v2_nonwork_case: {
         Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_office_grant_prepare_directory: {
+        Args: {
+          p_after_staff?: string
+          p_office_id?: string
+          p_organization_id: string
+        }
         Returns: Json
       }
       read_attendance_v2_office_source_selection: {
@@ -4343,6 +4405,10 @@ export type Database = {
           p_sync_status: string
         }
         Returns: number
+      }
+      start_attendance_v2_office_source_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
       }
       start_attendance_v2_ordinary_offer: {
         Args: { p_offer_id: string; p_organization_id: string }

@@ -48,3 +48,40 @@ export function identityTaskUrl(task: Extract<IdentityInboxTask, { caseId: strin
   const root = '/app/attendance-v2/admin/identity';
   return task.stage === 'apply' ? root + '/' + task.caseId : root + '/additional/' + task.stage + '/' + task.caseId;
 }
+
+// An advisory cursor identifies the last *admitted* task, never a raw row.
+// The native page API independently resolves and rechecks current authority.
+const cursorSchema = z.strictObject({ id: z.uuid(), stage: z.enum(['prepare', 'sign', 'review', 'apply']) });
+export type IdentityTaskCursor = z.infer<typeof cursorSchema>;
+const pageSchema = z.strictObject({ status: z.literal('ready'), tasks: z.array(task).max(20), next: cursorSchema.nullable() })
+  .refine(v => new Set(v.tasks.map(t => 'sourceId' in t ? t.sourceId : t.caseId)).size === v.tasks.length)
+  .refine(v => !v.next || (v.tasks.length === 20 && v.tasks[19].stage === v.next.stage &&
+    ('sourceId' in v.tasks[19] ? v.tasks[19].sourceId : v.tasks[19].caseId) === v.next.id));
+export type IdentityPagePorts = Pick<IdentityInboxPorts, 'permitted' | 'readWorkspace'> & Readonly<{
+  readPage(organizationId: string, after: IdentityTaskCursor | null): Promise<unknown>;
+}>;
+export function parseIdentityTaskCursor(id: unknown, stage: unknown): IdentityTaskCursor | null | undefined {
+  if (id === undefined && stage === undefined) return null;
+  const parsed = cursorSchema.safeParse({ id, stage });
+  return parsed.success ? parsed.data : undefined;
+}
+export function identityTaskPageUrl(next: IdentityTaskCursor) {
+  return identityTaskInboxPath + '?after=' + encodeURIComponent(next.id) + '&stage=' + encodeURIComponent(next.stage);
+}
+export async function readIdentityTaskPage(ports: IdentityPagePorts, after: IdentityTaskCursor | null = null) {
+  if (!ports.permitted() || (after !== null && !cursorSchema.safeParse(after).success)) return null;
+  try {
+    const parsed = workspaceSchema.safeParse(await ports.readWorkspace());
+    if (!parsed.success || !ports.permitted()) return null;
+    const w = parsed.data;
+    const first = pageSchema.safeParse(await ports.readPage(w.organizationId, after));
+    if (!first.success || (!after && !first.data.tasks.length) || !ports.permitted() ||
+        !same(w, await ports.readWorkspace())) return null;
+    const latest = pageSchema.safeParse(await ports.readPage(w.organizationId, after));
+    if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) ||
+        latest.data.tasks.some(t => Date.parse(t.expiresAt) <= Date.now()) ||
+        !ports.permitted() || !same(w, await ports.readWorkspace()) || !ports.permitted() ||
+        latest.data.tasks.some(t => Date.parse(t.expiresAt) <= Date.now())) return null;
+    return { workspace: pinWorkspace(w), tasks: latest.data.tasks, next: latest.data.next };
+  } catch { return null; }
+}
