@@ -3268,6 +3268,16 @@ export type Database = {
         }
         Returns: string
       }
+      confirm_attendance_v2_schedule_no_assignment: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_proof: string
+          p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
       confirm_attendance_v2_worker_binding_case: {
         Args: {
           p_case_id: string
@@ -4053,6 +4063,17 @@ export type Database = {
         }
         Returns: string
       }
+      propose_attendance_v2_schedule_no_assignment: {
+        Args: {
+          p_absence_pin: string
+          p_expected_previous?: string
+          p_grant_version: number
+          p_organization_id: string
+          p_reason: string
+          p_work_date: string
+        }
+        Returns: string
+      }
       propose_mcp_shift_change: {
         Args: {
           p_end: string
@@ -4268,6 +4289,10 @@ export type Database = {
         Returns: Json
       }
       read_attendance_v2_schedule_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_schedule_no_assignment_day: {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }

@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('notFound'); } }));
 vi.mock('./scheduleWorkbenchPorts', () => ({ scheduleWorkbenchPorts: { permitted: m.permitted } }));
 vi.mock('./scheduleWorkbench', () => ({
-  SCHEDULE_WORKBENCH: '/app/attendance-v2/admin/schedules', readScheduleWorkbench: m.read, sendScheduleAction: vi.fn(),
+  SCHEDULE_WORKBENCH: '/app/attendance-v2/admin/schedules', readScheduleWorkbench: m.read, sendScheduleAction: vi.fn(), sendScheduleAbsenceAction: vi.fn(),
 }));
 
 describe('schedule web entry', () => {
@@ -40,4 +40,16 @@ describe('schedule web entry', () => {
     expect(html).toContain('href="/app/shifts/manage"');
     expect(html).not.toContain('must-not-render');
   });
+  it('renders an explicit no-schedule human entry separately from missing shift rows', async () => {
+    m.read.mockResolvedValueOnce({ day:'2026-06-24',entries:[],absenceEntries:[{
+      view:{action:'propose-absence',workerLabel:'合成職員',officeLabel:'合成事業所',previous:null},
+      pin:{cardHash:'absence-private-pin',workspaceHash:'not-rendered',day:'2026-06-24'},
+    }]});
+    const html=renderToStaticMarkup(await ScheduleWorkbenchPage({searchParams:Promise.resolve({day:'2026-06-24'})}));
+    expect(html).toContain('予定なしの候補を作成');
+    expect(html).toContain('未登録と、人間確認済みの「予定なし」は区別');
+    expect(html).toContain('この日の勤務予定は未確定');
+    expect(html).not.toContain('absence-private-pin');
+  });
+
 });

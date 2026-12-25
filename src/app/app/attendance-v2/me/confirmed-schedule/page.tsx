@@ -25,7 +25,7 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
         <AppTextField type="month" name="month" label="対象月" defaultValue={selected.month} InputLabelProps={{ shrink: true }} required />
         <AppButton type="submit">対象月を開く</AppButton>
       </Stack>
-      {selected.dates.length === 0 && <Alert severity="info" role="status">この月に確定済みの勤務予定はありません。</Alert>}
+      {selected.dates.length === 0 && <Alert severity="info" role="status">この月の勤務予定に確定版は未登録です。「予定なし」の確定とは異なります。</Alert>}
       {selected.dates.map(d => <SectionCard key={d.day}>
         <Stack spacing={1}>
           <Typography component="h2" variant="subtitle1"><time dateTime={d.day}>{labelDay(d.day)}</time></Typography>
