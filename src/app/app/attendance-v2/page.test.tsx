@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -125,6 +125,17 @@ describe('V2 navigation entry render',()=>{
     expect(result).toContain('href="/app/attendance-v2/admin/ordinary-payroll-value"');
     expect(result).not.toContain('href="/app/attendance-v2/admin/ordinary-payroll-candidate"');
     expect(result).toContain('独立確認待ちの案件');
+  });
+  it('links only the admitted allocation-claim inbox, without a case ID or other payroll entry',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    const path='/app/attendance-v2/allocation-claims';
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,allocationClaims:true}});
+    const html=await renderEntry();
+    expect(html).toContain('href="'+path+'"');
+    expect(html).not.toContain('href="'+path+'/');
+    expect(html).not.toContain('href="/app/attendance-v2/admin/ordinary-payroll-candidate"');
+    fake.additional.mockResolvedValue(none);
+    await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
   });
   it('only links the authorized actual self route; never invents a comparison, export, or payroll link',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' });

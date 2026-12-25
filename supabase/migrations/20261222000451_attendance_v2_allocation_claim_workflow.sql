@@ -69,38 +69,49 @@ create function private.attendance_v2_allocation_claim_browser_proof(o private.a
  st jsonb,p_at timestamptz)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare g private.attendance_v2_privilege_events%rowtype;ig private.attendance_v2_privilege_events%rowtype;
- own_write private.attendance_v2_privilege_events%rowtype;own_issuer private.attendance_v2_privilege_events%rowtype;
+ submit_role private.attendance_v2_privilege_events%rowtype;submit_issuer private.attendance_v2_privilege_events%rowtype;
+ confirm_role private.attendance_v2_privilege_events%rowtype;confirm_issuer private.attendance_v2_privilege_events%rowtype;
  rel text;proof jsonb;submit_proof jsonb;expected int;locked int;today date:=(p_at at time zone 'Asia/Tokyo')::date;
 begin
- if st is null or not private.attendance_v2_privilege_session_at(p_at)
+ if st is null or private.attendance_v2_privilege_session_at(p_at) is distinct from true
   or not exists(select 1 from public.profiles p where p.id=auth.uid() and p.last_organization_id=o.organization_id and p.deleted_at is null) then return null;end if;
  rel:=case when st->>'operation'='payroll-allocation-view-own' then 'own' else 'other' end;
  g:=private.attendance_v2_allocation_claim_grant(o,st->>'operation',(st->>'grantVersion')::bigint,p_at);
  if g.version is null or g.holder_actor_id is distinct from auth.uid() then return null;end if;
  ig:=private.attendance_v2_privilege_current_event(g.basis_version,p_at);
  if ig.version is null or ig.kind is distinct from 'responsible' then return null;end if;
- if st->>'stage'='submit' then
-  own_write:=private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',o.submit_grant,p_at);
-  if own_write.version is null or own_write.holder_actor_id is distinct from auth.uid() then return null;end if;
-  own_issuer:=private.attendance_v2_privilege_current_event(own_write.basis_version,p_at);
-  if own_issuer.version is null or own_issuer.kind is distinct from 'responsible' then return null;end if;
+ if st->>'stage' in ('submit','confirm') then
+  submit_role:=private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',o.submit_grant,p_at);
+  confirm_role:=private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-confirm',o.confirm_grant,p_at);
+  if submit_role.version is null or confirm_role.version is null or
+   (submit_role.holder_actor_id,submit_role.holder_person_id,confirm_role.holder_actor_id,confirm_role.holder_person_id)
+   is distinct from (o.subject_actor_id,o.subject_person_id,o.confirmer_actor_id,o.confirmer_person_id) then return null;end if;
+  submit_issuer:=private.attendance_v2_privilege_current_event(submit_role.basis_version,p_at);
+  confirm_issuer:=private.attendance_v2_privilege_current_event(confirm_role.basis_version,p_at);
+  if submit_issuer.version is null or submit_issuer.kind is distinct from 'responsible'
+   or confirm_issuer.version is null or confirm_issuer.kind is distinct from 'responsible' then return null;end if;
  end if;
- select count(distinct q.actor)::integer into expected from unnest(array[auth.uid(),o.subject_actor_id,ig.holder_actor_id,own_issuer.holder_actor_id]) q(actor);
- perform 1 from auth.users u where u.id in(auth.uid(),o.subject_actor_id,ig.holder_actor_id,own_issuer.holder_actor_id)
+ -- Include both independent action actors and their respective issuers during a write.
+ select count(distinct q.actor)::integer into expected from unnest(array[auth.uid(),o.subject_actor_id,ig.holder_actor_id,
+   submit_role.holder_actor_id,submit_issuer.holder_actor_id,confirm_role.holder_actor_id,confirm_issuer.holder_actor_id]) q(actor);
+ perform 1 from auth.users u where u.id in(auth.uid(),o.subject_actor_id,ig.holder_actor_id,
+   submit_role.holder_actor_id,submit_issuer.holder_actor_id,confirm_role.holder_actor_id,confirm_issuer.holder_actor_id)
   and u.deleted_at is null and (u.banned_until is null or u.banned_until<=p_at) order by u.id for share;
  get diagnostics locked=row_count;if locked<>expected then return null;end if;
  perform 1 from public.organization_members m where m.organization_id=o.organization_id
-  and m.user_id in(auth.uid(),o.subject_actor_id,ig.holder_actor_id,own_issuer.holder_actor_id) order by m.user_id for share;
+  and m.user_id in(auth.uid(),o.subject_actor_id,ig.holder_actor_id,submit_role.holder_actor_id,submit_issuer.holder_actor_id,
+   confirm_role.holder_actor_id,confirm_issuer.holder_actor_id) order by m.user_id for share;
  get diagnostics locked=row_count;if locked<>expected then return null;end if;
  proof:=private.attendance_v2_privilege_read_candidate(o.organization_id,o.employer_id,g.version,o.worker_binding,
    st->>'operation',rel,o.work_date,o.work_date+1,o.mode_version,today);
  if proof is null or proof->'designationVersion' is distinct from to_jsonb(ig.version) then return null;end if;
  if st->>'stage'='submit' then
-  submit_proof:=private.attendance_v2_privilege_read_candidate(o.organization_id,o.employer_id,own_write.version,o.worker_binding,
+  submit_proof:=private.attendance_v2_privilege_read_candidate(o.organization_id,o.employer_id,submit_role.version,o.worker_binding,
     'payroll-allocation-submit-own','own',o.work_date,o.work_date+1,o.mode_version,today);
-  if submit_proof is null or submit_proof->'designationVersion' is distinct from to_jsonb(own_issuer.version) then return null;end if;
+  if submit_proof is null or submit_proof->'designationVersion' is distinct from to_jsonb(submit_issuer.version) then return null;end if;
  end if;
- return pg_catalog.jsonb_build_object('view',proof,'submit',submit_proof);
+ return pg_catalog.jsonb_build_object('view',proof,'submit',submit_proof,
+   'submitIssuer',submit_issuer.version,'confirmIssuer',confirm_issuer.version);
 exception when data_exception or serialization_failure or deadlock_detected then return null;
 end$$;
 
@@ -110,7 +121,7 @@ declare actor uuid:=auth.uid();o private.attendance_v2_allocation_claim_offers%r
  st jsonb;basis jsonb;proof jsonb;label text;t timestamptz;phase text;
 begin
  if pg_catalog.current_setting('transaction_isolation')<>'read committed' or actor is null or auth.role() is distinct from 'authenticated'
-   or auth.jwt()->>'client_id' is not null or not private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp())
+   or auth.jwt()->>'client_id' is not null or private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp()) is distinct from true
    or not exists(select 1 from public.profiles p where p.id=actor and p.last_organization_id=p_org and p.deleted_at is null) then return null;end if;
  select x.* into o from private.attendance_v2_allocation_claim_offers x where (x.organization_id,x.offer_id)=(p_org,p_offer);
  if not found then return null;end if;
@@ -120,7 +131,7 @@ begin
  else perform 1 from private.attendance_v2_identity_employers e where e.employer_id=o.employer_id for share;end if;
  if not found then return null;end if;
  perform 1 from private.attendance_v2_office_controls x where (x.organization_id,x.state_version,x.mode)=(p_org,o.mode_version,'formal') for share;
- if not found or not private.attendance_v2_privilege_lock_session() then return null;end if;
+ if not found or private.attendance_v2_privilege_lock_session() is distinct from true then return null;end if;
  perform 1 from public.profiles p where p.id=actor and p.last_organization_id=p_org and p.deleted_at is null for share;
  if not found then return null;end if;
  perform 1 from public.organizations p where p.id=p_org and p.deleted_at is null for share;
@@ -164,10 +175,10 @@ end$$;
 create function public.list_attendance_v2_allocation_claims(p_organization_id uuid,p_after uuid default null)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare actor uuid:=auth.uid();t timestamptz:=pg_catalog.clock_timestamp();o private.attendance_v2_allocation_claim_offers%rowtype;
- ids uuid[]:=array[]::uuid[];candidate_count integer:=0;selected_id uuid;v jsonb;card jsonb;cards jsonb:='[]'::jsonb;next_cursor uuid;
+ ids uuid[]:=array[]::uuid[];candidate_count integer:=0;overflow boolean:=false;selected_id uuid;v jsonb;card jsonb;cards jsonb:='[]'::jsonb;next_cursor uuid;
 begin
  if pg_catalog.current_setting('transaction_isolation')<>'read committed' or actor is null or auth.role() is distinct from 'authenticated'
-  or auth.jwt()->>'client_id' is not null or not private.attendance_v2_privilege_session_at(t)
+  or auth.jwt()->>'client_id' is not null or private.attendance_v2_privilege_session_at(t) is distinct from true
   or not exists(select 1 from public.profiles p where p.id=actor and p.last_organization_id=p_organization_id and p.deleted_at is null)
  then return '{"status":"denied"}'::jsonb;end if;
  if p_after is not null then
@@ -189,7 +200,7 @@ begin
        or (g.operation='payroll-allocation-read' and g.relation='other' and exists(select 1 from private.attendance_v2_allocation_claim_reviews q where q.offer_id=x.offer_id and q.decision='confirmed'))))
    order by x.offer_id limit 101 loop
   candidate_count:=candidate_count+1;
-  if candidate_count>100 then return '{"status":"denied"}'::jsonb;end if;
+  if candidate_count>100 then overflow:=true;exit;end if;
   if private.attendance_v2_allocation_claim_actor_state(o,t) is not null then ids:=array_append(ids,o.offer_id);end if;
  end loop;
  -- Deterministic employer lock order even when multiple subjects are in queue.
@@ -208,7 +219,7 @@ begin
   if v is null or (v-'status'-'operand'-'actionId'-'canReauthenticateWithPassword') is distinct from card then return '{"status":"denied"}'::jsonb;end if;
  end loop;
  if next_cursor is not null and private.attendance_v2_allocation_claim_case(p_organization_id,selected_id,false) is null then return '{"status":"denied"}'::jsonb;end if;
- if cards='[]'::jsonb or not private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp())
+ if (overflow and next_cursor is null) or cards='[]'::jsonb or private.attendance_v2_privilege_session_at(pg_catalog.clock_timestamp()) is distinct from true
   or not exists(select 1 from public.profiles p where p.id=actor and p.last_organization_id=p_organization_id and p.deleted_at is null)
   or exists(select 1 from jsonb_array_elements(cards) c(v) where (c.v->>'expiresAt')::timestamptz<=pg_catalog.clock_timestamp())
  then return '{"status":"denied"}'::jsonb;end if;
@@ -235,7 +246,7 @@ begin
    or view0->'canReauthenticateWithPassword' is distinct from 'true'::jsonb then return '{"status":"held"}'::jsonb;end if;
  select * into strict o from private.attendance_v2_allocation_claim_offers x where (x.organization_id,x.offer_id)=(p_organization_id,p_case_id);
  if p_stage='submit' and private.attendance_v2_allocation_operand(o.valuation_unit,p_operand) is distinct from true then return '{"status":"held"}'::jsonb;end if;
- if not private.consume_attendance_v2_bound_reauth('attendance_v2_privilege_decision',p_organization_id,p_case_id,null,p_action_id,p_reauth_token)
+ if private.consume_attendance_v2_bound_reauth('attendance_v2_privilege_decision',p_organization_id,p_case_id,null,p_action_id,p_reauth_token) is distinct from true
  then return '{"status":"held"}'::jsonb;end if;
  if private.attendance_v2_allocation_claim_case(p_organization_id,p_case_id,true) is distinct from view0 then raise check_violation;end if;
  t:=pg_catalog.clock_timestamp();

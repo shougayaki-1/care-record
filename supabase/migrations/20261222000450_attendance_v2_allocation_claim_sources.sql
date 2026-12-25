@@ -164,8 +164,8 @@ begin
    or (g.holder_actor_id=o.subject_actor_id) is distinct from (rel='own')
    or g.scope_from>o.work_date or g.scope_until<=o.work_date
    or private.attendance_v2_ordinary_grant_provenance(g.version,p_at) is distinct from true
-   or not private.attendance_v2_privilege_actor_is_current(g.employer_id,g.holder_staff_id,g.holder_actor_id,g.holder_person_id,
-     g.holder_account_version,g.holder_authority_version,g.holder_incident_version,p_at)
+   or private.attendance_v2_privilege_actor_is_current(g.employer_id,g.holder_staff_id,g.holder_actor_id,g.holder_person_id,
+     g.holder_account_version,g.holder_authority_version,g.holder_incident_version,p_at) is distinct from true
    or private.attendance_v2_ordinary_active_member(o.organization_id,g.holder_actor_id,p_at) is distinct from true
    or private.attendance_v2_ordinary_active_member(o.organization_id,o.subject_actor_id,p_at) is distinct from true
    or (select count(*) from private.attendance_v2_privilege_events e where
@@ -190,8 +190,8 @@ returns boolean language sql stable security invoker set search_path='' as $$
       or (v.employer_id,v.worker_id,v.occurrence_id,v.economic_key)=(o.employer_id,o.worker_id,o.occurrence_id,o.economic_key)
       or (v.employer_id,v.worker_id,v.report_id,v.economic_key)=(o.employer_id,o.worker_id,o.report_id,o.economic_key)))
   else exists(select 1 from private.attendance_v2_allocation_claim_offers v where v.offer_id=o.previous_id
-    and (v.organization_id,v.employer_id,v.office_id,v.worker_id,v.contract_id,v.work_date,v.occurrence_id,v.economic_key,v.economic_claim_id,v.report_id)
-    =(o.organization_id,o.employer_id,o.office_id,o.worker_id,o.contract_id,o.work_date,o.occurrence_id,o.economic_key,o.economic_claim_id,o.report_id)
+    and (v.organization_id,v.employer_id,v.office_id,v.worker_id,v.subject_person_id,v.contract_id,v.work_date,v.occurrence_id,v.economic_key,v.economic_claim_id,v.report_id)
+    =(o.organization_id,o.employer_id,o.office_id,o.worker_id,o.subject_person_id,o.contract_id,o.work_date,o.occurrence_id,o.economic_key,o.economic_claim_id,o.report_id)
     and not exists(select 1 from private.attendance_v2_allocation_claim_offers n where n.previous_id=v.offer_id)) end
 $$;
 
@@ -246,7 +246,8 @@ begin
  o.basis_pin:=private.attendance_v2_month_close_hash(basis);
  a:=private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',p_submit_grant,t);
  c:=private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-confirm',p_confirm_grant,t);
- if a.version is null or c.version is null or a.holder_actor_id=c.holder_actor_id or a.holder_person_id=c.holder_person_id then return null;end if;
+ if a.version is null or c.version is null or (a.holder_actor_id,a.holder_person_id) is distinct from (o.subject_actor_id,o.subject_person_id)
+  or a.holder_actor_id=c.holder_actor_id or a.holder_person_id=c.holder_person_id then return null;end if;
  t:=pg_catalog.clock_timestamp();
  if p_submit_until<=t or private.attendance_v2_allocation_claim_basis(o,t) is distinct from basis
    or private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',p_submit_grant,t) is distinct from a
