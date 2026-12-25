@@ -18,7 +18,7 @@ const span = z.object({ startSecond: second, endSecond: second }).strict();
 const evidence = span.extend({ reference: key, kind: z.enum(['confirmed-attendance','confirmed-task','confirmed-break']) }).strict();
 const duty = z.object({ dutyId: key, dutyVersion: key, span, evidence: z.array(evidence).min(1).max(128) }).strict();
 const actualDay = z.object({ workDate: date, sourcePin: pin,
-  sourceKind: z.enum(['manual','confirmed-nonwork']), workedSeconds: second.nonnegative(), explicitNonwork: z.boolean(),
+  sourceKind: z.enum(['manual','confirmed-nonwork','visit-duty','visit-duty-nonwork']), workedSeconds: second.nonnegative(), explicitNonwork: z.boolean(),
   duties: z.array(duty).max(16) }).strict();
 const externalDay = z.object({ workDate: date, sourcePin: pin, kind: z.enum(['no-external-work','intervals']) }).strict();
 
@@ -165,10 +165,10 @@ export function calculateOrdinaryCandidate(f:OrdinaryCalculationFrame):OrdinaryC
   for(const day of f.actualDays){
     const at=midnight(day.workDate)!;
     if(day.explicitNonwork){
-      if(day.duties.length||day.workedSeconds!==0||day.sourceKind!=='confirmed-nonwork')return hold('actual');
+      if(day.duties.length||day.workedSeconds!==0||!['confirmed-nonwork','visit-duty-nonwork'].includes(day.sourceKind))return hold('actual');
       continue;
     }
-    if(day.sourceKind!=='manual'||day.duties.length===0||day.workedSeconds<=0)return hold('actual');
+    if(!['manual','visit-duty'].includes(day.sourceKind)||day.duties.length===0||day.workedSeconds<=0)return hold('actual');
     let worked=0;
     for(const d of day.duties){
       if(seen.has(d.dutyId)||!validSpan(d.span)||d.span.startSecond<at||d.span.endSecond>at+DAY)return hold('boundary');

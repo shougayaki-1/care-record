@@ -71,6 +71,19 @@ describe('ordinary candidate from complete approved sources',()=>{
     expect(r.ordinaryOvertime.seconds).toBe(r.daily.seconds+r.additionalWeekly.seconds);
     expect(r.monthlyOver60.intervals[0].startSecond).toBeGreaterThan(r.ordinaryOvertime.intervals[0].startSecond);
   });
+  it('a verified visit duty uses the same exact interval calculation as manual and explicit visit nonwork stays distinct',()=>{
+    const f=fixture(); work(f,'2026-06-01',8,10);
+    const prior=calculateOrdinaryCandidate(f);
+    f.actualDays.find(d=>d.workDate==='2026-06-01')!.sourceKind='visit-duty';
+    f.actualDays.find(d=>d.workDate==='2026-06-02')!.sourceKind='visit-duty-nonwork';
+    expect(ordinaryCalculationFrameSchema.safeParse(f).success).toBe(true);
+    expect(calculateOrdinaryCandidate(f)).toEqual(prior);
+    f.actualDays.find(d=>d.workDate==='2026-06-01')!.sourceKind='visit-duty-nonwork';
+    expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'actual'});
+    f.actualDays.find(d=>d.workDate==='2026-06-01')!.sourceKind='visit-duty';
+    f.actualDays.find(d=>d.workDate==='2026-06-02')!.sourceKind='visit-duty';
+    expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'actual'});
+  });
   it('missing confirmed nonwork and external authority are not zero',()=>{
     const f=fixture();f.actualDays.pop();expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'coverage'});
     const g=fixture();g.externalDays[0].kind='intervals';expect(calculateOrdinaryCandidate(g)).toMatchObject({status:'held',reason:'external'});
