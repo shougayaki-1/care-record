@@ -34,22 +34,25 @@ select ok((select count(*)=8 and bool_and(not p.prosecdef and not exists(select 
   'attendance_v2_capture_manual_revision','attendance_v2_capture_nonwork_confirmation','attendance_v2_capture_nonwork_withdrawal',
   'attendance_v2_capture_visit_declaration','attendance_v2_capture_visit_review')),
   'all capture functions are non-definer and no runtime role can invoke them directly');
-select results_eq($$select c.relname::text from pg_catalog.pg_trigger t
-  join pg_catalog.pg_class c on c.oid=t.tgrelid join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+-- Catalog name columns use a system collation; compare exact finite sets
+-- inside one query rather than pgTAP's cross-cursor record comparison.
+select ok((select count(*)=7 and bool_and(c.relname::text in (
+  'attendance_v2_manual_initial_reviews','attendance_v2_manual_initial_submissions',
+  'attendance_v2_manual_revision_events','attendance_v2_nonwork_confirmations','attendance_v2_nonwork_withdrawals',
+  'attendance_v2_visit_duty_declarations','attendance_v2_visit_duty_reviews'))
+  from pg_catalog.pg_trigger t join pg_catalog.pg_class c on c.oid=t.tgrelid
+  join pg_catalog.pg_namespace n on n.oid=c.relnamespace
   where t.tgname='attendance_v2_capture_actual_change' and n.nspname='private'
-    and t.tgtype=5 and t.tgenabled='O' order by c.relname$$,
-  $$values ('attendance_v2_manual_initial_reviews'::text),('attendance_v2_manual_initial_submissions'),
-  ('attendance_v2_manual_revision_events'),('attendance_v2_nonwork_confirmations'),('attendance_v2_nonwork_withdrawals'),
-  ('attendance_v2_visit_duty_declarations'),('attendance_v2_visit_duty_reviews')$$,
+    and t.tgtype=5 and t.tgenabled='O'),
   'exact seven immutable native AFTER INSERT row sources');
 select ok(not exists(select 1 from pg_catalog.pg_trigger t join pg_catalog.pg_class c on c.oid=t.tgrelid
   join pg_catalog.pg_namespace n on n.oid=c.relnamespace where t.tgname='attendance_v2_capture_actual_change'
   and n.nspname<>'private'),'no V1/public trigger');
-select results_eq($$select a.attname::text from pg_catalog.pg_attribute a
-  where a.attrelid='private.attendance_v2_actual_change_receipts'::regclass and a.attnum>0 and not a.attisdropped
-  order by a.attnum$$,
-  $$values ('source_kind'::text),('source_key'),('organization_id'),('employer_id'),('office_id'),
-  ('worker_id'),('work_date'),('mode_version'),('captured_at')$$,
+select ok((select count(*)=9 and bool_and((a.attnum,a.attname::text) in (
+  (1,'source_kind'),(2,'source_key'),(3,'organization_id'),(4,'employer_id'),(5,'office_id'),
+  (6,'worker_id'),(7,'work_date'),(8,'mode_version'),(9,'captured_at')))
+  from pg_catalog.pg_attribute a
+  where a.attrelid='private.attendance_v2_actual_change_receipts'::regclass and a.attnum>0 and not a.attisdropped),
   'only opaque source key, exact canonical scope, day, mode and capture time');
 select is((select count(*) from private.attendance_v2_actual_change_receipts r
   where r.organization_id=(select org from capture_test_ids)),0::bigint,'no implicit receipt for unobserved fixture');
