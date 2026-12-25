@@ -253,7 +253,9 @@
       "dots/integrate-care-record-agent2-20261222": false,
       "dots/issue-512-statistics-read-retry": false,
       "dots/integrate-care-record-ui-recovery-20261223": false,
-      "dots/integrate-v2-month-review-workbenches": false
+      "dots/integrate-v2-month-review-workbenches": false,
+      "dots/ordinary-payroll-workbench-320-323": false,
+      "dots/integrate-section11-ordered-20261225": false
     }
   }
 }
