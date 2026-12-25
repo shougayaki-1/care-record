@@ -10,6 +10,8 @@ create function private.attendance_v2_manual_independent_review_binding_matches(
   select coalesce(
     s.revision is not null and p_at is not null and pg_catalog.isfinite(p_at)
     and s.binding_version<>p_binding
+    and exists(select 1 from private.attendance_v2_manual_initial_submissions original
+      where original.revision=s.revision and original is not distinct from s)
     and private.attendance_v2_privilege_binding_is_current(s.binding_version,p_at)
     and private.attendance_v2_independent_worker_binding_current(p_binding,p_at)
     and private.attendance_v2_manual_binding_equivalent(s.binding_version,p_binding)

@@ -31,7 +31,7 @@ select is(private.attendance_v2_manual_independent_review_binding_matches(
   jsonb_populate_record(null::private.attendance_v2_manual_initial_submissions,'{"revision":1,"binding_version":1}'),2,clock_timestamp()),
   false,'arbitrary versions do not create current independent identity');
 select ok(pg_catalog.pg_get_functiondef('private.attendance_v2_manual_independent_review_binding_matches(private.attendance_v2_manual_initial_submissions,bigint,timestamptz)'::regprocedure)
-  like '%attendance_v2_privilege_binding_is_current(s.binding_version,p_at)%attendance_v2_independent_worker_binding_current(p_binding,p_at)%attendance_v2_manual_binding_equivalent(s.binding_version,p_binding)%attendance_v2_manual_initial_origin(s)%'
+  like '%original.revision=s.revision and original is not distinct from s%attendance_v2_privilege_binding_is_current(s.binding_version,p_at)%attendance_v2_independent_worker_binding_current(p_binding,p_at)%attendance_v2_manual_binding_equivalent(s.binding_version,p_binding)%attendance_v2_manual_initial_origin(s)%'
   and pg_catalog.pg_get_functiondef('private.attendance_v2_manual_independent_review_binding_matches(private.attendance_v2_manual_initial_submissions,bigint,timestamptz)'::regprocedure)
   like '%s.work_date>=greatest(a.valid_from,b.valid_from)%s.work_date<least(a.valid_until,b.valid_until)%c.worker_actor_id,c.worker_person_id%c.assignment_version,c.employment_version,c.mode_version,c.action%',
   'both current exact binding lineages, original evidence and actual day scope are mandatory');

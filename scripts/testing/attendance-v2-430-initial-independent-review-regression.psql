@@ -28,6 +28,10 @@ begin
     then raise exception 'genuine phase or exact bridge did not hold'; end if;
   -- Exact same original immutable receipt: altered semantic fields may not
   -- obtain the new path. The original same-binding path is not called here.
+  changed:=s;changed.revision:=0;
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'invented source revision';end if;
+  changed:=s;changed.receipt_id:=gen_random_uuid();
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'invented receipt';end if;
   changed:=s;changed.organization_id:=gen_random_uuid();
   if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'cross-org';end if;
   changed:=s;changed.office_id:=gen_random_uuid();
