@@ -179,6 +179,18 @@ describe('salary candidate reader observation boundaries',()=>{
     expect(output).not.toContain('duty:');expect(output).not.toContain('stackingGroup');
     expect(current).toMatchObject({workedSeconds:52*3600,holidayNightSeconds:2*3600});
   });
+  it('only mints the internal shared-surface receipt after the final exact session check',async()=>{
+    const p=ports(),r=ordinaryPayrollCandidateReader(p);
+    const got=await r.readReceipt(caseId);
+    expect(got).toMatchObject({view:{status:'candidate',formalPayroll:false},deadline:Date.parse(expiresAt)});
+    expect(got?.workspace).toMatch(/^[0-9a-f]{64}$/u);
+    expect(got?.view).not.toHaveProperty('workspace');
+    expect(got?.view).not.toHaveProperty('deadline');
+    expect(p.read.mock.calls).toEqual([[organizationId,caseId],[organizationId,caseId]]);
+    const q=ports();
+    q.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace).mockResolvedValueOnce({...workspace,sessionId:caseId});
+    expect(await ordinaryPayrollCandidateReader(q).readReceipt(caseId)).toBeNull();
+  });
   it('drops any stale monetary pin, amount input, authoritative denial or actor change at final read',async()=>{
     for(const second of [{...ready(),valuePin:'b'.repeat(64)},ready(workedFrame(),{...money(),hourlyYen:'1601'}),ready(workedFrame(),{...money(),sourceFamily:'visit-included'}),{status:'denied'}]){
       const p=ports();p.read.mockResolvedValueOnce(ready()).mockResolvedValueOnce(second);
