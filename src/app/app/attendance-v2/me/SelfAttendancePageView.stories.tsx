@@ -89,3 +89,18 @@ export const SelfSourceNotYetAttested: Story = {
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
   },
 };
+
+
+export const SameMonthVerifiedNavigation: Story = {
+  name: '同じ月の本人確認入口',
+  args: { page: { state: 'visible', month, verifiedMonthEntry: true,
+    view: { state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
+      attendance: { state: 'unavailable' }, upcoming: [], applications: [] } } },
+  play: async ({ canvasElement }) => {
+    const nav = within(within(canvasElement).getByRole('navigation', { name: 'この月の本人確認' }));
+    await expect(nav.getByRole('link',{name:'確認済み実働を開く'})).toHaveAttribute('href','/app/attendance-v2/me/actuals?month=2026-12');
+    await expect(nav.getByRole('link',{name:'確定済み勤務予定を開く'})).toHaveAttribute('href','/app/attendance-v2/me/confirmed-schedule?month=2026-12');
+    await expect(nav.getByRole('link',{name:'個人の休日暦を開く'})).toHaveAttribute('href','/app/attendance-v2/me/holiday-calendar?month=2026-12');
+    await expect(nav.getByRole('link',{name:'月締めの状態を開く'})).toHaveAttribute('href','/app/attendance-v2/me/month-closure?month=2026-12');
+  },
+};

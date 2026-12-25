@@ -43,6 +43,7 @@ export type SelfAttendancePageReads = Readonly<{
   readScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<ScopedSnapshot | null>;
   recheckScopedPeriod: (binding: CurrentSelfAttendanceScope, period: Request['period']) => Promise<CurrentReceipt | null>;
   readScopedActualSourceDay?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<AttendanceV2ActualSourceDayResult | null>;
+  readScopedVerifiedMonthEntry?: (binding: CurrentSelfAttendanceScope, month: string) => Promise<boolean>;
   readScopedManualDayEntry?: (binding: CurrentSelfAttendanceScope, workDate: string) => Promise<'ready' | 'submitted' | null>;
 }>;
 
@@ -59,7 +60,7 @@ export type SelfSourceDayDisplay = Readonly<{ state: 'choose' }> | Readonly<{
 
 export type SelfAttendancePageResult =
   | Readonly<{ state: 'unavailable' }>
-  | Readonly<{ state: 'visible'; month: SelfAttendanceMonth; view: VisibleView; sourceDay?: SelfSourceDayDisplay }>;
+  | Readonly<{ state: 'visible'; month: SelfAttendanceMonth; view: VisibleView; sourceDay?: SelfSourceDayDisplay; verifiedMonthEntry?: true }>;
 
 const unavailable = { state: 'unavailable' } as const;
 
@@ -142,6 +143,13 @@ export async function readSelfAttendancePage(
       sourceDay = { state: 'choose' };
     }
 
+    // The separate verified-month admission only controls navigation, not
+    // totals or this page's admission. Failure must not block existing business.
+    let verifiedMonthEntry = false;
+    if (reads.readScopedVerifiedMonthEntry) {
+      try { verifiedMonthEntry = await reads.readScopedVerifiedMonthEntry(binding, month.month) === true; }
+      catch { /* No navigation on missing evidence. */ }
+    }
     // Do not return a view after a scope, feature, permission, or source-head change.
     const receipt = await reads.recheckScopedPeriod(binding, period);
     if (!receipt || !sameBinding(receipt.binding, binding) || !samePeriod(receipt.period, period) ||
@@ -166,7 +174,8 @@ export async function readSelfAttendancePage(
     const safeView: ReadyWithoutFormalTotals = view.attendance.state === 'current'
       ? { ...view, attendance: { state: 'unavailable' }, requiredApprovalsUnverified: true }
       : { ...view, attendance: view.attendance };
-    return { state: 'visible', month, view: safeView, ...(sourceDay ? { sourceDay } : {}) };
+    return { state: 'visible', month, view: safeView, ...(sourceDay ? { sourceDay } : {}),
+      ...(verifiedMonthEntry ? { verifiedMonthEntry: true as const } : {}) };
   } catch {
     return unavailable;
   }

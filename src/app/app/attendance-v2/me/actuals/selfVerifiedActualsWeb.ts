@@ -43,6 +43,25 @@ export async function readSelfVerifiedActualsEntry(
   }
 }
 
+/** Same-month navigation only. Reuse this exact admission for the four
+ * existing self-read destinations; never prefetch their personal data. */
+export async function readSelfVerifiedMonthEntry(
+  month: string,
+  ports: Pick<SelfVerifiedActualsPorts, 'permitted' | 'readWorkspace' | 'readAdmission'>,
+): Promise<boolean> {
+  if (!ports.permitted() || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/u.test(month) || month > '9999-11') return false;
+  try {
+    const workspace = await ports.readWorkspace();
+    if (!workspace?.sessionId || !ports.permitted()) return false;
+    const first = parseAdmission(await ports.readAdmission(workspace.organizationId, month + '-01'));
+    if (!first || first.month !== month || !ports.permitted() ||
+        !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return false;
+    const latest = parseAdmission(await ports.readAdmission(workspace.organizationId, month + '-01'));
+    return sameAdmission(first, latest) && ports.permitted() &&
+      sameWorkspace(workspace, await ports.readWorkspace()) && ports.permitted();
+  } catch { return false; }
+}
+
 export async function readSelfVerifiedActualsPage(
   search: Readonly<Record<string, string | string[] | undefined>>, now: Date, ports: SelfVerifiedActualsPorts,
 ) {

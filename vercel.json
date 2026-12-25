@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-306-self-month-hub-20261225": false,
       "dots/integrate-attendance-602-603-20261225": false,
       "dots/issue-303-variable-allocation-value-20261225": false,
       "dots/integrate-attendance-598-600-601-20261225": false,

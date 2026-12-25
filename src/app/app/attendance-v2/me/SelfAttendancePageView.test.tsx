@@ -139,3 +139,41 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     }
   });
 });
+
+
+describe('same-month verified routes (#306)', () => {
+  it('only displays fixed, same-month links after positive separate admission', async () => {
+    const probe = vi.fn(async () => true);
+    const deps = reads({readScopedVerifiedMonthEntry: probe});
+    const page = await readSelfAttendancePage('2027-01', now, deps);
+    expect(probe).toHaveBeenCalledExactlyOnceWith(binding, '2027-01');
+    expect(deps.recheckScopedPeriod).toHaveBeenCalledAfter(probe);
+    if (page.state !== 'visible') throw new Error('expected visible');
+    render(<SelfAttendancePageView page={page} />);
+    const nav = within(screen.getByRole('navigation', {name:'この月の本人確認'}));
+    expect(nav.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+      'actuals','confirmed-schedule','holiday-calendar','month-closure',
+    ].map(route => '/app/attendance-v2/me/'+route+'?month=2027-01'));
+    expect(JSON.stringify(page)).not.toContain(binding.actorId);
+    expect(nav.queryByRole('link',{name:/給与|他の職員|設定/})).toBeNull();
+  });
+  it('hides links on unavailable independent admission, without deleting ordinary monthly view',async()=>{
+    for (const probe of [async()=>false, async()=>{throw Error('read unavailable');}]) {
+      const page=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe}));
+      if(page.state!=='visible')throw Error('ordinary view must remain');
+      render(<SelfAttendancePageView page={page}/>);
+      expect(screen.getByRole('heading',{name:'マイ勤怠'})).toBeTruthy();
+      expect(screen.queryByRole('navigation',{name:'この月の本人確認'})).toBeNull();
+      cleanup();
+    }
+  });
+  it('does not render a previously admitted navigation after self receipt changes or month data cannot be read',async()=>{
+    const probe=vi.fn(async()=>true);
+    expect(await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,recheckScopedPeriod:async()=>null}))).toEqual({state:'unavailable'});
+    probe.mockClear();
+    const page=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}));
+    expect(page).toMatchObject({state:'visible',view:{state:'failed'}});
+    expect(page).not.toHaveProperty('verifiedMonthEntry');
+    expect(probe).not.toHaveBeenCalled();
+  });
+});
