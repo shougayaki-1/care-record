@@ -44,18 +44,39 @@ create table private.attendance_v2_allocation_value_materials (
 );
 create table private.attendance_v2_allocation_value_proposals (
  offer_id uuid primary key references private.attendance_v2_allocation_value_offers,
- actor_id uuid not null,person_id uuid not null,grant_version bigint not null,proposed_at timestamptz not null
+ actor_id uuid not null,person_id uuid not null,grant_version bigint not null,action_ref uuid not null unique,
+ session_id text not null check(length(session_id)>0),audit_id uuid not null unique,proposed_at timestamptz not null
 );
 create table private.attendance_v2_allocation_value_confirmations (
  offer_id uuid primary key references private.attendance_v2_allocation_value_proposals,
- actor_id uuid not null,person_id uuid not null,grant_version bigint not null,confirmed_at timestamptz not null
+ actor_id uuid not null,person_id uuid not null,grant_version bigint not null,action_ref uuid not null unique,
+ session_id text not null check(length(session_id)>0),audit_id uuid not null unique,confirmed_at timestamptz not null
 );
 create table private.attendance_v2_allocation_value_withdrawals (
  offer_id uuid primary key references private.attendance_v2_allocation_value_offers,
  basis_id uuid not null unique,withdrawn_at timestamptz not null
 );
+-- Each variable-reading authority is a separate protected original. A reader
+-- may be handed off to a newly granted person without rewriting the policy's
+-- historical proposal/confirmation. Existing fixed-only grants never imply it.
+create table private.attendance_v2_allocation_value_reader_authorities (
+ authority_id uuid primary key default pg_catalog.gen_random_uuid(),
+ offer_id uuid not null references private.attendance_v2_allocation_value_offers,
+ purpose text not null check(purpose in ('policy-read','candidate-read')),
+ primary_grant bigint not null references private.attendance_v2_privilege_events(version),
+ allocation_grant bigint references private.attendance_v2_privilege_events(version),
+ holder_actor uuid not null,holder_person uuid not null,
+ basis_id uuid not null unique,independent_basis_id uuid not null unique,
+ fingerprint text not null unique check(fingerprint~'^[a-f0-9]{64}$'),recorded_at timestamptz not null,
+ check((purpose='candidate-read')=(allocation_grant is not null)),check(basis_id<>independent_basis_id),
+ unique nulls not distinct(offer_id,purpose,primary_grant,allocation_grant)
+);
+create table private.attendance_v2_allocation_value_reader_withdrawals (
+ authority_id uuid primary key references private.attendance_v2_allocation_value_reader_authorities,
+ basis_id uuid not null unique,withdrawn_at timestamptz not null
+);
 do $$declare t text;begin
- foreach t in array array['offers','materials','proposals','confirmations','withdrawals'] loop
+ foreach t in array array['offers','materials','proposals','confirmations','withdrawals','reader_authorities','reader_withdrawals'] loop
   t:='attendance_v2_allocation_value_'||t;
   execute pg_catalog.format('alter table private.%I enable row level security',t);
   execute pg_catalog.format('alter table private.%I force row level security',t);
@@ -134,7 +155,7 @@ create function private.attendance_v2_allocation_value_grant(o private.attendanc
 returns private.attendance_v2_privilege_events language plpgsql volatile security invoker set search_path='' as $$
 declare g private.attendance_v2_privilege_events%rowtype;i private.attendance_v2_privilege_events%rowtype;
 begin
- if p_purpose is null or p_purpose not in ('payroll-ordinary-value-propose','payroll-ordinary-value-confirm','payroll-ordinary-value-read')
+ if p_purpose is null or p_purpose not in ('payroll-ordinary-value-propose','payroll-ordinary-value-confirm','payroll-ordinary-value-read','payroll-ordinary-candidate-read')
   or private.attendance_v2_q11_binding_for_purpose(o.payroll_binding,p_purpose,p_at) is distinct from true then return null;end if;
  g:=private.attendance_v2_privilege_current_event(p_grant,p_at);
  if g.version is null or g.version is distinct from p_grant
@@ -221,6 +242,8 @@ begin
  o.source_id:=p_src;o.source_fingerprint:=p_fingerprint;o.policy_basis_id:=p_policy;o.independent_basis_id:=p_independent;o.authority_basis_id:=p_authority;
  o.previous_id:=p_previous;o.proposer_grant:=p_proposer;o.confirmer_grant:=p_confirmer;
  t:=pg_catalog.clock_timestamp();
+ if exists(select 1 from private.attendance_v2_allocation_value_reader_authorities x
+   where x.basis_id in(p_src,p_policy,p_independent,p_authority) or x.independent_basis_id in(p_src,p_policy,p_independent,p_authority)) then return null;end if;
  if p_expires<=t or p_expires>t+interval '30 minutes' or private.attendance_v2_allocation_value_available(o) is distinct from true then return null;end if;
  basis:=private.attendance_v2_allocation_value_basis(o,t);
  if basis is null then return null;end if;
@@ -267,10 +290,122 @@ begin
 exception when data_exception or integrity_constraint_violation or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return false;
 end$$;
 
+-- Candidate scope also independently proves the non-payroll allocation
+-- reader grant. It is not authority to present policy internals by itself.
+create function private.attendance_v2_allocation_value_claim_read_grant(o private.attendance_v2_allocation_value_offers,p_grant bigint,p_at timestamptz)
+returns private.attendance_v2_privilege_events language plpgsql volatile security invoker set search_path='' as $$
+declare g private.attendance_v2_privilege_events%rowtype;i private.attendance_v2_privilege_events%rowtype;
+begin
+ if private.attendance_v2_q11_binding_for_purpose(o.worker_binding,'payroll-allocation-read',p_at) is distinct from true then return null;end if;
+ g:=private.attendance_v2_privilege_current_event(p_grant,p_at);
+ if g.version is null or g.version is distinct from p_grant or
+  (g.organization_id,g.employer_id,g.binding_version,g.mode_version,g.kind,g.operation,g.relation,g.subject_person_id) is distinct from
+   (o.organization_id,o.employer_id,o.worker_binding,o.mode_version,'grant','payroll-allocation-read','other',o.subject_person_id)
+  or g.holder_actor_id=o.subject_actor_id or g.holder_person_id=o.subject_person_id
+  or g.scope_from>o.period_from or g.scope_until<o.period_until
+  or private.attendance_v2_ordinary_grant_provenance(g.version,p_at) is distinct from true
+  or private.attendance_v2_privilege_actor_is_current(g.employer_id,g.holder_staff_id,g.holder_actor_id,g.holder_person_id,
+   g.holder_account_version,g.holder_authority_version,g.holder_incident_version,p_at) is distinct from true
+  or private.attendance_v2_ordinary_active_member(o.organization_id,g.holder_actor_id,p_at) is distinct from true
+  or (select count(*) from private.attendance_v2_privilege_events e where
+    (e.organization_id,e.employer_id,e.binding_version,e.holder_actor_id,e.operation,e.relation)=
+      (o.organization_id,o.employer_id,o.worker_binding,g.holder_actor_id,'payroll-allocation-read','other')
+    and e.scope_from<=o.period_from and e.scope_until>=o.period_until
+    and (private.attendance_v2_privilege_current_event(e.version,p_at)).version=e.version)<>1 then return null;end if;
+ i:=private.attendance_v2_privilege_current_event(g.basis_version,p_at);
+ if i.version is null or i.kind is distinct from 'responsible'
+  or (i.organization_id,i.employer_id,i.holder_person_id) is distinct from (o.organization_id,o.employer_id,g.issued_by_person_id)
+  or (private.attendance_v2_office_grant_issuer(o.organization_id,o.office_id,i.holder_actor_id,p_at)).version is distinct from g.basis_version
+  or private.attendance_v2_ordinary_active_member(o.organization_id,i.holder_actor_id,p_at) is distinct from true then return null;end if;
+ return g;
+exception when data_exception or serialization_failure or deadlock_detected then return null;
+end$$;
+
+create function private.admit_attendance_v2_allocation_value_reader(p_org uuid,p_offer uuid,p_purpose text,p_primary bigint,p_allocation bigint,
+ p_basis uuid,p_independent uuid,p_fingerprint text)
+returns uuid language plpgsql volatile security invoker set search_path='' as $$
+declare o private.attendance_v2_allocation_value_offers%rowtype;g private.attendance_v2_privilege_events%rowtype;
+ h private.attendance_v2_privilege_events%rowtype;op text;basis jsonb;t timestamptz;v_id uuid;
+begin
+ if pg_catalog.current_setting('transaction_isolation')<>'read committed' or p_purpose is null or p_purpose not in ('policy-read','candidate-read')
+  or (p_allocation is not null) is distinct from (p_purpose='candidate-read') or p_basis is null or p_independent is null or p_basis=p_independent
+  or not coalesce(p_fingerprint~'^[a-f0-9]{64}$',false) then return null;end if;
+ select x.* into strict o from private.attendance_v2_allocation_value_offers x where (x.organization_id,x.offer_id)=(p_org,p_offer);
+ perform 1 from private.attendance_v2_identity_employers e where e.employer_id=o.employer_id for update;
+ if not found then return null;end if;
+ if private.attendance_v2_allocation_value_open(o) is distinct from true
+  or exists(select 1 from private.attendance_v2_allocation_value_materials x where x.evidence_id in(p_basis,p_independent))
+  or exists(select 1 from private.attendance_v2_allocation_value_reader_authorities x
+    where x.basis_id in(p_basis,p_independent) or x.independent_basis_id in(p_basis,p_independent)) then return null;end if;
+ t:=pg_catalog.clock_timestamp();basis:=private.attendance_v2_allocation_value_basis(o,t);
+ if basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin then return null;end if;
+ op:=case when p_purpose='policy-read' then 'payroll-ordinary-value-read' else 'payroll-ordinary-candidate-read' end;
+ g:=private.attendance_v2_allocation_value_grant(o,op,p_primary,pg_catalog.clock_timestamp());
+ if g.version is null then return null;end if;
+ if p_purpose='candidate-read' then
+  h:=private.attendance_v2_allocation_value_claim_read_grant(o,p_allocation,pg_catalog.clock_timestamp());
+  if h.version is null or (h.holder_actor_id,h.holder_person_id) is distinct from (g.holder_actor_id,g.holder_person_id) then return null;end if;
+ end if;
+ if private.attendance_v2_allocation_value_basis(o,pg_catalog.clock_timestamp()) is distinct from basis
+  or private.attendance_v2_allocation_value_grant(o,op,p_primary,pg_catalog.clock_timestamp()) is distinct from g
+  or (p_purpose='candidate-read' and private.attendance_v2_allocation_value_claim_read_grant(o,p_allocation,pg_catalog.clock_timestamp()) is distinct from h)
+  then return null;end if;
+ insert into private.attendance_v2_allocation_value_reader_authorities(offer_id,purpose,primary_grant,allocation_grant,holder_actor,holder_person,
+   basis_id,independent_basis_id,fingerprint,recorded_at)
+ values(o.offer_id,p_purpose,p_primary,p_allocation,g.holder_actor_id,g.holder_person_id,p_basis,p_independent,p_fingerprint,pg_catalog.clock_timestamp())
+ returning authority_id into v_id;
+ insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
+ values(p_org,'attendance_v2.allocation-value.reader-admitted','attendance_v2_allocation_value_reader',v_id::text,p_basis::text,'success');
+ return v_id;
+exception when data_exception or integrity_constraint_violation or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
+end$$;
+
+create function private.withdraw_attendance_v2_allocation_value_reader(p_org uuid,p_authority uuid,p_basis uuid)
+returns boolean language plpgsql volatile security invoker set search_path='' as $$
+declare emp uuid;
+begin
+ if pg_catalog.current_setting('transaction_isolation')<>'read committed' or p_basis is null then return false;end if;
+ select o.employer_id into strict emp from private.attendance_v2_allocation_value_reader_authorities v
+  join private.attendance_v2_allocation_value_offers o on o.offer_id=v.offer_id
+  where (o.organization_id,v.authority_id)=(p_org,p_authority);
+ perform 1 from private.attendance_v2_identity_employers e where e.employer_id=emp for update;
+ if not found then return false;end if;
+ insert into private.attendance_v2_allocation_value_reader_withdrawals values(p_authority,p_basis,pg_catalog.clock_timestamp());
+ insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
+ values(p_org,'attendance_v2.allocation-value.reader-withdrawn','attendance_v2_allocation_value_reader',p_authority::text,p_basis::text,'success');
+ return true;
+exception when data_exception or integrity_constraint_violation or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return false;
+end$$;
+
+create function private.attendance_v2_allocation_value_reader_authority(o private.attendance_v2_allocation_value_offers,p_purpose text,p_primary bigint,p_allocation bigint,p_at timestamptz)
+returns private.attendance_v2_allocation_value_reader_authorities language plpgsql volatile security invoker set search_path='' as $$
+declare a private.attendance_v2_allocation_value_reader_authorities%rowtype;g private.attendance_v2_privilege_events%rowtype;
+ h private.attendance_v2_privilege_events%rowtype;op text;
+begin
+ if p_purpose is null or p_purpose not in ('policy-read','candidate-read') or
+   (p_allocation is not null) is distinct from (p_purpose='candidate-read') or private.attendance_v2_allocation_value_open(o) is distinct from true then return null;end if;
+ select x.* into strict a from private.attendance_v2_allocation_value_reader_authorities x where
+  (x.offer_id,x.purpose,x.primary_grant)=(o.offer_id,p_purpose,p_primary) and x.allocation_grant is not distinct from p_allocation
+  and x.recorded_at<=p_at and not exists(select 1 from private.attendance_v2_allocation_value_reader_withdrawals w where w.authority_id=x.authority_id);
+ op:=case when p_purpose='policy-read' then 'payroll-ordinary-value-read' else 'payroll-ordinary-candidate-read' end;
+ g:=private.attendance_v2_allocation_value_grant(o,op,p_primary,p_at);
+ if g.version is null or (g.holder_actor_id,g.holder_person_id) is distinct from (a.holder_actor,a.holder_person) then return null;end if;
+ if p_purpose='candidate-read' then
+  h:=private.attendance_v2_allocation_value_claim_read_grant(o,p_allocation,p_at);
+  if h.version is null or (h.holder_actor_id,h.holder_person_id) is distinct from (a.holder_actor,a.holder_person) then return null;end if;
+ end if;
+ return a;
+exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
+end$$;
+
 revoke all on function private.attendance_v2_allocation_value_policy_valid(jsonb,text,text),
  private.attendance_v2_allocation_value_basis(private.attendance_v2_allocation_value_offers,timestamptz),
  private.attendance_v2_allocation_value_grant(private.attendance_v2_allocation_value_offers,text,bigint,timestamptz),
  private.attendance_v2_allocation_value_open(private.attendance_v2_allocation_value_offers),
  private.attendance_v2_allocation_value_available(private.attendance_v2_allocation_value_offers),
  private.admit_attendance_v2_allocation_value_policy(bigint,bigint,date,uuid,uuid,uuid,text,text,uuid,text,uuid,uuid,uuid,uuid,bigint,bigint,timestamptz),
- private.withdraw_attendance_v2_allocation_value_policy(uuid,uuid,uuid) from public,anon,authenticated,service_role,mcp_import;
+ private.withdraw_attendance_v2_allocation_value_policy(uuid,uuid,uuid),
+ private.attendance_v2_allocation_value_claim_read_grant(private.attendance_v2_allocation_value_offers,bigint,timestamptz),
+ private.admit_attendance_v2_allocation_value_reader(uuid,uuid,text,bigint,bigint,uuid,uuid,text),
+ private.withdraw_attendance_v2_allocation_value_reader(uuid,uuid,uuid),
+ private.attendance_v2_allocation_value_reader_authority(private.attendance_v2_allocation_value_offers,text,bigint,bigint,timestamptz) from public,anon,authenticated,service_role,mcp_import;
