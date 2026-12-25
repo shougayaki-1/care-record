@@ -1,0 +1,74 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Workbench from './page';
+import DailyReview from '../page';
+
+const f = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), profile: vi.fn(), rpc: vi.fn(), notFound: vi.fn((): never => { throw Error('not found'); }) }));
+vi.mock('next/navigation', () => ({ notFound: f.notFound }));
+vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: f.auth, createSessionClient: f.client }));
+const organizationId = 'f0000001-0000-4000-8000-000000000001';
+const actorId = 'f0000001-0000-4000-8000-000000000002';
+const sessionId = 'f0000001-0000-4000-8000-000000000003';
+const workDate = '2026-06-28';
+const month = '2026-06';
+const path = '/app/attendance-v2/initial-reviews/workbench';
+const native = 'list_attendance_v2_pending_review_work_page';
+const entry = 'read_attendance_v2_pending_review_entry';
+const caseId = (n:number) => `31100000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const row = (n:number) => ({caseId:caseId(n),workDate,workerLabel:`合成 ${n}`,kind:n%2===0?'initial':'correction'});
+const props = (search: Record<string,string|string[]|undefined>) => ({searchParams:Promise.resolve(search)});
+beforeEach(() => {
+  vi.resetAllMocks();vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
+  f.notFound.mockImplementation(()=>{throw Error('not found');});
+  f.auth.mockResolvedValue({id:actorId,sessionId});
+  f.client.mockResolvedValue({from:f.from,rpc:f.rpc});
+  f.from.mockReturnValue({select:f.select});f.select.mockReturnValue({eq:f.eq});f.eq.mockReturnValue({maybeSingle:f.profile});
+  f.profile.mockResolvedValue({data:{last_organization_id:organizationId},error:null});
+});
+afterEach(()=>vi.unstubAllEnvs());
+describe('actual scoped pending workbench with production native adapter',()=>{
+  it('an exact-day list and continuation reach only the bounded page RPC, including the 21st case',async()=>{
+    const first={status:'ready',cases:Array.from({length:20},(_,i)=>row(i+1)),nextCaseId:caseId(20)};
+    const next={status:'ready',cases:[row(21)],nextCaseId:null};
+    f.rpc.mockImplementation(async(name:string,params:Record<string,unknown>)=>({data:name===native?(params.p_after_case_id?next:first):null,error:null}));
+    const firstHtml=renderToStaticMarkup(await Workbench(props({month,workDate})));
+    expect(firstHtml).toContain('続きの担当案件を確認');
+    expect(firstHtml).toContain(`after=${caseId(20)}`);expect(firstHtml).not.toContain(caseId(21));
+    const nextHtml=renderToStaticMarkup(await Workbench(props({month,workDate,after:caseId(20)})));
+    expect(nextHtml).toContain(`/initial-reviews/${caseId(21)}/revision?returnMonth=${month}&amp;returnDay=${workDate}&amp;returnAfter=${caseId(20)}`);
+    expect(nextHtml).not.toContain('続きの担当案件を確認');
+    const args={p_organization_id:organizationId,p_period_start:`${month}-01`,p_work_date:workDate};
+    expect(f.rpc.mock.calls).toEqual([[native,args],[native,args],[native,{...args,p_after_case_id:caseId(20)}],[native,{...args,p_after_case_id:caseId(20)}]]);
+    expect(firstHtml+nextHtml).not.toContain(sessionId);expect(firstHtml+nextHtml).not.toContain(actorId);
+  });
+  it('preserves a neutral narrowing retry only with real broad admission',async()=>{
+    f.rpc.mockImplementation(async(name:string)=>({data:name===entry?{status:'ready',month}:null,error:null}));
+    const html=renderToStaticMarkup(await Workbench(props({month,workDate})));
+    expect(html).toContain('担当案件を確認できません。');expect(html).not.toContain('現在審査できる担当案件はありません。');
+    expect(f.rpc.mock.calls.map(([name])=>name)).toEqual([native,entry,native,entry]);
+    f.rpc.mockResolvedValue({data:null,error:null});
+    await expect(Workbench(props({month,workDate}))).rejects.toThrow('not found');
+  });
+  it('does not escape exact-page rechecking via a replacement session or global OFF',async()=>{
+    f.rpc.mockResolvedValue({data:{status:'ready',cases:[row(1)],nextCaseId:null},error:null});
+    f.auth.mockResolvedValueOnce({id:actorId,sessionId}).mockResolvedValueOnce({id:actorId,sessionId:caseId(99)}).mockResolvedValue({id:actorId,sessionId});
+    await expect(Workbench(props({month,workDate}))).rejects.toThrow('not found');
+    expect(f.rpc).toHaveBeenCalledTimes(1);
+    f.rpc.mockClear();f.auth.mockClear();vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+    await expect(Workbench(props({month,workDate}))).rejects.toThrow('not found');
+    expect(f.rpc).not.toHaveBeenCalled();expect(f.auth).not.toHaveBeenCalled();
+  });
+  it.each([{status:'held'},{status:'ready',cases:[]}])('offers exact-date continuation from a previously authorized daily review, %j',async daily=>{
+    f.rpc.mockResolvedValue({data:daily,error:null});
+    const html=renderToStaticMarkup(await DailyReview(props({workDate})));
+    expect(html).toContain(`${path}?month=${month}&amp;workDate=${workDate}`);
+    expect(html).toContain('この日の審査待ち・訂正を確認');
+    expect(f.rpc.mock.calls).toEqual([['list_attendance_v2_manual_review_queue',{p_organization_id:organizationId,p_work_date:workDate}]]);
+  });
+  it('has no daily workbench link before an explicit day; denied daily read is notFound',async()=>{
+    f.rpc.mockResolvedValue({data:{status:'ready',cases:[]},error:null});
+    expect(renderToStaticMarkup(await DailyReview(props({})))).not.toContain('この日の審査待ち・訂正を確認');
+    f.rpc.mockResolvedValue({data:{status:'denied'},error:null});
+    await expect(DailyReview(props({workDate}))).rejects.toThrow('not found');
+  });
+});
