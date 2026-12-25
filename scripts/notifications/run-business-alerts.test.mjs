@@ -32,7 +32,7 @@ function fixture() {
   const fake = join(dir, 'psql');
   writeFileSync(fake, '#!/bin/sh\nprintf called > "$ALERT_TEST_MARKER"\nprintf "2\\n"\n');
   chmodSync(fake, 0o755);
-  return { marker, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ALERT_TEST_MARKER: marker,
+  return { fake, marker, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ALERT_TEST_MARKER: marker,
     BUSINESS_ALERT_DATABASE_URL: 'postgresql://alert_user:synthetic-password@example.invalid/postgres?sslmode=verify-full',
     BUSINESS_ALERT_EXPECTED_HOST: 'example.invalid', BUSINESS_ALERT_EXPECTED_USER: 'alert_user' } };
 }
@@ -52,4 +52,40 @@ test('rejects host, username and TLS mismatches before connecting', () => {
     assert.equal(existsSync(marker), false);
     assert.doesNotMatch(result.stdout + result.stderr, /synthetic-password/);
   }
+});
+
+test('keeps zero dispatches successful and rejects an unknown dispatch count quietly', () => {
+  for (const [value, expectedStatus, expectedOutput] of [
+    ['0', 0, 'Business alert dispatch completed: 0 notifications.\n'],
+    ['unexpected-synthetic-result', 1, 'Unexpected business alert result.\n'],
+  ]) {
+    const { fake, env } = fixture();
+    writeFileSync(fake, '#!/bin/sh\nprintf "%s\\n" "$ALERT_TEST_RESULT"\n');
+    const result = spawnSync('bash', ['scripts/notifications/run-business-alerts.sh'], {
+      env: { ...env, ALERT_TEST_RESULT: value }, encoding: 'utf8',
+    });
+    assert.equal(result.status, expectedStatus);
+    assert.equal(result.stdout + result.stderr, expectedOutput);
+  }
+});
+
+test('a failed dispatch is reported once without exposing raw diagnostics or claiming success', () => {
+  const { fake, marker, env } = fixture();
+  writeFileSync(fake, '#!/bin/sh\nprintf called >> "$ALERT_TEST_MARKER"\nprintf "0\\n"\nprintf "synthetic private diagnostic\\n" >&2\nexit 2\n');
+  const result = spawnSync('bash', ['scripts/notifications/run-business-alerts.sh'], { env, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(readFileSync(marker, 'utf8'), 'called');
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'Business alert dispatch failed.\n');
+});
+
+test('a malformed configured address fails with a fixed message before dispatch', () => {
+  const { marker, env } = fixture();
+  const result = spawnSync('bash', ['scripts/notifications/run-business-alerts.sh'], {
+    env: { ...env, BUSINESS_ALERT_DATABASE_URL: 'postgresql://[invalid/postgres' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.equal(existsSync(marker), false);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'Business alert database configuration does not match the expected environment.\n');
 });
