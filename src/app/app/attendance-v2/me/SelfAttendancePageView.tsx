@@ -23,6 +23,28 @@ export function SelfAttendancePageView({ page }: {
             {nextMonth && <AppButton variant="text" href={`${pathname}?month=${nextMonth}`}>次の月</AppButton>}
             <AppButton variant="text" href={pathname}>今月</AppButton>
           </Stack>
+          {page.verifiedMonthEntry === true && (
+            <SectionCard component="section" aria-labelledby="my-attendance-month-entries">
+              <Stack spacing={1.5}>
+                <Typography component="h2" variant="h6" id="my-attendance-month-entries">この月の確認</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {label}の確認画面を開きます。予定、休日暦、実働、月締めは別々の記録です。
+                  確認できていない内容を確定済みとはみなしません。
+                </Typography>
+                <Stack component="nav" aria-label="この月の本人確認" direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  {[
+                    ['actuals', '確認済み実働'], ['confirmed-schedule', '確定済み勤務予定'],
+                    ['holiday-calendar', '個人の休日暦'], ['month-closure', '月締めの状態'],
+                  ].map(([route, text]) => (
+                    <AppButton key={route} variant="outlined" href={`${pathname}/${route}?month=${month}`} sx={{ minHeight: 44 }}>
+                      {text}を開く
+                    </AppButton>
+                  ))}
+                </Stack>
+              </Stack>
+            </SectionCard>
+          )}
           {page.view.state === 'ready' && page.view.requiredApprovalsUnverified && (
             <Typography role="status" color="text.secondary">
               必要な承認がすべて完了したことを確認できないため、実働と時間外の表示を保留しています。

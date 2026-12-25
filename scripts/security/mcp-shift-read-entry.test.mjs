@@ -339,4 +339,106 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
       results.delete(listRpc);
     }
   });
+  await t.test('record import only returns current read candidates for the selected workspace and client', async t => {
+    const name = 'find_import_shift_candidates';
+    const selectedOrganization = uuid('a');
+    const selectedClient = uuid('b');
+    const args = {
+      organization_id: selectedOrganization.toUpperCase(),
+      client_id: selectedClient.toUpperCase(),
+      start_at: start, end_at: end, offset: 42,
+    };
+    const rpc = {
+      p_organization_id: args.organization_id, p_client_id: args.client_id,
+      p_start: '2026-12-20', p_end: '2026-12-20', p_staff_id: null, p_unassigned: false,
+      p_sync_status: null, p_limit: 100, p_offset: 42,
+    };
+    const row = { id: shift, organization_id: selectedOrganization, client_id: selectedClient,
+      start_at: start, end_at: end, status: 'published', client_name: '合成で非公開の値' };
+    const page = { shifts: [row], has_more: false, limit: 100, offset: 42 };
+    const guidance = '利用者と日時を原本で確認してください。候補の自動選択、記録への紐付け、送信権限の確認は行っていません。';
+    const response = (candidates, label, { hasMore = false, nextOffset = null, next = '' } = {}) => ({
+      candidates, has_more: hasMore, next_offset: nextOffset, message: label + next + guidance,
+    });
+    await t.test('preserves confirmed candidates, excludes cancellation and adjacency, and emits no scope/source details', async () => {
+      const rows = [
+        row,
+        { ...row, id: uuid(5), status: 'cancelled' },
+        { ...row, id: uuid(6), start_at: end, end_at: '2026-12-20T11:00:00+09:00' },
+        { ...row, id: uuid(7), status: null },
+      ];
+      const projected = [row,rows[3]].map(({ id, start_at, end_at, status }) => ({ id, start_at, end_at, status }));
+      await call(name, args, { ...page, shifts: rows }, rpc, response(projected, 'このページに照合候補が複数あります。'));
+      await call(name, args, page, rpc, response([projected[0]], 'このページに照合候補が1件あります。'));
+      await call(name, args, { ...page, shifts: [] }, rpc, response([], 'このページに照合候補はありません。'));
+    });
+    await t.test('keeps valid microsecond shifts and compares the original interval across UTC offsets', async () => {
+      const micro = { ...row, start_at: '2026-12-20T09:00:00.123456+09:00', end_at: '2026-12-20T00:00:00.123457Z' };
+      const { id, start_at, end_at, status } = micro;
+      const expected = response([{ id, start_at, end_at, status }], 'このページに照合候補が1件あります。');
+      await call(name, args, { ...page, shifts: [micro] }, rpc, expected);
+
+      const exactStart = { ...args, start_at: '2026-12-20T00:00:00.123455Z', end_at: '2026-12-20T09:00:00.123457+09:00' };
+      const adjacent = { ...micro, id: uuid(12), end_at: '2026-12-20T09:00:00.123455+09:00',
+        start_at: '2026-12-20T00:00:00.123454Z' };
+      await call(name, exactStart, { ...page, shifts: [adjacent, micro] }, rpc, expected);
+      await unavailable(name, args, rpc, { ...page, shifts: [
+        micro, { ...micro, id: uuid(13), end_at: '2026-12-20T00:00:00.123455Z' },
+      ] });
+      await unavailable(name, args, rpc, { ...page, shifts: [
+        { ...micro, end_at: '2026-12-20T00:00:00.123456Z' },
+      ] });
+    });
+    await t.test('requires a positive window no longer than 24 hours without millisecond rounding', async () => {
+      const from = '2026-12-20T09:00:00.123456+09:00';
+      const until = '2026-12-21T00:00:00.123456Z';
+      await call(name, { ...args, start_at: from, end_at: until }, page, { ...rpc, p_end: '2026-12-21' },
+        response([{ id: shift, start_at: start, end_at: end, status: 'published' }], 'このページに照合候補が1件あります。'));
+      for (const endAt of ['2026-12-21T00:00:00.123457Z', '2026-12-20T00:00:00.123456Z']) {
+        const count = rpcCalls.length;
+        await assert.rejects(handle(new Request('https://mcp-shift-read.invalid/', {
+          method: 'POST',
+          body: JSON.stringify({ jsonrpc: '2.0', id: count + 1, method: 'tools/call',
+            params: { name, arguments: { ...args, start_at: from, end_at: endAt } } }),
+        })), { message: '開始・終了時刻を確認してください' });
+        assert.equal(rpcCalls.length, count, 'invalid intervals must not initiate a read');
+      }
+    });
+    await t.test('never presents an empty partial page or a capped search as a complete decision', async () => {
+      const cancelledPage = Array.from({ length: 100 }, (_, index) => ({ ...row, id: uuid(300 + index), status: 'cancelled' }));
+      await call(name, args, { ...page, shifts: cancelledPage, has_more: true }, rpc,
+        response([], 'このページに照合候補はありません。', { hasMore: true, nextOffset: 142, next: '続きのページがあります。' }));
+      const capped = { ...args, offset: 10000 };
+      await call(name, capped, { ...page, offset: 10000, shifts: cancelledPage, has_more: true }, { ...rpc, p_offset: 10000 },
+        response([], 'このページに照合候補はありません。', { hasMore: true, next: '検索上限に達しました。期間を絞って検索し直してください。' }));
+    });
+    await t.test('rejects a mixed workspace/client or unattested scope rather than returning a partial match', async () => {
+      for (const bad of [
+        { ...row, organization_id: organization },
+        { ...row, client_id: client },
+        { ...row, organization_id: undefined },
+      ]) {
+        await unavailable(name, args, rpc, { ...page, shifts: [row, { ...bad, id: uuid(8) }] });
+      }
+    });
+    await t.test('does not turn an invalid page or row into an empty valid result', async () => {
+      for (const bad of [
+        { ...page, offset: 41 },
+        { ...page, limit: 99 },
+        { ...page, has_more: true },
+        { ...page, shifts: [row, row] },
+        { ...page, shifts: [{ ...row, start_at: 'not-a-timestamp' }] },
+        { ...page, shifts: [{ ...row, end_at: '2026-12-20T08:59:59+09:00' }] },
+        { ...page, shifts: [{ ...row, end_at: start }] },
+        { ...page, shifts: [{ ...row, status: undefined }] },
+      ]) {
+        await unavailable(name, args, rpc, bad);
+      }
+    });
+    await t.test('normalizes current read rejection without retry or mutation', async () => {
+      await unavailable(name, args, rpc, null, { error: { message: 'SYNTHETIC_READ_DENIAL' } });
+      await unavailable(name, args, rpc, null, { reject: 'SYNTHETIC_TRANSPORT_DETAIL' });
+    });
+  });
+
 });

@@ -6,6 +6,7 @@ export const readOperations = new Map([
   ['list_staff_availability', 'list_mcp_staff_availability'],
   ['propose_shift_change', 'propose_mcp_shift_change'],
   ['list_shifts', 'list_mcp_shifts'],
+  ['find_import_shift_candidates', 'list_mcp_shifts'],
 ]);
 export const rpcCalls = [];
 export const results = new Map();

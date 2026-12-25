@@ -5,7 +5,7 @@ import type { SelfAttendanceSourceSnapshot } from '@/features/attendance-v2/self
 import SelfAttendancePage, { dynamic } from './page';
 
 const mocks = vi.hoisted(() => ({
-  runtimePermitted: vi.fn(), selfContext: vi.fn(), workspace: vi.fn(), snapshot: vi.fn(), heads: vi.fn(), sourceDay: vi.fn(),
+  runtimePermitted: vi.fn(), selfContext: vi.fn(), workspace: vi.fn(), snapshot: vi.fn(), heads: vi.fn(), sourceDay: vi.fn(), verifiedAdmission: vi.fn(),
   notFound: vi.fn((): never => { throw new Error('synthetic_not_found'); }),
 }));
 vi.mock('@/features/attendance-v2/access/runtimeSwitch', () => ({ isAttendanceV2RuntimePermitted: mocks.runtimePermitted }));
@@ -13,6 +13,7 @@ vi.mock('@/features/attendance-v2/access/selfReadContext', () => ({ readAttendan
 vi.mock('@/features/attendance-v2/actual-source/selfMonthRead', () => ({
   readAttendanceV2SelfMonthSnapshot: mocks.snapshot, readAttendanceV2SelfMonthHeads: mocks.heads,
 }));
+vi.mock('./actuals/selfVerifiedActualsPorts', () => ({ selfVerifiedActualsPorts: { permitted: mocks.runtimePermitted, readWorkspace: mocks.workspace, readAdmission: mocks.verifiedAdmission } }));
 vi.mock('./readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: mocks.workspace }));
 vi.mock('@/features/attendance-v2/actual-source/selfActualSourceDay', () => ({
   readAttendanceV2SelfActualSourceDay: mocks.sourceDay,
@@ -49,6 +50,7 @@ beforeEach(() => {
   mocks.snapshot.mockResolvedValue({ status: 'available', facts, snapshot });
   mocks.heads.mockResolvedValue({ status: 'available', facts });
   mocks.sourceDay.mockResolvedValue({ status: 'unavailable' });
+  mocks.verifiedAdmission.mockResolvedValue(null);
 });
 afterEach(cleanup);
 
@@ -70,7 +72,8 @@ describe('native /app/attendance-v2/me server page', () => {
     expect(mocks.selfContext).toHaveBeenCalledExactlyOnceWith({ organizationId: 'self-workspace', projection: 'current' });
     expect(mocks.snapshot).toHaveBeenCalledExactlyOnceWith(context, period);
     expect(mocks.heads).toHaveBeenCalledExactlyOnceWith(context, period);
-    expect(mocks.workspace).toHaveBeenCalledTimes(2);
+    expect(mocks.verifiedAdmission).toHaveBeenCalledExactlyOnceWith('self-workspace', '2028-02-01');
+    expect(mocks.workspace).toHaveBeenCalledTimes(4);
     expect(mocks.sourceDay).not.toHaveBeenCalled();
   });
 

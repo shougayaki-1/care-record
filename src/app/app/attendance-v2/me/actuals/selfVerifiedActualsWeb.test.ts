@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readSelfVerifiedActualsEntry, readSelfVerifiedActualsPage } from './selfVerifiedActualsWeb';
+import { readSelfVerifiedActualsEntry, readSelfVerifiedActualsPage, readSelfVerifiedMonthEntry } from './selfVerifiedActualsWeb';
 
 const now = new Date('2026-06-30T15:30:00.000Z');
 const workspace = { actorId: 'actor-a', organizationId: 'org-a', sessionId: 'session-a' };
@@ -127,5 +127,46 @@ describe('owner-only verified attendance browser boundary', () => {
     }
     expect(test.readAdmission).not.toHaveBeenCalled();
     expect(test.readMonth).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('same-month self navigation admission (#306)', () => {
+  it('reads only the exact month admission twice, never the actuals payload', async () => {
+    const test = ports();
+    expect(await readSelfVerifiedMonthEntry('2026-06', test)).toBe(true);
+    expect(test.readAdmission.mock.calls).toEqual([['org-a','2026-06-01'],['org-a','2026-06-01']]);
+    expect(test.readMonth).not.toHaveBeenCalled();
+  });
+  it('does not probe an OFF switch or an invalid month', async () => {
+    const test = ports();
+    test.permitted.mockReturnValue(false);
+    expect(await readSelfVerifiedMonthEntry('2026-06', test)).toBe(false);
+    test.permitted.mockReturnValue(true);
+    for (const month of ['2026-6','9999-12','2026-06\n','other']) expect(await readSelfVerifiedMonthEntry(month,test)).toBe(false);
+    expect(test.readWorkspace).not.toHaveBeenCalled();
+    expect(test.readAdmission).not.toHaveBeenCalled();
+  });
+  it('hides navigation on denied, malformed, another month or changed grant/mode', async () => {
+    for (const reply of [null, {...admission, staffId:'other'}, {...admission, month:'2026-07'},
+      {...admission, modeVersion:8}, {...admission, grantVersion:112}]) {
+      const test = ports();
+      test.readAdmission.mockResolvedValueOnce(admission).mockResolvedValueOnce(reply);
+      expect(await readSelfVerifiedMonthEntry('2026-06',test)).toBe(false);
+      expect(test.readMonth).not.toHaveBeenCalled();
+    }
+  });
+  it('rejects actor, organization, session changes and late OFF', async () => {
+    for (const changed of [{...workspace,actorId:'actor-b'},{...workspace,organizationId:'org-b'},
+      {...workspace,sessionId:'session-b'},null]) {
+      const test = ports();
+      test.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace).mockResolvedValueOnce(changed);
+      expect(await readSelfVerifiedMonthEntry('2026-06',test)).toBe(false);
+    }
+    const test = ports();
+    test.readAdmission.mockResolvedValueOnce(admission).mockImplementationOnce(async () => {
+      test.permitted.mockReturnValue(false); return admission;
+    });
+    expect(await readSelfVerifiedMonthEntry('2026-06',test)).toBe(false);
   });
 });

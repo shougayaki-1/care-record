@@ -46,6 +46,51 @@ describe('pending review workbench',()=>{
     const switched=ports();switched.readWorkspace.mockResolvedValueOnce(w).mockResolvedValueOnce({...w,sessionId:'other'});
     expect(await readPendingReviewPage(switched,{month:'2026-06'},now)).toBeNull();
   });
+  it('reads an explicit month without depending on broad discovery',async()=>{
+    const p=ports();p.readEntry.mockResolvedValue(null);
+    expect(await readPendingReviewWorkbench(p,{month:'2026-06'},now)).toEqual({query:{month:'2026-06'},found:data,valid:true});
+    expect(p.readEntry).not.toHaveBeenCalled();
+    expect(p.readPage.mock.calls).toEqual([['org','2026-06-01',undefined,undefined],['org','2026-06-01',undefined,undefined]]);
+  });
+  it('continues an exactly narrowed day even when all-period discovery is held',async()=>{
+    const p=ports();p.readEntry.mockResolvedValue(null);
+    const page={...data,cases:[data.cases[0]],nextCaseId:third};p.readPage.mockResolvedValue(page);
+    expect(await readPendingReviewWorkbench(p,{month:'2026-06',workDate:'2026-06-28',after:second},now)).toEqual({
+      query:{month:'2026-06',workDate:'2026-06-28',after:second},found:page,valid:true,
+    });
+    expect(p.readEntry).not.toHaveBeenCalled();
+    expect(p.readPage.mock.calls).toEqual([['org','2026-06-01','2026-06-28',second],['org','2026-06-01','2026-06-28',second]]);
+  });
+  it('keeps only a neutral retry for a denied exact page with authorized discovery; no discovery is denied',async()=>{
+    const p=ports();p.readPage.mockResolvedValue(null);
+    expect(await readPendingReviewWorkbench(p,{month:'2026-06',workDate:'2026-06-01'},now)).toEqual({
+      query:{month:'2026-06',workDate:'2026-06-01'},found:null,valid:true,
+    });
+    expect(p.readPage).toHaveBeenCalledTimes(2);expect(p.readEntry).toHaveBeenCalledTimes(2);
+    p.readEntry.mockResolvedValue(null);
+    expect(await readPendingReviewWorkbench(p,{month:'2026-06',workDate:'2026-06-01'},now)).toBeNull();
+  });
+  it('does not probe an invalid explicit date, cursor, or OFF request',async()=>{
+    for(const query of [{month:'2026-06',workDate:'2026-05-29'},{month:['2026-06']},{month:'2026-06',after:[first]}]){
+      const p=ports();expect(await readPendingReviewWorkbench(p,query,now)).toEqual({query:{month:'2026-06'},found:null,valid:false});
+      expect(p.readPage).not.toHaveBeenCalled();
+    }
+    const off=ports();off.permitted.mockReturnValue(false);expect(await readPendingReviewWorkbench(off,{month:'2026-06'},now)).toBeNull();
+    expect(off.readEntry).not.toHaveBeenCalled();expect(off.readPage).not.toHaveBeenCalled();expect(off.readWorkspace).not.toHaveBeenCalled();
+  });
+  it.each(['actorId','organizationId','sessionId'] as const)('never exposes an explicit result after %s changes mid-read',async key=>{
+    const p=ports();p.readWorkspace.mockResolvedValueOnce(w).mockResolvedValueOnce({...w,[key]:'changed'}).mockResolvedValue(w);
+    expect(await readPendingReviewWorkbench(p,{month:'2026-06'},now)).toBeNull();
+    expect(p.readPage).toHaveBeenCalledTimes(1);expect(p.readEntry).not.toHaveBeenCalled();
+  });
+  it('rejects a revoked or changed exact page, including a valid first read with later discovery fallback',async()=>{
+    const p=ports();p.readPage.mockResolvedValueOnce(data).mockResolvedValueOnce(null);
+    expect(await readPendingReviewWorkbench(p,{month:'2026-06'},now)).toBeNull();
+    const changed=ports();changed.readPage.mockResolvedValueOnce(data).mockResolvedValueOnce({...data,cases:[data.cases[1]]});
+    expect(await readPendingReviewWorkbench(changed,{month:'2026-06'},now)).toBeNull();
+    const off=ports();off.readPage.mockImplementationOnce(async()=>{off.permitted.mockReturnValue(false);return data;});
+    expect(await readPendingReviewWorkbench(off,{month:'2026-06'},now)).toBeNull();expect(off.readEntry).not.toHaveBeenCalled();
+  });
   it('pins the default month and page to one actor/session across both probes',async()=>{
     const p=ports();
     expect(await readPendingReviewWorkbench(p,{},now)).toEqual({query:{month:'2026-06'},found:data,valid:true});

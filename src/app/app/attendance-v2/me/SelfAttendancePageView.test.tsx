@@ -139,3 +139,58 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     }
   });
 });
+
+
+describe('same-month verified routes (#306)', () => {
+  it('only displays fixed, same-month links after positive separate admission', async () => {
+    const probe = vi.fn(async () => true);
+    const deps = reads({readScopedVerifiedMonthEntry: probe});
+    const page = await readSelfAttendancePage('2027-01', now, deps);
+    expect(probe).toHaveBeenCalledExactlyOnceWith(binding, '2027-01');
+    expect(deps.recheckScopedPeriod).toHaveBeenCalledAfter(probe);
+    if (page.state !== 'visible') throw new Error('expected visible');
+    render(<SelfAttendancePageView page={page} />);
+    const nav = within(screen.getByRole('navigation', {name:'この月の本人確認'}));
+    expect(nav.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+      'actuals','confirmed-schedule','holiday-calendar','month-closure',
+    ].map(route => '/app/attendance-v2/me/'+route+'?month=2027-01'));
+    expect(JSON.stringify(page)).not.toContain(binding.actorId);
+    expect(nav.queryByRole('link',{name:/給与|他の職員|設定/})).toBeNull();
+  });
+  it('hides links on unavailable independent admission, without deleting ordinary monthly view',async()=>{
+    for (const probe of [async()=>false, async()=>{throw Error('read unavailable');}]) {
+      const page=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe}));
+      if(page.state!=='visible')throw Error('ordinary view must remain');
+      render(<SelfAttendancePageView page={page}/>);
+      expect(screen.getByRole('heading',{name:'マイ勤怠'})).toBeTruthy();
+      expect(screen.queryByRole('navigation',{name:'この月の本人確認'})).toBeNull();
+      cleanup();
+    }
+  });
+  it('does not render a previously admitted navigation after a self receipt changes',async()=>{
+    const probe=vi.fn(async()=>true);
+    expect(await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,recheckScopedPeriod:async()=>null}))).toEqual({state:'unavailable'});
+  });
+  it('offers the independently admitted read-only destinations when the snapshot is not generated, but never after failed reauthorization',async()=>{
+    const probe=vi.fn(async()=>true);
+    const resolve=vi.fn<SelfAttendancePageReads['resolveCurrentSelfScope']>().mockResolvedValue(binding);
+    const recheck=vi.fn<NonNullable<SelfAttendancePageReads['recheckCurrentSelfScope']>>().mockResolvedValue(binding);
+    const page=await readSelfAttendancePage('2027-01',now,reads({resolveCurrentSelfScope:resolve,recheckCurrentSelfScope:recheck,readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}));
+    expect(page).toMatchObject({state:'visible',view:{state:'failed'},verifiedMonthEntry:true});
+    expect(probe).toHaveBeenCalledAfter(recheck);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    if(page.state!=='visible')throw Error('expected independently admitted navigation');
+    render(<SelfAttendancePageView page={page}/>);
+    expect(screen.getByRole('navigation',{name:'この月の本人確認'})).toBeTruthy();
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    cleanup();
+    probe.mockClear();
+    recheck.mockResolvedValueOnce(null);
+    expect(await readSelfAttendancePage('2027-01',now,reads({resolveCurrentSelfScope:resolve,recheckCurrentSelfScope:recheck,readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}))).toEqual({state:'unavailable'});
+    expect(probe).not.toHaveBeenCalled();
+    const legacy=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe,readScopedPeriod:async()=>null}));
+    expect(legacy).toMatchObject({state:'visible',view:{state:'failed'}});
+    expect(legacy).not.toHaveProperty('verifiedMonthEntry');
+    expect(probe).not.toHaveBeenCalled();
+  });
+});

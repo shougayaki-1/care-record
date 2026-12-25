@@ -11,7 +11,8 @@ import { checkRecordQuality } from '../_shared/record-quality.ts';
 import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
-import { japanBusinessDate, matchImportShifts } from '../_shared/match-import-shifts.ts';
+import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
+  parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
 
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
@@ -48,6 +49,18 @@ const shiftSearchPage = z.object({
   has_more: z.boolean(),
   limit: z.number().int().min(1).max(100),
   offset: z.number().int().min(0).max(10000),
+});
+
+// Candidate matching needs stronger evidence than a display-only shift list.
+const importShiftReadPage = shiftSearchPage.extend({
+  shifts: z.array(z.object({
+    id: z.guid(),
+    organization_id: z.guid(),
+    client_id: z.guid(),
+    start_at: z.iso.datetime({ offset: true }),
+    end_at: z.iso.datetime({ offset: true }),
+    status: z.string().nullable(),
+  })).max(100),
 });
 
 // A missing shift legitimately returns a null proposal; availability always
@@ -637,22 +650,40 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('find_import_shift_candidates', {
       title: '読み取り記録と照合するシフト候補を検索',
-      description: '利用者が確認した利用者IDと開始・終了時刻で、閲覧権限のあるシフトの重なりを確認します。候補は自動選択・紐付けされません。',
+      description: '確認済みの利用者IDと開始・終了時刻で、閲覧できるシフトの重なりを調べます。候補が1件でも自動選択・紐付けは行いません。この結果は候補送信の許可ではありません。',
       inputSchema: z.object({ organization_id: uuid, client_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }),
         offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('find_import_shift_candidates', async () => {
-      const start = Date.parse(args.start_at), end = Date.parse(args.end_at);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 86400000) throw new Error('開始・終了時刻を確認してください');
-      const { data, error } = await supabase.rpc('list_mcp_shifts', { p_organization_id: args.organization_id,
-        p_start: japanBusinessDate(start), p_end: japanBusinessDate(end), p_client_id: args.client_id, p_staff_id: null,
-        p_unassigned: false, p_sync_status: null, p_limit: 100, p_offset: args.offset });
-      if (error || !data || !Array.isArray(data.shifts)) throw new Error(connectionError);
-      if (typeof data.has_more !== 'boolean') throw new Error(connectionError);
+      const start = parseImportShiftInstant(args.start_at), end = parseImportShiftInstant(args.end_at);
+      if (!start || !end || !isImportShiftWindow(start, end)) throw new Error('開始・終了時刻を確認してください');
+      const limit = 100;
+      // This read RPC verifies current MCP shift access in the database. Its
+      // results are matching hints, not authorization to submit a candidate.
+      const data = await readShiftToolResult(importShiftReadPage, () => supabase.rpc('list_mcp_shifts', {
+        p_organization_id: args.organization_id, p_start: japanBusinessDate(start.wholeSecondMs), p_end: japanBusinessDate(end.wholeSecondMs),
+        p_client_id: args.client_id, p_staff_id: null, p_unassigned: false, p_sync_status: null,
+        p_limit: limit, p_offset: args.offset,
+      }));
+      const organizationId = args.organization_id.toLowerCase();
+      const clientId = args.client_id.toLowerCase();
+      const shiftIds = new Set<string>();
+      if (data.limit !== limit || data.offset !== args.offset ||
+          (data.has_more && data.shifts.length !== limit)) throw new Error(connectionError);
+      for (const row of data.shifts) {
+        const id = row.id.toLowerCase();
+        // Don't emit a partial candidate list as though the read were complete.
+        if (row.organization_id.toLowerCase() !== organizationId || row.client_id.toLowerCase() !== clientId ||
+            shiftIds.has(id)) {
+          throw new Error(connectionError);
+        }
+        shiftIds.add(id);
+      }
       const candidates = matchImportShifts(data.shifts, start, end);
+      if (candidates === null) throw new Error(connectionError);
       const nextOffset = data.has_more && args.offset + 100 <= 10000 ? args.offset + 100 : null;
       const output = { candidates, has_more: data.has_more, next_offset: nextOffset,
-        message: data.has_more && nextOffset === null ? '検索上限に達しました。期間を絞って再検索し、候補を原本と照合してください。' : '候補の内容を原本と照合してください。記録やシフトへの紐付けは行っていません。' };
+        message: importShiftReadGuidance(candidates.length, data.has_more, nextOffset) };
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 

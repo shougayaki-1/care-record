@@ -37,11 +37,19 @@ function fixedJstMonth(facts: MonthFacts, period: MonthFacts['period']): boolean
 function createSessionReads(): SelfAttendancePageReads {
   let admitted: AttendanceV2SelfContext | null = null;
   let sessionId: string | null = null;
+  let workspaceInvalidated = false;
 
   async function sameWorkspaceSelection(binding: CurrentSelfAttendanceScope) {
-    const current = await readSelfAttendanceActiveWorkspace();
-    return current && current.sessionId === sessionId && current.actorId === binding.actorId &&
-      current.organizationId === binding.scope.organizationId && isAttendanceV2RuntimePermitted() ? current : null;
+    if (workspaceInvalidated) return null;
+    const current = await readSelfAttendanceActiveWorkspace().catch(() => null);
+    if (!current || current.sessionId !== sessionId || current.actorId !== binding.actorId ||
+        current.organizationId !== binding.scope.organizationId || !isAttendanceV2RuntimePermitted()) {
+      // A separately admitted navigation probe must not consume a transient
+      // workspace change and let an earlier private snapshot become visible.
+      workspaceInvalidated = true;
+      return null;
+    }
+    return current;
   }
   return {
     async resolveCurrentSelfScope() {
@@ -93,13 +101,32 @@ function createSessionReads(): SelfAttendancePageReads {
       });
       return current.state === 'ready' || current.state === 'submitted' ? current.state : null;
     },
+    async recheckCurrentSelfScope(binding) {
+      // Do not reset admitted/sessionId on a neutral snapshot failure.
+      // Navigation and the original render must remain on one exact session.
+      if (!admitted || !await sameWorkspaceSelection(binding)) return null;
+      const current = await readAttendanceV2SelfContext({ organizationId: binding.scope.organizationId, projection: 'current' });
+      if (current.status !== 'available-context' || !await sameWorkspaceSelection(binding)) return null;
+      return bindingForContext(current);
+    },
+    async readScopedVerifiedMonthEntry(binding, month) {
+      if (!admitted || !isAttendanceV2RuntimePermitted()) return false;
+      const [{ selfVerifiedActualsPorts }, { readSelfVerifiedMonthEntry }] = await Promise.all([
+        import('./actuals/selfVerifiedActualsPorts'), import('./actuals/selfVerifiedActualsWeb'),
+      ]);
+      // Bind the separate native permission probe to the original render's
+      // exact actor, organization and session. No raw navigation receipt leaves.
+      return readSelfVerifiedMonthEntry(month, {
+        ...selfVerifiedActualsPorts, readWorkspace: () => sameWorkspaceSelection(binding),
+      });
+    },
     async recheckScopedPeriod(binding, period) {
       const context = admitted;
       if (!context || !isAttendanceV2RuntimePermitted() || !await sameWorkspaceSelection(binding)) return null;
       // The stored workspace preference is a selector only. Re-read the same
       // authenticated session and workspace before observing the live receipt.
       const observed = await readAttendanceV2SelfMonthHeads(context, period);
-      return observed.status === 'available' ? {
+      return observed.status === 'available' && await sameWorkspaceSelection(binding) ? {
         binding: bindingForFacts(observed.facts),
         period: observed.facts.period,
         snapshotVersion: observed.facts.snapshotVersion,

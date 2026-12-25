@@ -1,6 +1,7 @@
 import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { INITIAL_REVIEW_PATH } from './reviewPresentation';
+import { pendingReviewPath } from './workbench/pendingReviewWeb';
 
 type ReviewCase = Readonly<{ caseId: string; workDate: string; workerLabel: string }>;
 export type AuthorizedReviewQueueView = Readonly<{ state: 'choose' | 'held' }>
@@ -38,6 +39,21 @@ export function ManualReviewQueueView({ selectedDate, today, view }: Readonly<{
               ))}
             </Stack>
           ) : <Typography color="text.secondary" role="status">この日の担当範囲に表示できる提出はありません。</Typography>)}
+          {view.state !== 'choose' && (
+            <SectionCard component="section" aria-labelledby="daily-review-workbench">
+              <Stack spacing={1.5}>
+                <Typography component="h2" variant="subtitle1" id="daily-review-workbench">この日の担当案件</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  初回提出と訂正の審査待ちを、現在の専用権限でページごとに確認します。
+                  この日の表示が保留の場合も、次の画面で対象日と現在の権限を改めて確認します。
+                </Typography>
+                <AppButton variant="outlined" sx={{ minHeight: 44 }}
+                  href={`${pendingReviewPath}?${new URLSearchParams({ month: selectedDate.slice(0, 7), workDate: selectedDate }).toString()}`}>
+                  この日の審査待ち・訂正を確認
+                </AppButton>
+              </Stack>
+            </SectionCard>
+          )}
           <Box><AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton></Box>
         </Stack>
       </PageBody>
