@@ -1,0 +1,52 @@
+-- Genuine populated fixture only. Run once before the real independent UI
+-- decision, then after the actual decision; never seed or update authority
+-- here. Inputs: exact prior submitted revision, actual #330 binding version,
+-- phase 'pending' or 'decided'. IDs/amounts are not printed.
+\set ON_ERROR_STOP on
+begin;
+select pg_catalog.set_config('qa.initial_revision',:'source_revision',true);
+select pg_catalog.set_config('qa.independent_binding',:'independent_binding',true);
+select pg_catalog.set_config('qa.phase',:'phase',true);
+do $$
+declare s private.attendance_v2_manual_initial_submissions%rowtype;
+  changed private.attendance_v2_manual_initial_submissions%rowtype;
+  b bigint:=current_setting('qa.independent_binding')::bigint;
+  phase text:=current_setting('qa.phase');
+  t timestamptz:=clock_timestamp();
+begin
+  if phase not in ('pending','decided') then raise exception 'invalid phase'; end if;
+  select * into strict s from private.attendance_v2_manual_initial_submissions
+    where revision=current_setting('qa.initial_revision')::bigint;
+  if s.binding_version=b or not private.attendance_v2_privilege_binding_is_current(s.binding_version,t)
+    or not private.attendance_v2_independent_worker_binding_current(b,t)
+    or not private.attendance_v2_manual_binding_equivalent(s.binding_version,b)
+    or not private.attendance_v2_manual_initial_origin(s)
+    or not private.attendance_v2_manual_initial_origin_live(s,t)
+    or private.attendance_v2_manual_initial_reviewed(s) is distinct from (phase='decided')
+    or not private.attendance_v2_manual_independent_review_binding_matches(s,b,t)
+    or not private.attendance_v2_manual_review_binding_matches(s,b,t)
+    then raise exception 'genuine phase or exact bridge did not hold'; end if;
+  -- Exact same original immutable receipt: altered semantic fields may not
+  -- obtain the new path. The original same-binding path is not called here.
+  changed:=s;changed.organization_id:=gen_random_uuid();
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'cross-org';end if;
+  changed:=s;changed.office_id:=gen_random_uuid();
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'cross-office';end if;
+  changed:=s;changed.employer_id:=gen_random_uuid();
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'cross-employer';end if;
+  changed:=s;changed.actor_id:=gen_random_uuid();
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'cross-actor';end if;
+  changed:=s;changed.worker_id:=gen_random_uuid();
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'cross-worker';end if;
+  changed:=s;changed.work_date:=s.work_date+400;
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'out-of-period';end if;
+  changed:=s;changed.grant_version:=0;
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'unknown original grant';end if;
+  changed:=s;changed.person_pins:=jsonb_set(s.person_pins,'{account}','0'::jsonb);
+  if private.attendance_v2_manual_independent_review_binding_matches(changed,b,t) then raise exception 'changed account generation';end if;
+  if private.attendance_v2_manual_independent_review_binding_matches(s,0,t)
+    or private.attendance_v2_manual_independent_review_binding_matches(s,b,t+interval '400 days')
+    then raise exception 'unknown or expired new binding';end if;
+  raise notice 'genuine exact bridge and source-scope negative contrasts passed';
+end $$;
+rollback;

@@ -45,7 +45,7 @@ select ok(pg_catalog.pg_get_functiondef('public.write_attendance_v2_manual_revie
   'first-review mutation checks original live authorization before insert and after audit/readback, rolling back on expiry');
 select ok(pg_catalog.pg_get_functiondef('private.attendance_v2_manual_review_binding_matches(private.attendance_v2_manual_initial_submissions,bigint,timestamptz)'::regprocedure)
     like '%s.binding_version=p_binding%not private.attendance_v2_privilege_binding_is_current(s.binding_version,p_at)%private.attendance_v2_manual_initial_reviewed(s)%private.attendance_v2_manual_binding_equivalent%',
-  'equivalent reviewer binding is a historic reviewed-source fallback only, not an initial-review alternative');
+  'the prior historic reviewed-source fallback still requires an inactive original and equivalent reviewer binding');
 select is(private.attendance_v2_manual_reseal_in_progress(null::private.attendance_v2_manual_initial_submissions),
   false,'missing source is not evidence of a reopened month');
 select is(public.read_attendance_v2_manual_revision('66026200-0000-4000-8000-000000000001',date '2026-06-30'),
