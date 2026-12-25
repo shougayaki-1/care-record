@@ -38,6 +38,10 @@ const operationLabel = {
   'payroll-source-read': '給与契約の正式算定元の閲覧の専用権限',
   'payroll-item-master-propose': '給与契約の支給項目版の提案の専用権限',
   'payroll-item-master-confirm': '給与契約の支給項目版の独立確定の専用権限',
+  'payroll-ordinary-value-propose': '給与契約の単価・支給額根拠の提案の専用権限',
+  'payroll-ordinary-value-confirm': '給与契約の単価・支給額根拠の独立確定の専用権限',
+  'payroll-ordinary-value-read': '給与契約の単価・支給額根拠の閲覧の専用権限',
+  'payroll-ordinary-candidate-read': '給与候補金額の閲覧の専用権限（正式出力なし）',
   'payroll-item-master-read': '給与契約の支給項目版の閲覧の専用権限',
 } as const;
 
