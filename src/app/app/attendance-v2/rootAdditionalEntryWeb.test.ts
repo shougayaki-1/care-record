@@ -7,7 +7,7 @@ const w={organizationId:uuid(1),actorId:uuid(2),sessionId:uuid(3)}, secret=uuid(
 const taskPhases={identity:[],setup:[],officeSource:[],officeGrant:[]};
 const expiry=()=>new Date(Date.now()+60000).toISOString();
 const noChoice={propose:false,confirm:false,selected:false};
-const section11={externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const section11={calculationCandidate:false,externalOwnDay:null,externalAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const empty={section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:null,pendingMonth:null,payrollMonth:null};
 function make(){
   return {
@@ -28,6 +28,7 @@ function make(){
     payrollSourcePermitted:vi.fn(()=>true),payrollItemMasterPermitted:vi.fn(()=>true),
     payrollSource:vi.fn<AdditionalEntryPorts['payrollSource']>().mockResolvedValue(null),
     payrollItemMaster:vi.fn<AdditionalEntryPorts['payrollItemMaster']>().mockResolvedValue(null),
+    calculationPermitted:vi.fn(()=>true),calculation:vi.fn<AdditionalEntryPorts['calculation']>().mockResolvedValue(null),
   } satisfies AdditionalEntryPorts;
 }
 describe('shared root additional scoped projection',()=>{
@@ -131,7 +132,7 @@ describe('§11 actual adapter root projection',()=>{
     p.payrollSource.mockResolvedValue({...{caseId:secret},workspace:pinWorkspace(w),proposalUntil:d,confirmationUntil:null,selected:true});
     p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:null,confirmationUntil:d,selected:false});
     const r=await readAdditionalRootEntries(p);
-    expect(r.section11).toEqual({externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
+    expect(r.section11).toEqual({calculationCandidate:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
       payrollSource:{propose:true,confirm:false,selected:true},payrollItemMaster:{propose:false,confirm:true,selected:false},workerBinding:['review'],ordinaryRule:{propose:true,confirm:false}});
     expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain(pinWorkspace(w));
   });
@@ -170,4 +171,19 @@ describe('§11 actual adapter root projection',()=>{
     expect(pendingFinal).toBe(false);expect(p.payrollSource).toHaveBeenCalledTimes(1);
     finishCalendar();expect((await result).section11).toEqual(section11);expect(pendingFinal).toBe(true);
   });
+});
+
+describe('second-wave formal calculation navigation',()=>{
+ it('only projects actual independent read permission, scope and live deadline',async()=>{
+   const p=make();p.calculation.mockResolvedValue({workspace:pinWorkspace(w),available:true,deadline:Date.now()+60000});
+   expect((await readAdditionalRootEntries(p)).section11.calculationCandidate).toBe(true);
+   p.calculation.mockResolvedValue({workspace:pinWorkspace({...w,sessionId:uuid(12)}),available:true,deadline:Date.now()+60000});
+   expect((await readAdditionalRootEntries(p)).section11.calculationCandidate).toBe(false);
+   p.calculation.mockResolvedValue({workspace:pinWorkspace(w),available:true,deadline:Date.now()-1});
+   expect((await readAdditionalRootEntries(p)).section11.calculationCandidate).toBe(false);
+ });
+ it('separate flag off does not invoke calculation admission',async()=>{
+   const p=make();p.calculationPermitted.mockReturnValue(false);
+   expect((await readAdditionalRootEntries(p)).section11.calculationCandidate).toBe(false);expect(p.calculation).not.toHaveBeenCalled();
+ });
 });

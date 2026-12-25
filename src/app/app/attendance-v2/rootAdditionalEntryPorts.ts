@@ -28,6 +28,7 @@ import { readWorkerBindingTasks } from './admin/permissions/worker-bindings/work
 import { workerBindingPorts } from './admin/permissions/worker-bindings/workerBindingPorts';
 import { readOrdinaryRuleEntry } from './admin/rules/ordinary/ordinaryRuleWeb';
 import { ordinaryRulePorts } from './admin/rules/ordinary/ordinaryRulePorts';
+import { ordinaryCalculationEnabled,readOrdinaryCalculationEntry } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
 import type { AdditionalEntryPorts } from './rootAdditionalEntryWeb';
 
 export const additionalRootEntryPorts:AdditionalEntryPorts={
@@ -52,4 +53,6 @@ export const additionalRootEntryPorts:AdditionalEntryPorts={
   payrollItemMasterPermitted:payrollItemMasterEnabled,
   payrollSource:readPayrollSourceEntry,
   payrollItemMaster:readPayrollItemMasterEntry,
+  calculationPermitted:ordinaryCalculationEnabled,
+  calculation:readOrdinaryCalculationEntry,
 };
