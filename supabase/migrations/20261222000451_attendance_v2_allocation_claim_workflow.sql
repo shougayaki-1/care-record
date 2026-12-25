@@ -142,13 +142,12 @@ begin
  if proof is null then return null;end if;
  basis:=private.attendance_v2_allocation_claim_basis(o,pg_catalog.clock_timestamp());
  if basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin then return null;end if;
- select p.name into strict label from private.attendance_v2_identity_revisions ar
-  join public.staffs p on (p.organization_id,p.id,p.user_id)=(o.organization_id,ar.legacy_staff_id,o.subject_actor_id)
-  where ar.version=o.assignment_version and p.deleted_at is null and p.archived_at is null for share of p;
- if label is null or label<>pg_catalog.btrim(label) or char_length(label) not between 1 and 120 or label~'[[:cntrl:]]' then return null;end if;
+ label:=private.attendance_v2_ordinary_staff_label(p_org,o.employer_id,o.worker_id,o.assignment_version,o.subject_actor_id,pg_catalog.clock_timestamp(),true);
+ if label is null then return null;end if;
  t:=pg_catalog.clock_timestamp();
  if private.attendance_v2_allocation_claim_basis(o,t) is distinct from basis
    or private.attendance_v2_allocation_claim_actor_state(o,pg_catalog.clock_timestamp()) is distinct from st
+   or private.attendance_v2_ordinary_staff_label(p_org,o.employer_id,o.worker_id,o.assignment_version,o.subject_actor_id,pg_catalog.clock_timestamp(),false) is distinct from label
    or private.attendance_v2_allocation_claim_browser_proof(o,st,pg_catalog.clock_timestamp()) is distinct from proof
    or (st->>'expiresAt')::timestamptz<=pg_catalog.clock_timestamp() then return null;end if;
  phase:=st->>'stage';
@@ -274,6 +273,7 @@ begin
  t:=pg_catalog.clock_timestamp();
  if private.attendance_v2_allocation_claim_open(o) is distinct from true
   or private.attendance_v2_allocation_claim_basis(o,t) is distinct from basis
+  or private.attendance_v2_ordinary_staff_label(o.organization_id,o.employer_id,o.worker_id,o.assignment_version,o.subject_actor_id,pg_catalog.clock_timestamp(),false) is distinct from (view0->>'workerLabel')
   or private.attendance_v2_allocation_claim_browser_proof(o,st,pg_catalog.clock_timestamp()) is distinct from proof
   or (private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',o.submit_grant,pg_catalog.clock_timestamp())).version is distinct from o.submit_grant
   or (private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-confirm',o.confirm_grant,pg_catalog.clock_timestamp())).version is distinct from o.confirm_grant

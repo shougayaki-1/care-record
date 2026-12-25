@@ -16,6 +16,7 @@ function Summary({task}:Readonly<{task:AllocationClaimCard}>){
  return <Stack spacing={0.5}>
   <Typography component="h2" variant="subtitle1">{task.workerLabel}：{phases[task.stage]}</Typography>
   <Typography>{task.itemLabel}（{kinds[task.kind]}）</Typography>
+  <Typography variant="body2">受付照合番号：<Box component="code" sx={{overflowWrap:'anywhere',userSelect:'all'}}>{task.caseId}</Box></Typography>
   <Typography color="text.secondary" variant="body2">対象日：{task.workDate}（日本時間）／対象月：{task.periodFrom} から {task.periodUntil} の前日まで</Typography>
   {task.replacesPrior&&<Typography color="text.secondary" variant="body2">訂正の受付です。以前の確認記録は変更しません。</Typography>}
  </Stack>;
@@ -44,10 +45,12 @@ export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationCla
    <PageHeader title="訪問・距離・実費の根拠の確認" description="特定の確認済み訪問原本と支給項目に対応する一件の根拠です。"/>
    <Stack spacing={2}><Alert severity="info">{warning}</Alert>
     <PageSection component="section"><Stack spacing={1.5}>
-     <Summary task={view}/>
-     <Typography color="text.secondary">参照先の訪問原本は保護された経路で確認してください。既存提供記録の件数や交通費既定値をそのまま給与・経費の根拠とは扱いません。</Typography>
-     {view.operand!==null?<Typography>提出した{units[view.unit]}：{view.operand}{suffix[view.unit]}（原精度）</Typography>:
-      <Typography color="text.secondary">未提出の数量をゼロとはみなしません。</Typography>}
+     {!response&&<>
+      <Summary task={view}/>
+      <Typography color="text.secondary">保護された経路で受け取った原本の受付照合番号と、上の番号が完全に一致することを確認してください。原本が特定できない場合は提出・確定しないでください。既存提供記録の件数や交通費既定値はそのまま根拠とは扱いません。</Typography>
+      {view.operand!==null?<Typography>提出した{units[view.unit]}：{view.operand}{suffix[view.unit]}（原精度）</Typography>:
+       <Typography color="text.secondary">未提出の数量をゼロとはみなしません。</Typography>}
+     </>}
      {response?.status==='submitted'?<Alert severity="success" role="status">本人提出を記録しました。別担当者の独立確認待ちです。</Alert>:
       response?.status==='confirmed'?<Alert severity="success" role="status">独立確認を記録しました。給与・経費の支払は未確定です。</Alert>:
       response?.status==='returned'?<Alert severity="info" role="status">返戻を記録しました。訂正は別の受付から行います。</Alert>:
@@ -58,12 +61,19 @@ export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationCla
          helperText={view.unit==='visit'?'この原本について 0 または 1 を明示してください。':view.unit==='distance'?'確認した距離を、丸めず小数6桁以内で入力してください。':'確認した実費を、丸めず小数6桁以内で入力してください。'}
          slotProps={{htmlInput:{inputMode:view.unit==='visit'?'numeric':'decimal',autoComplete:'off'}}}/>}
         {view.stage==='confirm'&&<Alert severity="warning">提出された値と保護原本・対象条件を独立して確認します。確認できない場合は返戻してください。</Alert>}
+        <AppTextField name="sourceReceipt" label="保護原本に付された受付照合番号" type="text" required={view.stage==='submit'} disabled={pending}
+          helperText={view.stage==='submit'?'保護原本の番号をそのまま入力してください。一致しない時は提出できません。':'独立確認には番号の完全一致が必要です。原本を確認できなければ入力せず返戻できます。'}
+          slotProps={{htmlInput:{autoComplete:'off',maxLength:36}}}/>
         <AppTextField type="password" name="password" label="現在のパスワード" autoComplete="current-password" required disabled={pending} slotProps={{htmlInput:{maxLength:1024}}}/>
         {view.stage==='submit'?<AppButton type="submit" loading={pending}>本人確認して提出</AppButton>:<Stack direction={{xs:'column',sm:'row'}} spacing={1}>
          <AppButton type="submit" name="decision" value="confirmed" loading={pending}>本人確認して独立確認</AppButton>
          <AppButton type="submit" name="decision" value="returned" variant="outlined" disabled={pending}>確認できないため返戻</AppButton>
         </Stack>}
       </Stack></Box>:<Typography variant="body2" color="text.secondary">{view.stage==='pending'?'独立確認前の値です。':view.stage==='confirmed'?'確認済み原本ですが、給与額や支払の確定ではありません。':view.stage==='returned'?'返戻された値は確認済み根拠ではありません。':'現在の権限では操作できません。'}</Typography>}
+      {response&&<>
+       <Typography color="text.secondary" variant="body2">操作前に表示していた状態は現在の状態とは限りません。現在の専用読取権限で読み直してください。確認者の権限で読めなくなった場合は担当一覧を確認してください。</Typography>
+       <AppButton href={path+'/'+view.caseId} variant="outlined">同じ受付の最新状態を読み戻す</AppButton>
+      </>}
     </Stack></PageSection>
     <AppButton href={path} variant="outlined">担当一覧へ戻る</AppButton>
    </Stack>

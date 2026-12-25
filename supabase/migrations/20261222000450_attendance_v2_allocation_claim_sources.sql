@@ -41,6 +41,8 @@ create table private.attendance_v2_allocation_claim_offers (
 create unique index allocation_claim_economic_root on private.attendance_v2_allocation_claim_offers(employer_id,economic_claim_id) where previous_id is null;
 create unique index allocation_claim_occurrence_root on private.attendance_v2_allocation_claim_offers(employer_id,worker_id,occurrence_id,economic_key) where previous_id is null;
 create unique index allocation_claim_report_root on private.attendance_v2_allocation_claim_offers(employer_id,worker_id,report_id,economic_key) where previous_id is null;
+create unique index allocation_claim_occurrence_item_root on private.attendance_v2_allocation_claim_offers(employer_id,worker_id,occurrence_id,item_id) where previous_id is null;
+create unique index allocation_claim_report_item_root on private.attendance_v2_allocation_claim_offers(employer_id,worker_id,report_id,item_id) where previous_id is null;
 create index allocation_claim_worker_scope on private.attendance_v2_allocation_claim_offers(organization_id,worker_binding,work_date);
 create table private.attendance_v2_allocation_claim_materials (
  evidence_id uuid primary key,offer_id uuid not null references private.attendance_v2_allocation_claim_offers,
@@ -85,13 +87,69 @@ returns boolean language sql immutable security invoker set search_path='' as $$
   else false end,false)
 $$;
 
+-- One exact visit-day observation, retaining source metadata privately.
+-- No economic value is derived from the native provider or report.
+create function private.attendance_v2_allocation_claim_visit_evidence(o private.attendance_v2_allocation_claim_offers,p_at timestamptz)
+returns jsonb language plpgsql volatile security invoker set search_path='' as $$
+declare scope_pin jsonb;actual jsonb;meta jsonb;report_ref jsonb;
+begin
+ scope_pin:=private.attendance_v2_approved_actual_day_scope(o.organization_id,o.employer_id,o.office_id,o.worker_id,
+   o.assignment_version,o.employment_version,o.work_date,o.mode_version,p_at);
+ if scope_pin is null or scope_pin->>'person' is distinct from o.subject_person_id::text
+   or scope_pin->>'actor' is distinct from o.subject_actor_id::text
+   or scope_pin->'selection'->>'sourceSelection' is distinct from 'care_records' then return null;end if;
+ -- Verified whole-duty evidence; it does not itself prove an eligible visit
+ -- count, distance, receipt amount, or the financial policy.
+ actual:=private.attendance_v2_visit_duty_approved_snapshot(o.organization_id,o.employer_id,o.office_id,o.worker_id,
+   o.assignment_version,o.employment_version,o.work_date,o.mode_version,p_at,scope_pin);
+ if actual->>'status' is distinct from 'confirmed' or actual->>'sourceKind' is distinct from 'visit-duty'
+   or actual->>'sourcePin' is null then return null;end if;
+ meta:=private.attendance_v2_visit_duty_native_meta(o.organization_id,(scope_pin->>'legacyStaff')::uuid,o.work_date,p_at);
+ if meta is null or jsonb_typeof(meta->'refs') is distinct from 'array' then return null;end if;
+ select v into strict report_ref from jsonb_array_elements(meta->'refs') q(v) where v->>'reportId'=o.report_id::text;
+ if report_ref->>'sourceRevisionId' is null or report_ref->>'approvalBearingRevisionId' is null
+  or private.attendance_v2_visit_duty_approved_snapshot(o.organization_id,o.employer_id,o.office_id,o.worker_id,
+    o.assignment_version,o.employment_version,o.work_date,o.mode_version,pg_catalog.clock_timestamp(),scope_pin) is distinct from actual
+ then return null;end if;
+ return pg_catalog.jsonb_build_object('scope',scope_pin,'actual',actual,'meta',meta,'reportRef',report_ref);
+exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
+end$$;
+
+-- The V1 report writer does not participate in the employer lock. Re-sample
+-- ALL visit scope, confirmed actual and source metadata after the last
+-- potentially blocking master lookup, not just the original report ref.
+create function private.attendance_v2_allocation_claim_source_and_master(o private.attendance_v2_allocation_claim_offers,p_at timestamptz)
+returns jsonb language plpgsql volatile security invoker set search_path='' as $$
+declare first_visit jsonb;latest_visit jsonb;master jsonb;item jsonb;
+begin
+ first_visit:=private.attendance_v2_allocation_claim_visit_evidence(o,p_at);
+ if first_visit is null then return null;end if;
+ -- The master resolver proves an independently selected current contract/
+ -- item policy version and #231 basis for exactly this month.
+ master:=private.resolve_attendance_v2_payroll_item_master(o.organization_id,o.employer_id,o.office_id,o.worker_id,
+   o.payroll_binding,o.payroll_version,o.contract_id,o.period_from,o.period_until,o.master_selection);
+ if master is null then return null;end if;
+ select v into strict item from jsonb_array_elements(master->'items') q(v) where v->>'itemId'=o.item_id::text;
+ if (item->>'kind',item->>'valuationUnit',item->>'economicKey',item->>'label') is distinct from
+   (o.item_kind,o.valuation_unit,o.economic_key::text,o.item_label) then return null;end if;
+ if not ((o.valuation_unit='visit' and o.item_kind='allowance') or o.valuation_unit='distance'
+   or (o.valuation_unit='actual-cost' and o.item_kind='expense')) then return null;end if;
+ latest_visit:=private.attendance_v2_allocation_claim_visit_evidence(o,pg_catalog.clock_timestamp());
+ if latest_visit is distinct from first_visit then return null;end if;
+ return pg_catalog.jsonb_build_object('scope',first_visit->'scope','actualPin',first_visit->'actual'->'sourcePin',
+   'reportRef',first_visit->'reportRef','masterVersion',master->'masterVersion','item',item,'sourceId',o.source_id,
+   'sourceFingerprint',o.source_fingerprint,'occurrenceId',o.occurrence_id,'claimId',o.economic_claim_id,
+   'independentBasisId',o.independent_basis_id,'policyBasisId',o.policy_basis_id);
+exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
+end$$;
+
 -- Scope correctness is independent of a caller's ability to see the claim.
 -- The #330 nonpayroll binding gives purpose-specific actor authorization;
 -- the #231 payroll binding proves the actual contract/master separately.
 create function private.attendance_v2_allocation_claim_basis(o private.attendance_v2_allocation_claim_offers,p_at timestamptz)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare b private.attendance_v2_privilege_bindings%rowtype; pb private.attendance_v2_privilege_bindings%rowtype;
- scope_pin jsonb;actual jsonb;meta jsonb;master jsonb;item jsonb;report_ref jsonb;
+
 begin
  if pg_catalog.current_setting('transaction_isolation')<>'read committed'
   or o.work_date is null or o.work_date not between date '1000-01-01' and date '9999-11-30'
@@ -111,37 +169,7 @@ begin
   and x.valid_from<=o.period_from and x.valid_until>=o.period_until;
  if private.attendance_v2_independent_worker_binding_current(b.version,p_at) is distinct from true
   or private.attendance_v2_privilege_binding_is_current(pb.version,p_at) is distinct from true then return null;end if;
- scope_pin:=private.attendance_v2_approved_actual_day_scope(o.organization_id,o.employer_id,o.office_id,o.worker_id,
-   o.assignment_version,o.employment_version,o.work_date,o.mode_version,p_at);
- if scope_pin is null or scope_pin->>'person' is distinct from o.subject_person_id::text
-   or scope_pin->>'actor' is distinct from o.subject_actor_id::text
-   or scope_pin->'selection'->>'sourceSelection' is distinct from 'care_records' then return null;end if;
- -- Verified whole-duty evidence; it does not itself prove an eligible visit
- -- count, distance, receipt amount, or the financial policy.
- actual:=private.attendance_v2_visit_duty_approved_snapshot(o.organization_id,o.employer_id,o.office_id,o.worker_id,
-   o.assignment_version,o.employment_version,o.work_date,o.mode_version,p_at,scope_pin);
- if actual->>'status' is distinct from 'confirmed' or actual->>'sourceKind' is distinct from 'visit-duty'
-   or actual->>'sourcePin' is null then return null;end if;
- meta:=private.attendance_v2_visit_duty_native_meta(o.organization_id,(scope_pin->>'legacyStaff')::uuid,o.work_date,p_at);
- if meta is null or jsonb_typeof(meta->'refs') is distinct from 'array' then return null;end if;
- select v into strict report_ref from jsonb_array_elements(meta->'refs') q(v) where v->>'reportId'=o.report_id::text;
- if report_ref->>'sourceRevisionId' is null or report_ref->>'approvalBearingRevisionId' is null
-  or private.attendance_v2_visit_duty_approved_snapshot(o.organization_id,o.employer_id,o.office_id,o.worker_id,
-    o.assignment_version,o.employment_version,o.work_date,o.mode_version,pg_catalog.clock_timestamp(),scope_pin) is distinct from actual
- then return null;end if;
- -- The master resolver proves an independently selected current contract/
- -- item policy version and #231 basis for exactly this month.
- master:=private.resolve_attendance_v2_payroll_item_master(o.organization_id,o.employer_id,o.office_id,o.worker_id,
-   o.payroll_binding,o.payroll_version,o.contract_id,o.period_from,o.period_until,o.master_selection);
- if master is null then return null;end if;
- select v into strict item from jsonb_array_elements(master->'items') q(v) where v->>'itemId'=o.item_id::text;
- if (item->>'kind',item->>'valuationUnit',item->>'economicKey',item->>'label') is distinct from
-   (o.item_kind,o.valuation_unit,o.economic_key::text,o.item_label) then return null;end if;
- if not ((o.valuation_unit='visit' and o.item_kind='allowance') or o.valuation_unit='distance'
-   or (o.valuation_unit='actual-cost' and o.item_kind='expense')) then return null;end if;
- return pg_catalog.jsonb_build_object('scope',scope_pin,'actualPin',actual->'sourcePin','reportRef',report_ref,
-   'masterVersion',master->'masterVersion','item',item,'sourceId',o.source_id,'sourceFingerprint',o.source_fingerprint,
-   'occurrenceId',o.occurrence_id,'claimId',o.economic_claim_id,'independentBasisId',o.independent_basis_id,'policyBasisId',o.policy_basis_id);
+ return private.attendance_v2_allocation_claim_source_and_master(o,p_at);
 exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
 end$$;
 
@@ -188,10 +216,12 @@ returns boolean language sql stable security invoker set search_path='' as $$
  select case when o.previous_id is null then not exists(select 1 from private.attendance_v2_allocation_claim_offers v
     where v.previous_id is null and ( (v.employer_id,v.economic_claim_id)=(o.employer_id,o.economic_claim_id)
       or (v.employer_id,v.worker_id,v.occurrence_id,v.economic_key)=(o.employer_id,o.worker_id,o.occurrence_id,o.economic_key)
-      or (v.employer_id,v.worker_id,v.report_id,v.economic_key)=(o.employer_id,o.worker_id,o.report_id,o.economic_key)))
+      or (v.employer_id,v.worker_id,v.report_id,v.economic_key)=(o.employer_id,o.worker_id,o.report_id,o.economic_key)
+      or (v.employer_id,v.worker_id,v.occurrence_id,v.item_id)=(o.employer_id,o.worker_id,o.occurrence_id,o.item_id)
+      or (v.employer_id,v.worker_id,v.report_id,v.item_id)=(o.employer_id,o.worker_id,o.report_id,o.item_id)))
   else exists(select 1 from private.attendance_v2_allocation_claim_offers v where v.offer_id=o.previous_id
-    and (v.organization_id,v.employer_id,v.office_id,v.worker_id,v.subject_person_id,v.contract_id,v.work_date,v.occurrence_id,v.economic_key,v.economic_claim_id,v.report_id)
-    =(o.organization_id,o.employer_id,o.office_id,o.worker_id,o.subject_person_id,o.contract_id,o.work_date,o.occurrence_id,o.economic_key,o.economic_claim_id,o.report_id)
+    and (v.organization_id,v.employer_id,v.office_id,v.worker_id,v.subject_person_id,v.contract_id,v.work_date,v.occurrence_id,v.item_id,v.economic_key,v.economic_claim_id,v.report_id)
+    =(o.organization_id,o.employer_id,o.office_id,o.worker_id,o.subject_person_id,o.contract_id,o.work_date,o.occurrence_id,o.item_id,o.economic_key,o.economic_claim_id,o.report_id)
     and not exists(select 1 from private.attendance_v2_allocation_claim_offers n where n.previous_id=v.offer_id)) end
 $$;
 
@@ -249,9 +279,11 @@ begin
  if a.version is null or c.version is null or (a.holder_actor_id,a.holder_person_id) is distinct from (o.subject_actor_id,o.subject_person_id)
   or a.holder_actor_id=c.holder_actor_id or a.holder_person_id=c.holder_person_id then return null;end if;
  t:=pg_catalog.clock_timestamp();
- if p_submit_until<=t or private.attendance_v2_allocation_claim_basis(o,t) is distinct from basis
-   or private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',p_submit_grant,t) is distinct from a
-   or private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-confirm',p_confirm_grant,t) is distinct from c then return null;end if;
+ if p_submit_until<=t or private.attendance_v2_allocation_claim_basis(o,t) is distinct from basis then return null;end if;
+ t:=pg_catalog.clock_timestamp();
+ if private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-submit-own',p_submit_grant,t) is distinct from a
+   or private.attendance_v2_allocation_claim_grant(o,'payroll-allocation-confirm',p_confirm_grant,pg_catalog.clock_timestamp()) is distinct from c
+   or p_submit_until<=pg_catalog.clock_timestamp() then return null;end if;
  insert into private.attendance_v2_allocation_claim_offers(previous_id,organization_id,employer_id,office_id,worker_id,subject_person_id,subject_actor_id,
   worker_binding,payroll_binding,assignment_version,employment_version,payroll_version,contract_id,mode_version,work_date,period_from,period_until,
   master_selection,item_id,economic_key,occurrence_id,economic_claim_id,report_id,source_id,source_fingerprint,policy_basis_id,independent_basis_id,basis_pin,
@@ -261,6 +293,9 @@ begin
   o.master_selection,o.item_id,o.economic_key,o.occurrence_id,o.economic_claim_id,o.report_id,o.source_id,o.source_fingerprint,o.policy_basis_id,o.independent_basis_id,o.basis_pin,
   o.item_kind,o.valuation_unit,o.item_label,o.submit_grant,o.confirm_grant,c.holder_actor_id,c.holder_person_id,t,p_submit_until) returning offer_id into v_id;
  insert into private.attendance_v2_allocation_claim_materials values(p_source,v_id,'source'),(p_policy_basis,v_id,'policy'),(p_independent_basis,v_id,'independent');
+ -- Trusted protected custody operation: do not impersonate the subject.
+ insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
+ values(o.organization_id,'attendance_v2.allocation-claim.admitted','attendance_v2_allocation_claim',v_id::text,p_source::text,'success');
  return v_id;
 exception when data_exception or integrity_constraint_violation or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
 end$$;
@@ -275,6 +310,8 @@ begin
  if not found then return false;end if;
  insert into private.attendance_v2_allocation_claim_materials values(p_evidence,o.offer_id,'withdrawal');
  insert into private.attendance_v2_allocation_claim_withdrawals values(o.offer_id,p_evidence,pg_catalog.clock_timestamp());
+ insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome)
+ values(o.organization_id,'attendance_v2.allocation-claim.withdrawn','attendance_v2_allocation_claim',o.offer_id::text,p_evidence::text,'success');
  return true;
 exception when data_exception or integrity_constraint_violation or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return false;
 end$$;
@@ -282,6 +319,8 @@ end$$;
 -- No unauthenticated/public/normal browser execution of helpers, protected
 -- source admission, or withdrawal. Only dedicated public transitions in 451.
 revoke all on function private.attendance_v2_allocation_operand(text,text),
+ private.attendance_v2_allocation_claim_visit_evidence(private.attendance_v2_allocation_claim_offers,timestamptz),
+ private.attendance_v2_allocation_claim_source_and_master(private.attendance_v2_allocation_claim_offers,timestamptz),
  private.attendance_v2_allocation_claim_basis(private.attendance_v2_allocation_claim_offers,timestamptz),
  private.attendance_v2_allocation_claim_grant(private.attendance_v2_allocation_claim_offers,text,bigint,timestamptz),
  private.attendance_v2_allocation_claim_available(private.attendance_v2_allocation_claim_offers),

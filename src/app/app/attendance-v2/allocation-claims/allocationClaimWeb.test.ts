@@ -16,10 +16,10 @@ function ports(){
    act:vi.fn<AllocationClaimPorts['act']>().mockResolvedValue({status:'submitted'})} satisfies AllocationClaimPorts;
 }
 function form(operand:string){
- const value=new FormData();value.append('password','synthetic-password');value.append('operand',operand);return value;
+ const value=new FormData();value.append('password','synthetic-password');value.append('operand',operand);value.append('sourceReceipt',id);return value;
 }
 function confirmForm(value:string){
- const form=new FormData();form.set('password','synthetic-password');form.set('decision',value);return form;
+ const form=new FormData();form.set('password','synthetic-password');form.set('decision',value);form.set('sourceReceipt',value==='returned'?'':id);return form;
 }
 describe('allocation operational source forms (injected synthetic native responses)',()=>{
  it('retains explicit zero and original decimal precision without inference',()=>{
@@ -39,7 +39,7 @@ describe('allocation operational source forms (injected synthetic native respons
   const p=ports();const web=allocationClaimWeb(p);
   const inbox=await web.readInbox();expect(inbox?.tasks).toEqual([base]);expect(p.list).toHaveBeenCalledTimes(2);
   const found=await web.load(id);expect(found?.view).toMatchObject({stage:'submit',operand:null,canAct:true});
-  expect(found?.view).not.toHaveProperty('actionId');expect(p.read).toHaveBeenCalledTimes(2);
+  expect(found?.view).not.toHaveProperty('actionId');expect(found?.view).not.toHaveProperty('expiresAt');expect(p.read).toHaveBeenCalledTimes(2);
   for(const invalid of [{...view,rawSourceId:id},{...view,expiresAt:'2000-01-01T00:00:00Z'},{...view,kind:'allowance',unit:'actual-cost'},{...view,operand:'0'}]){
    const q=ports();q.read.mockResolvedValue(invalid);expect(await allocationClaimWeb(q).load(id)).toBeNull();
   }
@@ -52,6 +52,21 @@ describe('allocation operational source forms (injected synthetic native respons
   expect(p.proof).toHaveBeenCalledExactlyOnceWith('synthetic-password',{organizationId:workspace.organizationId,decisionId:id,reviewId:actionId});
   expect(p.act).toHaveBeenCalledExactlyOnceWith({organizationId:workspace.organizationId,caseId:id,stage:'submit',actionId,operand:'10.2000',decision:null,token:'a'.repeat(43)});
   const invalid=form('10.1234567');expect(await web.submit(pin,invalid)).toEqual({status:'held'});
+  expect(p.act).toHaveBeenCalledTimes(1);
+ });
+ it('requires the exact protected custody receipt before submitting or confirming; return remains possible',async()=>{
+  const p=ports(),web=allocationClaimWeb(p),pin=(await web.load(id))!.pin!;
+  for(const alteration of ['','other-case',id.toUpperCase()]){
+   const f=form('1');f.set('sourceReceipt',alteration);expect(await web.submit(pin,f)).toEqual({status:'held'});
+  }
+  const missing=form('1');missing.delete('sourceReceipt');expect(await web.submit(pin,missing)).toEqual({status:'held'});
+  const duplicate=form('1');duplicate.append('sourceReceipt',id);expect(await web.submit(pin,duplicate)).toEqual({status:'held'});
+  expect(p.proof).not.toHaveBeenCalled();expect(p.act).not.toHaveBeenCalled();
+  p.read.mockResolvedValue({...view,stage:'confirm',operand:'0'});
+  const confirm=(await web.load(id))!.pin!;const incorrect=confirmForm('confirmed');incorrect.set('sourceReceipt','');
+  expect(await web.submit(confirm,incorrect)).toEqual({status:'held'});expect(p.proof).not.toHaveBeenCalled();
+  p.act.mockResolvedValue({status:'returned'});
+  expect(await web.submit(confirm,confirmForm('returned'))).toEqual({status:'returned'});
   expect(p.act).toHaveBeenCalledTimes(1);
  });
  it('independent confirmation acts on the already submitted operand; it cannot substitute a value',async()=>{

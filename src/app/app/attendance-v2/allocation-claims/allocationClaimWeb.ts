@@ -43,8 +43,11 @@ type WriteStage='submit'|'confirm';
 type Ref=Readonly<{organizationId:string;caseId:string}>;
 type Pin=Readonly<{workspace:string;ref:Ref;stage:WriteStage;actionId:string;snapshot:string;unit:z.infer<typeof unit>}>;
 type Command=Ref&Readonly<{actionId:string;stage:WriteStage;operand:string|null;decision:z.infer<typeof decision>|null;token:string}>;
-export type AllocationClaimCard=z.infer<typeof card>;
-export type AllocationClaimView=Readonly<Omit<z.infer<typeof detail>,'actionId'|'canReauthenticateWithPassword'|'status'>&{canAct:boolean}>;
+export type AllocationClaimCard=Omit<z.infer<typeof card>,'expiresAt'>;
+export function allocationClaimCardForDisplay({expiresAt,...visible}:z.infer<typeof card>):AllocationClaimCard{
+  void expiresAt;return visible;
+}
+export type AllocationClaimView=Readonly<Omit<z.infer<typeof detail>,'actionId'|'canReauthenticateWithPassword'|'status'|'expiresAt'>&{canAct:boolean}>;
 export type AllocationClaimReply=Readonly<{status:'submitted'|'confirmed'|'returned'|'held'|'unknown'}>;
 export type AllocationClaimPorts=Readonly<{
  permitted():boolean;
@@ -90,7 +93,7 @@ export function allocationClaimWeb(p:AllocationClaimPorts){
       const w=await workspace();if(!w)return null;
       const first=await readCase(w,caseId);if(!first)return null;
       const last=await readCase(w,caseId);if(!last||digest(first)!==digest(last))return null;
-      const {actionId,canReauthenticateWithPassword,status:_status,...safe}=last;void _status;
+      const {actionId,canReauthenticateWithPassword,status:_status,expiresAt,...safe}=last;void _status;void expiresAt;
       const pin:Pin|null=(last.stage==='submit'||last.stage==='confirm')&&actionId!==null&&canReauthenticateWithPassword
         ?{workspace:pinWorkspace(w),ref:{organizationId:w.organizationId,caseId},stage:last.stage,actionId,snapshot:digest(last),unit:last.unit}:null;
       return {view:{...safe,canAct:pin!==null} satisfies AllocationClaimView,pin};
@@ -110,6 +113,12 @@ export function allocationClaimWeb(p:AllocationClaimPorts){
       const parsed=decision.safeParse(form.get('decision'));if(!parsed.success)return {status:'held'};
       answer=parsed.data;
     }
+    const receipts=form.getAll('sourceReceipt');
+    // The protected custodian hands off this exact opaque allocation case
+    // number with the original. It is not a report/client/evidence ID.
+    // A human can return an unverified claim rather than assert a false match.
+    if(receipts.length!==1||typeof receipts[0]!=='string')return {status:'held'};
+    if((pin.stage==='submit'||answer==='confirmed')&&receipts[0]!==pin.ref.caseId)return {status:'held'};
     let dispatched=false;
     try{
       const w=await workspace();

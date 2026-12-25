@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { allocationClaimEnabled,allocationClaimReader } from './allocationClaimPorts';
 import { AllocationClaimList } from './AllocationClaimScreen';
+import { allocationClaimCardForDisplay } from './allocationClaimWeb';
 
 export const dynamic='force-dynamic';
 export const metadata:Metadata={robots:{index:false,follow:false},referrer:'no-referrer'};
@@ -11,5 +12,5 @@ export default async function AllocationClaimPage({searchParams}:Readonly<{searc
  if(after!==undefined&&typeof after!=='string')notFound();
  const found=await allocationClaimReader.readInbox(after??null);
  if(!found||!allocationClaimEnabled())notFound();
- return <AllocationClaimList tasks={found.tasks} nextCursor={found.nextCursor}/>;
+ return <AllocationClaimList tasks={found.tasks.map(allocationClaimCardForDisplay)} nextCursor={found.nextCursor}/>;
 }

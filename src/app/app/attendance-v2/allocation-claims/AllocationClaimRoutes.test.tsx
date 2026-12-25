@@ -24,15 +24,15 @@ describe('real allocation claim route entries (injected source)',()=>{
   const content=render(await ListPage({searchParams:Promise.resolve({})}));
   expect(content).toContain('href="/app/attendance-v2/allocation-claims/'+id+'"');
   expect(content).toContain('href="/app/attendance-v2/allocation-claims?after='+id+'"');
-  expect(content).not.toContain('<form');expect(content).not.toContain('提出した');
+  expect(content).toContain('受付照合番号');expect(content).not.toContain('<form');expect(content).not.toContain('提出した');
  });
  it('only admitted active subject/independent reviewer gets the corresponding form',async()=>{
   fake.load.mockResolvedValue({view:{...card,operand:null,canAct:true},pin:{onlyServer:true}});
   const first=render(await DetailPage({params:Promise.resolve({caseId:id})}));
-  expect(first).toContain('name="operand"');expect(first).toContain('本人確認して提出');expect(first).not.toContain('name="decision"');
+  expect(first).toContain('name="operand"');expect(first).toContain('name="sourceReceipt"');expect(first).toContain('本人確認して提出');expect(first).not.toContain('name="decision"');
   fake.load.mockResolvedValue({view:{...card,stage:'confirm',operand:'0.0100',canAct:true},pin:{onlyServer:true}});
   const second=render(await DetailPage({params:Promise.resolve({caseId:id})}));
-  expect(second).toContain('0.0100 km');expect(second).toContain('name="decision"');expect(second).not.toContain('name="operand"');
+  expect(second).toContain('0.0100 km');expect(second).toContain('返戻できます');expect(second).toContain('name="decision"');expect(second).not.toContain('name="operand"');
   fake.load.mockResolvedValue({view:{...card,stage:'confirmed',operand:'0',canAct:false},pin:null});
   const third=render(await DetailPage({params:Promise.resolve({caseId:id})}));
   expect(third).toContain('0 km');expect(third).not.toContain('<form');expect(third).toContain('支払の確定ではありません');

@@ -25,7 +25,9 @@ select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_r
  where pg_catalog.has_table_privilege(r.role_name::regrole::oid,tbl.name::regclass::oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')),'no runtime raw economic claim ledger access');
 select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
  cross join(values('private.admit_attendance_v2_allocation_claim(bigint,bigint,date,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,bigint,bigint,timestamptz)'),
- ('private.withdraw_attendance_v2_allocation_claim(uuid,uuid,uuid)'),('private.attendance_v2_allocation_claim_basis(private.attendance_v2_allocation_claim_offers,timestamptz)')) f(sig)
+ ('private.withdraw_attendance_v2_allocation_claim(uuid,uuid,uuid)'),('private.attendance_v2_allocation_claim_basis(private.attendance_v2_allocation_claim_offers,timestamptz)'),
+ ('private.attendance_v2_allocation_claim_visit_evidence(private.attendance_v2_allocation_claim_offers,timestamptz)'),
+ ('private.attendance_v2_allocation_claim_source_and_master(private.attendance_v2_allocation_claim_offers,timestamptz)')) f(sig)
  where pg_catalog.has_function_privilege(r.role_name,f.sig,'EXECUTE')),'custody intake, withdrawal and raw basis private only');
 select ok(not exists(select 1 from (values('anon'),('service_role'),('mcp_import')) r(role_name)
  cross join(values('public.read_attendance_v2_allocation_claim(uuid,uuid)'),('public.list_attendance_v2_allocation_claims(uuid,uuid)'),
@@ -33,7 +35,8 @@ select ok(not exists(select 1 from (values('anon'),('service_role'),('mcp_import
  where pg_catalog.has_function_privilege(r.role_name,f.sig,'EXECUTE')),'browser RPCs deny service/MCP/anon');
 select ok(has_function_privilege('authenticated','public.act_attendance_v2_allocation_claim(uuid,uuid,uuid,text,text,text,text)','EXECUTE'),'authenticated entry point checks scoped authority');
 select is((select count(*) from pg_indexes where schemaname='private' and tablename='attendance_v2_allocation_claim_offers' and
- indexname in ('allocation_claim_economic_root','allocation_claim_occurrence_root','allocation_claim_report_root') and indexdef like 'CREATE UNIQUE INDEX%'),3::bigint,'immutable economic, occurrence-item and report-item reservation');
+ indexname in ('allocation_claim_economic_root','allocation_claim_occurrence_root','allocation_claim_report_root','allocation_claim_occurrence_item_root','allocation_claim_report_item_root')
+ and indexdef like 'CREATE UNIQUE INDEX%'),5::bigint,'immutable economic, occurrence/report item and independent economic-key reservations');
 select is(public.read_attendance_v2_allocation_claim(null,null),'{"status":"denied"}'::jsonb,'no browser identity denial');
 select is(public.list_attendance_v2_allocation_claims(null,null),'{"status":"denied"}'::jsonb,'no browser identity reveals no inbox');
 select is(public.act_attendance_v2_allocation_claim(null,null,null,'submit','0',null,null),'{"status":"held"}'::jsonb,'no valid stage scope');
