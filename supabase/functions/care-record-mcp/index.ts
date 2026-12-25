@@ -196,11 +196,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id }) => observeMcpTool('get_record_form', async () => {
       const workspaces = await readFormDependency(formWorkspaces, () => supabase.rpc('list_mcp_workspaces'));
-      if (!workspaces.some(item => item.id === organization_id)) {
+      // Both IDs have been validated; UUID hex letter case doesn't change identity.
+      const organizationId = organization_id.toLowerCase();
+      if (!workspaces.some(item => item.id.toLowerCase() === organizationId)) {
         throw new Error('この事業所へのアクセス権がありません');
       }
       const selfStaffNames = await readFormDependency(formStaffNames, () => supabase.rpc('get_mcp_self_staff_names', {
-        p_organization_id: organization_id,
+        p_organization_id: organizationId,
       }));
       const output = {
         form: template,

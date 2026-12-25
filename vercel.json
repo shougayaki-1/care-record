@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/fix-mcp-record-form-uuid-case": false,
     "dots/issue-294-own-and-confirmed-schedule": false,
       "dots/payroll-individual-revoke-234": false,
     "dots/integrate-v2-ordinary-setup-20261224": false,
