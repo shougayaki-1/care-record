@@ -1,0 +1,31 @@
+import 'server-only';
+import { createSessionClient } from '@/utils/supabase/auth';
+import { readSelfAttendanceActiveWorkspace } from '@/app/app/attendance-v2/me/readSelfAttendanceWorkspace';
+import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
+import { visitDutyWeb,type VisitDutyPorts } from './visitDutyWeb';
+
+export const visitDutyEnabled=isAttendanceV2RuntimePermitted;
+type Client=Awaited<ReturnType<typeof createSessionClient>>;
+async function invoke(call:(client:Client)=>PromiseLike<{data:unknown;error:unknown}>){
+ if(!visitDutyEnabled())return null;
+ const c=await createSessionClient();if(!visitDutyEnabled())return null;
+ const r=await call(c);return r.error||!visitDutyEnabled()?null:r.data;
+}
+const ports:VisitDutyPorts={
+ permitted:visitDutyEnabled,workspace:readSelfAttendanceActiveWorkspace,
+ navigation:org=>invoke(c=>c.rpc('read_attendance_v2_visit_duty_navigation',{p_organization_id:org})),
+ readOwn:s=>invoke(c=>c.rpc('read_attendance_v2_own_visit_duty_day',{p_organization_id:s.organizationId,p_work_date:s.workDate})),
+ readAdmin:s=>invoke(c=>c.rpc('read_attendance_v2_visit_duty_review_day',{p_organization_id:s.organizationId,p_work_date:s.workDate})),
+ submit:s=>invoke(c=>c.rpc('submit_attendance_v2_visit_duty_day',{
+  p_organization_id:s.organizationId,p_work_date:s.workDate,p_mode_version:s.modeVersion,p_view_grant:s.viewGrant,p_submit_grant:s.submitGrant,
+  ...(s.expectedHead!==null?{p_expected_head:s.expectedHead}:{}),p_expected_source_pin:s.expectedSourcePin,p_request_id:s.command.requestId,p_kind:s.command.kind,
+  p_intervals:s.command.intervals,p_complete:s.command.complete,p_reason:s.reason,
+ })),
+ review:s=>invoke(c=>c.rpc('review_attendance_v2_visit_duty_day',{
+  p_organization_id:s.organizationId,p_work_date:s.workDate,p_grant_version:s.grantVersion,p_mode_version:s.modeVersion,
+  p_declaration_id:s.declarationId,p_expected_source_pin:s.expectedSourcePin,p_request_id:s.command.requestId,
+  p_outcome:s.command.outcome,...(s.command.reason!==null?{p_reason:s.command.reason}:{}),
+ })),
+};
+export const visitDutyReader=visitDutyWeb(ports);
+export const readVisitDutyNavigation=visitDutyReader.readNavigation;

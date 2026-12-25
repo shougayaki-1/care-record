@@ -2981,6 +2981,15 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_attendance_v2_worker_binding_case: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       approve_ai_import_candidate: {
         Args: {
           p_candidate_id: string
@@ -3134,6 +3143,16 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_holiday_calendar: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_proof: string
+          p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
       confirm_attendance_v2_manual_grant_review: {
         Args: {
           p_decision_id: string
@@ -3204,6 +3223,74 @@ export type Database = {
       confirm_attendance_v2_ordinary_payroll_setup: {
         Args: {
           p_decision_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_ordinary_rule: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_payroll_item_master_stage: {
+        Args: {
+          p_action_id: string
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_payroll_ordinary_value_stage: {
+        Args: {
+          p_action_id: string
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_payroll_source_stage: {
+        Args: {
+          p_action_id: string
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_schedule: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_proof: string
+          p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
+      confirm_attendance_v2_schedule_no_assignment: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_proof: string
+          p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
+      confirm_attendance_v2_worker_binding_case: {
+        Args: {
+          p_case_id: string
           p_organization_id: string
           p_reauth_token: string
           p_review_id: string
@@ -3614,6 +3701,14 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_v2_additional_identity_task_page: {
+        Args: {
+          p_after_id?: string
+          p_after_stage?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_additional_identity_tasks: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -3624,6 +3719,10 @@ export type Database = {
       }
       list_attendance_v2_manual_review_queue: {
         Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      list_attendance_v2_month_revision_months_page: {
+        Args: { p_after_case_id?: string; p_organization_id: string }
         Returns: Json
       }
       list_attendance_v2_month_revisions: {
@@ -3638,13 +3737,99 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_office_grant_tasks: {
+        Args: {
+          p_after_id?: string
+          p_after_stage?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_office_source_tasks: {
+        Args: {
+          p_after_id?: string
+          p_after_stage?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_approval_tasks: {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_ordinary_calculation_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_payroll_candidate_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_payroll_offers: {
+        Args: { p_organization_id: string; p_period_start: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_payroll_tasks: {
+        Args: { p_organization_id: string; p_period_start: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_rule_tasks: {
+        Args: { p_after_id?: string; p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_ordinary_setup_tasks: {
+        Args: {
+          p_after_id?: string
+          p_after_kind?: string
+          p_after_stage?: string
+          p_include_payroll?: boolean
+          p_organization_id: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_payroll_item_master_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_payroll_ordinary_value_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_payroll_source_cases: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_payroll_trial_targets: { Args: never; Returns: Json }
+      list_attendance_v2_pending_review_work_page: {
+        Args: {
+          p_after_case_id?: string
+          p_organization_id: string
+          p_period_start: string
+          p_work_date?: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_rule_history: {
+        Args: {
+          p_after_version?: number
+          p_as_of?: string
+          p_from: string
+          p_grant_version: number
+          p_organization_id: string
+          p_until: string
+        }
+        Returns: Json
+      }
+      list_attendance_v2_rule_history_scopes: {
+        Args: { p_after_grant?: number; p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_setting_comparison_selections: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      list_attendance_v2_worker_binding_tasks: {
+        Args: { p_after_id?: string; p_organization_id: string }
         Returns: Json
       }
       list_mcp_approval_queue: {
@@ -3772,6 +3957,26 @@ export type Database = {
         Args: { p_organization_id: string; p_prior_case_id: string }
         Returns: Json
       }
+      prepare_attendance_v2_office_grant_from_directory: {
+        Args: {
+          p_expected_account: number
+          p_expected_assignment: number
+          p_expected_authority: number
+          p_expected_binding: number
+          p_expected_incident?: number
+          p_expected_issuer: number
+          p_expected_mode: number
+          p_office_id: string
+          p_organization_id: string
+          p_permission: string
+          p_reason: string
+          p_target_actor: string
+          p_target_staff: string
+          p_valid_from: string
+          p_valid_until: string
+        }
+        Returns: Json
+      }
       prepare_attendance_v2_office_settings_grant: {
         Args: {
           p_action: string
@@ -3853,6 +4058,73 @@ export type Database = {
         Args: { p_items: Json; p_organization_id: string }
         Returns: Json
       }
+      preview_attendance_v2_ordinary_payroll_trial: {
+        Args: {
+          p_candidate_hourly_yen: number
+          p_case_id: string
+          p_expected_close_version: number
+          p_expected_rate_version: number
+          p_organization_id: string
+        }
+        Returns: Json
+      }
+      propose_attendance_v2_holiday_calendar: {
+        Args: {
+          p_adjustments: Json
+          p_days: Json
+          p_expected_head: string
+          p_grant_version: number
+          p_organization_id: string
+          p_period_from: string
+          p_period_until: string
+          p_reason: string
+        }
+        Returns: string
+      }
+      propose_attendance_v2_holiday_calendar_with_schedule: {
+        Args: {
+          p_adjustments: Json
+          p_days: Json
+          p_expected_head: string
+          p_expected_schedule_pin: string
+          p_grant_version: number
+          p_organization_id: string
+          p_period_from: string
+          p_period_until: string
+          p_reason: string
+        }
+        Returns: string
+      }
+      propose_attendance_v2_ordinary_rule: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      propose_attendance_v2_schedule: {
+        Args: {
+          p_expected_previous?: string
+          p_grant_version: number
+          p_organization_id: string
+          p_source_pin: string
+          p_work_date: string
+        }
+        Returns: string
+      }
+      propose_attendance_v2_schedule_no_assignment: {
+        Args: {
+          p_absence_pin: string
+          p_expected_previous?: string
+          p_grant_version: number
+          p_organization_id: string
+          p_reason: string
+          p_work_date: string
+        }
+        Returns: string
+      }
       propose_mcp_shift_change: {
         Args: {
           p_end: string
@@ -3879,6 +4151,30 @@ export type Database = {
       }
       read_attendance_v2_correction: {
         Args: { p_kind: string; p_review_key: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_work_navigation: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_work_own_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_work_review_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_holiday_calendar: {
+        Args: {
+          p_organization_id: string
+          p_period_from: string
+          p_period_until: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_holiday_calendar_admission: {
+        Args: { p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_manual_grant_decision: {
@@ -3917,6 +4213,14 @@ export type Database = {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_office_grant_prepare_directory: {
+        Args: {
+          p_after_staff?: string
+          p_office_id?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_office_source_selection: {
         Args: { p_office_id: string; p_on_date: string; p_org_id: string }
         Returns: Json
@@ -3929,7 +4233,15 @@ export type Database = {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_ordinary_calculation_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_ordinary_payroll: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_payroll_candidate_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
@@ -3945,9 +4257,91 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_ordinary_payroll_trial: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_ordinary_rule_task: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_own_approved_day_intervals: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_own_confirmed_schedule: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_own_correction_admission: {
         Args: { p_organization_id: string }
         Returns: boolean
+      }
+      read_attendance_v2_own_current_schedule: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_own_holiday_calendar: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_own_month_closure_status: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_own_visit_duty_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_own_visit_reference_day: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_item_master_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_ordinary_value_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_source_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_pending_review_entry: {
+        Args: { p_organization_id: string }
+        Returns: Json
       }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }
@@ -3955,6 +4349,26 @@ export type Database = {
       }
       read_attendance_v2_privilege_bootstrap_setup: {
         Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_rule_history_version: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_rule_version: number
+        }
+        Returns: Json
+      }
+      read_attendance_v2_schedule_admission: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_schedule_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_schedule_no_assignment_day: {
+        Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
       read_attendance_v2_self_actual_source_day: {
@@ -4018,6 +4432,18 @@ export type Database = {
           p_organization_id: string
           p_selection: number
         }
+        Returns: Json
+      }
+      read_attendance_v2_visit_duty_navigation: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_visit_duty_review_day: {
+        Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_worker_binding_case: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_audit_archive: {
@@ -4170,6 +4596,19 @@ export type Database = {
         }
         Returns: Json
       }
+      review_attendance_v2_external_work_day: {
+        Args: {
+          p_declaration_id: string
+          p_grant: number
+          p_mode: number
+          p_organization_id: string
+          p_outcome: string
+          p_reason: string
+          p_request_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
       review_attendance_v2_formal_mode_confirmation: {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
@@ -4206,6 +4645,20 @@ export type Database = {
       }
       review_attendance_v2_setup_mode_decision: {
         Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_attendance_v2_visit_duty_day: {
+        Args: {
+          p_declaration_id: string
+          p_expected_source_pin: string
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_outcome: string
+          p_reason?: string
+          p_request_id: string
+          p_work_date: string
+        }
         Returns: Json
       }
       run_mcp_business_alerts: { Args: never; Returns: number }
@@ -4344,8 +4797,31 @@ export type Database = {
         }
         Returns: number
       }
+      start_attendance_v2_office_source_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
       start_attendance_v2_ordinary_offer: {
         Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      start_attendance_v2_ordinary_payroll_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      submit_attendance_v2_external_work_day: {
+        Args: {
+          p_expected_head: string
+          p_intervals: Json
+          p_kind: string
+          p_mode: number
+          p_organization_id: string
+          p_request_id: string
+          p_revision_reason: string
+          p_submit_grant: number
+          p_view_grant: number
+          p_work_date: string
+        }
         Returns: Json
       }
       submit_attendance_v2_manual_initial_day: {
@@ -4359,6 +4835,23 @@ export type Database = {
           p_request_id: string
           p_selection_head_version: number
           p_selection_revision: number
+          p_work_date: string
+        }
+        Returns: Json
+      }
+      submit_attendance_v2_visit_duty_day: {
+        Args: {
+          p_complete: boolean
+          p_expected_head?: string
+          p_expected_source_pin: string
+          p_intervals: Json
+          p_kind: string
+          p_mode_version: number
+          p_organization_id: string
+          p_reason: string
+          p_request_id: string
+          p_submit_grant: number
+          p_view_grant: number
           p_work_date: string
         }
         Returns: Json

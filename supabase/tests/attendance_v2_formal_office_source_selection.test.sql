@@ -267,11 +267,26 @@ select pg_temp.bootstrap_ok(not exists(select 1 from pg_catalog.pg_class c join 
   where n.nspname='private' and c.relname like 'attendance_v2_office_source_%' and c.relkind='r'
     and (not c.relrowsecurity or not c.relforcerowsecurity or pg_catalog.has_table_privilege(r.role_name,c.oid,'SELECT,INSERT,UPDATE,DELETE'))),
   'the source tables are forced RLS with no runtime table privileges');
+-- The deferred link check runs after the browser writer has returned to
+-- its request role. Only the exact fixed-path trigger from migration 336
+-- may be a definer; no private function, including that guard, is granted
+-- direct EXECUTE (PUBLIC, inherited access, and the four runtime roles).
 select pg_temp.bootstrap_ok(not exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
   cross join (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
-  where n.nspname='private' and (p.proname like '%attendance_v2_office_source_%')
-    and (p.prosecdef or pg_catalog.has_function_privilege(r.role_name,p.oid,'EXECUTE'))),
-  'the private resolver and reviewed authority paths cannot be invoked from runtime');
+  where n.nspname='private' and p.proname like '%attendance_v2_office_source_%'
+    and (pg_catalog.has_function_privilege(r.role_name,p.oid,'EXECUTE')
+      or exists(select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a
+        where a.grantee=0 and a.privilege_type='EXECUTE')
+      or (p.prosecdef and not (
+        p.oid is not distinct from pg_catalog.to_regprocedure('private.attendance_v2_office_source_offer_link_guard()')::oid
+        and p.prorettype='pg_catalog.trigger'::regtype
+        and p.proconfig is not distinct from array['search_path=""']
+        and exists(select 1 from pg_catalog.pg_trigger t
+          where t.tgfoid=p.oid and t.tgname='attendance_v2_office_source_offer_link_at_commit'
+            and t.tgrelid='private.attendance_v2_office_source_decisions'::regclass
+            and t.tgconstraint<>0 and t.tgtype=5 -- ROW (1), AFTER INSERT (4)
+            and t.tgdeferrable and t.tginitdeferred and t.tgenabled='O'))))),
+  'private source resolver, reviewed authority paths and the deferred guard all deny runtime EXECUTE');
 set local role authenticated;
 select pg_temp.oactor(14);
 select pg_temp.bootstrap_is(pg_temp.sread(),' {"status":"denied"}'::jsonb,'responsible appointment alone cannot read the setting');
