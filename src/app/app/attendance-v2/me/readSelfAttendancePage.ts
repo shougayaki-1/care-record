@@ -132,7 +132,9 @@ export async function readSelfAttendancePage(
       if (reads.recheckCurrentSelfScope) {
         const current = await reads.recheckCurrentSelfScope(binding);
         if (!sameBinding(current, binding)) return unavailable;
-        return { state: 'visible', month, view: { state: 'failed' }, ...await verifiedMonthNavigation() };
+        const navigation = await verifiedMonthNavigation();
+        if (!sameBinding(await reads.recheckCurrentSelfScope(binding), binding)) return unavailable;
+        return { state: 'visible', month, view: { state: 'failed' }, ...navigation };
       }
       const current = await reads.resolveCurrentSelfScope();
       return sameBinding(current, binding) ? { state: 'visible', month, view: { state: 'failed' } } : unavailable;

@@ -23,7 +23,7 @@ afterEach(cleanup);
 describe('same-month hub on actual page entry',()=>{
  it('keeps the original session and uses only two scoped admissions for a neutral missing snapshot',async()=>{
   render(await Page(input()));
-  expect(f.context.mock.calls).toEqual([[{organizationId:w.organizationId,projection:'current'}],[{organizationId:w.organizationId,projection:'current'}]]);
+  expect(f.context.mock.calls).toEqual(Array.from({ length: 3 }, () => [{organizationId:w.organizationId,projection:'current'}]));
   expect(f.admission.mock.calls).toEqual([[w.organizationId,'2026-09-01'],[w.organizationId,'2026-09-01']]);
   expect(f.readMonth).not.toHaveBeenCalled();expect(f.heads).not.toHaveBeenCalled();
   const nav=screen.getByRole('navigation',{name:'この月の本人確認'});
@@ -34,6 +34,20 @@ describe('same-month hub on actual page entry',()=>{
   f.workspace.mockResolvedValueOnce(w).mockResolvedValue({...w,sessionId:'session-b'});
   await expect(Page(input())).rejects.toThrow('synthetic_not_found');
   expect(f.context).toHaveBeenCalledTimes(1);expect(f.admission).not.toHaveBeenCalled();
+ });
+ it('rejects a transient workspace switch during the navigation probe even if the original session returns',async()=>{
+  f.admission.mockImplementationOnce(async()=>{
+   f.workspace.mockResolvedValueOnce({...w,sessionId:'session-b'}).mockResolvedValue(w);
+   return {month:'2026-09',modeVersion:2,grantVersion:12};
+  });
+  await expect(Page(input())).rejects.toThrow('synthetic_not_found');
+  expect(f.admission).toHaveBeenCalledTimes(1);
+  expect(f.context).toHaveBeenCalledTimes(2);
+ });
+ it('withholds even neutral navigation after a late change to the original self grant',async()=>{
+  f.context.mockResolvedValueOnce(context).mockResolvedValueOnce(context).mockResolvedValue({...context,grantVersion:6});
+  await expect(Page(input())).rejects.toThrow('synthetic_not_found');
+  expect(f.admission).toHaveBeenCalledTimes(2);expect(f.context).toHaveBeenCalledTimes(3);
  });
  it('rejects global OFF before any workspace, native, or navigation read',async()=>{
   f.permitted.mockReturnValue(false);

@@ -146,11 +146,15 @@ describe('native MY attendance route through the application adapters; only sess
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: null, error: null })
       .mockResolvedValueOnce({ data: admission, error: null })
-      .mockResolvedValueOnce({ data: null, error: null });
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: admission, error: null });
     render(await SelfAttendancePage(props()));
     expect(screen.getByText('勤怠・申請を読み込めませんでした。')).toBeTruthy();
     expect(screen.queryByText('0時間0分')).toBeNull();
-    expect(fakes.rpc).toHaveBeenCalledTimes(4);
+    expect(fakes.rpc.mock.calls.map(([name]) => name)).toEqual([
+      'read_attendance_v2_self_context', 'read_attendance_v2_self_month_snapshot',
+      'read_attendance_v2_self_context', 'read_attendance_v2_self_verified_actuals_admission', 'read_attendance_v2_self_context',
+    ]);
   });
 
   it('uses both actual day-adapter reads but shows no V1 evidence, hours or zero in the authenticated view', async () => {
