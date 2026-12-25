@@ -97,7 +97,8 @@ describe('ordinary approval authority protected case route', () => {
     expect(ports.screen).not.toHaveBeenCalled();
   });
 
-  it.each(['attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen'])(
+  it.each(['attendance-view-own', 'attendance-request-own-correction', 'attendance-reopen',
+    'payroll-allocation-submit-own','payroll-allocation-view-own','payroll-allocation-confirm','payroll-allocation-read'])(
     'accepts only a server-pinned %s case, not an alternate operation in the submitted form',
     async (operation) => {
       current = { ...template, operation };
