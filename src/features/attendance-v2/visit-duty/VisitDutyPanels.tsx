@@ -1,11 +1,11 @@
 'use client';
 
-import { useId,useRef,useState } from 'react';
+import { useEffect,useId,useRef,useState } from 'react';
 import { AppButton,AppDialog,AppTextField,DateTimeField,PageBody,PageHeader,PageLayout,PageSection,SectionCard } from '@/components/ui';
 import { Alert,Box,Checkbox,FormControlLabel,MenuItem,Stack,Typography } from '@/components/ui/mui';
 import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDutyClock,visitDutyCategoryLabels,
- visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,
- type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
+ visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
+ type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
 
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
@@ -73,12 +73,30 @@ function parseRows(rows:readonly Row[]):VisitDutyInterval[]|null{
  }
  return intervals;
 }
+/** A convenience copy must never replace an entered time, manufacture a category,
+ * or insert a duplicate/overlapping or out-of-order interval. Unknown other
+ * rows are left for the user to finish manually instead of guessing around them. */
+function canCopyReference(rows:readonly Row[],key:number,reference:VisitDutySpan){
+ const index=rows.findIndex(r=>r.key===key);
+ if(index<0||rows[index].category!=='service'||rows[index].from!==''||rows[index].until!==''
+   ||!visitDutySpan.safeParse(reference).success)return false;
+ return rows.every((r,i)=>{
+  if(i===index||(r.from===''&&r.until===''))return true;
+  const from=parseVisitDutyClock(r.from,false),until=parseVisitDutyClock(r.until,true);
+  return from!==null&&until!==null&&from<until
+    &&(i<index?until<=reference.startSecond:reference.endSecond<=from);
+ });
+}
 function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibleRecord|null;source:VisitDutyVisibleSource;submit:Submit;path:string}>){
  const [rows,setRows]=useState<Row[]>(()=>current?.intervals.length?toRows(current.intervals):[blank]);
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
  const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null);
  const id=useId(),next=useRef(rows.length),sent=useRef(false);
+ const [copiedTarget,setCopiedTarget]=useState<{key:number}|null>(null);
+ useEffect(()=>{
+  if(copiedTarget)document.getElementById(id+'-from-'+copiedTarget.key)?.focus();
+ },[copiedTarget,id]);
  const intervals=kind==='no-work'?[]:parseRows(rows);
  const valid=intervals!==null?visitDutyDeclaration.safeParse({kind,intervals,complete}):null;
  const validComplete=kind==='no-work'||!complete||(intervals!==null&&contiguousDuty(intervals));
@@ -86,6 +104,16 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
  const referenceCovered=declaration&&visitDutySourceCovered(source,declaration);
  function update(key:number,change:Partial<Omit<Row,'key'>>){setRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
+ function copyReference(key:number,selected:string){
+  if(current||kind!=='work'||sent.current||!/^\d+$/u.test(selected))return;
+  const reference=source.intervals[Number(selected)];
+  if(!reference||!canCopyReference(rows,key,reference))return;
+  setRows(previous=>canCopyReference(previous,key,reference)?previous.map(row=>row.key===key?{
+   ...row,from:formatVisitDutyClock(reference.startSecond),until:formatVisitDutyClock(reference.endSecond),
+  }:row):previous);
+  // The copied values are a candidate, never attestation of the whole day.
+  setComplete(false);setCopiedTarget({key});
+ }
  async function send(){
   if(!dialog||!attested||!declaration||sent.current)return;
   sent.current=true;setDialog(false);setResult('sending');
@@ -100,14 +128,24 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
    <MenuItem value="work">勤務・休憩の区間を申告</MenuItem><MenuItem value="no-work">勤務なしと明示して申告</MenuItem>
   </AppTextField>
   {kind==='work'&&<>
+   {!current&&source.intervals.length>0&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
    {rows.map((r,i)=><SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
     <Typography component="legend" variant="subtitle1">区間 {i+1}</Typography>
     <Stack spacing={1.5}>
      <AppTextField select label={`区間 ${i+1} の分類`} value={r.category} onChange={e=>{
        const category=visitDutyCategory.safeParse(e.target.value);if(category.success)update(r.key,{category:category.data});
      }}>{Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}</AppTextField>
+     {!current&&source.intervals.length>0&&r.category==='service'&&r.from===''&&r.until===''&&
+       <AppTextField select label={`区間 ${i+1} の参考時刻を転記（任意）`} value=""
+         helperText="表示済みの提供時間帯だけが選べます。入力済みの区間との重複、時刻順の矛盾、または未入力側のある区間がある場合は転記できません。"
+         onChange={e=>copyReference(r.key,e.target.value)}>
+        <MenuItem value="">転記しない</MenuItem>
+        {source.intervals.map((reference,index)=><MenuItem key={index} value={String(index)} disabled={!canCopyReference(rows,r.key,reference)}>
+         参考 {index+1}：{formatVisitDutyClock(reference.startSecond)}〜{formatVisitDutyClock(reference.endSecond)}（日本時間）
+        </MenuItem>)}
+       </AppTextField>}
      <Stack spacing={1.5} direction={{xs:'column',sm:'row'}}>
-      <DateTimeField kind="time" label={`区間 ${i+1} 開始`} value={r.from} required onChange={e=>update(r.key,{from:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
+      <DateTimeField id={id+'-from-'+r.key} kind="time" label={`区間 ${i+1} 開始`} value={r.from} required onChange={e=>update(r.key,{from:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
       <DateTimeField kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>

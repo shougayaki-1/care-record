@@ -14,7 +14,7 @@ describe('visit-duty distinct UI synthetic render',()=>{
   expect(html).toContain('09:00:00〜10:00:00');expect(html).toContain('09:10:00〜09:43:20');
   expect(html).toContain('重複する提供時間も足しません');
   expect(html).toContain('勤務なしとはみなしません');expect(html).toContain('現在は閲覧のみ可能');
-  expect(html).not.toContain('申告内容を確認');
+  expect(html).not.toContain('申告内容を確認');expect(html).not.toContain('参考時刻を転記');
  });
  it('explicit editable timeline is a new V2 form and never fills gaps automatically',()=>{
   const html=render(<OwnVisitDutyPanel view={{workDate:'2026-06-10',source,current:null,previousConfirmed:null,canSubmit:true}} submit={async()=> 'submitted'}/>);
@@ -33,7 +33,7 @@ describe('visit-duty distinct UI synthetic render',()=>{
     review:async()=> 'confirmed'}]}/>);
   expect(html).toContain('この申告を独立確認');expect(html).toContain('差し戻す');
   expect(html).toContain('/app/attendance-v2/admin/visit-duty');
-  expect(html).toContain('合成職員');
+  expect(html).toContain('合成職員');expect(html).not.toContain('参考時刻を転記');
  });
  it('stale case cannot confirm; empty authorized list is not completed',()=>{
   const html=render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[{key:'synthetic-b',view:{workerLabel:'合成職員',source,current:{...current,status:'stale',eligibleForConfirmation:false},
