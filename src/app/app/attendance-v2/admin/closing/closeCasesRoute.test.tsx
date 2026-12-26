@@ -1,0 +1,67 @@
+import { beforeEach,describe,it,expect,vi } from 'vitest';
+import type { CloseCaseView } from './closeCaseWeb';
+const mocks=vi.hoisted(()=>({
+  enabled:vi.fn(()=>true),prepare:vi.fn(),confirm:vi.fn(),timeEnabled:vi.fn(()=>true),amountEnabled:vi.fn(()=>true),
+  time:vi.fn(),amount:vi.fn(),page:vi.fn(),workspace:vi.fn(),notFound:vi.fn(()=>{throw new Error('not found');}),
+}));
+vi.mock('server-only',()=>({}));
+vi.mock('next/navigation',()=>({notFound:mocks.notFound}));
+vi.mock('@/features/attendance-v2/access/runtimeSwitch',()=>({isAttendanceV2RuntimePermitted:mocks.enabled}));
+vi.mock('@/utils/supabase/auth',()=>({createSessionClient:vi.fn()}));
+vi.mock('@/utils/supabase/reauth',()=>({issueAttendanceV2PrivilegeDecisionReauth:vi.fn()}));
+vi.mock('../../me/readSelfAttendanceWorkspace',()=>({readSelfAttendanceActiveWorkspace:mocks.workspace}));
+vi.mock('./closeCaseWeb',()=>({prepareCloseCase:mocks.prepare,confirmCloseCase:mocks.confirm}));
+vi.mock('./CloseCasePanel',()=>({CloseCasePanel:()=>null}));
+vi.mock('@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb',()=>({ordinaryCalculationEnabled:mocks.timeEnabled,readOrdinaryCalculationReceipt:mocks.time}));
+vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({ordinaryPayrollCandidateEnabled:mocks.amountEnabled,readOrdinaryPayrollCandidateReceipt:mocks.amount}));
+vi.mock('../../initial-reviews/workbench/pendingReviewPorts',()=>({pendingReviewPorts:{readWorkspace:mocks.workspace,permitted:mocks.enabled}}));
+vi.mock('../../initial-reviews/workbench/pendingReviewWeb',()=>({readPendingReviewPage:mocks.page}));
+vi.mock('../identity/additional/additionalIdentityWeb',()=>({pinWorkspace:(w:{scope:string})=>w.scope}));
+import { renderCloseCase } from './closeCasesRoute';
+const caseId='00000000-0000-4000-8000-000000000001',month='2026-06',day='2026-06-03';
+const source={pin:{expectedWorkspace:'same',expectedTicket:'current'},view:{status:'finalized'}};
+const receipt={workspace:'same',deadline:Date.now()+100000,view:{periodStart:month+'-01',periodEndExclusive:'2026-07-01'}};
+const incomplete:CloseCaseView={status:'incomplete',workerLabel:'合成職員',officeLabel:'合成事業所',expiresAt:'2099-07-01',
+  periodStart:'2026-06-01',periodEndExclusive:'2026-07-01',missingDays:1,confirmedWorkedSeconds:null,
+  canReauthenticateWithPassword:true,days:[{day,state:'unconfirmed',confirmedWorkedSeconds:null}]};
+beforeEach(()=>{
+  vi.resetAllMocks();
+  mocks.enabled.mockReturnValue(true);mocks.timeEnabled.mockReturnValue(true);mocks.amountEnabled.mockReturnValue(true);
+  mocks.notFound.mockImplementation(()=>{throw new Error('not found');});mocks.prepare.mockResolvedValue(source);
+  mocks.time.mockResolvedValue(receipt);mocks.amount.mockResolvedValue(null);
+});
+describe('closing page navigation admission',()=>{
+  it('calls candidate readers only for a finalized month; only a matching independent receipt supplies a link',async()=>{
+    const el=await renderCloseCase('month',caseId,{month});
+    expect(mocks.time).toHaveBeenCalledWith(caseId);expect(mocks.amount).toHaveBeenCalledWith(caseId);
+    expect(mocks.prepare).toHaveBeenCalledTimes(2);
+    expect(el.props.navigation).toMatchObject({timeHref:'/app/attendance-v2/admin/ordinary-calculation/'+caseId,amountHref:undefined});
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    vi.clearAllMocks();mocks.prepare.mockResolvedValue({...source,view:incomplete});
+    await renderCloseCase('month',caseId);
+    expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();expect(mocks.page).not.toHaveBeenCalled();
+  });
+  it('rejects changed source scope even when the sibling receipt was denied',async()=>{
+    mocks.time.mockResolvedValue(null);
+    mocks.prepare.mockResolvedValueOnce(source).mockResolvedValueOnce({...source,pin:{...source.pin,expectedWorkspace:'different'}});
+    await expect(renderCloseCase('month',caseId)).rejects.toThrow('not found');
+  });
+  it('only probes the selected missing date and restricts the native review read to the original workspace',async()=>{
+    mocks.prepare.mockResolvedValue({...source,view:incomplete});
+    mocks.workspace.mockResolvedValue({scope:'other'});
+    mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toBeNull();return null;});
+    const denied=await renderCloseCase('month',caseId,{checkDay:day});
+    expect(mocks.page).toHaveBeenCalledWith(expect.anything(),{month,workDate:day});
+    expect(denied.props.navigation.dayReview.href).toBeUndefined();
+    mocks.workspace.mockResolvedValue({scope:'same'});
+    mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toEqual({scope:'same'});return {status:'ready',cases:[]};});
+    const allowed=await renderCloseCase('month',caseId,{checkDay:day});
+    expect(allowed.props.navigation.dayReview.href).toContain('workDate='+day);
+    expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();
+  });
+  it('OFF rejects before secondary probes',async()=>{
+    mocks.enabled.mockReturnValue(false);
+    await expect(renderCloseCase('month',caseId)).rejects.toThrow('not found');
+    expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();expect(mocks.page).not.toHaveBeenCalled();
+  });
+});

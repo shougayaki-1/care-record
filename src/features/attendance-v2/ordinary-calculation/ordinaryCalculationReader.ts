@@ -44,7 +44,7 @@ export function ordinaryCalculationReader(p:Ports){
         cases:second.data.cases.map(visible)};
     }catch{return null;}
   }
-  async function read(caseId:string):Promise<OrdinaryCalculationView|null>{
+  async function readReceipt(caseId:string):Promise<{view:OrdinaryCalculationView;workspace:string;deadline:number}|null>{
     if(!p.permitted()||!id.safeParse(caseId).success)return null;
     try{
       const w=await workspace();if(!w)return null;
@@ -61,8 +61,11 @@ export function ordinaryCalculationReader(p:Ports){
       const final=readReply.safeParse(await p.read(w.organizationId,caseId));
       if(!final.success||JSON.stringify(final.data)!==JSON.stringify(a)||!await same(w)
         ||!p.permitted()||!live(final.data.expiresAt))return null;
-      return result;
+      return {view:result,workspace:pinWorkspace(w),deadline:Date.parse(final.data.expiresAt)};
     }catch{return null;}
   }
-  return {list,read};
+  async function read(caseId:string):Promise<OrdinaryCalculationView|null>{
+    return (await readReceipt(caseId))?.view??null;
+  }
+  return {list,read,readReceipt};
 }

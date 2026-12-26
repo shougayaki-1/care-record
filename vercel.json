@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/ux-u03-close-continuity-20261226": false,
       "dots/issue-455-durable-actual-change-20261225": false,
       "dots/integrate-605-606-498-455-20261225": false,
       "dots/issue-306-self-month-hub-20261225": false,
