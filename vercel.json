@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-284-history-return": false,
       "codex/issue-288-intervals-readback": false,
       "codex/issue-296-calendar-result": false,
       "codex/issue-572-external-work-date": false,
