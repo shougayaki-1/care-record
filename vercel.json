@@ -279,6 +279,7 @@
       "dots/issue-288-v2-self-month-source-safe": false,
       "dots/issue-306-native-self-attendance-clean": false,
       "dots/issue-455-v2-self-month-validity": false,
+      "codex/issue-284-history-return": false,
       "dots/issue-284-v2-setting-version-read": false,
       "dots/issue-509-v2-canonical-identity": false,
       "dots/integrate-care-record-agent2-20261222": false,
