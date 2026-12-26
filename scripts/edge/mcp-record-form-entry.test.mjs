@@ -157,15 +157,26 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
       };
       const payload = tool === 'submit_record_candidate' ? { record } : { items: [{ request_id: organization, record }] };
       const args = { organization_id: id.toUpperCase(), ...payload };
-      for (const failure of [{ data: [nonMember] }, { data: [] }, { data: [{ ...workspace, id }], error: { code: '42501' } }]) {
+      const valid = { ...workspace, id };
+      // For the batch rejection cases use a submission-ready item: a partial
+      // membership match must not even attempt the write RPC.
+      const rejectedArgs = tool === 'submit_record_candidate' ? args
+        : { organization_id: args.organization_id, items: [{ request_id: organization, record, send_anyway: true }] };
+      for (const failure of [
+        { data: [nonMember] }, { data: [] }, { data: null }, {}, { data: [valid], error: { code: '42501' } },
+        { reject: 'private-transport-detail' }, { data: valid }, { data: [valid, null] },
+        { data: [valid, { ...nonMember, name: null }] }, { data: [{ ...nonMember, id: 'bad' }, valid] },
+        { data: [valid, { ...valid, id: id.toUpperCase() }] },
+      ]) {
         const before = rpcCalls.length;
-        await assert.rejects(invoke([failure], tool, args), { message: connectionError });
+        await assert.rejects(invoke([failure], tool, rejectedArgs), { message: connectionError });
         assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+        assert.equal(outcomeQueue.length, 0);
       }
       let expected;
       for (const [member, requested] of [[id, id], [id, id.toUpperCase()], [id.toUpperCase(), id]]) {
         const before = rpcCalls.length;
-        const reply = await invoke([{ data: [{ ...workspace, id: member }] }], tool, { ...args, organization_id: requested });
+        const reply = await invoke([{ data: [nonMember, { ...workspace, id: member }] }], tool, { ...args, organization_id: requested });
         const { result } = await reply.json();
         assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
         const item = tool === 'submit_record_candidate' ? result.structuredContent : result.structuredContent.items[0];

@@ -151,6 +151,15 @@ async function readFormDependency<T>(
   }
 }
 
+async function requireImportWorkspace(
+  organizationId: string,
+  read: () => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<void> {
+  // Validate the whole membership reply before accepting any one organization.
+  const workspaces = await readFormDependency(formWorkspaces, read);
+  const ids = new Set(workspaces.map(item => item.id.toLowerCase()));
+  if (ids.size !== workspaces.length || !ids.has(organizationId.toLowerCase())) throw new Error(connectionError);
+}
 
 Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (request, { supabase }) => {
   const handler = createMcpHandler(() => {
@@ -695,10 +704,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id, items }) => observeMcpTool('submit_record_candidates_batch', async () => {
       if (new Set(items.map(item => item.request_id)).size !== items.length) throw new Error('各候補に異なるrequest_idを指定してください');
-      const { data: workspaces, error: workspaceError } = await supabase.rpc('list_mcp_workspaces');
-      const organizationId = organization_id.toLowerCase();
-      if (workspaceError || !(workspaces ?? []).some((item: { id: string }) =>
-        typeof item?.id === 'string' && item.id.toLowerCase() === organizationId)) throw new Error(connectionError);
+      await requireImportWorkspace(organization_id, () => supabase.rpc('list_mcp_workspaces'));
       const validated = items.map(item => { const record = recordInput.safeParse(item.record); return { ...item, record: record.success ? record.data : null }; });
       const { results, pending } = prepareImportBatch(validated, template);
       if (pending.length) {
@@ -726,12 +732,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async ({ organization_id, source_file_name, record, send_anyway }) => observeMcpTool('submit_record_candidate', async () => {
       const { payload, questions } = prepareImportCandidate(record, template);
       if (questions.length > 0 && !send_anyway) {
-        const { data: workspaces, error: workspaceError } = await supabase.rpc('list_mcp_workspaces');
-        const organizationId = organization_id.toLowerCase();
-        if (workspaceError || !(workspaces ?? []).some((item: { id: string }) =>
-          typeof item?.id === 'string' && item.id.toLowerCase() === organizationId)) {
-          throw new Error(connectionError);
-        }
+        await requireImportWorkspace(organization_id, () => supabase.rpc('list_mcp_workspaces'));
         const result = {
           status: 'needs_clarification',
           questions,
