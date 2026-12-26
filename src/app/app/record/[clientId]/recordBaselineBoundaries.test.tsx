@@ -252,4 +252,57 @@ describe('approval response recovery on the record form', () => {
     expect(fixture.transition).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { before: 'pending', after: 'pending', action: '承認', save: '変更を保存', code: 'VERSION_CONFLICT', message: '内容が更新されています' },
+    { before: 'approved', after: 'remanded', action: '承認取消', save: '下書き', code: 'SESSION_EXPIRED', message: '再ログインしてください' },
+  ])('keeps later $code feedback and the edit after reading $after', async ({ before, after, action, save, code, message }) => {
+    fixture.status = before;
+    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    fixture.save.mockResolvedValueOnce({ ok: false, error: { code, message } });
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    const read = await screen.findByRole('button', { name: '現在の記録を確認' });
+    fixture.status = after;
+    fireEvent.click(read);
+    const exit = await screen.findByRole('button', { name: '元の一覧へ戻る' }) as HTMLButtonElement;
+    expect(screen.queryByText(/同じ操作を再送せず/)).toBeNull();
+    expect(exit.disabled).toBe(false);
+    const note = screen.getByLabelText(/支援メモ/) as HTMLInputElement;
+    fireEvent.change(note, { target: { value: '再確認後の変更' } });
+    expect(exit.disabled).toBe(true);
+    fireEvent.click(exit);
+    fireEvent.click(screen.getByRole('button', { name: save }));
+    await screen.findByText(message);
+    expect(!!screen.queryByRole('button', { name: 'ログアウトしてやり直す' })).toBe(code === 'SESSION_EXPIRED');
+    expect(note.value).toBe('再確認後の変更');
+    expect(exit.disabled).toBe(true);
+    expect(fixture.save).toHaveBeenCalledOnce();
+    expect(fixture.confirm).toHaveBeenCalledOnce();
+    expect(fixture.transition).toHaveBeenCalledOnce();
+    expect(fixture.router.push).not.toHaveBeenCalled();
+  });
+
+  it('waits for an unchanged pending record save before allowing return', async () => {
+    fixture.status = 'pending';
+    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    let finish!: () => void;
+    fixture.save.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ ok: true, data: { success: true, reportId: 'record-fixture', revisionId: 'v3', version: 3, replayed: false } });
+    }));
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+    fireEvent.click(await screen.findByRole('button', { name: '現在の記録を確認' }));
+    const exit = await screen.findByRole('button', { name: '元の一覧へ戻る' }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole('button', { name: '変更を保存' }));
+    await waitFor(() => expect(fixture.save).toHaveBeenCalledOnce());
+    expect(exit.disabled).toBe(true);
+    fireEvent.click(exit);
+    expect(fixture.router.push).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(exit.disabled).toBe(false));
+    fireEvent.click(exit);
+    expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
+    expect(fixture.transition).toHaveBeenCalledOnce();
+  });
+
 });

@@ -1216,6 +1216,58 @@ describe('useRecordForm', () => {
     expect(transitionReports).toHaveBeenCalledOnce();
   });
 
+  it('keeps the statistics return token until readback edits are saved and processing finishes', async () => {
+    const reportId = '00000000-0000-4000-8000-000000000201';
+    const draftKey = '00000000-0000-4000-8000-000000000202';
+    const clientId = '00000000-0000-4000-8000-000000000203';
+    testState.clientId = clientId;
+    testState.search = `reportId=${reportId}&draftKey=${draftKey}`;
+    testState.reports.set(reportId, deferred());
+    const origin = { organizationId: 'organization-1', userId: 'user-1', clientId, reportId, draftKey };
+    expect(rememberStatisticsRecordReturn(origin, '2026-07')).toBe(true);
+    const { result } = renderHook(() => useRecordForm());
+    const row = report(reportId, '2026-07-20T12:00:00Z');
+    row.data.status = 'approved';
+    await act(async () => { testState.reports.get(reportId)!.resolve(row); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('response lost'));
+    await act(async () => { await result.current.handleRemand(); });
+    testState.tableResults.set('reports', Promise.resolve({ ...row, data: { ...row.data, status: 'remanded' } }));
+    act(() => result.current.readTransitionState());
+    await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
+    act(() => {
+      result.current.handleAiProcessingChange(true);
+      result.current.returnFromReadback();
+    });
+    act(() => result.current.handleAiProcessingChange(false));
+    act(() => result.current.handleAnswerChange('note', '変更'));
+    act(() => result.current.returnFromReadback());
+    expect(testState.router.push).not.toHaveBeenCalled();
+    vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: { success: true, reportId, revisionId: 'v2', version: 2, replayed: false } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(result.current.isDirty).toBe(false);
+    const navigation = deferred<void>();
+    testState.router.push.mockReturnValueOnce(navigation.promise);
+    act(() => {
+      result.current.returnFromReadback();
+      result.current.returnFromReadback();
+    });
+    expect(testState.router.push).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/app\/statistics\?recordReturn=/));
+    expect(result.current.submitting).toBe(true);
+    act(() => result.current.returnFromReadback());
+    expect(testState.router.push).toHaveBeenCalledOnce();
+    // Simulate an interrupted transition: the same form is still mounted.
+    await act(async () => { navigation.resolve(); });
+    expect(result.current.submitting).toBe(false);
+    act(() => result.current.returnFromReadback());
+    expect(testState.router.push).toHaveBeenCalledTimes(2);
+    expect(testState.router.push.mock.calls[1][0]).toBe(testState.router.push.mock.calls[0][0]);
+    const token = new URL(testState.router.push.mock.calls[0][0], 'https://example.test').searchParams.get('recordReturn');
+    expect(takeStatisticsRecordReturn(origin, token)).toBe('2026-07');
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
   it.each(['FORBIDDEN', 'SESSION_EXPIRED'] as const)('does not retry an explicit %s transition refusal', async code => {
     const { result } = renderHook(() => useRecordForm());
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
