@@ -119,6 +119,7 @@
       "dots/issue-455-recalculation-contract": false,
       "dots/issue-296-holiday-calendar-classification": false,
       "dots/issue-295-period-comparison": false,
+      "codex/issue-294-confirmed-plan-day": false,
       "dots/issue-294-finalized-schedule-ledger": false,
       "dots/issue-293-normalized-duty-fixtures": false,
       "dots/issue-289-synthetic-exceptions": false,
