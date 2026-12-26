@@ -3,6 +3,7 @@ import 'server-only';
 import { reviewPolicyDiff, type PolicyReviewSnapshot, type ReviewedPolicyProposal } from '@/lib/attendance/policy-review/reviewPolicyDiff';
 import { evaluateAttendanceAccess, type ResolvedAttendanceAccess } from '../access/accessPolicy';
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
+import { matchesCatalogBinding, matchesReviewedPolicyCatalog, type CatalogBinding, type ReviewedPolicyCatalog, type ReviewPins } from './reviewedPolicyCatalog';
 
 export type PayrollPolicySelection = Readonly<{
   /** Server-only authenticated actor; never accepted from a browser payload. */
@@ -12,7 +13,6 @@ export type PayrollPolicySelection = Readonly<{
   effectiveOn: string;
 }>;
 
-type ReviewPins = Readonly<{ settings: string; proposal: string; document: string; documentRevision: string }>;
 type DisplayedRevision = Readonly<{ version: string; label: string }>;
 type DisplayedScope = Readonly<{ officeId: string; label: string }>;
 type ComparisonLabels = Readonly<{ office: string; settings: string; document: string }>;
@@ -21,6 +21,8 @@ type ConfigurationAccess = Pick<ResolvedAttendanceAccess, 'mode' | 'modeVersion'
 
 export type PayrollPolicyReviewAdapters = Readonly<{
   resolveCurrentConfigurationAccess: (selection: PayrollPolicySelection) => Promise<ConfigurationAccess | null>;
+  /** Read independently of both settings and the candidate. Never construct this from either payload. */
+  readApprovedPolicyCatalog: (binding: CatalogBinding) => Promise<ReviewedPolicyCatalog | null>;
   /** Scoped server-side/RLS read of already interpreted, human-reviewed clause candidates. */
   readVersionedPolicyCandidate: (selection: PayrollPolicySelection, pins: ReviewPins) => Promise<Readonly<{
     current: PolicyReviewSnapshot;
@@ -62,11 +64,11 @@ function sameSelection(a: PayrollPolicySelection | undefined, b: PayrollPolicySe
 }
 
 function validPins(p: ReviewPins | undefined): p is ReviewPins {
-  return !!p && [p.settings, p.proposal, p.document, p.documentRevision].every(id);
+  return !!p && [p.settings, p.proposal, p.document, p.documentRevision, p.catalog].every(id);
 }
 
 function samePins(a: ReviewPins, b: ReviewPins) {
-  return a.settings === b.settings && a.proposal === b.proposal && a.document === b.document && a.documentRevision === b.documentRevision;
+  return a.settings === b.settings && a.proposal === b.proposal && a.document === b.document && a.documentRevision === b.documentRevision && a.catalog === b.catalog;
 }
 
 function officeScope(s: PolicyReviewSnapshot['scope'] | undefined, target: PayrollPolicySelection) {
@@ -134,16 +136,21 @@ export async function loadPayrollPolicyReview(
 
     const { mode, modeVersion, resultVersion, grantVersion } = access;
     const pins = Object.freeze({ settings: access.pins.settings, proposal: access.pins.proposal,
-      document: access.pins.document, documentRevision: access.pins.documentRevision });
-    const input = await adapters.readVersionedPolicyCandidate(request, pins);
-    if (!isAttendanceV2RuntimePermitted()) return unavailable;
-    const latest = await adapters.resolveCurrentConfigurationAccess(request);
-    if (!isAttendanceV2RuntimePermitted() || !latest || !sameSelection(latest.selection, request) ||
-        latest.mode !== mode || latest.grantVersion !== grantVersion ||
-        !validPins(latest.pins) || !samePins(latest.pins, pins)) return unavailable;
-    const gate = evaluateAttendanceAccess({ ...latest, capability: 'configure', channel: 'web',
-      stage: { phase: 'execute', expectedModeVersion: modeVersion, expectedResultVersion: resultVersion } });
-    if (gate.sharedGate !== 'passes' || gate.projection !== 'existing-scope') return unavailable;
+      document: access.pins.document, documentRevision: access.pins.documentRevision, catalog: access.pins.catalog });
+    const stillAuthorized = (latest: ConfigurationAccess | null) => {
+      if (!isAttendanceV2RuntimePermitted() || !latest || !sameSelection(latest.selection, request) ||
+          latest.mode !== mode || latest.grantVersion !== grantVersion ||
+          !validPins(latest.pins) || !samePins(latest.pins, pins)) return false;
+      const gate = evaluateAttendanceAccess({ ...latest, capability: 'configure', channel: 'web',
+        stage: { phase: 'execute', expectedModeVersion: modeVersion, expectedResultVersion: resultVersion } });
+      return gate.sharedGate === 'passes' && gate.projection === 'existing-scope';
+    };
+    const binding = Object.freeze({ ...request, ...pins, modeVersion, resultVersion, grantVersion });
+    const catalog = structuredClone(await adapters.readApprovedPolicyCatalog(binding));
+    if (!isAttendanceV2RuntimePermitted() || !stillAuthorized(await adapters.resolveCurrentConfigurationAccess(request))) return unavailable;
+    if (!matchesCatalogBinding(catalog, binding)) return held;
+    const input = structuredClone(await adapters.readVersionedPolicyCandidate(request, pins));
+    if (!isAttendanceV2RuntimePermitted() || !stillAuthorized(await adapters.resolveCurrentConfigurationAccess(request))) return unavailable;
 
     if (!input || !officeScope(input.current?.scope, request) || !officeScope(input.proposal?.scope, request) ||
         input.current.effectiveOn !== effectiveOn || input.proposal.effectiveOn !== effectiveOn ||
@@ -154,14 +161,15 @@ export async function loadPayrollPolicyReview(
     if (result.kind === 'held') return held;
 
     const internalReferences = [request.actorKey, request.workspaceId, request.officeId, pins.settings, pins.proposal,
-      pins.document, pins.documentRevision];
+      pins.document, pins.documentRevision, pins.catalog];
     const labels = validLabels(input.fieldLabels, internalReferences);
     const scopeLabels = safeScopeLabels(input.display, request, pins, internalReferences);
-    // This extra boundary only suppresses known internal selectors/refs. A real
-    // adapter still needs a trusted allowlist of display labels and values.
-    if (!labels || !scopeLabels || result.rows.some(row =>
-      !labels.has(row.key) || !hidesInternalReferences(row, internalReferences))) return held;
-    return { state: 'review', effectiveOn, scopeLabels, rows: result.rows.map((row) => ({
+    if (!labels || !scopeLabels || !matchesReviewedPolicyCatalog(catalog, input.current, input.proposal, labels, scopeLabels, id)
+        || result.rows.some(row => !labels.has(row.key) || !hidesInternalReferences(row, internalReferences))) return held;
+    // Keep the clarification, but do not show values or other clause references for an unsubstantiated item.
+    const missing = new Set(result.issues.filter(issue => issue.reason === 'missing-clause').map(issue => issue.key));
+    const visible = result.rows.filter(row => !missing.has(row.key));
+    return { state: 'review', effectiveOn, scopeLabels, rows: visible.map((row) => ({
       label: labels.get(row.key)!,
       current: row.current, difference: row.difference, clauses: row.clauses,
       valueKind: row.valueKind, ...(row.canonicalUnit === undefined ? {} : { canonicalUnit: row.canonicalUnit }),

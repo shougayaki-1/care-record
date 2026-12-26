@@ -98,6 +98,7 @@
       "dots/issue-304-payroll-preview-workspace": false,
       "dots/integrate-care-record-mcp-payroll-20261223": false,
       "dots/issue-286-scoped-mcp-settings-read": false,
+      "codex/issue-287-reviewed-policy-catalog": false,
       "dots/issue-287-guarded-policy-review": false,
       "dots/issue-313-shift-detail-read-boundary": false,
       "dots/issue-303-fixed-allocation-from-510": false,

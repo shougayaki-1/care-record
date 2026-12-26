@@ -9,7 +9,7 @@ type Access = NonNullable<Awaited<ReturnType<PayrollPolicyReviewAdapters['resolv
 type Source = NonNullable<Awaited<ReturnType<PayrollPolicyReviewAdapters['readVersionedPolicyCandidate']>>>;
 
 const selection = { actorKey: 'fixture-actor', workspaceId: 'fixture-workspace', officeId: 'fixture-office', effectiveOn: '2032-02-29' };
-const pins = { settings: 'fixture-settings', proposal: 'fixture-proposal', document: 'fixture-document', documentRevision: 'fixture-doc-version' };
+const pins = { catalog: 'fixture-catalog', settings: 'fixture-settings', proposal: 'fixture-proposal', document: 'fixture-document', documentRevision: 'fixture-doc-version' };
 const access = {
   selection, mode: 'formal', modeVersion: 1, resultVersion: 2, grantVersion: 3, pins,
   actor: { active: true, officeMembership: true, grants: ['configure'] },
@@ -46,7 +46,18 @@ const source = {
 function fixture(first: Access | null = access, input: Source | null = source, last: Access | null = first) {
   return {
     resolveCurrentConfigurationAccess: vi.fn<PayrollPolicyReviewAdapters['resolveCurrentConfigurationAccess']>()
-      .mockResolvedValueOnce(first).mockResolvedValueOnce(last),
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(first).mockResolvedValueOnce(last),
+    readApprovedPolicyCatalog: vi.fn<PayrollPolicyReviewAdapters['readApprovedPolicyCatalog']>().mockResolvedValue({
+      status: 'approved-non-sensitive',
+      binding: { ...selection, ...pins, modeVersion: 1, resultVersion: 2, grantVersion: 3 },
+      scopeLabels: { office: 'ひかり事業所', settings: '設定 第2版', document: '給与規程 第3版' },
+      fields: [
+        { key: 'daily-limit', label: '日次上限', type: { kind: 'number', canonicalUnit: 'min' }, clauses: ['article-12'] },
+        { key: 'bonus-enabled', label: '手当の設定', type: { kind: 'boolean' }, clauses: ['article-15'] },
+        { key: 'unknown-current', label: '条件の設定', type: { kind: 'boolean' }, clauses: ['article-16'] },
+        { key: 'not-proposed', label: '追加の設定', type: { kind: 'boolean' }, clauses: [] },
+      ],
+    }),
     readVersionedPolicyCandidate: vi.fn<PayrollPolicyReviewAdapters['readVersionedPolicyCandidate']>().mockResolvedValue(input),
   };
 }
@@ -90,6 +101,9 @@ describe('Internal payroll policy review (#287, synthetic sources only)', () => 
     { ...access, resultVersion: 3 },
     { ...access, pins: { ...pins, settings: 'new-settings' } },
     { ...access, pins: { ...pins, documentRevision: 'new-document' } },
+    { ...access, pins: { ...pins, catalog: 'new-catalog' } },
+    { ...access, pins: { ...pins, proposal: 'new-proposal' } },
+    { ...access, actor: { ...access.actor, grants: [] } },
     null,
   ] satisfies (Access | null)[])('discards a result after changed authority or source pins', async (latest) => {
     expect(await loadPayrollPolicyReview(selection, fixture(access, source, latest))).toEqual({ state: 'unavailable' });
@@ -131,7 +145,7 @@ describe('Internal payroll policy review (#287, synthetic sources only)', () => 
       return source;
     });
     expect(await loadPayrollPolicyReview(selection, adapters)).toEqual({ state: 'unavailable' });
-    expect(adapters.resolveCurrentConfigurationAccess).toHaveBeenCalledTimes(1);
+    expect(adapters.resolveCurrentConfigurationAccess).toHaveBeenCalledTimes(2);
   });
 
   it('does not start the candidate read if runtime turns OFF during initial authorization', async () => {
