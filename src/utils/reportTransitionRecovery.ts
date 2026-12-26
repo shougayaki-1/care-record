@@ -5,11 +5,13 @@ export const transitionUnknownMessage = '承認・差し戻しの結果を確認
 
 /** Only a response from an attempted transition can be ambiguous.
  * An explicit public rejection stays distinct from a lost/unclassified result. */
-export class ReportTransitionError extends ActionResultError {}
+export class ReportTransitionError extends ActionResultError {
+  constructor(code: string, message: string, readonly reportId?: string) { super(code, message); }
+}
 
-export function transitionFailure(error: unknown): ReportTransitionError {
-  if (error instanceof ActionResultError && ['UNAUTHENTICATED', 'SESSION_EXPIRED', 'FORBIDDEN', 'VALIDATION_ERROR', 'VERSION_CONFLICT', 'NOT_FOUND'].includes(error.code)) return new ReportTransitionError(error.code, error.message);
-  return new ReportTransitionError(TRANSITION_UNKNOWN, transitionUnknownMessage);
+export function transitionFailure(error: unknown, reportId?: string): ReportTransitionError {
+  if (error instanceof ActionResultError && ['UNAUTHENTICATED', 'SESSION_EXPIRED', 'FORBIDDEN', 'VALIDATION_ERROR', 'VERSION_CONFLICT', 'NOT_FOUND'].includes(error.code)) return new ReportTransitionError(error.code, error.message, reportId);
+  return new ReportTransitionError(TRANSITION_UNKNOWN, transitionUnknownMessage, reportId);
 }
 
 export function needsTransitionReadback(error: unknown): boolean {

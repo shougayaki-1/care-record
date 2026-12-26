@@ -24,6 +24,7 @@ const fixture = vi.hoisted(() => ({
   save: vi.fn(),
   transition: vi.fn(),
   status: "draft",
+  reportError: null as {code: string; message: string} | null,
   suggestShifts: vi.fn(),
   provenance: vi.fn(),
   provenanceEq: vi.fn(),
@@ -80,7 +81,8 @@ vi.mock('@/lib/supabase', () => ({
       if (!(table in rows)) throw new Error(`Unexpected data source in the unit fixture: ${table}`);
       const response = table === 'ai_import_provenance'
         ? fixture.provenance() as Promise<{ data: unknown; error: unknown }>
-        : Promise.resolve({ data: rows[table], error: null });
+        : table === "reports" && fixture.reportError ? Promise.resolve({ data: null, error: fixture.reportError })
+          : Promise.resolve({ data: rows[table], error: null });
       const query = {
         select: () => query, eq: (...args: unknown[]) => {
           if (table === 'ai_import_provenance') fixture.provenanceEq(...args);
@@ -98,6 +100,7 @@ import RecordPage from './page';
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.status = "draft";
+  fixture.reportError = null;
   fixture.confirm.mockResolvedValue(true);
   fixture.provenance.mockReset().mockResolvedValue({ data: null, error: null });
   fixture.save.mockResolvedValue({
@@ -232,4 +235,21 @@ describe('approval response recovery on the record form', () => {
     fireEvent.click(screen.getByRole('button', { name: '元の一覧へ戻る' }));
     expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
   });
+  it.each([['PGRST301', true], ['PGRST302', true], ['42501', false]] as const)
+  ('shows safe recovery for raw readback access error %s', async (code, expired) => {
+    fixture.status = 'pending';
+    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+    await screen.findByText(/同じ操作を再送せず/);
+    fixture.reportError = { code, message: 'private provider detail' };
+    fireEvent.click(screen.getByRole('button', { name: '現在の記録を確認' }));
+    await screen.findByText(expired ? /セッションを確認できません/ : /権限がありません/);
+    expect(Boolean(screen.queryByRole('button', { name: 'ログアウトしてやり直す' }))).toBe(expired);
+    expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+    expect(screen.queryByText(/private provider detail/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+    expect(fixture.transition).toHaveBeenCalledOnce();
+  });
+
 });

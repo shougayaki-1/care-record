@@ -1,6 +1,6 @@
 'use client';
 
-import { needsTransitionReadback } from '@/utils/reportTransitionRecovery';
+import { needsTransitionReadback, transitionReadAccessError, transitionRecoveryMessage } from '@/utils/reportTransitionRecovery';
 import { getActionErrorMessage, needsActionRecovery } from '@/utils/actionResult';
 import { McpRemandReason } from '@/components/record/McpRemandReason';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
@@ -33,7 +33,7 @@ export default function RecordPage() {
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
-    transitionBlocked, transitionReadComplete, readTransitionState, returnFromReadback,
+    transitionBlocked, transitionReadComplete, transitionError, transitionTargetMatches, readTransitionState, returnFromReadback,
     shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     dismissShiftSuggestion, setShiftSuggestions, setLinkedShifts,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
@@ -53,7 +53,13 @@ export default function RecordPage() {
     const frame = requestAnimationFrame(markRecordBodyVisible);
     return () => cancelAnimationFrame(frame);
   }, [loading, loadError, currentReportId]);
-  if (loadError != null) return <Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>記録の読み込みに失敗しました。通信とアクセス権限を確認してください。</Alert>;
+  if (loadError != null) {
+    const accessError = transitionReadAccessError(loadError);
+    return <Alert severity="error" action={needsActionRecovery(accessError) ? <RecoveryLogoutButton /> :
+      accessError?.code === 'FORBIDDEN' ? undefined : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>
+      {accessError ? transitionRecoveryMessage(accessError) : '記録の読み込みに失敗しました。通信とアクセス権限を確認してください。'}
+    </Alert>;
+  }
   // Render the wait state inside the page, not as a cached route fallback.
   if (loading) return <FormPageSkeleton />;
 
@@ -61,7 +67,7 @@ export default function RecordPage() {
   // write outcome is unknown. The ordinary record reader rechecks access.
   if (transitionBlocked) return <PageLayout>
     <RecordFormHeader title="記録の状態を確認" onClose={handleClose} actions={null} />
-    <RecordFormBody><Alert severity="warning" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : needsTransitionReadback(actionErrorCause) ? <AppButton intent="secondary" onClick={readTransitionState}>現在の記録を確認</AppButton> : undefined}>{actionError}</Alert></RecordFormBody>
+    <RecordFormBody><Alert severity="warning" action={needsActionRecovery(transitionError) ? <RecoveryLogoutButton /> : transitionTargetMatches && needsTransitionReadback(transitionError) ? <AppButton intent="secondary" onClick={readTransitionState}>現在の記録を確認</AppButton> : undefined}>{!transitionTargetMatches ? '対象が変更されました。元の記録の状態を確認してください。' : transitionError ? transitionRecoveryMessage(transitionError) : '処理中です。結果が確認できるまで再操作しないでください。'}</Alert></RecordFormBody>
   </PageLayout>;
 
   const uploadDisabled = !currentReportId || isReadOnly || submitting || imagesLoading || imageUploadBlocked;

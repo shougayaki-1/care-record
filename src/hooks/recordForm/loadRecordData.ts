@@ -1,6 +1,7 @@
 import { auditReportView } from '@/app/actions/reports';
 import { DEFAULT_TEMPLATE } from '@/constants/formTemplates';
 import { supabase } from '@/lib/supabase';
+import { transitionReadAccessError } from '@/utils/reportTransitionRecovery';
 import { readActionResult } from '@/utils/actionResult';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
 import { getLinkedStaffNames } from './recordStaffIdentity';
@@ -20,7 +21,10 @@ export async function loadRecordBaseData(organizationId: string, clientId: strin
       supabase.from('staff_roles').select('id, name').eq('organization_id', organizationId)
         .eq('is_active', true).is('deleted_at', null).order('sort_order', { ascending: true }).order('name', { ascending: true }),
     ]);
-    if ([client, template, staffs, assignments, serviceTypes, staffRoles].some(result => result.error) || !client.data) {
+    const failures = [client, template, staffs, assignments, serviceTypes, staffRoles].map(result => result.error);
+    const accessFailure = failures.map(transitionReadAccessError).find(Boolean);
+    if (accessFailure) throw accessFailure;
+    if (failures.some(Boolean) || !client.data) {
       throw new Error('基礎データを読み込めませんでした');
     }
     const costs = new Map((assignments.data ?? []).map(row => [row.staff_id, row.default_travel_cost_yen]));
@@ -34,8 +38,8 @@ export async function loadRecordBaseData(organizationId: string, clientId: strin
       serviceTypes: serviceTypes.data ?? [],
       staffRoles: staffRoles.data ?? [],
     } satisfies Partial<RecordFormState>;
-  } catch {
-    throw new Error('基礎データを読み込めませんでした');
+  } catch (error) {
+    throw transitionReadAccessError(error) ?? new Error('基礎データを読み込めませんでした');
   }
 }
 
@@ -51,9 +55,9 @@ export async function loadExistingRecord({
 }) {
   const { data: report, error } = await measureRecordLoad('report', () => supabase.from('reports')
     .select('*').eq('client_id', clientId).eq('id', reportId).is('deleted_at', null).maybeSingle());
-  if (error) throw error;
+  if (error) throw transitionReadAccessError(error) ?? error;
   if (!isCurrent()) return;
-  if (!report?.start_at || !report.end_at) throw new Error('記録が見つからないか、日時が不正です');
+  if (report?.id !== reportId || !report.start_at || !report.end_at) throw new Error('記録が見つからないか、日時が不正です');
 
   // reports and shifts have no direct FK; keep the separate lookup.
   const shiftPromise = report.shift_id && !report.segment_id
@@ -67,7 +71,10 @@ export async function loadExistingRecord({
     measureRecordLoad('audit', () => readActionResult(auditReportView(organizationId, reportId))),
   ]);
   if (!isCurrent()) return;
-  if (values.error || actualStaffs.error || shift?.error) throw new Error('記録を読み込めませんでした');
+  const relatedErrors = [values.error, actualStaffs.error, shift?.error];
+  const accessFailure = relatedErrors.map(transitionReadAccessError).find(Boolean);
+  if (accessFailure) throw accessFailure;
+  if (relatedErrors.some(Boolean)) throw new Error('記録を読み込めませんでした');
 
   // Missing values remain a valid empty answer; failed reads never reach this conversion.
   const answers = (values.data?.data || {}) as FormAnswers & { service_time?: string; travel_time?: string; _helpers?: string[] };
@@ -103,6 +110,7 @@ export async function loadExistingRecord({
     if (form.isSpanningMonth) form.selectedPart = new Date(report.start_at).getTime() === start.getTime() ? 'part1' : 'part2';
   }
   return {
+    reportId: report.id,
     form,
     legacyNames,
     status: (report.status ?? 'draft') as ReportStatus,

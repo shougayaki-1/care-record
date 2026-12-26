@@ -14,13 +14,14 @@ const state = vi.hoisted(() => ({
   loadAll: vi.fn(), revalidate: vi.fn(),
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
+  orgId: 'org', actor: 'user', ready: true,
   isExportView: false,
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
-  currentOrg: { id: 'org', effectivePermissions: FULL_PERMISSIONS }, userId: 'user', loading: false,
+  currentOrg: { id: state.orgId, effectivePermissions: FULL_PERMISSIONS }, userId: state.actor, loading: false,
 }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
@@ -45,7 +46,7 @@ vi.mock('@/utils/reportListData', async (original) => ({
 }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
-  filterShiftId: null, order: 'asc', orderBy: 'start_at', ready: true, isExportView: state.isExportView,
+  filterShiftId: null, order: 'asc', orderBy: 'start_at', ready: state.ready, isExportView: state.isExportView,
   setFilterClientId: vi.fn(), setFilterStatus: vi.fn(), setStartDate: vi.fn(), setEndDate: vi.fn(),
   setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
 }) }));
@@ -78,6 +79,7 @@ const start = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.scope = 'all';
+  state.orgId = 'org'; state.actor = 'user'; state.ready = true;
   state.isExportView = false;
   state.listeners.clear(); state.revalidate.mockResolvedValue(undefined);
   state.loadCount.mockResolvedValue(0);
@@ -218,6 +220,91 @@ describe('report pagination integration', () => {
     expect(state.readTransition).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org' }), ['report-1'], expect.anything());
     expect(state.transition).toHaveBeenCalledOnce();
     await screen.findByRole('button', { name: 'report-1' });
+  });
+
+  it('preserves ambiguous outcome across a transient filter route and reads only the original pinned filter and selection', async () => {
+    state.scope = 'pending';
+    const view = await start();
+    state.transition.mockRejectedValueOnce(new Error('response lost'));
+    click('report-1'); click('一括承認');
+    await screen.findByText(/同じ操作を再送せず/);
+    state.scope = 'approved'; state.ready = false;
+    view.rerender(<ReportsClientPage />);
+    state.ready = true; view.rerender(<ReportsClientPage />);
+    await screen.findByText(/同じ操作を再送せず/);
+    expect(screen.queryByRole('button', { name: 'report-1' })).toBeNull();
+    state.scope = 'pending'; view.rerender(<ReportsClientPage />);
+    expect(screen.queryByRole('button', { name: 'report-1' })).toBeNull();
+    state.scope = 'approved'; view.rerender(<ReportsClientPage />);
+    state.readTransition.mockResolvedValueOnce(null);
+    click('現在の状態を確認');
+    await screen.findByText(/すべて確認できません/);
+    expect(screen.queryByRole('button', { name: 'report-1' })).toBeNull();
+    state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+    click('現在の状態を確認');
+    await screen.findByText(/承認済み 1 件/);
+    expect(state.readTransition).toHaveBeenCalledTimes(2);
+    for (const [filters, ids] of state.readTransition.mock.calls) {
+      expect(filters).toMatchObject({ organizationId: 'org', filterStatus: 'pending' });
+      expect(ids).toEqual(['report-1']);
+    }
+    expect(state.transition).toHaveBeenCalledOnce();
+    await screen.findByRole('button', { name: 'report-1' });
+  });
+
+  it('keeps the workspace locked if the child filter remounts while the transition is in flight', async () => {
+    const view = await start();
+    let loseResponse!: () => void;
+    state.transition.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      loseResponse = () => reject(new Error('response lost after filter change'));
+    }));
+    click('report-1'); click('一括承認');
+    await screen.findByText(/結果が確認できるまで別の記録操作/);
+    state.scope = 'approved'; view.rerender(<ReportsClientPage />);
+    expect(screen.queryByRole('button', { name: 'report-1' })).toBeNull();
+    await act(async () => loseResponse());
+    await screen.findByText(/同じ操作を再送せず/);
+    state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+    click('現在の状態を確認');
+    await screen.findByText(/承認済み 1 件/);
+    expect(state.readTransition).toHaveBeenCalledWith(expect.objectContaining({ filterStatus: 'all' }), ['report-1'], expect.anything());
+    expect(state.transition).toHaveBeenCalledOnce();
+  });
+
+  it.each(['actor', 'organization'] as const)('does not transfer unresolved old workspace context across a changed %s', async changed => {
+    const view = await start();
+    let loseResponse!: () => void;
+    state.transition.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      loseResponse = () => reject(new Error('old request'));
+    }));
+    click('report-1'); click('一括承認');
+    await screen.findByText(/結果が確認できるまで別の記録操作/);
+    if (changed === 'actor') state.actor = 'new-actor';
+    else state.orgId = 'new-org';
+    view.rerender(<ReportsClientPage />);
+    await screen.findByRole('button', { name: 'report-1' });
+    await act(async () => loseResponse());
+    expect(screen.queryByText(/同じ操作を再送せず/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '現在の状態を確認' })).toBeNull();
+    expect(state.readTransition).not.toHaveBeenCalled();
+  });
+
+  it('discards a readback response across a second filter remount without unlocking the original transition', async () => {
+    const view = await start();
+    state.transition.mockRejectedValueOnce(new Error('response lost'));
+    click('report-1'); click('一括承認');
+    await screen.findByText(/同じ操作を再送せず/);
+    let finish!: (value: { pending: number; approved: number; remanded: number }) => void;
+    state.readTransition.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    click('現在の状態を確認');
+    state.scope = 'approved'; view.rerender(<ReportsClientPage />);
+    await act(async () => finish({ pending: 0, approved: 1, remanded: 0 }));
+    expect(screen.queryByText(/承認済み 1 件/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'report-1' })).toBeNull();
+    state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+    click('現在の状態を確認');
+    await screen.findByText(/承認済み 1 件/);
+    expect(state.transition).toHaveBeenCalledOnce();
   });
 
 });

@@ -52,10 +52,15 @@ export function useRecordInitialization({
   const { showToast } = useToast();
   const [loadFailure, setLoadFailure] = useState<{ scope: string; attempt: number; cause: unknown } | null>(null);
   const [loadReload, setLoadReload] = useState(0);
-  const [readyLoad, setReadyLoad] = useState<{ scope: string; generation: number } | null>(null);
+  const [readyLoad, setReadyLoad] = useState<{ scope: string; generation: number; reportId: string | null } | null>(null);
+  const [pinnedRead, setPinnedRead] = useState<{ scope: string; reportId: string } | null>(null);
   const singleSegmentHandoff = useRef<SingleSegmentHandoff | null>(null);
   const { next: nextLoadGeneration, invalidate: invalidateLoadGeneration, isCurrent: isCurrentLoadGeneration } = useRequestGeneration();
   const retryLoad = useCallback(() => setLoadReload(value => value + 1), []);
+  const retryTransitionLoad = useCallback((reportId: string) => {
+    setPinnedRead({ scope: recordScopeKey, reportId });
+    setLoadReload(value => value + 1);
+  }, [recordScopeKey]);
 
   const fetchBaseData = useCallback(async (isCurrent: () => boolean, hasExistingReport: boolean) => {
     if (!currentOrg || typeof clientId !== 'string') return;
@@ -86,15 +91,16 @@ export function useRecordInitialization({
     const handoff = singleSegmentHandoff.current;
     singleSegmentHandoff.current = null;
     const init = async () => {
-      let targetId = paramReportId;
+      const pinnedId = pinnedRead?.scope === recordScopeKey ? pinnedRead.reportId : null;
+      let targetId = pinnedId ?? paramReportId;
       applyShift({ selectedSegmentId: segmentId });
 
-      if (handoff && !paramReportId && handoff.organization === currentOrg
+      if (!pinnedId && handoff && !paramReportId && handoff.organization === currentOrg
         && handoff.userId === userId && handoff.clientId === clientId && handoff.shiftId === shiftId
         && handoff.draftKey === draftKey && handoff.attempt === loadReload && handoff.segment.id === segmentId) {
           applyShift({ shiftSegments: [handoff.segment] });
           applySegmentDefaults(handoff.segment);
-      } else if (shiftId && !paramReportId) {
+      } else if (!pinnedId && shiftId && !paramReportId) {
           const { data: shiftData, error: shiftError } = await supabase
               .from('shifts')
               .select(`
@@ -221,11 +227,11 @@ export function useRecordInitialization({
         const staffNames = getStaffNamesById(form.linkedStaffNames ?? new Map(), roster ?? []);
         const knownNames = getActualStaffNames(form.actualStaffs ?? [], staffNames);
         applyForm({ ...form, unresolvedHelperNames: getUnresolvedHelperNames(legacyNames, knownNames) });
-        applyUi({ currentStatus: status, isDirty: false });
+        applyUi({ currentReportId: existing.reportId, currentStatus: status, isDirty: false });
         applyShift({ selectedSegmentId: segmentId });
         contentVersionRef.current = version;
       }
-      setReadyLoad({ scope: recordScopeKey, generation });
+      setReadyLoad({ scope: recordScopeKey, generation, reportId: existing?.reportId ?? null });
       applyUi({ loading: false });
     };
 
@@ -238,12 +244,12 @@ export function useRecordInitialization({
     return () => {
       if (isCurrent()) invalidateLoadGeneration();
     };
-  }, [recordScopeKey, loadReload, wsLoading, currentOrg, userId, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
+  }, [recordScopeKey, loadReload, pinnedRead, wsLoading, currentOrg, userId, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
 
   return {
     loading: uiLoading || readyLoad?.scope !== recordScopeKey,
     readyLoad,
     loadError: loadFailure?.scope === recordScopeKey && loadFailure.attempt === loadReload ? loadFailure.cause : null,
-    retryLoad,
+    retryLoad, retryTransitionLoad,
   };
 }

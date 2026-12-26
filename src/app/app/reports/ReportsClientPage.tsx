@@ -76,6 +76,12 @@ function requiresClientRosterRecovery(error: unknown) {
 
 const logReportError = (error: unknown) => console.error(error);
 
+type TransitionRecovery = Readonly<{
+  error: ActionResultError | null;
+  ids: readonly string[];
+  originalFilters: ReportListFilters;
+}>;
+
 export default function ReportsClientPage() {
   const { currentOrg, userId, loading: wsLoading } = useWorkspace();
   const organizationId = wsLoading ? undefined : currentOrg?.id;
@@ -110,21 +116,57 @@ export default function ReportsClientPage() {
     queryKey: `report-ai-count/${userId}`, load: loadAiCount, empty: 0, onError: logReportError,
   });
 
+  if (!currentOrg || !userId) return <TablePageSkeleton />;
+  return <WorkspaceReports key={JSON.stringify([userId, currentOrg.id])} currentOrg={currentOrg}
+    userId={userId} wsLoading={wsLoading} clients={clientOptions} clientsLoading={clientsLoading}
+    clientsError={clientsError} retryClients={fetchClients} filters={filters} aiSentCount={aiSentCount} />;
+}
+
+/** Own the in-flight transition and unresolved outcome above filter-keyed
+ * lists. Filter/URL changes must not discard the original IDs or unlock writes.
+ * A different actor or workspace mounts a different owner. */
+function WorkspaceReports({ currentOrg, userId, wsLoading, clients, clientsLoading, clientsError, retryClients, filters, aiSentCount }: {
+  currentOrg: NonNullable<ReturnType<typeof useWorkspace>['currentOrg']>;
+  userId: string;
+  wsLoading: boolean;
+  clients?: ClientData[];
+  clientsLoading: boolean;
+  clientsError: unknown;
+  retryClients: () => Promise<void>;
+  filters: ReturnType<typeof useReportFilters>;
+  aiSentCount: number;
+}) {
+  const [transitionRecovery, setTransitionRecovery] = useState<TransitionRecovery | null>(null);
+  const transitionRef = useRef<TransitionRecovery | null>(null);
+  const claimTransition = (ids: readonly string[], originalFilters: ReportListFilters, error: ActionResultError | null = null) => {
+    if (transitionRef.current) return null;
+    const entry: TransitionRecovery = { ids: [...ids], originalFilters: { ...originalFilters }, error };
+    transitionRef.current = entry;
+    setTransitionRecovery(entry);
+    return entry;
+  };
+  const updateTransition = (entry: TransitionRecovery, error: ActionResultError | null) => {
+    if (transitionRef.current !== entry) return;
+    const next = error ? { ...entry, error } : null;
+    transitionRef.current = next;
+    setTransitionRecovery(next);
+  };
+
   if (clientsError != null && (!filters.ready || requiresClientRosterRecovery(clientsError))) {
     return <PageLayout><PageBody><Alert severity="error" action={needsActionRecovery(clientsError)
       ? <RecoveryLogoutButton />
-      : <AppButton intent="secondary" disabled={clientsLoading} onClick={() => void fetchClients()}>再試行</AppButton>
+      : <AppButton intent="secondary" disabled={clientsLoading} onClick={() => void retryClients()}>再試行</AppButton>
     }>{getActionErrorMessage(clientsError, ROSTER_LOAD_FAILED)}</Alert></PageBody></PageLayout>;
   }
-  if (wsLoading || !currentOrg || !filters.ready) return <TablePageSkeleton />;
+  if (wsLoading || !filters.ready) return <TablePageSkeleton />;
   const { filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy, isExportView } = filters;
   const scope = JSON.stringify([userId, currentOrg.id, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy, isExportView]);
   // A new filter/identity resets pagination and selection, while next/previous
   // pages in the same scope preserve the complete selection.
-  return <ScopedReports key={scope} userId={userId} currentOrg={currentOrg} clients={clientOptions} clientsError={clientsError} retryClients={fetchClients} filters={filters} aiSentCount={aiSentCount} />;
+  return <ScopedReports key={scope} userId={userId} currentOrg={currentOrg} clients={clients} clientsError={clientsError} retryClients={retryClients} filters={filters} aiSentCount={aiSentCount} transitionRecovery={transitionRecovery} claimTransition={claimTransition} updateTransition={updateTransition} />;
 }
 
-function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients, filters, aiSentCount }: {
+function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients, filters, aiSentCount, transitionRecovery, claimTransition, updateTransition }: {
   userId: string | null;
   currentOrg: NonNullable<ReturnType<typeof useWorkspace>['currentOrg']>;
   clients?: ClientData[];
@@ -132,6 +174,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   retryClients: () => Promise<void>;
   filters: ReturnType<typeof useReportFilters>;
   aiSentCount: number;
+  transitionRecovery: TransitionRecovery | null;
+  claimTransition: (ids: readonly string[], filters: ReportListFilters, error?: ActionResultError | null) => TransitionRecovery | null;
+  updateTransition: (entry: TransitionRecovery, error: ActionResultError | null) => void;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -149,7 +194,6 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const [page, setPage] = useState(0);
   const [selectedRows, setSelectedRows] = useState<{ index: number; report: Report }[]>([]);
   const [processing, setProcessing] = useState(false);
-  const [transitionRecovery, setTransitionRecovery] = useState<{ error: ActionResultError; ids: string[] } | null>(null);
   const [transitionReadback, setTransitionReadback] = useState<string | null>(null);
   const [selectingAll, setSelectingAll] = useState(false);
   const bulkBusy = useRef(false);
@@ -234,12 +278,12 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   };
 
   const readCurrentTransitionStates = async () => {
-    if (!transitionRecovery || bulkBusy.current) return;
+    if (!transitionRecovery?.error || bulkBusy.current) return;
     const signal = scopeLifetime.current?.signal;
     bulkBusy.current = true;
     setProcessing(true);
     try {
-      const states = await readTransitionStates(requestFilters, transitionRecovery.ids, signal);
+      const states = await readTransitionStates(transitionRecovery.originalFilters, transitionRecovery.ids, signal);
       signal?.throwIfAborted();
       if (!states) {
         setTransitionReadback('対象の現在の状態をすべて確認できません。元の操作は再送せず、権限と対象を担当者に確認してください。');
@@ -248,12 +292,12 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       await fetchReports();
       signal?.throwIfAborted();
       setTransitionReadback(`現在の状態：承認待ち ${states.pending} 件、承認済み ${states.approved} 件、差し戻し ${states.remanded} 件。先ほどの操作結果を断定するものではありません。`);
-      setTransitionRecovery(null);
+      updateTransition(transitionRecovery, null);
     } catch (error) {
       if (signal?.aborted) return;
       const readError = transitionReadAccessError(error);
       if (readError) {
-        setTransitionRecovery({ ...transitionRecovery, error: readError });
+        updateTransition(transitionRecovery, readError);
       } else {
         setTransitionReadback('対象の現在の状態を読み込めませんでした。同じ操作を再送しないでください。');
       }
@@ -282,7 +326,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     };
     bulkBusy.current = true;
     setProcessing(true);
-    let transitionStarted = false;
+    let transitionEntry: TransitionRecovery | null = null;
     try {
       signal?.throwIfAborted();
       if (!(await confirm(confirmation[action]))) return;
@@ -293,32 +337,36 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
         signal?.throwIfAborted();
         if (action === 'delete') await readActionResult(softDeleteReports(organizationId, [...selected], '帳票一覧から削除'));
         else {
-          transitionStarted = true;
+          transitionEntry = claimTransition(selected, requestFilters);
+          if (!transitionEntry) throw new DOMException("Pending transition", "AbortError");
           await readActionResult(transitionReports(organizationId, [...selected], action));
         }
       });
       // Our successful action intentionally refreshes/invalidate the result
       // generation. Only a scope change should suppress that success message.
+      if (transitionEntry) updateTransition(transitionEntry, null);
       if (!scope?.aborted) {
         setSelectedRows([]);
         showToast({ approve: '一括承認しました', remand: '差し戻しました', delete: '削除しました' }[action]);
       }
     } catch (error) {
-      if (transitionStarted && !scope?.aborted) {
+      if (transitionEntry) {
         const failure = transitionFailure(error);
-        invalidateResults();
-        setTransitionReadback(null);
-        if (needsTransitionReadback(failure) || needsActionRecovery(failure) || failure.code === 'FORBIDDEN') {
-          setTransitionRecovery({ error: failure, ids: [...selected] });
-        } else {
-          showToast(failure.message, 'error');
+        const blocked = needsTransitionReadback(failure) || needsActionRecovery(failure) || failure.code === 'FORBIDDEN';
+        // Even if this filter-keyed child unmounted during the write, the
+        // workspace-level owner must retain an unknown result.
+        updateTransition(transitionEntry, blocked ? failure : null);
+        if (!scope?.aborted) {
+          invalidateResults();
+          setTransitionReadback(null);
+          if (!blocked) showToast(failure.message, 'error');
         }
       } else if (!signal?.aborted) {
         const readError = action !== 'delete' ? transitionReadAccessError(error) : null;
         if (readError && !scope?.aborted) {
           invalidateResults();
           setTransitionReadback(null);
-          setTransitionRecovery({ error: readError, ids: [...selected] });
+          claimTransition(selected, requestFilters, readError);
         } else {
           if (error instanceof ReportListRequestError) setSelectedRows([]);
           else console.error(error);
@@ -386,11 +434,11 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            {clientsError != null && <Alert severity="warning" sx={{ mb: 2 }} action={<Button onClick={() => void retryClients()}>利用者一覧を再試行</Button>}>
              利用者の絞り込みを読み込めませんでした。他の絞り込みは使えます。
            </Alert>}
-           {transitionRecovery && <Alert severity="warning" sx={{ mb: 2 }} action={
-             needsActionRecovery(transitionRecovery.error) ? <RecoveryLogoutButton /> :
+           {transitionRecovery && <Alert severity={transitionRecovery.error ? "warning" : "info"} sx={{ mb: 2 }} action={
+             !transitionRecovery.error ? undefined : needsActionRecovery(transitionRecovery.error) ? <RecoveryLogoutButton /> :
                transitionRecovery.error.code === 'FORBIDDEN' ? undefined :
                  <AppButton intent="secondary" loading={processing} onClick={() => void readCurrentTransitionStates()}>現在の状態を確認</AppButton>
-           }>{transitionRecoveryMessage(transitionRecovery.error)}</Alert>}
+           }>{transitionRecovery.error ? transitionRecoveryMessage(transitionRecovery.error) : "処理中です。結果が確認できるまで別の記録操作は行えません。"}</Alert>}
            {transitionReadback && <Alert severity={transitionRecovery ? "warning" : "info"} sx={{ mb: 2 }}>{transitionReadback}</Alert>}
            <RecordListFilterBar source="reports" canViewReports>
                     <TextField select label="利用者" size="small" value={filterClientId} disabled={!clients} helperText={!clients && clientsError == null ? "利用者一覧を読み込み中" : undefined} onChange={(e) => setFilterClientId(e.target.value)} sx={{ minWidth: { xs: 0, md: 150 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
