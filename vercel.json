@@ -214,6 +214,8 @@
       "dots/issue-330-trim-statistics-response": false,
       "dots/report-pdf-filename-privacy-20261226": false,
       "dots/report-pdf-answer-fidelity-20261226": false,
+      "dots/shift-pdf-filename-privacy-20261226": false,
+      "dots/local-pdf-quality-wave9-20261226": false,
       "dots/issue-329-real-pdf-501": false,
       "dots/issue-312-mcp-workspace-boundary": false,
       "dots/issue-312-workspace-entry-evidence": false,

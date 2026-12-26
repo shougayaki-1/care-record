@@ -38,7 +38,17 @@ export const downloadShiftPdf = async ({
     else if (activeTab === 'byClient') entityName = selectedClientId !== 'all' ? `${clients.find(c => c.id === selectedClientId)?.name}様` : '全利用者';
 
     const docTitle = `${entityName} シフト表`;
-    const fileName = `${entityName}_シフト表_${monthStr.replace(/\s+/g, '')}.pdf`;
+    // File names are visible outside the PDF. Never use the heading or view title here.
+    let scope = '全体シフト';
+    if (activeTab === 'myShift') scope = '私のシフト';
+    else if (activeTab === 'byStaff') scope = selectedStaffId === 'all' ? '全スタッフ' : '職員別';
+    else if (activeTab === 'byClient') scope = selectedClientId === 'all' ? '全利用者' : '利用者別';
+
+    const { currentStart, currentEnd } = calendarApi.view;
+    const first = toDateKey(currentStart).replaceAll('-', '');
+    // FullCalendar's currentEnd is exclusive. Use the last instant of the displayed period.
+    const last = toDateKey(new Date(currentEnd.getTime() - 1)).replaceAll('-', '');
+    const fileName = `${scope}_シフト表_${first}-${last}.pdf`;
 
     const { data: staffRows } = await supabase
         .from('staffs')
