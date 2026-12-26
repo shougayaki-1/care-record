@@ -1,3 +1,4 @@
+import { confirmCardAssistedAction } from '../shared-terminal/cardEvidence';
 import { confirmSharedTerminalAction, type SharedTerminalConfirmationState } from '../shared-terminal/manualConfirmation';
 import { reconcilePunchSync, type PunchSyncLedger } from './offlinePunchReconciliation';
 
@@ -16,10 +17,28 @@ type Result =
 export function queueSharedTerminalPunch(
   state: State, request: Confirmation[1], current: Confirmation[2], evidence: Confirmation[3],
 ): Result {
+  return queueConfirmed(state, current, () => confirmSharedTerminalAction(state.terminal, request, current, evidence));
+}
+
+type CardConfirmation = Parameters<typeof confirmCardAssistedAction>;
+
+/** Card mode always requires independent manual proof. Never downgrade a failed read to a manual candidate. */
+export function queueCardAssistedPunch(
+  state: State, request: Confirmation[1], current: Confirmation[2], evidence: Confirmation[3],
+  observation: CardConfirmation[4], issue: CardConfirmation[5],
+): Result {
+  return queueConfirmed(state, current, () =>
+    confirmCardAssistedAction(state.terminal, request, current, evidence, observation, issue));
+}
+
+// Only the two trusted confirmation paths above can supply the tentative terminal state.
+function queueConfirmed(
+  state: State, current: Confirmation[2], confirm: () => ReturnType<typeof confirmCardAssistedAction>,
+): Result {
   const held = { status: 'held', state } as const;
   const { terminal, ledger } = state;
   if (terminal.scope.workspaceRef !== ledger.scope.workspaceId) return held;
-  const confirmed = confirmSharedTerminalAction(terminal, request, current, evidence);
+  const confirmed = confirm();
   if (confirmed.status === 'fallback') return { status: 'fallback', method: confirmed.method, state };
   if (confirmed.status !== 'candidate' || current.state !== 'enabled'
     || current.assignment.state !== 'active' || current.assignment.workerRef !== ledger.scope.workerId) return held;

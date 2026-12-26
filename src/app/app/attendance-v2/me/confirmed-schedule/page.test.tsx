@@ -32,6 +32,10 @@ describe('employee confirmed schedules page', () => {
     expect(html).toContain('2026/06/23 11:00');
     expect(html).toContain('href="/app/attendance-v2/me/actuals?month=2026-06&amp;date=2026-06-24"');
     expect(html).toContain('aria-label="この日の実働の内訳を確認（2026年6月24日）"');
+    expect(html).toContain('id="confirmed-schedule-actuals-guidance"');
+    expect(html).toContain('ブラウザーの「戻る」でこの月の確定予定に戻り、担当者に確認してください');
+    expect(html).toContain('表示できない実働は0時間という意味ではありません');
+    expect(html.match(/aria-describedby="confirmed-schedule-actuals-guidance"/g)).toHaveLength(2);
     expect(html).toContain('09:00');
     expect(html).toContain('取消');
     expect(html).not.toContain('合計時間');
@@ -57,5 +61,6 @@ describe('employee confirmed schedules page', () => {
     const next = renderToStaticMarkup(await OwnConfirmedSchedulePage({ searchParams: Promise.resolve({ month: '2028-03' }) }));
     expect(next).not.toContain('&amp;date=');
     expect(next).toContain('href="/app/attendance-v2/me/actuals?month=2028-03"');
+    expect(next.match(/aria-describedby="confirmed-schedule-actuals-guidance"/g)).toHaveLength(1);
   });
 });

@@ -10,7 +10,7 @@ export const ChooseFile: Story = { play: async ({ canvasElement }) => {
   const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog', { name: 'AIで記録を読み取る' });
   await expect(within(dialog).getByRole('button', { name: '処理開始' })).toBeDisabled();
   await userEvent.upload(within(dialog).getByLabelText('記録ファイル'), new File(['test'], 'record.pdf', { type: 'application/pdf' }));
-  await expect(within(dialog).getByText('record.pdf')).toBeVisible();
+  await waitFor(() => expect(within(dialog).getByText('record.pdf')).toBeVisible());
   await expect(within(dialog).getByRole('button', { name: '処理開始' })).toBeEnabled();
 } };
 export const OverwriteConfirmation: Story = { args: { hasExistingValues: true }, play: async ({ canvasElement }) => {

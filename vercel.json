@@ -20,6 +20,12 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-ui-audit-wave6-20261226": false,
+      "codex/issue-314-ambiguous-names": false,
+      "codex/issue-309-card-evidence": false,
+      "codex/issue-294-schedule-action-recovery": false,
+      "dots/issue-294-schedule-actuals-guidance": false,
+      "codex/issue-395-ai-import-story": false,
       "dots/integrate-ui-audit-wave5-20261226": false,
       "codex/issue-290-visit-duty-comparison": false,
       "codex/issue-306-correction-return": false,
