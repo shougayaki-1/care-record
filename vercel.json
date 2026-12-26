@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-ui-audit-wave4-20261226": false,
       "codex/issue-510-office-grant-input": false,
       "codex/issue-294-confirmed-plan-day": false,
       "codex/issue-609-report-readback-focus": false,
