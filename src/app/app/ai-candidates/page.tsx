@@ -14,6 +14,7 @@ import { approveAiCandidate } from '@/app/actions/aiCandidates';
 import { DEFAULT_TEMPLATE, type FormItem } from '@/constants/formTemplates';
 import { AiImportReviewTable, type ReviewRow } from '@/components/ui/AiImportReviewTable';
 import { RawExtractionResponseSchema } from '@/lib/ai/mcpCandidateSchema';
+import { uniqueCandidateNames } from '@/lib/ai/matchCandidate';
 import { prepareSubmittedCandidate, selectSubmittedClient, visibleReviewRow, type SubmittedRow } from './submittedCandidate';
 import { checkManagementPermission } from '@/utils/permissions';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
@@ -49,6 +50,7 @@ function CandidateList({ currentOrg, canReview }: {
   const limitReached = Boolean(currentOrg && limitReachedOrgId === currentOrg.id);
   const [clients, setClients] = useState<NamedId[]>([]);
   const [helpers, setHelpers] = useState<NamedId[]>([]);
+  const [namesOmitted, setNamesOmitted] = useState(false);
   const [templatesByClient, setTemplatesByClient] = useState<Record<string, FormItem[]>>({});
   const [loadState, setLoadState] = useState<CandidateLoad | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -94,26 +96,41 @@ function CandidateList({ currentOrg, canReview }: {
           .order('created_at', { ascending: false })
           .order('id', { ascending: true })
           .limit(CANDIDATE_LIST_LIMIT),
-        supabase.from('clients').select('id, name').eq('organization_id', currentOrg.id).is('archived_at', null).order('name'),
-        supabase.from('staffs').select('id, name').eq('organization_id', currentOrg.id).is('deleted_at', null).order('name'),
+        supabase.from('clients').select('id, name', { count: 'exact' }).eq('organization_id', currentOrg.id).is('archived_at', null).order('name'),
+        supabase.from('staffs').select('id, name', { count: 'exact' }).eq('organization_id', currentOrg.id).is('deleted_at', null).order('name'),
       ]);
       if (!active) return;
       if (candidateResult.error || clientResult.error || helperResult.error) {
         publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。');
         return;
       }
-      const clientRows = (clientResult.data ?? []) as NamedId[];
-      const helperRows = (helperResult.data ?? []) as NamedId[];
-      const { data: templateRows, error: templateError } = clientRows.length > 0
-        ? await supabase.from('form_templates').select('client_id, schema').in('client_id', clientRows.map((client) => client.id))
-        : { data: [], error: null };
+      // A truncated result can make a namesake appear unique. Check the total under the same RLS filters.
+      if (canReview && (!clientResult.data || clientResult.count !== clientResult.data.length
+        || !helperResult.data || helperResult.count !== helperResult.data.length)) {
+        publishFailure('利用者・スタッフの一覧が揃わないため、候補の照合を保留しています。');
+        return;
+      }
+      const clientRows = uniqueCandidateNames((clientResult.data ?? []) as NamedId[]);
+      const helperRows = uniqueCandidateNames((helperResult.data ?? []) as NamedId[]);
+      setNamesOmitted(clientRows.length !== clientResult.data?.length || helperRows.length !== helperResult.data?.length);
+      const { data: templateRows, error: templateError, count } = clientRows.length > 0
+        ? await supabase.from('form_templates').select('client_id, schema', { count: 'exact' }).in('client_id', clientRows.map((client) => client.id))
+        : { data: [], error: null, count: 0 };
       if (!active) return;
-      if (templateError) {
+      if (templateError || (canReview && (!templateRows || count !== templateRows.length))) {
         publishFailure('記録フォームを読み込めませんでした。');
         return;
       }
-      const templates = Object.fromEntries((templateRows ?? []).filter((item) => Array.isArray(item.schema))
-        .map((item) => [item.client_id, item.schema as FormItem[]]));
+      // Only an absent row permits the default. Never choose between multiple forms by response order.
+      const templates: Record<string, FormItem[]> = {};
+      const remaining = new Set(clientRows.map(client => client.id));
+      for (const item of canReview ? templateRows ?? [] : []) {
+        if (!remaining.delete(item.client_id) || !Array.isArray(item.schema)) {
+          publishFailure('記録フォームを読み込めませんでした。');
+          return;
+        }
+        templates[item.client_id] = item.schema as FormItem[];
+      }
       setClients(clientRows);
       setHelpers(helperRows);
       setTemplatesByClient(Object.fromEntries(clientRows.map(({ id }) => [id, templates[id] ?? DEFAULT_TEMPLATE])));
@@ -170,7 +187,8 @@ function CandidateList({ currentOrg, canReview }: {
       if (row.id !== id) return row;
       if (changes.clientId !== undefined) return selectSubmittedClient(row, changes.clientId, clients, helpers, templatesByClient);
       const contentChanged = Object.keys(changes).some((key) => key !== 'status');
-      return { ...row, ...changes, saveError: undefined, ...(contentChanged ? { status: 'pending' as const } : {}) };
+      // Editing is not evidence that an earlier approval failed. Keep its notice until another attempt.
+      return { ...row, ...changes, ...(contentChanged ? { status: 'pending' as const } : {}) };
     }));
   }, [canReview, confirm, currentOrg, isRunning, run, clients, helpers, templatesByClient]);
 
@@ -232,6 +250,9 @@ function CandidateList({ currentOrg, canReview }: {
           <Alert severity="info">
             直近の読み込みは表示上限の{CANDIDATE_LIST_LIMIT}件に達しました。古い候補が表示されていない場合があります。
           </Alert>
+        )}
+        {canReview && namesOmitted && !loading && !loadError && (
+          <Alert severity="warning">氏名だけで区別できない利用者・スタッフは選択できません。別の人を選ばず、管理者に確認してください。</Alert>
         )}
         {currentOrg && loadError && (
           <Alert

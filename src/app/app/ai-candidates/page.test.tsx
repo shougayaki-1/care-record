@@ -65,6 +65,7 @@ const candidate = {
   },
 };
 const readSuccess = (table: string) => ({
+  count: table === 'form_templates' ? 0 : 1,
   data: {
     ai_import_candidates: [candidate],
     clients: [{ id: 'client-1', name: '合成利用者' }],
@@ -83,6 +84,58 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('submitted candidate list recovery', () => {
+  it.each(['clients', 'staffs', 'form_templates'])('holds approval when %s data is incomplete', async table => {
+    mocks.read.mockImplementation((name: string) => name === table
+      ? { ...readSuccess(name), count: 1001 } : readSuccess(name));
+    render(<Page />);
+    expect(await screen.findByRole('button', { name: '再読み込み' })).toBeTruthy();
+    expect(screen.queryByText('合成候補.pdf:pending')).toBeNull();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('does not choose between duplicate client forms (reversed=%s)', async reverse => {
+    const data = ['first', 'second'].map(id => ({ client_id: 'client-1', schema: [{ id, label: id, type: 'text' }] }));
+    mocks.read.mockImplementation((table: string) => table === 'form_templates'
+      ? { data: reverse ? data.reverse() : data, count: 2, error: null } : readSuccess(table));
+    render(<Page />);
+    expect(await screen.findByText('記録フォームを読み込めませんでした。')).toBeTruthy();
+    expect(screen.queryByText('合成候補.pdf:pending')).toBeNull();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it('does not treat an existing non-array schema as an absent form', async () => {
+    mocks.read.mockImplementation((table: string) => table === 'form_templates'
+      ? { data: [{ client_id: 'client-1', schema: {} }], count: 1, error: null } : readSuccess(table));
+    render(<Page />);
+    expect(await screen.findByText('記録フォームを読み込めませんでした。')).toBeTruthy();
+    expect(screen.queryByText('合成候補.pdf:pending')).toBeNull();
+  });
+
+  it('holds the read when the staff total is unavailable', async () => {
+    mocks.read.mockImplementation((table: string) => table === 'staffs'
+      ? { ...readSuccess(table), count: null } : readSuccess(table));
+    render(<Page />);
+    expect(await screen.findByText(/一覧が揃わない/)).toBeTruthy();
+    expect(screen.queryByText('合成候補.pdf:pending')).toBeNull();
+  });
+
+  it('keeps a complete set of 1000 staff available', async () => {
+    const data = Array.from({ length: 1000 }, (_, index) => ({ id: String(index), name: '担当' + index }));
+    mocks.read.mockImplementation((table: string) => table === 'staffs'
+      ? { data, count: 1000, error: null } : readSuccess(table));
+    render(<Page />);
+    expect(await screen.findByText('合成候補.pdf:pending')).toBeTruthy();
+  });
+
+  it('rejects a capped page of 1000 clients when the exact total is 1001', async () => {
+    const data = Array.from({ length: 1000 }, (_, index) => ({ id: String(index), name: '合成' + index }));
+    mocks.read.mockImplementation((table: string) => table === 'clients'
+      ? { data, count: 1001, error: null } : readSuccess(table));
+    render(<Page />);
+    expect(await screen.findByText(/一覧が揃わない/)).toBeTruthy();
+    expect(mocks.read.mock.calls.some(([table]) => table === 'form_templates')).toBe(false);
+  });
+
   it('retries a returned candidate read error after showing only a safe message', async () => {
     mocks.read.mockImplementationOnce(() => ({ data: null, error: { message: 'internal details' } }));
     render(<Page />);

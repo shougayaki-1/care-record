@@ -90,6 +90,11 @@ describe('manual client selection for a submitted candidate', () => {
     expect(select(initial, 'c2').result?.values).toEqual({ custom: '原回答', secondOnly: '個別回答' });
   });
 
+  it('preserves an uncertain approval notice across client changes', () => {
+    const saveError = '承認結果を確認できませんでした。';
+    expect(select({ ...initial, saveError }, 'c2').saveError).toBe(saveError);
+  });
+
   it('falls back to the default form only after selecting a client without a custom form', () => {
     expect(selectSubmittedClient(initial, 'c1', clients, helpers, {}).result?.values).toEqual({ sputum_suction: true });
   });

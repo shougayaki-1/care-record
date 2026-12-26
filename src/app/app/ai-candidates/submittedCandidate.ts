@@ -49,5 +49,5 @@ export function selectSubmittedClient(
   if (row.clientId) drafts.set(row.clientId, row.result);
   const saved = clientId ? drafts.get(clientId) : undefined;
   const result = saved ?? readAnswers(raw, clientId, clients, helpers, templates);
-  return { ...row, clientId, result, source: { raw, drafts }, saveError: undefined, status: 'pending' };
+  return { ...row, clientId, result, source: { raw, drafts }, status: 'pending' };
 }

@@ -20,15 +20,18 @@ const rows: Record<string, unknown[]> = {
       values: { custom: '回答' + id }, warnings: [], confidence: 'high',
     },
   })),
-  clients: [{ id: 'a', name: '合成Ａ' }, { id: 'b', name: '合成A' }],
-  staffs: [{ id: 's', name: '担当' }],
+  clients: [{ id: 'a', name: '合成Ａ' }, { id: 'b', name: '合成B' }, { id: 'c', name: '合成A' }],
+  staffs: [{ id: 's', name: '担当' }, { id: 't', name: '同名' }, { id: 'u', name: '同名' }],
   form_templates: [{ client_id: 'b', schema: [{ id: 'custom', label: '合成項目', type: 'text', required: false }] }],
 };
 vi.mock('@/lib/supabase', () => ({
   supabase: { from(table: string) {
     const query = {
-      select: () => query, eq: () => query, order: () => query, is: () => query, limit: () => query, in: () => query,
-      then: (resolve: (value: unknown) => void) => resolve({ data: rows[table], error: null }),
+      select: (_fields: string, options?: { count: string }) => {
+        if (table !== 'ai_import_candidates') expect(options?.count).toBe('exact');
+        return query;
+      }, eq: () => query, order: () => query, is: () => query, limit: () => query, in: () => query,
+      then: (resolve: (value: unknown) => void) => resolve({ data: rows[table], count: rows[table].length, error: null }),
     };
     return query;
   } },
@@ -45,10 +48,17 @@ it('opens the chosen client form for the current row only and restores that row�
   };
   const choose = async () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /利用者/ }));
-    fireEvent.click(await screen.findByRole('option', { name: '合成A' }));
+    const option = await screen.findByRole('option', { name: '合成B' });
+    expect(screen.queryByRole('option', { name: /合成[ＡA]/ })).toBeNull();
+    fireEvent.click(option);
   };
+  expect(await screen.findByText(/氏名だけで区別できない/)).toBeTruthy();
   const first = await open(0);
   expect(first.queryByDisplayValue('回答一')).toBeNull();
+  fireEvent.mouseDown(first.getByRole('combobox', { name: /担当スタッフ/ }));
+  const staff = await screen.findByRole('option', { name: '担当' });
+  expect(screen.queryByRole('option', { name: '同名' })).toBeNull();
+  fireEvent.click(staff);
   await choose();
   fireEvent.change(await first.findByDisplayValue('回答一'), { target: { value: '修正一' } });
   fireEvent.click(first.getByText('閉じる'));
