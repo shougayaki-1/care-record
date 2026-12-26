@@ -30,7 +30,10 @@ it('does not run compare while OFF and cannot reveal detail without an installed
 
 const startSecond = Date.parse('2028-01-03T18:00:00+09:00') / 1000;
 const endSecond = startSecond + 3600;
-const lane = { seconds: 3600, intervals: [{ startSecond, endSecond }] };
+const daily = { seconds: 3600, intervals: [{ startSecond, endSecond }] };
+const empty = { seconds: 0, intervals: [] };
+const lane = { ...daily, daily, additionalWeekly: empty, independentWeekly: empty,
+  dailyWeeklyIntersection: empty, dailyWeeklyUnion: daily };
 const comparison = {
   status: 'anonymous-comparison',
   intervals: [{ key: 'fixture-1', kind: 'confirmed-work', startSecond: startSecond - 3600, endSecond }],
@@ -42,6 +45,7 @@ it('keeps a held view free of numeric results and treats a missing V1 observatio
   const { rerender } = render(await route());
   expect(screen.getByRole('status').textContent).toContain('現在版が一致した状態で取得できません');
   expect(screen.queryByRole('heading', { name: '従来集計と時間外候補の照合' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '候補の内訳' })).toBeNull();
   doubles.read.mockResolvedValueOnce(comparison);
   rerender(await route());
   expect(screen.getByText('正規化実働の確認済み区間')).toBeTruthy();
@@ -78,4 +82,30 @@ it('shows equal totals without passing them as a match when the JST intervals di
     .toContain('17:00:00〜2028/01/03 18:00:00');
   expect(within(screen.getByRole('region', { name: '候補A：始業週' })).getByRole('listitem').textContent)
     .toContain('18:00:00〜2028/01/03 19:00:00');
+});
+
+it('separates candidate time from independent weekly references and preserves seconds in each lane', async () => {
+  const weekly = { seconds: 30, intervals: [{ startSecond: startSecond - 30, endSecond: startSecond }] };
+  const combined = { seconds: 3630, intervals: [{ startSecond: startSecond - 30, endSecond }] };
+  doubles.read.mockResolvedValueOnce({
+    ...comparison,
+    referenceComparison: { ...comparison.referenceComparison, startedWeek: {
+      ...combined, daily, additionalWeekly: weekly, independentWeekly: combined,
+      dailyWeeklyIntersection: daily, dailyWeeklyUnion: combined,
+    } },
+  } satisfies ManagerComparisonPageView);
+  render(await route());
+  const a = within(screen.getByRole('region', { name: '候補A：始業週の内訳' }));
+  const b = within(screen.getByRole('region', { name: '候補B：暦週分割の内訳' }));
+  expect(a.getAllByRole('definition').map(item => item.textContent)).toEqual(['1時間', '30秒']);
+  expect(b.getAllByRole('definition').map(item => item.textContent)).toEqual(['1時間', '0分']);
+  expect(a.queryByText('独立週次（W）')).toBeNull();
+  const references = within(screen.getByRole('region', { name: '参考値（候補には加算しません）' }));
+  expect(references.getAllByRole('definition').map(item => item.textContent)).toEqual([
+    '1時間30秒', '1時間', '1時間30秒', '0分', '0分', '1時間',
+  ]);
+  screen.getByText('対象区間を確認（日本時間）').closest('details')!.open = true;
+  expect(within(screen.getByRole('region', { name: '候補A：始業週の追加週次（U）' })).getByRole('listitem').textContent)
+    .toContain('17:59:30〜2028/01/03 18:00:00');
+  expect(within(screen.getByRole('region', { name: '候補B：暦週分割の追加週次（U）' })).getByText('対象の区間なし')).toBeTruthy();
 });
