@@ -29,13 +29,20 @@ type CaseBinding = Readonly<{ caseKey: string; selection: AttendanceComparisonSe
 const unavailable = { status: 'unavailable' } as const;
 type DisplayInterval = Readonly<{ startSecond: number; endSecond: number }>;
 type DisplayMeasure = Readonly<{ seconds: number; intervals: readonly DisplayInterval[] }>;
+type DisplayLane = DisplayMeasure & Readonly<{
+  daily: DisplayMeasure;
+  additionalWeekly: DisplayMeasure;
+  independentWeekly: DisplayMeasure;
+  dailyWeeklyIntersection: DisplayMeasure;
+  dailyWeeklyUnion: DisplayMeasure;
+}>;
 type ReviewInterval = DisplayInterval & Readonly<{
   key: string;
   kind: 'confirmed-work' | 'confirmed-break';
 }>;
 type ReferenceComparison = Readonly<{
-  startedWeek: DisplayMeasure;
-  calendarWeek: DisplayMeasure;
+  startedWeek: DisplayLane;
+  calendarWeek: DisplayLane;
   v1: Readonly<{ status: 'not-observed' }> | Readonly<{
     status: 'reference-only';
     observation: DisplayMeasure;
@@ -70,16 +77,37 @@ function withoutOrigin({ startSecond, endSecond }: DisplayInterval): DisplayInte
   return { startSecond, endSecond };
 }
 
+type Lane = ComparisonResult['actual']['startedWeek' | 'calendarWeek'];
+
+function intervalCount(lane: Lane): number {
+  return lane.ordinaryOvertimeCandidate.intervals.length + lane.daily.intervals.length
+    + lane.additionalWeekly.intervals.length + lane.independentWeekly.intervals.length
+    + lane.dailyWeeklyIntersection.intervals.length + lane.dailyWeeklyUnion.intervals.length;
+}
+
+function projectLane(lane: Lane): DisplayLane {
+  const project = ({ seconds, intervals }: DisplayMeasure): DisplayMeasure => ({
+    seconds, intervals: intervals.map(withoutOrigin),
+  });
+  return {
+    ...project(lane.ordinaryOvertimeCandidate),
+    daily: project(lane.daily),
+    additionalWeekly: project(lane.additionalWeekly),
+    independentWeekly: project(lane.independentWeekly),
+    dailyWeeklyIntersection: project(lane.dailyWeeklyIntersection),
+    dailyWeeklyUnion: project(lane.dailyWeeklyUnion),
+  };
+}
+
 function projectReference(result: ComparisonResult): ReferenceComparison | null {
-  const startedWeek = result.actual.startedWeek.ordinaryOvertimeCandidate;
-  const calendarWeek = result.actual.calendarWeek.ordinaryOvertimeCandidate;
+  const { startedWeek, calendarWeek } = result.actual;
   const legacy = result.legacy;
   const observations = legacy.status === 'reference-only' ? legacy.overtime.length : 0;
-  if (result.actual.dutyParts.length + startedWeek.intervals.length + calendarWeek.intervals.length
+  if (result.actual.dutyParts.length + intervalCount(startedWeek) + intervalCount(calendarWeek)
     + observations > maxIntervals) return null;
   return {
-    startedWeek: { seconds: startedWeek.seconds, intervals: startedWeek.intervals.map(withoutOrigin) },
-    calendarWeek: { seconds: calendarWeek.seconds, intervals: calendarWeek.intervals.map(withoutOrigin) },
+    startedWeek: projectLane(startedWeek),
+    calendarWeek: projectLane(calendarWeek),
     v1: legacy.status === 'reference-only' ? {
       status: 'reference-only',
       observation: { seconds: legacy.overtimeSeconds, intervals: legacy.overtime.map(withoutOrigin) },

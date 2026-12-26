@@ -218,9 +218,10 @@ describe('AI provenance is an optional record notice', () => {
 });
 
 describe('approval response recovery on the record form', () => {
-  it('hides stale form actions after a lost approval response and shows a fresh approved record without re-sending', async () => {
+  it.each(['lost', 'missing receipt'])('hides stale form actions after approval (%s) and reads back without resending', async reason => {
     fixture.status = 'pending';
-    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    if (reason === 'lost') fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    else fixture.transition.mockResolvedValueOnce({ ok: true });
     render(<RecordPage />);
     fireEvent.click(await screen.findByRole('button', { name: '承認' }));
     await screen.findByText(/同じ操作を再送せず/);
@@ -235,6 +236,17 @@ describe('approval response recovery on the record form', () => {
     fireEvent.click(screen.getByRole('button', { name: '元の一覧へ戻る' }));
     expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
   });
+  it('blocks a second remand if the receipt does not confirm the change', async () => {
+    fixture.status = 'approved';
+    fixture.transition.mockResolvedValueOnce({ ok: true, data: { success: false, updated: 1 } });
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '承認取消' }));
+    await screen.findByText(/同じ操作を再送せず/);
+    expect(screen.queryByRole('button', { name: '承認取消' })).toBeNull();
+    expect(fixture.transition).toHaveBeenCalledOnce();
+    expect(fixture.router.push).not.toHaveBeenCalled();
+  });
+
   it.each([['PGRST301', true], ['PGRST302', true], ['42501', false]] as const)
   ('shows safe recovery for raw readback access error %s', async (code, expired) => {
     fixture.status = 'pending';

@@ -86,7 +86,8 @@ beforeEach(() => {
   state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: reports.slice(page * 50, page * 50 + 50), total: reports.length }));
   state.loadAll.mockResolvedValue(reports);
   state.confirm.mockResolvedValue(true);
-  state.transition.mockResolvedValue({ ok: true, data: undefined });
+  state.transition.mockImplementation(async (_org: string, ids: string[]) =>
+    ({ ok: true, data: { success: true, updated: ids.length } }));
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -153,6 +154,7 @@ describe('report pagination integration', () => {
     expect(screen.getByText('2 件選択中')).toBeTruthy();
     click('一括承認');
     await waitFor(() => expect(state.transition).toHaveBeenCalledWith('org', ['report-1', 'report-501'], 'approve'));
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith('一括承認しました'));
     expect(state.transition).toHaveBeenCalledOnce();
     expect(state.loadAll).not.toHaveBeenCalled();
   });
@@ -206,6 +208,20 @@ describe('report pagination integration', () => {
     expect(screen.queryByText('1 件選択中')).toBeNull();
     expect(state.revalidate).not.toHaveBeenCalled();
     expect(state.transition).not.toHaveBeenCalled();
+  });
+
+  it.each(['一括承認', '一括差戻し'])('holds a partial %s receipt and checks both records without replay', async button => {
+    await start();
+    state.transition.mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+    state.readTransition.mockResolvedValueOnce({ pending: 1, approved: 1, remanded: 0 });
+    click('report-1'); click('report-2'); click(button);
+    await screen.findByText(/同じ操作を再送せず/);
+    expect(screen.queryByRole('button', { name: button })).toBeNull();
+    click('現在の状態を確認');
+    await screen.findByText(/承認済み 1 件/);
+    expect(state.readTransition).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org' }),
+      ['report-1', 'report-2'], expect.anything());
+    expect(state.transition).toHaveBeenCalledOnce();
   });
 
   it('does not replay an ambiguous bulk transition, reads exact selected IDs and refreshes the same list', async () => {
