@@ -3,6 +3,9 @@ import { ActionResultError, needsActionRecovery } from '@/utils/actionResult';
 export const TRANSITION_UNKNOWN = 'REPORT_TRANSITION_OUTCOME_UNKNOWN';
 export const transitionUnknownMessage = '承認・差し戻しの結果を確認できません。同じ操作を再送せず、現在の記録の状態を確認してください。';
 
+const sessionMessage = 'セッションを確認できません。ログインし直して現在の記録を確認してください。';
+const forbiddenMessage = 'この操作を行う権限がありません。担当者に確認してください。';
+
 /** Only a response from an attempted transition can be ambiguous.
  * An explicit public rejection stays distinct from a lost/unclassified result. */
 export class ReportTransitionError extends ActionResultError {
@@ -14,13 +17,38 @@ export function transitionFailure(error: unknown, reportId?: string): ReportTran
   return new ReportTransitionError(TRANSITION_UNKNOWN, transitionUnknownMessage, reportId);
 }
 
+// The Server Action echoes the distinct nonempty IDs requested. Its updated
+// count checks the response contract, not the number of rows changed in the DB.
+export async function readTransitionReceipt(request: Promise<unknown>, reportIds: readonly string[]) {
+  const expected = new Set(reportIds.filter(Boolean)).size;
+  const reply = await request.catch(() => null);
+  if (!reply || typeof reply !== 'object' || !('ok' in reply)) throw transitionFailure(null);
+  if (reply.ok === false && 'error' in reply) {
+    const error = reply.error;
+    if (!error || typeof error !== 'object' || !('code' in error)) throw transitionFailure(null);
+    const code = error.code;
+    if (code === 'FORBIDDEN' || code === 'SESSION_EXPIRED' || code === 'UNAUTHENTICATED') {
+      throw new ActionResultError(code, code === 'FORBIDDEN' ? forbiddenMessage : sessionMessage);
+    }
+    if (typeof code === 'string' && 'message' in error && typeof error.message === 'string' && error.message.trim()) {
+      throw transitionFailure(new ActionResultError(code, error.message));
+    }
+  }
+  if (reply.ok !== true || !('data' in reply)) throw transitionFailure(null);
+  const receipt = reply.data;
+  if (!expected || !receipt || typeof receipt !== 'object'
+    || !('success' in receipt) || receipt.success !== true
+    || !('updated' in receipt) || receipt.updated !== expected) throw transitionFailure(null);
+  return { success: true, updated: expected };
+}
+
 export function needsTransitionReadback(error: unknown): boolean {
   return error instanceof ActionResultError && error.code === TRANSITION_UNKNOWN;
 }
 
 export function transitionRecoveryMessage(error: ActionResultError): string {
-  if (needsActionRecovery(error)) return 'セッションを確認できません。ログインし直して現在の記録を確認してください。';
-  if (error.code === 'FORBIDDEN') return 'この操作を行う権限がありません。担当者に確認してください。';
+  if (needsActionRecovery(error)) return sessionMessage;
+  if (error.code === 'FORBIDDEN') return forbiddenMessage;
   return error.message;
 }
 
