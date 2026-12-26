@@ -112,14 +112,14 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
                     {patterns.length === 0 ? (
                         <TableRow><TableCell colSpan={5} align="center" sx={{ py: 5, color: 'text.secondary' }}>ひな形が登録されていません</TableCell></TableRow>
                     ) : (
-                        groups.map(group => (
+                        groups.map((group, groupIndex) => (
                             <Fragment key={group.id}>
-                            {mode !== 'all' && <TableRow><TableCell colSpan={5} component="th" scope="rowgroup" sx={{ fontWeight: 'bold', bgcolor: 'background.subtle' }}>{group.name}</TableCell></TableRow>}
+                            {mode !== 'all' && <TableRow><TableCell colSpan={5} component="th" scope="rowgroup" sx={{ fontWeight: 'bold', bgcolor: 'background.subtle' }}>{group.name}<Typography component="span" variant="caption" color="text.secondary">（第{groupIndex + 1}組）</Typography></TableCell></TableRow>}
                             {group.patterns.map((p, index) => {
                                 const staff = p.shift_pattern_staffs.map(s => s.staffs?.name).join(', ') || '未割り当て';
                                 const time = `${p.start_time.slice(0, 5)} 〜 ${p.end_time.slice(0, 5)}`;
                                 const cycle = formatRule(p.rrule);
-                                const context = `${p.clients?.name ?? '利用者名不明'}、${time}、${cycle}、${staff}（${mode === 'all' ? '' : `${group.name}：`}${index + 1}行目）`;
+                                const context = `${p.clients?.name ?? '利用者名不明'}、${time}、${cycle}、${staff}（${mode === 'all' ? '' : `${group.name}・第${groupIndex + 1}組：`}${index + 1}行目）`;
                                 return (
                                 <TableRow key={p.id} hover>
                                     <TableCell sx={{ fontWeight: 'bold' }}>{p.clients?.name}</TableCell>

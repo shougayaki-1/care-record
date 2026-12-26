@@ -123,26 +123,28 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                               <Box sx={{ px: 3, py: 2, bgcolor: 'background.tint' }}>
                                                   <Typography variant="subtitle2" fontWeight="bold" mb={1}>差異対象シフト・実績</Typography>
                                                   <Stack spacing={1}>
-                                                      {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map(item => {
+                                                      {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map((item, detailIndex, details) => {
                                                           const recordHref = getDetailRecordHref(item);
                                                           const shiftHref = getDetailShiftHref(item);
+                                                          const detailOrdinal = details.length > 1 ? `（明細 ${detailIndex + 1}）` : '';
                                                           return (
                                                               <Box key={item.id} sx={{ display: 'grid', gridTemplateColumns: '90px minmax(180px, 1fr) 110px minmax(180px, auto)', gap: 1, alignItems: 'center' }}>
                                                                   <Chip size="small" label={item.kind === 'planned' ? '予定' : item.kind === 'internal' ? '内勤' : '実績'} color={item.kind === 'planned' ? 'default' : item.kind === 'internal' ? 'default' : 'primary'} variant={item.kind === 'planned' ? 'outlined' : 'filled'} />
                                                                   <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
                                                                       {item.clientName} {formatDetailDateTime(item.startAt)} - {formatDetailDateTime(item.endAt)}
                                                                       {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
+                                                                      {detailOrdinal && <Typography component="span" variant="caption" color="text.secondary">{detailOrdinal}</Typography>}
                                                                       {item.isMonthClipped && <Chip size="small" label="月内分" variant="outlined" sx={{ ml: 1 }} />}
                                                                   </Typography>
                                                                   <Typography variant="body2" align="right">{item.hours.toFixed(2)}h</Typography>
                                                                   <Stack direction="row" spacing={0.75} justifyContent="flex-end" useFlexGap flexWrap="wrap">
                                                                       {recordHref && (
-                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={recordHref} component="a">
+                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={recordHref} component="a">
                                                                               {item.reportId ? '実績確認' : '実績作成'}
                                                                           </AppButton>
                                                                       )}
                                                                       {shiftHref && (
-                                                                          <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={shiftHref} component="a">
+                                                                          <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={shiftHref} component="a">
                                                                               シフト確認
                                                                           </Button>
                                                                       )}
@@ -233,9 +235,10 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       <Collapse in={isExpanded} timeout="auto" unmountOnExit>
                           <Divider sx={{ my: 1.5 }} />
                           <Stack spacing={1}>
-                              {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map(item => {
+                              {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map((item, detailIndex, details) => {
                                   const recordHref = getDetailRecordHref(item);
                                   const shiftHref = getDetailShiftHref(item);
+                                  const detailOrdinal = details.length > 1 ? `（明細 ${detailIndex + 1}）` : '';
                                   return (
                                       <Box key={item.id}>
                                           <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
@@ -248,16 +251,17 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           <Typography variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
                                               {item.clientName} {formatDetailDateTime(item.startAt)} - {formatDetailDateTime(item.endAt)}
                                               {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
+                                              {detailOrdinal && <Typography component="span" variant="caption" color="text.secondary">{detailOrdinal}</Typography>}
                                           </Typography>
                                           {(recordHref || shiftHref) && (
                                               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" mt={1}>
                                                   {recordHref && (
-                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={recordHref} component="a">
+                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={recordHref} component="a">
                                                           {item.reportId ? '実績確認' : '実績作成'}
                                                       </AppButton>
                                                   )}
                                                   {shiftHref && (
-                                                      <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={shiftHref} component="a">
+                                                      <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={shiftHref} component="a">
                                                           シフト確認
                                                       </Button>
                                                   )}

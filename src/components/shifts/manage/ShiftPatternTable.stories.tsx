@@ -115,3 +115,34 @@ export const ResponsiveTable: Story = {
     }
   },
 };
+
+export const IdenticalNamesInSeparateGroups: Story = {
+  args: {
+    patterns: [
+      { ...pattern('synthetic-pattern-a', '同名利用者', 'FREQ=WEEKLY;BYDAY=MO', '09:00:00', [
+        { staff_id: 'synthetic-staff-a', staffs: { name: '同名担当' } },
+      ]), client_id: 'synthetic-client-a' },
+      { ...pattern('synthetic-pattern-b', '同名利用者', 'FREQ=WEEKLY;BYDAY=MO', '09:00:00', [
+        { staff_id: 'synthetic-staff-b', staffs: { name: '同名担当' } },
+      ]), client_id: 'synthetic-client-b' },
+    ], onEdit: fn(), onDelete: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    for (const mode of ['ヘルパーごと', '利用者ごと']) {
+      await userEvent.click(canvas.getByRole('radio', { name: mode }));
+      for (const [index, item] of args.patterns.entries()) {
+        const groupNumber = index + 1;
+        await expect(canvas.getByText(`（第${groupNumber}組）`)).toBeVisible();
+        const edit = canvas.getByRole('button', { name: new RegExp(`^ひな形を編集：.*第${groupNumber}組：1行目`) });
+        const remove = canvas.getByRole('button', { name: new RegExp(`^ひな形を削除：.*第${groupNumber}組：1行目`) });
+        await expect(edit.getAttribute('aria-label')).not.toMatch(/synthetic-/);
+        await expect(remove.getAttribute('aria-label')).not.toMatch(/synthetic-/);
+        await userEvent.click(edit);
+        await expect(args.onEdit).toHaveBeenLastCalledWith(item);
+        await userEvent.click(remove);
+        await expect(args.onDelete).toHaveBeenLastCalledWith(item.id);
+      }
+    }
+  },
+};

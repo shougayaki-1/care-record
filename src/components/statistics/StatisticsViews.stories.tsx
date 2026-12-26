@@ -241,3 +241,30 @@ export const StaffIdentityPreviewCollapsedNames: Story = {
     }
   },
 };
+
+export const IdenticalDetailsInOneRow: Story = {
+  args: {
+    visibleAggregatedData: {
+      ...data,
+      detailItemsPerStaff: { '職員A': [1, 2].map(index => ({
+        ...data.detailItemsPerStaff.職員A[0], id: `synthetic-detail-${index}`, reportId: `synthetic-report-${index}`,
+      })) },
+    },
+  },
+  render: args => <>{[390, 768].map(width => <StaffIdentityPreviewFrame key={width} width={width}
+    args={{ ...args, getDetailRecordHref: item => `/app/record/client-a?reportId=${item.reportId}` }} />)}</>,
+  play: async ({ canvasElement }) => {
+    for (const width of [390, 768]) {
+      const frame = within(canvasElement).getByTitle(`職員ID別の試算 ${width}px`) as HTMLIFrameElement;
+      const frameCanvas = () => within(frame.contentDocument!.body);
+      await waitFor(() => expect(frameCanvas().getByRole('button', { name: '差異詳細を開く：職員A' })).toBeVisible());
+      await userEvent.click(frameCanvas().getByRole('button', { name: '差異詳細を開く：職員A' }));
+      for (const index of [1, 2]) {
+        const label = `実績確認：職員A、利用者A、10/22 10:00 - 10/22 11:00（明細 ${index}）`;
+        const link = frameCanvas().getByRole('link', { name: label });
+        await expect(link).toHaveAttribute('href', `/app/record/client-a?reportId=synthetic-report-${index}`);
+        await expect(link.getAttribute('aria-label')).not.toMatch(/synthetic-/);
+      }
+    }
+  },
+};
