@@ -73,3 +73,22 @@ it('keeps classified failure distinct from empty success and clears it after ret
   await act(() => result.current.refresh());
   expect(result.current.data).toEqual([]); expect(result.current.error).toBeNull();
 });
+
+it('only reports success for the exact refresh applied to the current snapshot', async () => {
+  const delayed = deferred();
+  const load = vi.fn().mockResolvedValueOnce(['initial']).mockReturnValueOnce(delayed.promise)
+    .mockResolvedValueOnce(['latest']).mockRejectedValueOnce({ code: '42501' });
+  const { result } = renderHook(() => useRecordQuery({ organizationId: 'org-1', queryKey: '', load, empty, onError: ignoreError }));
+  await waitFor(() => expect(result.current.data).toEqual(['initial']));
+  await act(async () => {
+    const older = result.current.refreshWithResult();
+    expect(await result.current.refreshWithResult()).toEqual({ status: 'loaded' });
+    delayed.resolve(['discarded']);
+    expect(await older).toEqual({ status: 'superseded' });
+  });
+  expect(result.current.data).toEqual(['latest']);
+  await act(async () => {
+    expect(await result.current.refreshWithResult()).toEqual({ status: 'failed', error: { code: '42501' } });
+  });
+  expect(result.current.data).toEqual([]);
+});

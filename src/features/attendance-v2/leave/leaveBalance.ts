@@ -8,6 +8,8 @@ type LeaveScope = Readonly<{
   unit: 'half_day' | 'minute';
   policyRevision: string;
   ledgerRevision: string;
+  // The authorized caller pins the immediately preceding closed ledger when required.
+  previousLedgerRevision?: string;
 }>;
 
 type LeaveExpiry =
@@ -36,7 +38,7 @@ type Movement = MovementBase & (
 
 // The caller must provide this from an immutable, complete, authorized projection. A client
 // request or a current mutable list does not establish scope, coverage, or past revisions.
-type LeaveSnapshot = Readonly<{
+type Period = Readonly<{
   scope: LeaveScope;
   coverage:
     | Readonly<{ state: 'incomplete' }>
@@ -45,8 +47,18 @@ type LeaveSnapshot = Readonly<{
   movements: readonly Movement[];
 }>;
 
+type LeaveSnapshot = Period & Readonly<{
+  carryover?: Readonly<{
+    evidenceRef: string;
+    previous: Period;
+    approvedLots: readonly Allocation[];
+  }>;
+}>;
+
+type Lots = Map<string, { grant: Grant; remaining: number }>;
+
 type HoldReason =
-  | 'invalid_instant' | 'stale_scope' | 'incomplete_ledger'
+  | 'invalid_carryover' | 'invalid_instant' | 'stale_scope' | 'incomplete_ledger'
   | 'invalid_grant' | 'invalid_movement' | 'conflicting_evidence'
   | 'grant_not_available' | 'insufficient_balance' | 'invalid_cancellation' | 'unrepresentable_total';
 
@@ -61,6 +73,7 @@ type LeaveBalance =
     availableUnits: number;
     expiredUnusedUnits: number;
     appliedMovementIds: readonly string[];
+    opening?: Readonly<{ ledgerRevision: string; evidenceRef: string; units: number }>;
   }>;
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1_000;
@@ -86,6 +99,7 @@ function scopeMatches(expected: LeaveScope, actual: LeaveScope): boolean {
   const fields = ['employerId', 'workerId', 'leaveTypeId', 'leaveKind', 'unit', 'policyRevision', 'ledgerRevision'] as const;
   return (expected.unit === 'half_day' || expected.unit === 'minute')
     && (expected.leaveKind === 'statutory' || expected.leaveKind === 'custom')
+    && expected.previousLedgerRevision === actual.previousLedgerRevision
     && fields.every(field => nonBlank(expected[field]) && expected[field] === actual[field]);
 }
 
@@ -124,6 +138,10 @@ function expiresBy(grant: Grant, date: string): boolean {
 }
 
 export function calculateLeaveBalanceAt(instantMs: number, expected: LeaveScope, snapshot: LeaveSnapshot): LeaveBalance {
+  return replayPeriod(instantMs, expected, snapshot, new Map());
+}
+
+function replayPeriod(instantMs: number, expected: LeaveScope, snapshot: LeaveSnapshot, lots: Lots): LeaveBalance {
   const date = dateInJst(instantMs);
   if (date === null) return { status: 'held', reason: 'invalid_instant', asOfDateJst: null };
   const hold = (reason: HoldReason): LeaveBalance => ({ status: 'held', reason, asOfDateJst: date });
@@ -133,7 +151,15 @@ export function calculateLeaveBalanceAt(instantMs: number, expected: LeaveScope,
     || date < coverage.fromJst || date > coverage.throughJst
     || !Array.isArray(snapshot.grants) || !Array.isArray(snapshot.movements)) return hold('incomplete_ledger');
 
-  const lots = new Map<string, { grant: Grant; remaining: number }>();
+  if (expected.previousLedgerRevision !== undefined || snapshot.carryover !== undefined) {
+    const reason = restoreOpeningLots(expected, snapshot, coverage.fromJst, lots);
+    if (reason) return hold(reason);
+  }
+  const opening = snapshot.carryover && {
+    ledgerRevision: snapshot.carryover.previous.scope.ledgerRevision,
+    evidenceRef: snapshot.carryover.evidenceRef,
+    units: snapshot.carryover.approvedLots.reduce((total, lot) => total + lot.units, 0),
+  };
   for (const grant of snapshot.grants) {
     if (!grant || !validGrant(grant)) return hold('invalid_grant');
     // A gross grant cannot establish an opening balance if the potentially consuming period
@@ -203,5 +229,46 @@ export function calculateLeaveBalanceAt(instantMs: number, expected: LeaveScope,
     status: 'calculated', asOfDateJst: date, policyRevision: expected.policyRevision, ledgerRevision: expected.ledgerRevision,
     unit: expected.unit, availableUnits: available, expiredUnusedUnits: expired,
     appliedMovementIds: movements.map(movement => movement.id),
+    ...(opening ? { opening } : {}),
   };
+}
+
+// Only a complete, explicitly authorized transfer of the unexpired closing lots is
+// supported. No implicit cap, expiry extension, cross-policy or unit conversion.
+function restoreOpeningLots(expected: LeaveScope, snapshot: LeaveSnapshot, opening: string, lots: Lots): HoldReason | null {
+  const transfer = snapshot.carryover;
+  const priorRevision = expected.previousLedgerRevision;
+  if (!priorRevision || !nonBlank(priorRevision) || priorRevision === expected.ledgerRevision
+    || !transfer || !nonBlank(transfer.evidenceRef) || !Array.isArray(transfer.approvedLots)) return 'invalid_carryover';
+  const previous = transfer.previous;
+  const boundary = Date.parse(opening + 'T00:00:00+09:00') - 1;
+  if (previous?.coverage?.state !== 'complete' || previous.coverage.throughJst !== dateInJst(boundary)
+    || 'carryover' in previous) return 'incomplete_ledger';
+
+  const closed: Lots = new Map();
+  const result = replayPeriod(boundary, { ...expected, ledgerRevision: priorRevision, previousLedgerRevision: undefined },
+    previous, closed);
+  if (result.status === 'held') return result.reason;
+  if (previous.grants.some(grant => grant.availableFromJst >= opening)
+    || previous.movements.some(move => move.effectiveDateJst >= opening)
+    || snapshot.movements.some(move => !move || move.effectiveDateJst < opening)) return 'invalid_carryover';
+
+  // Prior cancellations and approvals stay in the closed period. A corrected close
+  // requires a new pinned revision, never a second credit or debit in the new one.
+  const priorIds = new Set(previous.movements.map(move => move.id));
+  const applications = new Set(previous.movements.flatMap(move => move.kind === 'approved_usage' ? [move.applicationId] : []));
+  if (snapshot.grants.some(grant => grant && closed.has(grant.id))
+    || snapshot.movements.some(move => priorIds.has(move.id)
+      || (move.kind === 'approved_usage' && applications.has(move.applicationId)))) return 'conflicting_evidence';
+
+  for (const allocation of transfer.approvedLots) {
+    const lot = allocation && closed.get(allocation.grantId);
+    if (!lot || !positiveUnits(allocation.units) || allocation.units !== lot.remaining
+      || expiresBy(lot.grant, opening) || lots.has(allocation.grantId)) return 'invalid_carryover';
+    lots.set(allocation.grantId, lot);
+  }
+  for (const [id, lot] of closed) {
+    if (lot.remaining > 0 && !expiresBy(lot.grant, opening) && !lots.has(id)) return 'invalid_carryover';
+  }
+  return null;
 }

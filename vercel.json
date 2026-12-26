@@ -20,6 +20,18 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-ui-audit-wave4-20261226": false,
+      "codex/issue-510-office-grant-input": false,
+      "codex/issue-294-confirmed-plan-day": false,
+      "codex/issue-609-report-readback-focus": false,
+      "codex/issue-311-history-proof": false,
+      "codex/issue-298-punch-range-review": false,
+      "codex/issue-299-returned-leave": false,
+      "codex/issue-307-activity-summary": false,
+      "codex/issue-290-actuals-visit-entry": false,
+      "codex/issue-292-nonwork-readback": false,
+      "codex/issue-289-visit-reconfirm": false,
+      "codex/issue-299-leave-carryover": false,
       "dots/integrate-ui-audit-wave3-20261226": false,
       "codex/issue-314-candidate-replay": false,
       "codex/issue-285-entry-scope": false,

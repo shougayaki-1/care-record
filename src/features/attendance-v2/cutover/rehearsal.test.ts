@@ -137,6 +137,22 @@ describe('#311 JST version-selection rehearsal', () => {
     })).toEqual({ kind: 'held', reason: 'output-not-separate' });
   });
 
+  it('holds conflicting or incomplete historical evidence even with the current cursor', () => {
+    const f = fixture();
+    const { value } = finalized(f);
+    for (const raw of [
+      { status: 'unknown', cursor: value.cursor },
+      { ...value, status: 'none' },
+      { ...value, snapshot: null },
+      { ...value, snapshot: { ...value.snapshot, version: null } },
+    ]) {
+      const history = { ...f.history, value: raw } as unknown as History;
+      for (const input of [f, comparison(f)]) {
+        expect(selectRehearsalRevision({ ...input, history })).toEqual({ kind: 'held', reason: 'history-unproved' });
+      }
+    }
+  });
+
   it('holds missing history, unclear history and outdated cursors instead of treating them as no previous official output', () => {
     const f = fixture();
     for (const history of [null, { ...f.history, value: { status: 'unproved' as const } }]) {

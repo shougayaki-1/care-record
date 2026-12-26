@@ -37,9 +37,15 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
           {d.original && <>
             <SchedulePlanSummary title={`最初の確定版（版 ${d.original.version}・日本時間）`} plan={d.original.plan} />
             <Typography variant="body2" color="text.secondary">
+              提案 <time dateTime={d.original.proposedAt}>{dt.format(new Date(d.original.proposedAt))}</time> /
               確定 <time dateTime={d.original.confirmedAt}>{dt.format(new Date(d.original.confirmedAt))}</time>
             </Typography>
           </>}
+          <AppButton variant="outlined" href={`/app/attendance-v2/me/actuals?month=${selected.month}&date=${d.day}`}
+            aria-label={`この日の実働の内訳を確認（${labelDay(d.day)}）`}
+            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+            この日の実働の内訳を確認
+          </AppButton>
         </Stack>
       </SectionCard>)}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
