@@ -86,6 +86,8 @@ export function SelfAttendancePageView({ page }: {
               </Stack>
             </SectionCard>
           )}
+          {page.view.state === 'ready' && <AppButton variant="outlined" href={`${pathname}?view=leave&month=${month}`}
+            sx={{ alignSelf: 'flex-start', minHeight: 44 }}>休暇申請の確認</AppButton>}
           <SelfAttendanceDashboard view={page.view} />
           {page.view.state === 'failed' && (
             <Stack direction="row">
