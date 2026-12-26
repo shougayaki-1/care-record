@@ -282,15 +282,15 @@ describe('report export handlers', () => {
     expectNoOutput();
   });
 
-  it('keeps ZIP body, identity, and naming metadata together for all records', async () => {
+  it('pairs each ZIP record with its body without passing filenames', async () => {
     render(<ReportsClientPage />); clickExport('PDF');
     await waitFor(() => expect(state.zip).toHaveBeenCalledOnce());
     const entries = state.zip.mock.calls[0][0];
     expect(entries).toHaveLength(3);
-    entries.forEach((entry: { data: { id: string; data: { note: string } }; fileName: string }, i: number) => {
+    entries.forEach((entry: { data: { id: string; data: { note: string } } }, i: number) => {
       const id = reports[i].id;
       expect(entry.data.id).toBe(id); expect(entry.data.data.note).toBe(`Body ${id}`);
-      expect(entry.fileName).toContain(`Client ${id}_Service ${id}_`);
+      expect(entry).not.toHaveProperty('fileName');
     });
     expect(state.calls.indexOf('audit')).toBeLessThan(state.calls.indexOf('zip'));
   });

@@ -1,4 +1,5 @@
 import React from 'react';
+import { z } from 'zod';
 import { downloadBlob } from '@/utils/downloadBlob';
 import type { DocumentProps } from '@react-pdf/renderer';
 import JSZip from 'jszip';
@@ -6,11 +7,10 @@ import type { PdfReportData } from '@/components/pdf/ServiceRecordDocument';
 
 type PdfEntry = {
   data: PdfReportData;
-  fileName: string;
 };
 
 export async function downloadReportZip(
-  entries: PdfEntry[], zipBaseName: string, signal?: AbortSignal, beforeDownload?: () => Promise<void>,
+  entries: PdfEntry[], exportedAt: Date, signal?: AbortSignal, beforeDownload?: () => Promise<void>,
 ): Promise<void> {
   signal?.throwIfAborted();
   if (entries.length === 0) return;
@@ -20,7 +20,7 @@ export async function downloadReportZip(
     import('@/components/pdf/ServiceRecordDocument'),
   ]);
   signal?.throwIfAborted();
-  const names = uniqueReportZipNames(entries.map(({ fileName }) => fileName));
+  const names = uniqueReportZipNames(entries.map(({ data }) => buildReportFileName(data)));
 
   if (entries.length === 1) {
     const document = React.createElement(ServiceRecordDocument, { reports: [entries[0].data] }) as React.ReactElement<DocumentProps>;
@@ -44,7 +44,8 @@ export async function downloadReportZip(
   signal?.throwIfAborted();
   if (beforeDownload) await beforeDownload();
   signal?.throwIfAborted();
-  downloadBlob(zipBlob, `${zipBaseName}.zip`);
+  const date = jstStamp(exportedAt)?.date;
+  downloadBlob(zipBlob, date ? `サービス提供記録_${date}.zip` : 'サービス提供記録.zip');
 }
 
 function flatReportFileName(name: string): string {
@@ -79,20 +80,20 @@ export function uniqueReportZipNames(names: readonly string[]): string[] {
   });
 }
 
-export function buildReportFileName(
-  clientName: string,
-  serviceTypeName: string | null,
-  startAt: string,
-  endAt: string
-): string {
-  const dateStr = new Date(startAt).toISOString().slice(0, 10).replace(/-/g, '');
-  const startTime = formatTime(startAt);
-  const endTime = formatTime(endAt);
-  const typeLabel = serviceTypeName ? `_${serviceTypeName}` : '';
-  return `${clientName}${typeLabel}_${dateStr}_${startTime}-${endTime}.pdf`;
+const timestamp = z.iso.datetime({ offset: true });
+
+function jstStamp(date: Date) {
+  const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+  if (!Number.isFinite(jst.getTime())) return null;
+  const iso = jst.toISOString();
+  return { date: iso.slice(0, 10).replaceAll('-', ''), time: iso.slice(11, 16).replace(':', '') };
 }
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+// Keep names independent of all labels and identifiers, even for single PDFs.
+function buildReportFileName({ startAt, endAt }: PdfReportData): string {
+  const start = timestamp.safeParse(startAt).success && jstStamp(new Date(startAt));
+  const end = timestamp.safeParse(endAt).success && jstStamp(new Date(endAt));
+  if (!start || !end) return 'サービス提供記録.pdf';
+  const until = start.date === end.date ? end.time : `${end.date}_${end.time}`;
+  return `サービス提供記録_${start.date}_${start.time}-${until}.pdf`;
 }

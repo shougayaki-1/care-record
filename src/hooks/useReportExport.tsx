@@ -164,17 +164,9 @@ export function useReportExport({ organizationId, reports, selected, filterShift
       const validReports = pdfReports.map(({ pdfData }) => pdfData);
 
       if (filterShiftId) {
-        const { downloadReportZip, buildReportFileName } = await run.wait(() => import('@/utils/reportZipExport'));
-        const entries = pdfReports
-          .map(({ report, pdfData }) => {
-            const serviceTypeName = report.segment?.service_type?.name ?? null;
-            return {
-              data: pdfData,
-              fileName: buildReportFileName(report.clients.name, serviceTypeName, report.start_at, report.end_at),
-            };
-          });
-        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        await run.wait(() => downloadReportZip(entries, `サービス提供記録_${dateStr}`, run.signal,
+        const { downloadReportZip } = await run.wait(() => import('@/utils/reportZipExport'));
+        const entries = validReports.map((data) => ({ data }));
+        await run.wait(() => downloadReportZip(entries, new Date(), run.signal,
           () => verifyTargets(targetReports, run, true)));
       } else {
         const [{ pdf }, { ServiceRecordDocument }] = await run.wait(() => Promise.all([

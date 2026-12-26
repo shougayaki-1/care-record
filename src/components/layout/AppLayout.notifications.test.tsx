@@ -4,8 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
+import type { Workspace } from '@/context/WorkspaceContext';
+import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
+  pathname: '/app',
+  workspace: null as Workspace | null,
   userId: 'notification-receiver' as string | null,
   unread: 2,
   pendingSelection: false,
@@ -23,11 +27,11 @@ const state = vi.hoisted(() => ({
   removeChannel: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ orgList: [], currentOrg: null, switchOrg: vi.fn(), userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
+  useWorkspace: () => ({ orgList: [], currentOrg: state.workspace, switchOrg: vi.fn(), userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/app',
+  usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/components/auth/IdleTimeout', () => ({ default: () => null }));
@@ -59,6 +63,8 @@ import AppLayout from './AppLayout';
 
 beforeEach(() => {
   vi.resetAllMocks();
+  state.pathname = '/app';
+  state.workspace = null;
   state.userId = 'notification-receiver';
   state.unread = 2;
   state.pendingSelection = false;
@@ -98,6 +104,45 @@ function deferredCount() {
   const promise = new Promise<{ count: number; error: null }>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+describe('deletion result notification destination', () => {
+  beforeEach(() => {
+    state.pathname = '/app/reports/deletion-requests';
+    state.workspace = { id: 'org-fixture', name: '事業所', role: 'member', effectivePermissions: EMPTY_PERMISSIONS };
+  });
+
+  it('mounts the request readback for an identified member after workspace selection', async () => {
+    state.pendingSelection = true;
+    const view = render(application());
+    expect(screen.queryByText('Application')).toBeNull();
+    state.pendingSelection = false;
+    view.rerender(application());
+    expect(screen.getByText('Application')).toBeTruthy();
+    expect(screen.queryByText('全件表示')).toBeNull();
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+  });
+
+  it.each(['/app/reports', '/app/statistics', '/app/reports/deletion-requests/archive', '/app/reports/deletion-requests-extra'])(
+    'keeps %s restricted to report managers', async pathname => {
+      state.pathname = pathname;
+      const view = render(application());
+      expect(screen.queryByText('Application')).toBeNull();
+      expect(screen.getByText('この画面を表示する権限がありません。')).toBeTruthy();
+      state.workspace = { ...state.workspace!, effectivePermissions: FULL_PERMISSIONS };
+      view.rerender(application());
+      expect(screen.getByText('Application')).toBeTruthy();
+      await screen.findByRole('button', { name: '通知（未読2件）' });
+    },
+  );
+
+  it.each(['user', 'workspace'])('withholds request readback without a current %s', async missing => {
+    if (missing === 'user') state.userId = null;
+    else state.workspace = null;
+    render(application());
+    expect(screen.queryByText('Application')).toBeNull();
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+  });
+});
 
 describe('notification bell count refresh', () => {
   it('uses one scoped count at startup and does not reread the session for a known user', async () => {
