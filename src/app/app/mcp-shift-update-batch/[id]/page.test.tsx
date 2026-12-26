@@ -7,8 +7,8 @@ vi.mock('@/app/actions/mcpShiftUpdateBatch', () => ({ getMcpShiftUpdateBatch: mo
 import Page from './page';
 const pending = { status: 'confirmation_required', expires_at: '2026-11-01T05:00:00Z',
   before: { title: '元の予定', start_at: '2026-11-01T00:00:00Z', end_at: '2026-11-01T01:00:00Z', staffs: [], segments: [] },
-  proposal: { start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', segments: [{ start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', staffs: [{ staff_id: 'staff' }] }] },
-  references: { organization: { name: '事業所 A' }, client: { name: '利用者 A' }, staffs: [{ id: 'staff', name: '担当 A' }], staff_roles: [], service_types: [] } };
+  proposal: { start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', segments: [{ start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', staffs: [{ staff_id: 'ABC00000-0000-4000-8000-000000000002' }] }] },
+  references: { organization: { name: '事業所 A' }, client: { name: '利用者 A' }, staffs: [{ id: 'abc00000-0000-4000-8000-000000000002', name: '担当 A' }], staff_roles: [], service_types: [] } };
 const batch = { items: [
   { position: 1, proposal_id: 'first', has_overlap: false, has_unassigned: false, review: pending },
   { position: 2, proposal_id: 'second', has_overlap: true, has_unassigned: true, review: pending },

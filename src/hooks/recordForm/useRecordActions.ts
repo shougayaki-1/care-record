@@ -9,7 +9,7 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
+import { readTransitionReceipt, transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
@@ -198,7 +198,8 @@ export function useRecordActions({
     const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
       onTransitionBegin(currentReportId);
       try {
-        const result = await readActionResult(transitionReports(currentOrg.id, [currentReportId], 'approve'));
+        const ids = [currentReportId];
+        const result = await readTransitionReceipt(transitionReports(currentOrg.id, ids, 'approve'), ids);
         // A canonical URL handoff may have invalidated the old action scope.
         // Do not release the form against an earlier read in that case.
         onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
@@ -224,7 +225,8 @@ export function useRecordActions({
     const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
       onTransitionBegin(currentReportId);
       try {
-        const result = await readActionResult(transitionReports(currentOrg.id, [currentReportId], 'remand'));
+        const ids = [currentReportId];
+        const result = await readTransitionReceipt(transitionReports(currentOrg.id, ids, 'remand'), ids);
         // A canonical URL handoff may have invalidated the old action scope.
         // Do not release the form against an earlier read in that case.
         onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));

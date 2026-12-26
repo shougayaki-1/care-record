@@ -33,7 +33,7 @@ function exampleInput(example: typeof examples[number]): HourlyBaseTrialInput {
   };
 }
 
-function signedYen(numerator: bigint, denominator: number): string {
+function exactYen(numerator: bigint, denominator: number, showPlus = false): string {
   const zero = BigInt(0);
   if (numerator === zero) return '0円';
   const divisor = BigInt(denominator);
@@ -43,7 +43,26 @@ function signedYen(numerator: bigint, denominator: number): string {
   const magnitude = remainder === zero ? `${formatInteger.format(whole)}円`
     : whole === zero ? `${remainder}/${denominator}円`
       : `${formatInteger.format(whole)}円と${remainder}/${denominator}円`;
-  return `${numerator < zero ? '−' : '+'}${magnitude}`;
+  return `${numerator < zero ? '−' : showPlus ? '+' : ''}${magnitude}`;
+}
+
+type Trial = Extract<ReturnType<typeof calculateHourlyBaseTrial>, { status: 'trial_only' }>;
+
+function TrialRow({ label, amount, denominator }: {
+  label: string; amount: Trial['actual']; denominator: Trial['exactAmountDenominatorSeconds'];
+}) {
+  const { paidSeconds } = amount;
+  const duration = paidSeconds % 3600 === 0 ? `${paidSeconds / 3600}時間` : `${formatInteger.format(paidSeconds)}秒`;
+  return (
+    <Stack spacing={0.25}>
+      <Typography component="h3" variant="subtitle2">
+        {label}（{duration}）差額：{exactYen(amount.differenceNumeratorYenSeconds, denominator, true)}
+      </Typography>
+      <Typography variant="body2">
+        比較元 {exactYen(amount.baselineNumeratorYenSeconds, denominator)} → 変更案 {exactYen(amount.proposedNumeratorYenSeconds, denominator)}
+      </Typography>
+    </Stack>
+  );
 }
 
 /** Browser-only illustration. Never pass the selected staff or any business source. */
@@ -68,15 +87,21 @@ export function SyntheticPayrollTrialExamples() {
           ))}
         </Stack>
         {example && result?.status === 'trial_only' ? (
-          <Stack role="status" aria-label="架空の試算結果" spacing={0.5}>
+          <Stack role="status" aria-label="架空の試算結果" spacing={1.5}>
             <Typography variant="body2">架空時給：{formatInteger.format(example.baseline)}円 → {formatInteger.format(example.proposal)}円</Typography>
-            <Typography variant="body2">架空の実働分：{signedYen(result.actual.differenceNumeratorYenSeconds, result.exactAmountDenominatorSeconds)}</Typography>
+            <TrialRow label="架空の実働分" amount={result.actual} denominator={result.exactAmountDenominatorSeconds} />
             {result.projection.status === 'estimated' ? (
               <>
-                <Typography variant="body2">架空の残り予定分：{signedYen(result.projection.remainder.differenceNumeratorYenSeconds, result.exactAmountDenominatorSeconds)}</Typography>
-                <Typography variant="body2">架空の月見込み：{signedYen(result.projection.combined.differenceNumeratorYenSeconds, result.exactAmountDenominatorSeconds)}</Typography>
+                <TrialRow label="架空の残り予定分" amount={result.projection.remainder} denominator={result.exactAmountDenominatorSeconds} />
+                <TrialRow label="架空の月見込み" amount={result.projection.combined} denominator={result.exactAmountDenominatorSeconds} />
               </>
-            ) : <Typography variant="body2">架空の月見込み：残り予定が不明のため保留</Typography>}
+            ) : (
+              <Typography variant="body2">
+                {result.projection.reason === 'missing_remainder'
+                  ? '架空の月見込み：残り予定が不明のため保留'
+                  : '架空の月見込み：予定の対象・期間・版や内容を確認できないため保留'}
+              </Typography>
+            )}
           </Stack>
         ) : example ? <Typography variant="body2" role="status">架空の試算結果は表示できません。</Typography> : null}
       </Stack>
