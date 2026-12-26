@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-306-same-day-fresh-read-current-main-20261226": false,
       "dots/ci-625-current-main-candidate-20261226": false,
       "codex/issue-395-meta-pull": false,
       "dots/ci-shard-failure-diagnostics-20261226": false,
