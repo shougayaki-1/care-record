@@ -1,6 +1,7 @@
 import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { INITIAL_REVIEW_PATH } from './reviewPresentation';
+import { dailyReviewQuery } from './dailyReviewReturn';
 import { pendingReviewPath } from './workbench/pendingReviewWeb';
 
 type ReviewCase = Readonly<{ caseId: string; workDate: string; workerLabel: string }>;
@@ -32,7 +33,7 @@ export function ManualReviewQueueView({ selectedDate, today, view }: Readonly<{
                     <Stack spacing={1} direction={{ xs: 'column', sm: 'row' }}
                       sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between' }}>
                       <Typography sx={{ overflowWrap: 'anywhere' }}>{item.workerLabel}</Typography>
-                      <AppButton href={`${INITIAL_REVIEW_PATH}/${item.caseId}`} variant="outlined">審査を開く</AppButton>
+                      <AppButton href={`${INITIAL_REVIEW_PATH}/${item.caseId}${dailyReviewQuery(item.workDate)}`} variant="outlined">審査を開く</AppButton>
                     </Stack>
                   </SectionCard>
                 </li>

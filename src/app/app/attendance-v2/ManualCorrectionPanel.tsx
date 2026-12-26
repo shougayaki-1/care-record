@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
@@ -15,7 +15,7 @@ const copy: Record<CorrectionOutcome, string> = {
   approved: '新しい勤務版を承認しました。締め済みの場合は別途、締め直しが必要です。',
   remanded: '訂正を差し戻しました。本人は内容を見直して再提出できます。',
   held: 'この操作は現在利用できません。最新の状態を確認してください。',
-  changed: '確認中に対象または権限が変わりました。再送せず最新の状態を確認してください。',
+  changed: '確認中に対象または権限が変わりました。再送せず現在の訂正状況を確認し、勤務日・勤務と休憩の区間・承認状態が先ほどと異なるか照合してください。',
   unknown: '結果を確認できません。この操作を再送せず、現在の状態を読み直してください。',
 };
 const decisions = { pending: '訂正の承認待ち', approved: '承認済み', remanded: '差し戻し', withdrawn: '訂正取下げ済み' } as const;
@@ -28,6 +28,10 @@ export function ManualCorrectionPanel({ view, action, href, back, backLabel = '�
   const [reason, setReason] = useState('');
   const [outcome, setOutcome] = useState<Status | null>(null);
   const attempted = useRef(false);
+  const resultAlert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (outcome && outcome !== 'sending') resultAlert.current?.focus();
+  }, [outcome]);
   async function review(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || attempted.current || (selected !== 'approve' && !validManualReviewReason(reason.trim()))) return;
@@ -51,6 +55,7 @@ export function ManualCorrectionPanel({ view, action, href, back, backLabel = '�
       <Typography>勤務日（日本時間）：<time dateTime={view.workDate}>{view.workDate}</time></Typography>
       {view.workerLabel && <Typography>職員：{view.workerLabel}</Typography>}
       <SectionCard><Stack spacing={1}>
+        {outcome && <Typography color="text.secondary" variant="body2">操作前の表示です。現在の承認状態は再読して確認してください。</Typography>}
         <Typography component="h2" variant="subtitle1">{decisions[view.state]}</Typography>
         <Typography>直近承認版の実働：{view.previousApprovedSeconds === null ? '承認済みの値なし' : reviewWorkedDuration(view.previousApprovedSeconds)}</Typography>
         {view.proposedSeconds !== null && <Typography>訂正後の実働（未承認）：{reviewWorkedDuration(view.proposedSeconds)}</Typography>}
@@ -58,8 +63,8 @@ export function ManualCorrectionPanel({ view, action, href, back, backLabel = '�
         <Typography variant="body2">承認・締め・給与確定は別です。以前の承認・締めの記録は削除しません。</Typography>
       </Stack></SectionCard>
       {view.heldForReseal && <Alert severity="info" role="status">この月は締め直し中です。完了するまで新しい訂正や再承認はできません。</Alert>}
-      {outcome ? <Alert severity={outcome === 'unknown' || outcome === 'changed' || outcome === 'held' ? 'warning' : 'info'}
-        role="status">{outcome === 'sending' ? '確認結果を記録中です。' : copy[outcome]}</Alert> : <>
+      {outcome ? <Alert ref={resultAlert} tabIndex={-1} severity={outcome === 'unknown' || outcome === 'changed' || outcome === 'held' ? 'warning' : 'info'}
+        role={outcome === 'unknown' || outcome === 'changed' || outcome === 'held' ? 'alert' : 'status'}>{outcome === 'sending' ? '確認結果を記録中です。' : copy[outcome]}</Alert> : <>
         {view.canSubmit && (
           <ManualWorkIntervalForm workDate={view.workDate} readbackHref={href}
             submitAction={async () => 'held'} amendment={{ initialRows: view.rows, submit: send }} />

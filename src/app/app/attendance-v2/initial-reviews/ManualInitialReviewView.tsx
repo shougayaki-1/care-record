@@ -1,12 +1,13 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import {
-  INITIAL_REVIEW_PATH, REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason,
+  REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason,
   type InitialReviewDisplay, type ReviewDecision, type ReviewOperation, type ReviewOutcome,
 } from './reviewPresentation';
+import { dailyReviewHref } from './dailyReviewReturn';
 
 const initialMessages: Record<InitialReviewDisplay['decisionState'], string> = {
   pending: '承認待ち', approved: '承認済み', remanded: '差し戻し',
@@ -14,20 +15,24 @@ const initialMessages: Record<InitialReviewDisplay['decisionState'], string> = {
 const resultMessages: Record<ReviewOutcome, string> = {
   approved: 'この提出を承認しました。月締め・給与確定は別の手続きです。',
   remanded: 'この提出を差し戻しました。',
-  changed: '提出または権限の状態が変わりました。再送せず、現在の状態を確認してください。',
+  changed: '提出または権限の状態が変わりました。再送せず、現在の状態を確認し、勤務日・勤務と休憩の区間・承認状態を照合してください。',
   held: '今は処理できません。再送せず、現在の状態を確認してください。',
   denied: 'この操作は利用できません。',
   unknown: '結果を確認できません。再送せず、現在の状態を確認してください。',
 };
 
-export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref, backHref }: Readonly<{
-  record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string; backHref?: string;
+export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref, backHref, backLabel }: Readonly<{
+  record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string; backHref?: string; backLabel?: string;
 }>) {
   const dialogId = useId();
   const attempt = useRef(false);
   const [decision, setDecision] = useState<ReviewDecision | null>(null);
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<'sending' | ReviewOutcome | null>(null);
+  const resultAlert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result && result !== 'sending') resultAlert.current?.focus();
+  }, [result]);
   const trimmedReason = reason.trim();
   const validReason = validManualReviewReason(trimmedReason);
 
@@ -63,7 +68,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
           {result ? (
             result === 'sending' ? <Typography role="status">確認中です。</Typography> : (
               <>
-                <Alert severity={result === 'approved' || result === 'remanded' ? 'success' : 'warning'}
+                <Alert ref={resultAlert} tabIndex={-1} severity={result === 'approved' || result === 'remanded' ? 'success' : 'warning'}
                   role={result === 'approved' || result === 'remanded' ? 'status' : 'alert'}>{resultMessages[result]}</Alert>
                 <Box><AppButton href={readbackHref} variant="outlined">現在の状態を確認</AppButton></Box>
               </>
@@ -94,8 +99,8 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
               )}
             </>
           )}
-          <Box><AppButton href={backHref ?? (result ? INITIAL_REVIEW_PATH : `${INITIAL_REVIEW_PATH}?workDate=${record.workDate}`)}
-            variant="text">{backHref ? '担当案件一覧へ戻る' : result ? '審査一覧へ' : '対象日の審査一覧へ'}</AppButton></Box>
+          <Box><AppButton href={backHref ?? dailyReviewHref(record.workDate)}
+            variant="text">{backLabel ?? (backHref ? '担当案件一覧へ戻る' : '対象日の審査一覧へ')}</AppButton></Box>
         </Stack>
         {decision && (
           <AppDialog open onClose={clearDialog} aria-labelledby={dialogId}

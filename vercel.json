@@ -21,6 +21,7 @@
   "git": {
     "deploymentEnabled": {
       "dots/ui-w2-u06-own-day-return-20261226": false,
+      "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/ux-quality-baseline-20261226": false,
       "dots/issue-609-v1-transition-readback": false,
       "dots/issue-285-ui-entry-purpose-20261226": false,
