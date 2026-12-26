@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { confirmStage, prepareCase, readStage, readWorkspacePin } from './additionalIdentityWeb';
+import { confirmStage, prepareCase, readStage, readStageReceipt, readWorkspacePin } from './additionalIdentityWeb';
 
 vi.mock('server-only', () => ({}));
 
@@ -171,5 +171,80 @@ describe('additional identity protected-source preparation', () => {
     expect(await prepareCase(pin, { state: 'idle' }, form('prepare'), p)).toEqual({ state: 'unknown' });
     p.readWorkspace.mockResolvedValueOnce(w).mockResolvedValueOnce({ ...w, actorId: id(17) });
     expect(await prepareCase(pin, { state: 'idle' }, form('prepare'), p)).toEqual({ state: 'unknown' });
+  });
+});
+
+describe('exact additional identity stage receipt', () => {
+  it.each(['sign', 'review'] as const)('recognizes only the same recorded %s without proof or dispatch', async stage => {
+    const p = make({ ...ticket, stage });
+    const pin = await requiredPin(p, stage);
+    p.canReauthenticate.mockClear();
+    expect(await readStageReceipt(pin, p)).toBe('unverified');
+    p.readCase.mockResolvedValue({ ...ticket, stage, state: 'confirmed' });
+    expect(await readStageReceipt(pin, p)).toBe('recorded');
+    expect(p.canReauthenticate).not.toHaveBeenCalled();
+    expect(p.issueProof).not.toHaveBeenCalled();
+    expect(p.confirmCase).not.toHaveBeenCalled();
+  });
+
+  it.each([{ expiresAt: '2000-01-01T00:00:00Z' }, { modeVersion: 18 }, { actionId: id(7) }, { stage: 'review' }, { caseId: id(8) },
+    { legacyStaffDisplay: '別の合成職員' }, { effectiveUntil: '2099-02-01' }, { operation: 'reuse' }])(
+    'does not attribute a different ticket to the earlier attempt %j', async change => {
+      const p = make();
+      const pin = await requiredPin(p);
+      p.readCase.mockResolvedValue({ ...ticket, ...change, state: 'confirmed' });
+      expect(await readStageReceipt(pin, p)).toBe('unverified');
+    });
+
+  it.each(['organizationId', 'actorId', 'sessionId'] as const)('stops after an intervening %s change', async key => {
+    const p = make();
+    const pin = await requiredPin(p);
+    p.readCase.mockClear().mockResolvedValue({ ...ticket, state: 'confirmed' });
+    p.readWorkspace.mockResolvedValueOnce(w).mockResolvedValueOnce({ ...w, [key]: id(7) });
+    expect(await readStageReceipt(pin, p)).toBe('unverified');
+    expect(p.readCase).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['session', 'expiry', 'off'])('rechecks %s after the last case read', async change => {
+    const p = make();
+    const pin = await requiredPin(p);
+    const confirmed = { ...ticket, state: 'confirmed' };
+    p.readCase.mockClear().mockResolvedValueOnce(confirmed).mockImplementationOnce(async () => {
+      if (change === 'session') p.readWorkspace.mockResolvedValue({ ...w, sessionId: id(7) });
+      else p.readWorkspace.mockImplementationOnce(async () => {
+        if (change === 'off') p.permitted.mockReturnValue(false);
+        else vi.spyOn(Date, 'now').mockReturnValue(Date.parse(ticket.expiresAt));
+        return w;
+      });
+      return confirmed;
+    });
+    try {
+      expect(await readStageReceipt(pin, p)).toBe('unverified');
+      expect(p.readCase).toHaveBeenCalledTimes(2);
+      expect(p.confirmCase).not.toHaveBeenCalled();
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it('does not infer success after an interrupted final read', async () => {
+    const p = make();
+    const pin = await requiredPin(p);
+    p.readCase.mockResolvedValueOnce({ ...ticket, state: 'confirmed' }).mockRejectedValueOnce(new Error('interrupted'));
+    expect(await readStageReceipt(pin, p)).toBe('unverified');
+    expect(p.confirmCase).not.toHaveBeenCalled();
+  });
+
+  it('requires the original session and two consistent authorized reads', async () => {
+    const p = make();
+    const pin = await requiredPin(p);
+    p.readCase.mockClear();
+    p.readWorkspace.mockResolvedValueOnce({ ...w, sessionId: id(7) });
+    expect(await readStageReceipt(pin, p)).toBe('unverified');
+    expect(p.readCase).not.toHaveBeenCalled();
+    p.readCase.mockResolvedValueOnce({ ...ticket, state: 'confirmed' }).mockResolvedValueOnce(null);
+    expect(await readStageReceipt(pin, p)).toBe('unverified');
+    expect(p.readCase).toHaveBeenCalledTimes(2);
+    p.permitted.mockReturnValue(false);
+    expect(await readStageReceipt(pin, p)).toBe('unverified');
+    expect(p.readCase).toHaveBeenCalledTimes(2);
   });
 });

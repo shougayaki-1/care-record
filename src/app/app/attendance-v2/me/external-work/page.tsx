@@ -22,15 +22,17 @@ export default async function OwnExternalWorkPage({searchParams}:Readonly<{searc
   return <PageLayout><PageBody maxWidth={760}>
     <PageHeader title="他の雇用主で働いた日の申告" description="この勤務先のために必要な最小限の外部勤務情報を、本人として申告します。"/>
     <Stack spacing={2}>
-      <ExternalWorkDateSelector date={receipt.workDate} path={path}/>
-      <PageSection component="section"><Typography component="h2" variant="h6">現在の申告</Typography>
-        {receipt.current?<ExternalWorkEvidence data={receipt.current}/>:<Alert severity="info">この日は未申告です。外部勤務なしとはみなしません。</Alert>}
-      </PageSection>
-      {receipt.previousConfirmed&&<PageSection component="section"><Typography component="h2" variant="h6">前の確認済み版</Typography>
-        <ExternalWorkEvidence data={receipt.previousConfirmed} previous/>
-      </PageSection>}
-      {receipt.submitGrant!==null?<ExternalWorkOwnForm key={randomUUID()} current={receipt.current} href={href} action={submit}/>:
-        <Alert severity="info">現在は申告内容の閲覧のみ可能です。</Alert>}
+      <ExternalWorkDateSelector key={randomUUID()} date={receipt.workDate} path={path}>
+        <ExternalWorkOwnForm current={receipt.current} date={receipt.workDate} href={href}
+          action={receipt.submitGrant!==null?submit:undefined}>
+          <PageSection component="section"><Typography component="h2" variant="h6">現在の申告</Typography>
+            {receipt.current?<ExternalWorkEvidence data={receipt.current}/>:<Alert severity="info">この日は未申告です。外部勤務なしとはみなしません。</Alert>}
+          </PageSection>
+          {receipt.previousConfirmed&&<PageSection component="section"><Typography component="h2" variant="h6">前の確認済み版</Typography>
+            <ExternalWorkEvidence data={receipt.previousConfirmed} previous/>
+          </PageSection>}
+        </ExternalWorkOwnForm>
+      </ExternalWorkDateSelector>
       <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;

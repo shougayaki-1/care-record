@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
+import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
 import { ownVisitReferencePorts } from './ownVisitReferencePorts';
 import { ownVisitReferencePath, readOwnVisitReferencePage } from './readOwnVisitReferencePage';
@@ -43,6 +44,18 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
             </Stack>
           </SectionCard>
           <OwnVisitReferencePanel view={page.view} />
+          {page.comparison && (
+            <SectionCard component="section" aria-labelledby="visit-duty-comparison">
+              <Stack spacing={1}>
+                <Typography component="h2" variant="h6" id="visit-duty-comparison">同日の確認済み勤務との比較</Typography>
+                <Typography>休憩を除いた勤務時間：{formatVerifiedSeconds(page.comparison.workSeconds)}</Typography>
+                <Typography>提供記録の時間帯以外の勤務：{formatVerifiedSeconds(page.comparison.outsideVisitSeconds)}</Typography>
+                <Typography color="text.secondary">
+                  提供記録が重なる時間は一度だけ数えています。この差だけでは勤務の内容や請求の対象、事業所の負担は判断できません。
+                </Typography>
+              </Stack>
+            </SectionCard>
+          )}
         </Stack>
       </PageBody>
     </PageLayout>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { AppButton, AppTextField, SectionCard, SelectField } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import {
@@ -10,7 +10,6 @@ import {
 import type { HolidayCalendarCardView, HolidayCalendarOutcome } from './holidayCalendarWorkbench';
 
 type Action = (prior: HolidayCalendarOutcome, form: FormData) => Promise<HolidayCalendarOutcome>;
-const unavailable: Action = async () => 'held';
 type PickFlag = 'yes'|'no'|'';
 type DraftDay = Omit<CalendarDay, 'basis' | typeof calendarFlags[number]> & {
   basis: CalendarDay['basis'] | '';
@@ -66,7 +65,20 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
   const [bulk, setBulk] = useState<DraftDay>(blank(''));
   const [adjustments, setAdjustments] = useState<CalendarAdjustment[]>(() => initialAdjustments(view.current));
   const [reason, setReason] = useState('');
-  const [outcome, dispatch, pending] = useActionState<HolidayCalendarOutcome, FormData>(action ?? unavailable, 'idle');
+  const resultRef = useRef<HTMLDivElement>(null);
+  const [outcome, dispatch, pending] = useActionState<HolidayCalendarOutcome, FormData>(async (prior, form) => {
+    if (prior !== 'idle') return prior;
+    if (!action) return 'held';
+    try {
+      return await action(prior, form);
+    } catch {
+      // A lost Server Action reply does not prove that the operation failed.
+      return 'unknown';
+    }
+  }, 'idle');
+  useEffect(() => {
+    if (outcome !== 'idle' && !pending) resultRef.current?.focus();
+  }, [outcome, pending]);
   const input = {
     range, reason, adjustments,
     days: rows.map(r => ({ ...r, ...Object.fromEntries(calendarFlags.map(k => [k, r[k] === '' ? null : r[k] === 'yes'])) })),
@@ -82,6 +94,16 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
     held: '保留です。規則の版、担当範囲、根拠または現在の暦を確認してください。',
     unknown: '操作結果を確認できません。再送せず、現在の暦・候補を読み直してください。',
   };
+  if (outcome !== 'idle') {
+    const success = outcome === 'proposed' || outcome === 'confirmed';
+    return <SectionCard><Stack spacing={2}>
+      <Alert ref={resultRef} tabIndex={-1} severity={success ? 'success' : 'warning'} role={success ? 'status' : 'alert'}>
+        {copy[outcome]}
+      </Alert>
+      <Typography variant="body2">読み直すと、このページで編集中のほかの職員の入力も失われます。</Typography>
+      <AppButton href={readback} variant="outlined">現在の暦を読み直す</AppButton>
+    </Stack></SectionCard>;
+  }
   const updateRow = (n: number, patch: Partial<DraftDay>) => setRows(old => old.map((r, i) => i === n ? { ...r, ...patch } : r));
   const updateAdjustment = (n: number, patch: Partial<CalendarAdjustment>) => setAdjustments(old => old.map((r, i) => i === n ? { ...r, ...patch } : r));
   return <SectionCard><Stack spacing={2}>
@@ -105,8 +127,8 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
       {view.adjustments?.map(adj => <Typography key={adj.originalDay} variant="body2">{adj.kind === 'predesignated_substitute' ? '事前振替（法定休日の移動）' : '事後代休（原日の法定休日は維持）'}：{adj.originalDay} → {adj.replacementDay} ／{adj.evidenceRef}</Typography>)}
       {!view.canReauthenticateWithPassword && <Alert severity="warning">独立確定にはパスワードによる本人確認が必要です。</Alert>}
     </>}
-    {action && outcome === 'idle' && !open && <AppButton onClick={() => setOpen(true)}>{proposal ? '個人暦の候補を作成' : '独立確定の確認を開く'}</AppButton>}
-    {action && outcome === 'idle' && open && <Stack component="form" action={dispatch} spacing={2} aria-label={proposal ? '個人暦の候補' : '個人暦の独立確定'}>
+    {action && !open && <AppButton onClick={() => setOpen(true)}>{proposal ? '個人暦の候補を作成' : '独立確定の確認を開く'}</AppButton>}
+    {action && open && <Stack component="form" action={dispatch} spacing={2} aria-label={proposal ? '個人暦の候補' : '個人暦の独立確定'}>
       <input type="hidden" name="intent" value={proposal ? 'propose' : 'confirm'} />
       {proposal ? <>
         <Alert severity="info">シフト、土日、祝日から法定休日を推定しません。未確認の区分がある候補は登録できません。全日分の根拠を個別確認してください。</Alert>
@@ -160,12 +182,17 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
         <AppTextField name="password" type="password" label="現在のパスワード" autoComplete="current-password" required disabled={pending}
           slotProps={{ htmlInput: { maxLength: 1024 } }} />
       </>}
+      <Stack spacing={0.5} sx={{ overflowWrap: 'anywhere' }}>
+        <Typography variant="subtitle2">{proposal ? '提案する対象' : '独立確定する対象'}：{view.workerLabel} / {view.officeLabel}</Typography>
+        <Typography variant="body2">対象日（日本時間）：{range.from} ～ {rows.at(-1)?.day}（{rows.length}日間）</Typography>
+        {!proposal && view.expiresAt && <Typography variant="body2">
+          確認期限（日本時間）：<time dateTime={view.expiresAt}>{dateFormat.format(new Date(view.expiresAt))}</time>
+        </Typography>}
+      </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <AppButton type="submit" disabled={pending || (proposal && (!validation.success || scheduleHeld))}>{pending ? '確認中' : proposal ? '全日の候補を提案' : 'この個人暦を独立確定'}</AppButton>
         <AppButton type="button" variant="outlined" disabled={pending} onClick={() => setOpen(false)}>やめる</AppButton>
       </Stack>
     </Stack>}
-    {outcome !== 'idle' && <><Alert severity={outcome === 'proposed' || outcome === 'confirmed' ? 'success' : 'info'} role="status">{copy[outcome]}</Alert>
-      <AppButton href={readback} variant="outlined">現在の暦を読み直す</AppButton></>}
   </Stack></SectionCard>;
 }

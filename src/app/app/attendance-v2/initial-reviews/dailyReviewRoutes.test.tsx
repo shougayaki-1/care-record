@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Initial from './[caseId]/page';
 import Correction from './[caseId]/revision/page';
 import DailyQueue from './page';
@@ -31,6 +33,7 @@ const record = { workDate: day, workerLabel: '合成職員', intervals: [], work
 function props(searchParams?: InitialReviewReturnParams) {
   return { params: Promise.resolve({ caseId }), searchParams: Promise.resolve(searchParams ?? {}) };
 }
+afterEach(cleanup);
 beforeEach(() => {
   vi.resetAllMocks(); mocks.notFound.mockImplementation(() => { throw Error('not found'); });
   mocks.permitted.mockReturnValue(true);
@@ -82,4 +85,35 @@ describe('daily origin, detail and correction return routes', () => {
     }
     expect(renderToStaticMarkup(await Correction(props()))).toContain('href="' + detail + '"');
   });
+});
+
+it('remounts the same case after a fresh authorized read so an open decision cannot follow a new version', async () => {
+  const pending = (from: string, until: string, sourceRevision: number) => ({
+    state: 'ready', confirm: { sourceRevision },
+    view: { ...record, decisionState: 'pending', intervals: [{ kind: 'work', from, until }] },
+  });
+  mocks.read.mockResolvedValueOnce(pending('08:00:00', '09:00:00', 1))
+    .mockResolvedValueOnce(pending('10:00:00', '11:00:00', 2));
+  const { rerender } = render(await Initial(props({ returnDate: day })));
+  const openRemand = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '差し戻す' }));
+    return within(await screen.findByRole('dialog'));
+  };
+  const first = await openRemand();
+  const draft = '開始時刻を確認してください';
+  fireEvent.change(first.getByRole('textbox', { name: /差し戻し理由/ }), { target: { value: draft } });
+  expect(first.getByDisplayValue(draft)).toBeTruthy();
+  expect(first.getByRole('button', { name: '差し戻しを確定' }).hasAttribute('disabled')).toBe(false);
+
+  rerender(await Initial(props({ returnDate: day })));
+  expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
+  expect(screen.queryByDisplayValue(draft)).toBeNull();
+  expect(screen.queryByText('差し戻しを確定')).toBeNull();
+  const latest = await openRemand();
+  expect(latest.getByText(/勤務：10:00:00 ～ 11:00:00/)).toBeTruthy();
+  expect(latest.getByDisplayValue('')).toBeTruthy();
+  const confirm = latest.getByRole('button', { name: '差し戻しを確定' });
+  expect(confirm.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(confirm);
+  expect(mocks.confirm).not.toHaveBeenCalled();
 });
