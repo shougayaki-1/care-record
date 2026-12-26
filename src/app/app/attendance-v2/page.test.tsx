@@ -267,9 +267,51 @@ describe('V2 navigation entry render',()=>{
     fake.entry.mockResolvedValue({kind:'hidden'});fake.selfActuals.mockResolvedValue(true);
     const html=await renderEntry();
     expect(html).toContain('aria-label="本人の勤怠"');
-    for(const stage of ['設定・勤務の準備','審査・締め','給与の検証','設定の比較'])expect(html).not.toContain('aria-label="'+stage+'"');
+    for(const stage of ['設定・勤務の準備','審査・締め','算定根拠・給与の検証','設定の比較','訪問・距離・実費の根拠','変動項目の単価・実費規程'])expect(html).not.toContain('aria-label="'+stage+'"');
     expect(html).not.toContain('表示を再確認する');
     expect(html).toContain('href="/app/attendance-v2/me/actuals"');
+  });
+  it('orders mixed admitted purposes without adding a link or making a role assumption',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});fake.selfActuals.mockResolvedValue(true);
+    fake.additional.mockResolvedValue({...none,pendingMonth:'2026-06',payrollMonth:'2026-07',setup:true,
+      section11:{...noneSection11,allocationClaims:true,allocationValuePolicies:true,calculationCandidate:true,payrollCandidate:true}});
+    const html=await renderEntry();
+    const groupTitles=['本人の勤怠','審査・締め','算定根拠・給与の検証','訪問・距離・実費の根拠','設定・勤務の準備','変動項目の単価・実費規程'];
+    const positions=groupTitles.map(title=>html.indexOf('aria-label="'+title+'"'));
+    expect(positions.every(position=>position>=0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a,b)=>a-b));
+    expect([...html.matchAll(/href="(\/app\/attendance-v2[^"]*)"/gu)].map(match=>match[1])).toEqual([
+      '/app/attendance-v2/me/actuals',
+      '/app/attendance-v2/initial-reviews/workbench?month=2026-06',
+      '/app/attendance-v2/admin/ordinary-calculation',
+      '/app/attendance-v2/admin/ordinary-payroll-candidate',
+      '/app/attendance-v2/payroll/ordinary?month=2026-07',
+      '/app/attendance-v2/allocation-claims',
+      '/app/attendance-v2/admin/setup-tasks',
+      '/app/attendance-v2/admin/allocation-value-policy',
+    ]);
+    expect(html).not.toContain('href="/app/attendance-v2/payroll/preview"');
+    expect(html).not.toContain('href="/app/attendance-v2/initial-reviews"');
+    expect(html).not.toContain('aria-label="設定の比較"');
+  });
+  it('does not show a review group or a payroll link for a time calculation only',async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,calculationCandidate:true}});
+    const html=await renderEntry();
+    expect(html).toContain('aria-label="算定根拠・給与の検証"');
+    expect(html).not.toContain('aria-label="審査・締め"');
+    expect([...html.matchAll(/href="(\/app\/attendance-v2[^"]*)"/gu)].map(match=>match[1])).toEqual([
+      '/app/attendance-v2/admin/ordinary-calculation',
+    ]);
+  });
+  it('still rejects an otherwise mixed grant set when OFF at the entrance',async()=>{
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
+    fake.entry.mockResolvedValue({kind:'available',selfCurrent:true,selfComparison:true,settings:'available'});
+    fake.additional.mockResolvedValue({...none,pendingMonth:'2026-06',payrollMonth:'2026-07',
+      section11:{...noneSection11,allocationClaims:true,allocationValuePolicies:true}});
+    await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+    expect(fake.entry).not.toHaveBeenCalled();
+    expect(fake.additional).not.toHaveBeenCalled();
   });
   it('keeps an explicitly held comparison local and preserves independent authorized workflow links',async()=>{
     fake.entry.mockResolvedValue({kind:'available',selfCurrent:false,selfComparison:false,settings:'held'});
