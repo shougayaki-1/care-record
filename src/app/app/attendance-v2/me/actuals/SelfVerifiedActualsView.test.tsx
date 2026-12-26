@@ -126,3 +126,16 @@ it('shows neutral absence of observed work instead of claiming zero, except full
   expect(panel().getByText(/すべて非勤務確認済み/)).toBeTruthy();
   expect(panel().getByText(/非勤務の確認は休暇取得や法定休日を証明しません/)).toBeTruthy();
 });
+
+it('re-reads the exact displayed month and selected day through a native GET without accessing a different worker', () => {
+  const { rerender } = render(<SelfVerifiedActualsView month={month} result={result} />);
+  const refresh = () => screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+  expect(refresh().method).toBe('get');
+  expect(refresh().getAttribute('action')).toBe('/app/attendance-v2/me/actuals');
+  expect(Object.fromEntries(new FormData(refresh()))).toEqual({ month: '2026-12', date: '2026-12-05' });
+  const unselected = parseSelfVerifiedActuals({ status: 'available', month: month.month, asOf: dateAt(15), selectedDate: null,
+    days: days.map(day => day.state === 'unknown' && day.reason === 'visit-only' ? { date: day.date, state: day.state, reason: day.reason } : day) },
+    { month: month.month, ...month.period, selectedDate: null })!;
+  rerender(<SelfVerifiedActualsView month={month} result={unselected} />);
+  expect(Object.fromEntries(new FormData(refresh()))).toEqual({ month: '2026-12' });
+});

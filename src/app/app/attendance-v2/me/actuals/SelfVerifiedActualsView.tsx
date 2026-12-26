@@ -6,6 +6,7 @@ import {
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
+import { SelfAttendanceFreshReadForm } from '../SelfAttendanceFreshReadForm';
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
 
 const currentPath = '/app/attendance-v2/me/actuals';
@@ -49,6 +50,7 @@ export function SelfVerifiedActualsView({
             {month.nextMonth && month.nextMonth <= '9999-11' &&
               <AppButton variant="text" href={`${currentPath}?month=${month.nextMonth}`}>次の月</AppButton>}
             <AppButton variant="text" href={currentPath}>表示できる最新月</AppButton>
+            <SelfAttendanceFreshReadForm page="actuals" month={month} selectedDate={result.selectedDate} />
             <AppButton variant="outlined" href={`/app/attendance-v2/current-schedule?month=${month.month}`}
               sx={{ minHeight: 44 }}>同じ月の勤務予定</AppButton>
           </Stack>

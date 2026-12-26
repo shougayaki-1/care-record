@@ -134,7 +134,10 @@ describe('self-attendance monthly server read and page view (#306)', () => {
       expect(screen.getByRole('alert').textContent).toContain('勤怠・申請を読み込めませんでした。');
       expect(screen.queryByText('0時間0分')).toBeNull();
       expect(screen.queryByText(/表示する申請はありません/)).toBeNull();
-      expect(screen.getByRole('link', { name: 'この月を再読み込み' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2027-01');
+      const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+      expect(refresh.getAttribute('action')).toBe('/app/attendance-v2/me');
+      expect(refresh.method).toBe('get');
+      expect(Object.fromEntries(new FormData(refresh))).toEqual({ month: '2027-01' });
       result.unmount();
     }
   });
