@@ -23,8 +23,12 @@ const firstReconciliation = {
 const realized = {
   scope, activityRevision: pin.activityRevision, visitId: 'visit-1', sourceRevision: 'reconciled-1',
   serviceJstDate: pin.asOfJstDate, state: 'realized', providedSeconds: 5_400, postedDebitSeconds: 3_600,
-  currentReconciliation: firstReconciliation,
+  currentWorkRevision: 'work-1', currentReconciliation: firstReconciliation,
   confirmedOfficeBurden: { base: firstReconciliation, seconds: 1_800 },
+} as const;
+const verifiedWork = {
+  scope, activityRevision: pin.activityRevision, visitId: realized.visitId, visitRevision: realized.sourceRevision,
+  workRevision: 'work-1', providedSeconds: 5_400, ancillarySeconds: 900, intervals: 'verified_disjoint',
 } as const;
 const planned = {
   scope, activityRevision: pin.activityRevision, visitId: 'visit-2', sourceRevision: 'schedule-1',
@@ -35,16 +39,67 @@ const forecastInput: ServiceAllowanceEvidence = {
 };
 
 describe('projectServiceAllowance', () => {
-  it('keeps X01 provision, actual allowance debit, and explicitly verified office burden separate', () => {
-    const result = projectServiceAllowance(pin, { ...forecastInput, allowanceSeconds: 3_600, visits: [realized] });
+  it('X01: separates 09:00–10:30 provision, 10:30–10:45 ancillary work, approved claims and burden', () => {
+    const result = projectServiceAllowance(pin, {
+      ...forecastInput, allowanceSeconds: 3_600, visits: [{ ...realized, verifiedWork }],
+    });
     expect(result).toEqual({
       posted: { state: 'known', value: { debitSeconds: 3_600, remainingSeconds: 0, excessSeconds: 0 } },
       forecast: { state: 'known', value: {
         estimatedAdditionalSeconds: 0, projectedDebitSeconds: 3_600, remainingSeconds: 0, excessSeconds: 0,
       } },
       provided: { state: 'known', value: 5_400 },
+      approvedClaim: { state: 'known', value: 3_600 },
+      unclaimedProvision: { state: 'known', value: 1_800 },
+      verifiedWork: { state: 'known', value: 6_300 },
       confirmedOfficeBurden: { state: 'known', value: 1_800 },
     });
+  });
+
+  it('does not cap work or infer office burden from a limit, a posted debit or an approved claim', () => {
+    const result = projectServiceAllowance(pin, {
+      ...forecastInput, allowanceSeconds: 600,
+      visits: [{ ...realized, verifiedWork, postedDebitSeconds: 1_200, confirmedOfficeBurden: null }, planned],
+    });
+    expect(result.posted).toMatchObject({ value: { excessSeconds: 600 } });
+    expect(result.approvedClaim).toEqual({ state: 'known', value: 3_600 });
+    expect(result.unclaimedProvision).toEqual({ state: 'known', value: 1_800 });
+    expect(result.verifiedWork).toEqual({ state: 'known', value: 6_300 });
+    expect(result.confirmedOfficeBurden.state).toBe('held');
+  });
+
+  it('holds only dependent totals when work or claim evidence no longer matches', () => {
+    const visit = { ...realized, verifiedWork };
+    for (const proof of [
+      null, { ...verifiedWork, scope: { ...scope, beneficiaryId: 'other' } },
+      { ...verifiedWork, visitId: 'other' }, { ...verifiedWork, visitRevision: 'old' },
+      { ...verifiedWork, workRevision: '' }, { ...verifiedWork, workRevision: 'old' }, { ...verifiedWork, activityRevision: 'old' },
+      { ...verifiedWork, providedSeconds: 3_600 }, { ...verifiedWork, ancillarySeconds: -1 },
+      { ...verifiedWork, ancillarySeconds: Number.MAX_SAFE_INTEGER },
+      { ...verifiedWork, intervals: 'unresolved' as const },
+    ]) {
+      const result = projectServiceAllowance(pin, { ...forecastInput, visits: [{ ...visit, verifiedWork: proof }] });
+      expect(result.verifiedWork.state).toBe('held');
+      expect(result.approvedClaim).toEqual({ state: 'known', value: 3_600 });
+      expect(result.confirmedOfficeBurden).toEqual({ state: 'known', value: 1_800 });
+    }
+    const stale = { ...firstReconciliation, visitRevision: 'old' };
+    const result = projectServiceAllowance(pin, { ...forecastInput, visits: [{ ...visit, currentReconciliation: stale }] });
+    expect(result.approvedClaim.state).toBe('held');
+    expect(result.unclaimedProvision.state).toBe('held');
+    expect(result.confirmedOfficeBurden.state).toBe('held');
+    expect(result.verifiedWork).toEqual({ state: 'known', value: 6_300 });
+  });
+
+  it('holds conflicting per-visit differences rather than offsetting them across visits', () => {
+    const claim = { ...firstReconciliation, visitId: 'second', approvedClaimSeconds: 6_000 };
+    const second = { ...realized, visitId: claim.visitId, currentReconciliation: claim };
+    const result = projectServiceAllowance(pin, { ...forecastInput, visits: [{ ...realized, verifiedWork }, second] });
+    expect(result.provided).toEqual({ state: 'known', value: 10_800 });
+    expect(result.approvedClaim).toEqual({ state: 'known', value: 9_600 });
+    expect(result.unclaimedProvision.state).toBe('held');
+    expect(result.verifiedWork.state).toBe('held');
+    expect(result.confirmedOfficeBurden.state).toBe('held');
   });
 
   it('adds only supplied estimates and distinguishes posted headroom from forecast overage', () => {
@@ -181,7 +236,8 @@ describe('projectServiceAllowance', () => {
     for (const [input, reason] of cases) {
       const expected = { state: 'held', reason };
       expect(projectServiceAllowance(pin, input)).toEqual({
-        posted: expected, forecast: expected, provided: expected, confirmedOfficeBurden: expected,
+        posted: expected, forecast: expected, provided: expected, approvedClaim: expected,
+        unclaimedProvision: expected, verifiedWork: expected, confirmedOfficeBurden: expected,
       });
     }
   });
@@ -209,6 +265,9 @@ describe('projectServiceAllowance', () => {
         estimatedAdditionalSeconds: 0, projectedDebitSeconds: 0, remainingSeconds: 0, excessSeconds: 0,
       } },
       provided: { state: 'known', value: 0 },
+      approvedClaim: { state: 'known', value: 0 },
+      unclaimedProvision: { state: 'known', value: 0 },
+      verifiedWork: { state: 'known', value: 0 },
       confirmedOfficeBurden: { state: 'known', value: 0 },
     });
     for (const bad of [null, NaN, Infinity, -1, 0.5]) {
