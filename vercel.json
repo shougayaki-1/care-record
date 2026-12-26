@@ -113,6 +113,7 @@
       "dots/integrate-care-record-mcp-payroll-20261223": false,
       "dots/issue-286-scoped-mcp-settings-read": false,
       "dots/issue-287-guarded-policy-review": false,
+      "codex/issue-313-shift-reference-case": false,
       "dots/issue-313-shift-detail-read-boundary": false,
       "dots/issue-303-fixed-allocation-from-510": false,
       "dots/issue-301-fixed-base-pay-from-303": false,
