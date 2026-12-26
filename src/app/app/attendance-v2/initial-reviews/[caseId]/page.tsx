@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
@@ -39,6 +40,8 @@ export default async function ManualInitialReviewDayPage({ params, searchParams 
   };
   const revision = page.view.decisionState !== 'pending' ? await prepareManualCorrection({ caseId }) : null;
   if (!manualInitialReviewPorts.permitted()) notFound();
-  return <ManualInitialReviewView key={caseId} record={page.view} readbackHref={`${INITIAL_REVIEW_PATH}/${caseId}`+(returnTo?.query??'')} backHref={returnTo?.href} backLabel={dailyReturn ? '対象日の審査一覧へ' : undefined}
+  // A new authorization can bind another source version even for the same case.
+  // Never carry an open decision or a remand draft into that submission.
+  return <ManualInitialReviewView key={randomUUID()} record={page.view} readbackHref={`${INITIAL_REVIEW_PATH}/${caseId}`+(returnTo?.query??'')} backHref={returnTo?.href} backLabel={dailyReturn ? '対象日の審査一覧へ' : undefined}
     submit={pin ? confirm : undefined} revisionHref={revision ? `${INITIAL_REVIEW_PATH}/${caseId}/revision`+(returnTo?.query??'') : undefined} />;
 }
