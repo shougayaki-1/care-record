@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 
-// Capture the real form and workspace tools; inject read-only synthetic RPC replies.
+// Allow candidate clarification paths too, but keep the synthetic RPC allowlist read-only.
 export const outcomeQueue = [];
 export const rpcCalls = [];
 export const adapters = [];
 
 export class McpServer {
-  readTools = new Map();
+  tools = new Map();
 
   registerTool(name, config, run) {
-    if (name !== 'get_record_form' && name !== 'list_workspaces') return;
-    assert.ok(!this.readTools.has(name));
-    assert.deepEqual(config.annotations, { readOnlyHint: true, openWorldHint: false, destructiveHint: false });
-    this.readTools.set(name, args => run(config.inputSchema.parse(args)));
+    const candidate = name === 'submit_record_candidate' || name === 'submit_record_candidates_batch';
+    if (!candidate && name !== 'get_record_form' && name !== 'list_workspaces') return;
+    assert.ok(!this.tools.has(name));
+    assert.deepEqual(config.annotations, { readOnlyHint: !candidate, openWorldHint: false, destructiveHint: false });
+    this.tools.set(name, args => run(config.inputSchema.parse(args)));
   }
 }
 
@@ -21,8 +22,8 @@ export function createMcpHandler(factory) {
     async fetch(request) {
       const { method, id, params } = await request.json();
       assert.equal(method, 'tools/call');
-      const tool = factory().readTools.get(params.name);
-      assert.ok(tool, 'only the two mock read paths are allowed');
+      const tool = factory().tools.get(params.name);
+      assert.ok(tool, 'unexpected tool');
       return Response.json({ jsonrpc: '2.0', id, result: await tool(params.arguments) });
     },
   };

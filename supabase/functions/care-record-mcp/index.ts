@@ -696,7 +696,9 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async ({ organization_id, items }) => observeMcpTool('submit_record_candidates_batch', async () => {
       if (new Set(items.map(item => item.request_id)).size !== items.length) throw new Error('各候補に異なるrequest_idを指定してください');
       const { data: workspaces, error: workspaceError } = await supabase.rpc('list_mcp_workspaces');
-      if (workspaceError || !(workspaces ?? []).some((item: { id: string }) => item.id === organization_id)) throw new Error(connectionError);
+      const organizationId = organization_id.toLowerCase();
+      if (workspaceError || !(workspaces ?? []).some((item: { id: string }) =>
+        typeof item?.id === 'string' && item.id.toLowerCase() === organizationId)) throw new Error(connectionError);
       const validated = items.map(item => { const record = recordInput.safeParse(item.record); return { ...item, record: record.success ? record.data : null }; });
       const { results, pending } = prepareImportBatch(validated, template);
       if (pending.length) {
@@ -725,7 +727,9 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       const { payload, questions } = prepareImportCandidate(record, template);
       if (questions.length > 0 && !send_anyway) {
         const { data: workspaces, error: workspaceError } = await supabase.rpc('list_mcp_workspaces');
-        if (workspaceError || !(workspaces ?? []).some((item: { id: string }) => item.id === organization_id)) {
+        const organizationId = organization_id.toLowerCase();
+        if (workspaceError || !(workspaces ?? []).some((item: { id: string }) =>
+          typeof item?.id === 'string' && item.id.toLowerCase() === organizationId)) {
           throw new Error(connectionError);
         }
         const result = {

@@ -148,4 +148,34 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     }
   });
 
+  for (const tool of ['submit_record_candidate', 'submit_record_candidates_batch']) {
+    await t.test(tool + ' uses the same workspace UUID as the form when asking for clarification', async () => {
+      const id = 'a0000000-0000-4000-8000-00000000000f';
+      const record = {
+        meta: { date: '2026-12-12', start_at: '09:15', end_at: '10:30', client_name: null, helper_names: ['合成職員'] },
+        values: {},
+      };
+      const payload = tool === 'submit_record_candidate' ? { record } : { items: [{ request_id: organization, record }] };
+      const args = { organization_id: id.toUpperCase(), ...payload };
+      for (const failure of [{ data: [nonMember] }, { data: [] }, { data: [{ ...workspace, id }], error: { code: '42501' } }]) {
+        const before = rpcCalls.length;
+        await assert.rejects(invoke([failure], tool, args), { message: connectionError });
+        assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+      }
+      let expected;
+      for (const [member, requested] of [[id, id], [id, id.toUpperCase()], [id.toUpperCase(), id]]) {
+        const before = rpcCalls.length;
+        const reply = await invoke([{ data: [{ ...workspace, id: member }] }], tool, { ...args, organization_id: requested });
+        const { result } = await reply.json();
+        assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+        const item = tool === 'submit_record_candidate' ? result.structuredContent : result.structuredContent.items[0];
+        assert.equal(item.status, 'needs_clarification');
+        assert.ok(item.questions.some(question => question.field_id === 'client_name'));
+        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+        expected ??= result;
+        assert.deepEqual(result, expected);
+      }
+    });
+  }
+
 });
