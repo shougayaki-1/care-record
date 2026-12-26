@@ -1,0 +1,41 @@
+import type {Meta,StoryObj} from '@storybook/nextjs-vite';
+import {expect,fn,userEvent,within} from 'storybook/test';
+import {OwnVisitDutyPanel} from './VisitDutyPanels';
+
+const meta={
+ title:'Attendance V2/Visit duty reference selection',
+ component:OwnVisitDutyPanel,
+ args:{
+  view:{workDate:'2026-06-10',source:{status:'partial',intervals:[
+    {startSecond:32401,endSecond:36002},
+    {startSecond:33000,endSecond:35000},
+    {startSecond:39600,endSecond:43200},
+  ]},current:null,previousConfirmed:null,canSubmit:true},
+  submit:fn(async()=> 'submitted' as const),
+ },
+ parameters:{layout:'fullscreen'},
+} satisfies Meta<typeof OwnVisitDutyPanel>;
+export default meta;
+type Story=StoryObj<typeof meta>;
+export const CandidateOnly:Story={
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),popup=within(canvasElement.ownerDocument.body);
+  const start=canvas.getByLabelText(/^区間 1 開始/),end=canvas.getByLabelText(/^区間 1 終了/);
+  await expect(start).toHaveValue('');
+  await expect(end).toHaveValue('');
+  await userEvent.click(canvas.getByRole('combobox',{name:/区間 1 の参考時刻を転記/}));
+  await userEvent.click(popup.getByRole('option',{name:/^参考 1：/}));
+  await expect(start).toHaveValue('09:00:01');
+  await expect(end).toHaveValue('10:00:02');
+  await expect(start).toHaveFocus();
+  await expect(canvas.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'})).not.toBeChecked();
+  await userEvent.click(canvas.getByRole('button',{name:'区間を追加（最大32区間）'}));
+  await userEvent.click(canvas.getByRole('combobox',{name:/区間 2 の参考時刻を転記/}));
+  await expect(popup.getByRole('option',{name:/^参考 1：/})).toHaveAttribute('aria-disabled','true');
+  await expect(popup.getByRole('option',{name:/^参考 2：/})).toHaveAttribute('aria-disabled','true');
+  await userEvent.click(popup.getByRole('option',{name:/^参考 3：/}));
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
+  await expect(canvas.getByText(/提供記録の根拠に確認できない部分/)).toBeVisible();
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};
