@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-290-actuals-visit-entry": false,
       "codex/issue-292-nonwork-readback": false,
       "codex/issue-289-visit-reconfirm": false,
       "codex/issue-299-leave-carryover": false,

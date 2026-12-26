@@ -12,6 +12,7 @@ export type SelfVerifiedActualsPorts = Readonly<{
   permitted: () => boolean;
   readWorkspace: () => Promise<Workspace | null>;
   readAdmission: (organizationId: string, periodStart?: string) => Promise<unknown>;
+  readVisitDutyNavigation?: () => Promise<Readonly<{ workspace: Workspace; ownDate: string | null }> | null>;
   readMonth: (request: Request) => Promise<unknown>;
 }>;
 
@@ -103,12 +104,21 @@ export async function readSelfVerifiedActualsPage(
         return null;
       }
     };
+    // Never fetch a declaration here. The dedicated navigation reader independently
+    // admits one exact day, which may differ from the day selected in this month.
+    const selected = result.days.find(day => day.date === selectedDate);
+    let visitDutyDate: string | undefined;
+    if (selected?.state === 'unknown' && selected.reason === 'visit-only' && ports.readVisitDutyNavigation) {
+      const entry = await ports.readVisitDutyNavigation().catch(() => null);
+      if (!ports.permitted() || (entry && !sameWorkspace(workspace, entry.workspace))) return null;
+      if (entry?.ownDate === selected.date) visitDutyDate = selected.date;
+    }
     const [previousMonth, nextMonth] = await Promise.all([
       canNavigate(month.previousMonth), canNavigate(month.nextMonth),
     ]);
     if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
         !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month: { ...month, previousMonth, nextMonth }, result };
+    return { month: { ...month, previousMonth, nextMonth }, result, visitDutyDate };
   } catch {
     return null;
   }
