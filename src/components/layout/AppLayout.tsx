@@ -548,6 +548,9 @@ export default function AppLayout({
     window.localStorage.setItem('care-record-sidebar-open', String(sidebarOpen));
   }, [sidebarOpen]);
   const matchedRoute = PROTECTED_MANAGEMENT_ROUTES.find(({ prefix }) => pathname.startsWith(prefix));
+  // Result notifications link to the requester's own report request. The page
+  // limits member reads to one ID. The session Action and RLS authorize rows.
+  const deletionResultPage = pathname === '/app/reports/deletion-requests';
   const shiftAccessDenied = Boolean(
     currentOrg && pathname.startsWith('/app/shifts/manage') && currentOrg.effectivePermissions.shifts.view !== 'all'
   );
@@ -560,9 +563,9 @@ export default function AppLayout({
     )
   );
   const accessDenied = Boolean(
-    shiftAccessDenied || settingsAccessDenied || (currentOrg && matchedRoute && !(
-      checkManagementPermission(currentOrg.effectivePermissions, matchedRoute.area)
-    ))
+    shiftAccessDenied || settingsAccessDenied || (deletionResultPage
+      ? !currentOrg || !userId
+      : currentOrg && matchedRoute && !checkManagementPermission(currentOrg.effectivePermissions, matchedRoute.area))
   );
 
   return (
