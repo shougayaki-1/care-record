@@ -385,6 +385,33 @@ describe('buildStatisticsCsv', () => {
     );
   });
 
+  it.each([',', '"', '\r', '\n', '\r\n'])('keeps %j inside names and premium headings', (separator) => {
+    const name = '甲' + separator + '乙';
+    const escaped = separator === '"' ? '甲""乙' : name;
+    const csv = buildStatisticsCsv(
+      [{ ...row, name, actualHours: 1 }],
+      { [name]: { night: { planned: 60, actual: 30, diff: -30 } } },
+      [{ ...premiumType, name }],
+      0,
+    );
+
+    expect(csv.endsWith(
+      `,"${escaped}予定(h)","${escaped}実績(h)","${escaped}差異(h)"\n`
+      + `"${escaped}",2.00,1.00,2.00,0.50,0.00,-1.00,1,0,1.00,0.50,-0.50`,
+    )).toBe(true);
+  });
+
+  it.each([
+    '=', '+', '-', '@', '\t', '\r', '\n', '  =', '＝', '＋', '－', '＠',
+    '\u200b=', ' \u2060＋', '\ufeff@', '\u0000-',
+  ])('neutralizes %j in text cells on both tabs', (prefix) => {
+    const name = prefix + '1';
+    const staff = buildStatisticsCsv([{ ...row, name }], {}, [{ ...premiumType, name }], 0);
+    const client = buildStatisticsCsv([{ ...row, name }], {}, [], 1);
+    expect(staff).toContain(`,"'${name}予定(h)","'${name}実績(h)","'${name}差異(h)"\n`);
+    for (const csv of [staff, client]) expect(csv).toContain(`\n"'${name}",2.00,`);
+  });
+
   it('omits premium columns for client aggregation', () => {
     const [header] = buildStatisticsCsv([row], {}, [premiumType], 1).slice(1).split('\n');
     expect(header).not.toContain('深夜');

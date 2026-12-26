@@ -908,8 +908,17 @@ export function buildStatisticsCsv(
   premiumTypes: LaborPremiumType[],
   tabIndex: number,
 ): string {
+  // Preserve V1's quoted names and plain headings. Never escape numeric differences as text.
+  const textCell = (value: string, alwaysQuote = false) => {
+    // Ignore leading whitespace, control and format characters only for formula detection.
+    const unsafe = /^[\t\r\n]|^[\s\p{Cc}\p{Cf}]*[=+@＝＋－＠-]/u.test(value);
+    if (!alwaysQuote && !unsafe && !/[,"\r\n]/.test(value)) return value;
+    const safe = unsafe ? `'${value}` : value;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const premiumHeaders = tabIndex === 0
-    ? premiumTypes.flatMap((type) => [`${type.name}予定(h)`, `${type.name}実績(h)`, `${type.name}差異(h)`])
+    ? premiumTypes.flatMap((type) =>
+      ['予定', '実績', '差異'].map((label) => textCell(`${type.name}${label}(h)`)))
     : [];
   const header = [
     '氏名',
@@ -936,7 +945,7 @@ export function buildStatisticsCsv(
       })
       : [];
     return [
-      `"${row.name}"`,
+      textCell(row.name, true),
       row.plannedHours.toFixed(2),
       row.actualHours.toFixed(2),
       row.serviceHours.toFixed(2),
