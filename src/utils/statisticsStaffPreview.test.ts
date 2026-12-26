@@ -298,6 +298,54 @@ describe('#279 JST month padding in the staff ID preview', () => {
     expect(buildStatisticsCsv(rows, premiumComparisonPerStaff, [], 0)).toContain('"同名",0.00,4.00,1.50,0.50,2.00,4.00,2,2');
   });
 
+  it.each([
+    ['month start minus one microsecond', '2026-11-30T14:59:59.999999Z', false, 'before'],
+    ['month start exactly', '2026-12-01T00:00:00.000000+09:00', false, 'before'],
+    ['month start plus one microsecond', '2026-11-30T15:00:00.000001Z', true, 'before'],
+    ['month start plus one microsecond, offset', '2026-12-01T00:00:00.000001+09:00', true, 'before'],
+    ['month end exactly, offset', '2027-01-01T00:00:00+09:00', false, 'after'],
+    ['month end exactly', '2026-12-31T15:00:00.000000Z', false, 'after'],
+    ['month end plus one microsecond', '2026-12-31T15:00:00.000001Z', false, 'after'],
+    ['month end genuinely overlapping', '2026-12-31T14:59:59.999999Z', true, 'after'],
+    ['unknown submicrosecond precision remains conservative', '2026-11-30T14:59:59.9999999Z', true, 'before'],
+  ] as const)('handles %s without changing declared hours', (_title, instant, included, edge) => {
+    const range = edge === 'before' ? { ...before, end_at: instant } : { ...after, start_at: instant };
+    const input = {
+      ...emptyInput,
+      rawReports: [report('boundary', range)],
+      internalWorkRecords: [internal('boundary', range)],
+    };
+    const trial = preview(input).byStaff.data;
+    const legacy = aggregateStatisticsForDisplay(input);
+    expect(preview(input).byClient).toEqual(legacy.byClient);
+    expect(legacy.byStaff.data.rows).toMatchObject([{ actualHours: 2, statusCounts: { pending: 1, remanded: 1 } }]);
+    if (included) {
+      expect(trial.rows).toMatchObject([{ actualHours: 2, statusCounts: { pending: 1, remanded: 1 } }]);
+      expect(trial.detailItemsPerStaff['staff:staff-a'].map(item => item.id)).toEqual(['actual-boundary-0', 'internal-boundary']);
+    } else {
+      expect(trial).toEqual(preview(emptyInput).byStaff.data);
+    }
+  });
+
+  it.each([
+    ['2026-11-30T14:59:59.999998Z', '2026-11-30T14:59:59.999999Z', false],
+    ['2026-11-30T15:00:00.000000Z', '2026-11-30T15:00:00.000001Z', true],
+    ['2026-12-31T15:00:00.000000Z', '2026-12-31T15:00:00.000001Z', false],
+  ] as const)('compares intervals wholly within one millisecond (%s)', (start_at, end_at, included) => {
+    const range = { start_at, end_at };
+    const input = {
+      ...emptyInput,
+      rawReports: [report('micro-range', range)],
+      internalWorkRecords: [internal('micro-range', range)],
+    };
+    const trial = preview(input).byStaff.data;
+    if (included) {
+      expect(trial.rows).toMatchObject([{ actualHours: 2, statusCounts: { pending: 1, remanded: 1 } }]);
+    } else {
+      expect(trial).toEqual(preview(emptyInput).byStaff.data);
+    }
+  });
+
   it('keeps overlapping explicit hours and counts only in-scope details and statuses', () => {
     const first = { ...before, end_at: '2026-12-01T00:00:01+09:00' };
     const last = { ...after, start_at: '2026-12-31T14:59:59Z' };
