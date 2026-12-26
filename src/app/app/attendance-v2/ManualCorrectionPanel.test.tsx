@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ManualCorrectionPanel } from './ManualCorrectionPanel';
+import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
+
+afterEach(cleanup);
+const workDate = '2026-06-30';
+const href = '/app/attendance-v2/initial-reviews/31100000-0000-4000-8000-000000000001/revision?returnDate=' + workDate;
+const back = '/app/attendance-v2/initial-reviews?workDate=' + workDate;
+const view: ManualCorrectionView = {
+  workDate, state: 'pending', previousApprovedSeconds: 7200, proposedSeconds: 3600,
+  reason: '合成理由', canSubmit: false, canWithdraw: false, canReview: true,
+  workerLabel: '合成職員', heldForReseal: false,
+  rows: [{ kind: 'work', from: '09:00:00', until: '10:00:00' }],
+};
+function show(action: CorrectionAction) {
+  return render(<ManualCorrectionPanel view={view} action={action} href={href} back={back} backLabel="対象日の審査一覧へ" />);
+}
+describe('correction reviewer outcome', () => {
+  it.each(['approved', 'remanded', 'changed', 'held', 'unknown'] as const)(
+    'focuses the %s result, keeps the exact daily/readback routes and does not resend', async outcome => {
+      const action = vi.fn<CorrectionAction>().mockResolvedValue(outcome);
+      show(action);
+      if (outcome === 'remanded') {
+        fireEvent.click(screen.getByRole('button', { name: '差し戻しを確認' }));
+        fireEvent.change(screen.getByRole('textbox', { name: '差し戻し理由' }), { target: { value: '修正が必要' } });
+        fireEvent.click(screen.getByRole('button', { name: 'この訂正版を差し戻す' }));
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+        fireEvent.click(screen.getByRole('button', { name: 'この訂正版を承認' }));
+      }
+      const warning = outcome === 'changed' || outcome === 'held' || outcome === 'unknown';
+      const result = await screen.findByRole(warning ? 'alert' : 'status');
+      await waitFor(() => expect(document.activeElement).toBe(result));
+      expect(screen.getByText(/操作前の表示です/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: '現在の訂正状況を確認' }).getAttribute('href')).toBe(href);
+      expect(screen.getByRole('link', { name: '対象日の審査一覧へ' }).getAttribute('href')).toBe(back);
+      expect(screen.queryByRole('button', { name: '承認を確認' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '差し戻しを確認' })).toBeNull();
+      expect(action).toHaveBeenCalledTimes(1);
+      const command = action.mock.calls[0][0];
+      expect(command).toEqual(outcome === 'remanded'
+        ? { action: 'remand', reason: '修正が必要', requestId: expect.any(String) } : { action: 'approve', requestId: expect.any(String) });
+      if (outcome === 'changed') {
+        expect(result.textContent).toContain('再送せず現在の訂正状況を確認');
+        expect(result.textContent).toContain('勤務日・勤務と休憩の区間・承認状態が先ほどと異なるか照合');
+      }
+    },
+  );
+  it('does not offer a repeat while waiting and focuses unknown after a lost reply', async () => {
+    let reject!: (reason: Error) => void;
+    const action = vi.fn<CorrectionAction>(() => new Promise<CorrectionOutcome>((_resolve, fail) => { reject = fail; }));
+    show(action);
+    fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この訂正版を承認' }));
+    expect(screen.getByRole('status').textContent).toContain('確認結果を記録中');
+    expect(screen.queryByRole('link', { name: '現在の訂正状況を確認' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'この訂正版を承認' })).toBeNull();
+    await act(async () => reject(new Error('lost reply')));
+    const result = await screen.findByRole('alert');
+    expect(result.textContent).toContain('再送せず');
+    expect(document.activeElement).toBe(result);
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+});

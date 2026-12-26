@@ -466,9 +466,9 @@ function SettingsContent() {
                             {/* 労働時間ルール */}
                             {canEditOrganization && (
                                 <Box sx={{ p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-                                    <Typography variant="h6" fontWeight="bold" gutterBottom>労働時間ルール</Typography>
+                                    <Typography variant="h6" fontWeight="bold" gutterBottom>労働時間ルール（従来集計用）</Typography>
                                     <Typography variant="body2" color="text.secondary" mb={2}>
-                                        深夜割り増し・時間外割り増しなどの種別と計算方法を管理します。
+                                        統計・予実管理に用いる深夜・時間外割り増しなどの種別と計算方法を管理します。正式な勤務規則の承認や勤怠・給与の確定を行う画面ではありません。
                                     </Typography>
                                     <LaborPremiumSettings orgId={currentOrg.id} initialLaborPremiumTypes={settingsSectionsData?.laborPremiumTypes} />
                                 </Box>

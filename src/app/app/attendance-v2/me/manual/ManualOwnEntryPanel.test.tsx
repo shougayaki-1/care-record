@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualOwnEntryPanel, ManualWorkIntervalForm, type SubmitManualOwnEntry } from './ManualOwnEntryPanel';
 
 const workDate = '2028-02-29';
 const readbackHref = '/app/attendance-v2/me/manual/2028-02-29';
 const screenProps = { workDate, readbackHref } as const;
+const returnHref = '/app/attendance-v2/me?month=2028-02&sourceDate=2028-02-29';
 afterEach(cleanup);
 
 function time(label: string, value: string) {
@@ -25,6 +26,16 @@ describe('first manual day view', () => {
     render(<ManualOwnEntryPanel {...screenProps} state={state} submitAction={vi.fn()} />);
     expect(screen.queryByRole('button', { name: '入力内容を確認' })).toBeNull();
     expect(screen.queryByText('0時間0分')).toBeNull();
+    if (state === 'held') expect(screen.getByRole('link', { name: 'この日の状態を再確認' }).getAttribute('href')).toBe(readbackHref);
+  });
+
+  it('keeps the same-day return separate from submitted readback and the independently authorized correction', () => {
+    render(<ManualOwnEntryPanel {...screenProps} state="submitted" returnHref={returnHref}
+      review={{ state: 'remanded', reason: '合成理由' }} revisionHref={readbackHref + '/revision'} />);
+    expect(screen.getByRole('link', { name: '同じ日のマイ勤怠へ戻る' }).getAttribute('href')).toBe(returnHref);
+    expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readbackHref);
+    expect(screen.getByRole('link', { name: '勤務の訂正を確認' }).getAttribute('href')).toBe(readbackHref + '/revision');
+    expect(screen.queryByRole('button', { name: '入力内容を確認' })).toBeNull();
   });
 
   it('does not convert empty entry or date to an inferred zero', () => {
@@ -87,7 +98,8 @@ describe('first manual day view', () => {
 
   it('does not expose the active entry again after an unknown post-dispatch result', async () => {
     const send = vi.fn<SubmitManualOwnEntry>().mockRejectedValueOnce(new Error('synthetic transport interrupted'));
-    render(<ManualOwnEntryPanel {...screenProps} state="ready" submitAction={send} />);
+    render(<ManualOwnEntryPanel {...screenProps} state="ready" submitAction={send} returnHref={returnHref} />);
+    expect(screen.getByRole('link', { name: '同じ日のマイ勤怠へ戻る' }).getAttribute('href')).toBe(returnHref);
     aWorkInterval();
     const confirm = dialog();
     fireEvent.click(confirm.getByRole('checkbox'));
@@ -97,7 +109,8 @@ describe('first manual day view', () => {
     expect(await screen.findByText(/再送せず、現在の提出状況/)).toBeTruthy();
     expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readbackHref);
     expect(screen.queryByRole('button', { name: '未承認として提出' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: '現在の提出状況を確認' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: '現在の提出状況を確認' })));
+    expect(screen.queryByRole('link', { name: '同じ日のマイ勤怠へ戻る' })).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
   });
 });

@@ -111,17 +111,28 @@ export function SelfVerifiedActualsView({
           <SectionCard component="section" aria-labelledby="verified-actuals-days-title">
             <Stack spacing={1.5}>
               <Typography component="h2" variant="h6" id="verified-actuals-days-title">日別の確認状況</Typography>
-              <Stack component="ul" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
-                {result.days.map(day => (
-                  <Stack component="li" direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1.5 }}
-                    key={day.date} sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}>
-                    <AppButton variant="text" href={`${currentPath}?month=${month.month}&date=${day.date}`}
-                      aria-current={day.date === result.selectedDate ? 'true' : undefined}>
-                      <time dateTime={day.date}>{day.date}</time>の内訳
-                    </AppButton>
-                    <Typography>{status(day)}</Typography>
-                  </Stack>
-                ))}
+              <Stack component="ul" role="list" spacing={0.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                {result.days.map(day => {
+                  const dayStatus = status(day);
+                  return (
+                    <Stack component="li" key={day.date} sx={{ minWidth: 0 }}>
+                      <AppButton variant="text" href={`${currentPath}?month=${month.month}&date=${day.date}`}
+                        aria-current={day.date === result.selectedDate ? 'true' : undefined}
+                        aria-label={`${day.date}の内訳：${dayStatus}`}
+                        sx={{ width: '100%', minHeight: 44, minWidth: 0, px: 1, py: 0.75,
+                          justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                        <Stack component="span" direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0.25, sm: 1.5 }}
+                          sx={{ width: '100%', minWidth: 0, alignItems: { xs: 'flex-start', sm: 'baseline' } }}>
+                          <Typography component="span" variant="body2" sx={{ fontWeight: 'medium', flexShrink: 0 }}>
+                            <time dateTime={day.date}>{day.date}</time>の内訳：
+                          </Typography>
+                          <Typography component="span" variant="body2" color="text.primary"
+                            sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{dayStatus}</Typography>
+                        </Stack>
+                      </AppButton>
+                    </Stack>
+                  );
+                })}
               </Stack>
             </Stack>
           </SectionCard>

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ManualOwnEntryPanel, type SubmitManualOwnEntry } from './ManualOwnEntryPanel';
 
 const meta = {
@@ -37,7 +37,8 @@ export const PendingSubmission: Story = {
     await userEvent.click(confirm);
     await expect(await screen.findByRole('status')).toHaveTextContent('未承認として提出しました');
     await expect(screen.queryByRole('button', { name: '入力内容を確認' })).not.toBeInTheDocument();
-    await expect(screen.getByRole('link', { name: '現在の提出状況を確認' })).toHaveFocus();
+    // Focus is restored on the animation frame following dialog cleanup.
+    await waitFor(() => expect(screen.getByRole('link', { name: '現在の提出状況を確認' })).toHaveFocus());
   },
 };
 

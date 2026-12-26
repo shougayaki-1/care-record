@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {OwnVisitDutyPanel} from './VisitDutyPanels';
+import type {VisitDutyVisibleRecord,VisitDutyVisibleSource} from './visitDutyWeb';
+import type {VisitDutySubmitCommand} from './visitDutyContract';
+
+afterEach(cleanup);
+const source:VisitDutyVisibleSource={status:'observed',intervals:[
+ {startSecond:32401,endSecond:36002},
+ {startSecond:32401,endSecond:36002}, // duplicate authorized evidence, not another work interval
+ {startSecond:33000,endSecond:35000}, // overlapping evidence
+ {startSecond:39600,endSecond:43200},
+ {startSecond:82800,endSecond:86400},
+]};
+const current:VisitDutyVisibleRecord={revision:1,kind:'work',intervals:[{kind:'work',category:'service',startSecond:32401,endSecond:36002}],complete:false,status:'pending',eligibleForConfirmation:false,reviewReason:null};
+const workDate='2026-06-10';
+const view={workDate,source,current:null,previousConfirmed:null,canSubmit:true} as const;
+const time=(row:number,side:'開始'|'終了')=>screen.getByLabelText(new RegExp('^区間 '+row+' '+side)) as HTMLInputElement;
+const picker=(row:number)=>screen.getByRole('combobox',{name:new RegExp('^区間 '+row+' の参考時刻を転記')});
+const option=(index:number)=>screen.getByRole('option',{name:new RegExp('^参考 '+index+'：')});
+function choose(row:number,index:number){
+ fireEvent.mouseDown(picker(row));
+ fireEvent.click(option(index));
+}
+function add(){fireEvent.click(screen.getByRole('button',{name:'区間を追加（最大32区間）'}));}
+function selectKind(name:string){
+ fireEvent.mouseDown(screen.getByRole('combobox',{name:'申告の種類'}));
+ fireEvent.click(screen.getByRole('option',{name}));
+}
+
+describe('initial visit duty reference time selection, existing authorized view only',()=>{
+ it('explicit immediate selection transfers seconds only, leaves default classification and requires new attestation',async()=>{
+  const submit=vi.fn<(command:VisitDutySubmitCommand)=>Promise<'submitted'>>().mockResolvedValue('submitted');
+  render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+  const complete=screen.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'}) as HTMLInputElement;
+  expect(time(1,'開始').value).toBe('');expect(time(1,'終了').value).toBe('');
+  expect(screen.getByRole('combobox',{name:'区間 1 の分類'}).textContent).toBe('提供サービス');
+  fireEvent.click(complete);expect(complete.checked).toBe(true);
+  choose(1,1);
+  expect(time(1,'開始').value).toBe('09:00:01');expect(time(1,'終了').value).toBe('10:00:02');
+  await waitFor(()=>expect(document.activeElement).toBe(time(1,'開始')));
+  expect(complete.checked).toBe(false);
+  expect(screen.getByRole('combobox',{name:'区間 1 の分類'}).textContent).toBe('提供サービス');
+  expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText('提供サービス：09:00:01〜10:00:02')).toBeTruthy();
+  expect(dialog.getByText('部分申告・未確認あり')).toBeTruthy();
+  const button=dialog.getByRole('button',{name:'未確認として提出する'}) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+  fireEvent.click(button);
+  expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][0]).toEqual({requestId:expect.any(String),kind:'work',complete:false,
+   intervals:[{kind:'work',category:'service',startSecond:32401,endSecond:36002}]});
+ });
+
+ it('does not overwrite, duplicate/overlap or implicitly add inter-visit time; only another explicit reference is selectable',()=>{
+  render(<OwnVisitDutyPanel view={view} submit={vi.fn()}/>);
+  choose(1,1); add();
+  fireEvent.mouseDown(picker(2));
+  for(const index of [1,2,3])expect(option(index).getAttribute('aria-disabled')).toBe('true');
+  expect(option(4).getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(option(4));
+  expect(time(1,'開始').value).toBe('09:00:01');expect(time(1,'終了').value).toBe('10:00:02');
+  expect(time(2,'開始').value).toBe('11:00:00');expect(time(2,'終了').value).toBe('12:00:00');
+  expect(screen.queryByLabelText(/^区間 3 開始/)).toBeNull();
+  expect((screen.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'}) as HTMLInputElement).checked).toBe(false);
+  add();
+  choose(3,5);
+  expect(time(3,'開始').value).toBe('23:00:00');
+  expect(time(3,'終了').disabled).toBe(true);
+  expect((screen.getAllByRole('checkbox',{name:'終了は24:00（翌日の0:00）'})[2] as HTMLInputElement).checked).toBe(true);
+ });
+
+ it('never offers transfer to a partially entered row or another category',async()=>{
+  render(<OwnVisitDutyPanel view={view} submit={vi.fn()}/>);
+  fireEvent.change(time(1,'開始'),{target:{value:'09:15:00'}});
+  expect(screen.queryByRole('combobox',{name:/区間 1 の参考時刻を転記/})).toBeNull();
+  add();
+  fireEvent.mouseDown(picker(2));
+  expect(option(4).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.keyDown(screen.getByRole('listbox'),{key:'Escape'});
+  await waitFor(()=>expect(screen.queryByRole('listbox')).toBeNull());
+  fireEvent.mouseDown(screen.getByRole('combobox',{name:'区間 2 の分類'}));
+  fireEvent.click(screen.getByRole('option',{name:'業務としての移動'}));
+  expect(screen.queryByRole('combobox',{name:/区間 2 の参考時刻を転記/})).toBeNull();
+  expect(time(2,'開始').value).toBe('');
+  // The typed value is preserved; no automatic completion of the missing end.
+  expect(time(1,'開始').value).toBe('09:15:00');expect(time(1,'終了').value).toBe('');
+ });
+
+ it('blocks an out-of-order reference, and does not retry an outdated source after explicit submission',async()=>{
+  const submit=vi.fn<(command:VisitDutySubmitCommand)=>Promise<'changed'>>().mockResolvedValue('changed');
+  render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+  choose(1,4);add();
+  fireEvent.mouseDown(picker(2));
+  expect(option(1).getAttribute('aria-disabled')).toBe('true');
+  expect(option(5).getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(option(5));
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+  fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
+  expect(await screen.findByText(/確認中に権限、申告または根拠が変わりました。再送せず/)).toBeTruthy();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button',{name:'申告内容を確認'})).toBeNull();
+  expect(screen.getByRole('link',{name:'現在の状態を確認する'}).getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date='+workDate);
+ });
+
+ it('partial visible source stays explicitly partial; no-work, read-only, prior revision and no evidence do not offer selection',()=>{
+  const {rerender}=render(<OwnVisitDutyPanel key="partial" view={{...view,source:{...source,status:'partial'}}} submit={vi.fn()}/>);
+  choose(1,1);
+  expect(screen.getByText(/提供記録の根拠に確認できない部分/)).toBeTruthy();
+  expect(time(1,'開始').value).toBe('09:00:01');
+  selectKind('勤務なしと明示して申告');
+  expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
+  rerender(<OwnVisitDutyPanel key="readonly" view={{...view,canSubmit:false}} submit={vi.fn()}/>);
+  expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
+  rerender(<OwnVisitDutyPanel key="revision" view={{...view,current}} submit={vi.fn()}/>);
+  expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
+  expect(time(1,'開始').value).toBe('09:00:01');
+  rerender(<OwnVisitDutyPanel key="empty" view={{...view,source:{...source,intervals:[]}}} submit={vi.fn()}/>);
+  expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
+  expect(time(1,'開始').value).toBe('');
+ });
+});
