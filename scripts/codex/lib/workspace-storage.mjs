@@ -140,6 +140,8 @@ export async function inventoryWorkspaceStorage({ worktrees, inspectGit, activit
     if (row.kind !== 'directory' || shared) reasons.push('shared-link-or-unknown');
     if (!row.size?.complete) reasons.push('size-incomplete');
     const { git, linkTarget, ...safe } = row;
+    // Deliberately omit these internal inspection fields from the report.
+    void git; void linkTarget;
     return { ...safe, sameInventoryShared: shared, reasons, disposition: reasons.length ? 'preserve' : 'review-only',
       authorization: 'not-granted', resume: row.name === 'node_modules' ? 'verified-compatible-install-required'
         : 'regenerate-only-after-reviewing-evidence' };
