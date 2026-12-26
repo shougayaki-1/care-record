@@ -111,7 +111,14 @@ export const SnapshotHeldWithVerifiedNavigation: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
     await expect(screen.getByRole('navigation',{name:'この月の本人確認'})).toBeVisible();
-    await expect(screen.getByRole('link',{name:'この月を再読み込み'})).toBeVisible();
+    const refresh = screen.getByRole('button',{name:'この月を再読み込み'});
+    await expect(refresh).toBeVisible();
+    await expect(refresh).toHaveAttribute('type', 'submit');
+    const form = refresh.closest('form');
+    await expect(form).toHaveAttribute('method', 'get');
+    await expect(form).toHaveAttribute('action', '/app/attendance-v2/me');
+    await expect(form?.querySelector('input[name="month"]')).toHaveValue(month.month);
+    await expect(screen.queryByRole('link',{name:'この月を再読み込み'})).not.toBeInTheDocument();
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
   },
 };
