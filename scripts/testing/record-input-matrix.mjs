@@ -162,7 +162,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(JSON.stringify(report, null, 2));
     if (report.status === 'hold') process.exitCode = 2;
   } catch {
-    console.error('Invalid synthetic record-input evidence. See docs/audits/record-input-baseline.md.');
+    console.error('Invalid synthetic record-input evidence. See docs/audits/record-input-matrix.md.');
     process.exitCode = 1;
   }
 }
