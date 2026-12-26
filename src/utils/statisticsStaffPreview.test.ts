@@ -272,3 +272,44 @@ describe('staff ID statistics preview', () => {
   });
 
 });
+
+describe('#279 JST month padding in the staff ID preview', () => {
+  const before = { start_at: '2026-11-30T14:00:00Z', end_at: '2026-11-30T15:00:00Z' };
+  const after = { start_at: '2027-01-01T00:00:00+09:00', end_at: '2027-01-01T01:00:00+09:00' };
+  const report = (id: string, range: typeof before) => ({
+    ...makeReport(id, 'staff-a'), ...range, report_values: [{ data: { service_time: 0.75, travel_time: 0.25 } }],
+  });
+  const internal = (id: string, range: typeof before) => ({
+    ...range, id, title: '合成の内勤', work_hours: 1, status: 'remanded', staff_id: 'staff-a', staffs: { name: '同名' },
+  });
+
+  it('excludes both adjacent days even for explicit hours, preserving legacy and client output', () => {
+    const input = {
+      ...emptyInput,
+      rawReports: [report('previous-report', before), report('next-report', after)],
+      internalWorkRecords: [internal('previous-internal', before), internal('next-internal', after)],
+    };
+    const legacy = aggregateStatisticsForDisplay(input);
+    const trial = preview(input);
+    expect(trial.byStaff.data).toEqual(preview(emptyInput).byStaff.data);
+    expect(trial.byClient).toEqual(legacy.byClient);
+    expect(legacy.byStaff.data.rows).toMatchObject([{ actualHours: 4, statusCounts: { pending: 2, remanded: 2 } }]);
+    const { rows, premiumComparisonPerStaff } = legacy.byStaff.data;
+    expect(buildStatisticsCsv(rows, premiumComparisonPerStaff, [], 0)).toContain('"同名",0.00,4.00,1.50,0.50,2.00,4.00,2,2');
+  });
+
+  it('keeps overlapping explicit hours and counts only in-scope details and statuses', () => {
+    const first = { ...before, end_at: '2026-12-01T00:00:01+09:00' };
+    const last = { ...after, start_at: '2026-12-31T14:59:59Z' };
+    const trial = preview({
+      ...emptyInput,
+      rawReports: [report('previous-report', before), report('first', first), report('last', last)],
+      internalWorkRecords: [internal('first', first), internal('last', last), internal('next-internal', after)],
+    }).byStaff.data;
+    expect(trial.rows).toMatchObject([{
+      actualHours: 4, internalHours: 2, serviceHours: 1.5, travelHours: 0.5, statusCounts: { pending: 2, remanded: 2 },
+    }]);
+    expect(trial.detailItemsPerStaff['staff:staff-a'].map(item => item.id))
+      .toEqual(['actual-first-0', 'actual-last-0', 'internal-first', 'internal-last']);
+  });
+});

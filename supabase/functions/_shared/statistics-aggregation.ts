@@ -542,7 +542,18 @@ export function aggregateByTab({
       }
     });
 
+    // Fetches include a day on both sides. Explicit hours bypass duration
+    // clipping, so exclude disjoint ranges before creating preview staff rows.
+    // Do not prorate declared quantities or change the legacy/CSV aggregates.
+    const outsidePreviewMonth = (record: { start_at: string; end_at: string }) => {
+      if (!staffIdentityPreview || targetTabIndex !== 0) return false;
+      const start = Date.parse(record.start_at);
+      const end = Date.parse(record.end_at);
+      return start < end && (end <= monthStart.getTime() || start >= monthEnd.getTime());
+    };
+
     rawReports.forEach((report) => {
+      if (outsidePreviewMonth(report)) return;
       const dataObj = report.report_values?.[0]?.data ?? null;
       const { serviceHours, travelHours, totalHours: actualHours } = getReportHours(
         dataObj,
@@ -619,6 +630,7 @@ export function aggregateByTab({
 
     if (targetTabIndex === 0) {
       internalWorkRecords.forEach((record) => {
+        if (outsidePreviewMonth(record)) return;
         const group = staffIdentityPreview
           ? byVerifiedStaff('internal', record.staff_id, record.staffs?.name)
           : byName(record.staffs?.name || '未設定(スタッフ名なし)');
