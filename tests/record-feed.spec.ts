@@ -106,9 +106,17 @@ test('通常・内勤・AI承認の保存結果が重複なく本人の履歴へ
     await route.continue();
   });
   await review.getByRole('button', { name: '内容を確認して承認', exact: true }).click();
-  await expect(review.getByRole('alert').filter({ hasText: '承認に失敗しました。入力内容は保持しています。もう一度承認してください。' })).toBeVisible();
+  await expect(review.getByRole('alert').filter({
+    hasText: '承認結果を確認できませんでした。入力内容は保持しています。再承認の前に、提供記録一覧で承認済みか確認してください。',
+  })).toBeVisible();
   await expect(review).toBeVisible();
   await expect(review.getByRole('combobox', { name: '交通手段' })).toHaveText('交通費なし');
+  // The browser cannot infer whether an interrupted approval committed. In
+  // this fixture we deliberately aborted before delivery. Verify that before retrying.
+  const beforeRetry = await admin.from('ai_import_provenance').select('report_id').eq('candidate_id', candidate!.id);
+  expect(beforeRetry.error).toBeNull();
+  expect(beforeRetry.data).toEqual([]);
+  expect(approvals).toBe(1);
   await review.getByRole('button', { name: '内容を確認して承認', exact: true }).click();
   await expect(review).toBeHidden();
   expect(approvals).toBe(2);
