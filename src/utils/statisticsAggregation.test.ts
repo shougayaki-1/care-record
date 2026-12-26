@@ -224,6 +224,17 @@ describe('buildShiftVarianceRows', () => {
     expect(compare([named('b'), null], [named('a'), null])).toBe(false);
     expect(compare([named('b')], [named('a'), null])).toBe(false);
     expect(compare([{ name: '別名' }, null])).toBe(true);
+
+    const a = { id: 'a', name: '甲' };
+    const b = { id: 'b', name: '乙' };
+    expect(compare([a, null], [a, b])).toBe(false);
+    expect(compare([a, { id: 'b', name: '' }], [a, b])).toBe(false);
+    expect(compare([a, b], [a, null])).toBe(false);
+    expect(compare([a, b], [a, { id: 'b', name: ' ' }])).toBe(false);
+    expect(compare([{ ...a, name: '改名前' }, null], [a, b])).toBe(false);
+    expect(compare([b, null], [a])).toBe(true);
+    expect(compare([{ name: '乙' }], [a])).toBe(true);
+    expect(compare([{ name: '甲' }], [a])).toBe(false);
   });
 
   it('uses the same eligible whole-shift reports for hours and actual display', () => {

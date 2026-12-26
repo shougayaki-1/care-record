@@ -263,27 +263,36 @@ function staffAssignmentsDiffer(
   plannedNames: string[],
   actualNames: string[],
 ): boolean {
-  const visibleId = (id?: string, name?: string) =>
-    hasVisibleStaffName(name) && id && id.trim() === id ? id : null;
+  const hasId = (id?: string): id is string => Boolean(id && id.trim() === id);
   const planned = new Set<string>();
+  let plannedIdsComplete = Boolean(plannedLinks?.length);
   for (const link of plannedLinks ?? []) {
-    const id = visibleId(link.staff_id, ('staffs' in link ? link.staffs : link.staff)?.name);
-    if (!id) return namesDiffer(plannedNames, actualNames);
-    planned.add(id);
+    const name = ('staffs' in link ? link.staffs : link.staff)?.name;
+    // Withheld assignments cannot prove either an absent or an extra assignee.
+    if (!hasVisibleStaffName(name)) return false;
+    if (hasId(link.staff_id)) planned.add(link.staff_id);
+    else plannedIdsComplete = false;
   }
-  if (!planned.size || !actualLinks?.length) return namesDiffer(plannedNames, actualNames);
+  if (!actualLinks?.length) return namesDiffer(plannedNames, actualNames);
 
-  // A visible extra assignee proves a mismatch even if another join is
-  // withheld. Missing assignees can only be proved with both sets complete.
   const actual = new Set<string>();
-  let complete = true;
+  let withheld = false;
+  let compareNames = false;
   for (const { staff } of actualLinks) {
-    const id = visibleId(staff?.id, staff?.name);
-    if (!id) complete = false;
-    else if (!planned.has(id)) return true;
-    else actual.add(id);
+    if (!staff || !hasVisibleStaffName(staff.name)) {
+      withheld = true;
+    } else if (plannedIdsComplete && hasId(staff.id)) {
+      if (!planned.has(staff.id)) return true;
+      actual.add(staff.id);
+    } else {
+      if (!plannedNames.includes(staff.name)) return true;
+      compareNames = true;
+    }
   }
-  return complete ? planned.size !== actual.size : namesDiffer(plannedNames, actualNames);
+  // A missing name may belong to any planned worker. Only positive evidence
+  // of an extra assignee survives a partial read, never a shorter list alone.
+  if (withheld) return false;
+  return compareNames ? namesDiffer(plannedNames, actualNames) : planned.size !== actual.size;
 }
 
 type StatisticsGroup = { key: string; name: string; identity?: 'resolved' | 'unresolved' };
