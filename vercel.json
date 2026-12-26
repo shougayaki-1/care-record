@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-311-history-proof": false,
       "codex/issue-298-punch-range-review": false,
       "codex/issue-299-returned-leave": false,
       "codex/issue-307-activity-summary": false,
