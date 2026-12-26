@@ -22,6 +22,9 @@ const fixture = vi.hoisted(() => ({
   confirm: vi.fn(),
   toast: vi.fn(),
   save: vi.fn(),
+  transition: vi.fn(),
+  status: "draft",
+  reportError: null as {code: string; message: string} | null,
   suggestShifts: vi.fn(),
   provenance: vi.fn(),
   provenanceEq: vi.fn(),
@@ -50,6 +53,7 @@ vi.mock('@/app/actions/reports', () => ({
   saveReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: { revision: 1 } }),
   discardReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: {} }),
   saveReport: fixture.save,
+  transitionReports: fixture.transition,
 }));
 vi.mock('@/app/actions/reportShifts', () => ({
   getLinkedShifts: vi.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -64,7 +68,7 @@ vi.mock('@/lib/supabase', () => ({
         staffs: [{ id: 'staff-fixture', name: '合成担当者', user_id: 'user-fixture' }],
         service_types: [], staff_roles: [], assignments: [],
         reports: {
-          id: 'record-fixture', status: 'draft', current_version: 2,
+          id: 'record-fixture', status: fixture.status, current_version: 2,
           start_at: START_UTC, end_at: STANDARD_END_UTC,
         },
         report_values: { data: {
@@ -77,7 +81,8 @@ vi.mock('@/lib/supabase', () => ({
       if (!(table in rows)) throw new Error(`Unexpected data source in the unit fixture: ${table}`);
       const response = table === 'ai_import_provenance'
         ? fixture.provenance() as Promise<{ data: unknown; error: unknown }>
-        : Promise.resolve({ data: rows[table], error: null });
+        : table === "reports" && fixture.reportError ? Promise.resolve({ data: null, error: fixture.reportError })
+          : Promise.resolve({ data: rows[table], error: null });
       const query = {
         select: () => query, eq: (...args: unknown[]) => {
           if (table === 'ai_import_provenance') fixture.provenanceEq(...args);
@@ -94,6 +99,8 @@ import RecordPage from './page';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.status = "draft";
+  fixture.reportError = null;
   fixture.confirm.mockResolvedValue(true);
   fixture.provenance.mockReset().mockResolvedValue({ data: null, error: null });
   fixture.save.mockResolvedValue({
@@ -208,4 +215,41 @@ describe('AI provenance is an optional record notice', () => {
     expect(fixture.confirm).toHaveBeenCalledTimes(1);
     expect(fixture.save).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('approval response recovery on the record form', () => {
+  it('hides stale form actions after a lost approval response and shows a fresh approved record without re-sending', async () => {
+    fixture.status = 'pending';
+    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+    await screen.findByText(/同じ操作を再送せず/);
+    expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '変更を保存' })).toBeNull();
+    fixture.status = 'approved';
+    fireEvent.click(screen.getByRole('button', { name: '現在の記録を確認' }));
+    await screen.findByText(/最新の記録を読み込みました/);
+    expect(screen.getByRole('button', { name: '承認取消' })).toBeTruthy();
+    expect(fixture.transition).toHaveBeenCalledOnce();
+    expect(fixture.router.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '元の一覧へ戻る' }));
+    expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
+  });
+  it.each([['PGRST301', true], ['PGRST302', true], ['42501', false]] as const)
+  ('shows safe recovery for raw readback access error %s', async (code, expired) => {
+    fixture.status = 'pending';
+    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+    await screen.findByText(/同じ操作を再送せず/);
+    fixture.reportError = { code, message: 'private provider detail' };
+    fireEvent.click(screen.getByRole('button', { name: '現在の記録を確認' }));
+    await screen.findByText(expired ? /セッションを確認できません/ : /権限がありません/);
+    expect(Boolean(screen.queryByRole('button', { name: 'ログアウトしてやり直す' }))).toBe(expired);
+    expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+    expect(screen.queryByText(/private provider detail/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+    expect(fixture.transition).toHaveBeenCalledOnce();
+  });
+
 });
