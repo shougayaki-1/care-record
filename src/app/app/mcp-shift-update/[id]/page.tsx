@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, PageBody, PageLayout } from '@/components/ui';
 import { confirmMcpShiftUpdate, getMcpShiftUpdateReview } from '@/app/actions/mcpShiftUpdateReview';
+import { shiftReferenceName } from '@/lib/mcpShiftUpdateReference';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
 async function readReview(id: string) { return readActionResult(getMcpShiftUpdateReview(id)); }
@@ -19,7 +20,7 @@ function ShiftDetails({ title, start, end, segments, references }: {
   references: Pending['references'];
 }) {
   const nameOf = (items: Array<{ id: string; name: string | null }>, value?: string | null) =>
-    value ? items.find(item => item.id === value)?.name ?? '確認できません' : '未設定';
+    value ? shiftReferenceName(items, value) ?? '確認できません' : '未設定';
   return <Box component="section" aria-label={title}>
     <Typography variant="h6">{title}</Typography>
     <Typography>開始: {dateTime(start)}／終了: {dateTime(end)}（日本時間）</Typography>
@@ -56,7 +57,7 @@ function ReviewContent({ id }: { id: string }) {
   const identitiesKnown = review?.status === 'confirmation_required' && (() => {
     const refs = review.references;
     const known = (items: Array<{ id: string; name: string | null }>, value: string) =>
-      items.some(item => item.id === value && Boolean(item.name));
+      Boolean(shiftReferenceName(items, value));
     const segments = [...review.before.segments, ...review.proposal.segments];
     return Boolean(refs.organization.name && refs.client.name)
       && review.before.staffs.every(item => known(refs.staffs, item.staff_id))
@@ -72,7 +73,7 @@ function ReviewContent({ id }: { id: string }) {
       <Typography>利用者: {review.references.client.name ?? '確認できません'}</Typography>
       <Typography>変更前のシフト名: {review.before.title ?? '未設定'}</Typography>
       <ShiftDetails title="変更前" start={review.before.start_at} end={review.before.end_at} segments={review.before.segments} references={review.references} />
-      {review.before.staffs.length > 0 && <Typography>変更前の担当: {review.before.staffs.map(item => review.references.staffs.find(person => person.id === item.staff_id)?.name ?? '確認できません').join('、')}</Typography>}
+      {review.before.staffs.length > 0 && <Typography>変更前の担当: {review.before.staffs.map(item => shiftReferenceName(review.references.staffs, item.staff_id) ?? '確認できません').join('、')}</Typography>}
       <ShiftDetails title="変更後" start={review.proposal.start_at} end={review.proposal.end_at} segments={review.proposal.segments} references={review.references} />
       {review.before.segments.some(segment => segment.source_pattern_segment_id) && <Alert severity="warning">変更すると、サービス区間と元のパターンとの関連は解除されます。</Alert>}
       <Typography>確認期限: {dateTime(review.expires_at)}（日本時間）</Typography>

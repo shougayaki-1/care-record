@@ -7,14 +7,14 @@ const mocks = vi.hoisted(() => ({ review: vi.fn(), confirm: vi.fn() }));
 vi.mock('@/app/actions/mcpShiftUpdateReview', () => ({ getMcpShiftUpdateReview: mocks.review, confirmMcpShiftUpdate: mocks.confirm }));
 import McpShiftUpdatePage from './page';
 
-const staffId = '10000000-0000-4000-8000-000000000002';
-const roleId = '10000000-0000-4000-8000-000000000003';
-const serviceId = '10000000-0000-4000-8000-000000000004';
+const staffId = 'abc00000-0000-4000-8000-000000000002';
+const roleId = 'abc00000-0000-4000-8000-000000000003';
+const serviceId = 'abc00000-0000-4000-8000-000000000004';
 const pending = {
   status: 'confirmation_required', expires_at: '2026-11-01T05:00:00Z',
   before: { title: '元のシフト名', start_at: '2026-11-01T00:00:00Z', end_at: '2026-11-01T01:00:00Z', staffs: [{ staff_id: staffId }],
     segments: [{ id: 'segment', start_at: '2026-11-01T00:00:00Z', end_at: '2026-11-01T01:00:00Z', service_type_id: serviceId, source_pattern_segment_id: 'pattern', staffs: [{ staff_id: staffId, staff_role_id: roleId }] }] },
-  proposal: { start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', segments: [{ start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', service_type_id: serviceId, staffs: [{ staff_id: staffId, staff_role_id: roleId }] }] },
+  proposal: { start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', segments: [{ start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', service_type_id: serviceId.toUpperCase(), staffs: [{ staff_id: staffId.toUpperCase(), staff_role_id: roleId.toUpperCase() }] }] },
   references: { organization: { name: '事業所 A' }, client: { name: '利用者 A' }, staffs: [{ id: staffId, name: '担当 A' }], staff_roles: [{ id: roleId, name: '役割 A' }], service_types: [{ id: serviceId, name: 'サービス A' }] },
 };
 async function renderPage() { await act(async () => { render(<Suspense fallback={<div>読込中</div>}><McpShiftUpdatePage params={Promise.resolve({ id: 'proposal' })} /></Suspense>); }); }
@@ -75,4 +75,12 @@ it('does not allow confirmation if an identity is absent from the fixed referenc
   expect(await screen.findByText(/対象の名前を確認できないため/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'この内容でシフトを変更' })).toBeNull();
   expect(mocks.confirm).not.toHaveBeenCalled();
+});
+
+it('blocks confirmation when two references represent the same UUID', async () => {
+  const staffs = [...pending.references.staffs, { id: staffId.toUpperCase(), name: '担当 B' }];
+  mocks.review.mockResolvedValue({ ok: true, data: { ...pending, references: { ...pending.references, staffs } } });
+  await renderPage();
+  expect(await screen.findByText(/対象の名前を確認できないため/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'この内容でシフトを変更' })).toBeNull();
 });
