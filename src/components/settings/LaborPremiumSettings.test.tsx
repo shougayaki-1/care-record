@@ -58,6 +58,39 @@ beforeEach(() => {
   mocks.create.mockResolvedValue({ ok: true, data: undefined });
 });
 
+describe('従来集計の用途表示', () => {
+  const purpose = '従来の統計・予実管理で使う設定です。正式な勤務規則の承認や勤怠・給与の確定は行いません。';
+
+  it.each(['table', 'card'] as const)('明示された用途と値を %s から確認でき、通常の編集操作を増やさない', async layout => {
+    const dialog = await openEditor(overtime, layout);
+    expect(screen.getByRole('dialog', { name: '従来集計用の割り増し種別を編集', description: purpose })).toBeTruthy();
+    expect(dialog.getByLabelText('従来集計に変形労働時間制の設定を適用')).toBeTruthy();
+    change(dialog, '種別名', '更新');
+    save(dialog);
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledExactlyOnceWith('org', 'overtime', { name: '更新' }));
+  });
+
+  it('追加画面も同じ用途を読み上げ、確認のための追加操作を要求しない', async () => {
+    render(<LaborPremiumSettings orgId="org" initialLaborPremiumTypes={[]} />);
+    expect(screen.getAllByText('従来集計用の割り増し設定はありません。')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '種別を追加' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '従来集計用の割り増し種別を追加', description: purpose }));
+    change(dialog, '種別名', '試験種別');
+    fireEvent.click(dialog.getByRole('button', { name: '追加' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+  });
+
+  it('読取失敗を空の設定とは表現せず、従来の再ログイン案内を維持する', async () => {
+    mocks.get.mockResolvedValue({ ok: false, error: { code: 'SESSION_EXPIRED', message: '再ログインしてください。' } });
+    render(<LaborPremiumSettings orgId="org" />);
+    await screen.findByRole('button', { name: 'ログアウトしてやり直す' });
+    expect(screen.queryByText('従来集計用の割り増し設定はありません。')).toBeNull();
+    expect(screen.queryByRole('button', { name: '種別を追加' })).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('勤務ルール設定の編集', () => {
   it.each(['table', 'card'] as const)('%sから名称だけ変更しても小数の率と未設定の閾値を送らない', async (layout) => {
     const dialog = await openEditor(overtime, layout);
@@ -123,7 +156,7 @@ describe('勤務ルール設定の編集', () => {
 
   it('未設定の変形労働時間制を有効にした場合だけ初期設定を保存する', async () => {
     const dialog = await openEditor();
-    fireEvent.click(dialog.getByLabelText('変形労働時間制を適用'));
+    fireEvent.click(dialog.getByLabelText('従来集計に変形労働時間制の設定を適用'));
     save(dialog);
 
     await waitFor(() => expect(mocks.update).toHaveBeenCalledExactlyOnceWith('org', 'overtime', {
@@ -141,7 +174,7 @@ describe('勤務ルール設定の編集', () => {
       variable_overtime_period: 'week',
       variable_overtime_threshold_hours: 36,
     });
-    fireEvent.click(dialog.getByLabelText('変形労働時間制を適用'));
+    fireEvent.click(dialog.getByLabelText('従来集計に変形労働時間制の設定を適用'));
     save(dialog);
 
     await waitFor(() => expect(mocks.update).toHaveBeenCalledExactlyOnceWith('org', 'overtime', { variable_working_hours_enabled: false }));

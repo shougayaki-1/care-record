@@ -3,14 +3,17 @@
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  Box, Stack, Chip, CircularProgress, Alert,
+  Box, Stack, Chip, CircularProgress, Alert, Typography,
   Table, TableBody, TableCell, TableHead, TableRow,
 } from '@/components/ui/mui';
 import { AppButton, AppDialog, AppTextField, NumberField, SelectField, SwitchField } from '@/components/ui';
 import { getLaborPremiumTypes, updateLaborPremiumType, createLaborPremiumType, disableLaborPremiumType } from '@/app/actions/laborPremium';
 import type { LaborPremiumType } from '@/utils/laborPremium';
+
+const RULE_PURPOSE_NOTICE = '従来の統計・予実管理で使う設定です。正式な勤務規則の承認や勤怠・給与の確定は行いません。';
+const NO_LEGACY_RULES = '従来集計用の割り増し設定はありません。';
 
 type PremiumRow = LaborPremiumType & { display_order: number };
 
@@ -123,6 +126,8 @@ export default function LaborPremiumSettings({
   orgId: string;
   initialLaborPremiumTypes?: LaborPremiumType[];
 }) {
+  const editPurposeId = useId();
+  const addPurposeId = useId();
   const [rows, setRows] = useState<PremiumRow[]>((initialLaborPremiumTypes as PremiumRow[]) ?? []);
   const [loading, setLoading] = useState(initialLaborPremiumTypes === undefined);
   const [error, setError] = useState<string | null>(null);
@@ -309,7 +314,7 @@ export default function LaborPremiumSettings({
           </TableHead>
           <TableBody>
             {rows.length === 0 ? (
-              <TableRow><TableCell colSpan={6} align="center">設定なし</TableCell></TableRow>
+              <TableRow><TableCell colSpan={6} align="center">{NO_LEGACY_RULES}</TableCell></TableRow>
             ) : (
               rows.map((row) => (
                 <TableRow key={row.id}>
@@ -342,7 +347,7 @@ export default function LaborPremiumSettings({
 
       <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' } }}>
         {rows.length === 0 ? (
-          <Box sx={{ py: 3, textAlign: 'center', color: 'text.secondary' }}>設定なし</Box>
+          <Box sx={{ py: 3, textAlign: 'center', color: 'text.secondary' }}>{NO_LEGACY_RULES}</Box>
         ) : (
           rows.map((row) => (
             <Box
@@ -392,7 +397,8 @@ export default function LaborPremiumSettings({
         onClose={() => closeSaveDialog(() => setEditOpen(false))}
         actionsSx={saveError ? { flexWrap: 'wrap' } : undefined}
         maxWidth="xs"
-        title="割り増し種別を編集"
+        title="従来集計用の割り増し種別を編集"
+        aria-describedby={editPurposeId}
         actions={(
           <>
             {saveErrorAlert}
@@ -404,6 +410,7 @@ export default function LaborPremiumSettings({
         )}
       >
           <Stack spacing={2} mt={1}>
+            <Typography id={editPurposeId} variant="body2" color="text.secondary">{RULE_PURPOSE_NOTICE}</Typography>
             {editError && <Alert severity="error">{editError}</Alert>}
             <AppTextField
               label="種別名"
@@ -463,7 +470,7 @@ export default function LaborPremiumSettings({
                       } : {}),
                     }));
                   }}
-                  label="変形労働時間制を適用"
+                  label="従来集計に変形労働時間制の設定を適用"
                 />
                 {editState.variable_working_hours_enabled ? (
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -517,7 +524,8 @@ export default function LaborPremiumSettings({
         onClose={() => closeSaveDialog(() => setAddOpen(false))}
         actionsSx={saveError ? { flexWrap: 'wrap' } : undefined}
         maxWidth="xs"
-        title="割り増し種別を追加"
+        title="従来集計用の割り増し種別を追加"
+        aria-describedby={addPurposeId}
         actions={(
           <>
             {saveErrorAlert}
@@ -529,6 +537,7 @@ export default function LaborPremiumSettings({
         )}
       >
           <Stack spacing={2} mt={1}>
+            <Typography id={addPurposeId} variant="body2" color="text.secondary">{RULE_PURPOSE_NOTICE}</Typography>
             <AppTextField
               label="種別名"
               value={addState.name}
