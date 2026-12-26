@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createPunchSyncLedger, reconcilePunchSync } from '../punch-sync/offlinePunchReconciliation';
+import { queueCardAssistedPunch as queue, queueSharedTerminalPunch } from '../punch-sync/queueSharedTerminalPunch';
 import { confirmCardAssistedAction as confirm } from './cardEvidence';
 import { createSharedTerminalConfirmationState } from './manualConfirmation';
 
@@ -30,15 +31,21 @@ describe('synthetic card-assisted manual confirmation (#309)', () => {
       .toEqual({ status: 'held', reason: 'duplicate_action', state: first.state });
   });
 
+  const queueScope = { workspaceId: scope.workspaceRef, workerId: assignment.workerRef };
+  const pair = { terminal: initial, ledger: createPunchSyncLedger(queueScope) };
+  const punch = { eventId: request.actionRef, kind: request.kind, occurredAtMs: request.occurredAtMs };
+
   it('keeps one 09:00 event after an uncertain response and a retry at 10:00 in the #297 ledger (X09)', () => {
-    const confirmed = confirm(initial, request, terminal, manual, read, current);
-    if (confirmed.status !== 'candidate') throw new Error('Expected a candidate');
-    const queueScope = { workspaceId: scope.workspaceRef, workerId: assignment.workerRef };
-    const { actionRef: eventId, kind, occurredAtMs } = confirmed.action;
-    const punch = { eventId, kind, occurredAtMs };
-    const queued = reconcilePunchSync(createPunchSyncLedger(queueScope), { scope: queueScope, action: 'enqueue', punch });
+    const queued = queue(pair, request, terminal, manual, read, current);
+    expect(queued.status).toBe('queued');
+    expect(queued.state.terminal.lastSequence).toBe(1);
+    expect(queued.state.ledger.entries).toEqual([{ punch, phase: 'queued', attempt: 0 }]);
+    const duplicate = queue(queued.state, request, terminal, manual, read, current);
+    expect(duplicate.status).toBe('held');
+    expect(duplicate.state).toBe(queued.state);
+    const { eventId } = punch;
     const begin = { scope: queueScope, action: 'begin_attempt', eventId } as const;
-    const first = reconcilePunchSync(queued.ledger, { ...begin, expectedAttempt: 0 });
+    const first = reconcilePunchSync(queued.state.ledger, { ...begin, expectedAttempt: 0 });
     const uncertain = reconcilePunchSync(first.ledger, {
       scope: queueScope, action: 'mark_failed', eventId, attempt: 1, outcome: 'uncertain',
     });
@@ -51,6 +58,54 @@ describe('synthetic card-assisted manual confirmation (#309)', () => {
       punch: { eventId: request.actionRef, kind: request.kind, occurredAtMs: request.occurredAtMs },
       phase: 'acknowledged', attempt: 2, receipt: { originalRecordId: 'record-1', syncedAtMs, clockReview: null },
     }]);
+  });
+
+  it.each(['manual', 'card'])('holds the same action when switching from %s to the other entry point', first => {
+    const fromManual = (state: typeof pair) => queueSharedTerminalPunch(state, request, terminal, manual);
+    const fromCard = (state: typeof pair) => queue(state, request, terminal, manual, read, current);
+    const [accept, repeat] = first === 'manual' ? [fromManual, fromCard] : [fromCard, fromManual];
+    const queued = accept(pair);
+    expect(queued.status).toBe('queued');
+    const duplicate = repeat(queued.state);
+    expect(duplicate.status).toBe('held');
+    expect(duplicate.state).toBe(queued.state);
+    expect(duplicate.state.terminal.lastSequence).toBe(1);
+    expect(duplicate.state.ledger.entries).toEqual([{ punch, phase: 'queued', attempt: 0 }]);
+  });
+
+  it('keeps both positions on missing, mismatched or revoked evidence without switching to manual mode', () => {
+    for (const result of [
+      queue(pair, request, terminal, null, read, current),
+      queue(pair, request, terminal, manual, null, current),
+      queue(pair, request, terminal, manual, read, null),
+      queue(pair, request, terminal, manual, read, { status: 'revoked' }),
+      queue(pair, request, terminal, manual, read, { ...current, issueGeneration: 'issue-2' }),
+      queue(pair, request, terminal, manual, { ...read, workspaceRef: 'other' }, current),
+      queue(pair, request, terminal, manual, read, { ...current, assignment: { ...assignment, workerRef: 'other' } }),
+      queue(pair, request, { ...terminal, terminalGeneration: 'old' }, manual, read, current),
+    ]) {
+      expect(result.status).toBe('held');
+      expect(result.state).toBe(pair);
+    }
+    const failed = queue(pair, request, terminal, manual, { status: 'reader_unavailable' }, null);
+    expect(failed).toEqual({ status: 'fallback', method: 'ordinary_attendance', state: pair });
+    expect(failed.state).toBe(pair);
+  });
+
+  it('does not consume a valid card action if the queue belongs elsewhere or the event ID already exists', () => {
+    for (const ledger of [
+      createPunchSyncLedger({ ...queueScope, workspaceId: 'other' }),
+      createPunchSyncLedger({ ...queueScope, workerId: 'other' }),
+      ...[0, 1].map(offset => reconcilePunchSync(pair.ledger, {
+        scope: queueScope, action: 'enqueue', punch: { ...punch, occurredAtMs: punch.occurredAtMs + offset },
+      }).ledger),
+    ]) {
+      const state = { terminal: initial, ledger };
+      const result = queue(state, request, terminal, manual, read, current);
+      expect(result.status).toBe('held');
+      expect(result.state).toBe(state);
+      expect(result.state.terminal.lastSequence).toBe(0);
+    }
   });
 
   it.each(['lost', 'revoked', 'unverified'] as const)('holds a %s issue without consuming the action', status => {
