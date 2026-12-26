@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { SelfApplicationList } from './SelfApplicationList';
 
 import { Alert, Box, Card, CardContent, Stack, Typography } from '@/components/ui/mui';
 
@@ -133,10 +134,12 @@ export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) 
             <CardContent>
               <Typography component="h3" variant="h6" id={`${id}-applications`}>申請状況・対応期限</Typography>
               {view.applications.length ? (
-                <Stack component="ul" spacing={2} sx={{ my: 1, pl: 3 }}>
-                  {view.applications.map(application => {
+                <SelfApplicationList key={view.period.startDate + '/' + view.snapshotAt}
+                  rows={view.applications.map(application => {
                     const sync = applicationSync(application, view.attendance);
-                    return (
+                    const leaveDueAt = application.kind === 'leave' && application.status === 'returned'
+                      ? application.responseDueAt : undefined;
+                    return { leaveDueAt, item: (
                       <Box component="li" key={application.key} sx={{ overflowWrap: 'anywhere' }}>
                         <Typography>{applicationName[application.kind]}：{applicationStatus[application.status]}</Typography>
                         <Typography variant="body2">申請日時：<Timestamp iso={application.submittedAt} /></Typography>
@@ -147,9 +150,8 @@ export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) 
                         )}
                         {sync && <Typography variant="body2">{sync}</Typography>}
                       </Box>
-                    );
-                  })}
-                </Stack>
+                    ) };
+                  })} />
               ) : <Typography>表示する申請はありません。</Typography>}
             </CardContent>
           </Card>
