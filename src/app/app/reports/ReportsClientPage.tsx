@@ -1,7 +1,7 @@
 'use client';
 import { ActionResultError, getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { needsTransitionReadback, transitionFailure, transitionRecoveryMessage, transitionReadAccessError } from '@/utils/reportTransitionRecovery';
+import { needsTransitionReadback, readTransitionReceipt, transitionFailure, transitionRecoveryMessage, transitionReadAccessError } from '@/utils/reportTransitionRecovery';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
@@ -374,7 +374,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
         else {
           transitionEntry = claimTransition(selected, requestFilters);
           if (!transitionEntry) throw new DOMException("Pending transition", "AbortError");
-          await readActionResult(transitionReports(organizationId, [...selected], action));
+          await readTransitionReceipt(transitionReports(organizationId, [...selected], action), selected);
         }
       });
       // Our successful action intentionally refreshes/invalidate the result
