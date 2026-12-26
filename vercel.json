@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-ui-audit-wave6-20261226": false,
       "codex/issue-314-ambiguous-names": false,
       "codex/issue-309-card-evidence": false,
       "codex/issue-294-schedule-action-recovery": false,
