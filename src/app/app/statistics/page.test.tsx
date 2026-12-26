@@ -281,11 +281,11 @@ describe('statistics CSV UI snapshot', () => {
             const names = await screen.findAllByText(`同名（同名 ${index + 1}）`);
             expect(names).toHaveLength(2); // Both table and compact card.
             const cell = names.find(node => node.closest('td'))!.closest('td')!;
-            fireEvent.click(within(cell).getByRole('button', { name: '担当明細を開く' }));
-            const detailLinks = await screen.findAllByRole('link', { name: '実績作成' });
+            fireEvent.click(within(cell).getByRole('button', { name: `担当明細を開く：同名（同名 ${index + 1}）` }));
+            const detailLinks = await screen.findAllByRole('link', { name: /^実績作成：/ });
             expect(detailLinks.some(link => link.getAttribute('href') === `/app/record/client?shiftId=shift&segmentId=${segment}`)).toBe(true);
-            fireEvent.click(within(cell).getByRole('button', { name: '担当明細を閉じる' }));
-            await waitFor(() => expect(screen.queryAllByRole('link', { name: '実績作成' })).toHaveLength(0));
+            fireEvent.click(within(cell).getByRole('button', { name: `担当明細を閉じる：同名（同名 ${index + 1}）` }));
+            await waitFor(() => expect(screen.queryAllByRole('link', { name: /^実績作成：/ })).toHaveLength(0));
         }
 
         fireEvent.click(toggle);
