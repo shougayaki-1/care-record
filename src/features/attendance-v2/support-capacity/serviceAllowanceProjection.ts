@@ -43,6 +43,19 @@ type RealizedVisit = VisitRef & Readonly<{
   providedSeconds: number | null;
   // Supplied allowance debit, not inferred from provision, claims, or remaining capacity.
   postedDebitSeconds: number | null;
+  // The same activity revision must cover verification across the complete set of visits.
+  // This proof is independent of a claim approval or a reason for non-billable time.
+  currentWorkRevision?: string | null;
+  verifiedWork?: Readonly<{
+    scope: AllowanceScope;
+    activityRevision: string;
+    visitId: string;
+    visitRevision: string;
+    workRevision: string;
+    providedSeconds: number;
+    ancillarySeconds: number;
+    intervals: 'verified_disjoint' | 'unresolved';
+  }> | null;
   currentReconciliation: ReconciliationPin | null;
   confirmedOfficeBurden: Readonly<{ base: ReconciliationPin; seconds: number }> | null;
 }>;
@@ -80,6 +93,10 @@ type Projection = Readonly<{
   posted: Measure<Headroom & { debitSeconds: number }>;
   forecast: Measure<Headroom & { estimatedAdditionalSeconds: number; projectedDebitSeconds: number }>;
   provided: Measure<number>;
+  approvedClaim: Measure<number>;
+  // Unclaimed provision does not identify a payer or justify an office burden.
+  unclaimedProvision: Measure<number>;
+  verifiedWork: Measure<number>;
   confirmedOfficeBurden: Measure<number>;
 }>;
 
@@ -89,7 +106,10 @@ function held(reason: HoldReason): Measure<never> {
 
 function holdAll(reason: HoldReason): Projection {
   const result = held(reason);
-  return { posted: result, forecast: result, provided: result, confirmedOfficeBurden: result };
+  return {
+    posted: result, forecast: result, provided: result, approvedClaim: result,
+    unclaimedProvision: result, verifiedWork: result, confirmedOfficeBurden: result,
+  };
 }
 
 function known<T>(value: T): Measure<T> {
@@ -134,14 +154,28 @@ function headroom(limit: number, used: number): Headroom {
   return { remainingSeconds: Math.max(0, limit - used), excessSeconds: Math.max(0, used - limit) };
 }
 
-function confirmedBurdenSeconds(visit: RealizedVisit): number | null {
+function verifiedWorkSeconds(visit: RealizedVisit): number | null {
+  const work = visit.verifiedWork;
+  if (!work || work.intervals !== 'verified_disjoint' || !sameScope(work.scope, visit.scope)
+      || work.activityRevision !== visit.activityRevision || work.visitId !== visit.visitId
+      || work.visitRevision !== visit.sourceRevision || !validKey(work.workRevision)
+      || work.workRevision !== visit.currentWorkRevision || work.providedSeconds !== visit.providedSeconds) return null;
+  return addSeconds(work.providedSeconds, work.ancillarySeconds);
+}
+
+function currentClaim(visit: RealizedVisit): ReconciliationPin | null {
   const current = visit.currentReconciliation;
-  const proof = visit.confirmedOfficeBurden;
-  if (current === null || proof === null || !sameScope(current.scope, visit.scope)
+  if (current === null || !sameScope(current.scope, visit.scope)
       || current.visitId !== visit.visitId || current.visitRevision !== visit.sourceRevision
       || ![current.reconciliationRevision, current.provisionRevision, current.claimRevision].every(validKey)
       || !validSeconds(visit.providedSeconds) || current.providedSeconds !== visit.providedSeconds
-      || !validSeconds(current.approvedClaimSeconds) || !validSeconds(proof.seconds)) return null;
+      || !validSeconds(current.approvedClaimSeconds)) return null;
+  return current;
+}
+
+function confirmedBurdenSeconds(visit: RealizedVisit, current: ReconciliationPin | null): number | null {
+  const proof = visit.confirmedOfficeBurden;
+  if (!current || !proof || !validSeconds(proof.seconds)) return null;
 
   const { base } = proof;
   if (!sameScope(base.scope, current.scope) || base.visitId !== current.visitId || base.visitRevision !== current.visitRevision
@@ -166,6 +200,9 @@ export function projectServiceAllowance(
   let postedSeconds: number | null = 0;
   let plannedSeconds: number | null = 0;
   let providedSeconds: number | null = 0;
+  let claimSeconds: number | null = 0;
+  let unclaimedSeconds: number | null = 0;
+  let workSeconds: number | null = 0;
   let burdenSeconds: number | null = 0;
 
   for (const visit of evidence.visits) {
@@ -187,7 +224,12 @@ export function projectServiceAllowance(
       case 'realized': {
         postedSeconds = addSeconds(postedSeconds, visit.postedDebitSeconds);
         providedSeconds = addSeconds(providedSeconds, visit.providedSeconds);
-        burdenSeconds = addSeconds(burdenSeconds, confirmedBurdenSeconds(visit));
+        const claim = currentClaim(visit);
+        claimSeconds = addSeconds(claimSeconds, claim?.approvedClaimSeconds ?? null);
+        // Validate each difference before addition: conflicting visits cannot cancel one another.
+        unclaimedSeconds = addSeconds(unclaimedSeconds, claim ? claim.providedSeconds - claim.approvedClaimSeconds : null);
+        workSeconds = addSeconds(workSeconds, verifiedWorkSeconds(visit));
+        burdenSeconds = addSeconds(burdenSeconds, confirmedBurdenSeconds(visit, claim));
         break;
       }
       default:
@@ -204,6 +246,9 @@ export function projectServiceAllowance(
       ? known({ estimatedAdditionalSeconds: plannedSeconds, projectedDebitSeconds, ...headroom(limit, projectedDebitSeconds) })
       : held('unknown_quantity'),
     provided: providedSeconds !== null ? known(providedSeconds) : held('unknown_quantity'),
+    approvedClaim: claimSeconds !== null ? known(claimSeconds) : held('unknown_quantity'),
+    unclaimedProvision: unclaimedSeconds !== null ? known(unclaimedSeconds) : held('unknown_quantity'),
+    verifiedWork: workSeconds !== null ? known(workSeconds) : held('unknown_quantity'),
     confirmedOfficeBurden: burdenSeconds !== null ? known(burdenSeconds) : held('unknown_quantity'),
   };
 }
