@@ -111,6 +111,7 @@
       "dots/issue-297-offline-punch-reconciliation": false,
       "dots/issue-292-synthetic-finalization": false,
       "dots/issue-291-synthetic-approval": false,
+      "codex/issue-290-actuals-visit-entry": false,
       "dots/issue-290-synthetic-reconciliation": false,
       "dots/care-record-integration-v2-foundation-20261222": false,
       "dots/issue-310-extended-regime-evidence": false,
