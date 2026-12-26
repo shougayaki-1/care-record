@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { SelfVerifiedActualsView } from './SelfVerifiedActualsView';
+import { resolveSelfAttendanceMonth } from '../selfAttendanceMonth';
+import { parseSelfVerifiedActuals, type SelfVerifiedDay } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+
+afterEach(cleanup);
+
+const month = resolveSelfAttendanceMonth('2026-12', new Date('2026-12-15T01:00:00Z'))!;
+const dateAt = (day: number) => `2026-12-${String(day).padStart(2, '0')}`;
+const snapshots: SelfVerifiedDay[] = [
+  { date: dateAt(1), state: 'verified-work', seconds: 8 * 3600 },
+  { date: dateAt(2), state: 'confirmed-nonwork', seconds: 0 },
+  { date: dateAt(3), state: 'pending', seconds: 6 * 3600, previousApprovedSeconds: 7 * 3600 + 21 * 60 },
+  { date: dateAt(4), state: 'remanded' },
+  { date: dateAt(5), state: 'unknown', reason: 'visit-only', verifiedVisits: [[3300, 6000]] },
+  { date: dateAt(6), state: 'unknown', reason: 'evidence-conflict' },
+  { date: dateAt(7), state: 'unknown', reason: 'source-unconfirmed' },
+  { date: dateAt(8), state: 'unknown', reason: 'source-not-connected' },
+  { date: dateAt(9), state: 'unknown', reason: 'identity-unconfirmed' },
+  { date: dateAt(10), state: 'unknown', reason: 'no-confirmed-evidence' },
+  { date: dateAt(11), state: 'unknown', reason: 'recheck-required' },
+];
+const days: SelfVerifiedDay[] = Array.from({ length: 31 }, (_, i): SelfVerifiedDay =>
+  snapshots[i] ?? (i < 15
+    ? { date: dateAt(i + 1), state: 'unknown', reason: 'no-confirmed-evidence' }
+    : { date: dateAt(i + 1), state: 'future' }));
+const result = parseSelfVerifiedActuals({
+  status: 'available', month: month.month, asOf: dateAt(15), selectedDate: dateAt(5), days,
+}, { month: month.month, ...month.period, selectedDate: dateAt(5) })!;
+const dayList = () => within(screen.getByRole('region', { name: '日別の確認状況' }));
+
+describe('verified actuals day links', () => {
+  it('identifies date and each status as one link without treating unknown work as zero', () => {
+    expect(result).not.toBeNull();
+    render(<SelfVerifiedActualsView month={month} result={result} />);
+    const list = dayList();
+    expect(list.getAllByRole('listitem')).toHaveLength(31);
+    expect(list.getAllByRole('link')).toHaveLength(31);
+
+    const expected: readonly [number, string][] = [
+      [1, '承認済み実働：8時間0分'],
+      [2, '非勤務確認済み：0時間'],
+      [3, '承認待ち（本人の提出値）：6時間0分'],
+      [4, '差戻し。承認済みの実働には含まれません。'],
+      [5, '提供記録から、勤務全体の実働は確定できません。'],
+      [6, '勤務と非勤務の根拠が一致せず、確認が必要です。'],
+      [7, '事業所の勤務の出典を確認できません。'],
+      [8, '選択された勤務の出典は未接続です。'],
+      [9, 'この日の在籍や配属を確認できません。'],
+      [10, '承認済みの実働・非勤務の根拠は確認できません。'],
+      [11, '実働の根拠が更新されたか、再確認が必要です。'],
+      [31, 'これからの日付'],
+    ];
+    for (const [day, state] of expected) {
+      const link = list.getByRole('link', { name: `${dateAt(day)}の内訳：${state}` });
+      expect(link.getAttribute('href')).toBe(`/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(day)}`);
+      expect(link.querySelector('time')?.dateTime).toBe(dateAt(day));
+      expect(link.textContent).toContain(state);
+    }
+    expect(list.queryByText(/7時間21分|00:55|01:40|過去の承認版/)).toBeNull();
+    expect(screen.getByText(/確認できた日だけの小計：8時間0分/)).toBeTruthy();
+    expect(screen.getByText(/承認待ち、過去の承認版/)).toBeTruthy();
+  });
+
+  it('keeps only the chosen day current and does not add new action destinations', () => {
+    render(<SelfVerifiedActualsView month={month} result={result} />);
+    const links = dayList().getAllByRole('link');
+    expect(links.filter(link => link.getAttribute('aria-current') === 'true')).toEqual([links[4]]);
+    for (const [i, link] of links.entries()) {
+      expect(link.getAttribute('href')).toBe(`/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(i + 1)}`);
+    }
+    expect(screen.getByRole('link', { name: '同じ月の勤務予定' }).getAttribute('href'))
+      .toBe('/app/attendance-v2/current-schedule?month=2026-12');
+    expect(screen.getByRole('link', { name: '提供記録の時間帯を照合' }).getAttribute('href'))
+      .toBe('/app/attendance-v2/visit-gap-comparison?month=2026-12&date=2026-12-05');
+  });
+});
