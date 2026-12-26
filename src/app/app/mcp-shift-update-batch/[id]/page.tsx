@@ -50,6 +50,7 @@ function BatchReview({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [results, setResults] = useState<Array<{ proposalId: string; status: string }>>([]);
   useEffect(() => {
     let active = true;
@@ -57,28 +58,57 @@ function BatchReview({ id }: { id: string }) {
       .catch(err => { if (active) setError(getActionErrorMessage(err)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [id]);
-  async function confirm() {
-    setSaving(true); setError(null);
-    try {
-      const value = await readActionResult(confirmMcpShiftUpdateBatch(id, selected));
-      setResults(value); setSelected([]); setBatch(await readBatch(id));
-    } catch (err) { setError(getActionErrorMessage(err)); }
-    finally { setSaving(false); }
+  }, [id, readAttempt]);
+  function refresh() {
+    setError(null);
+    setBatch(null);
+    setSelected([]);
+    setLoading(true);
+    setReadAttempt(previous => previous + 1);
   }
-  const statusLabel: Record<string, string> = { updated: '変更済み', shift_conflict: '予定が重複しています', proposal_changed: '対象が変更されました', proposal_expired: '確認期限が切れました' };
+  async function confirm() {
+    if (saving || !batch || !selected.length) return;
+    setSaving(true); setError(null); setResults([]);
+    try {
+      const reply = await confirmMcpShiftUpdateBatch(id, selected);
+      if (reply.ok === false && !('data' in reply) && reply.error.code === 'VALIDATION_ERROR'
+        && typeof reply.error.message === 'string' && reply.error.message.trim()) {
+        setError(reply.error.message);
+        return;
+      }
+      if (reply.ok !== true || 'error' in reply || !Array.isArray(reply.data) || reply.data.length !== selected.length
+        || new Set(reply.data.map(item => item.proposalId)).size !== selected.length
+        || reply.data.some(item => !selected.includes(item.proposalId)
+          || typeof item.status !== 'string' || !Object.hasOwn(statusLabel, item.status))) {
+        throw new Error('Unconfirmed shift batch');
+      }
+      setResults(reply.data);
+      refresh();
+    } catch {
+      setBatch(null);
+      setSelected([]);
+      setError('変更結果を確認できませんでした。再度変更する前に、最新の状態を確認してください。');
+    } finally { setSaving(false); }
+  }
+  const statusLabel: Record<string, string> = { updated: '変更済み', already_updated: '既に変更済みです', shift_conflict: '予定が重複しています', proposal_changed: '対象が変更されました', proposal_expired: '確認期限が切れました' };
+  const changed = results.filter(result => result.status === 'updated').length;
+  const existing = results.filter(result => result.status === 'already_updated').length;
+  const failed = results.length - changed - existing;
   return <PageLayout><PageBody><Stack spacing={2}>
     <Typography variant="h5" fontWeight="bold">AI からの複数シフト変更案を確認</Typography>
     <Typography>内容を照合し、変更する案だけを選択してください。選択しない案は変更されません。</Typography>
     {error && <Alert severity="error">{error}</Alert>}
-    {results.length > 0 && <Alert severity={results.some(result => result.status !== 'updated') ? 'warning' : 'success'}>変更 {results.filter(result => result.status === 'updated').length} 件、失敗 {results.filter(result => result.status !== 'updated').length} 件。</Alert>}
+    {!loading && !batch && error && <AppButton onClick={refresh}>最新の状態を確認</AppButton>}
+    {results.length > 0 && <Alert severity={failed ? 'warning' : 'success'}>
+      変更 {changed} 件、{existing > 0 && <>変更済み {existing} 件、</>}失敗 {failed} 件。
+    </Alert>}
     {loading ? <CircularProgress aria-label="読み込み中" /> : batch?.items.map(item => {
       const review = item.review;
       const outcome = results.find(result => result.proposalId === item.proposal_id);
       return <Box key={item.proposal_id} component="section" aria-label={`変更案 ${item.position}`} sx={{ border: 1, borderColor: 'divider', p: 2 }}>
         <Stack spacing={1}>
           <Typography variant="h6">変更案 {item.position}</Typography>
-          {outcome && <Alert severity={outcome.status === 'updated' ? 'success' : 'warning'}>{statusLabel[outcome.status]}</Alert>}
+          {outcome && <Alert severity={outcome.status === 'updated' || outcome.status === 'already_updated' ? 'success' : 'warning'}>{statusLabel[outcome.status]}</Alert>}
           {review.status === 'confirmation_required' ? <>
             <Typography>事業所: {review.references.organization.name ?? '確認できません'}／利用者: {review.references.client.name ?? '確認できません'}</Typography>
             <Typography>変更前のシフト名: {review.before.title ?? '未設定'}</Typography>
