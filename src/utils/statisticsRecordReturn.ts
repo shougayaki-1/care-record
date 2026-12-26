@@ -58,3 +58,11 @@ export function takeStatisticsRecordReturn(scope: Scope, token: string | null): 
   pending = undefined;
   return entry.userId === scope.userId && entry.organizationId === scope.organizationId ? entry.month : null;
 }
+
+/** Reuse only the unconsumed receipt issued by this navigation attempt. */
+export function prepareStatisticsReadbackReturn(scope: RecordScope) {
+  const href = completeStatisticsRecordReturn(scope);
+  const receipt = pending;
+  if (!href || !receipt) return null;
+  return () => pending === receipt && receipt.expiresAt > Date.now() ? href : null;
+}

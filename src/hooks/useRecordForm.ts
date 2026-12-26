@@ -29,8 +29,7 @@ import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { monthPartPath, resolveMonthReport, type MonthPart } from './recordForm/recordMonthPart';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
-import { completeReportListReturn } from '@/utils/reportListRecordReturn';
-import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { useRecordReadbackReturn } from './recordForm/useRecordReadbackReturn';
 import { needsTransitionReadback, transitionAccessBlocked, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { useRecordActions } from './recordForm/useRecordActions';
 import { useRecordSegmentSwitch } from './recordForm/useRecordSegmentSwitch';
@@ -420,11 +419,16 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     setTransitionRead({ scope: transitionScope, generation: readyLoad.generation, cause: transitionError });
     retryTransitionLoad(transition.reportId);
   };
+  const { pending: returningFromReadback, navigate } = useRecordReadbackReturn(
+    JSON.stringify([transitionScope, currentReportId]), router,
+  );
   const returnFromReadback = () => {
-    if (!transitionReadComplete || !currentOrg || !currentReportId) return;
+    // Completing a return consumes its one-time destination. Check synchronous
+    // locks too, before the pending state reaches the button.
+    if (!transitionReadComplete || !currentOrg || !currentReportId ||
+        isDirty || submitting || isRunning() || externalPending.current) return;
     const scope = userId ? { userId, organizationId: currentOrg.id, clientId: clientId as string, reportId: currentReportId, draftKey } : null;
-    const path = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
-    router.push(path ?? '/app/reports');
+    navigate(scope);
   };
 
   const linkPreviewKey = !loading && currentReportId && readyLoad
@@ -813,7 +817,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     selectedHelpers, unresolvedHelperNames, staffNamesById, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
-    currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
+    currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting: submitting || returningFromReadback, actionError, actionErrorCause,
     transitionBlocked, transitionReadComplete, transitionError, transitionTargetMatches, readTransitionState, returnFromReadback,
     shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     setShiftSuggestions, setLinkedShifts, setSelectedSegmentId, dismissShiftSuggestion,
