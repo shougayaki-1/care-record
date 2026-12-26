@@ -61,15 +61,15 @@ type Range = ReturnType<typeof span>;
 
 // #281 §5 uses the JST week starting Sunday, a confirmed record for TEST-001,
 // 8/40 hour thresholds and a statutory Sunday off.
-function decemberWeek(groups: Array<{ range: Range; breaks?: Range[] }>, observed?: Range[]) {
+function decemberWeek(groups: Array<{ range: Range; work?: Range[]; breaks?: Range[] }>, observed?: Range[]) {
   const { authority, snapshot } = fixture();
   const subject = { ...selection.subject, staffId: 'TEST-001' };
   const current = { ...selection, subject, window: span('2026-12-13T00:00', '2026-12-20T00:00') };
   const binding = { ...caseBinding, selection: current };
-  const duties = groups.map(({ range, breaks = [] }, index) => ({
+  const duties = groups.map(({ range, work = [range], breaks = [] }, index) => ({
     id: 'private-duty-' + index, revision: 'private-version', subject, span: range,
     evidence: [
-      { ...range, kind: 'confirmed-attendance' as const, reference: 'private-work-' + index },
+      ...work.map((part, i) => ({ ...part, kind: 'confirmed-attendance' as const, reference: 'private-work-' + index + '-' + i })),
       ...breaks.map((part, i) => ({ ...part, kind: 'confirmed-break' as const, reference: 'private-break-' + index + '-' + i })),
     ],
   }));
@@ -191,29 +191,85 @@ describe('manager comparison page DTO', () => {
     await expect(decemberWeek([{ range, breaks }], observed)).resolves.toStrictEqual({ status: 'held', reason: 'range' });
   });
 
-  it.each(['BAAAAC', 'AAAACB'])('projects the different reference intervals and same candidate total for %s (T15/T16)', async sequence => {
-    const days = Array.from(sequence, (_, i) => '2026-12-' + (i + 14));
-    const result = await decemberWeek(days.map((day, index) => {
-      const kind = sequence[index];
-      const range = span(day + 'T09:00', day + (kind === 'C' ? 'T11:00' : kind === 'B' ? 'T20:00' : 'T18:00'));
+  it.each([
+    { id: 'T01', extraSeconds: 0 },
+    { id: 'T02', extraSeconds: 7200 },
+    { id: 'T11', extraSeconds: 30 },
+  ])('$id keeps exact daily seconds beyond 17:00 without minute rounding', async ({ extraSeconds }) => {
+    const limit = at('2026-12-14T17:00');
+    const endSecond = limit + extraSeconds;
+    const range = { startSecond: at('2026-12-14T09:00'), endSecond };
+    const result = await decemberWeek([{ range }]);
+    const daily = { seconds: extraSeconds, intervals: extraSeconds ? [{ startSecond: limit, endSecond }] : [] };
+    const empty = { seconds: 0, intervals: [] };
+    const lane = { ...daily, daily, additionalWeekly: empty, independentWeekly: empty,
+      dailyWeeklyIntersection: empty, dailyWeeklyUnion: daily };
+    expect(result).toMatchObject({
+      status: 'anonymous-comparison', intervals: [{ kind: 'confirmed-work', ...range }],
+      referenceComparison: { startedWeek: lane, calendarWeek: lane },
+    });
+  });
+
+  it('R10 preserves 18–20 overtime across five out-of-order parts including a split at 19:00', async () => {
+    const monday = (start: string, end: string) => span('2026-12-14T' + start + ':00', '2026-12-14T' + end + ':00');
+    const canonical = await decemberWeek([{ range: monday('09', '14') }, { range: monday('15', '20') }]);
+    const split = await decemberWeek([{
+      range: monday('09', '20'), breaks: [monday('14', '15')], work: [
+        monday('19', '20'), monday('11', '14'), monday('17', '19'), monday('09', '11'), monday('15', '17'),
+      ],
+    }]);
+    if (canonical.status !== 'anonymous-comparison' || split.status !== 'anonymous-comparison') {
+      throw new Error('expected both shapes to be comparable');
+    }
+    expect(split.referenceComparison).toStrictEqual(canonical.referenceComparison);
+    expect(measure(...split.intervals.filter(part => part.kind === 'confirmed-work')).seconds).toBe(36000);
+    expect(split.intervals.filter(part => part.kind === 'confirmed-break')).toMatchObject([monday('14', '15')]);
+    expect(split.referenceComparison.startedWeek.daily).toStrictEqual({ seconds: 7200, intervals: [monday('18', '20')] });
+  });
+
+  const mon = span('2026-12-14T18:00', '2026-12-14T20:00');
+  const fri = span('2026-12-18T16:00', '2026-12-18T18:00');
+  const satAM = span('2026-12-19T09:00', '2026-12-19T11:00');
+  const satPM = span('2026-12-19T16:00', '2026-12-19T20:00');
+  const satDaily = span('2026-12-19T18:00', '2026-12-19T20:00');
+  const satMorning = span('2026-12-19T09:00', '2026-12-19T12:00');
+  const satWork = [satMorning, span('2026-12-19T13:00', '2026-12-19T20:00')];
+  const measure = (...intervals: Range[]) => ({
+    intervals, seconds: intervals.reduce((sum, part) => sum + part.endSecond - part.startSecond, 0),
+  });
+  const empty = measure();
+
+  it.each([
+    { id: 'T13', sequence: 'AAAAA', workedHours: 40, daily: empty, weekly: empty, overlap: empty,
+      union: empty, additional: empty, candidate: empty },
+    { id: 'T14', sequence: 'AAAAAC', workedHours: 42, daily: empty, weekly: measure(satAM), overlap: empty,
+      union: measure(satAM), additional: measure(satAM), candidate: measure(satAM) },
+    { id: 'T15', sequence: 'BAAAAC', workedHours: 44, daily: measure(mon), weekly: measure(fri, satAM), overlap: empty,
+      union: measure(mon, fri, satAM), additional: measure(satAM), candidate: measure(mon, satAM) },
+    { id: 'T16', sequence: 'AAAACB', workedHours: 44, daily: measure(satDaily), weekly: measure(satPM), overlap: measure(satDaily),
+      union: measure(satPM), additional: measure(span('2026-12-19T16:00', '2026-12-19T18:00')), candidate: measure(satPM) },
+    { id: 'T17', sequence: 'BEEEE', workedHours: 38, daily: measure(mon), weekly: empty, overlap: empty,
+      union: measure(mon), additional: empty, candidate: measure(mon) },
+    { id: 'T18', sequence: 'AAAAAB', workedHours: 50, daily: measure(satDaily), weekly: measure(...satWork), overlap: measure(satDaily),
+      union: measure(...satWork), additional: measure(satMorning, span('2026-12-19T13:00', '2026-12-19T18:00')),
+      candidate: measure(...satWork) },
+  ])('$id projects reference and candidate intervals independently for $sequence', async ({
+    sequence, workedHours, daily, weekly, overlap, union, additional, candidate,
+  }) => {
+    const endTimes: Record<string, string> = { A: '18:00', B: '20:00', C: '11:00', E: '17:00' };
+    const result = await decemberWeek(Array.from(sequence, (kind, index) => {
+      const day = '2026-12-' + (index + 14);
+      const range = span(day + 'T09:00', day + 'T' + endTimes[kind]);
       return { range, breaks: kind === 'C' ? [] : [span(day + 'T12:00', day + 'T13:00')] };
     }));
-    const t15 = sequence === 'BAAAAC';
-    const daily = span(days[t15 ? 0 : 5] + 'T18:00', days[t15 ? 0 : 5] + 'T20:00');
-    const saturdayMorning = span(days[5] + 'T09:00', days[5] + 'T11:00');
-    const saturdayAfternoon = span(days[5] + 'T16:00', days[5] + 'T20:00');
-    const weekly = t15 ? [span(days[4] + 'T16:00', days[4] + 'T18:00'), saturdayMorning] : [saturdayAfternoon];
-    const expected = {
-      seconds: 14400, intervals: t15 ? [daily, saturdayMorning] : [saturdayAfternoon],
-      daily: { seconds: 7200, intervals: [daily] },
-      additionalWeekly: { seconds: 7200, intervals: [t15 ? saturdayMorning : span(days[5] + 'T16:00', days[5] + 'T18:00')] },
-      independentWeekly: { seconds: 14400, intervals: weekly },
-      dailyWeeklyIntersection: t15 ? { seconds: 0, intervals: [] } : { seconds: 7200, intervals: [daily] },
-      dailyWeeklyUnion: t15 ? { seconds: 21600, intervals: [daily, ...weekly] } : { seconds: 14400, intervals: weekly },
-    };
-    expect(result).toMatchObject({ status: 'anonymous-comparison', referenceComparison: {
+    if (result.status !== 'anonymous-comparison') throw new Error('expected a comparison');
+    const work = result.intervals.filter(part => part.kind === 'confirmed-work');
+    expect(measure(...work).seconds).toBe(workedHours * 3600);
+    const expected = { ...candidate, daily, additionalWeekly: additional, independentWeekly: weekly,
+      dailyWeeklyIntersection: overlap, dailyWeeklyUnion: union };
+    expect(result.referenceComparison).toStrictEqual({
       startedWeek: expected, calendarWeek: expected, v1: { status: 'not-observed' },
-    } });
+    });
     expect(JSON.stringify(result)).not.toMatch(/TEST-001|private-|synthetic-opaque|caseVersion|grantVersion|revision|payroll/);
   });
 
