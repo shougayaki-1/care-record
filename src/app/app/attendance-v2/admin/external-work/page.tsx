@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
@@ -20,17 +21,19 @@ export default async function ReviewExternalWorkPage({searchParams}:Readonly<{se
   return <PageLayout><PageBody maxWidth={760}>
     <PageHeader title="外部勤務申告の独立確認" description="担当する本人の現在の申告だけを確認します。外部雇用主の情報は取得しません。"/>
     <Stack spacing={2}>
-      <ExternalWorkDateSelector date={read.date} path={path}/>
-      {read.tasks.length===0?<Alert severity="info">現在表示できる担当申告はありません。</Alert>:read.tasks.map(task=>{
-        const pin={context:read.context,date:read.date,task};
-        async function decide(input:unknown){'use server';return reviewExternalWork(pin,input,externalWorkPorts);}
-        return <PageSection component="section" key={task.declaration.id}>
-          <Stack spacing={2}><Typography component="h2" variant="h6">{task.workerLabel}</Typography>
-            <ExternalWorkEvidence data={task.declaration}/>
-            {task.declaration.status==='pending'&&<ExternalWorkReviewerForm data={task.declaration} href={href} action={decide}/>}
-          </Stack>
-        </PageSection>;
-      })}
+      <ExternalWorkDateSelector key={randomUUID()} date={read.date} path={path}>
+        {read.tasks.length===0?<Alert severity="info">現在表示できる担当申告はありません。</Alert>:read.tasks.map(task=>{
+          const pin={context:read.context,date:read.date,task};
+          async function decide(input:unknown){'use server';return reviewExternalWork(pin,input,externalWorkPorts);}
+          return <PageSection component="section" key={task.declaration.id}>
+            {task.declaration.status==='pending'
+              ? <ExternalWorkReviewerForm data={task.declaration} date={read.date} workerLabel={task.workerLabel} href={href} action={decide}/>
+              : <Stack spacing={2}><Typography component="h2" variant="h6">{task.workerLabel}</Typography>
+                <ExternalWorkEvidence data={task.declaration}/>
+              </Stack>}
+          </PageSection>;
+        })}
+      </ExternalWorkDateSelector>
       <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;

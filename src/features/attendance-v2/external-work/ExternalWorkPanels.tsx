@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppButton, AppTextField, DateTimeField, PageSection } from '@/components/ui';
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Stack, Typography } from '@/components/ui/mui';
 import {
@@ -39,16 +39,22 @@ export function ExternalWorkEvidence({data,previous=false}:Readonly<{data:Extern
   </Stack>;
 }
 function Outcome({state,href}:Readonly<{state:ExternalWorkActionResult|'sending';href:string}>){
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(state!=='sending' && document.activeElement===document.body)alert.current?.focus();
+  },[state]);
   if(state==='sending')return <Typography role="status">処理中です。</Typography>;
   return <Stack spacing={1}>
-    <Alert severity={['submitted','confirmed','returned'].includes(state)?'success':'warning'} role="status">{results[state]}</Alert>
+    <Alert ref={alert} tabIndex={-1} severity={['submitted','confirmed','returned'].includes(state)?'success':'warning'} role="status">{results[state]}</Alert>
     <AppButton href={href} variant="outlined">現在の申告状況を確認する</AppButton>
   </Stack>;
 }
 type Row={key:number;from:string;until:string;contractOrder:keyof typeof orders;scheduledStatus:keyof typeof kinds};
 const blank:Omit<Row,'key'>={from:'',until:'',contractOrder:'unknown',scheduledStatus:'unknown'};
 
-export function ExternalWorkOwnForm({current,href,action}:Readonly<{current:ExternalWorkProjection|null;href:string;action:Action}>){
+export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly<{
+  current:ExternalWorkProjection|null;date:string;href:string;action?:Action;children:ReactNode;
+}>){
   const [editing,setEditing]=useState(current===null);
   const [kind,setKind]=useState<ExternalWorkKind>(current?.kind??'intervals');
   const initial=current?.intervals.map((r,key)=>({key,from:formatExternalWorkClock(r.startSecond),until:formatExternalWorkClock(r.endSecond),
@@ -60,8 +66,9 @@ export function ExternalWorkOwnForm({current,href,action}:Readonly<{current:Exte
   const [result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
   function patch(key:number,value:Partial<Row>){setRows(old=>old.map(row=>row.key===key?{...row,...value}:row));setAttest(false);}
   if(result)return <Outcome state={result} href={href}/>;
-  if(!editing)return <AppButton variant="outlined" onClick={()=>setEditing(true)}>訂正版を提出する</AppButton>;
-  return <PageSection component="section" aria-label={current?'訂新版の申告':'外部勤務の申告'}>
+  if(!action)return <>{children}<Alert severity="info">現在は申告内容の閲覧のみ可能です。</Alert></>;
+  if(!editing)return <>{children}<AppButton variant="outlined" onClick={()=>setEditing(true)}>訂正版を作成する</AppButton></>;
+  return <>{children}<PageSection component="section" aria-label={current?'訂新版の申告':'外部勤務の申告'}>
     <Stack spacing={2}>
       <Typography component="h2" variant="h6">{current?'訂新版の申告':'初回申告'}</Typography>
       <Typography color="text.secondary">対象使用者以外の名称・個人情報・給与額は入力しません。実際の勤務時間帯を日本時間で申告してください。空白や不明を自動で0にしません。</Typography>
@@ -74,9 +81,9 @@ export function ExternalWorkOwnForm({current,href,action}:Readonly<{current:Exte
             <Typography variant="subtitle2">勤務区間 {i+1}</Typography>
             <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
               <AppTextField label={`区間${i+1} 開始`} placeholder="09:00" value={row.from} onChange={e=>patch(row.key,{from:e.target.value})}
-                slotProps={{htmlInput:{maxLength:8,inputMode:'numeric'}}} helperText="HH:mm または HH:mm:ss"/>
+                slotProps={{htmlInput:{maxLength:8}}} helperText="HH:mm または HH:mm:ss"/>
               <AppTextField label={`区間${i+1} 終了`} placeholder="17:00" value={row.until} onChange={e=>patch(row.key,{until:e.target.value})}
-                slotProps={{htmlInput:{maxLength:8,inputMode:'numeric'}}} helperText="終了のみ24:00可"/>
+                slotProps={{htmlInput:{maxLength:8}}} helperText="終了のみ24:00可"/>
             </Stack>
             <AppTextField select label={`区間${i+1} 契約順`} value={row.contractOrder} onChange={e=>patch(row.key,{contractOrder:e.target.value as Row['contractOrder']})}>
               {Object.entries(orders).map(([value,text])=><MenuItem key={value} value={value}>{text}</MenuItem>)}
@@ -94,7 +101,7 @@ export function ExternalWorkOwnForm({current,href,action}:Readonly<{current:Exte
       </AppTextField>}
       <Typography color="text.secondary">不明や重複があっても本人申告として残せますが、使用者の確認済みにはできません。勤務日ごとに入力し、日をまたぐ区間の法定通算はこの申告だけで確定しません。</Typography>
       <FormControlLabel control={<Checkbox checked={attest} onChange={(_,value)=>setAttest(value)}/>}
-        label="この日の外部勤務について、自分が把握している内容として申告します"/>
+        label={date+'（日本時間）の外部勤務について、自分が把握している内容として申告します'}/>
       {invalid&&<Alert severity="warning">開始・終了・区間数と申告内容を確認してください。</Alert>}
       <AppButton disabled={!attest} onClick={async()=>{
         if(attempted.current)return;
@@ -105,9 +112,9 @@ export function ExternalWorkOwnForm({current,href,action}:Readonly<{current:Exte
         try{setResult(await action(input));}catch{setResult('unknown');}
       }}>未確認の申告として提出する</AppButton>
     </Stack>
-  </PageSection>;
+  </PageSection></>;
 }
-export function ExternalWorkReviewerForm({data,href,action}:Readonly<{data:ExternalWorkProjection;href:string;action:Action}>){
+export function ExternalWorkReviewerForm({data,date,workerLabel,href,action}:Readonly<{data:ExternalWorkProjection;date:string;workerLabel:string;href:string;action:Action}>){
   const [reason,setReason]=useState<keyof typeof returnReasons>('details-incomplete');
   const [checked,setChecked]=useState(false),[result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
   const attempted=useRef(false);
@@ -120,9 +127,11 @@ export function ExternalWorkReviewerForm({data,href,action}:Readonly<{data:Exter
   }
   if(result)return <Outcome state={result} href={href}/>;
   return <Stack spacing={2}>
+    <Typography component="h2" variant="h6">{workerLabel}</Typography>
+    <ExternalWorkEvidence data={data}/>
     {!valid?.complete&&<Alert severity="warning">重複または不明な情報があるため、確認済みとして採用できません。訂正を依頼してください。</Alert>}
     <FormControlLabel control={<Checkbox checked={checked} disabled={!valid?.complete} onChange={(_,v)=>setChecked(v)}/>}
-      label="この申告の内容を対象使用者側で独立確認しました"/>
+      label={date+'（日本時間）の申告内容を対象使用者側で独立確認しました'}/>
     <AppButton disabled={!checked||!valid?.complete} onClick={()=>void send('confirmed')}>この申告を確認済みにする</AppButton>
     <AppTextField select label="差し戻し理由" value={reason} onChange={e=>setReason(e.target.value as keyof typeof returnReasons)}>
       {Object.entries(returnReasons).map(([value,text])=><MenuItem key={value} value={value}>{text}</MenuItem>)}
@@ -130,11 +139,26 @@ export function ExternalWorkReviewerForm({data,href,action}:Readonly<{data:Exter
     <AppButton variant="outlined" onClick={()=>void send('returned')}>訂正を依頼する</AppButton>
   </Stack>;
 }
-export function ExternalWorkDateSelector({date,path}:Readonly<{date:string;path:string}>){
-  return <PageSection component="section" aria-label="申告日を選ぶ">
-    <Stack component="form" method="get" action={path} spacing={1} direction={{xs:'column',sm:'row'}} alignItems={{xs:'stretch',sm:'center'}}>
-      <DateTimeField kind="date" name="date" label="勤務日（日本時間）" defaultValue={date} key={date} required/>
-      <AppButton type="submit">この日を確認</AppButton>
-    </Stack>
-  </PageSection>;
+export function ExternalWorkDateSelector({date,path,children}:Readonly<{date:string;path:string;children:ReactNode}>){
+  const [requested,setRequested]=useState(date);
+  const changing=requested!==date;
+  return <>
+    <PageSection component="section" aria-label="申告日を選ぶ">
+      <Stack component="form" method="get" action={path} spacing={1} direction={{xs:'column',sm:'row'}} alignItems={{xs:'stretch',sm:'center'}}>
+        <DateTimeField kind="date" name="date" label="勤務日（日本時間）" value={requested} onChange={e=>setRequested(e.target.value)} required/>
+        <AppButton type="submit">この日を確認</AppButton>
+      </Stack>
+    </PageSection>
+    {changing&&<Stack spacing={1}>
+      <Alert severity="info" role="status">日付を変更しました。「この日を確認」で対象日を読み込むと、編集中の入力は失われます。送信済みの結果は元の勤務日で確認してください。</Alert>
+      <AppButton variant="outlined" intent="secondary" onClick={()=>setRequested(date)}>{date} の操作に戻る</AppButton>
+    </Stack>}
+    {/* Keep a pending attempt mounted and locked while a different day is being selected. */}
+    <div hidden={changing}>
+      <Stack spacing={2}>
+        <Typography>表示中の勤務日（日本時間）：<time dateTime={date}>{date}</time></Typography>
+        {children}
+      </Stack>
+    </div>
+  </>;
 }
