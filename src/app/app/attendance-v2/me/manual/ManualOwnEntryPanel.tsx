@@ -67,8 +67,8 @@ function CurrentOutcome({ outcome, readbackHref }: Readonly<{ outcome: EntryResu
   );
 }
 
-export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, amendment }: Readonly<{
-  workDate: string; readbackHref: string; submitAction: SubmitManualOwnEntry;
+export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, amendment, returnHref }: Readonly<{
+  workDate: string; readbackHref: string; submitAction: SubmitManualOwnEntry; returnHref?: string;
   amendment?: { initialRows: readonly ManualClockInterval[]; submit: (input: ManualOwnEntryCommand, reason: string) => Promise<ManualOwnEntryOutcome> };
 }>) {
   const [rows, setRows] = useState<Row[]>(() => amendment ? amendment.initialRows.map((row, key) => ({ ...row, key })) : [unentered]);
@@ -224,6 +224,10 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
         onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }}
         helperText={triedPreview && reasonError ? reasonError : "承認担当者に伝わる理由を500文字以内で入力します。"} />}
       <Box><AppButton type="button" sx={{ minHeight: { xs: 44, sm: 36 } }} onClick={preview}>入力内容を確認</AppButton></Box>
+      {returnHref && <Box>
+        <AppButton href={returnHref} intent="secondary" variant="text">同じ日のマイ勤怠へ戻る</AppButton>
+        <Typography variant="body2" color="text.secondary">未提出の入力は保存されません。</Typography>
+      </Box>}
       {verify && (
         <AppDialog open onClose={() => setVerify(false)} aria-labelledby={dialogTitle}
           title={<span id={dialogTitle}>{amendment ? 'この訂正を未承認として提出しますか？' : '未承認として提出しますか？'}</span>}
@@ -250,8 +254,8 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
   );
 }
 
-export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction, revisionHref }: Readonly<{
-  workDate: string; readbackHref: string; state: AuthorizedView; review?: OwnManualReview; submitAction?: SubmitManualOwnEntry; revisionHref?: string;
+export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction, revisionHref, returnHref }: Readonly<{
+  workDate: string; readbackHref: string; state: AuthorizedView; review?: OwnManualReview; submitAction?: SubmitManualOwnEntry; revisionHref?: string; returnHref?: string;
 }>) {
   return (
     <PageLayout>
@@ -272,10 +276,14 @@ export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, sub
               )}
               {revisionHref && <Box><AppButton href={revisionHref}>勤務の訂正を確認</AppButton></Box>}
               <Box><AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton></Box>
+              {returnHref && <Box><AppButton href={returnHref} intent="secondary" variant="text">同じ日のマイ勤怠へ戻る</AppButton></Box>}
             </>
           ) :
-            state === 'ready' && submitAction ? <ManualWorkIntervalForm workDate={workDate} readbackHref={readbackHref} submitAction={submitAction} /> :
-              <Alert severity="info">この日の入力は提出できません。空欄や未確認を、勤務なしとして記録することはありません。</Alert>}
+            state === 'ready' && submitAction ? <ManualWorkIntervalForm workDate={workDate} readbackHref={readbackHref} submitAction={submitAction} returnHref={returnHref} /> :
+              <>
+                <Alert severity="info">この日の入力は提出できません。空欄や未確認を、勤務なしとして記録することはありません。</Alert>
+                {state === 'held' && <Box><AppButton href={readbackHref} variant="outlined">この日の状態を再確認</AppButton></Box>}
+              </>}
         </Stack>
       </PageBody>
     </PageLayout>
