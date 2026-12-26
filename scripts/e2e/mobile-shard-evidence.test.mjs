@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { createMobileReceipt, verifyMobileCoverage } from './mobile-shard-evidence.mjs';
+import { createMobileReceipt, verifyMobileCoverage, formatShardFailureDiagnostic, emitShardFailureDiagnostic } from './mobile-shard-evidence.mjs';
 
 const env = { GITHUB_SHA: '0'.repeat(40), GITHUB_RUN_ID: '1234', GITHUB_RUN_ATTEMPT: '1' };
 const [a, b, c, d] = [...'abcd'].map(value => value.repeat(20) + '-' + value.repeat(20));
@@ -131,4 +133,88 @@ test('Desktop gate rejects Mobile evidence even from the same run', () => {
   assert.equal(check(), 1);
   right.schema = 2;
   assert.equal(check(), 0);
+});
+
+
+test('failed shard diagnostics expose only inventoried case IDs and fixed attempt statuses', () => {
+  const failed = report(1, [[a, 'passed', 'unexpected', ['failed', 'timedOut']], skipped(c)]);
+  const spec = failed.suites[0].suites[0].specs[0];
+  spec.title = 'raw title https://example.invalid/private';
+  spec.tests[0].results[0].errors = [{ message: 'raw secret', stack: 'raw trace' }];
+  failed.config.privateToken = 'private value';
+  const line = formatShardFailureDiagnostic(inventory, failed, 1, { ...env, SECRET: 'private environment' });
+  assert.equal(line, 'E2E failure cases ' + JSON.stringify({ sha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID,
+    attempt: env.GITHUB_RUN_ATTEMPT, project: 'mobile-chrome', shard: 1, failures: [[a, ['failed', 'timedOut']]] }));
+  assert.doesNotMatch(line, /raw |private |https:/);
+  assert.throws(() => createMobileReceipt(inventory, failed, 1, env), /did not pass/);
+});
+
+test('failure diagnostics reject unknown or malformed IDs, wrong identity and unexpected status/count', () => {
+  const wrong = [
+    report(1, [[d, 'passed', 'unexpected', ['failed']]]),
+    report(1, [['raw malicious string', 'passed', 'unexpected', ['failed']]]),
+    report(1, [[a, 'passed', 'unexpected', ['raw malicious string']]]),
+    report(1, [[a, 'passed', 'unexpected', ['passed']]]),
+    report(1, [[a, 'passed', 'unexpected', ['failed']], [a, 'passed', 'unexpected', ['failed']]]),
+    report(2, [[a, 'passed', 'unexpected', ['failed']]]),
+    report(1, [passed(a)]),
+  ];
+  for (const bad of wrong) {
+    const messages = [];
+    emitShardFailureDiagnostic(inventory, bad, 1, env, message => messages.push(message));
+    assert.deepEqual(messages, ['E2E failure case diagnostics unavailable.']);
+  }
+  const failed = report(1, [[a, 'passed', 'unexpected', ['interrupted']]]);
+  failed.stats.unexpected = 2;
+  assert.throws(() => formatShardFailureDiagnostic(inventory, failed, 1, env), /count mismatch/);
+  const messages = [];
+  emitShardFailureDiagnostic(inventory, null, 1, { ...env, GITHUB_SHA: 'raw private value' }, message => messages.push(message));
+  assert.deepEqual(messages, ['E2E failure case diagnostics unavailable.']);
+});
+
+test('failure diagnostics are bounded and a broken output sink does not mask failure', () => {
+  const ids = Array.from({ length: 33 }, (_, index) => index.toString(16).padStart(20, '0') + '-' + 'a'.repeat(20));
+  const listing = report(null, ids.map(id => listed(id)));
+  const failed = report(1, ids.map(id => [id, 'passed', 'unexpected', ['failed', 'failed']]));
+  assert.throws(() => formatShardFailureDiagnostic(listing, failed, 1, env), /oversized/);
+  const one = report(1, [[a, 'passed', 'unexpected', ['interrupted']]]);
+  assert.doesNotThrow(() => emitShardFailureDiagnostic(inventory, one, 1, env, () => { throw new Error('private sink error'); }));
+  assert.throws(() => createMobileReceipt(inventory, one, 1, env), /did not pass/);
+});
+
+
+test('a failing child Playwright mock emits only compact diagnostics and exits without receipt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shard-failure-diagnostics-'));
+  try {
+    const mock = join(dir, 'npx');
+    writeFileSync(mock, '#!/usr/bin/env node\n' + `
+      const { writeFileSync } = require('node:fs');
+      const list = process.argv.includes('--list');
+      writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, list ? process.env.MOCK_INVENTORY : process.env.MOCK_EXECUTION);
+      process.stderr.write('private raw child output');
+      process.exitCode = list ? 0 : 1;
+    `, { mode: 0o700 });
+    const failed = report(1, [[a, 'passed', 'unexpected', ['failed', 'failed']]]);
+    failed.suites[0].suites[0].specs[0].title = 'private raw title';
+    const moduleUrl = new URL('./mobile-shard-evidence.mjs', import.meta.url).href;
+    const program = `import {runMobileShard} from ${JSON.stringify(moduleUrl)};
+      const receipt=runMobileShard({shard:1,workdir:process.env.WORKDIR,cwd:process.env.WORKDIR,env:process.env});
+      console.log('unexpected receipt',receipt);`;
+    const run = execution => spawnSync(process.execPath, ['--input-type=module', '-e', program], {
+      encoding: 'utf8', env: { ...env, PATH: dir + delimiter + (process.env.PATH ?? ''), WORKDIR: dir,
+        MOCK_INVENTORY: JSON.stringify(inventory), MOCK_EXECUTION: execution },
+    });
+    const result = run(JSON.stringify(failed));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /E2E failure cases /);
+    assert.match(result.stderr, /Playwright Mobile execution failed/);
+    assert.doesNotMatch(result.stdout + result.stderr, /private raw|unexpected receipt/);
+    const malformed = run('private raw non-JSON');
+    assert.equal(malformed.status, 1);
+    assert.match(malformed.stderr, /E2E failure case diagnostics unavailable/);
+    assert.match(malformed.stderr, /Playwright Mobile execution failed/);
+    assert.doesNotMatch(malformed.stdout + malformed.stderr, /private raw|unexpected receipt/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
