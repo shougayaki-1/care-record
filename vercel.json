@@ -123,6 +123,7 @@
       "dots/issue-303-fixed-allocation-from-510": false,
       "dots/issue-301-fixed-base-pay-from-303": false,
       "dots/issue-302-fixed-premiums-from-303": false,
+      "codex/issue-305-synthetic-csv-check": false,
       "dots/issue-305-formal-output-preflight": false,
       "dots/integrate-care-record-attendance-ui-comparison-20261223": false,
       "dots/issue-283-scoped-comparison-service": false,
