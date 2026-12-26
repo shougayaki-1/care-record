@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-314-approval-integrity": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
@@ -138,6 +137,7 @@
       "dots/issue-155-my-shifts-recovery": false,
       "dots/issue-316-control-status": false,
       "dots/issue-315-notifications-read-recovery": false,
+      "codex/issue-314-approval-integrity": false,
       "dots/issue-314-candidate-list-recovery": false,
       "dots/issue-312-mcp-connection-retry": false,
       "dots/mcp-saved-corrections-read-retry": false,

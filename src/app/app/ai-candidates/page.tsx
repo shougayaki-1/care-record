@@ -1,6 +1,7 @@
 'use client';
 
 import { z } from 'zod';
+import { reviewedInterval } from '@/lib/ai/reviewedInterval';
 import { ActionResultError, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
@@ -35,18 +36,6 @@ const CANDIDATE_LIST_LIMIT = 100;
 
 const APPROVAL_FAILED = '承認に失敗しました。入力内容は保持しています。もう一度承認してください。';
 const APPROVAL_UNKNOWN = '承認結果を確認できませんでした。入力内容は保持しています。再承認の前に、提供記録一覧で承認済みか確認してください。';
-
-function reviewedInterval({ date, startAt, endAt }: ReviewRow) {
-  const clock = z.iso.time({ precision: -1 });
-  if (!z.iso.date().safeParse(date).success || !clock.safeParse(startAt).success
-    || !clock.safeParse(endAt).success || startAt === endAt) {
-    return null;
-  }
-  const start = new Date(`${date}T${startAt}:00+09:00`);
-  const end = new Date(`${date}T${endAt}:00+09:00`);
-  if (end < start) end.setUTCDate(end.getUTCDate() + 1);
-  return { startAt: start.toISOString(), endAt: end.toISOString() };
-}
 
 export default function AiCandidatesPage() {
   const { currentOrg } = useWorkspace();

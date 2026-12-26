@@ -19,6 +19,23 @@ const openReview: Story['play'] = async ({ canvasElement }) => {
 };
 export const DraftReview: Story = { play: openReview };
 export const SubmittedReview: Story = { args: { workflow: 'review_submissions' }, play: openReview };
+export const SubmittedJstInterval: Story = {
+  args: { workflow: 'review_submissions', rows: [{ ...sampleRow, date: '2026-03-08', startAt: '02:30', endAt: '03:30' }] },
+  play: async (context) => {
+    await openReview!(context);
+    const dialog = within(context.canvasElement.ownerDocument.body).getByRole('dialog');
+    await expect(within(dialog).getByRole('button', { name: '内容を確認して承認' })).toBeEnabled();
+  },
+};
+export const SubmittedInvalidDate: Story = {
+  args: { workflow: 'review_submissions', rows: [{ ...sampleRow, date: '2026-02-29' }] },
+  play: async (context) => {
+    await openReview!(context);
+    const dialog = within(context.canvasElement.ownerDocument.body).getByRole('dialog');
+    await expect(within(dialog).getByText(/記録日・開始時刻・終了時刻を修正してください/)).toBeVisible();
+    await expect(within(dialog).getByRole('button', { name: '内容を確認して承認' })).toBeDisabled();
+  },
+};
 export const Processing: Story = { args: { workflow: 'review_submissions', saving: true }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await expect(canvas.getAllByRole('button', { name: '内容を確認・修正' })[0]).toBeDisabled();
