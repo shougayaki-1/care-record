@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-297-punch-recovery": false,
       "codex/issue-315-alert-review": false,
       "codex/issue-316-release-review": false,
       "codex/issue-313-shift-evidence": false,
