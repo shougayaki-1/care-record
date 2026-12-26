@@ -89,3 +89,40 @@ it('offers only the exact admitted visit day without changing totals or exposing
   expect(link()).toBeNull();
   expect(screen.queryByText(/当日の申告を確認/)).toBeNull();
 });
+
+it('connects observed consecutive work to exactly the admitted month without turning unknown into days off', () => {
+  const observed: SelfVerifiedDay[] = Array.from({ length: 31 }, (_, i) => {
+    const date = dateAt(i + 1);
+    if ([0, 1, 3, 4].includes(i)) return { date, state: 'verified-work', seconds: 3600 };
+    if (i === 5) return { date, state: 'confirmed-nonwork', seconds: 0 };
+    if (i >= 15) return { date, state: 'future' };
+    return { date, state: 'unknown', reason: 'recheck-required', previousApprovedSeconds: 3600 };
+  });
+  const admitted = parseSelfVerifiedActuals({ status: 'available', month: month.month, asOf: dateAt(15), selectedDate: null, days: observed },
+    { month: month.month, ...month.period, selectedDate: null })!;
+  render(<SelfVerifiedActualsView month={month} result={admitted} />);
+  const panel = within(screen.getByRole('region', { name: '連続して勤務が確認できた日' }));
+  expect(panel.getByText('この表示範囲で最長：2日（確認済みの日だけ）')).toBeTruthy();
+  expect(panel.getByText(/前：対象月外（未照合）、後：未確認の日/)).toBeTruthy();
+  expect(panel.getByText(/後：非勤務確認済みの日/)).toBeTruthy();
+  expect(panel.getByText(/未確認 10日、これからの日付 16日/)).toBeTruthy();
+  expect(panel.getByText(/正式な連勤判定・36協定の上限は未評価/)).toBeTruthy();
+  expect(panel.queryByRole('button')).toBeNull();
+  expect(panel.queryByRole('link')).toBeNull();
+});
+
+it('shows neutral absence of observed work instead of claiming zero, except full confirmed nonwork', () => {
+  const allNonwork: SelfVerifiedDay[] = Array.from({ length: 31 }, (_, i) => ({ date: dateAt(i + 1), state: 'confirmed-nonwork', seconds: 0 }));
+  const whole = parseSelfVerifiedActuals({ status: 'available', month: month.month, asOf: '2027-01-01', selectedDate: null, days: allNonwork },
+    { month: month.month, ...month.period, selectedDate: null })!;
+  const partial = parseSelfVerifiedActuals({ status: 'available', month: month.month, asOf: '2027-01-01', selectedDate: null,
+    days: [{ date: dateAt(1), state: 'unknown', reason: 'no-confirmed-evidence' }, ...allNonwork.slice(1)] },
+    { month: month.month, ...month.period, selectedDate: null })!;
+  const { rerender } = render(<SelfVerifiedActualsView month={month} result={partial} />);
+  const panel = () => within(screen.getByRole('region', { name: '連続して勤務が確認できた日' }));
+  expect(panel().getByText(/勤務日がまだ確認できません。勤務なしという意味ではありません/)).toBeTruthy();
+  expect(panel().queryByText(/最長：0日/)).toBeNull();
+  rerender(<SelfVerifiedActualsView month={month} result={whole} />);
+  expect(panel().getByText(/すべて非勤務確認済み/)).toBeTruthy();
+  expect(panel().getByText(/非勤務の確認は休暇取得や法定休日を証明しません/)).toBeTruthy();
+});
