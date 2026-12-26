@@ -191,6 +191,41 @@ describe('buildShiftVarianceRows', () => {
     expect(rows[0]).toMatchObject({ hasStaffMismatch: expected, staffNames: '同名', actualStaffNames: actualName });
   });
 
+  it.each([false, true])('uses only visible staff to prove a partial mismatch (segment=%s)', segment => {
+    const times = { start_at: '2026-07-01T10:00:00+09:00', end_at: '2026-07-01T11:00:00+09:00' };
+    const named = (id: string) => ({ id, name: '同名' });
+    type Staff = { id?: string; name: string } | null;
+    const compare = (actual: Staff[], planned: Staff[] = [named('a')]) => {
+      const report = { ...times, id: 'report', status: 'approved', segment_id: segment ? 'segment' : null,
+        report_actual_staffs: actual.map(staff => ({ staff })) };
+      const [row] = buildShiftVarianceRows({
+        targetMonth: '2026-07', rawReports: [],
+        rawShiftsWithLinks: [{
+          ...times, id: 'shift', client_id: 'client', clients: null,
+          shift_staffs: planned.map(staffs => ({ staff_id: staffs?.id ?? 'hidden', staffs })),
+          report_shifts: segment ? [] : [{ is_primary: true, reports: report }],
+          shift_segments: segment ? [{
+            ...times, id: 'segment', sort_order: 0,
+            shift_segment_staffs: planned.map(staff => ({ staff_id: staff?.id ?? 'hidden', staff })),
+            reports: [report],
+          }] : [],
+        }],
+      });
+      return row.hasStaffMismatch;
+    };
+
+    expect(compare([named('b'), null])).toBe(true);
+    expect(compare([{ name: '同名' }, named('b')])).toBe(true);
+    expect(compare([named('a'), null])).toBe(false);
+    expect(compare([named('a'), named('a')])).toBe(false);
+    expect(compare([named('a'), null], [named('a'), named('b')])).toBe(false);
+    expect(compare([named('a')], [named('a'), named('b')])).toBe(true);
+    expect(compare([named('a'), { id: 'hidden', name: '' }])).toBe(false);
+    expect(compare([named('b'), null], [named('a'), null])).toBe(false);
+    expect(compare([named('b')], [named('a'), null])).toBe(false);
+    expect(compare([{ name: '別名' }, null])).toBe(true);
+  });
+
   it('uses the same eligible whole-shift reports for hours and actual display', () => {
     const times = { start_at: '2026-07-01T10:00:00+09:00', end_at: '2026-07-01T11:00:00+09:00' };
     const excluded = {

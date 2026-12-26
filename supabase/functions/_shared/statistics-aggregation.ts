@@ -254,22 +254,36 @@ export function namesDiffer(planned: string[], actual: string[]): boolean {
 }
 
 function staffAssignmentsDiffer(
-  plannedLinks: ReadonlyArray<{ staff_id?: string }> | undefined,
+  plannedLinks: ReadonlyArray<{
+    staff_id?: string;
+    staffs?: { name: string } | null;
+    staff?: { name: string } | null;
+  }> | undefined,
   actualLinks: ReportForVariance['report_actual_staffs'],
   plannedNames: string[],
   actualNames: string[],
 ): boolean {
-  const ids = (links: typeof plannedLinks) => {
-    if (!links?.length) return null;
-    const values = links.map(link => link.staff_id);
-    return values.every((id): id is string => typeof id === 'string' && id.length > 0)
-      ? new Set(values)
-      : null;
-  };
-  const planned = ids(plannedLinks);
-  const actual = ids(actualLinks?.map(link => ({ staff_id: link.staff?.id })));
-  if (!planned || !actual) return namesDiffer(plannedNames, actualNames);
-  return planned.size !== actual.size || [...actual].some(id => !planned.has(id));
+  const visibleId = (id?: string, name?: string) =>
+    hasVisibleStaffName(name) && id && id.trim() === id ? id : null;
+  const planned = new Set<string>();
+  for (const link of plannedLinks ?? []) {
+    const id = visibleId(link.staff_id, ('staffs' in link ? link.staffs : link.staff)?.name);
+    if (!id) return namesDiffer(plannedNames, actualNames);
+    planned.add(id);
+  }
+  if (!planned.size || !actualLinks?.length) return namesDiffer(plannedNames, actualNames);
+
+  // A visible extra assignee proves a mismatch even if another join is
+  // withheld. Missing assignees can only be proved with both sets complete.
+  const actual = new Set<string>();
+  let complete = true;
+  for (const { staff } of actualLinks) {
+    const id = visibleId(staff?.id, staff?.name);
+    if (!id) complete = false;
+    else if (!planned.has(id)) return true;
+    else actual.add(id);
+  }
+  return complete ? planned.size !== actual.size : namesDiffer(plannedNames, actualNames);
 }
 
 type StatisticsGroup = { key: string; name: string; identity?: 'resolved' | 'unresolved' };
