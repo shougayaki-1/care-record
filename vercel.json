@@ -20,6 +20,16 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/ux-quality-baseline-20261226": false,
+      "dots/issue-609-v1-transition-readback": false,
+      "dots/issue-285-ui-entry-purpose-20261226": false,
+      "dots/issue-291-manual-entry-accessibility-20261226": false,
+      "dots/ui-w1-u12-rule-history-20261226": false,
+      "dots/ux-u03-close-continuity-20261226": false,
+      "dots/ui-w2-u09-allocation-return-20261226": false,
+      "dots/issue-330-v1-table-a11y-20261226": false,
+      "dots/issue-282-acceptance-readiness-20261226": false,
+      "dots/integrate-ui-audit-20261226": false,
       "dots/issue-455-durable-actual-change-20261225": false,
       "dots/integrate-605-606-498-455-20261225": false,
       "dots/issue-306-self-month-hub-20261225": false,

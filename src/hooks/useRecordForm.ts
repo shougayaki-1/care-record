@@ -27,6 +27,9 @@ import { useRecordAutosave, type RecordAutosaveValues } from './recordForm/useRe
 import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
+import { completeReportListReturn } from '@/utils/reportListRecordReturn';
+import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { needsTransitionReadback, transitionAccessBlocked, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { useRecordActions } from './recordForm/useRecordActions';
 import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
 import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
@@ -369,11 +372,48 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     uiDispatch({ type: 'RESET', currentReportId: paramReportId });
     shiftDispatch({ type: 'RESET', selectedSegmentId: segmentId });
   }, [paramReportId, segmentId]);
-  const { loading, readyLoad, loadError, retryLoad } = useRecordInitialization({
+  const { loading, readyLoad, loadError, retryLoad, retryTransitionLoad } = useRecordInitialization({
     recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, shiftId,
     segmentId, draftKey, uiLoading, contentVersionRef, applyForm, applyUi, applyShift,
     reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
   });
+
+  // Preserve recovery across the canonical shift -> report URL handoff.
+  // This identity is still bounded by actor, workspace, client and draft.
+  const transitionScope = JSON.stringify([userId, currentOrg?.id, clientId, draftKey]);
+  const [transitionEntry, setTransitionEntry] = useState<{ scope: string; reportId: string; shiftId: string | null; segmentId: string | null; error: ReportTransitionError | null } | null>(null);
+  const [transitionRead, setTransitionRead] = useState<{ scope: string; generation: number; cause: unknown } | null>(null);
+  const onTransitionBegin = useCallback((reportId: string) => {
+    setTransitionEntry({ scope: transitionScope, reportId, shiftId, segmentId, error: null });
+  }, [transitionScope, shiftId, segmentId]);
+  const onTransitionSettled = useCallback((reportId: string, error: ReportTransitionError | null) => {
+    setTransitionEntry(previous => previous?.scope === transitionScope && previous.reportId === reportId
+      ? error && (needsTransitionReadback(error) || transitionAccessBlocked(error)) ? { ...previous, error } : null
+      : previous);
+  }, [transitionScope]);
+  const transition = transitionEntry?.scope === transitionScope ? transitionEntry : null;
+  const transitionError = transition?.error ?? null;
+  const transitionUnknown = needsTransitionReadback(transitionError);
+  const transitionTargetMatches = !!transition && (paramReportId
+    ? paramReportId === transition.reportId
+    : !!shiftId && shiftId === transition.shiftId && (!transition.segmentId || segmentId === transition.segmentId));
+  const transitionReadComplete = transitionUnknown && transitionTargetMatches &&
+    transitionRead?.scope === transitionScope && transitionRead.cause === transitionError &&
+    readyLoad?.scope === recordScopeKey && readyLoad.generation !== transitionRead.generation &&
+    readyLoad.reportId === transition.reportId && currentReportId === transition.reportId &&
+    !loading && loadError == null;
+  const transitionBlocked = !!transition && (!transition.error || !transitionReadComplete);
+  const readTransitionState = () => {
+    if (!transitionUnknown || !transitionTargetMatches || !transition || !readyLoad || loading || isRunning()) return;
+    setTransitionRead({ scope: transitionScope, generation: readyLoad.generation, cause: transitionError });
+    retryTransitionLoad(transition.reportId);
+  };
+  const returnFromReadback = () => {
+    if (!transitionReadComplete || !currentOrg || !currentReportId) return;
+    const scope = userId ? { userId, organizationId: currentOrg.id, clientId: clientId as string, reportId: currentReportId, draftKey } : null;
+    const path = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
+    router.push(path ?? '/app/reports');
+  };
 
   const linkPreviewKey = !loading && currentReportId && readyLoad
     ? JSON.stringify([recordScopeKey, currentReportId, readyLoad.generation, linksReload])
@@ -461,7 +501,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   } = useRecordActions({
     currentOrg, userId, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
-    externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
+    externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, transitionBlocked, onTransitionBegin, onTransitionSettled,
   });
 
   const handlePartChange = async (part: 'part1' | 'part2') => {
@@ -721,6 +761,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
+    transitionBlocked, transitionReadComplete, transitionError, transitionTargetMatches, readTransitionState, returnFromReadback,
     shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     setShiftSuggestions, setLinkedShifts, setSelectedSegmentId, dismissShiftSuggestion,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,

@@ -53,7 +53,7 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
           return <li key={c.caseId}><SectionCard><Stack spacing={1.5}>
             <Typography>{c.officeLabel} / {c.workerLabel}</Typography>
             {c.operation === 'reopen' ? <AppButton href={`${root}/${c.caseId}${returnQuery}`}>締めの解除を確認</AppButton>
-              : <ResealPreparation prepare={prepare} href={pageHref} />}
+              : <ResealPreparation prepare={prepare} href={pageHref} returnQuery={returnQuery} />}
           </Stack></SectionCard></li>;
         })}
       </Stack>}

@@ -1,5 +1,6 @@
 'use client';
 
+import { needsTransitionReadback, transitionReadAccessError, transitionRecoveryMessage } from '@/utils/reportTransitionRecovery';
 import { getActionErrorMessage, needsActionRecovery } from '@/utils/actionResult';
 import { McpRemandReason } from '@/components/record/McpRemandReason';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
@@ -32,6 +33,7 @@ export default function RecordPage() {
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
+    transitionBlocked, transitionReadComplete, transitionError, transitionTargetMatches, readTransitionState, returnFromReadback,
     shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     dismissShiftSuggestion, setShiftSuggestions, setLinkedShifts,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
@@ -51,9 +53,22 @@ export default function RecordPage() {
     const frame = requestAnimationFrame(markRecordBodyVisible);
     return () => cancelAnimationFrame(frame);
   }, [loading, loadError, currentReportId]);
-  if (loadError != null) return <Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>記録の読み込みに失敗しました。通信とアクセス権限を確認してください。</Alert>;
+  if (loadError != null) {
+    const accessError = transitionReadAccessError(loadError);
+    return <Alert severity="error" action={needsActionRecovery(accessError) ? <RecoveryLogoutButton /> :
+      accessError?.code === 'FORBIDDEN' ? undefined : <AppButton variant="text" intent="secondary" onClick={retryLoad}>再試行</AppButton>}>
+      {accessError ? transitionRecoveryMessage(accessError) : '記録の読み込みに失敗しました。通信とアクセス権限を確認してください。'}
+    </Alert>;
+  }
   // Render the wait state inside the page, not as a cached route fallback.
   if (loading) return <FormPageSkeleton />;
+
+  // Do not leave stale editable fields or repeat controls available while the
+  // write outcome is unknown. The ordinary record reader rechecks access.
+  if (transitionBlocked) return <PageLayout>
+    <RecordFormHeader title="記録の状態を確認" onClose={handleClose} actions={null} />
+    <RecordFormBody><Alert severity="warning" action={needsActionRecovery(transitionError) ? <RecoveryLogoutButton /> : transitionTargetMatches && needsTransitionReadback(transitionError) ? <AppButton intent="secondary" onClick={readTransitionState}>現在の記録を確認</AppButton> : undefined}>{!transitionTargetMatches ? '対象が変更されました。元の記録の状態を確認してください。' : transitionError ? transitionRecoveryMessage(transitionError) : '処理中です。結果が確認できるまで再操作しないでください。'}</Alert></RecordFormBody>
+  </PageLayout>;
 
   const uploadDisabled = !currentReportId || isReadOnly || submitting || imagesLoading || imageUploadBlocked;
 
@@ -92,7 +107,8 @@ export default function RecordPage() {
        />
 
       <RecordFormBody invalidSubmission={invalidSubmission}>
-            {actionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
+            {transitionReadComplete && <Alert severity="info" action={<AppButton intent="secondary" onClick={returnFromReadback}>元の一覧へ戻る</AppButton>}>最新の記録を読み込みました。先ほどの操作結果を断定できません。現在の状態を確認してください。</Alert>}
+            {actionError && !transitionReadComplete && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
             {currentStatus !== 'approved' && autosaveState !== 'idle' && (
               <Alert severity={autosaveState === 'error' ? 'warning' : 'info'}>
                 {autosaveState === 'saving' ? '入力内容を保存中です…' : autosaveState === 'saved' ? '入力内容は自動保存されています' : '自動保存に失敗しました。通信を確認して入力を続けてください。'}
@@ -268,7 +284,7 @@ export default function RecordPage() {
         dividers={false}
         actions={<><AppButton variant="text" intent="danger" onClick={handleDialogDiscard} disabled={submitting}>破棄して移動</AppButton><AppButton onClick={handleDialogSaveDraft} loading={submitting} autoFocus>下書き保存</AppButton></>}
       >
-        {actionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
+        {actionError && !transitionReadComplete && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
         <Typography>入力内容が保存されていません。下書きとして保存しますか？</Typography>
       </AppDialog>
     </PageLayout>

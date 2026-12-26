@@ -1,13 +1,13 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, DateTimeField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Checkbox, FormControlLabel, Stack, Typography } from '@/components/ui/mui';
 import {
   checkManualClockIntervals, maxManualDayIntervals, type ManualClockInterval, type ManualIntervalIssue,
   type ManualIntervalKind,
 } from './manualIntervalInput';
-import { validManualReviewReason } from '../../initial-reviews/reviewPresentation';
+import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from '../../initial-reviews/reviewPresentation';
 
 export type ManualOwnEntryCommand = Readonly<{
   requestId: string;
@@ -52,13 +52,17 @@ function WorkDay({ day }: Readonly<{ day: string }>) {
 }
 
 function CurrentOutcome({ outcome, readbackHref }: Readonly<{ outcome: EntryResult; readbackHref: string }>) {
+  const readbackId = useId();
+  useEffect(() => {
+    if (outcome !== 'sending') document.getElementById(readbackId)?.focus();
+  }, [outcome, readbackId]);
   if (outcome === 'sending') return <Typography role="status">提出中です。</Typography>;
   return (
     <Stack spacing={2} alignItems="flex-start">
       <Alert severity={outcome === 'submitted' ? 'success' : 'warning'} role={outcome === 'submitted' ? 'status' : 'alert'}>
         {outcomes[outcome]}
       </Alert>
-      <AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton>
+      <AppButton id={readbackId} href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton>
     </Stack>
   );
 }
@@ -76,20 +80,85 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
   const nextKey = useRef(amendment?.initialRows.length ?? 1);
   const attempted = useRef(false);
   const dialogTitle = useId();
+  const formId = useId();
+  const fieldId = (key: number, field: 'from' | 'until' | 'midnight' | 'remove' | 'group') => `${formId}-${key}-${field}`;
+  const reasonId = `${formId}-reason`;
+  const formAlertId = `${formId}-validation`;
+  const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (focusTarget) document.getElementById(focusTarget.id)?.focus();
+  }, [focusTarget]);
+  const focus = (id: string) => setFocusTarget({ id });
   const result = checkManualClockIntervals(workDate, rows);
+  const issue = 'issue' in result ? result : null;
+  const alertIndex = issue?.index ?? (issue?.issue === 'boundary-kind' ? rows[0]?.kind !== 'work' ? 0 : rows.length - 1 : undefined);
+  const intervalAlert = triedPreview && issue ? (
+    <Alert id={formAlertId} tabIndex={-1} severity="warning">
+      {issue.index !== undefined && `区間${issue.index + 1}：`}{validation[issue.issue]}
+    </Alert>
+  ) : null;
   const hasBreak = rows.some(row => row.kind === 'break');
 
   function add(kind: ManualIntervalKind) {
     if (rows.length >= maxManualDayIntervals || attempted.current) return;
     const key = nextKey.current++;
     setRows(previous => previous.length < maxManualDayIntervals ? [...previous, { key, kind, from: '', until: '' }] : previous);
+    focus(fieldId(key, 'from'));
+  }
+
+  function remove(index: number) {
+    const neighbor = rows[index + 1] ?? rows[index - 1];
+    if (!neighbor) return;
+    setRows(previous => previous.filter(item => item.key !== rows[index].key));
+    focus(fieldId(neighbor.key, 'from'));
   }
 
   function setClock(key: number, field: 'from' | 'until', value: string) {
     setRows(previous => previous.map(row => row.key === key ? { ...row, [field]: value } : row));
   }
 
-  const validReason = !amendment || validManualReviewReason(reason.trim());
+  const trimmedReason = reason.trim();
+  const validReason = !amendment || validManualReviewReason(trimmedReason);
+  const reasonError = !validReason
+    ? !trimmedReason ? '訂正理由を入力してください。'
+      : /[\p{Cc}\p{Cf}\p{Cs}]/u.test(trimmedReason) ? '訂正理由に改行や使用できない文字が含まれています。1行の文章にしてください。'
+      : `訂正理由は${REVIEW_REASON_MAX_CODE_POINTS}文字以内で入力してください。`
+    : undefined;
+
+  function intervalError(index: number, field: 'from' | 'until') {
+    if (!triedPreview || !issue) return false;
+    if (issue.issue === 'boundary-kind') return false;
+    if (issue.index === undefined) return false;
+    if (issue.issue === 'gap' || issue.issue === 'overlap') {
+      return (index === issue.index && field === 'from') || (index === issue.index - 1 && field === 'until');
+    }
+    return index === issue.index;
+  }
+
+  function preview() {
+    setTriedPreview(true);
+    if (issue) {
+      if (issue.index !== undefined) {
+        const row = rows[issue.index];
+        const field = issue.issue === 'nonpositive' || (issue.issue === 'incomplete' && row.from)
+          ? row.until === '24:00:00' ? 'midnight' : 'until'
+          : 'from';
+        focus(fieldId(row.key, field));
+      } else if (issue.issue === 'boundary-kind') {
+        const index = rows[0]?.kind !== 'work' ? 0 : rows.length - 1;
+        focus(fieldId(rows[index].key, rows.length > 1 ? 'remove' : 'group'));
+      } else {
+        focus(formAlertId);
+      }
+      return;
+    }
+    if (!validReason) {
+      focus(reasonId);
+      return;
+    }
+    setComplete(false);
+    setVerify(true);
+  }
 
   async function submit() {
     if (!verify || !complete || 'issue' in result || !validReason || attempted.current) return;
@@ -120,44 +189,41 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
         const atMidnight = row.until === '24:00:00';
         return (
           <SectionCard key={row.key}>
-            <Box component="fieldset" sx={{ border: 0, m: 0, p: 0, minWidth: 0 }}>
+            <Box component="fieldset" id={fieldId(row.key, 'group')} tabIndex={-1}
+              aria-describedby={triedPreview && issue?.issue === 'boundary-kind' && alertIndex === index ? formAlertId : undefined} sx={{ border: 0, m: 0, p: 0, minWidth: 0 }}>
               <Typography component="legend" variant="subtitle1">{index + 1}：{captions[row.kind]}</Typography>
               <Stack spacing={1.5}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <DateTimeField kind="time" label={`${index + 1}：${captions[row.kind]}の開始`} value={row.from} required
-                    onChange={event => setClock(row.key, 'from', event.target.value)} slotProps={{ htmlInput: { step: 1 } }} />
-                  <DateTimeField kind="time" label={`${index + 1}：${captions[row.kind]}の終了`} value={atMidnight ? '' : row.until}
+                  <DateTimeField id={fieldId(row.key, 'from')} error={intervalError(index, 'from')} kind="time" label={`${index + 1}：${captions[row.kind]}の開始`} value={row.from} required
+                    onChange={event => setClock(row.key, 'from', event.target.value)} slotProps={{ htmlInput: { step: 1, 'aria-describedby': intervalError(index, 'from') ? formAlertId : undefined } }} />
+                  <DateTimeField id={fieldId(row.key, 'until')} error={!atMidnight && intervalError(index, 'until')} kind="time" label={`${index + 1}：${captions[row.kind]}の終了`} value={atMidnight ? '' : row.until}
                     required={!atMidnight} disabled={atMidnight} onChange={event => setClock(row.key, 'until', event.target.value)}
-                    slotProps={{ htmlInput: { step: 1 } }} />
+                    slotProps={{ htmlInput: { step: 1, 'aria-describedby': !atMidnight && intervalError(index, 'until') ? formAlertId : undefined } }} />
                 </Stack>
                 {row.kind === 'work' && (index === rows.length - 1 || atMidnight) &&
-                  <FormControlLabel control={<Checkbox checked={atMidnight}
+                  <FormControlLabel control={<Checkbox id={fieldId(row.key, 'midnight')} checked={atMidnight}
+                    slotProps={{ input: { 'aria-describedby': atMidnight && intervalError(index, 'until') ? formAlertId : undefined, 'aria-invalid': atMidnight && intervalError(index, 'until') ? true : undefined } }}
                     onChange={(_, checked) => setClock(row.key, 'until', checked ? '24:00:00' : '')} />}
                     label="終了は24:00（翌日の0:00）" />}
-                {rows.length > 1 && <Box><AppButton variant="text" type="button" aria-label={`${index + 1}の${captions[row.kind]}区間を削除`}
-                  onClick={() => setRows(previous => previous.filter(item => item.key !== row.key))}>この区間を削除</AppButton></Box>}
+                {rows.length > 1 && <Box><AppButton id={fieldId(row.key, 'remove')} variant="text" type="button"
+                  aria-label={`この区間を削除（${index + 1}：${captions[row.kind]}）`}
+                  aria-describedby={triedPreview && issue?.issue === 'boundary-kind' && row.kind !== 'work' && (index === 0 || index === rows.length - 1) ? formAlertId : undefined}
+                  sx={{ minHeight: { xs: 44, sm: 36 } }} onClick={() => remove(index)}>この区間を削除</AppButton></Box>}
+                {alertIndex === index && intervalAlert}
               </Stack>
             </Box>
           </SectionCard>
         );
       })}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <AppButton type="button" variant="outlined" disabled={rows.length >= maxManualDayIntervals} onClick={() => add('work')}>勤務区間を追加</AppButton>
-        <AppButton type="button" variant="outlined" disabled={rows.length >= maxManualDayIntervals} onClick={() => add('break')}>休憩区間を追加</AppButton>
+        <AppButton type="button" variant="outlined" sx={{ minHeight: { xs: 44, sm: 36 } }} disabled={rows.length >= maxManualDayIntervals} onClick={() => add('work')}>勤務区間を追加</AppButton>
+        <AppButton type="button" variant="outlined" sx={{ minHeight: { xs: 44, sm: 36 } }} disabled={rows.length >= maxManualDayIntervals} onClick={() => add('break')}>休憩区間を追加</AppButton>
       </Stack>
-      {triedPreview && 'issue' in result && <Alert severity="warning">
-        {result.index !== undefined && `区間${result.index + 1}：`}{validation[result.issue]}
-      </Alert>}
-      {amendment && <AppTextField label="訂正理由" multiline minRows={2} value={reason} required
+      {alertIndex === undefined && intervalAlert}
+      {amendment && <AppTextField id={reasonId} error={triedPreview && !validReason} label="訂正理由" multiline minRows={2} value={reason} required
         onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }}
-        helperText="承認担当者に伝わる理由を500文字以内で入力します。" />}
-      {triedPreview && !validReason && <Alert severity="warning">訂正理由を500文字以内で入力してください。</Alert>}
-      <Box><AppButton type="button" onClick={() => {
-        setTriedPreview(true);
-        if ('issue' in result || !validReason) return;
-        setComplete(false);
-        setVerify(true);
-      }}>入力内容を確認</AppButton></Box>
+        helperText={triedPreview && reasonError ? reasonError : "承認担当者に伝わる理由を500文字以内で入力します。"} />}
+      <Box><AppButton type="button" sx={{ minHeight: { xs: 44, sm: 36 } }} onClick={preview}>入力内容を確認</AppButton></Box>
       {verify && (
         <AppDialog open onClose={() => setVerify(false)} aria-labelledby={dialogTitle}
           title={<span id={dialogTitle}>{amendment ? 'この訂正を未承認として提出しますか？' : '未承認として提出しますか？'}</span>}

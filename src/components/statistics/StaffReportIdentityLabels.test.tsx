@@ -53,11 +53,14 @@ describe('StaffReportView identity preview labels', () => {
       const nameNodes = screen.getAllByText((_text, node) => node?.tagName === 'P' && node.textContent === label);
       expect(nameNodes).toHaveLength(2); // Table and compact card render the same ordinal.
       const tableCell = nameNodes.find(node => node.closest('td'))!.closest('td')!;
-      const button = within(tableCell).getByRole('button', { name: '担当明細を開く' });
+      const button = within(tableCell).getByRole('button', { name: /^担当明細を開く：/ });
+      expect(button.getAttribute('aria-label')).toBe(`担当明細を開く：${label}`);
+      expect(button.getAttribute('aria-expanded')).toBe('false');
       const onlyDetail = data.detailItemsPerStaff[row.staffKey!][0].clientName;
       fireEvent.click(button);
+      expect(button.getAttribute('aria-expanded')).toBe('true');
       expect(await screen.findAllByText(new RegExp(onlyDetail))).toHaveLength(2);
-      fireEvent.click(within(tableCell).getByRole('button', { name: '担当明細を閉じる' }));
+      fireEvent.click(within(tableCell).getByRole('button', { name: /^担当明細を閉じる：/ }));
     }
     expect(screen.getAllByText((_text, node) => node?.tagName === 'P' && node.textContent === '同名\u00a0A')).toHaveLength(2);
     expect(container.textContent).not.toMatch(/synthetic-staff/);

@@ -9,6 +9,8 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
+import { transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
+import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
@@ -31,12 +33,15 @@ type RecordActionsOptions = {
   applyForm: (patch: Partial<RecordFormState>) => void;
   applyUi: (patch: Partial<RecordUiState>) => void;
   discardCommittedAutosave: () => void;
+  transitionBlocked?: boolean;
+  onTransitionBegin: (reportId: string) => void;
+  onTransitionSettled: (reportId: string, error: ReportTransitionError | null) => void;
 };
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
-  form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
+  form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -188,29 +193,57 @@ export function useRecordActions({
   }, [confirm, router, saveReport]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
   const handleApprove = useCallback(async () => {
-    if (externalPending.current) return;
+    if (externalPending.current || transitionBlocked) return;
     if (!currentOrg || !currentReportId) return;
-    const outcome = await run(() => commitRecordChange(currentOrg.id, () => readActionResult(transitionReports(currentOrg.id, [currentReportId], 'approve'))), {
+    const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
+      onTransitionBegin(currentReportId);
+      try {
+        const result = await readActionResult(transitionReports(currentOrg.id, [currentReportId], 'approve'));
+        // A canonical URL handoff may have invalidated the old action scope.
+        // Do not release the form against an earlier read in that case.
+        onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
+        return result;
+      } catch (error) {
+        const failure = transitionFailure(error, currentReportId);
+        onTransitionSettled(currentReportId, failure);
+        throw failure;
+      }
+    }), {
       confirm: () => confirm({ title: '承認の確認', message: 'この記録を承認しますか？', confirmText: '承認する', confirmColor: 'primary' }),
-      successMessage: '承認しました', errorMessage: '承認に失敗しました。もう一度操作してください。',
+      successMessage: '承認しました', errorMessage: '操作を完了できませんでした。現在の記録を確認してください。',
     });
     if (outcome.ok) {
-      const returnPath = userId ? completeStatisticsRecordReturn({ userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey }) : null;
+      const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
+      const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
       router.push(returnPath ?? '/app/reports');
     }
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey]);
+  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
   const handleRemand = useCallback(async () => {
-    if (externalPending.current) return;
+    if (externalPending.current || transitionBlocked) return;
     if (!currentOrg || !currentReportId) return;
-    const outcome = await run(() => commitRecordChange(currentOrg.id, () => readActionResult(transitionReports(currentOrg.id, [currentReportId], 'remand'))), {
+    const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
+      onTransitionBegin(currentReportId);
+      try {
+        const result = await readActionResult(transitionReports(currentOrg.id, [currentReportId], 'remand'));
+        // A canonical URL handoff may have invalidated the old action scope.
+        // Do not release the form against an earlier read in that case.
+        onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
+        return result;
+      } catch (error) {
+        const failure = transitionFailure(error, currentReportId);
+        onTransitionSettled(currentReportId, failure);
+        throw failure;
+      }
+    }), {
       confirm: () => confirm({ title: '承認取消の確認', message: '承認を取り消し、差し戻しますか？', confirmText: '差し戻す', confirmColor: 'warning' }),
-      successMessage: '記録を差し戻しました', successSeverity: 'info', errorMessage: '差し戻しに失敗しました。もう一度操作してください。',
+      successMessage: '記録を差し戻しました', successSeverity: 'info', errorMessage: '操作を完了できませんでした。現在の記録を確認してください。',
     });
     if (outcome.ok) {
-      const returnPath = userId ? completeStatisticsRecordReturn({ userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey }) : null;
+      const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
+      const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
       router.push(returnPath ?? '/app/reports');
     }
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey]);
+  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
 
   const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else router.back(); }, [imageSubmitting, isDirty, isRunning, router, applyUi, externalPending]);
   const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); router.back(); }, [isRunning, router, applyUi]);

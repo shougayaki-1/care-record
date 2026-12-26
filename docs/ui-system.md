@@ -39,3 +39,5 @@ Every reusable component state is documented in Storybook. Run `npm run storyboo
 ## 記録の非同期操作
 
 通常記録・内勤・AIの処理中表示、二重送信防止、通知、再試行、成功後の状態遷移は [記録の非同期操作](record-async.md) に従う。フォーム構造・アクション配置とフィード更新経路は維持する。
+
+UI・業務導線の変更準備、レビュー、検収と監査改善計画は [UI/UX品質ゲート](ui-quality-gates.md) を参照する。

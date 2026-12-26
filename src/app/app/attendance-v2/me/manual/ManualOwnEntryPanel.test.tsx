@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ManualOwnEntryPanel, type SubmitManualOwnEntry } from './ManualOwnEntryPanel';
+import { ManualOwnEntryPanel, ManualWorkIntervalForm, type SubmitManualOwnEntry } from './ManualOwnEntryPanel';
 
 const workDate = '2028-02-29';
 const readbackHref = '/app/attendance-v2/me/manual/2028-02-29';
@@ -33,6 +33,10 @@ describe('first manual day view', () => {
     fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
     expect(screen.getByRole('alert').textContent).toContain('開始と終了を両方入力');
     expect(screen.queryByRole('dialog')).toBeNull();
+    const start = screen.getByLabelText(/1：勤務の開始/);
+    expect(document.activeElement).toBe(start);
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+    expect(start.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -65,8 +69,10 @@ describe('first manual day view', () => {
     time('2：勤務の終了', '17:00');
     fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
     expect(screen.getByRole('alert').textContent).toContain('間に空きがあります');
+    expect(document.activeElement).toBe(screen.getByLabelText(/2：勤務の開始/));
+    expect(screen.getByLabelText(/1：勤務の終了/).getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
     expect(send).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '2の勤務区間を削除' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この区間を削除（2：勤務）' }));
     fireEvent.click(screen.getByRole('button', { name: '休憩区間を追加' }));
     time('2：休憩の開始', '12:10');
     time('2：休憩の終了', '13:00');
@@ -91,6 +97,51 @@ describe('first manual day view', () => {
     expect(await screen.findByText(/再送せず、現在の提出状況/)).toBeTruthy();
     expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readbackHref);
     expect(screen.queryByRole('button', { name: '未承認として提出' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '現在の提出状況を確認' }));
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('manual form error navigation', () => {
+  it('focuses the added interval and surviving neighbor after deletion', () => {
+    render(<ManualOwnEntryPanel {...screenProps} state="ready" submitAction={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '勤務区間を追加' }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/2：勤務の開始/));
+    fireEvent.click(screen.getByRole('button', { name: 'この区間を削除（2：勤務）' }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/1：勤務の開始/));
+  });
+
+  it('focuses the particular error at the end of 32 intervals and preserves all values', () => {
+    render(<ManualWorkIntervalForm {...screenProps} submitAction={vi.fn()} amendment={{
+      initialRows: Array.from({ length: 32 }, (_, index) => ({
+        kind: 'work' as const, from: `09:${String(index).padStart(2, '0')}`,
+        until: index === 31 ? '' : `09:${String(index + 1).padStart(2, '0')}`,
+      })), submit: vi.fn(),
+    }} />);
+    fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
+    const lastEnd = screen.getByLabelText(/32：勤務の終了/);
+    expect(document.activeElement).toBe(lastEnd);
+    expect(lastEnd.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+    expect((screen.getByLabelText(/^1：勤務の開始/) as HTMLInputElement).value).toBe('09:00');
+    expect(screen.getByRole('alert').textContent).toContain('区間32');
+  });
+
+  it('identifies an invalid correction reason without changing the submission contract', () => {
+    const submit = vi.fn().mockResolvedValue('submitted');
+    render(<ManualWorkIntervalForm {...screenProps} submitAction={vi.fn()} amendment={{
+      initialRows: [{ kind: 'work', from: '09:00', until: '12:10' }], submit,
+    }} />);
+    const reason = screen.getByLabelText(/訂正理由/);
+    fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
+    expect(document.activeElement).toBe(reason);
+    expect(reason.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('訂正理由を入力してください。')).toBeTruthy();
+    fireEvent.change(reason, { target: { value: '行1\n行2' } });
+    expect(screen.getByText(/改行や使用できない文字/)).toBeTruthy();
+    fireEvent.change(reason, { target: { value: '修'.repeat(501) } });
+    expect(screen.getByText(/訂正理由は500文字以内/)).toBeTruthy();
+    fireEvent.change(reason, { target: { value: '勤務の時刻を確認' } });
+    expect(dialog().getByText('訂正理由：勤務の時刻を確認')).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
   });
 });

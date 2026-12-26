@@ -9,7 +9,7 @@ vi.mock('@/lib/supabase', async () => {
   }) };
 });
 
-import { assertSameReportManifest, loadReportManifest, loadReportAiCount, loadReportPage, revalidateSelectedReports, type ReportListFilters } from './reportListData';
+import { assertSameReportManifest, loadReportManifest, loadReportAiCount, loadReportPage, readTransitionStates, revalidateSelectedReports, type ReportListFilters } from './reportListData';
 
 const filters: ReportListFilters = {
   organizationId: 'synthetic-org',
@@ -197,4 +197,23 @@ describe('page boundaries and export consistency (#329)', () => {
     const refreshed = await loadReportManifest(filters, rows.length);
     expect(() => assertSameReportManifest(original, refreshed)).toThrow();
   });
+  it('reads exact transition states without the obsolete status predicate, retaining tenant/shift/date scope', async () => {
+    transport.mockResolvedValueOnce(respond([{ ...rows[0], status: 'approved' }], 0, 1));
+    const scoped = { ...filters, filterShiftId: 'shift', startDate: '2026-10-01', onlyPending: true };
+    await expect(readTransitionStates(scoped, [rows[0].id])).resolves.toEqual({ pending: 0, approved: 1, remanded: 0 });
+    const query = callUrl().searchParams;
+    expect(query.getAll('status')).toEqual(['neq.draft']);
+    expect(query.get('id')).toBe('in.(report-0000)');
+    expect(query.get('clients.organization_id')).toBe('eq.synthetic-org');
+    expect(query.get('matching_shift.shift_id')).toBe('eq.shift');
+    expect(query.get('start_at')).toBe('gte.2026-10-01T00:00:00');
+  });
+
+  it('does not interpret a missing or foreign target as an approved transition', async () => {
+    transport.mockResolvedValueOnce(respond([], 0, 0));
+    await expect(readTransitionStates(filters, [rows[0].id])).resolves.toBeNull();
+    transport.mockResolvedValueOnce(respond([{ ...rows[0], clients: { ...rows[0].clients, organization_id: 'foreign' } }], 0, 1));
+    await expect(readTransitionStates(filters, [rows[0].id])).rejects.toThrow();
+  });
+
 });

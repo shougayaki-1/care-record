@@ -91,6 +91,8 @@ async function readPinned(lane: CloseLane, caseId: string, ports: CloseCasePorts
   if (!ports.permitted() || !current.success || workspaceVersion(current.data) !== expectedWorkspace) return null;
   const final = parse(lane, await ports.read(lane, scope), caseId);
   if (!ports.permitted() || !final || digest(final) !== expectedTicket) return null;
+  const finalWorkspace = workspace.safeParse(await ports.workspace());
+  if (!ports.permitted() || !finalWorkspace.success || workspaceVersion(finalWorkspace.data) !== expectedWorkspace) return null;
   return { ticket: final, scope, pin: { caseId, lane, expectedTicket, expectedWorkspace } };
 }
 

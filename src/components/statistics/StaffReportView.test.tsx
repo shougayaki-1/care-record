@@ -40,9 +40,12 @@ it('evaluates each row once and gives both responsive layouts the same expansion
 
   expect(screen.getAllByText('合成職員（同名 1）')).toHaveLength(2);
   expect(screen.getAllByText('合成職員（同名 2）')).toHaveLength(2);
-  expect(screen.getAllByLabelText('担当明細を閉じる').map(button => (button as HTMLButtonElement).disabled))
+  expect(screen.getAllByLabelText('担当明細を閉じる：合成職員（同名 1）').map(button => (button as HTMLButtonElement).disabled))
     .toEqual([false, false]);
-  expect(screen.getAllByLabelText('担当明細を開く').map(button => (button as HTMLButtonElement).disabled))
+  expect(screen.getAllByLabelText('担当明細を開く：合成職員（同名 2）').map(button => (button as HTMLButtonElement).disabled))
     .toEqual([true, true]);
+  expect(screen.getByRole('region', { name: 'スタッフ別明細' }).tabIndex).toBe(0);
+  expect(screen.getAllByLabelText('担当明細を閉じる：合成職員（同名 1）').every(button => button.getAttribute('aria-expanded') === 'true')).toBe(true);
+  expect(screen.getAllByLabelText('担当明細を開く：合成職員（同名 2）').every(button => button.getAttribute('aria-expanded') === 'false')).toBe(true);
   expect(getStatisticsRowKey).toHaveBeenCalledTimes(data.rows.length);
 });

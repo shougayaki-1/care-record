@@ -1161,7 +1161,7 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     testState.confirm.mockResolvedValue(true);
-    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '操作できません' } })
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '操作できません' } })
       .mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
     await act(async () => { await result.current[handler](); });
     expect(testState.router.push).not.toHaveBeenCalled();
@@ -1184,7 +1184,7 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get(reportId)!.resolve(report(reportId, '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     testState.confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
-    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '操作できません' } })
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '操作できません' } })
       .mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
     await act(async () => { await result.current[handler](); });
     expect(transitionReports).not.toHaveBeenCalled();
@@ -1198,4 +1198,116 @@ describe('useRecordForm', () => {
     expect(takeStatisticsRecordReturn(origin, token)).toBe('2026-07');
     expect(takeStatisticsRecordReturn(origin, token)).toBeNull();
   });
+  it.each(['handleApprove', 'handleRemand'] as const)('blocks %s after an ambiguous response until the current record is read', async handler => {
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+    await act(async () => { await result.current[handler](); });
+    expect(result.current.transitionBlocked).toBe(true);
+    expect(result.current.actionError).toContain('再送せず');
+    await act(async () => { await result.current[handler](); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+    expect(testState.router.push).not.toHaveBeenCalled();
+    await act(async () => { result.current.readTransitionState(); });
+    await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
+    expect(testState.requestedReports.filter(id => id === 'report-a').length).toBeGreaterThan(1);
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it.each(['FORBIDDEN', 'SESSION_EXPIRED'] as const)('does not retry an explicit %s transition refusal', async code => {
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code, message: '操作できません' } });
+    await act(async () => { await result.current.handleApprove(); });
+    expect(result.current.transitionBlocked).toBe(true);
+    await act(async () => { await result.current.handleApprove(); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it('pins the actual transition report even before the shift alias is replaced with the canonical URL', async () => {
+    testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
+    testState.existingShiftReportId = 'report-a';
+    testState.tableResults.set('shifts', Promise.resolve({ data: {
+      shift_segments: [{ id: 'segment-1', start_at: '2026-07-20T01:00:00Z', end_at: '2026-07-20T02:00:00Z' }],
+    }, error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.currentReportId).toBe('report-a');
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+    await act(async () => { await result.current.handleApprove(); });
+    expect(result.current.transitionBlocked).toBe(true);
+    testState.existingShiftReportId = 'report-b';
+    await act(async () => { result.current.readTransitionState(); });
+    await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
+    expect(testState.lookupExistingShiftReport).toHaveBeenCalledOnce();
+    expect(testState.requestedReports).toEqual(['report-a', 'report-a']);
+    expect(result.current.currentReportId).toBe('report-a');
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it('retains the unknown-result guard if a canonical shift URL arrives during the mutation', async () => {
+    testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
+    testState.existingShiftReportId = 'report-a';
+    testState.tableResults.set('shifts', Promise.resolve({ data: { shift_segments: [] }, error: null }));
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    let fail!: () => void;
+    vi.mocked(transitionReports).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      fail = () => reject(new Error('lost response'));
+    }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.handleApprove(); });
+    await waitFor(() => expect(result.current.transitionBlocked).toBe(true));
+    testState.search = 'reportId=report-a&shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
+    rerender();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => { fail(); await pending; });
+    expect(result.current.transitionBlocked).toBe(true);
+    expect(result.current.transitionError?.reportId).toBe('report-a');
+    await act(async () => { result.current.readTransitionState(); });
+    await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it('does not release the unknown-result lock on a mismatched readback ID', async () => {
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+    await act(async () => { await result.current.handleApprove(); });
+    testState.tableResults.set('reports', Promise.resolve(report('report-b', '2026-07-21T12:00:00Z')));
+    await act(async () => { result.current.readTransitionState(); });
+    await waitFor(() => expect(result.current.loadError).not.toBeNull());
+    expect(result.current.transitionReadComplete).toBe(false);
+    expect(result.current.transitionBlocked).toBe(true);
+    await act(async () => { await result.current.handleApprove(); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it.each([['PGRST301', 'SESSION_EXPIRED'], ['PGRST302', 'SESSION_EXPIRED'], ['42501', 'FORBIDDEN']] as const)
+  ('classifies exact readback rejection %s as %s without releasing the transition', async (raw, expected) => {
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+    await act(async () => { await result.current.handleApprove(); });
+    const error = { code: raw, message: 'private provider detail' };
+    testState.tableResults.set('reports', Promise.resolve({ data: null, error }));
+    await act(async () => { result.current.readTransitionState(); });
+    await waitFor(() => expect(result.current.loadError).toMatchObject({ code: expected }));
+    expect((result.current.loadError as Error).message).not.toContain('private provider detail');
+    expect(result.current.transitionBlocked).toBe(true);
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
 });

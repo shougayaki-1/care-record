@@ -32,7 +32,7 @@ export function ReopenAttendanceForm({ confirm, href, listHref }: Readonly<{
   </Stack></Box>;
 }
 type ResealReply = Awaited<ReturnType<typeof requestAttendanceReseal>>;
-export function ResealPreparation({ prepare, href }: Readonly<{ prepare: () => Promise<ResealReply>; href: string }>) {
+export function ResealPreparation({ prepare, href, returnQuery }: Readonly<{ prepare: () => Promise<ResealReply>; href: string; returnQuery?:string }>) {
   const once = useRef(false);
   const [result, setResult] = useState<ResealReply | 'sending' | null>(null);
   async function open() {
@@ -43,7 +43,7 @@ export function ResealPreparation({ prepare, href }: Readonly<{ prepare: () => P
   }
   if (result && result !== 'sending') return result.status === 'prepared' ? <Stack spacing={1}>
     <Alert severity="info" role="status">締め直しの確認票を用意しました。まだ締めていません。</Alert>
-    <AppButton href={`${root}/approved-month/${result.caseId}`}>月次集計・締めの確認へ</AppButton>
+    <AppButton href={`${root}/approved-month/${result.caseId}${returnQuery??''}`}>月次集計・締めの確認へ</AppButton>
   </Stack> : <Stack spacing={1}>
     <Alert severity="warning" role="status">{result.status === 'unknown'
       ? '結果を確認できません。再送せず一覧を読み直してください。' : '確認票を準備できません。対象と権限を確認してください。'}</Alert>

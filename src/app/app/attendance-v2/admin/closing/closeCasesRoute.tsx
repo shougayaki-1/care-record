@@ -7,6 +7,12 @@ import { issueAttendanceV2PrivilegeDecisionReauth } from '@/utils/supabase/reaut
 import { readSelfAttendanceActiveWorkspace } from '../../me/readSelfAttendanceWorkspace';
 import { prepareCloseCase, confirmCloseCase, type CloseCasePorts, type CloseLane, type CloseOutcome } from './closeCaseWeb';
 import { CloseCasePanel } from './CloseCasePanel';
+import { closeNavigation, requestedMissingDay, type CloseNavigationQuery } from './closeNavigation';
+import { ordinaryCalculationEnabled,readOrdinaryCalculationReceipt } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
+import { ordinaryPayrollCandidateEnabled,readOrdinaryPayrollCandidateReceipt } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
+import { pendingReviewPorts } from '../../initial-reviews/workbench/pendingReviewPorts';
+import { readPendingReviewPage } from '../../initial-reviews/workbench/pendingReviewWeb';
+import { pinWorkspace } from '../identity/additional/additionalIdentityWeb';
 
 const ports: CloseCasePorts = {
   permitted: isAttendanceV2RuntimePermitted,
@@ -33,13 +39,38 @@ const ports: CloseCasePorts = {
   },
 };
 
-export async function renderCloseCase(lane: CloseLane, caseId: string) {
+export async function renderCloseCase(lane: CloseLane, caseId: string, query:CloseNavigationQuery={}) {
   const prepared = await prepareCloseCase(lane, caseId, ports);
   if (!prepared || !isAttendanceV2RuntimePermitted()) notFound();
   const { view, pin } = prepared;
+  // The existing native exact-case candidate readers only admit the current
+  // finalized artifact of this case. Never search by a worker display name.
+  const selectedDay=lane==='month'?requestedMissingDay(view,query):undefined;
+  const probeTime=lane==='month'&&view.status==='finalized'&&ordinaryCalculationEnabled();
+  const probeAmount=lane==='month'&&view.status==='finalized'&&ordinaryPayrollCandidateEnabled();
+  const time=probeTime?await readOrdinaryCalculationReceipt(caseId):null;
+  const amount=probeAmount?await readOrdinaryPayrollCandidateReceipt(caseId):null;
+  // Only one explicitly selected missing day; don't fan out to 31 reads or
+  // infer which worker's case is in a day-level queue. Bind both reads to
+  // the source principal, and let the destination independently re-admit.
+  const day=selectedDay?await readPendingReviewPage({
+    ...pendingReviewPorts,
+    readWorkspace:async()=>{
+      const w=await pendingReviewPorts.readWorkspace();
+      return w&&pinWorkspace(w)===pin.expectedWorkspace?w:null;
+    },
+  },{month:selectedDay.slice(0,7),workDate:selectedDay}):null;
+  if(selectedDay||probeTime||probeAmount){
+    const current=await prepareCloseCase(lane,caseId,ports);
+    if(!current||current.pin.expectedWorkspace!==pin.expectedWorkspace||current.pin.expectedTicket!==pin.expectedTicket)
+      notFound();
+  }
+  if(!isAttendanceV2RuntimePermitted())notFound();
+  const navigation=lane==='month'?closeNavigation(caseId,view,query,pin.expectedWorkspace,
+    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,day?selectedDay:undefined):undefined;
   async function confirm(previous: CloseOutcome, form: FormData) {
     'use server';
     return confirmCloseCase(pin, previous, form, ports);
   }
-  return <CloseCasePanel lane={lane} view={view} action={view.status === 'ready' && view.canReauthenticateWithPassword ? confirm : undefined} />;
+  return <CloseCasePanel lane={lane} view={view} navigation={navigation} action={view.status === 'ready' && view.canReauthenticateWithPassword ? confirm : undefined} />;
 }
