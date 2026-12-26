@@ -220,6 +220,7 @@ describe('V2 navigation entry render',()=>{
     const html=await renderEntry();
     expect(html).toContain('href="/app/attendance-v2/me/corrections"');
     expect(html).not.toContain('href="/app/attendance-v2/me/manual"');
+    expect(html).not.toContain('初めて提出する日は');
     fake.ownCorrection.mockResolvedValue(false);
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
   });
@@ -232,6 +233,9 @@ describe('V2 navigation entry render',()=>{
     const html=await renderEntry();
     expect(html).toMatch(/<a[^>]*href="\/app\/attendance-v2\/me\/manual"/u);
     expect(html).not.toContain('href="/app/attendance-v2/me"');
+    expect(html).not.toContain('初めて提出する日は');
+    fake.ownCorrection.mockResolvedValue(true);
+    expect(await renderEntry()).toContain('初めて提出する日は');
   });
   it('grant to see a comparison explanation never links the current schedule',async()=>{
     fake.entry.mockResolvedValue({ kind:'available',selfCurrent:false,selfComparison:true,settings:'unavailable' });
