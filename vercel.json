@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-299-returned-leave": false,
       "codex/issue-307-activity-summary": false,
       "codex/issue-290-actuals-visit-entry": false,
       "codex/issue-292-nonwork-readback": false,
