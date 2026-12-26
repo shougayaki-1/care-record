@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-299-leave-carryover": false,
       "dots/integrate-ui-audit-wave3-20261226": false,
       "codex/issue-314-candidate-replay": false,
       "codex/issue-285-entry-scope": false,
