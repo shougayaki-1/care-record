@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-310-flex-total-evidence": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
