@@ -13,6 +13,9 @@ const maxCases = 800;
 // The status step serializes both outputs into one Linux environment string.
 const maxReceiptBytes = 48 * 1024;
 const maxReportBytes = 16 * 1024 * 1024;
+const maxFailureCases = 32;
+const maxFailureLineBytes = 4096;
+const failureStatuses = new Set(['failed', 'timedOut', 'interrupted']);
 const plannedStatuses = new Set(['passed', 'skipped']);
 const executedStatuses = new Set(['passed', 'skipped', 'flaky']);
 const outcomes = ['expected', 'skipped', 'unexpected', 'flaky'];
@@ -121,9 +124,71 @@ export function createMobileReceipt(inventoryReport, runReport, shard, env) {
   };
 }
 
+// Failure diagnostics are deliberately separate from coverage receipts. Only
+// inventoried opaque IDs and fixed result classifications may leave the runner.
+export function formatShardFailureDiagnostic(inventoryReport, executionReport, shard, env) {
+  requireEvidence(shard === 1 || shard === 2, 'invalid failure diagnostic shard');
+  const identity = currentRun(env);
+  const inventory = summarizeReport(inventoryReport, null);
+  const config = executionReport?.config;
+  const project = Array.isArray(config?.projects) ? config.projects.filter(p => p?.name === projectName) : [];
+  requireEvidence(config?.version === inventory.playwright && config.workers === 1
+    && project.length === 1 && project[0].repeatEach === 1 && project[0].retries === 1
+    && config.shard?.current === shard && config.shard?.total === 2
+    && Array.isArray(executionReport.suites) && executionReport.suites.length <= maxCases * 4
+    && Array.isArray(executionReport.errors) && executionReport.errors.length === 0,
+  'invalid failure diagnostic report');
+  const unexpected = executionReport.stats?.unexpected;
+  requireEvidence(Number.isSafeInteger(unexpected) && unexpected > 0 && unexpected <= maxFailureCases,
+    'missing or oversized failure diagnostics');
+  const failures = [];
+  const seen = new Set();
+  let suiteCount = 0;
+  const queue = [...executionReport.suites];
+  while (queue.length > 0) {
+    const suite = queue.pop();
+    requireEvidence(++suiteCount <= maxCases * 4 && Array.isArray(suite?.specs)
+      && (suite.suites === undefined || Array.isArray(suite.suites)), 'invalid failure diagnostic suite');
+    requireEvidence(queue.length + (suite.suites?.length ?? 0) <= maxCases * 4,
+      'oversized failure diagnostic suite list');
+    for (const child of suite.suites ?? []) queue.push(child);
+    for (const spec of suite.specs) {
+      requireEvidence(typeof spec?.id === 'string' && caseId.test(spec.id) && !seen.has(spec.id)
+        && seen.size < maxCases && Array.isArray(spec.tests) && spec.tests.length === 1,
+      'invalid failure diagnostic case');
+      seen.add(spec.id);
+      const test = spec.tests[0];
+      requireEvidence(test?.projectName === projectName && inventory.cases.get(spec.id) === test.expectedStatus
+        && plannedStatuses.has(test.expectedStatus) && outcomes.includes(test.status), 'unknown failure diagnostic case');
+      if (test.status !== 'unexpected') continue;
+      requireEvidence(test.expectedStatus === 'passed' && Array.isArray(test.results)
+        && test.results.length >= 1 && test.results.length <= 2
+        && failures.length < maxFailureCases, 'unsupported failure diagnostic result');
+      const statuses = test.results.map(result => result?.status);
+      requireEvidence(statuses.every(status => failureStatuses.has(status)), 'unsupported failure diagnostic status');
+      failures.push([spec.id, statuses]);
+    }
+  }
+  requireEvidence(failures.length === unexpected, 'failure diagnostic count mismatch');
+  failures.sort((a, b) => a[0].localeCompare(b[0]));
+  const line = 'E2E failure cases ' + JSON.stringify({ ...identity, project: projectName, shard, failures });
+  requireEvidence(Buffer.byteLength(line) <= maxFailureLineBytes, 'oversized failure diagnostic line');
+  return line;
+}
+
+export function emitShardFailureDiagnostic(inventoryReport, executionReport, shard, env, emit = console.error) {
+  try {
+    emit(formatShardFailureDiagnostic(inventoryReport, executionReport, shard, env));
+  } catch {
+    // Invalid data and broken log sinks must never hide the original failure
+    // or cause raw Playwright output to be emitted as a fallback.
+    try { emit('E2E failure case diagnostics unavailable.'); } catch { /* preserve original failure */ }
+  }
+}
+
 export function runMobileShard({ shard, workdir, cwd, env }) {
   const full = [...playwrightArguments('all', [], projectName), '--reporter=json', '--output=' + resolve(workdir, 'mobile-test-results')];
-  function runReport(mode, args) {
+  function runReport(mode, args, inventoryReport) {
     const output = resolve(workdir, mode + '.json');
     const started = performance.now();
     const result = spawnSync('npx', ['--no-install', 'playwright', ...full, ...args], {
@@ -135,19 +200,17 @@ export function runMobileShard({ shard, workdir, cwd, env }) {
     console.log('[e2e:' + projectName + '-' + mode + '] ' + ((performance.now() - started) / 1000).toFixed(1) + 's');
     if (mode === 'execution' && result.status !== 0) {
       try {
-        const failed = readReport(output)?.stats?.unexpected;
-        if (Number.isSafeInteger(failed) && failed >= 0 && failed <= maxCases) {
-          console.error('Mobile shard ' + shard + '/2 reported ' + failed + ' unexpected cases.');
-        }
+        emitShardFailureDiagnostic(inventoryReport, readReport(output), shard, env);
       } catch {
         // A killed process may not produce any report. Never emit its raw diagnostics.
+        emitShardFailureDiagnostic(inventoryReport, null, shard, env);
       }
     }
     requireEvidence(!result.error && result.status === 0, 'Playwright Mobile ' + mode + ' failed');
     return readReport(output);
   }
   const inventory = runReport('inventory', ['--list']);
-  const executed = runReport('execution', ['--shard=' + shard + '/2']);
+  const executed = runReport('execution', ['--shard=' + shard + '/2'], inventory);
   const encoded = JSON.stringify(createMobileReceipt(inventory, executed, shard, env));
   requireEvidence(Buffer.byteLength(encoded) <= maxReceiptBytes, 'Mobile coverage receipt is too large');
   return encoded;

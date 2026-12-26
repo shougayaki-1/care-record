@@ -155,13 +155,8 @@ jobs:
         run: sed -i "s/^project_id = .*/project_id = \"care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}\"/" supabase/config.toml
       - name: Start local Supabase and apply every migration
         run: supabase db start
-      - name: Rebuild from an empty database
-        run: supabase db reset
-      # CLI 2.108.0 hardcodes ECR for this image; shared runners can hit its pull limit.
-      - name: Prepare Postgres Meta image for type generation
-        run: |
-          docker pull ghcr.io/supabase/postgres-meta:v0.96.1
-          docker tag ghcr.io/supabase/postgres-meta:v0.96.1 public.ecr.aws/supabase/postgres-meta:v0.96.1
+      - name: Rebuild from an empty database while pulling Postgres Meta
+        run: bash scripts/ci/reset-and-pull-meta.sh
       - name: Verify generated database types are current
         run: |
           node scripts/db/generate-types-local.mjs > /tmp/database.generated.ts
