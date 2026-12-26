@@ -1,7 +1,7 @@
 'use client';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
     Box, Button, Typography, Paper, Stack,
     IconButton, Alert, CircularProgress, Divider,
@@ -21,7 +21,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { callGasApi } from '@/app/actions/gas';
-import { STANDARD_TEMPLATES, COMPREHENSIVE_TEMPLATE, FormItem } from '@/constants/formTemplates';
+import { STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
 import { convertSchemaToReadable, FormItem as HelperFormItem } from '../../../../utils/templateHelper';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -38,149 +38,99 @@ import { FormBuilderTab } from '@/components/clients/FormBuilderTab';
 import { IntegrationsTab } from '@/components/clients/IntegrationsTab';
 import { StaffAssignmentTab } from '@/components/clients/StaffAssignmentTab';
 
-type Staff = { id: string; name: string; userId: string | null };
+import { assignmentKey, isFormSchema, loadSettings } from './clientSettings';
 
 export default function ClientSettingsPage() {
+    const { id: clientId } = useParams<{ id: string }>();
+    const { currentOrg, userId, loading } = useWorkspace();
+    if (loading) return <Box p={4}><CircularProgress /></Box>;
+    if (!currentOrg || !clientId || !userId) return <Alert severity="error">事業所と利用者を確認してください。</Alert>;
+    return <SettingsLoader key={JSON.stringify([userId, currentOrg.id, clientId])} orgId={currentOrg.id} clientId={clientId} />;
+}
+
+type Scope = { orgId: string; clientId: string };
+
+function SettingsLoader({ orgId, clientId }: Scope) {
+    const { data, loading, refetch } = useFetchData(() => loadSettings(orgId, clientId), null, true);
+    if (loading) return <Box p={4}><CircularProgress /></Box>;
+    if (!data) return (
+        <Stack spacing={2} p={3}>
+            <Alert severity="error">利用者設定を確認できませんでした。設定を変更せずに再試行してください。</Alert>
+            <AppButton onClick={refetch}>再試行</AppButton>
+            <Link href="/app/clients">利用者一覧に戻る</Link>
+        </Stack>
+    );
+    return <SettingsEditor orgId={orgId} clientId={clientId} initial={data} />;
+}
+
+function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited<ReturnType<typeof loadSettings>> }) {
     const router = useRouter();
-    const searchParams = useSearchParams();
-    const params = useParams();
-    const clientId = params.id as string;
-    const { currentOrg, loading: wsLoading } = useWorkspace();
+    const showSetupWizard = useSearchParams().get('setup') === '1';
     const { showToast } = useToast();
     const confirm = useConfirm();
-
-    const [loading, setLoading] = useState(true);
-    const [clientName, setClientName] = useState('');
+    const { name: clientName, staffs: allStaffs, assignmentsBlocked } = initial;
     const [tabIndex, setTabIndex] = useState(0);
-
-    const [formItems, setFormItems] = useState<FormItem[]>([]);
-    
-    const [allStaffs, setAllStaffs] = useState<Staff[]>([]);
-    const [assignedStaffIds, setAssignedStaffIds] = useState<string[]>([]);
-    const [defaultTravelCosts, setDefaultTravelCosts] = useState<Record<string, string>>({});
-    const [permissionHints, setPermissionHints] = useState<AssignmentPermissionHint[]>([]);
-    
-    const [templateId, setTemplateId] = useState('');
-
-    const [isSaving, setIsSaving] = useState(false);
-    const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
-    const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
-
-    const [openCopyDialog, setOpenCopyDialog] = useState(false);
-    const [copyTab, setCopyTab] = useState(0); 
-    const showSetupWizard = searchParams.get('setup') === '1';
-
-    const fetchClientData = useCallback(async () => {
-        try {
-            // Core client data. All four are supabase queries that resolve to
-            // { data, error } and never reject, so Promise.all is safe here.
-            const [
-                { data: client },
-                { data: template },
-                staffsResult,
-                { data: assigns },
-            ] = await Promise.all([
-                supabase.from('clients').select('name, google_template_id').eq('id', clientId).single(),
-                supabase.from('form_templates').select('schema').eq('client_id', clientId).maybeSingle(),
-                currentOrg
-                    ? supabase
-                        .from('staffs')
-                        .select('id, name, user_id')
-                        .eq('organization_id', currentOrg.id)
-                        .is('archived_at', null)
-                        .order('sort_order', { ascending: true, nullsFirst: false })
-                        .order('name', { ascending: true })
-                    : Promise.resolve(null),
-                supabase.from('assignments').select('staff_id, helper_id, default_travel_cost_yen').eq('client_id', clientId),
-            ]);
-
-            if (client) {
-                setClientName(client.name);
-                setTemplateId(client.google_template_id || '');
-            }
-
-            if (template?.schema && Array.isArray(template.schema) && template.schema.length > 0) {
-                setFormItems(template.schema as FormItem[]);
-            } else {
-                const initItems = COMPREHENSIVE_TEMPLATE.map(item => ({ ...item, id: crypto.randomUUID() }));
-                setFormItems(initItems);
-            }
-
-            if (currentOrg) {
-                if (staffsResult?.error) throw staffsResult.error;
-                const staffRows = staffsResult?.data;
-                const staffs: Staff[] = (staffRows || []).map((staff) => ({
-                    id: staff.id,
-                    name: staff.name,
-                    userId: staff.user_id,
-                }));
-                setAllStaffs(staffs);
-
-                if (assigns) {
-                    const staffIdByUserId = new Map(staffs.filter((staff) => staff.userId).map((staff) => [staff.userId, staff.id]));
-                    const ids = assigns
-                        .map((assignment) => assignment.staff_id || staffIdByUserId.get(assignment.helper_id))
-                        .filter((id): id is string => Boolean(id));
-                    setAssignedStaffIds(ids);
-                    const costs: Record<string, string> = {};
-                    assigns.forEach((assignment) => {
-                        const staffId = assignment.staff_id || staffIdByUserId.get(assignment.helper_id);
-                        if (staffId) costs[staffId] = assignment.default_travel_cost_yen == null ? '' : String(assignment.default_travel_cost_yen);
-                    });
-                    setDefaultTravelCosts(costs);
-                }
-            }
-
-        } catch (error) {
-            console.error(error);
-            showToast('利用者情報の取得に失敗しました', 'error');
-        } finally {
-            setLoading(false);
-        }
-
-        // Permission hints are advisory UI. getClientAssignmentPermissionHints is
-        // a typed-result Server Action unwrapped by readActionResult (unlike the supabase queries
-        // above), so it is fetched separately: a hints failure must not discard the
-        // core client data. Mirrors d7aff24 for record/[clientId].
-        if (currentOrg) {
-            try {
-                const hints = await readActionResult(getClientAssignmentPermissionHints(currentOrg.id, clientId));
-                if (hints) setPermissionHints(hints);
-            } catch (error) {
-                console.error('permission hints load failed:', error);
-            }
-        }
-    }, [clientId, currentOrg, showToast]);
-
-    const fetchOtherClients = useCallback(async () => {
-        if (!currentOrg) return [];
-        const { data } = await supabase.from('clients').select('id, name').eq('organization_id', currentOrg.id).neq('id', clientId);
-        return data || [];
-    }, [currentOrg, clientId]);
-
-    const { data: otherClients } = useFetchData(fetchOtherClients, [] as {id: string, name: string}[], !wsLoading && Boolean(currentOrg), () => {
-        showToast('コピー元利用者の取得に失敗しました', 'error');
-    }, `${currentOrg?.id ?? ''}:${clientId}`);
-
+    const [formItems, setFormItems] = useState<FormItem[]>(initial.schema);
+    const [assignedStaffIds, setAssignedStaffIds] = useState(initial.ids);
+    const [defaultTravelCosts, setDefaultTravelCosts] = useState(initial.costs);
+    const [templateId, setTemplateId] = useState(initial.templateId);
+    const [savedForm, setSavedForm] = useState(initial.newForm ? null : JSON.stringify(initial.schema));
+    const [savedAssignments, setSavedAssignments] = useState(assignmentKey(initial.ids, initial.costs));
+    const [savedTemplate, setSavedTemplate] = useState(initial.templateId.trim());
+    const changed = [savedForm !== JSON.stringify(formItems),
+        savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()][tabIndex];
+    const [message, setMessage] = useState<{ type: 'success' | 'error', text: string, preview?: boolean } | null>(null);
     useEffect(() => {
-        if (!wsLoading && currentOrg) {
-            const id = window.setTimeout(() => void fetchClientData(), 0);
-            return () => window.clearTimeout(id);
+        if (message?.type !== 'success') return;
+        const timeout = window.setTimeout(() => setMessage(null), 3000);
+        return () => window.clearTimeout(timeout);
+    }, [message]);
+    const [openCopyDialog, setOpenCopyDialog] = useState(false);
+    const [copyTab, setCopyTab] = useState(0);
+    const [busy, setBusy] = useState<'save' | 'edit' | 'create' | null>(null);
+    const locked = useRef(false);
+    const active = useRef(false);
+    useLayoutEffect(() => {
+        active.current = true;
+        return () => { active.current = false; };
+    }, []);
+
+    const run = async (kind: NonNullable<typeof busy>, operation: () => Promise<void>) => {
+        if (!active.current || locked.current) return;
+        locked.current = true;
+        setBusy(kind);
+        setMessage(null);
+        try {
+            await operation();
+        } catch (error) {
+            if (!active.current) return;
+            if (kind === 'edit') showToast('設定を反映できませんでした', 'error');
+            else setMessage({ type: 'error', text: getActionErrorMessage(error, '設定を保存できませんでした') });
+        } finally {
+            locked.current = false;
+            setBusy(null);
         }
-        return undefined;
-    }, [wsLoading, currentOrg, fetchClientData]);
+    };
+
+    const { data: permissionHints } = useFetchData(
+        () => readActionResult(getClientAssignmentPermissionHints(orgId, clientId)), [] as AssignmentPermissionHint[], true);
+    const { data: otherClients } = useFetchData(async () => {
+        const { data, error } = await supabase.from('clients').select('id, name').eq('organization_id', orgId).neq('id', clientId);
+        if (error) throw error;
+        return data || [];
+    }, [] as {id: string, name: string}[], true, () => showToast('コピー元利用者の取得に失敗しました', 'error'));
 
     const addField = (index: number) => {
         const newField: FormItem = { id: crypto.randomUUID(), label: '', type: 'checkbox', required: false, hasDetail: false };
         setFormItems((items) => [...items.slice(0, index), newField, ...items.slice(index)]);
         return newField.id;
     };
-    const removeField = async (index: number) => {
+    const removeField = (index: number) => run('edit', async () => {
         if (!(await confirm({ message: 'この項目を削除しますか？', confirmText: '削除する', confirmColor: 'error' }))) return;
         const newItems = [...formItems];
         newItems.splice(index, 1);
         setFormItems(newItems);
-    };
+    });
     const updateField = (index: number, key: keyof FormItem, value: FormItem[keyof FormItem]) => {
         setFormItems((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, [key]: value } : item));
     };
@@ -225,70 +175,39 @@ export default function ClientSettingsPage() {
         updateField(index, 'options', opts.join(','));
     };
 
-    const handleSaveForm = async () => {
-        setIsSaving(true);
-        setMessage(null);
-        try {
-            if (!currentOrg) throw new Error('事業所が選択されていません');
-            await readActionResult(saveClientForm(currentOrg.id, clientId, formItems));
+    const save = () => run('save', async () => {
+        if (!changed || (tabIndex === 1 && assignmentsBlocked)) return;
+        if (tabIndex === 0) {
+            await readActionResult(saveClientForm(orgId, clientId, formItems));
+            setSavedForm(JSON.stringify(formItems));
             setMessage({ type: 'success', text: 'フォーム設定を保存しました！' });
-            setTimeout(() => setMessage(null), 3000);
-        } catch (error) {
-            console.error(error);
-            setMessage({ type: 'error', text: getActionErrorMessage(error, '保存に失敗しました') });
-        } finally {
-            setIsSaving(false);
-        }
-    };
-
-    const handleSaveAssignments = async () => {
-        setIsSaving(true);
-        setMessage(null);
-        try {
-            if (!currentOrg) throw new Error('事業所が選択されていません');
-            const costPayload = Object.fromEntries(
-                assignedStaffIds.filter((staffId) => defaultTravelCosts[staffId] !== undefined && defaultTravelCosts[staffId] !== '').map((staffId) => [staffId, Number(defaultTravelCosts[staffId])])
-            );
-            await readActionResult(saveClientAssignments(currentOrg.id, clientId, assignedStaffIds, costPayload));
-
+        } else if (tabIndex === 1) {
+            const costs = Object.fromEntries(assignedStaffIds
+                .filter(id => defaultTravelCosts[id])
+                .map(id => [id, Number(defaultTravelCosts[id])]));
+            await readActionResult(saveClientAssignments(orgId, clientId, assignedStaffIds, costs));
+            setSavedAssignments(assignmentKey(assignedStaffIds, defaultTravelCosts));
             setMessage({ type: 'success', text: '担当スタッフを更新しました！' });
-            setTimeout(() => setMessage(null), 3000);
-            fetchClientData();
-        } catch (error) {
-            console.error('Assignment save error:', error);
-            setMessage({ type: 'error', text: getActionErrorMessage(error, '更新に失敗しました') });
-        } finally {
-            setIsSaving(false);
-        }
-    };
-
-    const handleSaveTemplateId = async () => {
-        setIsSaving(true);
-        setMessage(null);
-        try {
-            if (!currentOrg) throw new Error('事業所が選択されていません');
-            await readActionResult(updateClientGoogleLink(currentOrg.id, clientId, { templateId }));
+        } else {
+            await readActionResult(updateClientGoogleLink(orgId, clientId, { templateId }));
+            setSavedTemplate(templateId.trim());
             setMessage({ type: 'success', text: 'テンプレートIDを保存しました' });
-            setTimeout(() => setMessage(null), 3000);
-        } catch (e) {
-            console.error(e);
-            setMessage({ type: 'error', text: getActionErrorMessage(e, '保存失敗') });
-        } finally {
-            setIsSaving(false);
         }
-    };
+    });
 
-    const handleCopy = async (sourceType: 'standard' | 'client', sourceId: string) => {
+    const handleCopy = (sourceType: 'standard' | 'client', sourceId: string) => run('edit', async () => {
         if (!(await confirm({ message: '現在の設定はすべて上書きされます。よろしいですか？' }))) return;
 
+        if (!active.current) return;
         let newSchema: FormItem[] = [];
         if (sourceType === 'standard') {
             const tmpl = STANDARD_TEMPLATES.find(t => t.key === sourceId);
             if (tmpl) newSchema = tmpl.schema;
         } else {
-            const { data: template } = await supabase.from('form_templates').select('schema').eq('client_id', sourceId).maybeSingle();
-            if (template?.schema) {
-                newSchema = template.schema as FormItem[];
+            const { data: template, error } = await supabase.from('form_templates').select('schema').eq('client_id', sourceId).maybeSingle();
+            if (!active.current) return;
+            if (!error && template && isFormSchema(template.schema)) {
+                newSchema = template.schema;
             }
         }
 
@@ -296,72 +215,64 @@ export default function ClientSettingsPage() {
             const copiedItems = newSchema.map(item => ({ ...item, id: crypto.randomUUID() }));
             setFormItems(copiedItems);
             setOpenCopyDialog(false);
-            setMessage({ type: 'success', text: '設定を反映しました' });
+            setMessage({ type: 'success', text: '設定を反映しました', preview: true });
         } else {
             showToast('テンプレートの取得に失敗しました', 'error');
         }
-    };
+    });
 
-    const handleCreateTemplate = async () => {
-        if (!currentOrg || !clientName) return;
-
-        if (templateId) {
-            if (!(await confirm({ message: '既にテンプレートIDが入力されています。新しく作成して上書きしますか？' }))) return;
+    const handleCreateTemplate = () => run('create', async () => {
+        if (templateId && !(await confirm({ message: '既にテンプレートIDが入力されています。新しく作成して上書きしますか？' }))) return;
+        if (!active.current) return;
+        const [org, client] = await Promise.all([
+            supabase.from('organizations').select('google_folder_id').eq('id', orgId).single(),
+            supabase.from('clients').select('google_folder_id').eq('id', clientId).eq('organization_id', orgId).single(),
+        ]);
+        if (!active.current) return;
+        const { data: orgData } = org;
+        const { data: clientData } = client;
+        if (org.error || client.error || !clientData || !orgData || clientData.google_folder_id === undefined) {
+            setMessage({ type: 'error', text: 'フォルダ情報を取得できませんでした' });
+            return;
         }
-
-        setIsCreatingTemplate(true);
-        setMessage(null);
-
-        try {
-            const { data: orgData } = await supabase.from('organizations').select('google_folder_id').eq('id', currentOrg.id).single();
-            const { data: clientData } = await supabase.from('clients').select('google_folder_id').eq('id', clientId).single();
-            
-            if (!orgData?.google_folder_id) {
-                throw new Error('事業所のGoogleドライブ連携が設定されていません。「事業所設定」から連携を行ってください。');
-            }
-
-            const folderRes = await readActionResult(callGasApi({
-                action: 'manage_client_folder',
-                organizationId: currentOrg.id,
-                clientId,
-                orgFolderId: orgData.google_folder_id,
-                clientName: clientName,
-                currentFolderId: clientData?.google_folder_id
-            }));
-            
-            
-
-            if (folderRes.folderId && folderRes.folderId !== clientData?.google_folder_id) {
-                await readActionResult(updateClientGoogleLink(currentOrg.id, clientId, { folderId: folderRes.folderId }));
-            }
-
-            const readableSchema = convertSchemaToReadable(formItems);
-
-            const createRes = await readActionResult(callGasApi({
-                action: 'create_template_doc',
-                organizationId: currentOrg.id,
-                clientId,
-                folderId: folderRes.folderId,
-                clientName: clientName,
-                schema: readableSchema 
-            }));
-
-            if (createRes.status === 'success') {
-                setTemplateId(createRes.docId);
-                await readActionResult(updateClientGoogleLink(currentOrg.id, clientId, { templateId: createRes.docId }));
-                setMessage({ type: 'success', text: 'テンプレートを作成し、連携しました！別タブで開きます。' });
-                window.open(createRes.docUrl, '_blank');
-            } else {
-                throw new Error('テンプレート作成に失敗しました');
-            }
-
-        } catch (e) {
-            console.error(e);
-            setMessage({ type: 'error', text: 'エラーが発生しました: ' + String(e) });
-        } finally {
-            setIsCreatingTemplate(false);
+        if (!orgData.google_folder_id) {
+            setMessage({ type: 'error', text: '事業所のGoogleドライブ連携が設定されていません。「事業所設定」から連携を行ってください。' });
+            return;
         }
-    };
+        const folderRes = await readActionResult(callGasApi({
+            action: 'manage_client_folder',
+            organizationId: orgId,
+            clientId,
+            orgFolderId: orgData.google_folder_id,
+            clientName: clientName,
+            currentFolderId: clientData?.google_folder_id
+        }));
+        if (!active.current) return;
+        if (folderRes.folderId && folderRes.folderId !== clientData?.google_folder_id) {
+            await readActionResult(updateClientGoogleLink(orgId, clientId, { folderId: folderRes.folderId }));
+        }
+        if (!active.current) return;
+        const readableSchema = convertSchemaToReadable(formItems);
+        const createRes = await readActionResult(callGasApi({
+            action: 'create_template_doc',
+            organizationId: orgId,
+            clientId,
+            folderId: folderRes.folderId,
+            clientName: clientName,
+            schema: readableSchema
+        }));
+        if (!active.current) return;
+        if (createRes.status === 'success' && createRes.docId && createRes.docUrl) {
+            setTemplateId(createRes.docId);
+            await readActionResult(updateClientGoogleLink(orgId, clientId, { templateId: createRes.docId }));
+            if (!active.current) return;
+            setSavedTemplate(createRes.docId);
+            setMessage({ type: 'success', text: 'テンプレートを作成し、連携しました！別タブで開きます。' });
+            window.open(createRes.docUrl, '_blank');
+        } else {
+            throw new Error('テンプレート作成に失敗しました');
+        }
+    });
 
     const copyTag = (text: string) => {
         navigator.clipboard.writeText(text);
@@ -420,8 +331,6 @@ export default function ClientSettingsPage() {
         showToast("全てのタグをコピーしました");
     };
 
-    if (loading) return <Box p={4}><CircularProgress /></Box>;
-
     return (
         <PageLayout>
             <Box sx={{ p: { xs: 1.5, sm: 2 }, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
@@ -434,15 +343,15 @@ export default function ClientSettingsPage() {
                         <Typography variant="h5" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
                     </Box>
                 </Stack>
-                <Tabs value={tabIndex} onChange={(_, v) => setTabIndex(v)} variant="scrollable" allowScrollButtonsMobile>
+                <Tabs value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }} variant="scrollable" allowScrollButtonsMobile>
                     <Tab icon={<DescriptionIcon />} label="記録フォーム" />
                     <Tab icon={<AssignmentIndIcon />} label="担当スタッフ" />
                     <Tab icon={<FolderIcon />} label="帳票・連携" />
                 </Tabs>
             </Box>
 
-            <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
-                {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
+            <Box inert={!!busy} sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
+                {message && (message.type === 'error' || !changed || message.preview) && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
                 {showSetupWizard && (
                     <Alert
                         severity="info"
@@ -469,7 +378,9 @@ export default function ClientSettingsPage() {
                         onMoveOption={moveOption}
                     />
                 )}
-                {tabIndex === 1 && (
+                {tabIndex === 1 && (assignmentsBlocked ? (
+                    <Alert severity="warning">現在の担当者一覧では確認できない割当があります。既存の割当を保護するため、担当スタッフの変更・保存を保留しています。記録フォームと帳票・連携は設定できます。</Alert>
+                ) : (
                     <StaffAssignmentTab
                         allStaffs={allStaffs}
                         assignedStaffIds={assignedStaffIds}
@@ -478,12 +389,12 @@ export default function ClientSettingsPage() {
                         setDefaultTravelCosts={setDefaultTravelCosts}
                         permissionHints={permissionHints}
                     />
-                )}
+                ))}
                 {tabIndex === 2 && (
                     <IntegrationsTab
                         templateId={templateId}
                         setTemplateId={setTemplateId}
-                        isCreatingTemplate={isCreatingTemplate}
+                        isCreatingTemplate={busy === 'create'}
                         hasFormItems={formItems.length > 0}
                         onCreateTemplate={handleCreateTemplate}
                         onCopyAllTags={handleCopyAllTags}
@@ -494,12 +405,12 @@ export default function ClientSettingsPage() {
             </Box>
 
             <Paper elevation={3} sx={{ p: { xs: 1.5, sm: 2 }, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'center', bgcolor: 'background.paper', flexShrink: 0, zIndex: 10 }}>
-                <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={() => { if (tabIndex === 0) handleSaveForm(); if (tabIndex === 1) handleSaveAssignments(); if (tabIndex === 2) handleSaveTemplateId(); }} disabled={isSaving} sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 300 }, fontWeight: 'bold', height: 48 }}>
-                    {isSaving ? '保存中...' : '設定を保存'}
+                <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={save} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)} sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 300 }, fontWeight: 'bold', height: 48 }}>
+                    {busy === 'save' ? '保存中...' : '設定を保存'}
                 </Button>
             </Paper>
 
-            <AppDialog open={openCopyDialog} onClose={() => setOpenCopyDialog(false)} maxWidth="sm" title="記録項目の設定を読み込む" contentSx={{ p: 0 }} actions={<AppButton variant="text" intent="secondary" onClick={() => setOpenCopyDialog(false)}>キャンセル</AppButton>}>
+            <AppDialog open={openCopyDialog} onClose={() => { if (!busy) setOpenCopyDialog(false); }} maxWidth="sm" title="記録項目の設定を読み込む" contentSx={{ p: 0 }} actions={<AppButton variant="text" intent="secondary" disabled={!!busy} onClick={() => setOpenCopyDialog(false)}>キャンセル</AppButton>}>
                     <Tabs 
                         value={copyTab} 
                         onChange={(_, v) => setCopyTab(v)} 
