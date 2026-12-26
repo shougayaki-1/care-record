@@ -177,6 +177,33 @@ describe('#290 same-day work comparison', () => {
     expect(screen.getByText(/請求の対象、事業所の負担は判断できません/)).toBeTruthy();
   });
 
+  it('offers the same-day existing declaration route only with a stable independent submit grant and a difference', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue({ ...duty, submitGrant: 7 });
+    render(await route(params));
+    const link = screen.getByRole('link', { name: 'この日の勤務申告を開く' });
+    expect(link.getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(screen.getByText('差の理由を確認')).toBeTruthy();
+    expect(screen.getByText(/この画面からは訂正申請を作成しません/)).toBeTruthy();
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+    cleanup();
+    doubles.readConfirmedDuty.mockResolvedValue(duty);
+    render(await route(params));
+    expect(screen.getByText('差の理由を確認')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'この日の勤務申告を開く' })).toBeNull();
+    cleanup();
+    doubles.readConfirmedDuty.mockResolvedValueOnce({ ...duty, submitGrant: 7 }).mockResolvedValueOnce(duty);
+    render(await route(params));
+    expect(screen.queryByRole('link', { name: 'この日の勤務申告を開く' })).toBeNull();
+    expect(screen.queryByText('差の理由を確認')).toBeNull();
+    cleanup();
+    doubles.readConfirmedDuty.mockResolvedValue({
+      ...duty, submitGrant: 7, current: { ...current, intervals: [current.intervals[0]] },
+    });
+    render(await route(params));
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間0分')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'この日の勤務申告を開く' })).toBeNull();
+  });
+
   it('skips incomplete, empty and current-day references', async () => {
     for (const value of [{ ...reference, incomplete: true }, { ...reference, intervals: [] }]) {
       doubles.readDay.mockResolvedValueOnce(value);
