@@ -105,6 +105,7 @@ vi.mock('@/lib/supabase', () => {
       },
       is: () => query,
       order: () => query,
+      limit: () => query,
       maybeSingle: () => responseFor(table, filters),
       single: () => responseFor(table, filters),
     };
@@ -403,6 +404,7 @@ describe('useRecordForm', () => {
   it('selects the sole shift segment and keeps its staff, service and draft identity', async () => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1',
       start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', shift_staffs: [],
       shift_segments: [{ id: 'segment-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', service_type_id: 'service', shift_segment_staffs: [{ staff_id: 'staff', staff_role_id: 'role', staff: { name: 'Staff' } }] }],
     }, error: null }));
@@ -431,20 +433,29 @@ describe('useRecordForm', () => {
   it.each(['organization changed', 'lookup failed'] as const)('rechecks the canonical route when the %s', async reason => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1',
       shift_segments: [{ id: 'segment-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z' }],
     }, error: null }));
     if (reason === 'lookup failed') testState.lookupExistingShiftReport.mockResolvedValueOnce({ data: null, error: { message: 'fixture denied' } });
     const { result, rerender } = renderHook(() => useRecordForm());
-    await waitFor(() => expect(testState.router.replace).toHaveBeenCalledOnce());
-
     if (reason === 'organization changed') {
+      await waitFor(() => expect(testState.router.replace).toHaveBeenCalledOnce());
       testState.workspace = { ...testState.workspace, currentOrg: { ...testState.workspace.currentOrg, id: 'organization-2' } };
+    } else {
+      await waitFor(() => expect(result.current.loadError).toBeTruthy());
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(loadReportAutosave).not.toHaveBeenCalled();
+      expect(result.current.currentReportId).toBeNull();
     }
     testState.existingShiftReportId = 'report-a';
     const response = report('report-a', '2026-07-19T09:00:00Z');
-    testState.reports.get('report-a')!.resolve({ ...response, data: { ...response.data, segment_id: 'segment-1' } });
-    testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
-    rerender();
+    testState.reports.get('report-a')!.resolve({ ...response, data: { ...response.data, shift_id: 'shift-1', segment_id: 'segment-1' } });
+    if (reason === 'organization changed') {
+      testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
+      rerender();
+    } else {
+      act(() => result.current.retryLoad());
+    }
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(testState.requestedShifts).toEqual(['shift-1', 'shift-1']);
     expect(testState.lookupExistingShiftReport).toHaveBeenCalledTimes(2);
@@ -458,6 +469,7 @@ describe('useRecordForm', () => {
     const lookup = deferred<{ data: { id: string }; error: null }>();
     testState.lookupExistingShiftReport.mockReturnValueOnce(lookup.promise);
     testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1',
       shift_segments: [{ id: 'segment-1', start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z' }],
     }, error: null }));
     const { result } = renderHook(() => useRecordForm());
@@ -466,7 +478,7 @@ describe('useRecordForm', () => {
     expect(result.current.loading).toBe(true);
 
     const response = report('report-a', '2026-07-19T09:00:00Z');
-    const existing = { ...response, data: { ...response.data, segment_id: 'segment-1', current_version: 7 } };
+    const existing = { ...response, data: { ...response.data, shift_id: 'shift-1', segment_id: 'segment-1', current_version: 7 } };
     await act(async () => {
       lookup.resolve({ data: { id: 'report-a' }, error: null });
       testState.reports.get('report-a')!.resolve(existing);
@@ -484,12 +496,15 @@ describe('useRecordForm', () => {
     testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
     testState.existingShiftReportId = 'report-a';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
-      start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', shift_staffs: [], shift_segments: [],
+      client_id: 'client-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', shift_staffs: [],
+      shift_segments: [{ id: 'segment-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z' }],
     }, error: null }));
     const response = report('report-a', '2026-07-20T12:00:00Z');
     response.data.current_version = 7;
     const { result } = renderHook(() => useRecordForm());
-    await act(async () => { testState.reports.get('report-a')!.resolve(response); });
+    await act(async () => { testState.reports.get('report-a')!.resolve({
+      data: { ...response.data, shift_id: 'shift-1', segment_id: 'segment-1' }, error: null,
+    }); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.currentReportId).toBe('report-a');
     expect(auditReportView).toHaveBeenCalledWith('organization-1', 'report-a');
@@ -502,6 +517,7 @@ describe('useRecordForm', () => {
   it('requires choosing a segment when a new shift has several segments', async () => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1',
       start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T03:00:00Z', shift_staffs: [],
       shift_segments: ['segment-2', 'segment-1'].map((id, index) => ({ id, start_at: `2026-10-22T0${2-index}:00:00Z`, end_at: '2026-10-22T03:00:00Z' })),
     }, error: null }));
@@ -513,12 +529,417 @@ describe('useRecordForm', () => {
     expect(testState.router.replace).not.toHaveBeenCalled();
   });
 
+  describe('month portion lookup', () => {
+    const start = new Date(2026, 9, 31, 23).toISOString();
+    const boundary = new Date(2026, 10, 1).toISOString();
+    const second = { id: 'report-b', start_at: boundary, segment_id: null };
+    beforeEach(() => {
+      vi.mocked(saveReportAutosave).mockResolvedValue({ ok: true, data: { saved: true, stale: false, savedAt: null } });
+      testState.lookupExistingShiftReport.mockResolvedValue({ data: [], error: null });
+      testState.search = 'shiftId=shift-1&draftKey=test-draft';
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        client_id: 'client-1', start_at: start, end_at: new Date(2026, 10, 1, 1).toISOString(),
+        shift_staffs: [{ staff_id: 'staff', staffs: { name: 'Staff' } }], shift_segments: [],
+      }, error: null }));
+    });
+
+    function handOff(rerender: () => void, method: 'replace' | 'push' = 'replace') {
+      const url = new URL(testState.router[method].mock.calls.at(-1)![0], 'https://example.invalid');
+      testState.search = url.search.slice(1);
+      rerender();
+      return url.searchParams;
+    }
+
+    async function editing() {
+      const hook = renderHook(() => useRecordForm());
+      await waitFor(() => expect(hook.result.current.isSpanningMonth).toBe(true));
+      testState.lookupExistingShiftReport.mockClear();
+      act(() => {
+        hook.result.current.handleAnswerChange('note', '前半');
+        hook.result.current.handleTravelExpenseChange('staff', { method: 'car', amountYen: '300' });
+      });
+      return hook;
+    }
+
+    it.each(['returned', 'thrown'])('retains unsaved input on %s error and allows a fresh lookup', async failure => {
+      const { result, rerender } = await editing();
+      testState.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+      if (failure === 'returned') testState.lookupExistingShiftReport.mockResolvedValueOnce({ data: null, error: { message: 'private' } });
+      else testState.lookupExistingShiftReport.mockRejectedValueOnce(new Error('private'));
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(result.current).toMatchObject({
+        answers: { note: '前半' }, travelExpenses: { staff: { amountYen: '300' } },
+        selectedPart: 'part1', isDirty: true, startDateTime: '2026-10-31T23:00', submitting: false,
+      });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.showToast).toHaveBeenCalledWith('切り替え先の記録を確認できませんでした。もう一度お試しください。', 'error');
+      expect(discardReportAutosave).not.toHaveBeenCalled();
+      expect(saveReportAutosave).not.toHaveBeenCalled();
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(testState.lookupExistingShiftReport).toHaveBeenCalledTimes(2);
+      expect(saveReportAutosave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        reportId: null, draftKey: 'test-draft', autosaveRevision: 1,
+        payload: expect.objectContaining({ shiftTarget: 'shift-1:part1', answers: { note: '前半' } }),
+      }));
+      expect(result.current.answers).toEqual({ note: '前半' });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).toHaveBeenCalledOnce();
+      const params = handOff(rerender, 'push');
+      expect(params.get('draftKey')).not.toBe('test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current).toMatchObject({ selectedPart: 'part2', isDirty: false, answers: {}, startDateTime: '2026-11-01T00:00' });
+    });
+
+    it('keeps the source in history only after the current edit is acknowledged', async () => {
+      const { result } = await editing();
+      const pending = deferred<Awaited<ReturnType<typeof saveReportAutosave>>>();
+      vi.mocked(saveReportAutosave).mockReturnValueOnce(pending.promise);
+      testState.confirm.mockResolvedValueOnce(true);
+      let change!: Promise<void>;
+      await act(async () => { change = result.current.handlePartChange('part2'); });
+      expect(saveReportAutosave).toHaveBeenCalledOnce();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      await act(async () => {
+        pending.resolve({ ok: true, data: { saved: true, stale: false, savedAt: null } });
+        await change;
+      });
+      expect(testState.router.push).toHaveBeenCalledOnce();
+      expect(testState.router.push.mock.calls[0][0]).not.toContain('test-draft');
+      expect(testState.router.replace).not.toHaveBeenCalled();
+    });
+
+    it('preserves input on a failed autosave even after confirmation and lookup', async () => {
+      const { result } = await editing();
+      testState.confirm.mockResolvedValueOnce(true);
+      vi.mocked(saveReportAutosave).mockRejectedValueOnce(new Error('lost response'));
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(result.current).toMatchObject({ selectedPart: 'part1', answers: { note: '前半' }, isDirty: true });
+      expect(result.current.actionError).toContain('月を切り替えませんでした');
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(saveReportAutosave).toHaveBeenCalledOnce();
+      expect(discardReportAutosave).not.toHaveBeenCalled();
+    });
+
+    it('locks before confirmation and preserves edits made while the lookup is pending', async () => {
+      const { result } = await editing();
+      const lookup = deferred<{ data: null; error: null }>();
+      testState.lookupExistingShiftReport.mockReturnValueOnce(lookup.promise);
+      testState.confirm.mockResolvedValueOnce(true);
+      let request!: Promise<void>;
+      await act(async () => {
+        request = result.current.handlePartChange('part2');
+        await result.current.handlePartChange('part2');
+      });
+      expect(testState.confirm).toHaveBeenCalledTimes(1);
+      expect(testState.lookupExistingShiftReport).toHaveBeenCalledTimes(1);
+      expect(result.current).toMatchObject({ isDirty: true, selectedPart: 'part1' });
+      act(() => result.current.handleAnswerChange('note', '追記'));
+      await act(async () => { lookup.resolve({ data: null, error: null }); await request; });
+      expect(result.current).toMatchObject({ answers: { note: '追記' }, isDirty: true, selectedPart: 'part1' });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('skips lookup on cancellation and opens a saved second portion only after confirmation', async () => {
+      const { result, rerender } = await editing();
+      testState.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(testState.lookupExistingShiftReport).not.toHaveBeenCalled();
+      expect(result.current).toMatchObject({ selectedPart: 'part1', isDirty: true });
+      testState.lookupExistingShiftReport.mockResolvedValueOnce({ data: [second], error: null });
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(testState.lookupExistingShiftReport).toHaveBeenCalledTimes(1);
+      const { data } = report('report-b', boundary);
+      testState.reports.get('report-b')!.resolve({ data: { ...data, shift_id: 'shift-1' }, error: null });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).toHaveBeenCalledOnce();
+      const params = handOff(rerender, 'push');
+      expect(Object.fromEntries(params)).toEqual({ reportId: 'report-b', shiftId: 'shift-1', part: 'part2', draftKey: expect.any(String) });
+      expect(params.get('draftKey')).not.toBe('test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.answers).toEqual({ note: 'report-b' });
+      expect(auditReportView).toHaveBeenCalledExactlyOnceWith('organization-1', 'report-b');
+      expect(result.current).toMatchObject({ selectedPart: 'part2', currentReportId: 'report-b', isDirty: false });
+    });
+
+    it('traverses to the preserved first portion instead of duplicating it on clean return', async () => {
+      const source = { id: 'first', key: 'first-key', index: 0, sameDocument: true,
+        url: location.origin + '/app/record/client-1?' + testState.search };
+      const traverseTo = vi.fn(() => ({ finished: Promise.resolve() }));
+      const navigation = { currentEntry: source, entries: () => [source], traverseTo };
+      vi.stubGlobal('navigation', navigation);
+      try {
+        const { result, rerender } = await editing();
+        testState.confirm.mockResolvedValueOnce(true);
+        await act(async () => result.current.handlePartChange('part2'));
+        handOff(rerender, 'push');
+        navigation.currentEntry = { ...source, id: 'second', key: 'second-key', index: 1,
+          url: location.origin + '/app/record/client-1?' + testState.search };
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        await act(async () => result.current.handlePartChange('part1'));
+        expect(traverseTo).toHaveBeenCalledExactlyOnceWith('first-key');
+        expect(testState.router.replace).not.toHaveBeenCalled();
+        expect(saveReportAutosave).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('uses different keys per portion and restores the first key when returning from a new second portion', async () => {
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(testState.router.push).not.toHaveBeenCalled();
+      const secondKey = handOff(rerender).get('draftKey');
+      expect(secondKey).toBeTruthy();
+      expect(secondKey).not.toBe('test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.selectedPart).toBe('part2');
+      expect(result.current.startDateTime).toBe('2026-11-01T00:00');
+      expect(result.current.endDateTime).toBe('2026-11-01T01:00');
+      await act(async () => result.current.handlePartChange('part1'));
+      expect(handOff(rerender).get('draftKey')).toBe('test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.selectedPart).toBe('part1');
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(handOff(rerender).get('draftKey')).toBe(secondKey);
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(vi.mocked(loadReportAutosave).mock.calls.map(([,key]) => key)).toEqual(['test-draft',secondKey,'test-draft',secondKey]);
+      expect(testState.confirm).not.toHaveBeenCalled();
+      expect(saveReport).not.toHaveBeenCalled();
+      expect(discardReportAutosave).not.toHaveBeenCalled();
+    });
+
+    it('does not reuse the previous key after an independent URL replaces the second draft', async () => {
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await act(async () => result.current.handlePartChange('part2'));
+      const next = handOff(rerender);
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      const secondKey = next.get('draftKey');
+      next.set('draftKey', 'independent');
+      testState.search = next.toString();
+      rerender();
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await act(async () => result.current.handlePartChange('part1'));
+      const fresh = handOff(rerender);
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(fresh.get('part')).toBe('part1');
+      expect(fresh.get('draftKey')).toBeTruthy();
+      expect(['test-draft', secondKey, 'independent']).not.toContain(fresh.get('draftKey'));
+    });
+
+    it.each([
+      ['new', 'close'], ['new', 'submit'],
+      ['moved', 'close'], ['moved', 'submit'],
+    ] as const)('navigates only once after a %s month portion save and %s', async (source, destination) => {
+      if (source === 'moved') {
+        testState.tableResults.set('report_actual_staffs', Promise.resolve({
+          data: [{ staff_id: 'staff', staff_role_id: null, staff: { name: 'Staff' } }], error: null,
+        }));
+        testState.search += '&reportId=report-a&part=part1';
+        const { data } = report('report-a', start);
+        testState.reports.get('report-a')!.resolve({ data: { ...data, shift_id: 'shift-1' }, error: null });
+      }
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => {
+        if (source === 'moved') {
+          result.current.handleChange(result.current.setStartDateTime, '2026-11-01T00:00');
+          result.current.handleChange(result.current.setEndDateTime, '2026-11-01T01:00');
+          result.current.setServiceTime('1');
+        }
+        result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
+        result.current.handleAnswerChange('note', '月末の入力');
+      });
+      if (destination === 'close') act(() => result.current.handleClose());
+      else testState.confirm.mockResolvedValueOnce(true);
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-a', version: source === 'new' ? 1 : 2, success: true, revisionId: 'revision', replayed: false,
+      } });
+      await act(async () => {
+        if (destination === 'close') await result.current.handleDialogSaveDraft();
+        else await result.current.handleSubmit();
+      });
+      expect(result.current.errors).toEqual({});
+      expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        reportId: source === 'new' ? null : 'report-a', shiftId: 'shift-1',
+        startAt: source === 'new' ? start : boundary, status: destination === 'close' ? 'draft' : 'pending',
+      }));
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.back).toHaveBeenCalledTimes(destination === 'close' ? 1 : 0);
+      expect(testState.confirm).toHaveBeenCalledTimes(destination === 'close' ? 0 : 1);
+      if (destination === 'submit') expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
+      else expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('retains month input on cancelled submit and failed save before closing', async () => {
+      const { result } = await editing();
+      testState.confirm.mockResolvedValueOnce(false);
+      await act(async () => { await result.current.handleSubmit(); });
+      expect(testState.confirm).toHaveBeenCalledOnce();
+      expect(saveReport).not.toHaveBeenCalled();
+      act(() => result.current.handleClose());
+      vi.mocked(saveReport).mockRejectedValueOnce(new Error('synthetic failure'));
+      await act(async () => { await result.current.handleDialogSaveDraft(); });
+      expect(saveReport).toHaveBeenCalledOnce();
+      expect(result.current).toMatchObject({
+        answers: { note: '前半' }, isDirty: true, openCloseDialog: true, selectedPart: 'part1', currentReportId: null,
+      });
+      expect(discardReportAutosave).not.toHaveBeenCalled();
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+    });
+
+    it('uses the saved portion when an existing draft start moves across the month boundary', async () => {
+      testState.search += '&reportId=report-a&part=part1';
+      const { data } = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ data: { ...data, shift_id: 'shift-1' }, error: null });
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => {
+        result.current.handleChange(result.current.setStartDateTime, '2026-11-01T00:00');
+        result.current.handleChange(result.current.setEndDateTime, '2026-11-01T01:00');
+      });
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-a', version: 2, success: true, revisionId: 'revision-2', replayed: false,
+      } });
+      await act(async () => { await result.current.handleDraftSave(); });
+      expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        shiftId: 'shift-1', reportId: 'report-a', expectedVersion: 1, startAt: boundary,
+      }));
+      expect(testState.router.replace).toHaveBeenCalledOnce();
+      const moved = { ...report('report-a', boundary).data, current_version: 2, shift_id: 'shift-1' };
+      const updated = deferred<{ data: Record<string, unknown> | null; error: null }>();
+      updated.resolve({ data: moved, error: null });
+      testState.reports.set('report-a', updated);
+      const params = handOff(rerender);
+      expect(params.get('part')).toBe('part2');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.selectedPart).toBe('part2');
+      expect(result.current.currentReportId).toBe('report-a');
+    });
+
+    it('rejects a canonical report URL pointing at a different shift', async () => {
+      testState.search = 'reportId=report-a&shiftId=other-shift&part=part1&draftKey=test-draft';
+      const { data } = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ data: { ...data, shift_id: 'shift-1' }, error: null });
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loadError).toBeTruthy());
+      expect(result.current.answers).toEqual({});
+      expect(loadReportAutosave).not.toHaveBeenCalled();
+      expect(saveReport).not.toHaveBeenCalled();
+    });
+
+    it('retains the shift after the first draft save and reads the other portion as a new record', async () => {
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => { result.current.handleAnswerChange('note', '前半を保存'); });
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-a', version: 1, success: true, revisionId: 'revision-1', replayed: false,
+      } });
+      await act(async () => { await result.current.handleDraftSave(); });
+      expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        shiftId: 'shift-1', expectedVersion: 0, status: 'draft', startAt: start, endAt: boundary,
+      }));
+      const { data } = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ data: { ...data, shift_id: 'shift-1' }, error: null });
+      const first = handOff(rerender);
+      expect(Object.fromEntries(first)).toEqual({ reportId: 'report-a', shiftId: 'shift-1', draftKey: 'test-draft' });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.currentReportId).toBe('report-a');
+      testState.lookupExistingShiftReport.mockResolvedValue({ data: [{ id: 'report-a', start_at: start, segment_id: null }], error: null });
+      await act(async () => result.current.handlePartChange('part2'));
+      const other = handOff(rerender);
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(other.has('reportId')).toBe(false);
+      expect(other.get('draftKey')).not.toBe(first.get('draftKey'));
+      expect(result.current).toMatchObject({
+        selectedPart: 'part2', currentReportId: null, answers: {}, startDateTime: '2026-11-01T00:00', serviceTime: '1',
+      });
+      await act(async () => result.current.handlePartChange('part1'));
+      expect(handOff(rerender).get('draftKey')).toBe('test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.currentReportId).toBe('report-a');
+      expect(auditReportView).toHaveBeenCalledTimes(2);
+      expect(testState.confirm).not.toHaveBeenCalled();
+    });
+
+    it('can switch from a legacy report URL without copying its note or its report ID', async () => {
+      testState.search = 'reportId=report-a&draftKey=first';
+      const { data } = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ data: { ...data, shift_id: 'shift-1' }, error: null });
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.answers).toEqual({ note: 'report-a' });
+      testState.lookupExistingShiftReport.mockResolvedValue({
+        data: [{ id: 'report-a', start_at: start, segment_id: null }], error: null,
+      });
+      await act(async () => result.current.handlePartChange('part2'));
+      const params = handOff(rerender);
+      expect(params.get('shiftId')).toBe('shift-1');
+      expect(params.has('reportId')).toBe(false);
+      expect(params.get('draftKey')).not.toBe('first');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current).toMatchObject({ selectedPart: 'part2', currentReportId: null, answers: {}, isDirty: false });
+      expect(auditReportView).toHaveBeenCalledExactlyOnceWith('organization-1','report-a');
+    });
+
+    it('keeps the original input when the other portion has duplicate records', async () => {
+      const { result } = await editing();
+      testState.confirm.mockResolvedValueOnce(true);
+      testState.lookupExistingShiftReport.mockResolvedValueOnce({ data: [second,{...second,id:'duplicate'}], error: null });
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(result.current).toMatchObject({ isDirty: true, selectedPart: 'part1', answers: { note: '前半' } });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('ignores a late existing report after navigation', async () => {
+      const { result, rerender } = await editing();
+      const lookup = deferred<{ data: { id: string }; error: null }>();
+      testState.lookupExistingShiftReport.mockReturnValueOnce(lookup.promise);
+      testState.confirm.mockResolvedValueOnce(true);
+      let request!: Promise<void>;
+      await act(async () => { request = result.current.handlePartChange('part2'); });
+      testState.search = 'reportId=report-b&draftKey=other';
+      rerender();
+      await act(async () => {
+        testState.reports.get('report-b')!.resolve(report('report-b', start));
+        lookup.resolve({ data: { id: 'old' }, error: null });
+        await request;
+      });
+      await waitFor(() => expect(result.current.currentReportId).toBe('report-b'));
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it.each(['draft', 'approved'])('retains the %s report on lookup failure', async status => {
+      testState.search += '&reportId=report-a';
+      const { data } = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ data: { ...data, status, shift_id: 'shift-1' }, error: null });
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      testState.lookupExistingShiftReport.mockResolvedValueOnce({ data: null, error: { message: 'private' } });
+      await act(async () => result.current.handlePartChange('part2'));
+      expect(result.current).toMatchObject({ currentReportId: 'report-a', currentStatus: status,
+        isReadOnly: status === 'approved', selectedPart: 'part1', answers: { note: 'report-a' } });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps the first month portion for a shift spanning a month boundary', async () => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
-      start_at: new Date(2026, 9, 31, 23).toISOString(), end_at: new Date(2026, 10, 1, 1).toISOString(),
+      client_id: 'client-1', start_at: new Date(2026, 9, 31, 23).toISOString(), end_at: new Date(2026, 10, 1, 1).toISOString(),
       shift_staffs: [{ staff_id: 'staff', staffs: { name: 'Staff' } }], shift_segments: [],
     }, error: null }));
+    testState.lookupExistingShiftReport.mockResolvedValue({ data: [], error: null });
     const { result } = renderHook(() => useRecordForm());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.isSpanningMonth).toBe(true);
@@ -841,6 +1262,123 @@ describe('useRecordForm', () => {
     expect(uploadReportImage).toHaveBeenCalledTimes(1);
   });
 
+  describe('late private draft read', () => {
+    const draft = {
+      client_id: 'client-1', report_id: 'report-a', base_content_revision: 1,
+      payload: { answers: { note: '未確認の下書き' } }, autosave_revision: 3,
+    };
+    async function openPending() {
+      const read = deferred<Awaited<ReturnType<typeof loadReportAutosave>>>();
+      vi.mocked(loadReportAutosave).mockReturnValueOnce(read.promise);
+      const row = report('report-a', '2026-07-20T12:00:00Z');
+      testState.tableResults.set('report_actual_staffs', Promise.resolve({ data: [
+        { staff_id: 'staff', staff_role_id: null, staff: { name: '合成職員' } },
+      ], error: null }));
+      testState.tableResults.set('report_values', Promise.resolve({ data: { data: {
+        note: 'report-a', service_time: '1', travel_cost_yen: 0,
+      } }, error: null }));
+      row.data.status = 'pending';
+      testState.reports.get('report-a')!.resolve(row);
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(loadReportAutosave).toHaveBeenCalledOnce());
+      return { result, read };
+    }
+
+    it.each([true, false])('holds a draft received during approval confirmation (accepted=%s)', async accepted => {
+      const { result, read } = await openPending();
+      const answer = deferred<boolean>();
+      testState.confirm.mockReturnValueOnce(answer.promise);
+      let approving!: Promise<void>;
+      act(() => { approving = result.current.handleApprove(); });
+      await act(async () => { read.resolve({ ok: true, data: draft }); });
+      await act(async () => { answer.resolve(accepted); await approving; });
+      expect(transitionReports).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(result.current).toMatchObject({
+        answers: { note: 'report-a' }, isDirty: false, autosaveState: 'stopped', submitting: false,
+      });
+      expect(testState.showToast).toHaveBeenCalledWith(expect.stringContaining('下書き'), 'warning');
+      expect(saveReportAutosave).not.toHaveBeenCalled();
+      expect(discardReportAutosave).not.toHaveBeenCalled();
+    });
+
+    it('does not replace the visible report or discard a draft received during manual save', async () => {
+      const { result, read } = await openPending();
+      const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+      vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+      let saving!: Promise<boolean>;
+      act(() => { saving = result.current.handlePendingSave(); });
+      expect(saveReport).toHaveBeenCalledOnce();
+      await act(async () => { read.resolve({ ok: true, data: draft }); });
+      await act(async () => {
+        saved.resolve({ ok: true, data: { success: true, reportId: 'report-a', version: 2, revisionId: 'v2', replayed: false } });
+        await saving;
+      });
+      expect(discardReportAutosave).not.toHaveBeenCalled();
+      expect(saveReportAutosave).not.toHaveBeenCalled();
+      expect(result.current).toMatchObject({
+        answers: { note: 'report-a' }, isDirty: false, autosaveState: 'stopped', submitting: false,
+      });
+    });
+
+    it('keeps the ordinary approval path for an empty read during confirmation', async () => {
+      const { result, read } = await openPending();
+      const answer = deferred<boolean>();
+      testState.confirm.mockReturnValueOnce(answer.promise);
+      vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+      let approving!: Promise<void>;
+      act(() => { approving = result.current.handleApprove(); });
+      await act(async () => { read.resolve({ ok: true, data: null }); });
+      await act(async () => { answer.resolve(true); await approving; });
+      expect(testState.confirm).toHaveBeenCalledOnce();
+      expect(transitionReports).toHaveBeenCalledExactlyOnceWith('organization-1', ['report-a'], 'approve');
+      expect(testState.router.push).toHaveBeenCalledOnce();
+      expect(loadReportAutosave).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('keeps the remand readback authoritative even when an unversioned private draft exists', async () => {
+    const reportData = report('report-a', '2026-07-20T12:00:00Z').data;
+    vi.mocked(loadReportAutosave).mockResolvedValueOnce({ ok: true, data: {
+      client_id: 'client-1', report_id: 'report-a', base_content_revision: null,
+      payload: { answers: { note: '古い下書き' } }, autosave_revision: 9,
+    } });
+    testState.reports.get('report-a')!.resolve({ data: { ...reportData, status: 'approved' }, error: null });
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.currentStatus).toBe('approved'));
+    expect(loadReportAutosave).not.toHaveBeenCalled();
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+    await act(async () => { await result.current.handleRemand(); });
+    const reread = deferred<{ data: Record<string, unknown> | null; error: null }>();
+    testState.reports.set('report-a', reread);
+    reread.resolve({ data: { ...reportData, status: 'remanded', current_version: 2 }, error: null });
+    act(() => result.current.readTransitionState());
+    await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
+    await waitFor(() => expect(result.current.autosaveState).toBe('stopped'));
+    expect(result.current).toMatchObject({ currentStatus: 'remanded', answers: { note: 'report-a' }, isDirty: false });
+    expect(loadReportAutosave).toHaveBeenCalledOnce();
+    expect(transitionReports).toHaveBeenCalledOnce();
+    expect(saveReportAutosave).not.toHaveBeenCalled();
+    expect(discardReportAutosave).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('restores highlights independently of an outstanding AI source audit (%s)', async hasAiDraftSource => {
+    vi.mocked(loadReportAutosave).mockResolvedValueOnce({ ok: true, data: {
+      client_id: 'client-1', report_id: 'report-a', base_content_revision: 1, autosave_revision: 1,
+      payload: { answers: { note: '合成' }, aiFilledFields: ['note'], ...(hasAiDraftSource ? { hasAiDraftSource } : {}) },
+    } });
+    testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z'));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.aiFilledFields.has('note')).toBe(true));
+    vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+      success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false,
+    } });
+    await act(async () => { await result.current.handleDraftSave(); });
+    expect(saveReport).toHaveBeenCalledOnce();
+    expect(vi.mocked(saveReport).mock.calls[0][0].auditSource).toBe(hasAiDraftSource ? 'ai_import' : undefined);
+  });
+
   it('restores the complete autosaved form and clears its state only after a successful commit', async () => {
     const payload = {
       answers: { note: 'restored input' }, selectedHelpers: ['Staff'],
@@ -848,7 +1386,7 @@ describe('useRecordForm', () => {
       startDateTime: '2026-10-22T10:00', endDateTime: '2026-10-22T11:00',
       serviceTime: '1', travelTime: '0.5', travelExpenses: { staff: { method: 'car' as const, amountYen: '100' } },
     };
-    vi.mocked(loadReportAutosave).mockResolvedValue({ ok: true, data: { payload, autosave_revision: 3 } });
+    vi.mocked(loadReportAutosave).mockResolvedValue({ ok: true, data: { client_id: 'client-1', report_id: 'report-a', payload, autosave_revision: 3 } });
     const { result } = renderHook(() => useRecordForm());
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.autosaveState).toBe('saved'));
@@ -871,7 +1409,7 @@ describe('useRecordForm', () => {
     testState.tableResults.set('report_values', Promise.resolve({ data: { data: { _helpers: ['元の記録の氏名'] } }, error: null }));
     vi.mocked(loadReportAutosave).mockResolvedValue({ ok: true, data: {
       payload: { actualStaffs, selectedHelpers: ['旧自動保存の氏名'], answers: { note: 'restored input' } },
-      autosave_revision: 3,
+      client_id: 'client-1', report_id: 'report-a', autosave_revision: 3,
     } });
     vi.mocked(saveReportAutosave).mockResolvedValue({ ok: true, data: { saved: true, stale: false, savedAt: null } });
     const { result } = renderHook(() => useRecordForm());
@@ -1232,10 +1770,14 @@ describe('useRecordForm', () => {
     testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
     testState.existingShiftReportId = 'report-a';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1',
       shift_segments: [{ id: 'segment-1', start_at: '2026-07-20T01:00:00Z', end_at: '2026-07-20T02:00:00Z' }],
     }, error: null }));
     const { result } = renderHook(() => useRecordForm());
-    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    const linked = report('report-a', '2026-07-20T12:00:00Z');
+    await act(async () => { testState.reports.get('report-a')!.resolve({
+      data: { ...linked.data, shift_id: 'shift-1', segment_id: 'segment-1' }, error: null,
+    }); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.currentReportId).toBe('report-a');
     testState.confirm.mockResolvedValue(true);
@@ -1254,9 +1796,15 @@ describe('useRecordForm', () => {
   it('retains the unknown-result guard if a canonical shift URL arrives during the mutation', async () => {
     testState.search = 'shiftId=shift-1&segmentId=segment-1&draftKey=test-draft';
     testState.existingShiftReportId = 'report-a';
-    testState.tableResults.set('shifts', Promise.resolve({ data: { shift_segments: [] }, error: null }));
+    testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1',
+      shift_segments: [{ id: 'segment-1', start_at: '2026-07-20T01:00:00Z', end_at: '2026-07-20T02:00:00Z' }],
+    }, error: null }));
     const { result, rerender } = renderHook(() => useRecordForm());
-    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    const linkedReport = report('report-a', '2026-07-20T12:00:00Z');
+    await act(async () => { testState.reports.get('report-a')!.resolve({
+      data: { ...linkedReport.data, shift_id: 'shift-1', segment_id: 'segment-1' }, error: null,
+    }); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     testState.confirm.mockResolvedValue(true);
     let fail!: () => void;

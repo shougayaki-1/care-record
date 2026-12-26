@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { transitionReadAccessError } from '@/utils/reportTransitionRecovery';
 import { readActionResult } from '@/utils/actionResult';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
+import { hasMonthParts, reportMonthPart } from './recordMonthPart';
 import { getLinkedStaffNames } from './recordStaffIdentity';
 import type { FormAnswers, FormItem, RecordFormState, ReportStatus, TravelExpense } from './types';
 
@@ -61,7 +62,7 @@ export async function loadExistingRecord({
 
   // reports and shifts have no direct FK; keep the separate lookup.
   const shiftPromise = report.shift_id && !report.segment_id
-    ? supabase.from('shifts').select('start_at, end_at').eq('id', report.shift_id).maybeSingle()
+    ? supabase.from('shifts').select('client_id, start_at, end_at').eq('id', report.shift_id).maybeSingle()
     : Promise.resolve(null);
   const [shift, values, actualStaffs] = await Promise.all([
     shiftPromise,
@@ -103,14 +104,16 @@ export async function loadExistingRecord({
     answers,
   };
   if (shift?.data) {
-    const start = new Date(shift.data.start_at);
-    const end = new Date(shift.data.end_at);
-    form.isSpanningMonth = start.getMonth() !== end.getMonth();
+    form.isSpanningMonth = hasMonthParts(shift.data);
+    if (form.isSpanningMonth && shift.data.client_id !== clientId) {
+      throw new Error('記録とシフトの利用者が一致しません');
+    }
     form.originalShiftTimes = { start_at: shift.data.start_at, end_at: shift.data.end_at };
-    if (form.isSpanningMonth) form.selectedPart = new Date(report.start_at).getTime() === start.getTime() ? 'part1' : 'part2';
+    if (form.isSpanningMonth) form.selectedPart = reportMonthPart(shift.data, report.start_at);
   }
   return {
     reportId: report.id,
+    shiftId: report.shift_id ?? null,
     form,
     legacyNames,
     status: (report.status ?? 'draft') as ReportStatus,
