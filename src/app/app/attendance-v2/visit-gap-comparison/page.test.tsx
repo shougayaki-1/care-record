@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OwnVisitGapComparisonPage from './page';
 
 const doubles = vi.hoisted(() => ({
-  permitted: vi.fn(), readAdmission: vi.fn(), readDay: vi.fn(), readWorkspace: vi.fn(),
+  permitted: vi.fn(), readAdmission: vi.fn(), readDay: vi.fn(), readConfirmedDuty: vi.fn(), readWorkspace: vi.fn(),
   notFound: vi.fn(() => { throw new Error('not-found'); }),
 }));
 vi.mock('next/navigation', () => ({ notFound: doubles.notFound }));
@@ -119,5 +119,111 @@ describe('own visit reference page', () => {
       return valid;
     });
     await expect(route()).rejects.toThrow('not-found');
+  });
+});
+
+describe('#290 same-day work comparison', () => {
+  const day = '2026-01-20';
+  const params = { month: day.slice(0, 7), date: day };
+  const reference = { ...valid, workDate: day, intervals: [[32400, 36000], [35100, 36900]] };
+  const source = {
+    status: 'observed', revisionPin: 'a'.repeat(64),
+    intervals: reference.intervals.map(([startSecond, endSecond]) => ({ startSecond, endSecond })),
+  };
+  const current = {
+    id: 'a0000000-0000-4000-8000-000000000001', status: 'confirmed', kind: 'work', revision: 3,
+    complete: true, sourcePin: source.revisionPin, eligibleForConfirmation: false, reviewReason: null,
+    intervals: [
+      { kind: 'work', category: 'service', startSecond: 32400, endSecond: 36900 },
+      { kind: 'break', category: 'break', startSecond: 36900, endSecond: 37500 },
+      { kind: 'work', category: 'internal', startSecond: 37500, endSecond: 38401 },
+    ],
+  };
+  const duty = {
+    status: 'ready', workDate: day, modeVersion: admitted.modeVersion, viewGrant: 5,
+    submitGrant: null, current, previousConfirmed: null, source,
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-20T15:00:00Z'));
+    doubles.readAdmission.mockResolvedValue({ ...admitted, month: params.month });
+    doubles.readDay.mockResolvedValue(reference);
+    doubles.readConfirmedDuty.mockResolvedValue(duty);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('counts overlapping visits once and excludes actual breaks without exposing internal evidence', async () => {
+    render(await route(params));
+    expect(screen.getByText('休憩を除いた勤務時間：1時間30分1秒')).toBeTruthy();
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間15分1秒')).toBeTruthy();
+    expect(doubles.readConfirmedDuty.mock.calls).toEqual(Array(2).fill([{ p_organization_id: organizationId, p_work_date: day }]));
+    for (const token of [current.id, current.sourcePin, organizationId, actorId, sessionId]) {
+      expect(document.body.innerHTML).not.toContain(token);
+    }
+  });
+
+  it('X02 shows an explicitly confirmed extra 15 minutes without deciding the reason', async () => {
+    doubles.readDay.mockResolvedValue({ ...reference, intervals: [[32400, 36000]] });
+    doubles.readConfirmedDuty.mockResolvedValue({
+      ...duty, source: { ...source, intervals: source.intervals.slice(0, 1) },
+      current: { ...current, intervals: [
+        { ...current.intervals[0], endSecond: 36000 },
+        { ...current.intervals[2], startSecond: 36000, endSecond: 36900 },
+      ] },
+    });
+    render(await route(params));
+    expect(screen.getByText('休憩を除いた勤務時間：1時間15分')).toBeTruthy();
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間15分')).toBeTruthy();
+    expect(screen.getByText(/請求の対象、事業所の負担は判断できません/)).toBeTruthy();
+  });
+
+  it('skips incomplete, empty and current-day references', async () => {
+    for (const value of [{ ...reference, incomplete: true }, { ...reference, intervals: [] }]) {
+      doubles.readDay.mockResolvedValueOnce(value);
+      await route(params);
+    }
+    vi.setSystemTime(new Date('2026-01-20T14:59:59Z'));
+    await route(params);
+    expect(doubles.readConfirmedDuty).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute historical approvals, changed sources, conflicting work or a failed second read', async () => {
+    for (const invalid of [
+      { status: 'denied' }, { ...duty, workDate: '2026-01-19' }, { ...duty, modeVersion: 9 },
+      { ...duty, source: { ...source, status: 'partial' } },
+      { ...duty, source: { ...source, intervals: source.intervals.slice(0, 1) } },
+      { ...duty, current: { ...current, sourcePin: 'b'.repeat(64) } },
+      { ...duty, current: { ...current, status: 'pending' }, previousConfirmed: current },
+      { ...duty, current: { ...current, intervals: current.intervals.slice(2) } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce(invalid);
+      render(await route(params));
+      expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+      cleanup();
+    }
+    doubles.readConfirmedDuty.mockResolvedValueOnce(duty).mockResolvedValueOnce({ ...duty, viewGrant: 6 });
+    render(await route(params));
+    expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+    cleanup();
+    doubles.readConfirmedDuty.mockResolvedValueOnce(duty).mockRejectedValueOnce(new Error('private failure'));
+    render(await route(params));
+    expect(screen.getByText(/承認が確認できた提供時間帯/)).toBeTruthy();
+    expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('private failure');
+  });
+
+  it('rejects workspace changes and OFF during comparison', async () => {
+    doubles.readConfirmedDuty.mockImplementationOnce(async () => {
+      doubles.readWorkspace.mockResolvedValueOnce({ ...workspace, sessionId: 'different' });
+      return duty;
+    });
+    await expect(route(params)).rejects.toThrow('not-found');
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(1);
+    doubles.readWorkspace.mockResolvedValue(workspace);
+    doubles.readConfirmedDuty.mockImplementationOnce(async () => {
+      doubles.permitted.mockReturnValue(false);
+      return duty;
+    });
+    await expect(route(params)).rejects.toThrow('not-found');
   });
 });
