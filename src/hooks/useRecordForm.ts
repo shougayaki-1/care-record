@@ -1,9 +1,10 @@
 'use client';
 
+import { recordEntryId, returnToRecordEntry } from './recordForm/recordSwitchHistory';
 import { readActionResult } from '@/utils/actionResult';
 
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useTransition } from 'react';
 import type { ChangeEvent } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 
@@ -26,11 +27,12 @@ import type {
 import { useRecordAutosave, type RecordAutosaveValues } from './recordForm/useRecordAutosave';
 import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
+import { monthPartPath, resolveMonthReport, type MonthPart } from './recordForm/recordMonthPart';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
-import { completeReportListReturn } from '@/utils/reportListRecordReturn';
-import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { useRecordReadbackReturn } from './recordForm/useRecordReadbackReturn';
 import { needsTransitionReadback, transitionAccessBlocked, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { useRecordActions } from './recordForm/useRecordActions';
+import { useRecordSegmentSwitch } from './recordForm/useRecordSegmentSwitch';
 import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
 import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
 
@@ -201,8 +203,10 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const paramReportId = searchParams.get('reportId');
   const shiftId = searchParams.get('shiftId');
   const segmentId = searchParams.get('segmentId');
+  const parts = searchParams.getAll('part');
+  const requestedPart = parts.length > 1 ? '' : parts[0] ?? null;
   const incomingDraftKey = searchParams.get('draftKey');
-  const recordIdentityKey = `${userId ?? ''}:${currentOrg?.id ?? ''}:${clientId ?? ''}:${paramReportId ?? ''}:${shiftId ?? ''}:${segmentId ?? ''}`;
+  const recordIdentityKey = JSON.stringify([userId, currentOrg?.id, clientId, paramReportId, shiftId, segmentId, requestedPart]);
   const draftScope = useMemo(
     () => ({ identity: recordIdentityKey, key: incomingDraftKey || crypto.randomUUID() }),
     [incomingDraftKey, recordIdentityKey],
@@ -244,7 +248,8 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     originalShiftTimes,
   } = formState;
   const { currentReportId, currentStatus, isDirty, openCloseDialog, loading: uiLoading, errors, submitting: imageSubmitting } = uiState;
-  const submitting = imageSubmitting || actionPending;
+  const [switchingRecord, startSwitch] = useTransition();
+  const submitting = imageSubmitting || actionPending || switchingRecord;
   const { shiftSuggestions, linkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId } = shiftState;
 
   const setFormField = useCallback(<K extends keyof FormState>(field: K, value: SetStateValue<FormState[K]>) => {
@@ -269,10 +274,8 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const setAiFilledFields = useCallback((value: SetStateValue<Set<string>>) => setFormField('aiFilledFields', value), [setFormField]);
   const setHasAiDraftSource = useCallback((value: SetStateValue<boolean>) => setFormField('hasAiDraftSource', value), [setFormField]);
   const setIsSpanningMonth = useCallback((value: SetStateValue<boolean>) => setFormField('isSpanningMonth', value), [setFormField]);
-  const setSelectedPart = useCallback((value: SetStateValue<'part1' | 'part2'>) => setFormField('selectedPart', value), [setFormField]);
   const setOriginalShiftTimes = useCallback((value: SetStateValue<{ start_at: string; end_at: string } | null>) => setFormField('originalShiftTimes', value), [setFormField]);
 
-  const setCurrentReportId = useCallback((value: SetStateValue<string | null>) => setUiField('currentReportId', value), [setUiField]);
   const setCurrentStatus = useCallback((value: SetStateValue<ReportStatus | null>) => setUiField('currentStatus', value), [setUiField]);
   const setIsDirty = useCallback((value: SetStateValue<boolean>) => setUiField('isDirty', value), [setUiField]);
   const setOpenCloseDialog = useCallback((value: SetStateValue<boolean>) => setUiField('openCloseDialog', value), [setUiField]);
@@ -285,6 +288,9 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
 
   const restoreAutosave = useCallback((payload: Partial<RecordAutosaveValues>) => {
     if (payload.answers) setAnswers(payload.answers);
+    // A saved draft may still highlight fields after its source was already audited.
+    if (payload.aiFilledFields) setAiFilledFields(new Set(payload.aiFilledFields));
+    if (payload.hasAiDraftSource) setHasAiDraftSource(true);
     formDispatch({ type: 'RESTORE_STAFF', payload });
     if (payload.actualServiceTypeId !== undefined) setActualServiceTypeId(payload.actualServiceTypeId);
     // An explicitly cleared date is an edit; an omitted legacy field keeps its default.
@@ -294,7 +300,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     if (payload.travelTime !== undefined) setTravelTime(payload.travelTime);
     if (payload.travelExpenses) setTravelExpenses(payload.travelExpenses);
     setIsDirty(true);
-  }, [setActualServiceTypeId, setAnswers, setEndDateTime, setIsDirty, setServiceTime, setStartDateTime, setTravelExpenses, setTravelTime]);
+  }, [setActualServiceTypeId, setAiFilledFields, setAnswers, setEndDateTime, setHasAiDraftSource, setIsDirty, setServiceTime, setStartDateTime, setTravelExpenses, setTravelTime]);
 
   const formatDatetimeLocal = useCallback((date: Date) => {
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -373,10 +379,15 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     shiftDispatch({ type: 'RESET', selectedSegmentId: segmentId });
   }, [paramReportId, segmentId]);
   const { loading, readyLoad, loadError, retryLoad, retryTransitionLoad } = useRecordInitialization({
-    recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, shiftId,
+    recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, shiftId, requestedPart,
     segmentId, draftKey, uiLoading, contentVersionRef, applyForm, applyUi, applyShift,
     reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
   });
+
+  // A record opened via reportId alone still has its own authenticated shift.
+  const monthShiftId = !loading && !loadError && isSpanningMonth && !selectedSegmentId
+    && readyLoad?.scope === recordScopeKey && readyLoad.reportId === currentReportId
+    ? readyLoad.shiftId : null;
 
   // Preserve recovery across the canonical shift -> report URL handoff.
   // This identity is still bounded by actor, workspace, client and draft.
@@ -408,11 +419,16 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     setTransitionRead({ scope: transitionScope, generation: readyLoad.generation, cause: transitionError });
     retryTransitionLoad(transition.reportId);
   };
+  const { pending: returningFromReadback, navigate } = useRecordReadbackReturn(
+    JSON.stringify([transitionScope, currentReportId]), router,
+  );
   const returnFromReadback = () => {
-    if (!transitionReadComplete || !currentOrg || !currentReportId) return;
+    // Completing a return consumes its one-time destination. Check synchronous
+    // locks too, before the pending state reaches the button.
+    if (!transitionReadComplete || !currentOrg || !currentReportId ||
+        isDirty || submitting || isRunning() || externalPending.current) return;
     const scope = userId ? { userId, organizationId: currentOrg.id, clientId: clientId as string, reportId: currentReportId, draftKey } : null;
-    const path = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
-    router.push(path ?? '/app/reports');
+    navigate(scope);
   };
 
   const linkPreviewKey = !loading && currentReportId && readyLoad
@@ -429,18 +445,38 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     ...unresolvedHelperNames,
   ], [actualStaffs, staffNamesById, unresolvedHelperNames]);
 
-  const { autosaveState, discardCommittedAutosave } = useRecordAutosave({
-    scopeKey: recordScopeKey,
-    organizationId: currentOrg?.id,
+  const requiresSegmentSelection = Boolean(shiftId && shiftSegments.length > 1 && !selectedSegmentId && !currentReportId);
+  // Keep the serialized field list stable across renders so it cannot restart the debounce.
+  const draftAiFields = useMemo(() => aiFilledFields.size ? [...aiFilledFields] : undefined, [aiFilledFields]);
+  const isOperationRunning = useCallback(() => isRunning() || externalPending.current, [isRunning]);
+  const { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft } = useRecordAutosave({
+    isOperationRunning,
+    scopeKey: JSON.stringify([recordScopeKey, readyLoad?.generation]),
+    organizationId: requiresSegmentSelection ? undefined : currentOrg?.id,
     clientId: clientId as string,
     reportId: currentReportId,
+    contentVersionRef,
     draftKey,
-    loading,
+    shiftTarget: !currentReportId && shiftId
+      ? `${shiftId}:${selectedSegmentId ? `segment:${selectedSegmentId}` : isSpanningMonth ? selectedPart : 'whole'}`
+      : undefined,
+    loading: loading || transitionBlocked,
+    readback: transitionReadComplete,
     isDirty,
     submitting,
     status: currentStatus,
-    values: { answers, selectedHelpers, unresolvedHelperNames, actualStaffs, actualServiceTypeId, startDateTime, endDateTime, serviceTime, travelTime, travelExpenses },
+    values: {
+      answers, selectedHelpers, unresolvedHelperNames, actualStaffs, actualServiceTypeId,
+      startDateTime, endDateTime, serviceTime, travelTime, travelExpenses,
+      hasAiDraftSource: formState.hasAiDraftSource, aiFilledFields: draftAiFields,
+    },
     restore: restoreAutosave,
+  });
+  const { handleSegmentChange } = useRecordSegmentSwitch({
+    userId, organizationId: currentOrg?.id, clientId: clientId as string, shiftId,
+    segmentId: selectedSegmentId, draftKey, currentReportId, shiftSegments, isDirty,
+    loading: loading || loadError != null || transitionBlocked,
+    submitting, formState, run, externalPending, router, preserveDraft, startSwitch,
   });
   const { images, imagesLoading, imagesError, retryImages } = useRecordImages({
     scopeKey: recordScopeKey,
@@ -499,57 +535,79 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
-    currentOrg, userId, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
+    currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
-    externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, transitionBlocked, onTransitionBegin, onTransitionSettled,
+    externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
   });
 
-  const handlePartChange = async (part: 'part1' | 'part2') => {
-      if (isRunning() || externalPending.current) return;
+  // An edit or autosave restoration can replace an already dirty form while
+  // confirmation or lookup is pending. Only switch from the reviewed snapshot.
+  const partRevision = useRef(0);
+  // Retain just the previous side in memory. Never put its draft key in the new URL.
+  const previousPart = useRef<{
+    sourceId?: string; scope: string; part: MonthPart; reportId: string | null; key: string; destinationKey: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    partRevision.current += 1;
+  }, [recordScopeKey, formState, isDirty, currentReportId, currentStatus]);
+
+  const handlePartChange = async (part: MonthPart) => {
+    if (!monthShiftId || !originalShiftTimes || !currentOrg || !userId || typeof clientId !== 'string' ||
+        part === selectedPart || switchingRecord || transitionBlocked || externalPending.current) return;
+    const revision = partRevision.current;
+    const preservationError = new Error('Draft preservation failed');
+    await run(async isCurrent => {
+      const unchanged = () => isCurrent() && revision === partRevision.current && !externalPending.current;
+      if (!unchanged()) return;
+      const { data: rows, error } = await supabase.from('reports')
+        .select('id,start_at,segment_id')
+        .eq('client_id', clientId)
+        .eq('shift_id', monthShiftId)
+        .is('deleted_at', null)
+        .limit(3);
+      if (!unchanged()) return;
+      if (error || !rows) throw new Error('Month portion lookup failed');
+      const reportId = resolveMonthReport(rows, originalShiftTimes, part);
       if (isDirty) {
-          if (!(await confirm({ message: '変更内容が保存されていません。切り替えてよろしいですか？' }))) return;
+        const preserved = await preserveDraft();
+        if (!unchanged()) return;
+        if (!preserved) throw preservationError;
       }
-      setSelectedPart(part);
-      setIsDirty(false);
-      
-      if (!shiftId || !originalShiftTimes) return;
-      
-      const s = new Date(originalShiftTimes.start_at);
-      let expectedStartIso: string;
-      if (part === 'part1') {
-          expectedStartIso = new Date(originalShiftTimes.start_at).toISOString();
-      } else {
-          expectedStartIso = new Date(s.getFullYear(), s.getMonth() + 1, 1, 0, 0, 0).toISOString();
-      }
-
-      const { data: existing } = await supabase
-          .from('reports')
-          .select('id')
-          .eq('shift_id', shiftId)
-          .is('deleted_at', null)
-          .eq('start_at', expectedStartIso)
-          .maybeSingle();
-
-      if (existing) {
-          setCurrentReportId(existing.id);
-          router.replace(`/app/record/${clientId}?reportId=${existing.id}&shiftId=${shiftId}&draftKey=${encodeURIComponent(draftKey)}`);
-      } else {
-          setCurrentReportId(null);
-          router.replace(`/app/record/${clientId}?shiftId=${shiftId}&draftKey=${encodeURIComponent(draftKey)}`);
-          setupTimeForPart(part, originalShiftTimes.start_at, originalShiftTimes.end_at);
-          setAnswers({});
-          setTravelExpenses({});
-          setCurrentStatus('draft');
-      }
+      const scope = JSON.stringify([userId, currentOrg.id, clientId, monthShiftId,
+        originalShiftTimes.start_at, originalShiftTimes.end_at]);
+      const previous = previousPart.current;
+      const returning = previous?.scope === scope && previous.part === part && previous.reportId === reportId
+        && previous.destinationKey === draftKey && previous.key !== draftKey;
+      const key = returning ? previous.key : crypto.randomUUID();
+      const path = monthPartPath({ clientId, shiftId: monthShiftId, part, reportId, draftKey: key });
+      // Keep this record intact until the new URL owns the form and its initialization.
+      // Back must still find the preserved draft if the destination reloads
+      // and the in-memory pairing below is lost.
+      const sourceId = isDirty ? recordEntryId(clientId, draftKey) : undefined;
+      const traversal = !isDirty && returning && returnToRecordEntry(previous.sourceId, clientId, draftKey, key);
+      if (traversal) await traversal;
+      else startSwitch(() => {
+        if (isDirty) router.push(path);
+        else router.replace(path);
+      });
+      previousPart.current = { sourceId, scope, part: selectedPart, reportId: currentReportId, key: draftKey, destinationKey: key };
+    }, {
+      confirm: isDirty ? () => confirm({ message: '入力中の内容を自動保存して、別の月に切り替えますか？' }) : undefined,
+      errorMessage: cause => cause === preservationError
+        ? '自動保存を確認できないため、月を切り替えませんでした。入力はこの画面に残っています。'
+        : '切り替え先の記録を確認できませんでした。もう一度お試しください。',
+    });
   };
 
   useEffect(() => {
     if (currentReportId || selectableStaffs.length === 0 || actualStaffs.length === 0) return;
     const selectedIds = new Set(actualStaffs.map(staff => staff.staff_id));
     setTravelExpenses((previous) => {
+      const missing = selectableStaffs.filter(staff => selectedIds.has(staff.id) && !previous[staff.id]);
+      if (!missing.length) return previous;
       const next = { ...previous };
-      for (const staff of selectableStaffs.filter((helper) => selectedIds.has(helper.id))) {
-        if (!next[staff.id]) next[staff.id] = { method: 'car', amountYen: staff.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen) };
+      for (const staff of missing) {
+        next[staff.id] = { method: 'car', amountYen: staff.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen) };
       }
       return next;
     });
@@ -732,7 +790,6 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const isAdmin = Boolean(currentOrg && checkRecordPermission(currentOrg.effectivePermissions, 'approve', true));
   const isReadOnly = currentStatus === 'approved';
   const canDeleteRecord = Boolean(currentOrg && checkRecordPermission(currentOrg.effectivePermissions, 'delete', true));
-  const requiresSegmentSelection = Boolean(shiftId && shiftSegments.length > 1 && !selectedSegmentId && !currentReportId);
   const aiClients = useMemo(() => [{ id: clientId as string, name: clientName }], [clientId, clientName]);
   const aiHelpers = useMemo(() => selectableStaffs.map(s => ({ id: s.id, name: s.name })), [selectableStaffs]);
 
@@ -760,14 +817,14 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     selectedHelpers, unresolvedHelperNames, staffNamesById, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
-    currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
+    currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting: submitting || returningFromReadback, actionError, actionErrorCause,
     transitionBlocked, transitionReadComplete, transitionError, transitionTargetMatches, readTransitionState, returnFromReadback,
     shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     setShiftSuggestions, setLinkedShifts, setSelectedSegmentId, dismissShiftSuggestion,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
     setServiceTime, setTravelTime, setTravelExpenses,
     setIsDirty, setOpenCloseDialog,
-    formatTimeForLabel, formatSegmentLabel, handlePartChange, handleChange, handleAnswerChange,
+    formatTimeForLabel, formatSegmentLabel, handlePartChange, handleSegmentChange, handleChange, handleAnswerChange,
     handleServiceTimeChange, handleTravelExpenseChange,
     handleImageUpload, imageUploadReview, imageUploadBlocked, reviewUploadedImages,
     imagePendingAttempt: imageAttempt.entry, confirmImageUpload, dismissImageUploadAttempt,

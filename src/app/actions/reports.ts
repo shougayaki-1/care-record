@@ -154,6 +154,9 @@ export async function loadReportAutosave(organizationId: string, draftKey: strin
       await assertRecordPermission(organizationId, 'edit', { clientId: autosave.client_id, reportId: typeof autosave.report_id === 'string' ? autosave.report_id : null });
     }
     return autosave as {
+      client_id?: string;
+      report_id?: string | null;
+      base_content_revision?: number | null;
       payload?: Record<string, unknown>;
       autosave_revision?: number;
     } | null;

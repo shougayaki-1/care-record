@@ -6,17 +6,26 @@
 // Promise.all as the non-throwing supabase queries, so its rejection rejected the
 // whole batch and the client name was silently dropped (catch → console.error).
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/components/clients/FormBuilderTab', () => ({ FormBuilderTab: () => null }));
-vi.mock('@/components/clients/IntegrationsTab', () => ({ IntegrationsTab: () => null }));
-vi.mock('@/components/clients/StaffAssignmentTab', () => ({ StaffAssignmentTab: () => null }));
+vi.mock('@/components/clients/FormBuilderTab', () => ({ FormBuilderTab: ({ formItems, onAddField, onRemoveField }: {
+  formItems: unknown[]; onAddField: (i: number) => void; onRemoveField: (i: number) => void;
+}) => <>
+  <button onClick={() => onAddField(0)}>追加</button>
+  <button onClick={() => onRemoveField(0)}>削除</button>
+  <span>項目数{formItems.length}</span>
+</> }));
+vi.mock('@/components/clients/IntegrationsTab', () => ({ IntegrationsTab: ({ templateId, setTemplateId }: { templateId: string; setTemplateId: (id: string) => void }) =>
+  <input aria-label="連携ID" value={templateId} onChange={e => setTemplateId(e.target.value)} /> }));
+vi.mock('@/components/clients/StaffAssignmentTab', () => ({ StaffAssignmentTab: ({ setAssignedStaffIds }: { setAssignedStaffIds: (ids: string[]) => void }) =>
+  <button onClick={() => setAssignedStaffIds(['staff'])}>担当追加</button> }));
 
 const mocks = vi.hoisted(() => ({
   params: { id: 'client-1' },
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn() },
-  workspace: { currentOrg: { id: 'org-1', role: 'owner', effectivePermissions: {} }, loading: false },
+  responses: {} as Record<string, unknown>,
+  workspace: { userId: "actor", currentOrg: { id: 'org-1', role: 'owner', effectivePermissions: {} }, loading: false },
   toast: { showToast: vi.fn() },
   confirm: vi.fn(),
 }));
@@ -42,10 +51,11 @@ vi.mock('@/app/actions/clients', () => ({
 
 vi.mock('@/lib/supabase', () => {
   const respond = (table: string) => {
+    if (table in mocks.responses) return Promise.resolve(mocks.responses[table]);
     if (table === 'clients') return Promise.resolve({ data: { name: 'テスト太郎', google_template_id: null }, error: null });
     if (table === 'form_templates') return Promise.resolve({ data: null, error: null });
-    if (table === 'staffs') return Promise.resolve({ data: [], error: null });
-    if (table === 'assignments') return Promise.resolve({ data: [], error: null });
+    if (table === 'staffs') return Promise.resolve({ data: [], error: null, count: 0 });
+    if (table === 'assignments') return Promise.resolve({ data: [], error: null, count: 0 });
     return Promise.resolve({ data: null, error: null });
   };
   const from = (table: string) => {
@@ -59,7 +69,17 @@ vi.mock('@/lib/supabase', () => {
   return { supabase: { from } };
 });
 
+import { saveClientAssignments, saveClientForm, updateClientGoogleLink } from '@/app/actions/clients';
 import ClientSettingsPage from './page';
+
+const saveButton = () => screen.getByRole('button', { name: '設定を保存' }) as HTMLButtonElement;
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.workspace.userId = "actor";
+  mocks.responses = {};
+  mocks.params.id = 'client-1';
+  mocks.workspace.currentOrg.id = 'org-1';
+});
 
 describe('ClientSettingsPage', () => {
   it('links directly to the client list rather than depending on browser history', async () => {
@@ -74,5 +94,150 @@ describe('ClientSettingsPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/テスト太郎/)).toBeTruthy();
     });
+  });
+
+  it.each(['clients', 'form_templates', 'staffs', 'assignments'])('blocks replacement after %s fails and retries', async table => {
+    mocks.responses[table] = { data: [], count: 0, error: { message: 'private' } };
+    render(<ClientSettingsPage />);
+    const retry = await screen.findByText('再試行');
+    expect(screen.queryByText('設定を保存')).toBeNull();
+    expect(screen.queryByText(/private/)).toBeNull();
+    delete mocks.responses[table];
+    fireEvent.click(retry);
+    await screen.findByText(/テスト太郎/);
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it.each([
+    ['clients', null, 0],
+    ['clients', { name: '欠損' }, 1],
+    ['form_templates', { schema: [{}] }, 1],
+    ['staffs', [], 1],
+    ['assignments', null, 0],
+    ['assignments', [], 2],
+  ])('rejects incomplete %s data', async (table, data, count) => {
+    mocks.responses[table] = { data, count, error: null };
+    render(<ClientSettingsPage />);
+    await screen.findByText('再試行');
+    expect(screen.queryByText('設定を保存')).toBeNull();
+  });
+
+  it.each([
+    { staff_id: 'archived', helper_id: null, default_travel_cost_yen: 300 },
+    { staff_id: null, helper_id: 'archived-helper', default_travel_cost_yen: 300 },
+  ])('holds assignment replacement with a missing active staff while independent tabs save', async unresolved => {
+    mocks.responses.staffs = { data: [{ id: 'staff', name: '職員', user_id: 'helper' }], count: 1, error: null };
+    mocks.responses.assignments = { data: [
+      { staff_id: 'staff', helper_id: 'helper', default_travel_cost_yen: 0 }, unresolved,
+    ], count: 2, error: null };
+    vi.mocked(saveClientForm).mockResolvedValueOnce({ ok: true, data: { success: true } });
+    vi.mocked(updateClientGoogleLink).mockResolvedValueOnce({ ok: true, data: { success: true } });
+    render(<ClientSettingsPage />);
+    fireEvent.click(await screen.findByText('担当スタッフ'));
+    expect(screen.getByText(/担当スタッフの変更・保存を保留/)).toBeTruthy();
+    expect(screen.queryByText('担当追加')).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(saveButton());
+    expect(saveClientAssignments).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('記録フォーム'));
+    fireEvent.click(saveButton());
+    await screen.findByText('フォーム設定を保存しました！');
+    expect(saveClientForm).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('帳票・連携'));
+    fireEvent.change(screen.getByLabelText('連携ID'), { target: { value: 'link-1' } });
+    fireEvent.click(saveButton());
+    await screen.findByText('テンプレートIDを保存しました');
+    expect(updateClientGoogleLink).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('担当スタッフ'));
+    expect(saveButton().disabled).toBe(true);
+    expect(saveClientAssignments).not.toHaveBeenCalled();
+  });
+
+  it.each(['org', 'client', 'user'])('ignores late results across %s changes', async scope => {
+    const pending = Promise.withResolvers<unknown>();
+    const read = vi.fn(() => pending.promise);
+    Object.defineProperty(mocks.responses, 'clients', { get: read, configurable: true });
+    const view = render(<ClientSettingsPage />);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    delete mocks.responses.clients;
+    if (scope === 'org') mocks.workspace.currentOrg.id = 'other-org';
+    if (scope === 'client') mocks.params.id = 'other-client';
+    if (scope === 'user') mocks.workspace.userId = 'other-user';
+    view.rerender(<ClientSettingsPage />);
+    await screen.findByText(/テスト太郎/);
+    await act(async () => pending.resolve({ data: { name: '旧利用者', google_template_id: null }, error: null }));
+    expect(screen.queryByText(/旧利用者/)).toBeNull();
+    expect(screen.getByText(/テスト太郎/)).toBeTruthy();
+  });
+
+  it('preserves an empty schema and other edits while replacing assignments only once', async () => {
+    mocks.responses.form_templates = { data: { schema: [] }, error: null };
+    mocks.responses.staffs = { data: [{ id: 'staff', name: '職員', user_id: null }], count: 1, error: null };
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof saveClientAssignments>>>();
+    vi.mocked(saveClientAssignments).mockReturnValueOnce(pending.promise);
+    render(<ClientSettingsPage />);
+    await screen.findByText('項目数0');
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(screen.getByText('追加'));
+    fireEvent.click(screen.getByText('担当スタッフ'));
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(screen.getByText('担当追加'));
+    const button = saveButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(saveClientAssignments).toHaveBeenCalledTimes(1);
+    expect(saveClientAssignments).toHaveBeenCalledWith('org-1', 'client-1', ['staff'], {});
+    await act(async () => pending.resolve({ ok: true, data: { success: true } }));
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(screen.getByText('記録フォーム'));
+    expect(screen.getByText('項目数1')).toBeTruthy();
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it('blocks saves until a destructive confirmation settles', async () => {
+    const pending = Promise.withResolvers<boolean>();
+    mocks.confirm.mockReturnValueOnce(pending.promise);
+    render(<ClientSettingsPage />);
+    await screen.findByText('削除');
+    fireEvent.click(screen.getByText('削除'));
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(saveButton());
+    expect(saveClientForm).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(false));
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it('keeps the edited template link on failure and protects a successful retry', async () => {
+    vi.mocked(updateClientGoogleLink)
+      .mockRejectedValueOnce(new Error('private'))
+      .mockResolvedValueOnce({ ok: true, data: { success: true } });
+    render(<ClientSettingsPage />);
+    fireEvent.click(await screen.findByText('帳票・連携'));
+    expect(saveButton().disabled).toBe(true);
+    const input = screen.getByLabelText('連携ID') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'link-1' } });
+    fireEvent.click(saveButton());
+    await screen.findByText(/時間をおいて/);
+    expect(input.value).toBe('link-1');
+    expect(screen.queryByText(/private/)).toBeNull();
+    fireEvent.click(saveButton());
+    await screen.findByText('テンプレートIDを保存しました');
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'link-2' } });
+    expect(screen.queryByText('テンプレートIDを保存しました')).toBeNull();
+  });
+
+  it('recognizes unchanged staff resolved through a legacy helper assignment', async () => {
+    mocks.responses.staffs = { data: [
+      { id: 'staff', name: '職員', user_id: 'helper' },
+    ], count: 1, error: null };
+    mocks.responses.assignments = { data: [
+      { staff_id: null, helper_id: 'helper', default_travel_cost_yen: 0 },
+    ], count: 1, error: null };
+    render(<ClientSettingsPage />);
+    fireEvent.click(await screen.findByText('担当スタッフ'));
+    fireEvent.click(screen.getByText('担当追加'));
+    expect(saveButton().disabled).toBe(true);
+    expect(saveClientAssignments).not.toHaveBeenCalled();
   });
 });

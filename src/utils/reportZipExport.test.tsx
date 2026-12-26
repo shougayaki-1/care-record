@@ -7,7 +7,7 @@ vi.mock('@/utils/downloadBlob', () => ({ downloadBlob: state.download }));
 vi.mock('@react-pdf/renderer', () => ({ pdf: state.pdf }));
 vi.mock('@/components/pdf/ServiceRecordDocument', () => ({ ServiceRecordDocument: () => null }));
 
-import { buildReportFileName, downloadReportZip, uniqueReportZipNames } from './reportZipExport';
+import { downloadReportZip, uniqueReportZipNames } from './reportZipExport';
 import type { PdfReportData } from '@/components/pdf/ServiceRecordDocument';
 
 function report(index: number): PdfReportData {
@@ -36,35 +36,30 @@ describe('shift PDF ZIP', () => {
 
   it('writes 501 distinct PDFs to the actual ZIP despite identical input filenames', async () => {
     const entries = Array.from({ length: 501 }, (_, i) => ({ data: report(i + 1), fileName: '同名記録.pdf' }));
-    await downloadReportZip(entries, '合成');
+    await downloadReportZip(entries, new Date('2026-09-30T15:01:00Z'));
     expect(state.pdf).toHaveBeenCalledTimes(501);
     expect(state.download).toHaveBeenCalledOnce();
-    expect(state.download.mock.calls[0][1]).toBe('合成.zip');
+    expect(state.download.mock.calls[0][1]).toBe('サービス提供記録_20261001.zip');
     const archive = await JSZip.loadAsync(await toBuffer(state.download.mock.calls[0][0]));
     expect(Object.keys(archive.files)).toHaveLength(501);
-    await expect(archive.file('同名記録.pdf')!.async('string')).resolves.toBe('report-1');
-    await expect(archive.file('同名記録_501.pdf')!.async('string')).resolves.toBe('report-501');
+    await expect(archive.file('サービス提供記録_20261001_0900-1000.pdf')!.async('string')).resolves.toBe('report-1');
+    await expect(archive.file('サービス提供記録_20261001_0900-1000_501.pdf')!.async('string')).resolves.toBe('report-501');
   });
 
   it('keeps 501 slash-labelled reports as uniquely named flat PDFs inside the actual ZIP', async () => {
-    const exemplar = report(1);
-    const name = (serviceType: string) => buildReportFileName(
-      exemplar.clientName, serviceType, exemplar.startAt, exemplar.endAt,
-    );
     const entries = Array.from({ length: 501 }, (_, i) => ({
-      data: report(i + 1),
-      fileName: name(i === 0 ? '生活_身体' : '生活/身体'),
+      data: { ...report(i + 1), clientName: '利用/者' },
+      fileName: i === 0 ? '生活_身体.pdf' : '生活/身体.pdf',
     }));
 
-    await downloadReportZip(entries, '合成');
+    await downloadReportZip(entries, new Date('2026-09-30T15:01:00Z'));
 
     const archive = await JSZip.loadAsync(await toBuffer(state.download.mock.calls[0][0]));
     expect(Object.values(archive.files)).toHaveLength(501);
     expect(Object.values(archive.files).every((entry) => !entry.dir && !entry.name.includes('/'))).toBe(true);
     const extracted = await Promise.all(Object.values(archive.files).map((entry) => entry.async('string')));
     expect(new Set(extracted)).toEqual(new Set(entries.map(({ data }) => data.id)));
-    await expect(archive.file(name('生活_身体'))!.async('string')).resolves.toBe('report-1');
-    await expect(archive.file(name('生活_身体').replace(/\.pdf$/, '_501.pdf'))!.async('string')).resolves.toBe('report-501');
+    expect(Object.keys(archive.files).every((name) => /^サービス提供記録_20261001_0900-1000(?:_\d+)?\.pdf$/.test(name))).toBe(true);
   });
 
   it('avoids case and Unicode-equivalent collisions while reserving suffixes', () => {
@@ -72,9 +67,19 @@ describe('shift PDF ZIP', () => {
       .toEqual(['CAFÉ.pdf', 'cafe\u0301_3.pdf', 'Café_2.PDF']);
   });
 
-  it('uses the same flat filename for direct single PDF downloads', async () => {
-    await downloadReportZip([{ data: report(1), fileName: '利用者_移動/身体:訪問.pdf' }], '合成');
-    expect(state.download).toHaveBeenCalledWith(expect.any(Blob), '利用者_移動_身体_訪問.pdf');
+  it.each([
+    ['2026-06-30T23:00:00Z', '2026-07-01T00:00:00Z', '20260701_0800-0900'],
+    ['2026-07-01T23:30:00+09:00', '2026-07-02T00:00:00+09:00', '20260701_2330-20260702_0000'],
+  ])('only uses JST dates and times for direct PDF downloads (%s)', async (startAt, endAt, suffix) => {
+    const data = { ...report(1), startAt, endAt, data: { note: '自由記述' } };
+    const entry = { data, fileName: '利用者_移動/身体:訪問.pdf' };
+    await downloadReportZip([entry], new Date());
+    expect(state.download).toHaveBeenCalledWith(expect.any(Blob), `サービス提供記録_${suffix}.pdf`);
+  });
+
+  it.each(['../利用者', '2026-02-30T11:30:00Z', '2026-10-01T10:00:00'])('uses a neutral fallback for invalid or ambiguous timestamp %s', async (endAt) => {
+    await downloadReportZip([{ data: { ...report(1), endAt } }], new Date());
+    expect(state.download).toHaveBeenCalledWith(expect.any(Blob), 'サービス提供記録.pdf');
   });
 
   it.each([1, 2])('revalidates after assembling %i PDF(s) and does not start a download if the manifest changed', async (count) => {
@@ -83,7 +88,7 @@ describe('shift PDF ZIP', () => {
       expect(state.pdf).toHaveBeenCalledTimes(count);
       throw new Error('report manifest changed');
     });
-    await expect(downloadReportZip(entries, '合成', undefined, guard)).rejects.toThrow('report manifest changed');
+    await expect(downloadReportZip(entries, new Date('2026-09-30T15:01:00Z'), undefined, guard)).rejects.toThrow('report manifest changed');
     expect(guard).toHaveBeenCalledOnce();
     expect(state.download).not.toHaveBeenCalled();
   });
@@ -92,7 +97,7 @@ describe('shift PDF ZIP', () => {
     const controller = new AbortController();
     let finish!: () => void;
     state.pdf.mockImplementationOnce(() => ({ toBlob: () => new Promise<Blob>((resolve) => { finish = () => resolve(new Blob()); }) }));
-    const operation = downloadReportZip([{ data: report(1), fileName: 'single.pdf' }], '試作', controller.signal);
+    const operation = downloadReportZip([{ data: report(1) }], new Date(), controller.signal);
     await vi.waitFor(() => expect(state.pdf).toHaveBeenCalledOnce());
     controller.abort();
     finish();

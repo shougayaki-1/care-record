@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { supabase } from '@/lib/supabase';
 import { useRequestGeneration } from '@/hooks/useRequestGeneration';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
+import { hasMonthParts, monthPartPath, resolveMonthReport } from './recordMonthPart';
 import { loadExistingRecord, loadRecordBaseData } from './loadRecordData';
 import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames } from './recordStaffIdentity';
 import type { RecordFormState, RecordUiState, RecordShiftState, ShiftSegmentData, ShiftStaffData } from './types';
@@ -18,6 +19,7 @@ type RecordInitializationOptions = {
   userId: string | null;
   clientId: string | string[] | undefined;
   paramReportId: string | null;
+  requestedPart?: string | null;
   shiftId: string | null;
   segmentId: string | null;
   draftKey: string;
@@ -44,7 +46,7 @@ type SingleSegmentHandoff = {
 
 /** Own the initialization lane; publish only responses belonging to its current generation. */
 export function useRecordInitialization({
-  recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, shiftId,
+  recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, requestedPart = null, shiftId,
   segmentId, draftKey, uiLoading, contentVersionRef, applyForm, applyUi, applyShift,
   reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
 }: RecordInitializationOptions) {
@@ -52,7 +54,7 @@ export function useRecordInitialization({
   const { showToast } = useToast();
   const [loadFailure, setLoadFailure] = useState<{ scope: string; attempt: number; cause: unknown } | null>(null);
   const [loadReload, setLoadReload] = useState(0);
-  const [readyLoad, setReadyLoad] = useState<{ scope: string; generation: number; reportId: string | null } | null>(null);
+  const [readyLoad, setReadyLoad] = useState<{ scope: string; generation: number; reportId: string | null; shiftId: string | null } | null>(null);
   const [pinnedRead, setPinnedRead] = useState<{ scope: string; reportId: string } | null>(null);
   const singleSegmentHandoff = useRef<SingleSegmentHandoff | null>(null);
   const { next: nextLoadGeneration, invalidate: invalidateLoadGeneration, isCurrent: isCurrentLoadGeneration } = useRequestGeneration();
@@ -91,8 +93,16 @@ export function useRecordInitialization({
     const handoff = singleSegmentHandoff.current;
     singleSegmentHandoff.current = null;
     const init = async () => {
+      if (requestedPart !== null && ((!shiftId || segmentId) || (requestedPart !== 'part1' && requestedPart !== 'part2'))) {
+        throw new Error('月ごとの記録の指定が不正です');
+      }
+      const part = requestedPart ?? 'part1';
       const pinnedId = pinnedRead?.scope === recordScopeKey ? pinnedRead.reportId : null;
       let targetId = pinnedId ?? paramReportId;
+      // An explicit report URL can omit the segment. A shift lookup, however,
+      // must still agree with the segment (including no segment) on the report.
+      let expectedSegment: string | null | undefined = segmentId ?? undefined;
+      if (segmentId && !shiftId && !targetId) throw new Error('区間のシフトを確認できませんでした');
       applyShift({ selectedSegmentId: segmentId });
 
       if (!pinnedId && handoff && !paramReportId && handoff.organization === currentOrg
@@ -100,11 +110,11 @@ export function useRecordInitialization({
         && handoff.draftKey === draftKey && handoff.attempt === loadReload && handoff.segment.id === segmentId) {
           applyShift({ shiftSegments: [handoff.segment] });
           applySegmentDefaults(handoff.segment);
-      } else if (!pinnedId && shiftId && !paramReportId) {
+      } else if (!pinnedId && shiftId && !paramReportId && currentOrg) {
           const { data: shiftData, error: shiftError } = await supabase
               .from('shifts')
               .select(`
-                  start_at, end_at,
+                  client_id, start_at, end_at,
                   shift_staffs (
                       staff_id,
                       staffs (name)
@@ -128,21 +138,34 @@ export function useRecordInitialization({
 
           if (!isCurrent()) return;
 
-          const typedSegments = (((shiftData?.shift_segments as unknown as ShiftSegmentData[]) ?? [])
-              .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime()));
+          if (shiftError || !shiftData) throw new Error('シフトを確認できませんでした');
+          if (typeof clientId !== 'string' || shiftData.client_id !== clientId) {
+              throw new Error('シフトの利用者を確認できませんでした');
+          }
+          const isCrossMonth = hasMonthParts(shiftData);
+          if (!Array.isArray(shiftData.shift_segments)) throw new Error('シフトの区間を確認できませんでした');
+          const typedSegments = (shiftData.shift_segments as unknown as ShiftSegmentData[])
+              .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
+          const effectiveSegmentId = segmentId ?? (typedSegments.length === 1 ? typedSegments[0].id : null);
+          const targetSegment = typedSegments.find(segment => segment.id === effectiveSegmentId);
+          if (effectiveSegmentId !== null && !targetSegment) throw new Error('シフトの区間を確認できませんでした');
+          expectedSegment = effectiveSegmentId;
           applyShift({ shiftSegments: typedSegments });
 
-          const effectiveSegmentId = segmentId || (typedSegments.length === 1 ? typedSegments[0].id : null);
-          if (effectiveSegmentId) {
+          if (requestedPart && (!isCrossMonth || typedSegments.length)) {
+            throw new Error('月ごとの記録を特定できませんでした');
+          }
+          if (targetSegment) {
               const { data: existingReport, error: existingReportError } = await supabase
                   .from('reports')
                   .select('id')
                   .eq('shift_id', shiftId)
-                  .eq('segment_id', effectiveSegmentId)
+                  .eq('segment_id', targetSegment.id)
                   .is('deleted_at', null)
                   .maybeSingle();
 
               if (!isCurrent()) return;
+              if (existingReportError || (existingReport !== null && !existingReport?.id)) throw new Error('区間の記録を確認できませんでした');
 
               if (existingReport) {
                   targetId = existingReport.id;
@@ -150,49 +173,60 @@ export function useRecordInitialization({
                   router.replace(`/app/record/${clientId}?reportId=${targetId}&shiftId=${shiftId}&segmentId=${effectiveSegmentId}&draftKey=${encodeURIComponent(draftKey)}`);
                   showToast('この区間にはすでに記録が存在します。該当する記録を開きました。', 'info');
               } else {
-                  const targetSegment = typedSegments.find((segment) => segment.id === effectiveSegmentId);
                   if (typedSegments.length === 1 && !segmentId) {
-                      const canHandOff = targetSegment && currentOrg && typeof clientId === 'string'
-                        && !shiftError && !existingReportError && existingReport === null;
-                      if (canHandOff) {
-                          singleSegmentHandoff.current = {
-                              organization: currentOrg, userId, clientId, shiftId, draftKey,
-                              attempt: loadReload, segment: targetSegment,
-                          };
-                      }
-                      router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${effectiveSegmentId}&draftKey=${encodeURIComponent(draftKey)}`);
-                      if (canHandOff) return; // Let the canonical route load the form masters once.
+                      singleSegmentHandoff.current = {
+                          organization: currentOrg, userId, clientId, shiftId, draftKey,
+                          attempt: loadReload, segment: targetSegment,
+                      };
+                      router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${targetSegment.id}&draftKey=${encodeURIComponent(draftKey)}`);
+                      return; // Let the canonical route load the form masters once.
                   }
-                  if (targetSegment) applySegmentDefaults(targetSegment);
+                  applySegmentDefaults(targetSegment);
               }
           } else if (typedSegments.length > 1) {
               applyUi({ currentStatus: 'draft' });
           } else {
-              const { data: existingReport } = await supabase
-                  .from('reports')
-                  .select('id')
-                  .eq('shift_id', shiftId)
-                  .is('segment_id', null)
-                  .is('deleted_at', null)
-                  .maybeSingle();
-
-              if (!isCurrent()) return;
-
-              if (existingReport) {
-                  targetId = existingReport.id;
-                  applyUi({ currentReportId: targetId });
-                  router.replace(`/app/record/${clientId}?reportId=${targetId}&shiftId=${shiftId}&draftKey=${encodeURIComponent(draftKey)}`);
-                  showToast('このシフトにはすでに記録が存在します。該当する記録を開きました。', 'info');
-              } else if (shiftData) {
+              if (isCrossMonth) {
+                  const { data: rows, error } = await supabase.from('reports')
+                      .select('id,start_at,segment_id')
+                      .eq('client_id', clientId)
+                      .eq('shift_id', shiftId)
+                      .is('deleted_at', null)
+                      .limit(3);
+                  if (!isCurrent()) return;
+                  if (error || !rows) throw new Error('月ごとの記録を確認できませんでした');
+                  const reportId = resolveMonthReport(rows, shiftData, part);
+                  if (reportId) {
+                      router.replace(monthPartPath({ clientId, reportId, shiftId, part, draftKey }));
+                      showToast('このシフトにはすでに記録が存在します。該当する記録を開きました。', 'info');
+                      return; // Only the canonical URL should load the body and audit it.
+                  }
+              } else {
+                  const { data: existingReport, error } = await supabase
+                      .from('reports')
+                      .select('id')
+                      .eq('shift_id', shiftId)
+                      .is('segment_id', null)
+                      .is('deleted_at', null)
+                      .maybeSingle();
+                  if (!isCurrent()) return;
+                  if (error || (existingReport !== null && !existingReport?.id)) throw new Error('シフトの記録を確認できませんでした');
+                  if (existingReport) {
+                      targetId = existingReport.id;
+                      applyUi({ currentReportId: targetId });
+                      router.replace(`/app/record/${clientId}?reportId=${targetId}&shiftId=${shiftId}&draftKey=${encodeURIComponent(draftKey)}`);
+                      showToast('このシフトにはすでに記録が存在します。該当する記録を開きました。', 'info');
+                  }
+              }
+              if (!targetId) {
                   const s = new Date(shiftData.start_at);
                   const e = new Date(shiftData.end_at);
-                  const isCrossMonth = s.getMonth() !== e.getMonth();
-
                   applyForm({ isSpanningMonth: isCrossMonth });
                   applyForm({ originalShiftTimes: { start_at: shiftData.start_at, end_at: shiftData.end_at } });
 
                   if (isCrossMonth) {
-                      setupTimeForPart('part1', shiftData.start_at, shiftData.end_at);
+                      applyForm({ selectedPart: part });
+                      setupTimeForPart(part, shiftData.start_at, shiftData.end_at);
                   } else {
                       applyForm({ startDateTime: formatDatetimeLocal(s) });
                       applyForm({ endDateTime: formatDatetimeLocal(e) });
@@ -224,6 +258,15 @@ export function useRecordInitialization({
       if (!isCurrent()) return;
       if (existing) {
         const { form, legacyNames, status, segmentId, version } = existing;
+        if (shiftId && existing.shiftId !== shiftId) {
+          throw new Error('指定したシフトと記録が一致しません');
+        }
+        if (expectedSegment !== undefined && existing.segmentId !== expectedSegment) {
+          throw new Error('指定した区間と記録が一致しません');
+        }
+        if (requestedPart && (segmentId || !form.isSpanningMonth || form.selectedPart !== part)) {
+          throw new Error('指定した月の記録と一致しません');
+        }
         const staffNames = getStaffNamesById(form.linkedStaffNames ?? new Map(), roster ?? []);
         const knownNames = getActualStaffNames(form.actualStaffs ?? [], staffNames);
         applyForm({ ...form, unresolvedHelperNames: getUnresolvedHelperNames(legacyNames, knownNames) });
@@ -231,7 +274,7 @@ export function useRecordInitialization({
         applyShift({ selectedSegmentId: segmentId });
         contentVersionRef.current = version;
       }
-      setReadyLoad({ scope: recordScopeKey, generation, reportId: existing?.reportId ?? null });
+      setReadyLoad({ scope: recordScopeKey, generation, reportId: existing?.reportId ?? null, shiftId: existing ? existing.shiftId : shiftId });
       applyUi({ loading: false });
     };
 
@@ -244,7 +287,7 @@ export function useRecordInitialization({
     return () => {
       if (isCurrent()) invalidateLoadGeneration();
     };
-  }, [recordScopeKey, loadReload, pinnedRead, wsLoading, currentOrg, userId, paramReportId, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
+  }, [recordScopeKey, loadReload, pinnedRead, wsLoading, currentOrg, userId, paramReportId, requestedPart, shiftId, segmentId, clientId, draftKey, router, showToast, fetchBaseData, loadExistingData, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults, invalidateLoadGeneration, isCurrentLoadGeneration, nextLoadGeneration, applyForm, applyUi, applyShift, reset, contentVersionRef]);
 
   return {
     loading: uiLoading || readyLoad?.scope !== recordScopeKey,
