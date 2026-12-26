@@ -33,12 +33,12 @@ export const StaffDetails: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: '差異詳細を開く' }));
-    await expect(canvas.getByRole('link', { name: '実績確認' })).toHaveAttribute('href', '/app/record/client-a?reportId=report-a');
+    await userEvent.click(canvas.getByRole('button', { name: '差異詳細を開く：職員A' }));
+    await expect(canvas.getByRole('link', { name: '実績確認：職員A、利用者A、10/22 10:00 - 10/22 11:00' })).toHaveAttribute('href', '/app/record/client-a?reportId=report-a');
     const labels = canvas.getAllByText('利用者A 10/22 10:00 - 10/22 11:00');
     await expect(labels).toHaveLength(2);
     await expect(labels.find(node => node.checkVisibility())).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: '差異詳細を閉じる' }));
+    await userEvent.click(canvas.getByRole('button', { name: '差異詳細を閉じる：職員A' }));
   },
 };
 const overtimeType: LaborPremiumType = {
@@ -101,7 +101,7 @@ function OvertimeReferenceFrame({ width, args }: { width: number; args: Componen
   );
 }
 
-const referenceScreenWidths = [390, 1280] as const;
+const referenceScreenWidths = [390, 768, 1280] as const;
 export const ResponsiveOvertimeReferences: Story = {
   args: overtimeArgs,
   render: args => <>{referenceScreenWidths.map(width => <OvertimeReferenceFrame key={width} width={width} args={args} />)}</>,
@@ -197,15 +197,21 @@ export const StaffIdentityPreview: Story = {
     for (const width of referenceScreenWidths) {
       const frame = within(canvasElement).getByTitle(`職員ID別の試算 ${width}px`) as HTMLIFrameElement;
       const frameCanvas = () => within(frame.contentDocument!.body);
-      await waitFor(() => expect(frameCanvas().getAllByRole('button', { name: '担当明細を開く' })).toHaveLength(2));
+      await waitFor(() => expect(frameCanvas().getAllByRole('button', { name: /^担当明細を開く：/ })).toHaveLength(2));
       const canvas = frameCanvas();
+      if (width >= 768) {
+        const region = canvas.getByRole('region', { name: 'スタッフ別明細' });
+        await expect(region.tabIndex).toBe(0);
+        region.focus();
+        await expect(region).toHaveFocus();
+      }
       for (const index of [1, 2]) {
         await expect(canvas.getAllByText(`同名（同名 ${index}）`).filter(node => node.checkVisibility())).toHaveLength(1);
       }
-      await userEvent.click(canvas.getAllByRole('button', { name: '担当明細を開く' })[0]);
+      await userEvent.click(canvas.getByRole('button', { name: '担当明細を開く：同名（同名 1）' }));
       await expect(canvas.getAllByText(/利用者 1/).filter(node => node.checkVisibility())).toHaveLength(1);
       await expect(canvas.queryByText(/利用者 2/)).not.toBeInTheDocument();
-      await userEvent.click(canvas.getAllByRole('button', { name: '担当明細を開く' })[0]);
+      await userEvent.click(canvas.getByRole('button', { name: '担当明細を開く：同名（同名 2）' }));
       await expect(canvas.getAllByText(/利用者 2/).filter(node => node.checkVisibility())).toHaveLength(1);
     }
   },

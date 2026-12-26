@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import { Button } from '@/components/ui/mui';
 import type { Dispatch, SetStateAction } from 'react';
 import type { LaborPremiumType } from '@/utils/laborPremium';
@@ -28,6 +28,8 @@ type Props = {
 };
 
 export const StaffReportView = React.memo(function StaffReportView({ tabIndex, premiumTypes, visibleAggregatedData, overtimeReference, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref }: Props) {
+  const headingId = useId();
+  const title = tabIndex === 0 ? 'スタッフ別明細' : '利用者別明細';
   // Both responsive layouts stay mounted; derive the same control state only once.
   const rows = visibleAggregatedData.rows.map((row) => {
     const key = getStatisticsRowKey(row);
@@ -35,18 +37,21 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
     const premiumDiff = !row.staffPlanHeld && premiumTypes.some(type => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id]?.diff ?? 0) >= 1);
     const canExpand = (!row.staffPlanHeld && Math.abs(diff) >= 0.01) || premiumDiff
       || (!!row.staffIdentity && (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0);
-    return { row, key, diff, canExpand, isExpanded: Boolean(expandedRows[key]), isAlert: !row.staffPlanHeld && (diff < -2 || diff > 2 || premiumDiff) };
+    const rowName = `${row.name}${row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}`;
+    return { row, rowName, key, diff, canExpand, isExpanded: Boolean(expandedRows[key]), isAlert: !row.staffPlanHeld && (diff < -2 || diff > 2 || premiumDiff) };
   });
 
   return (
     <>
       <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, bgcolor: 'background.tint', borderBottom: '1px solid', borderColor: 'divider' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
-              <Typography variant="subtitle2" fontWeight="bold">{tabIndex === 0 ? 'スタッフ別明細' : '利用者別明細'}</Typography>
+              <Typography id={headingId} variant="subtitle2" fontWeight="bold">{title}</Typography>
           </Stack>
       </Box>
-      <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
-          <Table>
+      <TableContainer role="region" aria-labelledby={headingId} tabIndex={0}
+          sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto', minWidth: 0, maxWidth: '100%',
+              '&:focus-visible': { outlineOffset: -3 } }}>
+          <Table aria-labelledby={headingId}>
               <TableHead sx={{ bgcolor: 'background.tint' }}>
                   <TableRow>
                       <TableCell sx={{ fontWeight: 'bold' }}>{tabIndex === 0 ? 'スタッフ名' : '利用者名'}</TableCell>
@@ -64,7 +69,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
               </TableHead>
               <TableBody>
                   {rows.length === 0 ? <TableRow><TableCell colSpan={6 + (tabIndex === 0 ? premiumTypes.length : 0)} align="center" sx={{ py: 5, color: 'text.secondary' }}>データがありません</TableCell></TableRow> : (
-                      rows.map(({ row, key, diff, canExpand, isExpanded, isAlert }) => {
+                      rows.map(({ row, rowName, key, diff, canExpand, isExpanded, isAlert }) => {
                           return (
                               <React.Fragment key={key}>
                                   <TableRow hover>
@@ -74,11 +79,12 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                                   size="small"
                                                   disabled={!canExpand}
                                                   onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
-                                                  aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}`}
+                                                  aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
+                                                  aria-expanded={isExpanded}
                                               >
                                                   {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
                                               </IconButton>
-                                              <Typography fontWeight="bold">{row.name}{row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}</Typography>
+                                              <Typography fontWeight="bold">{rowName}</Typography>
                                           </Stack>
                                       </TableCell>
                                       <TableCell align="right">{row.staffPlanHeld ? '保留' : row.plannedHours.toFixed(2)}</TableCell>
@@ -131,12 +137,12 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                                                   <Typography variant="body2" align="right">{item.hours.toFixed(2)}h</Typography>
                                                                   <Stack direction="row" spacing={0.75} justifyContent="flex-end" useFlexGap flexWrap="wrap">
                                                                       {recordHref && (
-                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} href={recordHref} component="a">
+                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={recordHref} component="a">
                                                                               {item.reportId ? '実績確認' : '実績作成'}
                                                                           </AppButton>
                                                                       )}
                                                                       {shiftHref && (
-                                                                          <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} href={shiftHref} component="a">
+                                                                          <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={shiftHref} component="a">
                                                                               シフト確認
                                                                           </Button>
                                                                       )}
@@ -159,19 +165,21 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
       <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' }, p: 1.5 }}>
           {rows.length === 0 ? (
               <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>データがありません</Box>
-          ) : rows.map(({ row, key, diff, canExpand, isExpanded, isAlert }) => {
+          ) : rows.map(({ row, rowName, key, diff, canExpand, isExpanded, isAlert }) => {
               return (
                   <Box key={key} sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
                       <Stack direction="row" alignItems="center" spacing={0.5}>
                           <IconButton
                               size="small"
                               disabled={!canExpand}
+                              sx={{ width: 44, height: 44 }}
                               onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
-                              aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}`}
+                              aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
+                              aria-expanded={isExpanded}
                           >
                               {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
                           </IconButton>
-                          <Typography fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{row.name}{row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}</Typography>
+                          <Typography fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{rowName}</Typography>
                       </Stack>
                       <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={1} mt={1.5}>
                           <Box>
@@ -244,12 +252,12 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           {(recordHref || shiftHref) && (
                                               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" mt={1}>
                                                   {recordHref && (
-                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} href={recordHref} component="a">
+                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={recordHref} component="a">
                                                           {item.reportId ? '実績確認' : '実績作成'}
                                                       </AppButton>
                                                   )}
                                                   {shiftHref && (
-                                                      <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} href={shiftHref} component="a">
+                                                      <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`} href={shiftHref} component="a">
                                                           シフト確認
                                                       </Button>
                                                   )}
