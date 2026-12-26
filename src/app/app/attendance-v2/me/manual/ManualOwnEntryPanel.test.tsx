@@ -34,8 +34,20 @@ describe('first manual day view', () => {
       review={{ state: 'remanded', reason: '合成理由' }} revisionHref={readbackHref + '/revision'} />);
     expect(screen.getByRole('link', { name: '同じ日のマイ勤怠へ戻る' }).getAttribute('href')).toBe(returnHref);
     expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readbackHref);
+    expect(screen.getByText(/入力欄がある場合は、差し戻し理由に沿って/)).toBeTruthy();
     expect(screen.getByRole('link', { name: '勤務の訂正を確認' }).getAttribute('href')).toBe(readbackHref + '/revision');
     expect(screen.queryByRole('button', { name: '入力内容を確認' })).toBeNull();
+  });
+
+  it('offers readback without disclosing correction when a remanded submission has no admitted link', () => {
+    const { rerender } = render(<ManualOwnEntryPanel {...screenProps} state="submitted"
+      review={{ state: 'remanded', reason: '合成理由' }} />);
+    expect(screen.getByText(/勤務日を添えて担当者に相談/)).toBeTruthy();
+    expect(screen.queryByText(/勤務の訂正/)).toBeNull();
+    expect(screen.getByRole('link').getAttribute('href')).toBe(readbackHref);
+    rerender(<ManualOwnEntryPanel {...screenProps} state="submitted" />);
+    expect(screen.queryByText(/担当者に相談/)).toBeNull();
+    expect(screen.queryByText('合成理由')).toBeNull();
   });
 
   it('does not convert empty entry or date to an inferred zero', () => {

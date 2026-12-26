@@ -276,6 +276,11 @@ export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, sub
                 <SectionCard>
                   <Typography component="h2" variant="subtitle1">差し戻し理由</Typography>
                   <Typography sx={{ overflowWrap: 'anywhere' }}>{review.reason}</Typography>
+                  <Typography variant="body2" color="text.secondary" mt={1.5}>
+                    {revisionHref
+                      ? '「勤務の訂正を確認」で勤務日と訂正の状況を確認してください。入力欄がある場合は、差し戻し理由に沿って勤務・休憩の区間を見直してください。'
+                      : '「現在の提出状況を確認」で最新の状態を確認してください。差し戻しが続き、対応方法が分からない場合は、勤務日を添えて担当者に相談してください。'}
+                  </Typography>
                 </SectionCard>
               )}
               {revisionHref && <Box><AppButton href={revisionHref}>勤務の訂正を確認</AppButton></Box>}
