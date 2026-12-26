@@ -6,7 +6,7 @@ import { FULL_PERMISSIONS } from '@/utils/permissions';
 const state = vi.hoisted(() => ({
   from: vi.fn(), toast: vi.fn(), confirm: vi.fn(), audit: vi.fn(), gas: vi.fn(),
   zip: vi.fn(), pdf: vi.fn(), download: vi.fn(), shift: true,
-  missing: '' as string, missingClient: false, failure: '' as string, templates: true, linked: true,
+  missing: '' as string, missingClient: false, failure: '' as string, templates: true, unset: '', linked: true,
   calls: [] as string[], templateBatches: [] as string[][],
 }));
 const reports = ['A', 'B', 'C'].map((id) => ({
@@ -33,10 +33,10 @@ import { useReportExport } from './useReportExport';
 import type { Report } from '@/utils/reportExportData';
 
 beforeEach(() => {
-  vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.linked = true; state.shift = true; state.calls = []; state.templateBatches = [];
+  vi.clearAllMocks(); state.missing = ''; state.missingClient = false; state.failure = ''; state.templates = true; state.unset = ''; state.linked = true; state.shift = true; state.calls = []; state.templateBatches = [];
   state.confirm.mockImplementation(async () => { state.calls.push('confirm'); return true; });
   state.audit.mockImplementation(async () => { state.calls.push('audit'); return { ok: true, data: undefined }; });
-  state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { folderId: 'folder' } }; });
+  state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { status: 'success', folderId: 'folder' } }; });
   state.zip.mockImplementation(async () => { state.calls.push('zip'); });
   state.pdf.mockImplementation(() => { state.calls.push('pdf'); return { toBlob: async () => new Blob() }; });
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -47,7 +47,7 @@ beforeEach(() => {
     state.calls.push(table);
     const data = table === 'report_values' ? reports.filter((r) => r.id !== state.missing).map((r) => ({ report_id: r.id, data: { note: `Body ${r.id}`, travel_expenses: [{ staff_name: 'Staff', amount_yen: 100, method: 'car' }] } }))
       : table === 'form_templates' ? state.templates ? reports.map((r) => ({ client_id: r.clients.id, schema: [{ id: 'note', label: 'Note', type: 'text' }] })) : []
-      : table === 'clients' ? reports.filter((r) => !state.missingClient || r.id !== 'B').map((r) => ({ ...r.clients, google_template_id: state.templates ? 'template' : null, google_folder_id: 'folder' }))
+      : table === 'clients' ? reports.filter((r) => !state.missingClient || r.id !== 'B').map((r) => ({ ...r.clients, google_template_id: state.templates && r.id !== state.unset ? 'template' : null, google_folder_id: 'folder' }))
       : { google_folder_id: state.linked ? 'folder' : null };
     const result = { data, error: state.failure === table ? { message: 'private database failure' } : null };
     const chain = { select: () => chain,
@@ -179,5 +179,101 @@ describe('export controller', () => {
     state.audit.mockResolvedValue({ ok: true, data: undefined });
     await act(() => result.current[handler]());
     expect(state.audit.mock.calls.map((call) => call[1])).toEqual([['B'], ['B']]);
+  });
+});
+
+describe('Drive export results', () => {
+  const folderUrl = 'https://drive.google.com/drive/folders/folder';
+  const folder = { ok: true, data: { status: 'success', folderId: 'folder', folderUrl } };
+
+  it('stops before confirmation, audit and export if no templates are configured', async () => {
+    state.templates = false;
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('3件すべて未作成'), 'warning');
+    expect(state.calls).toEqual(['clients']);
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it('confirms only configured work, audits the selection and reports skipped records', async () => {
+    state.unset = 'B';
+    state.gas.mockResolvedValue(folder);
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.confirm).toHaveBeenCalledTimes(1);
+    expect(state.confirm.mock.calls[0][0].message).toMatch(/2件の帳票.*\n.*未設定の1件/);
+    expect(state.audit).toHaveBeenCalledWith('org', ['A', 'B', 'C'], 'pdf');
+    expect(state.gas.mock.calls.filter(([p]) => p.action === 'create_pdf').map(([p]) => p.reportId)).toEqual(['A', 'C']);
+    expect(state.toast).toHaveBeenCalledWith(expect.stringMatching(/作成済み2件.*未作成1件/), 'warning');
+    expect(window.open).toHaveBeenCalledWith(folderUrl, '_blank', 'noopener,noreferrer');
+  });
+
+  it.each([undefined, 'https://drive.google.com/drive/folders/other', 'https://invalid.example/'])('counts confirmed PDFs without promising to open an unavailable destination %s', async url => {
+    state.gas.mockImplementation(async p => p.action === 'create_pdf'
+      ? { ok: true, data: { status: 'success' } }
+      : { ok: true, data: { ...folder.data, folderUrl: p.clientId === 'client-C' ? url : folderUrl } });
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.toast).toHaveBeenCalledWith('作成が完了しました。Googleドライブに3件保存しました。');
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it.each(['manage_client_folder', 'create_sub_folder'])('stops on missing %s ID', async action => {
+    state.gas.mockImplementation(async p => p.action === action ? { ok: true, data: { status: 'success' } } : folder);
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.gas.mock.calls.some(([p]) => p.action === 'create_pdf')).toBe(false);
+    expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+
+  it('counts all remaining reports as uncreated on a folder failure between PDFs', async () => {
+    state.gas.mockImplementation(async p => p.clientId === 'client-B'
+      ? { ok: false, error: { code: 'FORBIDDEN', message: 'private' } } : folder);
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith(expect.stringMatching(/作成済み1件、未作成2件、結果不明0件/), 'error');
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it('keeps the confirmed result if opening the folder is blocked', async () => {
+    state.gas.mockResolvedValue(folder);
+    vi.mocked(window.open).mockImplementation(() => { throw new Error('blocked'); });
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('3件保存'));
+  });
+
+  it.each([{ ok: true, data: {} }, { ...folder, error: {} }, { ok: 'true', data: { status: 'success' } }, null])('separates confirmed, unsubmitted and uncertain PDFs on interrupted creation %j', async reply => {
+    state.gas.mockImplementation(async p => {
+      if (p.reportId !== 'B') return folder;
+      if (!reply) throw new Error('private');
+      return reply;
+    });
+    const { result } = mount();
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith(expect.stringMatching(/作成済み1件、未作成1件、結果不明1件/), 'error');
+    expect(state.gas.mock.calls.some(([p]) => p.clientId === 'client-C')).toBe(false);
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it('suppresses completion after the operation stops during a PDF request', async () => {
+    const controller = new AbortController();
+    state.gas.mockImplementation(async p => {
+      if (p.reportId === 'A') controller.abort();
+      return folder;
+    });
+    const { result } = renderHook(() => useReportExport({
+      organizationId: 'org', reports: reports as Report[], selected: [], filterShiftId: 'shift',
+      getOperationSignal: () => controller.signal,
+    }));
+    await act(() => result.current.handleCreateGasPdf());
+    expect(state.gas).toHaveBeenCalledTimes(3);
+    expect(state.toast).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+    expect(result.current.gasProgress).toBeNull();
+    expect(result.current.exporting).toBe(false);
   });
 });

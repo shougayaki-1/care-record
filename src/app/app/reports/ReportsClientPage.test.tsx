@@ -84,7 +84,7 @@ beforeEach(() => {
   state.showFilters = false;
   state.confirm.mockResolvedValue(true);
   state.audit.mockImplementation(async () => { state.calls.push('audit'); return { ok: true, data: undefined }; });
-  state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { folderId: 'folder' } }; });
+  state.gas.mockImplementation(async () => { state.calls.push('gas'); return { ok: true, data: { status: 'success', folderId: 'folder' } }; });
   state.zip.mockImplementation(async (_entries, _name, _signal, beforeDownload?: () => Promise<void>) => {
     await beforeDownload?.();
     state.calls.push('zip');

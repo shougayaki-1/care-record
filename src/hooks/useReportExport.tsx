@@ -194,9 +194,28 @@ export function useReportExport({ organizationId, reports, selected, filterShift
     const targetReports = await prepareTargets(run);
     if (!targetReports) return;
     if (targetReports.length === 0) { showToast('出力するデータがありません。', 'warning'); return; }
+    let created = 0;
+    let awaitingPdf = false;
+    async function requestDrive(payload: Parameters<typeof callGasApi>[0]) {
+      const data = await run.wait(() => readActionResult(callGasApi(payload).then(result => {
+        if (typeof result?.ok !== 'boolean' || (result.ok && 'error' in result)) throw new Error('Invalid Drive response');
+        return result;
+      })));
+      if (data?.status !== 'success') throw new Error('Unconfirmed Drive operation');
+      return data;
+    }
     try {
       const clientIds = Array.from(new Set(targetReports.map((report) => report.clients.id)));
       const clientsInfo = await run.wait(() => loadGasExportClients(clientIds, run.signal));
+
+      const configured = clientsInfo.filter(client => client.google_template_id?.trim());
+      const configuredIds = new Set(configured.map(client => client.id));
+      const total = targetReports.filter(report => configuredIds.has(report.clients.id)).length;
+      const skipped = targetReports.length - total;
+      if (!total) {
+        showToast(`テンプレート未設定のため、${skipped}件すべて未作成です。`, 'warning');
+        return;
+      }
 
       const templates = await run.wait(() => loadExportTemplates(clientIds, run.signal));
       const schemaMap = new Map(templates.map((template) => [template.client_id, template.schema ?? []]));
@@ -207,11 +226,12 @@ export function useReportExport({ organizationId, reports, selected, filterShift
       const orgFolderId = orgInfo.google_folder_id;
       if (!orgFolderId) { showToast('事業所のGoogleドライブ連携が設定されていません。設定画面から連携を行ってください。', 'warning'); return; }
 
-      if (!(await run.wait(() => confirm({ message: `${targetReports.length}件の帳票を作成しますか？\n（Googleドライブに保存されます）` })))) return;
+      const skipNotice = skipped ? `\nテンプレート未設定の${skipped}件は作成されません。` : '';
+      if (!(await run.wait(() => confirm({ message: `${total}件の帳票を作成しますか？${skipNotice}\n（Googleドライブに保存されます）` })))) return;
       await verifyTargets(targetReports, run, true);
-      setGasProgress({ total: targetReports.length, current: 0, currentName: '準備中...' });
+      setGasProgress({ total, current: 0, currentName: '準備中...' });
 
-      let lastOpenedFolderUrl: string | null = null;
+      let outputFolderUrl: string | null = null;
 
       const exportReports = await run.wait(() => loadReportValues(targetReports, run.signal));
       await run.wait(() => readActionResult(auditReportExport(organizationId!, targetReports.map((report) => report.id), 'pdf')));
@@ -224,53 +244,51 @@ export function useReportExport({ organizationId, reports, selected, filterShift
           if (!clientGroups[clientId]) clientGroups[clientId] = [];
           clientGroups[clientId].push(report);
       });
-      let processedCount = 0;
       const now = new Date();
       const timeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
       const exportFolderName = `${timeStr}_出力分`;
 
-      for (const client of clientsInfo) {
+      for (const client of configured) {
           const reports = clientGroups[client.id];
           if (!reports) continue;
-          if (!client.google_template_id) {
-              processedCount += reports.length;
-              setGasProgress({ total: targetReports.length, current: processedCount, currentName: `${client.name}: テンプレート未設定のためスキップ` });
-              continue;
-          }
-
           setGasProgress(prev => ({ ...prev!, currentName: `${client.name}: フォルダ確認中...` }));
 
-          const folderRes = await run.wait(() => readActionResult(callGasApi({
+          const folderRes = await requestDrive({
               action: 'manage_client_folder',
               organizationId: organizationId!,
               clientId: client.id,
               orgFolderId,
               clientName: client.name,
               currentFolderId: client.google_folder_id
-          })));
+          });
 
-          if (folderRes.folderId && folderRes.folderId !== client.google_folder_id) {
+          if (!folderRes.folderId?.trim()) throw new Error('Missing client folder');
+          if (folderRes.folderId !== client.google_folder_id) {
               await run.wait(() => readActionResult(updateClientGoogleLink(organizationId!, client.id, { folderId: folderRes.folderId })));
           }
           const clientRootFolderId = folderRes.folderId;
 
           setGasProgress(prev => ({ ...prev!, currentName: `${client.name}: サブフォルダ作成中...` }));
-          const subFolderRes = await run.wait(() => readActionResult(callGasApi({
+          const subFolderRes = await requestDrive({
               action: 'create_sub_folder',
               organizationId: organizationId!,
               clientId: client.id,
               parentId: clientRootFolderId,
               folderName: exportFolderName
-          })));
+          });
           const targetFolderId = subFolderRes.folderId;
-          lastOpenedFolderUrl = subFolderRes.folderUrl;
+          if (!targetFolderId?.trim()) throw new Error('Missing output folder');
+          const url = subFolderRes.folderUrl ?? '';
+          const folderMatch = typeof url === 'string' && url.match(/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)\/?(?:[?#].*)?$/);
+          outputFolderUrl = folderMatch && folderMatch[1] === targetFolderId ? url : null;
 
           const clientSchema = schemaMap.get(client.id) ?? [];
 
           for (const report of reports) {
               setGasProgress(prev => ({ ...prev!, currentName: `${client.name}: ${new Date(report.start_at).toLocaleDateString()} の記録を作成中...` }));
               const { data: finalPayload, fileName } = buildGasReportOutput(report, client.name, clientSchema);
-              await run.wait(() => readActionResult(callGasApi({
+              awaitingPdf = true;
+              await requestDrive({
                   action: 'create_pdf',
                   organizationId: organizationId!,
                   clientId: client.id,
@@ -279,16 +297,34 @@ export function useReportExport({ organizationId, reports, selected, filterShift
                   templateId: client.google_template_id,
                   data: finalPayload,
                   fileName
-              })));
-              processedCount++;
-              setGasProgress({ total: targetReports.length, current: processedCount, currentName: '' });
+              });
+              awaitingPdf = false;
+              created++;
+              setGasProgress({ total, current: created, currentName: '' });
           }
       }
       run.check();
-      showToast('作成が完了しました。保存先のフォルダを開きます。');
-      if (lastOpenedFolderUrl) window.open(lastOpenedFolderUrl, '_blank');
-
-    } catch (error) { showFailure(error, run, getActionErrorMessage(error, 'エラーが発生しました')); }
+      if (created !== total) throw new Error('Incomplete Drive export');
+      if (skipped) {
+        showToast(`作成済み${created}件、テンプレート未設定で未作成${skipped}件です。`, 'warning');
+      } else {
+        showToast(`作成が完了しました。Googleドライブに${created}件保存しました。`);
+      }
+      if (outputFolderUrl) {
+        // Opening the optional destination cannot change a confirmed PDF result.
+        try { window.open(outputFolderUrl, '_blank', 'noopener,noreferrer'); }
+        catch { /* Browser policy may block a new tab. */ }
+      }
+    } catch (error) {
+      if (run.signal?.aborted) return;
+      if (created || awaitingPdf) {
+        // A lost reply does not prove that Drive failed to write the file.
+        const unknown = Number(awaitingPdf);
+        showToast(`作成済み${created}件、未作成${targetReports.length - created - unknown}件、結果不明${unknown}件。再作成前にGoogleドライブを確認してください。`, 'error');
+      } else {
+        showFailure(error, run, getActionErrorMessage(error, 'エラーが発生しました'));
+      }
+    }
     finally { setGasProgress(null); }
   });
 
