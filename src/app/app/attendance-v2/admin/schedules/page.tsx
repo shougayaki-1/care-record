@@ -36,7 +36,7 @@ export default async function ScheduleWorkbenchPage({ searchParams }: Readonly<{
           'use server';
           return pin ? sendScheduleAction(scheduleWorkbenchPorts, pin, previous, form) : 'unavailable';
         }
-        return <ScheduleVersionCard key={`${result.day}/${pin?.cardHash ?? i}`} view={card}
+        return <ScheduleVersionCard key={`${result.day}/${pin?.cardHash ?? i}`} view={card} day={result.day}
           action={pin && (card.action !== 'confirm' || card.canReauthenticateWithPassword) ? send : undefined} readback={readback} />;
       })}
       {result.absenceEntries?.map(({view,pin},i) => {
