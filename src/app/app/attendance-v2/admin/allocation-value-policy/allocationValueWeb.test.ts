@@ -75,6 +75,64 @@ describe('independently attested allocation valuation (synthetic ports only)',()
   p.readLine.mockResolvedValueOnce(line).mockResolvedValueOnce({...line,linePin:'b'.repeat(64)});expect(await w.loadLine(closeCaseId,claimId)).toBeNull();
   p.readLine.mockResolvedValue({...line,claimId:ids(8)});expect(await w.loadLine(closeCaseId,claimId)).toBeNull();
  });
+ it('accepts cursor only after a current same-case page includes the identical claim',async()=>{
+  const p=make(),w=allocationValueWeb(p),after=ids(5);
+  const result=await w.loadLineWithReturn(closeCaseId,claimId,after);
+  expect(result?.returnAfter).toBe(after);
+  expect(result?.view).toMatchObject({amount:{numeratorYen:'4131',denominator:'20'}});
+  expect(result?.view).not.toHaveProperty('linePin');
+  expect(p.listClaims).toHaveBeenCalledTimes(2);
+  expect(p.listClaims).toHaveBeenCalledWith(workspace.organizationId,closeCaseId,after);
+  expect(p.readLine).toHaveBeenCalledTimes(2);
+  expect(result).not.toHaveProperty('workspace');
+ });
+ it('invalid, stale, different-case or different-page hints fall back without changing the line',async()=>{
+  const p=make(),w=allocationValueWeb(p),after=ids(5);
+  const valid=await p.listClaims(workspace.organizationId,closeCaseId,after) as Record<string,unknown>;
+  p.listClaims.mockClear();
+  for(const hint of [undefined,'//evil.invalid',[after],claimId,ids(8),after.toUpperCase().replace('4600','ABCD')]){
+   const found=await w.loadLineWithReturn(closeCaseId,claimId,hint);
+   // Uppercase/non-canonical hints must never survive.
+   expect(found?.returnAfter).toBeNull();
+  }
+  expect(p.listClaims).not.toHaveBeenCalled();
+  for(const invalid of [null,{...valid,closeCaseId:ids(8)},{...valid,expiresAt:'2020-01-01T00:00:00Z'},
+    {...valid,tasks:[{claimId:ids(9),workDate:'2026-09-15',itemLabel:'合成交通費',kind:'expense',unit:'distance',expiresAt}]}]){
+   p.listClaims.mockResolvedValue(invalid);
+   expect(await w.loadLineWithReturn(closeCaseId,claimId,after)).toMatchObject({returnAfter:null,view:{status:'ready',amount:{numeratorYen:'4131',denominator:'20'}}});
+  }
+ });
+ it('does not attach return proof or reveal line after workspace or version changes during the extra read',async()=>{
+  const p=make(),w=allocationValueWeb(p),after=ids(5);
+  p.listClaims.mockImplementationOnce(async()=>{p.workspace.mockResolvedValue({...workspace,sessionId:ids(9)});return null;});
+  expect(await w.loadLineWithReturn(closeCaseId,claimId,after)).toBeNull();
+  const p2=make(),w2=allocationValueWeb(p2);
+  p2.readLine.mockResolvedValueOnce(line).mockResolvedValueOnce({...line,linePin:'b'.repeat(64)});
+  expect(await w2.loadLineWithReturn(closeCaseId,claimId,after)).toBeNull();
+ });
+ it('blocks A→B→A before the return probe without querying an original case under B',async()=>{
+  const p=make(),w=allocationValueWeb(p),after=ids(5);
+  p.workspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace)
+   .mockResolvedValueOnce({...workspace,organizationId:ids(9)}).mockResolvedValue(workspace);
+  expect(await w.loadLineWithReturn(closeCaseId,claimId,after)).toBeNull();
+  expect(p.listClaims).not.toHaveBeenCalled();
+  expect(p.readLine).toHaveBeenCalledTimes(1);
+ });
+ it('latches an observed A→B→A drift even when a native return-page read denies',async()=>{
+  const p=make(),w=allocationValueWeb(p),after=ids(5);
+  p.workspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace)
+   .mockResolvedValueOnce({...workspace,actorId:ids(9)}).mockResolvedValue(workspace);
+  p.listClaims.mockResolvedValue(null);
+  expect(await w.loadLineWithReturn(closeCaseId,claimId,after)).toBeNull();
+  expect(p.listClaims).toHaveBeenCalledExactlyOnceWith(workspace.organizationId,closeCaseId,after);
+  expect(p.readLine).toHaveBeenCalledTimes(1);
+ });
+ it('does not keep a line when permission is lost during the return probe',async()=>{
+  const p=make(),w=allocationValueWeb(p),after=ids(5);
+  p.listClaims.mockImplementationOnce(async()=>{p.candidatePermitted.mockReturnValue(false);return null;});
+  expect(await w.loadLineWithReturn(closeCaseId,claimId,after)).toBeNull();
+  expect(p.readLine).toHaveBeenCalledTimes(1);
+ });
  it('explicit HOLD never emits raw unit amount, formal, aggregate, or invented 0',async()=>{
   const p=make(),w=allocationValueWeb(p);
   p.readLine.mockResolvedValue({...lineBase,status:'held',reason:'policy'});
