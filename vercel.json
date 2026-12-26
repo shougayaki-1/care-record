@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-296-calendar-result": false,
       "codex/issue-572-external-work-date": false,
       "codex/issue-310-flex-total-evidence": false,
       "dots/integrate-ui-audit-wave4-20261226": false,
