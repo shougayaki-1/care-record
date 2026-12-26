@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-609-report-readback-focus": false,
       "codex/issue-311-history-proof": false,
       "codex/issue-298-punch-range-review": false,
       "codex/issue-299-returned-leave": false,

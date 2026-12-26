@@ -308,3 +308,123 @@ describe('report pagination integration', () => {
   });
 
 });
+
+describe('bulk recovery handoff', () => {
+  async function recoverMixedSelection() {
+    state.transition.mockRejectedValueOnce(new Error('lost response'));
+    state.readTransition.mockResolvedValueOnce({ pending: 1, approved: 1, remanded: 0 });
+    await start();
+    click('report-1'); click('report-2'); click('一括承認');
+    const read = await screen.findByRole('button', { name: '現在の状態を確認' });
+    read.focus();
+    fireEvent.click(read);
+    const summary = await screen.findByText(/承認待ち 1 件、承認済み 1 件/);
+    expect(state.readTransition).toHaveBeenCalledWith(expect.anything(), ['report-1', 'report-2'], expect.anything());
+    expect(state.transition).toHaveBeenCalledOnce();
+    return summary;
+  }
+  it.each(['report-3', 'select all'])('clears the previous counts on a new selection via %s', async target => {
+    await recoverMixedSelection();
+    click(target);
+    await waitFor(() => expect(screen.queryByText(/承認待ち 1 件、承認済み 1 件/)).toBeNull());
+  });
+  it('preserves keyboard focus moved elsewhere during a remand readback', async () => {
+    let finish!: () => void;
+    state.transition.mockRejectedValueOnce(new Error('lost response'));
+    state.readTransition.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ pending: 0, approved: 0, remanded: 1 });
+    }));
+    await start();
+    click('report-1'); click('一括差戻し');
+    const read = await screen.findByRole('button', { name: '現在の状態を確認' });
+    await waitFor(() => expect(document.activeElement === read.closest('[role="alert"]')).toBe(true));
+    fireEvent.click(read);
+    const search = screen.getByRole('button', { name: '検索' });
+    search.focus();
+    await act(async () => finish());
+    await screen.findByText(/差し戻し 1 件/);
+    expect(document.activeElement).toBe(search);
+    expect(state.transition).toHaveBeenCalledOnce();
+  });
+  it('hands focus to the readback summary when its trigger is removed', async () => {
+    const summary = await recoverMixedSelection();
+    expect(document.activeElement === summary.closest('[role="alert"]')).toBe(true);
+  });
+});
+
+it.each(['42501', 'PGRST301', 'NETWORK'])('keeps counts hidden and the original action locked when list refresh fails (%s)', async code => {
+  await start();
+  state.transition.mockRejectedValueOnce(new Error('lost response'));
+  state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+  click('report-1'); click('一括承認');
+  await screen.findByRole('button', { name: '現在の状態を確認' });
+  state.loadPage.mockRejectedValueOnce({ code, message: 'internal details' });
+  click('現在の状態を確認');
+  const message = code === '42501' ? /この操作を行う権限がありません/ :
+    code === 'PGRST301' ? /ログインし直して現在の記録を確認/ : /対象の現在の状態を読み込めませんでした/;
+  await screen.findByText(message);
+  expect(screen.queryByText(/承認済み 1 件/)).toBeNull();
+  expect(screen.queryByText(/internal details/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '一括承認' })).toBeNull();
+  if (code === 'NETWORK') {
+    state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+    click('現在の状態を確認');
+    await screen.findByText(/承認済み 1 件/);
+  } else {
+    expect(screen.queryByRole('button', { name: '現在の状態を確認' })).toBeNull();
+  }
+  expect(state.transition).toHaveBeenCalledOnce();
+});
+
+it('prioritizes a newer forbidden refresh over a superseded readback', async () => {
+  await start();
+  state.transition.mockRejectedValueOnce(new Error('lost response'));
+  state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+  click('report-1'); click('一括承認');
+  await screen.findByRole('button', { name: '現在の状態を確認' });
+  let finish!: () => void;
+  state.loadPage.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ reports: [], total: 0 });
+  })).mockRejectedValueOnce({ code: '42501' });
+  click('現在の状態を確認');
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => { await Promise.all([...state.listeners].map(listener => listener())); });
+  await act(async () => finish());
+  expect(await screen.findByText(/この操作を行う権限がありません/)).toBeTruthy();
+  expect(screen.queryByText(/一覧が更新されました|承認済み 1 件/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '現在の状態を確認' })).toBeNull();
+  expect(state.transition).toHaveBeenCalledOnce();
+});
+
+it('waits for the closing confirmation dialog before focusing the recovery notice', async () => {
+  await start();
+  state.transition.mockRejectedValueOnce(new Error('lost response'));
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.tabIndex = -1;
+  document.body.append(dialog);
+  try {
+    click('report-1'); click('一括承認');
+    dialog.focus();
+    const read = await screen.findByRole('button', { name: '現在の状態を確認' });
+    expect(document.activeElement).toBe(dialog);
+    dialog.remove();
+    await waitFor(() => expect(document.activeElement === read.closest('[role="alert"]')).toBe(true));
+  } finally {
+    dialog.remove();
+  }
+});
+
+it('focuses the access notice when a background rejection removes the focused retry button', async () => {
+  await start();
+  state.transition.mockRejectedValueOnce(new Error('lost response'));
+  click('report-1'); click('一括承認');
+  const read = await screen.findByRole('button', { name: '現在の状態を確認' });
+  read.focus();
+  state.loadPage.mockRejectedValueOnce({ code: '42501' });
+  await act(async () => { await Promise.all([...state.listeners].map(listener => listener())); });
+  const message = await screen.findByText(/この操作を行う権限がありません/);
+  expect(document.activeElement === message.closest('[role="alert"]')).toBe(true);
+  expect(screen.queryByRole('button', { name: '現在の状態を確認' })).toBeNull();
+  expect(state.transition).toHaveBeenCalledOnce();
+});
