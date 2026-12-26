@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { reviewedInterval } from '@/lib/ai/reviewedInterval';
 import {
   Alert, Box, Stack, Typography,
 } from '@/components/ui/mui';
@@ -100,19 +101,26 @@ const statusLabel = (row: ReviewRow) => row.saveStatus === 'saved' ? '保存済�
 const statusColor = (row: ReviewRow, reviewingSubmissions: boolean): 'error' | 'success' | 'warning' => row.status === 'error' || row.saveStatus === 'error' ? 'error'
   : !reviewingSubmissions && (row.status === 'confirmed' || row.saveStatus === 'saved') ? 'success' : 'warning';
 
+// Draft import retains its existing local-time confirmation behavior.
+function hasDraftInterval(row: ReviewRow) {
+  const start = new Date(`${row.date}T${row.startAt}:00`);
+  const end = new Date(`${row.date}T${row.endAt}:00`);
+  if (end < start) end.setDate(end.getDate() + 1);
+  return end > start;
+}
+
 export function AiImportReviewTable({ rows, clients, helpers, formTemplate, templatesByClient, onRowChange, onSaveSelected, onApproveRow, workflow = 'draft_import', saving }: AiImportReviewTableProps) {
   const reviewingSubmissions = workflow === 'review_submissions';
   const [reviewId, setReviewId] = useState<string | null>(null);
   const reviewRow = rows.find((row) => row.id === reviewId);
-  const start = reviewRow ? new Date(`${reviewRow.date}T${reviewRow.startAt}:00`) : null;
-  const end = reviewRow ? new Date(`${reviewRow.date}T${reviewRow.endAt}:00`) : null;
-  if (start && end && Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && end < start) end.setDate(end.getDate() + 1);
+  const validInterval = reviewRow && (reviewingSubmissions
+    ? reviewedInterval(reviewRow) !== null
+    : hasDraftInterval(reviewRow));
   const travel = reviewRow?.travelTime?.trim() ?? '';
   const cost = reviewRow?.travelCostYen?.trim() ?? '';
   const validExpense = Boolean(reviewRow?.travelMethod && cost !== '' && Number.isInteger(Number(cost)) && Number(cost) >= 0 && Number(cost) <= 100000 &&
     (reviewRow.travelMethod !== 'none' || Number(cost) === 0));
-  const canConfirm = Boolean(reviewRow?.result && reviewRow.clientId && reviewRow.helperId && start && end &&
-    Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && end > start &&
+  const canConfirm = Boolean(reviewRow?.result && reviewRow.clientId && reviewRow.helperId && validInterval &&
     (!travel || (Number.isFinite(Number(travel)) && Number(travel) >= 0)) &&
     (!reviewingSubmissions || validExpense));
   const confirmedIds = rows.filter((row) => row.status === 'confirmed' && row.saveStatus !== 'saved' && row.saveStatus !== 'saving').map((row) => row.id);
@@ -187,7 +195,11 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
     </>}>
         {reviewRow?.saveError && <Alert severity="error">{reviewRow.saveError}</Alert>}
         {reviewRow?.result && <>
-          {!canConfirm && <Alert severity="warning">利用者・スタッフ・日時・移動時間{reviewingSubmissions ? '・交通費' : ''}を確認してください</Alert>}
+          {!canConfirm && <Alert severity="warning">
+            {reviewingSubmissions && !validInterval
+              ? '記録日・開始時刻・終了時刻を修正してください。'
+              : `利用者・スタッフ・日時・移動時間${reviewingSubmissions ? '・交通費' : ''}を確認してください`}
+          </Alert>}
           {reviewRow.sourceKind === 'ai_chat' && <Alert severity="warning">AIチャットで読み取った候補です。原本PDFはこの画面に保存されていません。AIチャット側の原本と、日付・丸印・特記事項を照合してください。</Alert>}
           {(reviewRow.sourceFiles ?? [{ fileName: reviewRow.fileName, fileType: reviewRow.fileType, previewUrl: reviewRow.previewUrl }]).map((source, index) => source.previewUrl &&
             <Box key={`${source.fileName}-${index}`}>

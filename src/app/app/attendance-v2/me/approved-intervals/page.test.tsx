@@ -105,6 +105,7 @@ describe('approved work and explicit breaks from the existing day entry', () => 
     fixture({ workDate: date, state });
     render(await OwnApprovedIntervalsPage(input()));
     expect(screen.getByRole('alert').textContent).toContain(label);
+    expect(screen.queryByRole('link', { name: 'この日の勤務・休憩を読み直す' })).toBeNull();
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.queryByText(/承認済みの勤務：|勤務：00:00|実働0時間/)).toBeNull();
   });
@@ -114,6 +115,36 @@ describe('approved work and explicit breaks from the existing day entry', () => 
       fixture(approved, after);
       await expect(OwnApprovedIntervalsPage(input())).rejects.toThrow('synthetic_not_found');
     });
+
+  it('rechecks the exact day after a failed read and discards the previous intervals', async () => {
+    fixture(approved);
+    const { rerender } = render(await OwnApprovedIntervalsPage(input()));
+    expect(screen.getByRole('list')).toBeTruthy();
+
+    f.rpc.mockResolvedValueOnce(reply(grant)).mockRejectedValueOnce(new Error('synthetic private detail'))
+      .mockResolvedValueOnce(reply(grant));
+    rerender(await OwnApprovedIntervalsPage(input()));
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText(/7時間0分|synthetic private detail/)).toBeNull();
+    const retry = screen.getByRole('link', { name: 'この日の勤務・休憩を読み直す' });
+    expect(retry.getAttribute('href')).toBe(`/app/attendance-v2/me/approved-intervals?month=${month}&date=${date}`);
+    expect(screen.getByRole('link', { name: '同じ日の実働に戻る' }).getAttribute('href'))
+      .toBe(`/app/attendance-v2/me/actuals?month=${month}&date=${date}`);
+
+    fixture({ workDate: date, state: 'remanded' });
+    rerender(await OwnApprovedIntervalsPage(input(Object.fromEntries(new URL(retry.getAttribute('href')!, 'https://example.invalid').searchParams))));
+    expect(screen.getByRole('alert').textContent).toContain('差し戻されたため');
+    expect(screen.queryByRole('link', { name: 'この日の勤務・休憩を読み直す' })).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(f.rpc.mock.calls.map(([name]) => name)).toEqual([
+      admission, intervals, admission, admission, intervals, admission, admission, intervals, admission,
+    ]);
+  });
+
+  it('does not offer recovery when the final grant changed during a failed read', async () => {
+    fixture(null, { ...grant, grantVersion: grant.grantVersion + 1 });
+    await expect(OwnApprovedIntervalsPage(input())).rejects.toThrow('synthetic_not_found');
+  });
 
   it('denies publication after the selected workspace moves', async () => {
     fixture(approved);

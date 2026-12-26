@@ -7,19 +7,47 @@ import type { ScheduleCardView, ScheduleOutcome } from './scheduleWorkbench';
 import { SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
 
 type Action = (prior: ScheduleOutcome, form: FormData) => Promise<ScheduleOutcome>;
-const unavailableAction: Action = async () => 'unavailable';
 const formatDate = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' });
 const outcomeCopy: Readonly<Record<Exclude<ScheduleOutcome, 'idle'>, string>> = {
   proposed: '勤務予定の提案を記録しました。別の担当者が独立確定するまで、確定版にはなりません。',
   confirmed: 'この勤務予定を確定しました。実働・勤怠承認・給与は変更していません。',
   unavailable: 'この操作は保留です。最新の予定と担当範囲を確認してください。',
-  unknown: '結果を確認できません。再送せず、現在の状態を読み直してください。',
+  unknown: '結果を確認できません。再送せず、同じ勤務日の予定と確定版を読み直してください。',
 };
 
-export function ScheduleVersionCard({ view, action, readback }: Readonly<{ view: ScheduleCardView; action?: Action; readback: string }>) {
+export function ScheduleVersionCard({ view, action, day, readback }: Readonly<{
+  view: ScheduleCardView; action?: Action; day: string; readback: string;
+}>) {
   const [open, setOpen] = useState(false);
-  const [outcome, execute, pending] = useActionState<ScheduleOutcome, FormData>(action ?? unavailableAction, 'idle');
   const review = view.action === 'confirm';
+  const [outcome, execute, pending] = useActionState<ScheduleOutcome, FormData>(async (prior, form) => {
+    if (prior !== 'idle') return prior;
+    if (!action) return 'unavailable';
+    try {
+      const result = await action(prior, form);
+      if (result === 'unavailable') return result;
+      if (view.action === 'propose' && result === 'proposed') return result;
+      if (review && result === 'confirmed') return result;
+      return 'unknown';
+    } catch {
+      // A lost response cannot tell us whether the pinned operation committed.
+      return 'unknown';
+    }
+  }, 'idle');
+
+  if (outcome !== 'idle') return <SectionCard>
+    <Stack spacing={1.5}>
+      <Typography component="h2" variant="subtitle1">
+        <time dateTime={day}>{day}</time>　{review ? '勤務予定の独立確定' : '勤務予定の提案'}
+      </Typography>
+      <Alert severity={outcome === 'unknown' ? 'warning' : outcome === 'unavailable' ? 'info' : 'success'} role="status">
+        {outcomeCopy[outcome]}
+      </Alert>
+      <Typography variant="body2">一覧を開いたら、対象の職員・事業所と予定の版を照合してください。</Typography>
+      <AppButton href={readback} variant="outlined" sx={{ alignSelf: 'flex-start' }}>同じ勤務日の予定・確定版を確認</AppButton>
+    </Stack>
+  </SectionCard>;
+
   const actionLabel = review ? 'この版を独立確定' : 'この予定を提案';
   return <SectionCard>
     <Stack spacing={1.5}>
@@ -39,10 +67,10 @@ export function ScheduleVersionCard({ view, action, readback }: Readonly<{ view:
         この画面から実行できる提案・確認はありません。
       </Typography>}
       {review && !view.canReauthenticateWithPassword && <Alert severity="info">独立確定にはパスワードによる本人確認が必要です。</Alert>}
-      {action && outcome === 'idle' && !open && <AppButton onClick={() => setOpen(true)} sx={{ alignSelf: 'flex-start' }}>
+      {action && !open && <AppButton onClick={() => setOpen(true)} sx={{ alignSelf: 'flex-start' }}>
         {review ? '確定前の確認を開く' : '提案前の確認を開く'}
       </AppButton>}
-      {action && outcome === 'idle' && open && <Stack component="form" action={execute} spacing={1.5} aria-label={actionLabel}>
+      {action && open && <Stack component="form" action={execute} spacing={1.5} aria-label={actionLabel}>
         <input type="hidden" name="intent" value={review ? 'confirm' : 'propose'} />
         <Typography variant="body2">{review
           ? '表示された勤務予定を、他の担当者の提案と照合して確定します。'
@@ -54,10 +82,6 @@ export function ScheduleVersionCard({ view, action, readback }: Readonly<{ view:
           <AppButton type="button" variant="outlined" onClick={() => setOpen(false)} disabled={pending}>やめる</AppButton>
         </Stack>
       </Stack>}
-      {outcome !== 'idle' && <>
-        <Alert severity={outcome === 'proposed' || outcome === 'confirmed' ? 'success' : 'info'} role="status">{outcomeCopy[outcome]}</Alert>
-        <AppButton href={readback} variant="outlined" sx={{ alignSelf: 'flex-start' }}>現在の予定・確定版を確認</AppButton>
-      </>}
     </Stack>
   </SectionCard>;
 }

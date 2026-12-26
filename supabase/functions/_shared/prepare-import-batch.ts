@@ -31,19 +31,30 @@ export function prepareImportBatch(items: BatchItem[], template: FormItem[]) {
 /** Require one ordered response per submitted item before merging it into the input order. */
 export function mergeImportBatchResults(results: Record<string, unknown>[], pending: PendingItem[], rows: unknown): Record<string, unknown>[] {
   if (!Array.isArray(rows) || rows.length !== pending.length) throw new Error('invalid_batch_response');
+  const validated: Record<string, unknown>[] = [];
   for (const [index, row] of rows.entries()) {
     if (!row || typeof row !== 'object' || row.index !== index + 1
       || !['submitted', 'already_processed', 'possible_duplicate', 'request_conflict', 'invalid_input', 'limit_reached'].includes(row.status)) {
       throw new Error('invalid_batch_response');
     }
-    const result: Record<string, unknown> = { status: row.status, request_id: pending[index].request_id };
+    const requestId = pending[index].request_id;
+    // The RPC exception handlers return only index and status for rejected items.
+    const requiresId = ['submitted', 'already_processed', 'possible_duplicate'].includes(row.status);
+    if ((requiresId || row.request_id !== undefined)
+      && (typeof row.request_id !== 'string' || row.request_id.toLowerCase() !== requestId.toLowerCase())) {
+      throw new Error('invalid_batch_response');
+    }
+    const result: Record<string, unknown> = { status: row.status, request_id: requestId };
     if (row.status === 'submitted' || row.status === 'already_processed') {
       if (typeof row.candidate_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.candidate_id)
-        || typeof row.replayed !== 'boolean') throw new Error('invalid_batch_response');
+        || typeof row.replayed !== 'boolean'
+        || (row.status === 'already_processed' && !row.replayed)) throw new Error('invalid_batch_response');
       result.candidate_id = row.candidate_id;
       result.replayed = row.replayed;
     }
-    results[pending[index].input_index] = result;
+    validated.push(result);
   }
+  // Leave clarification and error rows untouched if any RPC result is inconsistent.
+  for (const [index, result] of validated.entries()) results[pending[index].input_index] = result;
   return results;
 }

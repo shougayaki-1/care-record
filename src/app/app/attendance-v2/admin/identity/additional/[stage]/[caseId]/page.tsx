@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
+import { withSafeError } from '@/utils/errors';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { issueAttendanceV2IdentitySetupDecisionReauth } from '@/utils/supabase/reauth';
 import { readSelfAttendanceActiveWorkspace } from '../../../../../me/readSelfAttendanceWorkspace';
 import { IdentityStagePanel } from '../../IdentityAdditionalPanels';
-import { confirmStage, readStage, type ConfirmOutcome, type Proof, type Scope, type WriteScope } from '../../additionalIdentityWeb';
+import { confirmStage, readStage, readStageReceipt, type ConfirmOutcome, type Proof, type Scope, type WriteScope } from '../../additionalIdentityWeb';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
@@ -52,5 +54,11 @@ export default async function AdditionalIdentityStage({ params }: { params: Prom
     'use server';
     return confirmStage(pin, prior, data, ports);
   }
-  return <IdentityStagePanel view={view} confirmAction={canConfirm ? confirm : undefined} />;
+  async function readReceipt() {
+    'use server';
+    return withSafeError('readAdditionalIdentityStageReceipt', async () => readStageReceipt(pin, ports));
+  }
+  // Never reuse a password field or receipt across authenticated renders of the same URL.
+  return <IdentityStagePanel key={randomUUID()} view={view} confirmAction={canConfirm ? confirm : undefined}
+    readReceiptAction={canConfirm ? readReceipt : undefined} />;
 }

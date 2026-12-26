@@ -3,6 +3,9 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pinWorkspace,workspaceSchema } from '../admin/identity/additional/additionalIdentityWeb';
 
+import { exactAllocationOperand } from './exactAllocationOperand';
+export { exactAllocationOperand };
+
 export const ALLOCATION_CLAIM_PATH='/app/attendance-v2/allocation-claims';
 const id=z.uuid().regex(/^[0-9a-f-]+$/u);
 const label=z.string().min(1).max(120).refine(s=>s===s.trim()&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s));
@@ -16,14 +19,6 @@ const base=z.strictObject({caseId:id,stage,workerLabel:label,workDate:date,perio
 function validCard(v:z.infer<typeof base>){
   return v.periodFrom<=v.workDate&&v.workDate<v.periodUntil
     && ((v.unit==='visit'&&v.kind==='allowance')||v.unit==='distance'||(v.unit==='actual-cost'&&v.kind==='expense'));
-}
-export function exactAllocationOperand(kindOfUnit:z.infer<typeof unit>,value:unknown):value is string{
-  if(typeof value!=='string'||/[\s\p{Cc}\p{Cf}\p{Cs}]/u.test(value))return false;
-  if(kindOfUnit==='visit')return value==='0'||value==='1';
-  if(kindOfUnit==='distance')return /^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?$/u.test(value);
-  if(!/^(?:0|[1-9][0-9]{0,7}|100000000)(?:\.[0-9]{1,6})?$/u.test(value))return false;
-  const [whole,part='']=value.split('.');
-  return whole!=='100000000'||/^0*$/u.test(part);
 }
 const card=base.refine(validCard);
 const list=z.strictObject({status:z.literal('ready'),tasks:z.array(card).min(1).max(20),nextCursor:id.nullable()})

@@ -1,7 +1,8 @@
 'use client';
-import { useActionState } from 'react';
+import { useActionState,useState } from 'react';
 import { AppButton,AppTextField,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
+import { exactAllocationOperand } from './exactAllocationOperand';
 import type { AllocationClaimCard,AllocationClaimReply,AllocationClaimView } from './allocationClaimWeb';
 
 // Keep the client module free of server-only imports.
@@ -36,6 +37,11 @@ export function AllocationClaimList({tasks,nextCursor}:Readonly<{tasks:readonly 
 }
 type Action=(form:FormData)=>Promise<AllocationClaimReply>;
 export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationClaimView;action?:Action}>){
+ const [operand,setOperand]=useState('');
+ const [receipt,setReceipt]=useState('');
+ const validOperand=exactAllocationOperand(view.unit,operand);
+ const mismatch=receipt!==view.caseId;
+ const invalidOperand=view.stage==='submit'&&!validOperand;
  const [response,submit,pending]=useActionState<AllocationClaimReply|null,FormData>(async(previous,form)=>{
   if(previous)return previous;
   if(!action)return {status:'held'};
@@ -56,17 +62,31 @@ export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationCla
       response?.status==='returned'?<Alert severity="info" role="status">返戻を記録しました。訂正は別の受付から行います。</Alert>:
       response?.status==='held'?<Alert severity="warning">処理しませんでした。担当一覧から原本、版、権限を確認してください。</Alert>:
       response?.status==='unknown'?<Alert severity="warning">結果を確認できません。同じ操作を再送せず、担当一覧から状態を確認してください。</Alert>:
-      action&&view.canAct?<Box component="form" action={submit} aria-busy={pending}><Stack spacing={1.5}>
+      action&&view.canAct?<Box component="form" action={submit} aria-busy={pending} onSubmit={event=>{
+         const button=(event.nativeEvent as SubmitEvent).submitter;
+         if(view.stage==='confirm'&&button?.getAttribute('value')==='returned')return;
+         const fields=new FormData(event.currentTarget);
+         if(fields.get('sourceReceipt')!==view.caseId||
+           (view.stage==='submit'&&(!exactAllocationOperand(view.unit,fields.get('operand'))||fields.get('operand')!==operand))){
+           event.preventDefault();
+         }
+        }}><Stack spacing={1.5}>
         {view.stage==='submit'&&<AppTextField name="operand" label={units[view.unit]} type="text" required disabled={pending}
-         helperText={view.unit==='visit'?'この原本について 0 または 1 を明示してください。':view.unit==='distance'?'確認した距離を、丸めず小数6桁以内で入力してください。':'確認した実費を、丸めず小数6桁以内で入力してください。'}
-         slotProps={{htmlInput:{inputMode:view.unit==='visit'?'numeric':'decimal',autoComplete:'off'}}}/>}
+         value={operand} onChange={event=>setOperand(event.target.value)} error={operand!==''&&!validOperand}
+         helperText={view.unit==='visit'?'この原本について 0 または 1 を明示してください。':view.unit==='distance'?'半角数字で整数部6桁以内、小数部6桁以内の距離を丸めず入力してください。':'半角数字で1億円以下、小数部6桁以内の実費を丸めず入力してください。'}
+         slotProps={{htmlInput:{inputMode:view.unit==='visit'?'numeric':'decimal',autoComplete:'off',maxLength:17}}}/>}
+        {view.stage==='submit'&&operand!==''&&(validOperand
+          ?<Typography role="status">提出前の確認：{view.workDate}（日本時間）／{operand}{suffix[view.unit]}（原精度）</Typography>
+          :<Alert severity="warning">入力値を確認してください。符号、空白、桁区切り、余分な先頭のゼロは使えません。</Alert>)}
         {view.stage==='confirm'&&<Alert severity="warning">提出された値と保護原本・対象条件を独立して確認します。確認できない場合は返戻してください。</Alert>}
-        <AppTextField name="sourceReceipt" label="保護原本に付された受付照合番号" type="text" required={view.stage==='submit'} disabled={pending}
+        <AppTextField value={receipt} onChange={event=>setReceipt(event.target.value)} error={receipt!==''&&mismatch}
+          name="sourceReceipt" label="保護原本に付された受付照合番号" type="text" required={view.stage==='submit'} disabled={pending}
           helperText={view.stage==='submit'?'保護原本の番号をそのまま入力してください。一致しない時は提出できません。':'独立確認には番号の完全一致が必要です。原本を確認できなければ入力せず返戻できます。'}
-          slotProps={{htmlInput:{autoComplete:'off',maxLength:36}}}/>
+          slotProps={{htmlInput:{autoComplete:'off',maxLength:37}}}/>
+        {receipt!==''&&mismatch&&<Alert severity="warning">受付照合番号が一致しません。保護原本と照合してください。</Alert>}
         <AppTextField type="password" name="password" label="現在のパスワード" autoComplete="current-password" required disabled={pending} slotProps={{htmlInput:{maxLength:1024}}}/>
-        {view.stage==='submit'?<AppButton type="submit" loading={pending}>本人確認して提出</AppButton>:<Stack direction={{xs:'column',sm:'row'}} spacing={1}>
-         <AppButton type="submit" name="decision" value="confirmed" loading={pending}>本人確認して独立確認</AppButton>
+        {view.stage==='submit'?<AppButton type="submit" disabled={pending||invalidOperand||mismatch} loading={pending}>本人確認して提出</AppButton>:<Stack direction={{xs:'column',sm:'row'}} spacing={1}>
+         <AppButton type="submit" name="decision" value="confirmed" disabled={pending||mismatch} loading={pending}>本人確認して独立確認</AppButton>
          <AppButton type="submit" name="decision" value="returned" variant="outlined" disabled={pending}>確認できないため返戻</AppButton>
         </Stack>}
       </Stack></Box>:<Typography variant="body2" color="text.secondary">{view.stage==='pending'?'独立確認前の値です。':view.stage==='confirmed'?'確認済み原本ですが、給与額や支払の確定ではありません。月締め後、別の専用権限と変動項目の確認済み単価・規程が揃う場合に給与候補画面から個別候補を確認できます。':view.stage==='returned'?'返戻された値は確認済み根拠ではありません。':'現在の権限では操作できません。'}</Typography>}

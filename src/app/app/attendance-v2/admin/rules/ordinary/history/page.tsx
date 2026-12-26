@@ -12,7 +12,6 @@ const fields:Readonly<Record<string,string>>={regime:'勤務時間制度',weekSt
  weeklyLimitSeconds:'1週の基準時間',special44Applicable:'特例の適用根拠',nightWindow:'深夜時間帯',monthlyOvertimePeriod:'月の時間外集計起算日',
  crossWeekAllocation:'週をまたぐ配分',payrollBoundaryAllocation:'給与期間境界の配分'};
 const layers={staff:'職員個別',group:'所属グループ',workplace:'事業所',organization:'組織'};
-function versionLink(grant:number,version:number){return RULE_HISTORY_PATH+'?grant='+grant+'&version='+version;}
 function listLink(q:HistoryQuery,after:number|null=null){
  const s=new URLSearchParams({grant:String(q.grantVersion),from:q.from,until:q.until});
  if(q.asOf!==null)s.set('asOf',q.asOf.slice(0,16));if(after!==null)s.set('after',String(after));return RULE_HISTORY_PATH+'?'+s;
@@ -47,7 +46,15 @@ export default async function RuleHistoryPage({searchParams}:Readonly<{searchPar
  if(q.version!==undefined){
   if(grant===undefined||requested===undefined)notFound();
   const r=await readRuleHistoryVersion(ruleHistoryPorts,grant,requested);if(!r||!ruleHistoryPorts.permitted())notFound();
-  body=<Detail v={r.data}/>;
+  // Only the version read above supplies detail facts. The optional list filters
+  // are navigation hints, re-authorized by the list route on the next request.
+  const back=parseHistoryQuery(q);
+  body=<>
+   <Detail v={r.data}/>
+   {back&&<AppButton intent="secondary" variant="outlined" href={listLink(back,back.after)}>
+    同じ照会条件で規則版一覧に戻る
+   </AppButton>}
+  </>;
  } else if(q.grant!==undefined) {
   const query=parseHistoryQuery(q);if(!query)notFound();
   const r=await readRuleHistoryList(ruleHistoryPorts,query);if(!r||!ruleHistoryPorts.permitted())notFound();
@@ -72,13 +79,16 @@ export default async function RuleHistoryPage({searchParams}:Readonly<{searchPar
      {state==='applied'?'確定した版があります。':state==='unconfigured'?'対象期間に確定済みの版がありません。':'単一の採用版を確認できません。'}
     </Alert>
     {historical&&r.data.asOf&&<Typography>確認記録の対象日時：{fmt.format(new Date(r.data.asOf))}</Typography>}
+    {historical&&<AppButton intent="secondary" variant="outlined" href={listLink({...query,asOf:null})}>
+     同じ対象期間の現在の採用状態を確認する
+    </AppButton>}
    </Stack></PageSection>
    {r.data.versions.map(v=><PageSection key={v.version}><Stack spacing={1}>
     <Typography component="h2" variant="subtitle1">版 {v.version}</Typography>
     <Typography>{v.effectiveFrom} から {v.effectiveUntil} の前日まで</Typography>
     <Typography variant="body2">確定日時：{fmt.format(new Date(v.confirmedAt))}</Typography>
     <Typography>{v.current?'現在の採用版':v.publishedHead?'確定記録・現在の採用要件は未確認':'過去の確定版'}{historical&&v.selectedAtAsOf?'／指定日時の採用候補':''}</Typography>
-    <AppButton intent="secondary" variant="outlined" href={versionLink(query.grantVersion,v.version)}>この版の確認内容を開く</AppButton>
+    <AppButton intent="secondary" variant="outlined" href={listLink(query,query.after)+'&version='+v.version}>版 {v.version} の確認内容を開く</AppButton>
    </Stack></PageSection>)}
    {r.data.next!==null&&<AppButton intent="secondary" variant="outlined" href={listLink(query,r.data.next)}>次の版へ</AppButton>}
    {query.after!==null&&<AppButton intent="secondary" variant="outlined" href={listLink(query)}>最初の版へ</AppButton>}

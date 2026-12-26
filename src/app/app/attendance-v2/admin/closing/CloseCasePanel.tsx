@@ -13,9 +13,10 @@ type Props = {
   lane: CloseLane;
   view: CloseCaseView;
   navigation?:CloseNavigation;
+  nonworkReadbackHref?: string;
   action?: (previous: CloseOutcome, form: FormData) => Promise<CloseOutcome>;
 };
-export function CloseCasePanel({ lane, view, navigation, action }: Readonly<Props>) {
+export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, action }: Readonly<Props>) {
   const [outcome, submit, pending] = useActionState<CloseOutcome, FormData>(async (previous, form) => {
     if (previous !== 'idle' || !action) return previous;
     try { return await action(previous, form); } catch { return 'unknown'; }
@@ -75,6 +76,8 @@ export function CloseCasePanel({ lane, view, navigation, action }: Readonly<Prop
                 </Stack>
               </Box> : <Alert severity="info">このアカウントではこの操作のパスワード再認証を利用できません。</Alert>}
             {navigation&&(outcome==='confirmed'||outcome==='unknown')&&<AppButton href={navigation.readbackHref} variant="outlined">現在の締め状態を確認</AppButton>}
+            {lane === 'nonwork' && nonworkReadbackHref && (outcome === 'confirmed' || outcome === 'unknown') &&
+              <AppButton href={nonworkReadbackHref} variant="outlined">この日の非勤務確認を読み直す</AppButton>}
             {navigation&&view.status==='finalized'&&<>
               {navigation.timeHref&&<AppButton href={navigation.timeHref} variant="outlined">この締め版の時間候補を確認</AppButton>}
               {navigation.amountHref&&<AppButton href={navigation.amountHref} variant="outlined">この締め版の支給額候補を確認</AppButton>}

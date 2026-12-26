@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './page';
 
-const m=vi.hoisted(()=>({prepare:vi.fn(),write:vi.fn(),notFound:vi.fn(()=>{throw new Error('synthetic not found');})}));
+const m=vi.hoisted(()=>({entry:vi.fn(),prepare:vi.fn(),write:vi.fn(),notFound:vi.fn(()=>{throw new Error('synthetic not found');})}));
+vi.mock('../../ownDayReturn',()=>({readOwnManualDayReturn:m.entry}));
 vi.mock('next/navigation',()=>({notFound:m.notFound}));
 vi.mock('../../../../manualRevisionServer',()=>({prepareManualCorrection:m.prepare,writeManualCorrection:m.write}));
 vi.mock('../../../../ManualCorrectionPanel',()=>({ManualCorrectionPanel:()=>null}));
 beforeEach(()=>{
   vi.resetAllMocks();
   m.notFound.mockImplementation(()=>{throw new Error('synthetic not found');});
+  m.entry.mockResolvedValue({state:'unavailable'});
   m.prepare.mockResolvedValue(null);
 });
 afterEach(()=>vi.unstubAllEnvs());
@@ -22,7 +24,26 @@ describe('own revision return navigation',()=>{
     expect(element.props.href).toBe('/app/attendance-v2/me/manual/'+day+'/revision');
     expect(element.props.back).toBe('/app/attendance-v2/me/corrections?workDate='+day);
     expect(element.props.backLabel).toBe('訂正の日付選択へ戻る');
-    expect(m.prepare).toHaveBeenCalledExactlyOnceWith({workDate:day});
+    expect(element.props.returnHref).toBeUndefined();
     expect(m.write).not.toHaveBeenCalled();
+  });
+  const source = {view:{workDate:day},pin:{workspace:'session',snapshot:'revision'}};
+  it('offers the independently admitted day alongside the date picker', async()=>{
+    const href='/app/attendance-v2/me?month=2026-06&sourceDate='+day;
+    m.prepare.mockResolvedValue(source);
+    m.entry.mockResolvedValue({state:'available',href});
+    const element=await Page({params:Promise.resolve({workDate:day})});
+    expect(m.entry).toHaveBeenCalledWith(day,'session');
+    expect(element.props.returnHref).toBe(href);
+    expect(element.props.back).toContain('/me/corrections?workDate='+day);
+  });
+  it.each(['workspace','snapshot'])('rejects changed %s after navigation admission',async key=>{
+    m.prepare.mockResolvedValueOnce(source).mockResolvedValueOnce({...source,pin:{...source.pin,[key]:'changed'}});
+    await expect(Page({params:Promise.resolve({workDate:day})})).rejects.toThrow('synthetic not found');
+  });
+  it('stops on a session switch during the lookup',async()=>{
+    m.prepare.mockResolvedValue(source);
+    m.entry.mockResolvedValue({state:'scope-changed'});
+    await expect(Page({params:Promise.resolve({workDate:day})})).rejects.toThrow('synthetic not found');
   });
 });

@@ -1,4 +1,5 @@
 'use server';
+import { z } from 'zod';
 import type { ActionResult } from '@/types/actionResult';
 
 import { withActionResult } from '@/utils/errors';
@@ -169,6 +170,13 @@ export async function discardReportAutosave(organizationId: string, draftKey: st
   });
 }
 
+const saveReceipt = z.object({
+  recordId: z.guid(),
+  revisionId: z.guid(),
+  version: z.int().positive(),
+  replayed: z.boolean(),
+});
+
 export async function saveReport(input: SaveReportInput) {
   return withActionResult('saveReport', async () => {
     const user = await getAuthedUser();
@@ -241,7 +249,11 @@ export async function saveReport(input: SaveReportInput) {
       p_actual_staffs: asJson(input.actualStaffs ?? []),
       p_correction_reason: asNullableRpcArg(input.correctionReason?.trim()),
     });
-    if (error || !saved) {
+    // A replay returns the original receipt before the RPC checks the current version.
+    const receipt = saveReceipt.safeParse(saved);
+    if (error !== null || !receipt.success
+      || (input.reportId != null && receipt.data.recordId.toLowerCase() !== input.reportId.toLowerCase())
+      || (!receipt.data.replayed && receipt.data.version <= input.expectedVersion)) {
       await recordAuditEvent({ organizationId: input.organizationId, actorId: user.id, action: 'report.save',
         resourceType: 'report', resourceId: input.reportId || null, outcome: 'failure', sessionId: user.sessionId,
         details: { attemptedStatus: input.status, errorType: error?.code || 'unknown' },
@@ -252,8 +264,8 @@ export async function saveReport(input: SaveReportInput) {
       if (error) throw reportRpcError(error, 'action.reports.save');
       throw new Error('記録を保存できませんでした');
     }
-    const result = saved as unknown as { recordId: string; revisionId: string; version: number; replayed: boolean };
-    const savedReportId = String(result.recordId);
+    const result = receipt.data;
+    const savedReportId = result.recordId;
 
     if (input.status === 'draft' && input.auditSource === 'ai_import') {
       await recordAuditEvent({

@@ -38,6 +38,15 @@ export function OwnApprovedIntervalsView({ month, date, view }: {
           <Typography variant="body2" color="text.secondary">
             記録にない時間は推測しません。休憩の適否、月次の確定や給与は判定しません。
           </Typography>
+          {view.state === 'unavailable' && <>
+            <Typography variant="body2">
+              読み直しても確認できない場合は、同じ日の実働に戻り、現在の承認状況を確認してください。
+            </Typography>
+            <AppButton href={`/app/attendance-v2/me/approved-intervals?month=${month}&date=${date}`}
+              sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
+              この日の勤務・休憩を読み直す
+            </AppButton>
+          </>}
           <AppButton href={actuals} variant="outlined" sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
             同じ日の実働に戻る
           </AppButton>

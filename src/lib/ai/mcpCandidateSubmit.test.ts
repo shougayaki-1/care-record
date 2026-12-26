@@ -39,19 +39,25 @@ function registeredCallback() {
   if (matches.length !== 1 || !callback || !ts.isArrowFunction(callback)) {
     throw new Error('Expected exactly one inline single-candidate callback');
   }
-  const { outputText } = ts.transpileModule(`const candidateCallback = ${callback.getText(source)};`, {
+  // Evaluate only the tracked callback and its membership dependencies, without starting the Edge server.
+  const dependencies = source.statements.filter(statement =>
+    (ts.isFunctionDeclaration(statement) && ['readFormDependency', 'requireImportWorkspace'].includes(statement.name?.text ?? ''))
+    || (ts.isVariableStatement(statement) && statement.declarationList.declarations.some(
+      declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'formWorkspaces',
+    )),
+  ).map(statement => statement.getText(source)).join('\n');
+  const { outputText } = ts.transpileModule(`${dependencies}\nconst candidateCallback = ${callback.getText(source)};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   });
-  // Evaluate only the tracked callback; never start the Edge server or load a client.
   return compileFunction(`${outputText}\nreturn candidateCallback;`, [
-    'supabase', 'observeMcpTool', 'prepareImportCandidate', 'template', 'appOrigin', 'connectionError', 'uuid',
+    'supabase', 'observeMcpTool', 'prepareImportCandidate', 'template', 'appOrigin', 'connectionError', 'uuid', 'z',
   ]);
 }
 
 function handlerWith(rpc: Rpc, appOrigin?: string) {
   const observe = vi.fn(async (_tool: string, run: () => Promise<CandidateResult>) => run());
   const handler = registeredCallback()(
-    { rpc }, observe, prepareImportCandidate, template, appOrigin, 'synthetic RPC error', z.uuid(),
+    { rpc }, observe, prepareImportCandidate, template, appOrigin, 'synthetic RPC error', z.uuid(), z,
   ) as (args: CandidateArgs) => Promise<CandidateResult>;
   return { handler, observe };
 }
@@ -70,7 +76,7 @@ function record(overrides: Partial<CandidateInput['meta']> = {}): CandidateInput
 
 describe('MCP single record import candidate confirmation', () => {
   it('asks the user about an unclear field without saving a candidate', async () => {
-    const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: [{ id: fakeOrg }], error: null });
+    const rpc = vi.fn<Rpc>().mockResolvedValueOnce({ data: [{ id: fakeOrg, name: '合成事業所' }], error: null });
     const { handler, observe } = handlerWith(rpc, fakeAppOrigin);
 
     const result = await handler({

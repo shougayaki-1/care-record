@@ -30,9 +30,9 @@ function status(day: SelfVerifiedDay): string {
 }
 
 export function SelfVerifiedActualsView({
-  month, result,
+  month, result, visitDutyDate,
 }: {
-  month: SelfAttendanceMonth; result: SelfVerifiedActuals;
+  month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string;
 }) {
   const selected = result.days.find(day => day.date === result.selectedDate);
   return (
@@ -103,6 +103,15 @@ export function SelfVerifiedActualsView({
                     <AppButton variant="outlined"
                       href={`/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${selected.date}`}
                       sx={{ alignSelf: 'flex-start' }}>提供記録の時間帯を照合</AppButton>
+                    {visitDutyDate === selected.date && <>
+                      <Typography variant="body2" color="text.secondary">
+                        提供時間と勤務時間が異なるときは、記録作成や移動などを含む当日の申告を確認してください。提供記録や請求は変更されません。
+                      </Typography>
+                      <AppButton variant="outlined" href={`/app/attendance-v2/me/visit-duty?date=${selected.date}`}
+                        sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                        この日の訪問勤務申告を開く
+                      </AppButton>
+                    </>}
                   </>
                 )}
               </Stack>

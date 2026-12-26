@@ -96,6 +96,28 @@ export async function readStage(input: unknown, ports: ReadPorts) {
   } catch { return null; }
 }
 
+export type StageReceipt = 'recorded' | 'unverified';
+
+// Reuse the protected double read. A change in anything except the recorded
+// flag (including the stage action, actor, mode or expiry) invalidates this receipt.
+export async function readStageReceipt(pin: Pin, ports: Omit<ReadPorts, 'canReauthenticate'>): Promise<StageReceipt> {
+  try {
+    const value = await currentCase(pin.selection, {
+      permitted: ports.permitted,
+      readCase: ports.readCase,
+      async readWorkspace() {
+        const selected = workspaceSchema.safeParse(await ports.readWorkspace());
+        return selected.success && pinWorkspace(selected.data) === pin.workspace ? selected.data : null;
+      },
+      canReauthenticate: async () => false,
+    });
+    if (value?.t.state !== 'confirmed' || digest({ ...value.t, state: 'ready' }) !== pin.ticket) return 'unverified';
+    if (await readWorkspacePin(ports) !== pin.workspace || !ports.permitted() ||
+        Date.parse(value.t.expiresAt) <= Date.now()) return 'unverified';
+    return 'recorded';
+  } catch { return 'unverified'; }
+}
+
 export async function confirmStage(
   pin: Pin, previous: ConfirmOutcome, data: FormData, ports: ConfirmPorts,
 ): Promise<ConfirmOutcome> {

@@ -170,3 +170,57 @@ describe('same-month self navigation admission (#306)', () => {
     expect(await readSelfVerifiedMonthEntry('2026-06',test)).toBe(false);
   });
 });
+
+describe('visit-only day handoff', () => {
+  const date = '2026-06-01';
+  const query = { month: admission.month, date };
+  function visitPorts() {
+    const test = ports();
+    test.readMonth.mockResolvedValue({
+      ...response, selectedDate: date,
+      days: [{ date, state: 'unknown', reason: 'visit-only' }, ...response.days.slice(1)],
+    });
+    return { ...test, readVisitDutyNavigation: vi.fn(async () => ({ workspace, ownDate: date as string | null })) };
+  }
+
+  it('probes only a selected visit day and returns no workspace or declaration', async () => {
+    const test = visitPorts();
+    const page = await readSelfVerifiedActualsPage(query, now, test);
+    expect(page?.visitDutyDate).toBe(date);
+    expect(JSON.stringify(page)).not.toContain(workspace.sessionId);
+    expect(test.readVisitDutyNavigation).toHaveBeenCalledTimes(1);
+    test.readMonth.mockResolvedValue(response);
+    await readSelfVerifiedActualsPage({}, now, test);
+    test.readMonth.mockResolvedValue({ ...response, selectedDate: date });
+    await readSelfVerifiedActualsPage(query, now, test);
+    expect(test.readVisitDutyNavigation).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the month without a link on other-day, reviewer-only or failed navigation', async () => {
+    const test = visitPorts();
+    test.readVisitDutyNavigation.mockResolvedValueOnce({ workspace, ownDate: '2026-06-02' })
+      .mockResolvedValueOnce({ workspace, ownDate: null }).mockRejectedValueOnce(new Error('unavailable'));
+    for (let i = 0; i < 3; i++) {
+      const page = await readSelfVerifiedActualsPage(query, now, test);
+      expect(page?.result.selectedDate).toBe(date);
+      expect(page?.visitDutyDate).toBeUndefined();
+    }
+  });
+
+  it('rejects scope changes, revocation and late OFF during the independent probe', async () => {
+    for (const field of ['actorId', 'sessionId', 'organizationId']) {
+      const test = visitPorts();
+      test.readVisitDutyNavigation.mockResolvedValueOnce({ workspace: { ...workspace, [field]: 'changed' }, ownDate: date });
+      expect(await readSelfVerifiedActualsPage(query, now, test)).toBeNull();
+    }
+    for (const change of ['off', 'grant']) {
+      const test = visitPorts();
+      test.readVisitDutyNavigation.mockImplementationOnce(async () => {
+        if (change === 'off') test.permitted.mockReturnValue(false);
+        else test.readAdmission.mockResolvedValue({ ...admission, grantVersion: 112 });
+        return { workspace, ownDate: date };
+      });
+      expect(await readSelfVerifiedActualsPage(query, now, test)).toBeNull();
+    }
+  });
+});

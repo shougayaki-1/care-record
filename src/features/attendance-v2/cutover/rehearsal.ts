@@ -156,12 +156,14 @@ export function selectRehearsalRevision(input: RehearsalInput): Result {
   const { mode, epoch } = feature.value;
   if (!text(epoch) || epoch !== anchor.featureEpoch) return held('stale-state');
   if (mode !== 'comparison' && mode !== 'formal' && mode !== 'normal-stop') return held('state-blocked');
-  if (!history || history.value.status === 'unproved') return held('history-unproved');
+  if (history?.value?.status !== 'none' && history?.value?.status !== 'finalized') return held('history-unproved');
   if (!matched(history, expected)) return held('mixed-read-or-target');
   if (!text(anchor.historyCursor) || history.value.cursor !== anchor.historyCursor) return held('stale-history');
 
   const historical = history.value.status === 'finalized' ? history.value.snapshot : null;
-  if (historical && (!text(historical.revision) || !validVersion(historical.version) ||
+  if (history.value.status === 'none' && 'snapshot' in history.value) return held('history-unproved');
+  if (history.value.status === 'finalized' && (!historical || !text(historical.revision) ||
+      !historical.version || !validVersion(historical.version) ||
       !['not-paid', 'paid', 'unverified'].includes(historical.payment))) return held('history-unproved');
 
   if (mode === 'normal-stop') return historical ? preserves(historical, mode) : held('state-blocked');

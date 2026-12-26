@@ -72,6 +72,23 @@ describe('AiImportReviewTable', () => {
     expect(screen.queryByText('AIが確定できなかった項目です')).toBeNull();
   });
 
+  it.each([
+    ['2026-03-08', '02:30', '03:30', true],
+    ['2026-12-31', '23:30', '00:30', true],
+    ['2026-02-29', '12:00', '13:00', false],
+    ['2026-03-08', '12:00', '12:00', false],
+  ] as const)('checks submitted times in JST on %s %s–%s', (date, startAt, endAt, valid) => {
+    render(<AiImportReviewTable
+      rows={[{ ...row, date, startAt, endAt, travelMethod: 'none', travelCostYen: '0' }]}
+      clients={[{ id: 'client-1', name: '利用者' }]} helpers={[{ id: 'helper-1', name: 'スタッフ' }]}
+      formTemplate={[]} onRowChange={vi.fn()} onSaveSelected={vi.fn()} onApproveRow={vi.fn()}
+      workflow="review_submissions" saving={false}
+    />);
+    fireEvent.click(screen.getAllByRole('button', { name: '内容を確認・修正' })[0]);
+    expect(screen.getByRole('button', { name: '内容を確認して承認' })).toHaveProperty('disabled', !valid);
+    if (!valid) expect(screen.getByText(/記録日・開始時刻・終了時刻を修正してください/)).toBeTruthy();
+  });
+
   it('sends a submitted AI record to approval from the review dialog without a draft step', async () => {
     const onApproveRow = vi.fn().mockResolvedValue(true);
     render(<AiImportReviewTable

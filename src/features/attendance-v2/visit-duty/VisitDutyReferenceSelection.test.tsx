@@ -58,6 +58,30 @@ describe('initial visit duty reference time selection, existing authorized view 
    intervals:[{kind:'work',category:'service',startSecond:32401,endSecond:36002}]});
  });
 
+ it('requires fresh whole-day confirmation after changing an interval or the row set',()=>{
+  const submit=vi.fn();
+  render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+  choose(1,1);
+  const complete=screen.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'}) as HTMLInputElement;
+  function checkThenEdit(edit:()=>void){
+   fireEvent.click(complete);
+   expect(complete.checked).toBe(true);
+   edit();
+   expect(complete.checked).toBe(false);
+  }
+  checkThenEdit(()=>fireEvent.change(time(1,'終了'),{target:{value:'10:30:01'}}));
+  checkThenEdit(()=>{
+   fireEvent.mouseDown(screen.getByRole('combobox',{name:'区間 1 の分類'}));
+   fireEvent.click(screen.getByRole('option',{name:'業務としての移動'}));
+  });
+  checkThenEdit(add);
+  checkThenEdit(()=>fireEvent.click(screen.getByRole('button',{name:'区間 2 を削除'})));
+  expect(time(1,'終了').value).toBe('10:30:01');
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  expect(within(screen.getByRole('dialog')).getByText('部分申告・未確認あり')).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+ });
+
  it('does not overwrite, duplicate/overlap or implicitly add inter-visit time; only another explicit reference is selectable',()=>{
   render(<OwnVisitDutyPanel view={view} submit={vi.fn()}/>);
   choose(1,1); add();

@@ -1,3 +1,4 @@
+import { readOwnManualDayReturn } from '../../ownDayReturn';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ManualCorrectionPanel } from '../../../../ManualCorrectionPanel';
@@ -9,12 +10,19 @@ export default async function OwnManualCorrection({ params }: Readonly<{ params:
   const { workDate } = await params;
   const correction = await prepareManualCorrection({ workDate });
   if (!correction) notFound();
-  const { pin, view } = correction;
+  const entry = await readOwnManualDayReturn(workDate, correction.pin.workspace);
+  if (entry.state === 'scope-changed') notFound();
+  // The correction snapshot also pins the original grant, binding and revision.
+  const latest = await prepareManualCorrection({ workDate });
+  if (!latest || latest.pin.workspace !== correction.pin.workspace ||
+      latest.pin.snapshot !== correction.pin.snapshot) notFound();
+  const { pin, view } = latest;
+  const returnHref = entry.state === 'available' ? entry.href : undefined;
   const href = `/app/attendance-v2/me/manual/${workDate}/revision`;
   const back = `/app/attendance-v2/me/corrections?workDate=${workDate}`;
   async function action(input: CorrectionInput) {
     'use server';
     return writeManualCorrection(pin, input);
   }
-  return <ManualCorrectionPanel view={view} action={action} href={href} back={back} backLabel="訂正の日付選択へ戻る" />;
+  return <ManualCorrectionPanel view={view} returnHref={returnHref} action={action} href={href} back={back} backLabel="訂正の日付選択へ戻る" />;
 }

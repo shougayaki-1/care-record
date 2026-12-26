@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PayrollTrialPage, { dynamic } from '@/app/app/attendance-v2/payroll/preview/page';
+import * as hourlyTrial from './hourlyBaseTrial';
 import { readPayrollTrialRouteContext, readPayrollTrialTargets } from './readPayrollTrialRouteContext';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn(), rpc: vi.fn() }));
@@ -62,24 +63,53 @@ describe('actual admin payroll trial URL (#304)', () => {
     fireEvent.click(first);
     expect(first.getAttribute('aria-pressed')).toBe('true');
     const value = () => within(demo).getByRole('status', { name: '架空の試算結果' }).textContent;
-    expect(value()).toContain('架空の実働分：+1,000円');
-    expect(value()).toContain('架空の残り予定分：+200円');
-    expect(value()).toContain('架空の月見込み：+1,200円');
+    expect(value()).toContain('架空の実働分（10時間）差額：+1,000円');
+    expect(value()).toContain('比較元 15,000円 → 変更案 16,000円');
+    expect(value()).toContain('架空の残り予定分（2時間）差額：+200円');
+    expect(value()).toContain('比較元 3,000円 → 変更案 3,200円');
+    expect(value()).toContain('架空の月見込み（12時間）差額：+1,200円');
+    expect(value()).toContain('比較元 18,000円 → 変更案 19,200円');
 
     fireEvent.click(within(demo).getByRole('button', { name: '時給差 +100円・残り予定不明' }));
     expect(first.getAttribute('aria-pressed')).toBe('false');
-    expect(value()).toContain('架空の実働分：+1,000円');
+    expect(value()).toContain('架空の実働分（10時間）差額：+1,000円');
+    expect(value()).not.toContain('19,200円');
+    expect(value()).not.toContain('架空の残り予定分');
     expect(value()).toContain('架空の月見込み：残り予定が不明のため保留');
     expect(value()).not.toContain('+1,200円');
 
     fireEvent.click(within(demo).getByRole('button', { name: '1秒分の円未満' }));
-    expect(value()).toContain('架空の実働分：+1/3600円');
+    expect(value()).toContain('架空の実働分（1秒）差額：+1/3600円');
+    expect(value()).toContain('比較元 1500/3600円 → 変更案 1501/3600円');
+    expect(value()).not.toContain('16,000円');
     expect(value()).not.toContain('+1,000円');
     expect(screen.getByText(/実データに基づく金額は表示しません/)).toBeTruthy();
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('can_attendance_v2_payroll_trial', {
       p_organization_id: office, p_staff_id: staff,
     });
     expect(mocks.auth).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps actuals but holds estimates from a stale schedule separately from an absent schedule', async () => {
+    const calculate = hourlyTrial.calculateHourlyBaseTrial;
+    const spy = vi.spyOn(hourlyTrial, 'calculateHourlyBaseTrial').mockImplementation((source, mode) => {
+      if (!source?.scheduledRemainder) return calculate(source, mode);
+      return calculate({
+        ...source,
+        scheduledRemainder: { ...source.scheduledRemainder, actualRevision: 'old-actual' },
+      }, mode);
+    });
+    try {
+      render(await PayrollTrialPage({ searchParams: Promise.resolve(input) }));
+      fireEvent.click(screen.getByRole('button', { name: '時給差 +100円・残り予定あり' }));
+      const status = screen.getByRole('status', { name: '架空の試算結果' });
+      expect(status.textContent).toContain('差額：+1,000円');
+      expect(status.textContent).toContain('予定の対象・期間・版や内容を確認できないため保留');
+      expect(status.textContent).not.toMatch(/残り予定が不明|19,200円|1,200円/);
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it.each([

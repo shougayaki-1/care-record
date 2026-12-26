@@ -59,6 +59,19 @@ describe('closing page navigation admission',()=>{
     expect(allowed.props.navigation.dayReview.href).toContain('workDate='+day);
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();
   });
+  it('uses only the admitted nonwork case for readback and omits monthly navigation', async () => {
+    mocks.prepare.mockResolvedValue({
+      pin: { ...source.pin, caseId, lane: 'nonwork' },
+      view: { status: 'ready', workDate: day, canReauthenticateWithPassword: true },
+    });
+    const el = await renderCloseCase('nonwork', caseId, { month, checkDay: day });
+    expect(el.props.nonworkReadbackHref).toBe('/app/attendance-v2/admin/closing/nonwork/' + caseId);
+    expect(el.props.navigation).toBeUndefined();
+    expect(mocks.time).not.toHaveBeenCalled();
+    expect(mocks.amount).not.toHaveBeenCalled();
+    expect(mocks.page).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
   it('OFF rejects before secondary probes',async()=>{
     mocks.enabled.mockReturnValue(false);
     await expect(renderCloseCase('month',caseId)).rejects.toThrow('not found');

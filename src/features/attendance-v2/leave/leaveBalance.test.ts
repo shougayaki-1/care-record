@@ -199,3 +199,80 @@ describe('leave balance (#299, only supplied adjudicated evidence)', () => {
       .toMatchObject({ status: 'held', reason: 'unrepresentable_total' });
   });
 });
+
+describe('closed leave ledger carryover (#299)', () => {
+  const next = { ...scope, previousLedgerRevision: 'ledger-1', ledgerRevision: 'ledger-2' };
+  const prior = {
+    ...ready, coverage: { ...ready.coverage, state: 'complete', fromJst: '2027-01-01', throughJst: '2027-02-28' },
+    movements: [use, { ...use }],
+  } satisfies Snapshot;
+  const transfer = {
+    previous: prior, evidenceRef: 'adjudicated-transfer', approvedLots: [{ grantId: 'lot-1', units: 8 }],
+  };
+  const current = {
+    scope: next, coverage: { state: 'complete', fromJst: '2027-03-01', throughJst: '2027-12-31' },
+    carryover: transfer, grants: [], movements: [],
+  } satisfies Snapshot;
+  const debit = {
+    ...use, id: 'use-2', applicationId: 'request-2', effectiveDateJst: '2027-03-01', evidenceRef: 'use-new',
+  };
+  const opening = (value: Snapshot) => balance(value, '2027-03-01', next);
+  const blocked = (value: Snapshot) => {
+    const result = opening(value);
+    expect(result.status).toBe('held');
+    expect(result).not.toHaveProperty('availableUnits');
+    expect(result).not.toHaveProperty('opening');
+  };
+
+  it('transfers only the residual and reconciles a replay, new grant, cancellation and original expiry', () => {
+    const fresh = { ...ready.grants[0], availableFromJst: '2027-03-01', id: 'fresh', evidenceRef: 'new-grant',
+      expiry: { kind: 'no_expiry' } } as const;
+    const input = { ...current, grants: [fresh], movements: [debit, { ...debit }] };
+    expect(opening(input)).toEqual({
+      status: 'calculated', asOfDateJst: '2027-03-01', availableUnits: 16, expiredUnusedUnits: 0,
+      unit: 'half_day', ledgerRevision: 'ledger-2', policyRevision: 'policy-1', appliedMovementIds: ['use-2'],
+      opening: { ledgerRevision: 'ledger-1', evidenceRef: 'adjudicated-transfer', units: 8 },
+    });
+    const restored = { ...input, movements: [...input.movements, { ...cancel, usageId: 'use-2', effectiveDateJst: '2027-03-02' }] };
+    expect(balance(restored, '2027-03-02', next)).toMatchObject({ availableUnits: 18 });
+    expect(balance(restored, '2027-04-01', next)).toMatchObject({ availableUnits: 10, expiredUnusedUnits: 8 });
+    expect(opening(input)).toMatchObject({ availableUnits: 16 });
+    expect(balance(prior)).toMatchObject({ availableUnits: 8 });
+  });
+
+  it('holds missing, partial, inflated, duplicated and stale transfers without leaking a partial number', () => {
+    const { carryover, ...unbacked } = current;
+    blocked(unbacked);
+    for (const change of [
+      { evidenceRef: ' ' }, { approvedLots: [] }, { approvedLots: [{ grantId: 'lot-1', units: 7 }] },
+      { approvedLots: [{ grantId: 'lot-1', units: 10 }] }, { approvedLots: [...carryover.approvedLots, ...carryover.approvedLots] },
+      { approvedLots: [{ grantId: 'wrong', units: 8 }] },
+    ]) blocked({ ...current, carryover: { ...transfer, ...change } });
+    for (const change of [
+      { workerId: 'another' }, { employerId: 'another' }, { leaveKind: 'custom' } as const, { unit: 'minute' } as const,
+      { ledgerRevision: 'revised-close' }, { policyRevision: 'another' }, { leaveTypeId: 'another' },
+    ]) blocked({ ...current, carryover: { ...transfer, previous: { ...prior, scope: { ...scope, ...change } } } });
+    expect(balance(current, '2027-03-01', { ...next, previousLedgerRevision: 'revised-close' }))
+      .toMatchObject({ status: 'held', reason: 'stale_scope' });
+  });
+
+  it('requires complete adjacent periods and never credits a lot that expires at opening JST', () => {
+    for (const throughJst of ['2027-02-27', '2027-03-01']) {
+      blocked({ ...current, carryover: { ...transfer, previous: { ...prior, coverage: { ...prior.coverage, throughJst } } } });
+    }
+    const previous = { ...prior, grants: [{ ...ready.grants[0], expiry: { kind: 'expires', unavailableFromJst: '2027-03-01' } }] } satisfies Snapshot;
+    blocked({ ...current, carryover: { ...transfer, previous } });
+    expect(opening({ ...current, carryover: { ...transfer, previous, approvedLots: [] } }))
+      .toMatchObject({ status: 'calculated', availableUnits: 0, opening: { units: 0 } });
+    blocked({ ...current, carryover: { ...transfer, previous: { ...prior, coverage: { state: 'incomplete' } } } });
+    blocked({ ...current, carryover: { ...transfer, previous: { ...prior, movements: [use, debit] } } });
+  });
+
+  it('prevents reissuing closed grant, movement, and application identities or reversing the previous period', () => {
+    blocked({ ...current, grants: [{ ...ready.grants[0], availableFromJst: '2027-03-01' }] });
+    for (const movement of [
+      { ...debit, id: use.id }, { ...debit, applicationId: use.applicationId },
+      { ...debit, effectiveDateJst: '2027-02-28' }, { ...cancel, effectiveDateJst: '2027-03-02' },
+    ]) expect(balance({ ...current, movements: [movement] }, '2027-03-02', next)).toMatchObject({ status: 'held' });
+  });
+});

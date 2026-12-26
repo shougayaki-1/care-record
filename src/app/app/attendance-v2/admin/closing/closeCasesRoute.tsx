@@ -72,5 +72,8 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
     'use server';
     return confirmCloseCase(pin, previous, form, ports);
   }
-  return <CloseCasePanel lane={lane} view={view} navigation={navigation} action={view.status === 'ready' && view.canReauthenticateWithPassword ? confirm : undefined} />;
+  return <CloseCasePanel lane={lane} view={view} navigation={navigation}
+    nonworkReadbackHref={lane === 'nonwork' && view.status === 'ready' && view.canReauthenticateWithPassword
+      ? '/app/attendance-v2/admin/closing/nonwork/' + pin.caseId : undefined}
+    action={view.status === 'ready' && view.canReauthenticateWithPassword ? confirm : undefined} />;
 }

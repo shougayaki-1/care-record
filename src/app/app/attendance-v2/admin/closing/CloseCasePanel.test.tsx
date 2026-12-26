@@ -39,3 +39,24 @@ describe('the closing state is not proof of this action succeeding',()=>{
     expect(action).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('nonwork case readback', () => {
+  const href = '/app/attendance-v2/admin/closing/nonwork/00000000-0000-4000-8000-000000000001';
+  const nonwork: CloseCaseView = {
+    status: 'ready', workerLabel: '合成職員', officeLabel: '合成事業所', expiresAt: '2099-07-01',
+    workDate: '2026-06-03', kind: 'confirmed-no-work', canReauthenticateWithPassword: true,
+  };
+  it.each(['confirmed', 'unknown'] as const)('offers a GET for the same ticket after %s', async result => {
+    const action = vi.fn(async () => result);
+    render(<CloseCasePanel lane="nonwork" view={nonwork} action={action} nonworkReadbackHref={href} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.change(screen.getByLabelText(/現在のパスワード/), { target: { value: '合成' } });
+    fireEvent.click(screen.getByRole('button', { name: '本人確認して非勤務を記録' }));
+    const link = await screen.findByRole('link', { name: 'この日の非勤務確認を読み直す' });
+    expect(link.getAttribute('href')).toBe(href);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '本人確認して非勤務を記録' })).toBeNull();
+    expect(Boolean(screen.queryByText('この日の非勤務確認を記録しました。'))).toBe(result === 'confirmed');
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+});

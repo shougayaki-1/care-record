@@ -77,3 +77,15 @@ describe('verified actuals day links', () => {
       .toBe('/app/attendance-v2/visit-gap-comparison?month=2026-12&date=2026-12-05');
   });
 });
+
+it('offers only the exact admitted visit day without changing totals or exposing the other day', () => {
+  const link = () => screen.queryByRole('link', { name: 'この日の訪問勤務申告を開く' });
+  const { rerender } = render(<SelfVerifiedActualsView month={month} result={result} visitDutyDate={dateAt(6)} />);
+  expect(link()).toBeNull();
+  rerender(<SelfVerifiedActualsView month={month} result={result} visitDutyDate={dateAt(5)} />);
+  expect(link()?.getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date=2026-12-05');
+  expect(screen.getByText(/確認できた日だけの小計：8時間0分/)).toBeTruthy();
+  rerender(<SelfVerifiedActualsView month={month} result={result} />);
+  expect(link()).toBeNull();
+  expect(screen.queryByText(/当日の申告を確認/)).toBeNull();
+});

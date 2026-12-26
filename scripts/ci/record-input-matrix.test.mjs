@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { summarizeRecordInput } from '../testing/record-input-matrix.mjs';
+
+// Formula-generated numbers for the summarizer only. No product performance data.
+function fixture() {
+  const cells = [];
+  for (const [i, scenario] of ['standard', 'direct', 'allowance_shortfall'].entries()) {
+    for (const [j, device] of ['desktop', 'mobile_emulation'].entries()) {
+      for (const [k, mode] of ['off', 'comparison', 'stopped'].entries()) {
+        cells.push({
+          scenario, device, mode, fixtureHash: String(i + 1).repeat(64), environmentHash: String(j + 4).repeat(64),
+          fixtureVerified: true, modeVerified: true,
+          samples: Array.from({ length: 20 }, (_, index) => ({
+            phase: index === 0 ? 'cold' : 'warm', result: 'ok', retry: false,
+            activations: 3, confirmations: 1, scriptedFieldFills: 5, requiredFields: k ? ['F1', 'F2'] : ['F2', 'F1'],
+            verifiedWrite: true, v2Actions: 0, v2Rpcs: 0, v2Receipts: 0,
+            scriptedInputMs: 20 - index + k, confirmToSuccessMs: 20 - index + k * 5 + j * 100 + i * 1000,
+          })),
+        });
+      }
+    }
+  }
+  return {
+    version: 1, dataset: 'synthetic-local', productCommit: '1'.repeat(40), testCommit: '2'.repeat(40),
+    productTree: '3'.repeat(40), runnerHash: '4'.repeat(64), timezone: 'Asia/Tokyo', cells,
+  };
+}
+
+test('18 distinct conditions, nearest rank incl. first attempt, device-specific OFF deltas and no approval', () => {
+  const input = fixture();
+  const report = summarizeRecordInput(input);
+  assert.equal(report.status, 'descriptive_only');
+  assert.equal(report.cells.length, 18);
+  const [off, on, stopped] = report.cells;
+  assert.deepEqual(off.totals.save, { n: 20, p50Ms: 10, p95Ms: 19 });
+  assert.deepEqual(off.byPhase.cold.save, { n: 1, p50Ms: 20, p95Ms: 20 });
+  assert.equal(off.byPhase.warm.save.n, 19);
+  assert.deepEqual(on.deltaFromOff, { scriptedInputP95Ms: 1, saveP95Ms: 5 });
+  assert.deepEqual(stopped.deltaFromOff, { scriptedInputP95Ms: 2, saveP95Ms: 10 });
+  assert.equal(report.cells.at(-1).totals.save.p95Ms, 2129);
+  assert.deepEqual(report.cells.at(-1).deltaFromOff, stopped.deltaFromOff);
+  assert.deepEqual(input, fixture());
+});
+
+test('holds missing prerequisites and missing cells, refusing reuse of an unverified baseline', () => {
+  const input = fixture();
+  input.cells.length = 2;
+  input.cells[0].fixtureVerified = false;
+  input.cells[1].modeVerified = false;
+  const report = summarizeRecordInput(input);
+  assert.equal(report.status, 'hold');
+  assert.ok(report.cells[0].reasons.includes('fixture_unverified'));
+  assert.deepEqual(report.cells[1].reasons, ['mode_unverified', 'off_unavailable']);
+  assert.equal(report.cells[1].deltaFromOff, null);
+  assert.equal(report.cells.filter(c => c.reasons.includes('missing_cell')).length, 16);
+  assert.equal(report.cells[2].totals.save.p95Ms, null);
+});
+
+test('detects same-count required field substitution and per-attempt differences, even with matching totals', () => {
+  for (const change of [{ requiredFields: ['F2', 'F3'] }, { activations: 4 }, { confirmations: 2 }, { scriptedFieldFills: 6 }]) {
+    const input = fixture();
+    Object.assign(input.cells[1].samples[3], change);
+    if (change.activations) input.cells[1].samples[4].activations = 2;
+    const cell = summarizeRecordInput(input).cells[1];
+    assert.deepEqual(cell.reasons, ['different_inputs_or_operations']);
+    assert.equal(cell.deltaFromOff, null);
+  }
+});
+
+test('isolates OFF work, fixture substitution, trial order, and missing write evidence', () => {
+  for (const field of ['v2Actions', 'v2Rpcs', 'v2Receipts']) {
+    const input = fixture();
+    input.cells[0].samples[0][field] = 1;
+    const { cells } = summarizeRecordInput(input);
+    assert.ok(cells[0].reasons.includes('off_not_idle'));
+    assert.equal(cells[1].deltaFromOff, null);
+  }
+  const input = fixture();
+  input.cells[6].fixtureHash = input.cells[0].fixtureHash;
+  input.cells[11].samples.reverse();
+  input.cells[14].samples[1].verifiedWrite = false;
+  input.cells[16].samples.pop();
+  const { cells } = summarizeRecordInput(input);
+  assert.ok(cells[6].reasons.includes('different_conditions'));
+  assert.ok(cells[11].reasons.includes('different_trial_plan'));
+  assert.ok(cells[14].reasons.includes('write_unverified'));
+  assert.ok(cells[16].reasons.includes('different_trial_plan'));
+});
+
+test('keeps failure, conflict, timeout, unknown and retry counts separate from successful timings', () => {
+  const input = fixture();
+  const samples = input.cells[1].samples;
+  for (const [i, result] of ['failed', 'conflict', 'timeout', 'unknown'].entries()) {
+    Object.assign(samples[i], { result, verifiedWrite: false, confirmToSuccessMs: null, scriptedInputMs: null });
+  }
+  samples[4].retry = true;
+  const cell = summarizeRecordInput(input).cells[1];
+  assert.deepEqual(cell.totals.outcomes, { ok: 16, failed: 1, conflict: 1, timeout: 1, unknown: 1 });
+  assert.equal(cell.totals.retries, 1);
+  assert.equal(cell.totals.save.n, 16);
+  assert.equal(cell.byPhase.cold.save.p95Ms, null);
+  assert.equal(cell.deltaFromOff, null);
+});
+
+test('rejects unknown sources, duplicate cells and invalid fields; CLI never echoes rejected input', () => {
+  const input = fixture();
+  assert.throws(() => summarizeRecordInput({ ...input, dataset: 'production' }));
+  assert.throws(() => summarizeRecordInput({ ...input, cells: [input.cells[0], input.cells[0]] }));
+  for (const change of [{ requiredFields: ['F1', 'F1'] }, { freeText: 'private' }, { confirmToSuccessMs: -1 }]) {
+    const row = { ...input.cells[0].samples[0], ...change };
+    assert.throws(() => summarizeRecordInput({ ...input, cells: [{ ...input.cells[0], samples: [row] }] }));
+  }
+  const path = fileURLToPath(new URL('../testing/record-input-matrix.mjs', import.meta.url));
+  for (const [data, code] of [[input, 0], [{ ...input, cells: [] }, 2], [{ private: 'sensitive' }, 1]]) {
+    const result = spawnSync(process.execPath, [path], { input: JSON.stringify(data), encoding: 'utf8' });
+    assert.equal(result.status, code);
+    assert.doesNotMatch(result.stdout + result.stderr, /sensitive|private|F1/);
+  }
+});

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useActionState, type ReactNode } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
-import type { ConfirmOutcome, PrepareOutcome, View } from './additionalIdentityWeb';
+import type { ConfirmOutcome, PrepareOutcome, StageReceipt, View } from './additionalIdentityWeb';
 
 const stages = { sign: '雇用主側の署名', review: '独立確認' } as const;
 type ConfirmAction = (last: ConfirmOutcome, data: FormData) => Promise<ConfirmOutcome>;
@@ -17,39 +17,62 @@ function Layout({ title, children }: { title: string; children: ReactNode }) {
   </PageLayout>;
 }
 
-function Recorded({ view }: { view: View }) {
-  return <Alert severity="success" role="status">{
+function Recorded({ view, readback = false }: { view: View; readback?: boolean }) {
+  return <Alert severity={readback ? 'info' : 'success'} role="status">
+    {readback && '現在の記録状況です。今回の操作で記録されたかは確認できません。'}{
     view.stage === 'sign' ? '雇用主側の署名は記録済みです。独立確認と本人情報への反映は別の操作です。'
       : view.operation === 'reuse' ? '既存の本人情報を引き継ぐ確認は記録済みです。本人の新規登録や専用権限の付与は行いません。'
         : '独立確認は記録済みです。本人情報の反映は、別の担当者が行います。'
   }</Alert>;
 }
 
-function StageForm({ view, action }: { view: View; action: ConfirmAction }) {
+type ReceiptAction = () => Promise<StageReceipt>;
+
+function StageReadback({ view, read }: { view: View; read: ReceiptAction }) {
+  const [receipt, check, pending] = useActionState<StageReceipt | 'idle', FormData>(async () => {
+    try { return await read(); } catch { return 'unverified'; }
+  }, 'idle');
+  if (receipt === 'recorded') return <Recorded view={view} readback />;
+  return <Stack spacing={1.5}>
+    <Alert severity="warning">
+      {receipt === 'idle'
+        ? '記録結果を確認できません。同じ操作を再送せず、この案件の記録状況を確認してください。'
+        : 'この案件の記録を確認できません。未記録とは限りません。再送せず、保全担当に確認してください。'}
+    </Alert>
+    <Box component="form" action={check}>
+      <AppButton type="submit" variant="outlined" loading={pending} sx={{ minHeight: 44 }}>
+        {stages[view.stage]}の記録状況を確認
+      </AppButton>
+    </Box>
+  </Stack>;
+}
+
+function StageForm({ view, action, read }: { view: View; action: ConfirmAction; read: ReceiptAction }) {
   const [state, submit, pending] = useActionState<ConfirmOutcome, FormData>(async (last, data) => {
     if (last !== 'idle') return last;
     try { return await action(last, data); }
     catch { return 'unknown'; }
   }, 'idle');
   if (state === 'confirmed') return <Recorded view={view} />;
-  if (state === 'unknown') return <Alert severity="warning">
-    記録結果を確認できません。同じ操作を再実行せず、このページを読み直して状態だけ確認してください。
-  </Alert>;
+  if (state === 'unknown') return <StageReadback view={view} read={read} />;
   if (state === 'unavailable') return <Alert severity="warning">
     この操作は利用できません。保全担当に割り当てと有効期限を確認してください。
   </Alert>;
-  return <Box component="form" action={submit} sx={{ minWidth: 0 }}>
-    <Stack spacing={1.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
-      <input type="hidden" name="intent" value="confirm-case" />
-      <AppTextField name="password" label="現在のパスワード" type="password" autoComplete="current-password"
-        required disabled={pending} slotProps={{ htmlInput: { maxLength: 1024 } }} />
-      <AppButton type="submit" loading={pending}>本人確認して{stages[view.stage]}を記録</AppButton>
-    </Stack>
-  </Box>;
+  return <>
+    <StageDetails view={view} />
+    <Box component="form" action={submit} sx={{ minWidth: 0 }}>
+      <Stack spacing={1.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
+        <input type="hidden" name="intent" value="confirm-case" />
+        <AppTextField name="password" label="現在のパスワード" type="password" autoComplete="current-password"
+          required disabled={pending} slotProps={{ htmlInput: { maxLength: 1024 } }} />
+        <AppButton type="submit" loading={pending}>本人確認して{stages[view.stage]}を記録</AppButton>
+      </Stack>
+    </Box>
+  </>;
 }
 
-export function IdentityStagePanel({ view, confirmAction }: { view: View; confirmAction?: ConfirmAction }) {
-  return <Layout title="勤怠V2：追加職員の本人確認">
+function StageDetails({ view }: { view: View }) {
+  return (
     <SectionCard><Stack spacing={2}>
       <Typography variant="h6" component="h2">{stages[view.stage]}</Typography>
       <Typography variant="body2" color="text.secondary">
@@ -72,9 +95,20 @@ export function IdentityStagePanel({ view, confirmAction }: { view: View; confir
       </Box>
       <Typography variant="body2" color="text.secondary">この画面は署名・確認の記録に限られます。勤怠や給与、専用権限は変更しません。</Typography>
     </Stack></SectionCard>
-    {view.state === 'confirmed' ? <Recorded view={view} />
-      : confirmAction ? <StageForm view={view} action={confirmAction} />
-        : <Alert severity="info">このアカウントではパスワードによる本人確認を行えません。内容の確認のみ行えます。</Alert>}
+  );
+}
+
+export function IdentityStagePanel({ view, confirmAction, readReceiptAction }: {
+  view: View; confirmAction?: ConfirmAction; readReceiptAction?: ReceiptAction;
+}) {
+  return <Layout title="勤怠V2：追加職員の本人確認">
+    {view.state === 'ready' && confirmAction && readReceiptAction
+      ? <StageForm view={view} action={confirmAction} read={readReceiptAction} />
+      : <>
+        <StageDetails view={view} />
+        {view.state === 'confirmed' ? <Recorded view={view} />
+          : <Alert severity="info">このアカウントではパスワードによる本人確認を行えません。内容の確認のみ行えます。</Alert>}
+      </>}
   </Layout>;
 }
 

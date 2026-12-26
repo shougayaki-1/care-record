@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualInitialReviewView } from './ManualInitialReviewView';
 import type { InitialReviewDisplay, ReviewOutcome } from './reviewPresentation';
@@ -31,4 +31,37 @@ describe('manual initial review completion', () => {
       await waitFor(() => expect(document.activeElement).toBe(alert));
     },
   );
+});
+
+describe('manual review interval evidence', () => {
+  const split: InitialReviewDisplay = {
+    ...record, workDate: '2026-12-31', workedSeconds: 12599,
+    intervals: [
+      { kind: 'work', from: '20:00:00', until: '21:00:00' },
+      { kind: 'break', from: '21:00:00', until: '21:15:01' },
+      { kind: 'work', from: '21:15:01', until: '22:00:00' },
+      { kind: 'break', from: '22:00:00', until: '22:15:00' },
+      { kind: 'work', from: '22:15:00', until: '24:00:00' },
+    ],
+  };
+  it.each(['この勤務を承認', '差し戻す'])('keeps exact split breaks and the midnight boundary in %s', async name => {
+    const submit = vi.fn();
+    render(<ManualInitialReviewView record={split} submit={submit} readbackHref={readback}/>);
+    fireEvent.click(screen.getByRole('button', { name }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(split.workDate)).toBeTruthy();
+    expect(dialog.getByText(/提出された勤務時間：3時間29分59秒/)).toBeTruthy();
+    expect(dialog.getByText(/休憩区間の合計：0時間30分1秒/)).toBeTruthy();
+    expect(dialog.getAllByRole('listitem')).toHaveLength(5);
+    expect(dialog.getByText(/休憩：21:00:00 ～ 21:15:01/)).toBeTruthy();
+    expect(dialog.getByText(/勤務：22:15:00 ～ 24:00:00/)).toBeTruthy();
+    expect(dialog.getByText(/翌日0時/)).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('does not infer that an unrecorded break lasted zero seconds', () => {
+    render(<ManualInitialReviewView record={record} submit={vi.fn()} readbackHref={readback}/>);
+    expect(screen.getByText(/休憩区間の申告はありません/)).toBeTruthy();
+    expect(screen.queryByText(/休憩区間の合計|翌日0時/)).toBeNull();
+  });
 });

@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { EntryScopes } from './EntryScopes';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
@@ -59,15 +59,6 @@ function DecisionStageText({state,selectedLabel}:Readonly<{state:DecisionPhases;
     現在の担当一覧（先頭ページ）で確認した段階：{labels.join('／')}
   </Typography>:null;
 }
-type RootStageProps=Readonly<{title:string;description:string;children:ReactNode}>;
-function RootStage({title,description,children}:RootStageProps) {
-  return <Stack component="section" aria-label={title} spacing={1.5}>
-    <Typography component="h2" variant="h6">{title}</Typography>
-    <Typography color="text.secondary" variant="body2">{description}</Typography>
-    {children}
-  </Stack>;
-}
-
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const legacyReads = Promise.all([
@@ -100,8 +91,10 @@ export default async function AttendanceV2EntryPage() {
     <PageLayout>
       <PageBody maxWidth={760}>
         <PageHeader title="勤怠V2" description="現在選択している作業先で確認できた担当権限に応じ、目的別の入口を表示します。表示されない業務の状態や権限はここでは判断できません。" />
-        <Stack spacing={3}>
-          {ownStage && <RootStage title="本人の勤怠" description="自分の記録・申請・確認を、現在の専用権限の範囲で開きます。">
+        <EntryScopes stages={[
+          ownStage ? { title: '本人の勤怠', description: manualDay.state === 'choose' && ownCorrection
+            ? '初めて提出する日は「自分の勤務入力」、提出済みの勤務を直す日は「自分の勤怠の訂正」を選んでください。'
+            : '自分の勤務について、確認したい内容に合う入口を選んでください。', content: <>
           {entry.kind === 'available' && entry.selfCurrent && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">自分の勤怠・申請</Typography>
@@ -156,8 +149,8 @@ export default async function AttendanceV2EntryPage() {
               <Typography color="text.secondary" variant="body2">比較結果の表示はまだ利用できません。</Typography>
             </PageSection>
           )}
-          </RootStage>}
-          {reviewStage && <RootStage title="審査・締め" description="対応を待つ担当案件、日別の提出確認、締めの確認を分けて開きます。審査と確定は別の処理です。">
+          </> } : null,
+          reviewStage ? { title: '審査・締め', description: '審査担当の方は、対象の日付と案件を確認してから操作してください。審査と確定は別の処理です。', content: <>
           {revisionMonth && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">勤怠の締め解除・締め直し</Typography>
@@ -189,8 +182,8 @@ export default async function AttendanceV2EntryPage() {
               <AppButton href={INITIAL_REVIEW_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>日別の提出確認・審査を開く</AppButton>
             </PageSection>
           )}
-          </RootStage>}
-          {calculationStage && <RootStage title="算定根拠・給与の検証" description="通常勤務の時間算定、支給額候補、給与契約の検証はそれぞれ別の確認です。ここでは給与の確定・出力・支払は行いません。">
+          </> } : null,
+          calculationStage ? { title: '算定根拠・給与の検証', description: '通常勤務の時間算定、支給額候補、給与契約の検証はそれぞれ別の確認です。ここでは給与の確定・出力・支払は行いません。', content: <>
           {section11.calculationCandidate&&<PageSection component="section">
             <Typography component="h3" variant="subtitle1">通常勤務の算定候補</Typography>
             <Typography color="text.secondary">現在の専用閲覧権限で確認できる締め版の算定根拠を開きます。正式な給与確定・支払、仮条件の比較とは別です。</Typography>
@@ -208,13 +201,13 @@ export default async function AttendanceV2EntryPage() {
               <AppButton href={`${ORDINARY_PAYROLL_TASK_PATH}?month=${payrollMonth}`} sx={{ minHeight:{ xs:44,sm:40 } }}>給与検証の担当案件を開く</AppButton>
             </PageSection>
           )}
-          </RootStage>}
-          {section11.allocationClaims&&<RootStage title="訪問・距離・実費の根拠" description="現在の専用権限の範囲で本人提出、独立確認または確認済み根拠を開きます。給与額の確定・支払とは別です。">
+          </> } : null,
+          section11.allocationClaims ? { title: '訪問・距離・実費の根拠', description: '現在の専用権限の範囲で本人提出、独立確認または確認済み根拠を開きます。給与額の確定・支払とは別です。', content: <>
             <PageSection component="section">
               <AppButton href={ALLOCATION_CLAIM_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>訪問・距離・実費の担当案件を開く</AppButton>
             </PageSection>
-          </RootStage>}
-          {preparationStage && <RootStage title="設定・勤務の準備" description="担当する設定や予定を個別に確認します。入口の表示だけでは設定完了や確定を意味しません。">
+          </> } : null,
+          preparationStage ? { title: '設定・勤務の準備', description: '設定担当の方は、作業先と対象期間を確認してから、担当する設定や予定を開いてください。入口の表示だけでは設定完了や確定を意味しません。', content: <>
           {ordinaryApproval && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">勤怠の権限・設定の確認</Typography>
@@ -297,13 +290,13 @@ export default async function AttendanceV2EntryPage() {
               <AppButton href={`${SCHEDULE_WORKBENCH}?day=${scheduleDay}`} sx={{ minHeight:{ xs:44,sm:40 } }}>勤務予定を管理する</AppButton>
             </PageSection>
           )}
-          </RootStage>}
-          {section11.allocationValuePolicies&&<RootStage title="変動項目の単価・実費規程" description="現在の変動項目専用保護原本と担当権限の範囲で根拠を提案・独立確認します。給与・支払の確定ではありません。">
+          </> } : null,
+          section11.allocationValuePolicies ? { title: '変動項目の単価・実費規程', description: '現在の変動項目専用保護原本と担当権限の範囲で根拠を提案・独立確認します。給与・支払の確定ではありません。', content: <>
             <PageSection component="section">
               <AppButton href={ALLOCATION_VALUE_POLICY_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>変動項目の単価根拠を開く</AppButton>
             </PageSection>
-          </RootStage>}
-          {comparisonStage && <RootStage title="設定の比較" description="読み取り専用の比較です。確認できない項目があっても、独立した他の入口の可否を示すものではありません。">
+          </> } : null,
+          comparisonStage ? { title: '設定の比較', description: '読み取り専用の比較です。確認できない項目があっても、独立した他の入口の可否を示すものではありません。', content: <>
           {entry.kind === 'available' && entry.settings === 'available' && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">設定照会（比較用）</Typography>
@@ -318,8 +311,8 @@ export default async function AttendanceV2EntryPage() {
               <AppButton href="/app/attendance-v2" variant="text" sx={{ minHeight:{ xs:44,sm:40 } }}>表示を再確認する</AppButton>
             </PageSection>
           )}
-          </RootStage>}
-        </Stack>
+          </> } : null,
+        ]} />
       </PageBody>
     </PageLayout>
   );

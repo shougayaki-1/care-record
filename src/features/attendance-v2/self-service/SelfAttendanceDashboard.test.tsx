@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { SelfAttendanceDashboard, type SelfAttendanceView } from './SelfAttendanceDashboard';
@@ -102,5 +102,43 @@ describe('SelfAttendanceDashboard (typed, synthetic presentation only)', () => {
 
     rendered.rerender(<SelfAttendanceDashboard view={{ state: 'unavailable' }} />);
     expect(screen.queryByText('勤怠訂正：承認済み')).toBeNull();
+  });
+});
+
+describe('returned leave follow-up', () => {
+  const returned = { kind: 'leave', status: 'returned', submittedAt: snapshot } as const;
+  const mixed = { ...ready, applications: [
+    { ...returned, key: 'none', responseDueAt: null },
+    { ...returned, key: 'other', kind: 'correction', responseDueAt: null },
+    { ...returned, key: 'later', responseDueAt: '2027-02-02T01:00:00Z' },
+    { ...returned, key: 'earlier', responseDueAt: '2027-02-02T09:30:00+09:00' },
+    { key: 'pending', kind: 'leave', status: 'pending', submittedAt: snapshot },
+  ] } satisfies SelfAttendanceView;
+  const choose = () => fireEvent.click(screen.getByRole('button', { name: '差戻しの休暇（3件）' }));
+
+  it('shows returned leave by absolute deadline, keeps unset deadlines and restores original order', () => {
+    render(<SelfAttendanceDashboard view={mixed} />);
+    const items = () => screen.getAllByRole('listitem').map(item => item.textContent);
+    const all = items();
+    expect(all).toHaveLength(5);
+    choose();
+    expect(items()).toEqual([all[3], all[2], all[0]]);
+    expect(items()[0]).toContain('2027/02/02 9:30');
+    expect(items()[2]).toContain('対応期限：未設定');
+    expect(screen.getByRole('status').textContent).toContain('担当者に期限も確認');
+    fireEvent.click(screen.getByRole('button', { name: 'すべての申請' }));
+    expect(items()).toEqual(all);
+  });
+
+  it('resets on a fresh snapshot and removes controls when there is no returned leave or access', () => {
+    const { rerender } = render(<SelfAttendanceDashboard view={mixed} />);
+    choose();
+    rerender(<SelfAttendanceDashboard view={{ ...mixed, snapshotAt: '2027-02-01T03:00:00Z' }} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    rerender(<SelfAttendanceDashboard view={{ ...ready, applications: [mixed.applications[1], mixed.applications[4]] }} />);
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    rerender(<SelfAttendanceDashboard view={{ state: 'unavailable' }} />);
+    expect(screen.queryByRole('listitem')).toBeNull();
   });
 });

@@ -19,8 +19,9 @@ export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onErr
   const key = `${organizationId ?? ''}:${queryKey}`;
   const generation = useRef(0);
   const [snapshot, setSnapshot] = useState<{ key: string; data: T; loading: boolean; error: unknown }>({ key: '', data: empty, loading: true, error: null });
-  const refresh = useCallback(async () => {
-    if (!organizationId) return;
+  // Some callers must not unlock an operation unless this exact refresh succeeded.
+  const refreshWithResult = useCallback(async () => {
+    if (!organizationId) return { status: 'superseded' } as const;
     const request = ++generation.current;
     setSnapshot((previous) => ({
       key, data: previous.key === key ? previous.data : empty, loading: true,
@@ -28,7 +29,9 @@ export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onErr
     }));
     try {
       const data = await load();
-      if (request === generation.current) setSnapshot({ key, data, loading: false, error: null });
+      if (request !== generation.current) return { status: 'superseded' } as const;
+      setSnapshot({ key, data, loading: false, error: null });
+      return { status: 'loaded' } as const;
     } catch (error) {
       if (request === generation.current) {
         setSnapshot((previous) => ({
@@ -36,10 +39,13 @@ export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onErr
           error: !retainErrorUntilSuccess?.(error) && previous.key === key && retainErrorUntilSuccess?.(previous.error) ? previous.error : error,
         }));
         onError(error);
+        return { status: 'failed', error } as const;
       }
+      return { status: 'superseded' } as const;
     }
   }, [organizationId, key, empty, load, onError, retainErrorUntilSuccess]);
 
+  const refresh = useCallback(async () => { await refreshWithResult(); }, [refreshWithResult]);
   const cancel = useCallback(() => { ++generation.current; }, []);
 
   useEffect(() => {
@@ -61,5 +67,5 @@ export function useRecordQuery<T>({ organizationId, queryKey, load, empty, onErr
     };
   }, [organizationId, refresh, refreshInterval, cancel]);
 
-  return { error: snapshot.key === key ? snapshot.error : null, data: snapshot.key === key ? snapshot.data : empty, loading: !organizationId || snapshot.key !== key || snapshot.loading, refresh };
+  return { error: snapshot.key === key ? snapshot.error : null, data: snapshot.key === key ? snapshot.data : empty, loading: !organizationId || snapshot.key !== key || snapshot.loading, refresh, refreshWithResult };
 }
