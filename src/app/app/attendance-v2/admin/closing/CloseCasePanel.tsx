@@ -20,7 +20,6 @@ export function CloseCasePanel({ lane, view, navigation, action }: Readonly<Prop
     if (previous !== 'idle' || !action) return previous;
     try { return await action(previous, form); } catch { return 'unknown'; }
   }, 'idle');
-  const done = view.status === 'confirmed' || view.status === 'finalized' || outcome === 'confirmed';
   return (
     <PageLayout>
       <InnerPageHeader title={lane === 'nonwork' ? '勤怠V2：非勤務の確認' : '勤怠V2：月次集計・締め'} titleComponent="h1" />
@@ -61,7 +60,9 @@ export function CloseCasePanel({ lane, view, navigation, action }: Readonly<Prop
                 </Stack>}
               </>}
             </>}
-            {done ? <Alert severity="success" role="status">{lane === 'nonwork' ? 'この日の非勤務確認を記録しました。' : '対象月の勤怠締めを記録しました。'}</Alert>
+            {outcome === 'confirmed' ? <Alert severity="success" role="status">{lane === 'nonwork' ? 'この日の非勤務確認を記録しました。' : '対象月の勤怠締めを記録しました。'}</Alert>
+              : view.status === 'finalized' ? <Alert severity="info" role="status">対象月は締め済みです。今回の操作による確定かは確認できません。</Alert>
+              : view.status === 'confirmed' ? <Alert severity="info" role="status">この日の非勤務確認は記録済みです。今回の操作による記録かは確認できません。</Alert>
               : outcome === 'unknown' ? <Alert severity="warning">結果を確認できません。同じ操作を再送せず、ページを読み直して記録の状態を確認してください。</Alert>
               : outcome === 'unavailable' || view.status === 'held' ? <Alert severity="warning">現在この確認は行えません。内容と有効期限を保全担当に確認してください。</Alert>
               : view.status === 'incomplete' ? <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
