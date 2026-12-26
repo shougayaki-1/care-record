@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-330-statistics-csv-cells": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
@@ -65,6 +64,7 @@
       "dots/issue-510-normal-payroll-setup": false,
       "dots/issue-509-ordinary-identity-inbox": false,
       "dots/v1-534-client-settings-list-return": false,
+      "codex/issue-330-statistics-csv-cells": false,
       "dots/issue-330-require-statistics-month": false,
       "dots/wf09-wf10-v1-backup-notifications": false,
       "dots/v1-534-statistics-record-return": false,
