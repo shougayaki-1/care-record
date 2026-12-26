@@ -37,6 +37,7 @@ export const PendingSubmission: Story = {
     await userEvent.click(confirm);
     await expect(await screen.findByRole('status')).toHaveTextContent('未承認として提出しました');
     await expect(screen.queryByRole('button', { name: '入力内容を確認' })).not.toBeInTheDocument();
+    await expect(screen.getByRole('link', { name: '現在の提出状況を確認' })).toHaveFocus();
   },
 };
 
@@ -46,5 +47,21 @@ export const NoWritableDay: Story = {
     const screen = within(canvasElement);
     await expect(screen.getByText(/この日の入力は提出できません/)).toBeVisible();
     await expect(screen.queryByRole('button', { name: '入力内容を確認' })).not.toBeInTheDocument();
+  },
+};
+
+export const InvalidIntervalNavigation: Story = {
+  args: { workDate: day, readbackHref, state: 'ready', submitAction: submit },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    const first = screen.getByLabelText(/^1：勤務の開始/);
+    await userEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
+    await expect(first).toHaveFocus();
+    await expect(first).toHaveAttribute('aria-invalid', 'true');
+    await expect(first).toHaveAttribute('aria-describedby', screen.getByRole('alert').id);
+    await userEvent.click(screen.getByRole('button', { name: '勤務区間を追加' }));
+    await expect(screen.getByLabelText(/^2：勤務の開始/)).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'この区間を削除（2：勤務）' }));
+    await expect(first).toHaveFocus();
   },
 };
