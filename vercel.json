@@ -275,6 +275,7 @@
       "dots/issue-282-provenance-read-feedback": false,
       "dots/integrate-care-record-v1-phase1-20261222": false,
       "dots/issue-285-v2-self-read-boundary": false,
+      "codex/issue-288-intervals-readback": false,
       "dots/issue-288-v2-self-month-read": false,
       "dots/issue-288-v2-self-month-source-safe": false,
       "dots/issue-306-native-self-attendance-clean": false,
