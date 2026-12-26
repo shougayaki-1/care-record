@@ -1,6 +1,6 @@
 import type {Metadata} from 'next';
 import {notFound} from 'next/navigation';
-import {AppButton,PageBody,PageHeader,PageLayout,PageSection} from '@/components/ui';
+import {AppButton,DateTimeField,PageBody,PageHeader,PageLayout,PageSection} from '@/components/ui';
 import {Alert,Stack,Typography} from '@/components/ui/mui';
 import {RULE_HISTORY_PATH,parseHistoryQuery,parsePositive,readRuleHistoryScopes,readRuleHistoryList,readRuleHistoryVersion,type HistoryQuery,type RuleHistoryDetail} from './ruleHistoryWeb';
 import {ruleHistoryPorts} from './ruleHistoryPorts';
@@ -59,10 +59,13 @@ export default async function RuleHistoryPage({searchParams}:Readonly<{searchPar
     <form action={RULE_HISTORY_PATH} method="GET">
      <Stack spacing={1}>
       <input type="hidden" name="grant" value={query.grantVersion}/>
-      <label>対象開始日 <input name="from" type="date" required min={r.data.scopeFrom} max={r.data.scopeUntil} defaultValue={query.from}/></label>
-      <label>対象終了日（前日まで） <input name="until" type="date" required min={r.data.scopeFrom} max={r.data.scopeUntil} defaultValue={query.until}/></label>
-      <label>当時の確認記録を調べる日時（日本時間・任意） <input name="asOf" type="datetime-local" defaultValue={typeof q.asOf==='string'?q.asOf:''}/></label>
-      <AppButton type="submit">対象期間の版を確認する</AppButton>
+      <DateTimeField kind="date" label="対象開始日" name="from" required defaultValue={query.from}
+       slotProps={{htmlInput:{min:r.data.scopeFrom,max:r.data.scopeUntil}}}/>
+      <DateTimeField kind="date" label="対象終了日（前日まで）" name="until" required defaultValue={query.until}
+       slotProps={{htmlInput:{min:r.data.scopeFrom,max:r.data.scopeUntil}}}/>
+      <DateTimeField kind="datetime-local" label="確認記録の対象日時" name="asOf"
+       helperText="当時の確認記録を調べる日時（日本時間・任意）" defaultValue={typeof q.asOf==='string'?q.asOf:''}/>
+      <AppButton type="submit" intent="secondary" variant="outlined">対象期間の版を確認する</AppButton>
      </Stack>
     </form>
     <Alert severity={state==='applied'?'success':state==='held'?'warning':'info'}>{historical?'選択日時に確定済みだった版：':'現在の対象期間の採用状態：'}
@@ -75,10 +78,10 @@ export default async function RuleHistoryPage({searchParams}:Readonly<{searchPar
     <Typography>{v.effectiveFrom} から {v.effectiveUntil} の前日まで</Typography>
     <Typography variant="body2">確定日時：{fmt.format(new Date(v.confirmedAt))}</Typography>
     <Typography>{v.current?'現在の採用版':v.publishedHead?'確定記録・現在の採用要件は未確認':'過去の確定版'}{historical&&v.selectedAtAsOf?'／指定日時の採用候補':''}</Typography>
-    <AppButton href={versionLink(query.grantVersion,v.version)}>この版の確認内容を開く</AppButton>
+    <AppButton intent="secondary" variant="outlined" href={versionLink(query.grantVersion,v.version)}>この版の確認内容を開く</AppButton>
    </Stack></PageSection>)}
-   {r.data.next!==null&&<AppButton href={listLink(query,r.data.next)}>次の版へ</AppButton>}
-   {query.after!==null&&<AppButton href={listLink(query)}>最初の版へ</AppButton>}
+   {r.data.next!==null&&<AppButton intent="secondary" variant="outlined" href={listLink(query,r.data.next)}>次の版へ</AppButton>}
+   {query.after!==null&&<AppButton intent="secondary" variant="outlined" href={listLink(query)}>最初の版へ</AppButton>}
   </>;
  }else{
   const after=q.after===undefined?null:parsePositive(q.after);if(after===undefined)notFound();
@@ -87,13 +90,13 @@ export default async function RuleHistoryPage({searchParams}:Readonly<{searchPar
    {r.data.scopes.map(s=><PageSection key={s.grantVersion}><Stack spacing={1}>
     <Typography component="h2" variant="subtitle1">{s.workerLabel}／{s.officeLabel}</Typography>
     <Typography>閲覧可能期間：{s.from} から {s.until} の前日まで</Typography>
-    <AppButton href={listLink({grantVersion:s.grantVersion,from:s.from,until:s.until,asOf:null,after:null})}>職員の規則版を確認する</AppButton>
+    <AppButton intent="secondary" variant="outlined" href={listLink({grantVersion:s.grantVersion,from:s.from,until:s.until,asOf:null,after:null})}>職員の規則版を確認する</AppButton>
    </Stack></PageSection>)}
-   {r.data.next!==null&&<AppButton href={RULE_HISTORY_PATH+'?after='+r.data.next}>次の閲覧範囲へ</AppButton>}{after!==null&&<AppButton href={RULE_HISTORY_PATH}>最初の閲覧範囲へ</AppButton>}</>;
+   {r.data.next!==null&&<AppButton intent="secondary" variant="outlined" href={RULE_HISTORY_PATH+'?after='+r.data.next}>次の閲覧範囲へ</AppButton>}{after!==null&&<AppButton intent="secondary" variant="text" href={RULE_HISTORY_PATH}>最初の閲覧範囲へ</AppButton>}</>;
  }
  if(!ruleHistoryPorts.permitted())notFound();
  return <PageLayout><PageBody maxWidth={820}><PageHeader title="勤務規則版の確認履歴" description="現在の専用閲覧権限の範囲で、確定した規則版と過去の根拠を確認します。"/><Stack spacing={2}>
- {body}<AppButton variant="outlined" href={RULE_HISTORY_PATH}>閲覧範囲一覧へ戻る</AppButton>
- <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
+ {body}<AppButton intent="secondary" variant="outlined" href={RULE_HISTORY_PATH}>閲覧範囲一覧へ戻る</AppButton>
+ <AppButton intent="secondary" variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
