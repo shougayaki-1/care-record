@@ -117,9 +117,8 @@ describe('export controller', () => {
       data: expect.objectContaining({ note: `Body ${id}` }),
     })));
     if (zip) {
-      expect(state.zip.mock.calls[0][0].map((entry: { fileName: string }) => entry.fileName)).toEqual([
-        expect.stringContaining('Client A_Service A_'), expect.stringContaining('Client A_Service C_'), expect.stringContaining('Client B_Service B_'),
-      ]);
+      expect(state.zip.mock.calls[0][0]).toEqual(output.map((data: unknown) => ({ data })));
+      expect(state.zip.mock.calls[0][1]).toBeInstanceOf(Date);
     } else expect(state.download).toHaveBeenCalledOnce();
   });
 
