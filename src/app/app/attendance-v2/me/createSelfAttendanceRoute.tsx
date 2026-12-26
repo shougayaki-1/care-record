@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { readSelfAttendancePage, type SelfAttendancePageReads } from './readSelfAttendancePage';
 import { SelfAttendancePageView } from './SelfAttendancePageView';
 import { OwnLeavePageView, projectOwnLeaveView } from './OwnLeavePageView';
+import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 
 type SearchParams = Readonly<Record<string, string | string[] | undefined>>;
 
@@ -26,6 +27,6 @@ export function createSelfAttendanceRoute(reads: SelfAttendancePageReads) {
     }
     const page = await readSelfAttendancePage(month, new Date(), reads, sourceDate);
     if (page.state === 'unavailable') notFound();
-    return <SelfAttendancePageView page={page} />;
+    return <SelfAttendancePageView page={page} refreshSourceDate={resolveSelfAttendanceSourceDay(sourceDate, page.month.period)} />;
   };
 }
