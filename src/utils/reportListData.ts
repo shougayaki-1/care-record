@@ -114,6 +114,26 @@ export async function revalidateSelectedReports(filters: ReportListFilters, pinn
   }
 }
 
+/** Read the original selected IDs, without the status filter that a successful
+ * transition may have changed. All other filters and existing RLS stay pinned.
+ * Missing rows cannot prove that the transition completed. Do not return data
+ * beyond the exact originally selected IDs. */
+export async function readTransitionStates(filters: ReportListFilters, ids: readonly string[], signal?: AbortSignal) {
+  if (!ids.length || ids.length > REPORT_MUTATION_LIMIT || new Set(ids).size !== ids.length) throw reportListChanged();
+  const states: Record<'pending' | 'approved' | 'remanded', number> = { pending: 0, approved: 0, remanded: 0 };
+  for (let start = 0; start < ids.length; start += REPORT_PAGE_SIZE) {
+    signal?.throwIfAborted();
+    const batch = ids.slice(start, start + REPORT_PAGE_SIZE);
+    const { reports } = await readReports(reportsQuery({ ...filters, onlyPending: false, filterStatus: 'all' }).in('id', batch), filters.organizationId, 0, batch.length, signal);
+    if (reports.length !== batch.length || !reports.every(row => batch.includes(row.id))) return null;
+    for (const row of reports) {
+      if (row.status !== 'pending' && row.status !== 'approved' && row.status !== 'remanded') return null;
+      states[row.status]++;
+    }
+  }
+  return states;
+}
+
 function sameReportVersion(a: Report, b: Report): boolean {
   return a.id === b.id && a.updated_at === b.updated_at && a.status === b.status;
 }

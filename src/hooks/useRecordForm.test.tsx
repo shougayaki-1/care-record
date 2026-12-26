@@ -1161,7 +1161,7 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     testState.confirm.mockResolvedValue(true);
-    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '操作できません' } })
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '操作できません' } })
       .mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
     await act(async () => { await result.current[handler](); });
     expect(testState.router.push).not.toHaveBeenCalled();
@@ -1184,7 +1184,7 @@ describe('useRecordForm', () => {
     await act(async () => { testState.reports.get(reportId)!.resolve(report(reportId, '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
     testState.confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
-    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '操作できません' } })
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '操作できません' } })
       .mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
     await act(async () => { await result.current[handler](); });
     expect(transitionReports).not.toHaveBeenCalled();
@@ -1198,4 +1198,34 @@ describe('useRecordForm', () => {
     expect(takeStatisticsRecordReturn(origin, token)).toBe('2026-07');
     expect(takeStatisticsRecordReturn(origin, token)).toBeNull();
   });
+  it.each(['handleApprove', 'handleRemand'] as const)('blocks %s after an ambiguous response until the current record is read', async handler => {
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+    await act(async () => { await result.current[handler](); });
+    expect(result.current.transitionBlocked).toBe(true);
+    expect(result.current.actionError).toContain('再送せず');
+    await act(async () => { await result.current[handler](); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+    expect(testState.router.push).not.toHaveBeenCalled();
+    await act(async () => { result.current.readTransitionState(); });
+    await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
+    expect(testState.requestedReports.filter(id => id === 'report-a').length).toBeGreaterThan(1);
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it.each(['FORBIDDEN', 'SESSION_EXPIRED'] as const)('does not retry an explicit %s transition refusal', async code => {
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockResolvedValueOnce({ ok: false, error: { code, message: '操作できません' } });
+    await act(async () => { await result.current.handleApprove(); });
+    expect(result.current.transitionBlocked).toBe(true);
+    await act(async () => { await result.current.handleApprove(); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
 });

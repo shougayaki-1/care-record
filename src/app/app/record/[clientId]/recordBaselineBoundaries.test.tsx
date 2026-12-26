@@ -22,6 +22,8 @@ const fixture = vi.hoisted(() => ({
   confirm: vi.fn(),
   toast: vi.fn(),
   save: vi.fn(),
+  transition: vi.fn(),
+  status: "draft",
   suggestShifts: vi.fn(),
   provenance: vi.fn(),
   provenanceEq: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock('@/app/actions/reports', () => ({
   saveReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: { revision: 1 } }),
   discardReportAutosave: vi.fn().mockResolvedValue({ ok: true, data: {} }),
   saveReport: fixture.save,
+  transitionReports: fixture.transition,
 }));
 vi.mock('@/app/actions/reportShifts', () => ({
   getLinkedShifts: vi.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -64,7 +67,7 @@ vi.mock('@/lib/supabase', () => ({
         staffs: [{ id: 'staff-fixture', name: '合成担当者', user_id: 'user-fixture' }],
         service_types: [], staff_roles: [], assignments: [],
         reports: {
-          id: 'record-fixture', status: 'draft', current_version: 2,
+          id: 'record-fixture', status: fixture.status, current_version: 2,
           start_at: START_UTC, end_at: STANDARD_END_UTC,
         },
         report_values: { data: {
@@ -94,6 +97,7 @@ import RecordPage from './page';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.status = "draft";
   fixture.confirm.mockResolvedValue(true);
   fixture.provenance.mockReset().mockResolvedValue({ data: null, error: null });
   fixture.save.mockResolvedValue({
@@ -207,5 +211,25 @@ describe('AI provenance is an optional record notice', () => {
     await waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('記録を送信しました', 'success'));
     expect(fixture.confirm).toHaveBeenCalledTimes(1);
     expect(fixture.save).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('approval response recovery on the record form', () => {
+  it('hides stale form actions after a lost approval response and shows a fresh approved record without re-sending', async () => {
+    fixture.status = 'pending';
+    fixture.transition.mockRejectedValueOnce(new Error('response lost'));
+    render(<RecordPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+    await screen.findByText(/同じ操作を再送せず/);
+    expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '変更を保存' })).toBeNull();
+    fixture.status = 'approved';
+    fireEvent.click(screen.getByRole('button', { name: '現在の記録を確認' }));
+    await screen.findByText(/最新の記録を読み込みました/);
+    expect(screen.getByRole('button', { name: '承認取消' })).toBeTruthy();
+    expect(fixture.transition).toHaveBeenCalledOnce();
+    expect(fixture.router.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '元の一覧へ戻る' }));
+    expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
   });
 });

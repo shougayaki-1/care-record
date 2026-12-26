@@ -10,6 +10,7 @@ import type { RecordListRow } from '@/components/record/RecordListTable';
 const state = vi.hoisted(() => ({
   loadPage: vi.fn(),
   loadCount: vi.fn(),
+  readTransition: vi.fn(),
   loadAll: vi.fn(), revalidate: vi.fn(),
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
@@ -40,7 +41,7 @@ vi.mock('@/utils/recordFeedUpdates', () => ({
 }));
 vi.mock('@/utils/reportListData', async (original) => ({
   ...await original<typeof import('@/utils/reportListData')>(),
-  loadReportPage: state.loadPage, loadReportAiCount: state.loadCount, loadReportManifest: state.loadAll, revalidateSelectedReports: state.revalidate,
+  loadReportPage: state.loadPage, loadReportAiCount: state.loadCount, loadReportManifest: state.loadAll, revalidateSelectedReports: state.revalidate, readTransitionStates: state.readTransition,
 }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
@@ -203,6 +204,20 @@ describe('report pagination integration', () => {
     expect(screen.queryByText('1 件選択中')).toBeNull();
     expect(state.revalidate).not.toHaveBeenCalled();
     expect(state.transition).not.toHaveBeenCalled();
+  });
+
+  it('does not replay an ambiguous bulk transition, reads exact selected IDs and refreshes the same list', async () => {
+    await start();
+    state.transition.mockRejectedValueOnce(new Error('lost response'));
+    state.readTransition.mockResolvedValueOnce({ pending: 0, approved: 1, remanded: 0 });
+    click('report-1'); click('一括承認');
+    await screen.findByText(/同じ操作を再送せず/);
+    expect(screen.queryByRole('button', { name: '一括承認' })).toBeNull();
+    click('現在の状態を確認');
+    await screen.findByText(/承認済み 1 件/);
+    expect(state.readTransition).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org' }), ['report-1'], expect.anything());
+    expect(state.transition).toHaveBeenCalledOnce();
+    await screen.findByRole('button', { name: 'report-1' });
   });
 
 });

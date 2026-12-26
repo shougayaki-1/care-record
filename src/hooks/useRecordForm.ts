@@ -27,6 +27,9 @@ import { useRecordAutosave, type RecordAutosaveValues } from './recordForm/useRe
 import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
 import { useRecordInitialization } from './recordForm/useRecordInitialization';
+import { completeReportListReturn } from '@/utils/reportListRecordReturn';
+import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { needsTransitionReadback, transitionAccessBlocked } from '@/utils/reportTransitionRecovery';
 import { useRecordActions } from './recordForm/useRecordActions';
 import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
 import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
@@ -375,6 +378,26 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
   });
 
+  const [transitionRead, setTransitionRead] = useState<{ scope: string; generation: number; cause: unknown } | null>(null);
+  const transitionUnknown = needsTransitionReadback(actionErrorCause);
+  const transitionReadComplete = transitionUnknown && transitionRead?.scope === recordScopeKey && transitionRead.cause === actionErrorCause &&
+    readyLoad?.scope === recordScopeKey && readyLoad.generation !== transitionRead.generation &&
+    !loading && loadError == null;
+  const transitionBlocked = (transitionUnknown && !transitionReadComplete) || transitionAccessBlocked(actionErrorCause);
+  const readTransitionState = () => {
+    if (!readyLoad || loading || isRunning()) return;
+    setTransitionRead({ scope: recordScopeKey, generation: readyLoad.generation, cause: actionErrorCause });
+    retryLoad();
+  };
+  // Do not clear the indication of an unknown result just because a new
+  // render ran. Only the explicit readback with a new successful load unlocks.
+  const returnFromReadback = () => {
+    if (!transitionReadComplete || !currentOrg || !currentReportId) return;
+    const scope = userId ? { userId, organizationId: currentOrg.id, clientId: clientId as string, reportId: currentReportId, draftKey } : null;
+    const path = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
+    router.push(path ?? '/app/reports');
+  };
+
   const linkPreviewKey = !loading && currentReportId && readyLoad
     ? JSON.stringify([recordScopeKey, currentReportId, readyLoad.generation, linksReload])
     : null;
@@ -461,7 +484,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   } = useRecordActions({
     currentOrg, userId, clientId: clientId as string, shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
-    externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave,
+    externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, transitionBlocked,
   });
 
   const handlePartChange = async (part: 'part1' | 'part2') => {
@@ -721,6 +744,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
     aiFilledFields, isSpanningMonth, selectedPart, originalShiftTimes,
     currentReportId, currentStatus, isDirty, openCloseDialog, loading, errors, submitting, actionError, actionErrorCause,
+    transitionBlocked, transitionReadComplete, readTransitionState, returnFromReadback,
     shiftSuggestions, linkedShifts, linkedShiftsPreview, linkedLoadError, retryLinkedShifts, dismissedSuggestions, shiftSegments, selectedSegmentId,
     setShiftSuggestions, setLinkedShifts, setSelectedSegmentId, dismissShiftSuggestion,
     setActualServiceTypeId, setActualStaffs, setStartDateTime, setEndDateTime,
