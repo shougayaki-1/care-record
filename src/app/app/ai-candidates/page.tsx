@@ -14,7 +14,7 @@ import { approveAiCandidate } from '@/app/actions/aiCandidates';
 import { DEFAULT_TEMPLATE, type FormItem } from '@/constants/formTemplates';
 import { AiImportReviewTable, type ReviewRow } from '@/components/ui/AiImportReviewTable';
 import { RawExtractionResponseSchema } from '@/lib/ai/mcpCandidateSchema';
-import { normalizeExtraction } from '@/lib/ai/normalizeExtraction';
+import { prepareSubmittedCandidate, selectSubmittedClient, visibleReviewRow, type SubmittedRow } from './submittedCandidate';
 import { checkManagementPermission } from '@/utils/permissions';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
@@ -35,9 +35,16 @@ const CANDIDATE_LIST_LIMIT = 100;
 export default function AiCandidatesPage() {
   const { currentOrg } = useWorkspace();
   const canReview = Boolean(currentOrg && checkManagementPermission(currentOrg.effectivePermissions, 'reports'));
+  return <CandidateList key={JSON.stringify([currentOrg?.id, canReview])} currentOrg={currentOrg} canReview={canReview} />;
+}
+
+function CandidateList({ currentOrg, canReview }: {
+  currentOrg: ReturnType<typeof useWorkspace>['currentOrg'];
+  canReview: boolean;
+}) {
   const { pending: saving, error: actionError, errorCause: actionErrorCause, run, isRunning } = useAsyncRecordAction(currentOrg?.id);
   const confirm = useConfirm();
-  const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [rows, setRows] = useState<SubmittedRow[]>([]);
   const [limitReachedOrgId, setLimitReachedOrgId] = useState<string | null>(null);
   const limitReached = Boolean(currentOrg && limitReachedOrgId === currentOrg.id);
   const [clients, setClients] = useState<NamedId[]>([]);
@@ -109,8 +116,8 @@ export default function AiCandidatesPage() {
         .map((item) => [item.client_id, item.schema as FormItem[]]));
       setClients(clientRows);
       setHelpers(helperRows);
-      setTemplatesByClient(templates);
-      const nextRows: ReviewRow[] = ((candidateResult.data ?? []) as Candidate[]).map((candidate, index) => {
+      setTemplatesByClient(Object.fromEntries(clientRows.map(({ id }) => [id, templates[id] ?? DEFAULT_TEMPLATE])));
+      const nextRows: SubmittedRow[] = ((candidateResult.data ?? []) as Candidate[]).map((candidate, index) => {
         const parsed = RawExtractionResponseSchema.safeParse({ records: [candidate.payload] });
         if (!parsed.success) {
           return {
@@ -121,18 +128,14 @@ export default function AiCandidatesPage() {
           };
         }
         const raw = parsed.data.records[0];
-        const namedClient = clientRows.find((client) => client.name.normalize('NFKC').replace(/\s+/g, '') === raw.meta.client_name?.normalize('NFKC').replace(/\s+/g, ''));
-        const result = normalizeExtraction(raw, namedClient ? templates[namedClient.id] ?? DEFAULT_TEMPLATE : DEFAULT_TEMPLATE, clientRows, helperRows);
-        const matchedClient = clientRows.find((client) => client.id === result.meta.client_id_candidate)
-          ?? clientRows.find((client) => client.name.normalize('NFKC').replace(/\s+/g, '') === result.meta.client_name?.normalize('NFKC').replace(/\s+/g, ''));
-        const matchedHelper = helperRows.find((helper) => result.meta.helper_id_candidates.includes(helper.id))
-          ?? helperRows.find((helper) => result.meta.helper_names.some((name) => helper.name.normalize('NFKC').replace(/\s+/g, '') === name.normalize('NFKC').replace(/\s+/g, '')));
+        const { result, clientId, helperId } = prepareSubmittedCandidate(raw, clientRows, helperRows, templates);
         return {
           id: candidate.id, fileIndex: index, fileName: candidate.source_file_name || 'AIチャットのPDF',
           fileType: '', previewUrl: null, fileCount: 1, sourceKind: 'ai_chat', result,
           date: result.meta.date ?? '', startAt: result.meta.start_at ?? '', endAt: result.meta.end_at ?? '',
           travelTime: result.meta.travel_time_hours == null ? '' : String(result.meta.travel_time_hours),
-          clientId: matchedClient?.id ?? null, helperId: matchedHelper?.id ?? null, status: 'pending' as const,
+          clientId, helperId, status: 'pending' as const,
+          source: canReview ? { raw, drafts: new Map() } : undefined,
         };
       });
       setRows(nextRows);
@@ -146,7 +149,7 @@ export default function AiCandidatesPage() {
     };
     void load().catch(() => publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。'));
     return () => { active = false; };
-  }, [currentOrg, loadAttempt]);
+  }, [currentOrg, loadAttempt, canReview]);
 
   const handleRowChange = useCallback((id: string, changes: Partial<ReviewRow>) => {
     if (isRunning()) return;
@@ -165,10 +168,11 @@ export default function AiCandidatesPage() {
     }
     setRows((previous) => previous.map((row) => {
       if (row.id !== id) return row;
+      if (changes.clientId !== undefined) return selectSubmittedClient(row, changes.clientId, clients, helpers, templatesByClient);
       const contentChanged = Object.keys(changes).some((key) => key !== 'status');
       return { ...row, ...changes, saveError: undefined, ...(contentChanged ? { status: 'pending' as const } : {}) };
     }));
-  }, [canReview, confirm, currentOrg, isRunning, run]);
+  }, [canReview, confirm, currentOrg, isRunning, run, clients, helpers, templatesByClient]);
 
   const handleApproveRow = useCallback(async (id: string): Promise<boolean> => {
     if (!currentOrg || !canReview) return false;
@@ -251,10 +255,10 @@ export default function AiCandidatesPage() {
           <Alert severity="info">{rows.length > 0 ? `AIから送信済みの記録が ${rows.length}件${limitReached ? '以上' : ''}あります。管理者の確認をお待ちください。` : 'この事業所には確認待ちのAI送信がありません。'}</Alert>
         ) : (
           <AiImportReviewTable
-            rows={rows}
+            rows={rows.map(visibleReviewRow)}
             clients={clients}
             helpers={helpers}
-            formTemplate={DEFAULT_TEMPLATE}
+            formTemplate={[]}
             templatesByClient={templatesByClient}
             onRowChange={handleRowChange}
             onSaveSelected={async () => {}}
