@@ -16,8 +16,18 @@ const time = new Intl.DateTimeFormat('ja-JP', {
 });
 
 type ReferenceView = Extract<ManagerComparisonPageView, { status: 'anonymous-comparison' }>['referenceComparison'];
-type Measure = ReferenceView['startedWeek'];
+type Measure = ReferenceView['startedWeek']['daily'];
 const labels = { startedWeek: '候補A：始業週', calendarWeek: '候補B：暦週分割' } as const;
+const lanes = ['startedWeek', 'calendarWeek'] as const;
+const candidateParts = [
+  ['daily', '日次超過（D）'],
+  ['additionalWeekly', '追加週次（U）'],
+] as const;
+const referenceParts = [
+  ['independentWeekly', '独立週次（W）'],
+  ['dailyWeeklyIntersection', '日次と独立週次の重複'],
+  ['dailyWeeklyUnion', '日次と独立週次の和集合'],
+] as const;
 
 function duration(seconds: number): string {
   const hours = Math.floor(seconds / 3_600);
@@ -44,6 +54,36 @@ function MeasureIntervals({ title, measure }: { title: string; measure: Measure 
   );
 }
 
+function Breakdown({ reference, kind }: Readonly<{ reference: ReferenceView; kind: 'candidate' | 'reference' }>) {
+  const isCandidate = kind === 'candidate';
+  const parts = isCandidate ? candidateParts : referenceParts;
+  const title = isCandidate ? '候補の内訳' : '参考値（候補には加算しません）';
+  return (
+    <Stack component="section" aria-label={title} spacing={1}>
+      <Typography component="h4" variant="subtitle1">{title}</Typography>
+      {!isCandidate && <Typography variant="body2">独立週次は日次超過を含めて週の時間を数えた結果です。和集合は双方の重複を一度だけ数えます。</Typography>}
+      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}>
+        {lanes.map(lane => (
+          <Box key={lane} component="section" aria-label={labels[lane] + (isCandidate ? 'の内訳' : 'の参考値')}
+            sx={{ minWidth: 0, overflowWrap: 'anywhere', borderTop: 1, borderColor: 'divider', pt: 1 }}>
+            <Typography component="h5" variant="subtitle2">{labels[lane]}</Typography>
+            <Box component="dl" sx={{ m: 0 }}>
+              {parts.map(([field, label]) => (
+                <Box key={field} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 1, py: 0.5 }}>
+                  <Typography component="dt" variant="body2">{label}</Typography>
+                  <Typography component="dd" variant="body2" sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    {duration(reference[lane][field].seconds)}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Stack>
+  );
+}
+
 function LegacyReference({ reference }: Readonly<{ reference: ReferenceView }>) {
   const { v1 } = reference;
   return (
@@ -58,7 +98,7 @@ function LegacyReference({ reference }: Readonly<{ reference: ReferenceView }>) 
           ? `従来集計の観測値（参考）：${duration(v1.observation.seconds)}`
           : '従来集計の観測値は未取得です。0分や一致とはみなしません。'}
       </Typography>
-      {(['startedWeek', 'calendarWeek'] as const).map(lane => (
+      {lanes.map(lane => (
         <Typography key={lane} variant="body2">
           {labels[lane]}：{duration(reference[lane].seconds)}
           {v1.status === 'reference-only' &&
@@ -68,12 +108,23 @@ function LegacyReference({ reference }: Readonly<{ reference: ReferenceView }>) 
       {v1.status === 'reference-only' && (v1.relation.startedWeek === 'different' || v1.relation.calendarWeek === 'different') && (
         <Typography variant="body2">合計が同じでも対象区間が異なることがあります。この照合だけでは差の原因を確定できません。</Typography>
       )}
-      <Box component="details">
-        <Box component="summary" sx={{ cursor: 'pointer' }}>対象区間を確認（日本時間）</Box>
+      <Breakdown reference={reference} kind="candidate" />
+      <Breakdown reference={reference} kind="reference" />
+      <Box component="details" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        <Box component="summary" sx={{ cursor: 'pointer', py: 1.5 }}>対象区間を確認（日本時間）</Box>
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           {v1.status === 'reference-only' && <MeasureIntervals title="従来集計の観測区間（参考）" measure={v1.observation} />}
-          <MeasureIntervals title={labels.startedWeek} measure={reference.startedWeek} />
-          <MeasureIntervals title={labels.calendarWeek} measure={reference.calendarWeek} />
+          {lanes.map(lane => (
+            <Stack key={lane} spacing={1}>
+              <MeasureIntervals title={labels[lane]} measure={reference[lane]} />
+              {candidateParts.map(([field, label]) => (
+                <MeasureIntervals key={field} title={labels[lane] + 'の' + label} measure={reference[lane][field]} />
+              ))}
+              {referenceParts.map(([field, label]) => (
+                <MeasureIntervals key={field} title={labels[lane] + 'の参考値・' + label} measure={reference[lane][field]} />
+              ))}
+            </Stack>
+          ))}
         </Stack>
       </Box>
     </Stack>
