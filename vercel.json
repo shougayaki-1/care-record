@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-309-card-evidence": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
@@ -107,6 +106,7 @@
       "dots/issue-303-approved-allocation-trace": false,
       "dots/issue-301-gross-pay-components": false,
       "dots/issue-299-leave-balance": false,
+      "codex/issue-309-card-evidence": false,
       "dots/issue-309-shared-terminal-manual": false,
       "dots/issue-298-neutral-punch-review": false,
       "dots/issue-297-offline-punch-reconciliation": false,
