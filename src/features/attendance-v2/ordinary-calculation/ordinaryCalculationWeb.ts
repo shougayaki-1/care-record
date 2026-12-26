@@ -27,6 +27,11 @@ export async function listOrdinaryCalculationCases(){
   return result&&ordinaryCalculationEnabled()?result.cases:null;
 }
 export async function readOrdinaryCalculationCase(caseId:string){return reader.read(caseId);}
+// Server-only admission receipt for cross-screen navigation.
+export async function readOrdinaryCalculationReceipt(caseId:string){
+  const result=await reader.readReceipt(caseId);
+  return result&&ordinaryCalculationEnabled()&&result.deadline>Date.now()?result:null;
+}
 export async function readOrdinaryCalculationEntry(){
   const result=await reader.list();
   if(!result?.cases.length||!ordinaryCalculationEnabled()||result.deadline<=Date.now())return null;

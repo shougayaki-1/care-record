@@ -21,6 +21,16 @@ describe('actual ordinary candidate reading gates',()=>{
     expect(await r.read(caseId)).toEqual({status:'held',reason:'calendar',periodStart:base.periodStart,periodEndExclusive:base.periodEndExclusive});
     expect(p.read).toHaveBeenCalledTimes(2);
   });
+  it('provides a server-only exact admission receipt without exposing native frame pins',async()=>{
+    const p=ports(),r=ordinaryCalculationReader(p);
+    expect(await r.readReceipt(caseId)).toMatchObject({
+      view:{status:'held',reason:'calendar',periodStart:base.periodStart,periodEndExclusive:base.periodEndExclusive},
+      workspace:expect.stringMatching(/^[0-9a-f]{64}$/),deadline:Date.parse(base.expiresAt),
+    });
+    expect(p.read).toHaveBeenCalledTimes(2);
+    p.read.mockResolvedValueOnce({...held,caseId:workspace.actorId});
+    expect(await r.readReceipt(caseId)).toBeNull();
+  });
   it('drops changed authoritative pin or final workspace',async()=>{
     const p=ports();p.read.mockResolvedValueOnce(held).mockResolvedValueOnce({...held,framePin:'b'.repeat(64)});
     expect(await ordinaryCalculationReader(p).read(caseId)).toBeNull();
