@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-291-remand-guidance": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
@@ -30,6 +29,7 @@
       "dots/ux-quality-baseline-20261226": false,
       "dots/issue-609-v1-transition-readback": false,
       "dots/issue-285-ui-entry-purpose-20261226": false,
+      "codex/issue-291-remand-guidance": false,
       "dots/issue-291-manual-entry-accessibility-20261226": false,
       "dots/ui-w1-u12-rule-history-20261226": false,
       "dots/ux-u03-close-continuity-20261226": false,
