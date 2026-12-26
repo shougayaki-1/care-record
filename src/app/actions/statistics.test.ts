@@ -13,10 +13,19 @@ const mocks = vi.hoisted(() => ({
   scope: vi.fn(),
   filter: vi.fn(),
   dataFor: vi.fn<(table: string) => unknown[]>(),
+  countFor: vi.fn<(table: string, length: number) => number | null>(),
+  missingBody: vi.fn<(table: string) => boolean>(),
+  errorFor: vi.fn<(table: string) => { message: string } | null>(),
   from: vi.fn((table: string) => {
     let selected = '';
+    let exact = false;
     const query = {
-      select: (fields: string) => { selected = fields; mocks.select(table, fields); return query; },
+      select: (fields: string, options?: { count: string }) => {
+        selected = fields;
+        exact = options?.count === 'exact';
+        mocks.select(table, fields);
+        return query;
+      },
       eq: (column: string, value: string) => { mocks.scope(table, column, value); return query; },
       neq: () => query,
       is: (name: string, value: unknown) => { mocks.filter(table, 'is', name, value); return query; },
@@ -24,16 +33,17 @@ const mocks = vi.hoisted(() => ({
       gte: (name: string, value: string) => { mocks.filter(table, 'gte', name, value); return query; },
       lte: (name: string, value: string) => { mocks.filter(table, 'lte', name, value); return query; },
       order: (name: string, options?: unknown) => { mocks.filter(table, 'order', name, options); return query; },
-      then: (resolve: (data: { data: unknown[]; error: null }) => unknown) => {
+      then: (resolve: (data: { data: unknown[] | null; count: number | null; error: { message: string } | null }) => unknown) => {
         const data = mocks.dataFor(table);
         // Exercise the real internal-work Action and model its scalar/nested
         // projection; other fixtures model the database response directly.
         const columns = selected.split(',').map(key => key.trim().replace(/^staffs\(name\)$/, 'staffs'));
         return resolve({
-          data: table === 'internal_work_records'
+          count: exact ? mocks.countFor(table, data.length) : null,
+          data: mocks.missingBody(table) ? null : table === 'internal_work_records'
             ? data.map(row => Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([key]) => columns.includes(key))))
             : data,
-          error: null,
+          error: mocks.errorFor(table),
         });
       },
     };
@@ -51,8 +61,59 @@ import { getStatisticsData } from './statistics';
 const load = () => readActionResult(getStatisticsData('fixture-org', '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z'));
 const selectedReports = () => mocks.select.mock.calls.find(([table]) => table === 'reports')?.[1];
 
-beforeEach(() => { vi.clearAllMocks(); mocks.dataFor.mockReturnValue([]); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.dataFor.mockReturnValue([]);
+  mocks.countFor.mockImplementation((_table, length) => length);
+  mocks.missingBody.mockReturnValue(false);
+  mocks.errorFor.mockReturnValue(null);
+});
 afterEach(() => { vi.unstubAllEnvs(); });
+
+describe('monthly statistics completeness', () => {
+  const tables = ['internal_work_records', 'labor_premium_types', 'reports', 'shifts'];
+  const incomplete = {
+    code: 'VALIDATION_ERROR',
+    message: '統計の対象をすべて取得できませんでした。集計とCSVの出力を保留しています。',
+  };
+
+  it('accepts a verified empty result with four scoped reads and no additional count requests', async () => {
+    expect(await load()).toMatchObject({ reports: [], shiftsWithLinks: [], internalWorkRecords: [], premiumTypes: [] });
+    expect(mocks.from.mock.calls.map(([table]) => table).sort()).toEqual(tables);
+    expect(mocks.countFor.mock.calls.map(([table]) => table).sort()).toEqual(tables);
+  });
+
+  it.each(tables)('withholds all results for an incomplete %s response', async table => {
+    mocks.countFor.mockImplementation((name, length) => name === table ? length + 1 : length);
+    await expect(load()).rejects.toMatchObject(incomplete);
+    mocks.countFor.mockImplementation((name, length) => name === table ? null : length);
+    await expect(load()).rejects.toMatchObject(incomplete);
+    mocks.countFor.mockImplementation((_name, length) => length);
+    mocks.missingBody.mockImplementation(name => name === table);
+    await expect(load()).rejects.toMatchObject(incomplete);
+  });
+
+  it.each(tables)('prioritizes the sanitized %s error over a missing count', async table => {
+    mocks.errorFor.mockImplementation(name => name === table ? { message: 'synthetic-private-detail' } : null);
+    mocks.countFor.mockImplementation((name, length) => name === table ? null : length);
+    await expect(load()).rejects.toMatchObject({
+      code: 'UNEXPECTED_ERROR', message: expect.not.stringContaining('synthetic-private-detail'),
+    });
+  });
+
+  it('distinguishes a complete result at the configured local cap from a truncated one', async () => {
+    const work = Array.from({ length: 1000 }, (_, i) => ({
+      id: 'work-' + i, title: '合成内勤', staff_id: 'staff', staffs: { name: '合成職員' },
+      start_at: '2026-12-04T01:00:00Z', end_at: '2026-12-04T02:00:00Z', work_hours: 1, status: 'approved',
+    }));
+    mocks.dataFor.mockImplementation(table => table === 'internal_work_records' ? work : []);
+    expect((await load()).internalWorkRecords).toEqual(work);
+    for (const total of [1001, 999]) {
+      mocks.countFor.mockImplementation((name, length) => name === 'internal_work_records' ? total : length);
+      await expect(load()).rejects.toMatchObject(incomplete);
+    }
+  });
+});
 
 describe('staff ID statistics preview read boundary', () => {
   it.each([undefined, 'false', 'TRUE'])('preserves the legacy query/shape without an exact server opt-in (%s)', async value => {
