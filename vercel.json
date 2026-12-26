@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-314-feed-approval-unknown-20261226": false,
       "dots/integrate-ui-audit-wave6-20261226": false,
       "codex/issue-314-ambiguous-names": false,
       "codex/issue-309-card-evidence": false,
