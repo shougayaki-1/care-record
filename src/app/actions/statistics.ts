@@ -6,6 +6,7 @@ import { withActionResult } from '@/utils/errors';
 import { requireActionResult, sanitizeDbError } from '@/utils/errors';
 import { assertOrgPermission, createSessionClient } from '@/utils/supabase/auth';
 import { listInternalWorkRecordsForStatistics } from '@/app/actions/internalWork';
+import { requireCompleteStatisticsRows } from '@/lib/statistics/requireCompleteStatisticsRows';
 import { projectStatisticsReport } from '@/utils/statisticsSource';
 
 export type StatisticsData = Awaited<ReturnType<typeof loadStatisticsData>>;
@@ -29,7 +30,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
   const staffIdentityPreviewEnabled = process.env.CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED === 'true';
   const reportStaffFields = staffIdentityPreviewEnabled ? 'id, name' : 'name';
 
-  const [{ data: shiftsWithLinks, error: shiftsError }, { data: reports, error: reportsError }, { data: premiumTypes, error: premiumTypesError }, internalWorkRecords] = await Promise.all([
+  const [shifts, reports, premiumTypes, internalWorkRecords] = await Promise.all([
     sessionClient
       .from('shifts')
       .select(`
@@ -43,7 +44,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
           shift_segment_staffs(staff_id, staff:staffs(name)),
           reports(id, start_at, end_at, status, segment_id, actual_service_type_id, deleted_at, ${values}, actual_service_type:service_types(name), report_actual_staffs(staff:staffs(id,name)))
         )
-      `)
+      `, { count: 'exact' })
       .eq('organization_id', organizationId)
       .neq('status', 'cancelled')
       .is('deleted_at', null)
@@ -59,7 +60,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
         actual_service_type:service_types(name),
         report_actual_staffs(staff:staffs(${reportStaffFields})),
         report_shifts (shift_id)
-      `)
+      `, { count: 'exact' })
       .eq('clients.organization_id', organizationId)
       .is('deleted_at', null)
       .in('status', ['pending', 'approved', 'remanded'])
@@ -67,22 +68,25 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
       .lte('start_at', endAt),
     sessionClient
       .from('labor_premium_types')
-      .select('*')
+      .select('*', { count: 'exact' })
       .eq('organization_id', organizationId)
       .eq('is_enabled', true)
       .order('display_order'),
     requireActionResult(listInternalWorkRecordsForStatistics(organizationId, startAt, endAt)),
   ]);
 
-  if (shiftsError) throw sanitizeDbError(shiftsError, 'action.statistics.shifts');
-  if (reportsError) throw sanitizeDbError(reportsError, 'action.statistics.reports');
-  if (premiumTypesError) throw sanitizeDbError(premiumTypesError, 'action.statistics.premiumTypes');
+  if (shifts.error) throw sanitizeDbError(shifts.error, 'action.statistics.shifts');
+  if (reports.error) throw sanitizeDbError(reports.error, 'action.statistics.reports');
+  if (premiumTypes.error) throw sanitizeDbError(premiumTypes.error, 'action.statistics.premiumTypes');
 
+  const reportRows = requireCompleteStatisticsRows(reports.data, reports.count);
+  const shiftsWithLinks = requireCompleteStatisticsRows(shifts.data, shifts.count);
+  const premiumRows = requireCompleteStatisticsRows(premiumTypes.data, premiumTypes.count);
   return {
-    reports: (reports ?? []).map(projectStatisticsReport),
+    reports: reportRows.map(projectStatisticsReport),
     // Send the same shift graph once. Its root and nested relations drive the
     // planned and variance views without new queries or changed row filters.
-    shiftsWithLinks: (shiftsWithLinks ?? []).map(shift => ({
+    shiftsWithLinks: shiftsWithLinks.map(shift => ({
       ...shift,
       report_shifts: shift.report_shifts.map(link => ({
         ...link,
@@ -94,7 +98,7 @@ async function loadStatisticsData(organizationId: string, startAt: string, endAt
       })),
     })),
     internalWorkRecords,
-    premiumTypes: premiumTypes ?? [],
+    premiumTypes: premiumRows,
     ...(staffIdentityPreviewEnabled && { staffIdentityPreviewEnabled: true as const }),
   };
 }

@@ -101,6 +101,28 @@ describe('statistics error recovery without stale rows', () => {
     await waitFor(() => expect(csvButton().disabled).toBe(false));
   });
 
+  it('does not export an old month or a partial result when a read is truncated', async () => {
+    const message = '統計の対象をすべて取得できませんでした。集計とCSVの出力を保留しています。';
+    fixture.read.mockResolvedValueOnce(view('2026-12', '前月の合成利用者'))
+      .mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message } })
+      .mockResolvedValueOnce(view('2027-01', '再取得後の合成利用者'));
+    render(<StatisticsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: '利用者別' }));
+    await screen.findAllByText('前月の合成利用者');
+    chooseMonth('2027-01');
+    expect((await screen.findByRole('alert')).textContent).toContain(message);
+    expect(screen.queryAllByText('前月の合成利用者')).toHaveLength(0);
+    expect(csvButton().disabled).toBe(true);
+    fireEvent.click(csvButton());
+    expect(fixture.download).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    await screen.findAllByText('再取得後の合成利用者');
+    expect(fixture.read.mock.calls[2]).toEqual(fixture.read.mock.calls[1]);
+    expect(csvButton().disabled).toBe(false);
+    fireEvent.click(csvButton());
+    expect(fixture.download).toHaveBeenCalledTimes(1);
+  });
+
   it('drops an old workspace retry while the newly-selected workspace is loading', async () => {
     let resolveOld!: (value: Reply) => void;
     let resolveCurrent!: (value: Reply) => void;

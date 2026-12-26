@@ -22,7 +22,7 @@ export type OwnVisitReferencePorts = Pick<SelfVerifiedActualsPorts, 'permitted' 
     }>) => Promise<unknown>;
   }>;
 
-type DutyComparison = Readonly<{ workSeconds: number; outsideVisitSeconds: number }>;
+type DutyComparison = Readonly<{ workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
 export type OwnVisitReferencePage = Readonly<{
   month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null;
 }>;
@@ -54,7 +54,7 @@ async function compareDuty(
     if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !ports.permitted()) return null;
     const workSeconds = current.intervals.reduce((total, interval) =>
       interval.kind === 'work' ? total + interval.endSecond - interval.startSecond : total, 0);
-    return { workSeconds, outsideVisitSeconds: workSeconds - view.documentedSeconds };
+    return { workSeconds, outsideVisitSeconds: workSeconds - view.documentedSeconds, canSubmit: latest.data.submitGrant !== null };
   } catch {
     // A failed optional comparison is never evidence of zero work.
     return null;

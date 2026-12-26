@@ -6,6 +6,7 @@ import {
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
+import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
 
 const currentPath = '/app/attendance-v2/me/actuals';
 
@@ -71,6 +72,7 @@ export function SelfVerifiedActualsView({
               </AppButton>
             </Stack>
           </SectionCard>
+          <ObservedWorkRunsPanel result={result} />
           {selected && (
             <SectionCard component="section" aria-labelledby="verified-actuals-selected-title">
               <Stack spacing={1.5}>

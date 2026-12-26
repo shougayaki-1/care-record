@@ -9,6 +9,8 @@ type FormItem = {
     options?: string;
     required?: boolean;
     hasDetail?: boolean;
+    detailMode?: 'conditional' | 'always';
+    detailLabel?: string;
 };
 
 type ReportValue = string | number | boolean | string[] | null | undefined;
@@ -264,7 +266,7 @@ const KeyValue = ({ label, value }: { label: string, value: string | number | nu
     <View style={styles.itemRow}>
         <View style={styles.valueRow}>
             <Text style={styles.label}>{label}: </Text>
-            <Text style={styles.valueText}>{value || '-'}</Text>
+            <Text style={styles.valueText}>{value === '' || value == null ? '-' : String(value)}</Text>
         </View>
     </View>
 );
@@ -274,11 +276,11 @@ const Tags = ({ label, options, values }: { label: string, options: string[], va
     <View style={styles.itemRow}>
         <Text style={styles.label}>{label}:</Text>
         <View style={styles.tagContainer}>
-            {options.map((opt, i) => {
-                const isSelected = values.includes(opt.trim());
+            {options.map(option => option.trim()).filter(Boolean).map((opt, i) => {
+                const isSelected = values.includes(opt);
                 return (
                     <View key={i} style={[styles.tag, isSelected ? styles.tagActive : styles.tagInactive]}>
-                        <Text>{opt.trim()}</Text>
+                        <Text>{opt}</Text>
                     </View>
                 );
             })}
@@ -323,23 +325,34 @@ export const ServiceRecordDocument = ({ reports }: { reports: PdfReportData[] })
                         <Text style={styles.sectionHeader}>{section.title}</Text>
                         <View style={styles.sectionContent}>
                             {section.items.map((item, i) => {
+                                const value = getValue(item.id);
+                                const checked = value === true || value === 'true';
+                                const choices = ['multicheckbox', 'radio', 'select'].includes(item.type);
+                                let answer: React.ReactNode;
                                 if (item.type === 'checkbox') {
-                                    return <CheckBox key={i} label={item.label} checked={!!data[item.id]} />;
+                                    answer = <CheckBox label={item.label} checked={checked} />;
+                                } else if (['text', 'number', 'time'].includes(item.type)) {
+                                    answer = <KeyValue label={item.label} value={typeof value === 'number' || typeof value === 'string' ? value : null} />;
+                                } else if (choices) {
+                                    answer = <Tags label={item.label} options={item.options?.split(',') ?? []} values={getList(item.id)} />;
+                                } else {
+                                    return null;
                                 }
-                                if (['text', 'number', 'time'].includes(item.type)) {
-                                    return <KeyValue key={i} label={item.label} value={getValue(item.id) as string | number | null | undefined} />;
-                                }
-                                if (['multicheckbox', 'radio', 'select'].includes(item.type)) {
-                                    return (
-                                        <Tags
-                                            key={i}
-                                            label={item.label}
-                                            options={item.options ? item.options.split(',') : []}
-                                            values={getList(item.id)}
-                                        />
-                                    );
-                                }
-                                return null;
+
+                                // Match the input's visible detail field, ignoring stale hidden answers.
+                                const detail = data[`${item.id}_detail`];
+                                const supportsDetail = ['checkbox', 'multicheckbox', 'select', 'number'].includes(item.type);
+                                const showDetail = supportsDetail && item.hasDetail && (item.detailMode === 'always'
+                                    || (item.type === 'checkbox' && checked)
+                                    || (choices && getList(item.id).some(option => typeof option === 'string' && option.includes('他'))));
+                                return (
+                                    <React.Fragment key={i}>
+                                        {answer}
+                                        {showDetail && typeof detail === 'string' && detail.trim() !== '' && (
+                                            <KeyValue label={item.detailLabel || '詳細・補足'} value={detail} />
+                                        )}
+                                    </React.Fragment>
+                                );
                             })}
                         </View>
                     </View>
