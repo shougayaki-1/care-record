@@ -4,11 +4,13 @@ import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/L
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
+import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
 
 const pathname = '/app/attendance-v2/me';
 
-export function SelfAttendancePageView({ page }: {
+export function SelfAttendancePageView({ page, refreshSourceDate }: {
   page: Extract<SelfAttendancePageResult, { state: 'visible' }>;
+  refreshSourceDate?: string | null;
 }) {
   const { previousMonth, nextMonth, label, month } = page.month;
   return (
@@ -22,6 +24,8 @@ export function SelfAttendancePageView({ page }: {
             <Typography component="span" variant="subtitle1">{label}</Typography>
             {nextMonth && <AppButton variant="text" href={`${pathname}?month=${nextMonth}`}>次の月</AppButton>}
             <AppButton variant="text" href={pathname}>今月</AppButton>
+            <SelfAttendanceFreshReadForm page="dashboard" month={page.month}
+              selectedDate={page.sourceDay && page.sourceDay.state !== 'choose' ? page.sourceDay.workDate : refreshSourceDate} />
           </Stack>
           {page.verifiedMonthEntry === true && (
             <SectionCard component="section" aria-labelledby="my-attendance-month-entries">
@@ -89,11 +93,6 @@ export function SelfAttendancePageView({ page }: {
           {page.view.state === 'ready' && <AppButton variant="outlined" href={`${pathname}?view=leave&month=${month}`}
             sx={{ alignSelf: 'flex-start', minHeight: 44 }}>休暇申請の確認</AppButton>}
           <SelfAttendanceDashboard view={page.view} />
-          {page.view.state === 'failed' && (
-            <Stack direction="row">
-              <AppButton variant="outlined" href={`${pathname}?month=${month}`}>この月を再読み込み</AppButton>
-            </Stack>
-          )}
         </Stack>
       </PageBody>
     </PageLayout>

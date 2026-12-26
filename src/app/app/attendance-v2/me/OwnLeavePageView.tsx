@@ -4,6 +4,7 @@ import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/L
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import type { SelfAttendanceMonth } from './selfAttendanceMonth';
+import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
 
 type VisiblePage = Extract<SelfAttendancePageResult, { state: 'visible' }>;
 type Application = Extract<VisiblePage['view'], { state: 'ready' }>['applications'][number];
@@ -65,6 +66,7 @@ export function OwnLeavePageView({ month, view }: { month: SelfAttendanceMonth; 
             <Typography component="span" variant="subtitle1">{label}</Typography>
             {nextMonth && <AppButton variant="text" href={leavePath(nextMonth)}>次の月</AppButton>}
             <AppButton variant="text" href={leavePath()}>今月</AppButton>
+            <SelfAttendanceFreshReadForm page="leave" month={month} />
           </Stack>
           <SectionCard component="section" aria-labelledby="own-leave-balance">
             <Typography component="h2" variant="h6" id="own-leave-balance">休暇の残数・取得期限</Typography>
@@ -78,7 +80,6 @@ export function OwnLeavePageView({ month, view }: { month: SelfAttendanceMonth; 
               <Typography component="h2" variant="h6" id="own-leave-applications">対象月の休暇申請</Typography>
               {view.state !== 'ready' ? <>
                 <Typography role="status">休暇申請の状況を確認できませんでした。件数・期限は表示していません。</Typography>
-                <AppButton variant="outlined" href={leavePath(month.month)} sx={{ alignSelf: 'flex-start' }}>この月を再読み込み</AppButton>
               </> : <>
                 <Typography variant="body2" color="text.secondary">取得日時：<Timestamp value={view.snapshotAt} />（日本時間）</Typography>
                 <Stack component="ul" direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ pl: 3, my: 0 }} aria-label="対象月の休暇申請件数">

@@ -227,6 +227,29 @@ describe('native MY attendance route through the application adapters; only sess
   );
 });
 
+describe('same-scope fresh read recovery (#306)', () => {
+  it('retains a validated failed month/day without forwarding other query values, then reauthorizes a new GET', async () => {
+    const month = '2028-02';
+    const sourceDate = '2028-02-29';
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValue({ data: admission, error: null });
+    render(await SelfAttendancePage({ searchParams: Promise.resolve({ month, sourceDate, staffId: unrelated }) }));
+    expect(screen.getByRole('alert').textContent).toContain('勤怠・申請を読み込めませんでした。');
+    const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+    expect(refresh.getAttribute('action')).toBe('/app/attendance-v2/me');
+    expect(refresh.method).toBe('get');
+    const data = Object.fromEntries(new FormData(refresh)) as Record<string, string>;
+    expect(data).toEqual({ month, sourceDate });
+    expect(screen.queryByText('0時間0分')).toBeNull();
+    cleanup();
+    fakes.rpc.mockReset();
+    fakes.rpc.mockResolvedValueOnce({ data: null, error: null });
+    await expect(SelfAttendancePage({ searchParams: Promise.resolve(data) })).rejects.toThrow('synthetic_not_found');
+    expect(fakes.rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('own leave view through the existing native month read boundary (#299)', () => {
   const leaveProps = () => ({ searchParams: Promise.resolve({
     month: '2028-02', view: 'leave', organizationId: unrelated, staffId: unrelated, userId: unrelated,
@@ -291,6 +314,8 @@ describe('own leave view through the existing native month read boundary (#299)'
     render(await SelfAttendancePage(leaveProps()));
     expect(screen.getByText('対象月の確認済み一覧に休暇申請はありません。')).toBeTruthy();
     expect(screen.getByText('承認済み 0件')).toBeTruthy();
+    const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+    expect(Object.fromEntries(new FormData(refresh))).toEqual({ month: '2028-02', view: 'leave' });
     expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
   });
 
@@ -301,7 +326,37 @@ describe('own leave view through the existing native month read boundary (#299)'
     render(await SelfAttendancePage(leaveProps()));
     expect(screen.getByText(/休暇申請の状況を確認できませんでした/)).toBeTruthy();
     expect(screen.queryByText(/0件|申請対応期限：/)).toBeNull();
-    expect(screen.getByRole('link', { name: 'この月を再読み込み' }).getAttribute('href')).toBe('/app/attendance-v2/me?view=leave&month=2028-02');
+    const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+    expect(refresh.getAttribute('action')).toBe('/app/attendance-v2/me');
+    expect(refresh.method).toBe('get');
+    expect(Object.fromEntries(new FormData(refresh))).toEqual({ month: '2028-02', view: 'leave' });
+  });
+
+  it('renders a newly approved application only after a fresh same-month snapshot and matching head', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: leaveSnapshot }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    const { rerender } = render(await SelfAttendancePage(leaveProps()));
+    expect(screen.getByText('確認待ち 1件')).toBeTruthy();
+    expect(screen.getByText('承認済み 1件')).toBeTruthy();
+    const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+    const data = Object.fromEntries(new FormData(refresh)) as Record<string, string>;
+    const revision = 'f0000001-0000-4000-8000-000000000099';
+    const updated = { ...facts, headVersion: 68, snapshotVersion: 50,
+      currentRevisions: { ...currentRevisions, applications: revision } };
+    const updatedSnapshot: SelfAttendanceSourceSnapshot = {
+      ...leaveSnapshot, applications: { revision, rows: leaveSnapshot.applications.rows.map(row =>
+        row.kind === 'leave' && row.status === 'pending' ? { ...row, status: 'approved' as const } : row) },
+    };
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts: updated, snapshot: updatedSnapshot }, error: null })
+      .mockResolvedValueOnce({ data: updated, error: null });
+    rerender(await SelfAttendancePage({ searchParams: Promise.resolve(data) }));
+    expect(screen.getByText('確認待ち 0件')).toBeTruthy();
+    expect(screen.getByText('承認済み 2件')).toBeTruthy();
+    expect(screen.queryByText('確認待ち 1件')).toBeNull();
+    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(fakes.rpc).toHaveBeenCalledTimes(6);
   });
 
   it('fails closed when the application revision or head moves during the read', async () => {
