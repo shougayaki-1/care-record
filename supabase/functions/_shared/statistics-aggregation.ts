@@ -542,7 +542,30 @@ export function aggregateByTab({
       }
     });
 
+    // Fetches include a day on both sides. Explicit hours bypass duration
+    // clipping, so exclude disjoint ranges before creating preview staff rows.
+    // Do not prorate declared quantities or change the legacy/CSV aggregates.
+    const outsidePreviewMonth = (record: { start_at: string; end_at: string }) => {
+      if (!staffIdentityPreview || targetTabIndex !== 0) return false;
+      // Postgres timestamptz can carry microseconds, which Date.parse truncates.
+      // Compare valid ISO instants at their full precision; keep unknown formats.
+      const precise = (value: string) => {
+        const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+        if (!match) return null;
+        const fraction = (match[2] ?? '').padEnd(6, '0');
+        const ms = Date.parse(`${match[1]}.${fraction.slice(0, 3)}${match[3]}`);
+        return Number.isFinite(ms) ? { ms, subMs: Number(fraction.slice(3)) } : null;
+      };
+      const start = precise(record.start_at);
+      const end = precise(record.end_at);
+      if (!start || !end) return false;
+      const valid = start.ms < end.ms || (start.ms === end.ms && start.subMs < end.subMs);
+      const endsBeforeMonth = end.ms < monthStart.getTime() || (end.ms === monthStart.getTime() && end.subMs === 0);
+      return valid && (endsBeforeMonth || start.ms >= monthEnd.getTime());
+    };
+
     rawReports.forEach((report) => {
+      if (outsidePreviewMonth(report)) return;
       const dataObj = report.report_values?.[0]?.data ?? null;
       const { serviceHours, travelHours, totalHours: actualHours } = getReportHours(
         dataObj,
@@ -619,6 +642,7 @@ export function aggregateByTab({
 
     if (targetTabIndex === 0) {
       internalWorkRecords.forEach((record) => {
+        if (outsidePreviewMonth(record)) return;
         const group = staffIdentityPreview
           ? byVerifiedStaff('internal', record.staff_id, record.staffs?.name)
           : byName(record.staffs?.name || '未設定(スタッフ名なし)');

@@ -348,7 +348,7 @@ describe('bulk recovery handoff', () => {
   });
   it('hands focus to the readback summary when its trigger is removed', async () => {
     const summary = await recoverMixedSelection();
-    expect(document.activeElement === summary.closest('[role="alert"]')).toBe(true);
+    await waitFor(() => expect(document.activeElement === summary.closest('[role="alert"]')).toBe(true));
   });
 });
 
