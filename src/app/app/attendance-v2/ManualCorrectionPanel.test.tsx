@@ -92,3 +92,21 @@ describe('correction reviewer outcome', () => {
     expect(action).toHaveBeenCalledTimes(1);
   });
 });
+
+it('hides the own-day link while withdrawing and restores it after the reply', async () => {
+  let finish!: (value: CorrectionOutcome) => void;
+  const action: CorrectionAction = () => new Promise<CorrectionOutcome>(resolve => { finish = resolve; });
+  const returnHref = '/app/attendance-v2/me?month=2026-06&sourceDate=' + workDate;
+  const link = () => screen.queryByRole('link', { name: '同じ日のマイ勤怠へ戻る' });
+  render(<ManualCorrectionPanel view={{ ...view, canReview: false, canWithdraw: true, workerLabel: null }}
+    action={action} href={'/app/attendance-v2/me/manual/' + workDate + '/revision'}
+    back={'/app/attendance-v2/me/corrections?workDate=' + workDate} returnHref={returnHref} />);
+  expect(link()?.getAttribute('href')).toBe(returnHref);
+  fireEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '取下げ理由' }), { target: { value: '入力を見直します' } });
+  fireEvent.click(screen.getByRole('button', { name: 'この訂正申請を取り下げる' }));
+  expect(link()).toBeNull();
+  await act(async () => finish('withdrawn'));
+  expect(screen.getByRole('status').textContent).toContain('取り下げました');
+  expect(link()?.getAttribute('href')).toBe(returnHref);
+});

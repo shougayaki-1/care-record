@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-306-correction-return": false,
       "codex/issue-291-remand-guidance": false,
       "codex/issue-314-approval-integrity": false,
       "codex/issue-282-record-input-matrix": false,
