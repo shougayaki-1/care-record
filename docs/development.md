@@ -52,8 +52,9 @@ E2E のデータ準備とテスト手順は[テスト手順](testing.md)を参�
 
 明示的に検査する場合は `node scripts/ci/check-supabase-cli-tracking.mjs --check HEAD`
 を使います。PR では base、main への push では直前のコミットを比較元に指定し、
-必須 CI の「Select checks」で同じ検査を実行します。比較元が取得できない場合は失敗とし、
-未検査のまま成功扱いにはしません。検査は比較元とインデックスの差分を調べ、`.temp` と `.branches` 内の追加・変更と、DB イメージ指定の削除を検出します。
+必須 CI の「Select checks」で同じ検査を実行します。生成コピーのルート（`ai_context_output`、大文字・小文字違いやファイル自体を含む）を強制追加しても、
+追跡されていれば拒否します。生成物のパスや本文は表示しません。比較元が取得できない場合は失敗とし、
+未検査のまま成功扱いにはしません。検査は比較元とインデックスの差分を調べ、`.temp` と `.branches` 自体や配下の追加・変更（大文字・小文字違いを含む）と、DB イメージ指定の削除を検出します。
 既存の DB イメージ指定の内容更新と、棚卸し済みの17候補の追跡解除だけを許可します。未知の一時ファイルや `.branches` は、参照を確認するまで追跡解除も検査で止めます。
 このコマンドはファイル本文を読み取らず、インデックスや作業ツリーも変更しません。
 既存の追跡ファイルの解除や履歴変更は、この手順では行いません。
@@ -70,6 +71,8 @@ E2E のデータ準備とテスト手順は[テスト手順](testing.md)を参�
 
 ```bash
 node scripts/ci/snapshot-supabase-cli-temp.mjs save "$HOME/care-record-cli-state-local"
+# 同じcheckoutで、書き戻さずに控えの構造・所有者・権限と不足件数だけを確認:
+node scripts/ci/snapshot-supabase-cli-temp.mjs verify "$HOME/care-record-cli-state-local"
 # 将来の追跡解除後、同じ checkout に不足分を戻す場合のみ:
 node scripts/ci/snapshot-supabase-cli-temp.mjs restore "$HOME/care-record-cli-state-local"
 ```
@@ -77,6 +80,9 @@ node scripts/ci/snapshot-supabase-cli-temp.mjs restore "$HOME/care-record-cli-st
 対象は現在の整理候補 17 パスのうち存在するファイルだけです。DB イメージ指定の
 `supabase/.temp/postgres-version`、`.branches`、SQL、その他のファイルは処理しません。
 既存のバックアップ先は再利用せず、復元は同じ checkout の欠けているファイルに限ります。
+`verify` はマニフェスト以外の本文を開かず、控えの配置・所有者・権限・サイズと作業ツリー側の復元先の種類を検査します。
+復元先にディレクトリ・シンボリックリンクなどがある場合は、正常な既存ファイルとして数えず失敗を返します。手で確認するための検査であり、既存ファイルは変更しません。
+ファイル内容の一致や復元の完了を証明するコマンドではありません。
 Git インデックスは変更せず、現在のファイルを上書きしません。保存成功が表示される前に中断した控えは使わず、別の未作成パスで取り直します。
 
 ## ブランチとデプロイ
