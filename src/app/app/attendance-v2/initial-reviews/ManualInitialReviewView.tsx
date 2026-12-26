@@ -7,6 +7,7 @@ import {
   REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason,
   type InitialReviewDisplay, type ReviewDecision, type ReviewOperation, type ReviewOutcome,
 } from './reviewPresentation';
+import { checkManualClockIntervals } from '../me/manual/manualIntervalInput';
 import { dailyReviewHref } from './dailyReviewReturn';
 
 const initialMessages: Record<InitialReviewDisplay['decisionState'], string> = {
@@ -20,6 +21,28 @@ const resultMessages: Record<ReviewOutcome, string> = {
   denied: 'この操作は利用できません。',
   unknown: '結果を確認できません。再送せず、現在の状態を確認してください。',
 };
+
+function SubmittedIntervals({ record }: Readonly<{ record: InitialReviewDisplay }>) {
+  const checked = checkManualClockIntervals(record.workDate, record.intervals);
+  const breaks = 'intervals' in checked ? checked.intervals.filter(row => row.kind === 'break') : null;
+  const midnight = record.intervals.at(-1)?.until === '24:00:00';
+  return <Stack spacing={1}>
+    <Typography>提出された勤務時間：{reviewWorkedDuration(record.workedSeconds)}</Typography>
+    {breaks && <Typography>{breaks.length
+      ? '休憩区間の合計：' + reviewWorkedDuration(breaks.reduce((sum, row) => sum + (row.endSecond - row.startSecond), 0))
+      : '休憩区間の申告はありません。休憩の有無は推測しません。'}</Typography>}
+    <Box component="ol" aria-label="申告された勤務・休憩（日本時間）" sx={{ m: 0, pl: 3 }}>
+      {record.intervals.map((row, index) => (
+        <Typography key={`${row.from}-${index}`} component="li">
+          {row.kind === 'work' ? '勤務' : '休憩'}：{row.from} ～ {row.until}
+        </Typography>
+      ))}
+    </Box>
+    {midnight && <Typography variant="body2" color="text.secondary">
+      24:00:00 は翌日0時です。ここで確認するのは、この勤務日（日本時間）の区間だけです。
+    </Typography>}
+  </Stack>;
+}
 
 export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref, backHref, backLabel }: Readonly<{
   record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string; backHref?: string; backLabel?: string;
@@ -80,14 +103,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
                   <Typography component="h2" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{record.workerLabel}</Typography>
                   <Typography>勤務日（日本時間）：<time dateTime={record.workDate}>{record.workDate}</time></Typography>
                   <Typography role="status">{initialMessages[record.decisionState]}</Typography>
-                  <Typography>提出された勤務時間：{reviewWorkedDuration(record.workedSeconds)}</Typography>
-                  <Box component="ol" sx={{ m: 0, pl: 3 }}>
-                    {record.intervals.map((row, index) => (
-                      <Typography key={`${row.from}-${index}`} component="li">
-                        {row.kind === 'work' ? '勤務' : '休憩'}：{row.from} ～ {row.until}
-                      </Typography>
-                    ))}
-                  </Box>
+                  <SubmittedIntervals record={record} />
                   <Typography color="text.secondary" variant="body2">この画面は1日の提出を扱います。月締め・給与は別の手続きです。</Typography>
                 </Stack>
               </SectionCard>
@@ -113,6 +129,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
             </>}>
             <Stack spacing={2}>
               <Typography sx={{ overflowWrap: 'anywhere' }}>{record.workerLabel}：<time dateTime={record.workDate}>{record.workDate}</time></Typography>
+              <SubmittedIntervals record={record} />
               {decision === 'approve'
                 ? <Typography>勤務・休憩の区間を確認した上で、この1日の提出を承認します。</Typography>
                 : <AppTextField label="差し戻し理由" value={reason} onChange={event => setReason(event.target.value)} required
