@@ -93,6 +93,7 @@ describe('native MY attendance route through the application adapters; only sess
     expect(screen.queryByText(/必要な承認がすべて完了したことを確認できない/)).toBeNull();
     expect(screen.getByRole('heading', { name: '勤務予定・変更' })).toBeTruthy();
     expect(screen.getByText('自分の勤怠・申請')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '休暇申請の確認' }).getAttribute('href')).toBe('/app/attendance-v2/me?view=leave&month=2028-02');
     expect(container.innerHTML).not.toContain(shiftId);
     expect(container.innerHTML).not.toContain(applicationId);
     expect(container.innerHTML).not.toContain(currentRevisions.attendance);
@@ -224,4 +225,97 @@ describe('native MY attendance route through the application adapters; only sess
       expect(JSON.stringify(result.props)).not.toMatch(/selectionHeadVersion|bindingVersion|grantVersion/);
     },
   );
+});
+
+describe('own leave view through the existing native month read boundary (#299)', () => {
+  const leaveProps = () => ({ searchParams: Promise.resolve({
+    month: '2028-02', view: 'leave', organizationId: unrelated, staffId: unrelated, userId: unrelated,
+    sourceDate: '2028-02-15',
+  }) });
+  const records = [
+    { kind: 'leave', status: 'approved', attendanceEffect: { state: 'pending' }, submittedAt: '2028-02-12T08:00:00Z' },
+    { kind: 'leave', status: 'returned', responseDueAt: '2028-02-27T23:01:00Z', submittedAt: '2028-02-10T08:00:00Z' },
+    { kind: 'leave', status: 'pending', submittedAt: '2028-02-14T08:00:00Z' },
+    { kind: 'leave', status: 'returned', responseDueAt: null, submittedAt: '2028-02-11T08:00:00Z' },
+    { kind: 'leave', status: 'returned', responseDueAt: '2028-02-26T23:01:00Z', submittedAt: '2028-02-09T08:00:00Z' },
+    { kind: 'leave', status: 'rejected', submittedAt: '2028-02-15T08:00:00Z' },
+    { kind: 'expense', status: 'approved', submittedAt: '2028-02-16T08:00:00Z' },
+  ] as const;
+  const leaveSnapshot: SelfAttendanceSourceSnapshot = {
+    ...snapshot,
+    applications: { ...snapshot.applications, rows: [
+      ...snapshot.applications.rows,
+      ...records.map((entry, index) => ({
+        ...entry, scope, sourceKey: 'f0000001-0000-4000-8000-' + (100 + index).toString().padStart(12, '0'),
+      })),
+    ] },
+  };
+
+  it('uses the normal session-context, snapshot and fresh head exactly once and projects only own leave status', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: leaveSnapshot }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    const result = await SelfAttendancePage(leaveProps());
+    const { container } = render(result);
+    expect(screen.getByRole('heading', { name: '自分の休暇申請' })).toBeTruthy();
+    expect(screen.getByText('確認待ち 1件')).toBeTruthy();
+    expect(screen.getByText('差戻し・要対応 3件')).toBeTruthy();
+    expect(screen.getByText('承認済み 1件')).toBeTruthy();
+    expect(screen.getByText('不承認 1件')).toBeTruthy();
+    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(screen.getByText(/対応期限は申請手続きの期限であり/)).toBeTruthy();
+    expect(screen.getByText('勤怠への反映待ち')).toBeTruthy();
+    expect(screen.queryByText(/勤怠訂正|経費|勤務予定・変更|表示中の勤怠に反映済み/)).toBeNull();
+    const times = [...container.querySelectorAll('time')].map(element => element.dateTime);
+    expect(times.indexOf('2028-02-26T23:01:00Z')).toBeLessThan(times.indexOf('2028-02-27T23:01:00Z'));
+    expect(screen.getByText('申請対応期限：未設定')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '前の月' }).getAttribute('href')).toBe('/app/attendance-v2/me?view=leave&month=2028-01');
+    expect(screen.getByRole('link', { name: 'マイ勤怠へ戻る' }).getAttribute('href')).toBe('/app/attendance-v2/me?month=2028-02');
+    expect(fakes.rpc.mock.calls.map(([name]) => name)).toEqual([
+      'read_attendance_v2_self_context', 'read_attendance_v2_self_month_snapshot', 'read_attendance_v2_self_month_heads',
+    ]);
+    const projected = JSON.stringify(result.props);
+    for (const id of [organizationId, staffId, actorId, sessionId, applicationId, shiftId, currentRevisions.applications, unrelated]) {
+      expect(projected).not.toContain(id);
+    }
+    expect(projected).not.toContain('correction');
+    expect(projected).not.toContain('expense');
+    expect(projected).not.toContain('upcoming');
+    expect(JSON.stringify(fakes.rpc.mock.calls)).not.toContain(unrelated);
+  });
+
+  it('shows zero leave request counts only from a complete authorized snapshot', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    render(await SelfAttendancePage(leaveProps()));
+    expect(screen.getByText('対象月の確認済み一覧に休暇申請はありません。')).toBeTruthy();
+    expect(screen.getByText('承認済み 0件')).toBeTruthy();
+    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+  });
+
+  it('does not display zero or deadlines when the native snapshot is unavailable', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValue({ data: admission, error: null });
+    render(await SelfAttendancePage(leaveProps()));
+    expect(screen.getByText(/休暇申請の状況を確認できませんでした/)).toBeTruthy();
+    expect(screen.queryByText(/0件|申請対応期限：/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'この月を再読み込み' }).getAttribute('href')).toBe('/app/attendance-v2/me?view=leave&month=2028-02');
+  });
+
+  it('fails closed when the application revision or head moves during the read', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: leaveSnapshot }, error: null })
+      .mockResolvedValueOnce({ data: { ...facts, headVersion: facts.headVersion + 1 }, error: null });
+    await expect(SelfAttendancePage(leaveProps())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('stays OFF without consulting session or database', async () => {
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+    await expect(SelfAttendancePage(leaveProps())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.auth).not.toHaveBeenCalled();
+    expect(fakes.rpc).not.toHaveBeenCalled();
+  });
 });
