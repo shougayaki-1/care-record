@@ -10,5 +10,5 @@ export default async function AllocationValueClaimsPage({params,searchParams}:Re
  const {caseId}=await params;const {after}=await searchParams;if(after!==undefined&&typeof after!=='string')notFound();
  const found=await allocationValueReader.readClaims(caseId,after??null);
  if(!found||!allocationValueCandidateEnabled()||!allocationValueDeadlineLive(found.deadline))notFound();
- return <AllocationValueClaimList closeCaseId={caseId} periodFrom={found.periodFrom} periodUntil={found.periodUntil} tasks={found.tasks} nextCursor={found.nextCursor}/>;
+ return <AllocationValueClaimList closeCaseId={caseId} periodFrom={found.periodFrom} periodUntil={found.periodUntil} tasks={found.tasks} nextCursor={found.nextCursor} currentCursor={after??null}/>;
 }
