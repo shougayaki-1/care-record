@@ -22,6 +22,7 @@
     "deploymentEnabled": {
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
+      "codex/issue-289-visit-reconfirm": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
       "dots/issue-306-u14-daily-actual-links": false,
       "dots/issue-283-v1-rule-purpose-u13": false,

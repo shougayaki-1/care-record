@@ -103,16 +103,21 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  const overlap=intervals?.some((r,i)=>i>0&&intervals[i-1].endSecond>r.startSecond);
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
  const referenceCovered=declaration&&visitDutySourceCovered(source,declaration);
- function update(key:number,change:Partial<Omit<Row,'key'>>){setRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
+ // Attestation only covers the exact intervals the worker reviewed.
+ function editRows(edit:(previous:Row[])=>Row[]){
+  setRows(edit);
+  setComplete(false);
+ }
+ function update(key:number,change:Partial<Omit<Row,'key'>>){editRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
  function copyReference(key:number,selected:string){
   if(current||kind!=='work'||sent.current||!/^\d+$/u.test(selected))return;
   const reference=source.intervals[Number(selected)];
   if(!reference||!canCopyReference(rows,key,reference))return;
-  setRows(previous=>canCopyReference(previous,key,reference)?previous.map(row=>row.key===key?{
+  editRows(previous=>canCopyReference(previous,key,reference)?previous.map(row=>row.key===key?{
    ...row,from:formatVisitDutyClock(reference.startSecond),until:formatVisitDutyClock(reference.endSecond),
   }:row):previous);
   // The copied values are a candidate, never attestation of the whole day.
-  setComplete(false);setCopiedTarget({key});
+  setCopiedTarget({key});
  }
  async function send(){
   if(!dialog||!attested||!declaration||sent.current)return;
@@ -149,14 +154,15 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
       <DateTimeField kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
-     {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>setRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
+     {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>editRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
     </Stack></Box></SectionCard>)}
    <AppButton type="button" variant="outlined" disabled={rows.length>=maxVisitDutyIntervals} onClick={()=>{
-    const key=next.current++;setRows(r=>r.length<maxVisitDutyIntervals?[...r,{...blank,key}]:r);
+    const key=next.current++;editRows(r=>r.length<maxVisitDutyIntervals?[...r,{...blank,key}]:r);
    }}>区間を追加（最大32区間）</AppButton>
   </>}
   <FormControlLabel control={<Checkbox checked={complete} onChange={(_,checked)=>setComplete(checked)}/>}
    label={kind==='no-work'?'この日は勤務がなかったことを本人が確認しました':'この日の勤務・休憩の全区間を本人が確認しました'}/>
+  {kind==='work'&&<Typography variant="body2" color="text.secondary">時刻や分類を変更したり、区間を追加・削除したりすると、全区間の確認が解除されます。</Typography>}
   {!complete&&<Alert severity="info">未確認部分があるため部分申告として記録します。勤務全体の確認済み実働にはなりません。</Alert>}
   {overlap&&<Alert severity="warning">重複する申告があります。この矛盾は部分申告のまま保存できますが、勤務時間として足したり独立確認済み化したりしません。</Alert>}
   {kind==='no-work'&&source.intervals.length>0&&<Alert severity="warning">提供記録があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
