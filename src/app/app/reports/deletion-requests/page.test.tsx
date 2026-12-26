@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
-const state = vi.hoisted(() => ({ list: vi.fn(), approve: vi.fn(), reject: vi.fn(), toast: vi.fn(), confirm: vi.fn(), manager: false }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'org', effectivePermissions: state.manager ? FULL_PERMISSIONS : EMPTY_PERMISSIONS } }) }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams('requestId=60000000-0000-4000-8000-000000000050') }));
+const state = vi.hoisted(() => ({ list: vi.fn(), approve: vi.fn(), reject: vi.fn(), toast: vi.fn(), manager: false, org: 'org', user: 'user', search: '', pending: false, deleteScope: 'all' }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ status: 'ready', workspaceSelectionPending: state.pending, userId: state.user, currentOrg: { id: state.org, effectivePermissions: state.manager ? { ...FULL_PERMISSIONS, records: { ...FULL_PERMISSIONS.records, delete: state.deleteScope } } : EMPTY_PERMISSIONS } }) }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(state.search) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
-vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
 vi.mock('@/app/actions/deletionRequests', () => ({ listDeletionRequests: state.list, approveDeletionRequest: state.approve, rejectDeletionRequest: state.reject }));
 import DeletionRequestsClientPage from './DeletionRequestsClientPage';
-const row = { id: 'request', status: 'requested', requested_at: '2026-10-07T00:00:00Z', reason: 'Synthetic request reason' };
+const row = { id: '60000000-0000-4000-8000-000000000050', organization_id: 'org', requested_by: 'user', resource_type: 'report', resource_id: 'report', status: 'requested', requested_at: '2026-10-07T00:00:00Z', reason: 'Synthetic request reason' };
 beforeEach(() => {
-  vi.clearAllMocks(); state.manager = false;
-  state.list.mockResolvedValue({ ok: true, data: [row] }); state.confirm.mockResolvedValue(true);
+  vi.resetAllMocks();
+  Object.assign(state, { manager: false, org: 'org', user: 'user', search: 'requestId=' + row.id, pending: false, deleteScope: 'all' });
+  state.list.mockResolvedValue({ ok: true, data: [row] });
   state.approve.mockResolvedValue({ ok: true, data: { success: true } }); state.reject.mockResolvedValue({ ok: true, data: { success: true } });
 });
 afterEach(cleanup);
@@ -24,17 +24,97 @@ it('opens a targeted own request without granting management controls', async ()
 it('confirms approval and refreshes the request after the Action succeeds', async () => {
   state.manager = true; render(<DeletionRequestsClientPage />);
   fireEvent.click(await screen.findByRole('button', { name: '承認' }));
-  await waitFor(() => expect(state.approve).toHaveBeenCalledWith('org', 'request'));
-  await waitFor(() => expect(state.list).toHaveBeenCalledTimes(2));
-  expect(state.confirm).toHaveBeenCalledOnce();
+  expect(state.approve).not.toHaveBeenCalled();
+  state.list.mockResolvedValue({ ok: true, data: [{ ...row, status: 'completed' }] });
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  await screen.findByText('削除完了');
+  expect(state.approve).toHaveBeenCalledWith('org', row.id);
+  expect(state.list).toHaveBeenCalledTimes(2);
+  expect(state.toast).toHaveBeenCalledOnce();
 });
-it('keeps failed decisions available for retry and displays only safe errors', async () => {
-  state.manager = true; state.approve.mockRejectedValue(new Error('PHI fixture failure'));
-  render(<DeletionRequestsClientPage />); fireEvent.click(await screen.findByRole('button', { name: '承認' }));
-  await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));
-  expect(state.toast.mock.calls[0][0]).not.toContain('PHI'); expect(state.list).toHaveBeenCalledOnce();
-  expect((screen.getByRole('button', { name: '承認' }) as HTMLButtonElement).disabled).toBe(false);
+
+it.each(['', 'requestId=', 'requestId=invalid', 'requestId=' + row.id + '&requestId=' + row.id])('does not fall back to a personal list for %s', search => {
+  state.search = search;
+  render(<DeletionRequestsClientPage />);
+  expect(screen.getByText('この申請にアクセスできません')).toBeTruthy();
+  expect(state.list).not.toHaveBeenCalled();
 });
+
+it.each([{ requested_by: 'other' }, { organization_id: 'other' }, { id: 'other' }, { resource_type: 'other' }])('rejects mismatched notification results %j', async mismatch => {
+  state.list.mockResolvedValue({ ok: true, data: [{ ...row, ...mismatch }] });
+  render(<DeletionRequestsClientPage />);
+  await screen.findByText('この申請にアクセスできません');
+  expect(screen.queryByText(row.reason)).toBeNull();
+});
+
+it.each(['承認', '却下'])('only reads the matching request after losing a %s response', async label => {
+  state.manager = true;
+  state.search = '';
+  const action = label === '承認' ? state.approve : state.reject;
+  action.mockRejectedValue(new Error('private fixture'));
+  render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: label }));
+  if (label === '却下') fireEvent.change(screen.getByLabelText('却下理由'), { target: { value: '理由' } });
+  const submit = screen.getByRole('button', { name: label + 'する' });
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await screen.findByText(/処理結果を確認できません/);
+  expect(document.body.textContent).not.toContain('private fixture');
+  expect(state.list).toHaveBeenCalledOnce();
+  expect(state.list).toHaveBeenCalledWith('org', 'all', undefined);
+  const check = () => fireEvent.click(screen.getByRole('button', { name: '申請状況を再確認' }));
+  check();
+  await screen.findByText(/確認待ちです/);
+  expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '却下' })).toBeNull();
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, resource_id: 'other', status: 'completed' }] });
+  check();
+  await screen.findByText('この申請にアクセスできません。');
+  expect(screen.queryByRole('button', { name: '申請状況を再確認' })).toBeNull();
+  state.list.mockResolvedValueOnce({ ok: true, data: [row] });
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  await screen.findByRole('button', { name: '申請状況を再確認' });
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, status: 'completed' }] });
+  check();
+  await screen.findByText('削除完了');
+  expect(state.list.mock.calls.slice(1)).toEqual([
+    ['org', 'all', row.id], ['org', 'all', row.id], ['org', 'all', undefined], ['org', 'all', row.id],
+  ]);
+  expect(state.toast).not.toHaveBeenCalled();
+  expect(action).toHaveBeenCalledOnce();
+});
+
+it.each([{ manager: false }, { org: 'other' }, { user: 'other' }, { search: 'requestId=' + row.id.slice(0, -1) + '1' }, { pending: true }])('drops the dialog and reason on scope change %j', async change => {
+  state.manager = true;
+  const view = render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '却下' }));
+  fireEvent.change(screen.getByLabelText('却下理由'), { target: { value: 'old reason' } });
+  state.list.mockReturnValue(new Promise(() => {}));
+  Object.assign(state, change);
+  view.rerender(<DeletionRequestsClientPage />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByDisplayValue('old reason')).toBeNull();
+  expect(screen.queryByText(row.reason)).toBeNull();
+  expect(state.reject).not.toHaveBeenCalled();
+});
+
+it('discards a delayed approval after management permissions are removed', async () => {
+  state.manager = true;
+  let finish!: () => void;
+  state.approve.mockReturnValue(new Promise(resolve => { finish = () => resolve({ ok: true, data: { success: true } }); }));
+  const view = render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  state.manager = false;
+  state.list.mockResolvedValue({ ok: true, data: [] });
+  view.rerender(<DeletionRequestsClientPage />);
+  await screen.findByText('この申請にアクセスできません');
+  await act(async () => finish());
+  expect(state.toast).not.toHaveBeenCalled();
+  expect(state.list).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(row.reason)).toBeNull();
+});
+
 it('shows a safe persistent fetch error and offers retry without implying the request is missing', async () => {
   state.list.mockRejectedValue(new Error('private fixture failure')); render(<DeletionRequestsClientPage />);
   expect((await screen.findByRole('alert')).textContent).not.toContain('private fixture failure');
@@ -77,4 +157,127 @@ it('links an accessible request to its existing report detail', async () => {
   state.list.mockResolvedValue({ ok: true, data: [{ ...row, clientId: 'client', resource_id: 'report' }] });
   render(<DeletionRequestsClientPage />);
   expect((await screen.findByRole('link', { name: '記録を確認' })).getAttribute('href')).toMatch(/^\/app\/record\/client\?reportId=report&draftKey=/);
+});
+
+it('ignores a delayed management list after switching to an own notification', async () => {
+  state.manager = true;
+  state.search = '';
+  let finish!: () => void;
+  state.list.mockReturnValueOnce(new Promise(resolve => {
+    finish = () => resolve({ ok: true, data: [{ ...row, requested_by: 'other', reason: 'old data' }] });
+  }));
+  const view = render(<DeletionRequestsClientPage />);
+  state.manager = false;
+  state.search = 'requestId=' + row.id;
+  view.rerender(<DeletionRequestsClientPage />);
+  await screen.findByText(row.reason);
+  await act(async () => finish());
+  expect(screen.queryByText('old data')).toBeNull();
+  expect(screen.getByText(row.reason)).toBeTruthy();
+});
+
+it('removes all stale data and offers login recovery if the session expires during readback', async () => {
+  state.manager = true;
+  state.approve.mockRejectedValue(new Error('unknown'));
+  render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  state.list.mockResolvedValue({ ok: false, error: { code: 'SESSION_EXPIRED', message: '再度ログインしてください' } });
+  fireEvent.click(await screen.findByRole('button', { name: '申請状況を再確認' }));
+  await screen.findByRole('button', { name: 'ログアウトしてやり直す' });
+  expect(screen.queryByText(row.reason)).toBeNull();
+  expect(screen.queryByRole('button', { name: '申請状況を再確認' })).toBeNull();
+  expect(state.approve).toHaveBeenCalledOnce();
+});
+
+it('keeps other pending requests available and does not unlock an uncertain one on refresh', async () => {
+  state.manager = true;
+  state.search = '';
+  const other = { ...row, id: row.id.slice(0, -1) + '1', resource_id: 'other', reason: 'second request' };
+  state.list.mockResolvedValueOnce({ ok: true, data: [row, other] });
+  state.approve.mockRejectedValue(new Error('unknown'));
+  render(<DeletionRequestsClientPage />);
+  fireEvent.click((await screen.findAllByRole('button', { name: '承認' }))[0]);
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  await screen.findByRole('button', { name: '申請状況を再確認' });
+  fireEvent.click(screen.getByRole('button', { name: '却下' }));
+  fireEvent.change(screen.getByLabelText('却下理由'), { target: { value: '理由' } });
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...other, status: 'rejected' }] });
+  fireEvent.click(screen.getByRole('button', { name: '却下する' }));
+  await screen.findByText('却下');
+  expect(state.reject).toHaveBeenCalledWith('org', other.id, '理由');
+  expect(state.list).toHaveBeenLastCalledWith('org', 'all', other.id);
+  await screen.findByRole('button', { name: '申請状況を再確認' });
+  expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+});
+
+it('drops an approval when record deletion becomes unavailable but still allows rejection', async () => {
+  state.manager = true;
+  state.deleteScope = 'assigned';
+  const view = render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+  expect(screen.getByRole('button', { name: '承認する' })).toBeTruthy();
+  state.deleteScope = 'none';
+  view.rerender(<DeletionRequestsClientPage />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await screen.findByRole('button', { name: '却下' });
+  expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+  expect(state.approve).not.toHaveBeenCalled();
+});
+
+it('keeps the decision on hold after a forbidden readback followed by a successful list retry', async () => {
+  state.manager = true;
+  state.search = '';
+  state.approve.mockRejectedValue(new Error('unknown'));
+  render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  state.list.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '権限がありません' } });
+  fireEvent.click(await screen.findByRole('button', { name: '申請状況を再確認' }));
+  fireEvent.click(await screen.findByRole('button', { name: '再試行' }));
+  await screen.findByRole('button', { name: '申請状況を再確認' });
+  expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '却下' })).toBeNull();
+  expect(state.approve).toHaveBeenCalledOnce();
+});
+
+it('permits only a new rejection after a typed approval refusal and matching pending readback', async () => {
+  state.manager = true;
+  state.approve.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '承認権限がありません' } });
+  render(<DeletionRequestsClientPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  await screen.findByText('承認権限がありません');
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  const check = await screen.findByRole('button', { name: '申請状況を再確認' });
+  expect(screen.queryByRole('button', { name: '却下' })).toBeNull();
+  fireEvent.click(check);
+  await screen.findByText('承認権限なし・却下のみ可能');
+  expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '却下' }));
+  fireEvent.change(screen.getByLabelText('却下理由'), { target: { value: '理由' } });
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, status: 'rejected' }] });
+  fireEvent.click(screen.getByRole('button', { name: '却下する' }));
+  await screen.findByText('却下');
+  expect(state.approve).toHaveBeenCalledOnce();
+  expect(state.reject).toHaveBeenCalledExactlyOnceWith('org', row.id, '理由');
+});
+
+it('erases other rows if an unknown decision target is no longer visible', async () => {
+  state.manager = true;
+  state.search = '';
+  const other = { ...row, id: row.id.slice(0, -1) + '1', reason: 'second request' };
+  state.list.mockResolvedValueOnce({ ok: true, data: [row, other] });
+  state.approve.mockRejectedValueOnce(new Error('unknown'));
+  render(<DeletionRequestsClientPage />);
+  fireEvent.click((await screen.findAllByRole('button', { name: '承認' }))[0]);
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  const check = await screen.findByRole('button', { name: '申請状況を再確認' });
+  expect(screen.getByText(other.reason)).toBeTruthy();
+  state.list.mockResolvedValueOnce({ ok: true, data: [] });
+  fireEvent.click(check);
+  await screen.findByText('この申請にアクセスできません。');
+  expect(screen.queryByText(other.reason)).toBeNull();
+  expect(screen.queryByRole('button', { name: '却下' })).toBeNull();
+  expect(state.approve).toHaveBeenCalledOnce();
 });
