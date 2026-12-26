@@ -79,7 +79,9 @@ export async function approveAiCandidate(input: ReviewCandidateInput) {
       { databaseCode: 'P0002', databaseMessage: 'candidate_not_found', code: 'NOT_FOUND', message: '対象のAI送信が見つかりません。一覧を再読み込みしてください' },
       { databaseCode: 'P0002', databaseMessage: 'staff_not_found', code: 'NOT_FOUND', message: '対象スタッフが見つかりません' },
     ]);
-    if (!reportId) throw new Error('AI approval returned no report ID');
+    if (error !== null || typeof reportId !== 'string' || !UUID_PATTERN.test(reportId)) {
+      throw new Error('AI approval returned no verified report ID');
+    }
     return { reportId };
   });
 }

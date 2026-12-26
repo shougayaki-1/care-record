@@ -1,6 +1,7 @@
 'use client';
 
-import { needsActionRecovery, readActionResult } from '@/utils/actionResult';
+import { z } from 'zod';
+import { ActionResultError, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
@@ -31,6 +32,21 @@ type CandidateLoad =
   | { orgId: string; phase: 'failed'; message: string }
   | { orgId: string; phase: 'ready'; message: null };
 const CANDIDATE_LIST_LIMIT = 100;
+
+const APPROVAL_FAILED = '承認に失敗しました。入力内容は保持しています。もう一度承認してください。';
+const APPROVAL_UNKNOWN = '承認結果を確認できませんでした。入力内容は保持しています。再承認の前に、提供記録一覧で承認済みか確認してください。';
+
+function reviewedInterval({ date, startAt, endAt }: ReviewRow) {
+  const clock = z.iso.time({ precision: -1 });
+  if (!z.iso.date().safeParse(date).success || !clock.safeParse(startAt).success
+    || !clock.safeParse(endAt).success || startAt === endAt) {
+    return null;
+  }
+  const start = new Date(`${date}T${startAt}:00+09:00`);
+  const end = new Date(`${date}T${endAt}:00+09:00`);
+  if (end < start) end.setUTCDate(end.getUTCDate() + 1);
+  return { startAt: start.toISOString(), endAt: end.toISOString() };
+}
 
 export default function AiCandidatesPage() {
   const { currentOrg } = useWorkspace();
@@ -173,14 +189,14 @@ export default function AiCandidatesPage() {
   const handleApproveRow = useCallback(async (id: string): Promise<boolean> => {
     if (!currentOrg || !canReview) return false;
     const row = rows.find((item) => item.id === id);
+    let failure = APPROVAL_FAILED;
     const outcome = await run(async () => {
       setRows((previous) => previous.map((item) => item.id === id ? { ...item, saveError: undefined } : item));
       if (!row?.result || !row.clientId || !row.helperId || !row.travelMethod || row.travelCostYen === undefined) throw new Error('利用者・スタッフ・交通費を確認してください');
-      const start = new Date(`${row.date}T${row.startAt}:00`);
-      const end = new Date(`${row.date}T${row.endAt}:00`);
-      if (Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && end < start) end.setDate(end.getDate() + 1);
-      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
-        throw new Error('日時を確認してください');
+      const interval = reviewedInterval(row);
+      if (!interval) {
+        failure = '記録日・開始時刻・終了時刻を修正してください。入力内容は保持しています。';
+        throw new Error(failure);
       }
       const travelTime = row.travelTime?.trim() ?? '';
       if (travelTime && (!Number.isFinite(Number(travelTime)) || Number(travelTime) < 0)) {
@@ -190,8 +206,7 @@ export default function AiCandidatesPage() {
         candidateId: id,
         organizationId: currentOrg.id,
         clientId: row.clientId,
-        startAt: start.toISOString(),
-        endAt: end.toISOString(),
+        ...interval,
         staffId: row.helperId,
         travelMethod: row.travelMethod,
         travelCostYen: Number(row.travelCostYen),
@@ -200,13 +215,21 @@ export default function AiCandidatesPage() {
           ...(travelTime ? { travel_time: travelTime } : {}),
         },
       } satisfies Parameters<typeof approveAiCandidate>[0];
-      await commitRecordChange(currentOrg.id, () => readActionResult(approveAiCandidate(payload)));
+      // A lost acknowledgement can follow a committed write. Check before refreshing or retrying.
+      failure = APPROVAL_UNKNOWN;
+      await commitRecordChange(currentOrg.id, async () => {
+        const approved = await readActionResult(approveAiCandidate(payload));
+        if (!z.uuid().safeParse(approved?.reportId).success) throw new Error(APPROVAL_UNKNOWN);
+      });
     }, {
       successMessage: 'AI送信を確認し、提供記録を承認しました',
-      errorMessage: '承認に失敗しました。入力内容は保持しています。もう一度承認してください。',
+      errorMessage: (error) => {
+        if (error instanceof ActionResultError && error.code !== 'UNEXPECTED_ERROR') failure = APPROVAL_FAILED;
+        return failure;
+      },
     });
     if (!outcome.ok) {
-      if (outcome.reason === 'error') setRows((previous) => previous.map((item) => item.id === id ? { ...item, saveError: '承認に失敗しました。入力内容は保持しています。もう一度承認してください。' } : item));
+      if (outcome.reason === 'error') setRows((previous) => previous.map((item) => item.id === id ? { ...item, saveError: failure } : item));
       return false;
     }
     setRows((previous) => previous.filter((item) => item.id !== id));

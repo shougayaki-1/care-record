@@ -2,6 +2,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ReviewRow } from '@/components/ui/AiImportReviewTable';
+
+type ReviewControls = {
+  rows: ReviewRow[];
+  onRowChange: (id: string, changes: Partial<ReviewRow>) => void;
+  onApproveRow: (id: string) => Promise<boolean>;
+};
+let controls: ReviewControls;
+
 type Sort = { column: string; ascending: boolean };
 
 const mocks = vi.hoisted(() => ({
@@ -14,15 +23,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: mocks.org }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
-vi.mock('@/hooks/useAsyncRecordAction', () => ({
-  useAsyncRecordAction: () => ({ pending: false, error: null, run: vi.fn(), isRunning: () => false }),
+vi.mock('@/components/ui/ToastProvider', () => ({
+  useToast: () => ({ showToast: vi.fn() }),
 }));
 vi.mock('@/app/actions/aiCandidates', () => ({ approveAiCandidate: mocks.approve }));
 vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: () => null }));
 vi.mock('@/components/ui/AiImportReviewTable', () => ({
-  AiImportReviewTable: ({ rows }: { rows: { id: string; fileName: string; status: string }[] }) => (
-    <div>{rows.map((row) => <p key={row.id}>{row.fileName}:{row.status}</p>)}</div>
-  ),
+  AiImportReviewTable: (props: ReviewControls) => {
+    controls = props;
+    return <div>{props.rows.map((row) => <p key={row.id}>{row.fileName}:{row.status}</p>)}</div>;
+  },
 }));
 vi.mock('@/lib/supabase', () => ({
   supabase: {
@@ -295,5 +305,60 @@ describe('AI candidate list limit', () => {
     await screen.findByText('合成候補99.pdf:pending');
     expect(screen.queryByText(/表示上限の100件に達しました/)).toBeNull();
     expect(screen.queryByText('合成候補100.pdf:pending')).toBeNull();
+  });
+});
+
+describe('reviewed candidate approval', () => {
+  async function approve(date: string, startAt: string, endAt: string) {
+    render(<Page />);
+    await screen.findByText('合成候補.pdf:pending');
+    act(() => controls.onRowChange(candidate.id, { date, startAt, endAt, travelMethod: 'none', travelCostYen: '0' }));
+    await act(async () => { await controls.onApproveRow(candidate.id); });
+  }
+
+  it.each([
+    ['2026-12-26', '16:30', '17:00', '2026-12-26T07:30:00.000Z', '2026-12-26T08:00:00.000Z'],
+    ['2024-02-29', '23:30', '10:00', '2024-02-29T14:30:00.000Z', '2024-03-01T01:00:00.000Z'],
+  ])('uses the corrected JST interval on %s', async (date, start, end, startAt, endAt) => {
+    mocks.approve.mockResolvedValueOnce({ ok: true, data: { reportId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } });
+    await approve(date, start, end);
+    expect(mocks.approve).toHaveBeenCalledWith(expect.objectContaining({ startAt, endAt }));
+    expect(controls.rows).toHaveLength(0);
+  });
+
+  it.each([
+    ['2026-02-29', '12:00', '13:00'],
+    ['2026-04-31', '12:00', '13:00'],
+    ['2026-04-30', '12:00', '24:00'],
+    ['2026-04-30', '12:00', '12:00'],
+  ])('holds impossible intervals %s %s %s', async (date, start, end) => {
+    await approve(date, start, end);
+    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(controls.rows[0].saveError).toContain('記録日・開始時刻・終了時刻を修正してください');
+    expect(screen.getByText(/記録日・開始時刻・終了時刻を修正してください/)).toBeTruthy();
+    expect(screen.queryByText(/もう一度承認/)).toBeNull();
+  });
+
+  it('does not dismiss the row for an invalid success payload', async () => {
+    mocks.approve.mockResolvedValueOnce({ ok: true, data: { reportId: 'null' } });
+    await approve('2026-12-26', '16:30', '17:00');
+    expect(controls.rows[0].saveError).toContain('承認結果を確認できません');
+  });
+
+  it('keeps the existing business error and does not report an unknown result', async () => {
+    mocks.approve.mockResolvedValueOnce({ ok: false, error: { code: 'NOT_FOUND', message: '対象スタッフが見つかりません' } });
+    await approve('2026-12-26', '16:30', '17:00');
+    expect(screen.getByText('対象スタッフが見つかりません')).toBeTruthy();
+    expect(controls.rows[0].saveError).toContain('承認に失敗しました');
+  });
+
+  it('retains edits and directs the reviewer to check before retrying a lost response', async () => {
+    mocks.approve.mockRejectedValueOnce(new Error('private transport details'));
+    await approve('2026-12-26', '16:30', '17:00');
+    expect(mocks.approve).toHaveBeenCalledTimes(1);
+    expect(controls.rows[0].startAt).toBe('16:30');
+    expect(controls.rows[0].saveError).toContain('承認結果を確認できません');
+    expect(screen.getByText(/承認結果を確認できません/)).toBeTruthy();
+    expect(screen.queryByText(/private transport details/)).toBeNull();
   });
 });
