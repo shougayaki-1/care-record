@@ -22,7 +22,13 @@ type EvidenceKind =
   | 'weekly-industry-and-scale' | 'weekly-advance-schedule'
   | 'flex-settlement-terms' | 'flex-designated-total-hours';
 type Reference = Readonly<{ kind: EvidenceKind; documentId: string; revision: string }>;
-type Expected = SelectionPin & Readonly<{ required: readonly Reference[] }>;
+type Duration = Readonly<{ value: number; unit: 'seconds' | 'minutes' | 'hours' }>;
+type Expected = SelectionPin & Readonly<{ required: readonly Reference[]; flexTotal?: Duration }>;
+type FlexTotalEvidence = Duration & Readonly<{
+  period: Period;
+  ruleRevision: string;
+  ruleContextRevision: string;
+}>;
 type Assessment = Readonly<{
   pin: SelectionPin;
   applicability: 'qualified' | 'not-applicable' | 'unproved';
@@ -30,9 +36,11 @@ type Assessment = Readonly<{
   evidence: readonly Readonly<{
     reference: Reference;
     status: 'verified' | 'unproved';
+    flexTotal?: FlexTotalEvidence;
   }>[];
 }>;
 type HoldReason =
+  | 'flex-total-unproved' | 'flex-total-mismatch'
   | 'regime-unproved' | 'regime-out-of-scope' | 'invalid-pin' | 'missing-assessment'
   | 'stale-or-mixed-assessment' | 'applicability-unproved' | 'outside-regime'
   | 'calendar-unproved' | 'invalid-manifest' | 'missing-evidence' | 'stale-evidence';
@@ -45,6 +53,7 @@ type Result =
     rule: Rule;
     calendarRevision: string;
     references: readonly Reference[];
+    flexTotal?: Duration;
   }>;
 
 const held = (reason: HoldReason): Result => ({ kind: 'held', reason });
@@ -93,6 +102,12 @@ function samePin(l: SelectionPin, r: SelectionPin): boolean {
     sameRange(l.rule.effective, r.rule.effective) && l.calendarRevision === r.calendarRevision;
 }
 
+// Exact supplied units only. No rounding, legal limits or inferred monthly values.
+function exactDuration(total: Duration | undefined): total is Duration {
+  return !!total && Number.isSafeInteger(total.value) && total.value >= 0
+    && (total.unit === 'seconds' || total.unit === 'minutes' || total.unit === 'hours');
+}
+
 function ownReference(r: Reference): Reference {
   return { kind: r.kind, documentId: r.documentId, revision: r.revision };
 }
@@ -130,14 +145,30 @@ export function selectExtendedRegimeEvidence(expected: Expected, assessment: Ass
   if (manifest.size !== keys.length) return held('invalid-manifest');
 
   const supplied = new Set<EvidenceKind>();
-  for (const { reference, status } of assessment.evidence) {
+  let observedTotal: FlexTotalEvidence | undefined;
+  for (const { reference, status, flexTotal } of assessment.evidence) {
     const required = manifest.get(reference.kind);
     if (!required || supplied.has(reference.kind) || required.documentId !== reference.documentId ||
         required.revision !== reference.revision) return held('stale-evidence');
     if (status !== 'verified') return held('missing-evidence');
+    if (reference.kind === 'flex-designated-total-hours') observedTotal = flexTotal;
+    else if (flexTotal !== undefined) return held('stale-evidence');
     supplied.add(reference.kind);
   }
   if (supplied.size !== manifest.size) return held('missing-evidence');
+
+  let flexTotal: Duration | undefined;
+  if (regime === 'flextime') {
+    const designated = expected.flexTotal;
+    if (!exactDuration(designated) || !exactDuration(observedTotal)) return held('flex-total-unproved');
+    if (observedTotal.period?.id !== period.id || observedTotal.period.revision !== period.revision
+      || !sameRange(observedTotal.period, period) || observedTotal.ruleRevision !== rule.revision
+      || observedTotal.ruleContextRevision !== rule.contextRevision
+      || designated.value !== observedTotal.value || designated.unit !== observedTotal.unit) {
+      return held('flex-total-mismatch');
+    }
+    flexTotal = { value: designated.value, unit: designated.unit };
+  } else if (expected.flexTotal !== undefined) return held('invalid-manifest');
 
   return {
     kind: 'evidence-review-only',
@@ -148,5 +179,6 @@ export function selectExtendedRegimeEvidence(expected: Expected, assessment: Ass
     } },
     calendarRevision: expected.calendarRevision,
     references: [...manifest.values()].map(ownReference),
+    ...(flexTotal ? { flexTotal } : {}),
   };
 }

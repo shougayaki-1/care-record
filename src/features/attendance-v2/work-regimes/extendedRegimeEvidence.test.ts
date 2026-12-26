@@ -23,10 +23,17 @@ function fixture(regime: Extended) {
     calendarRevision: 'calendar-2',
   };
   const required = regimeRefs[regime].map((kind, i) => ({ kind, documentId: 'authoritative-doc-' + i, revision: 'revision-' + i }));
-  const expected: Expected = { ...pin, required };
+  const expected: Expected = { ...pin, required,
+    ...(regime === 'flextime' ? { flexTotal: { value: 27001, unit: 'minutes' as const } } : {}),
+  };
   const observed: Observed = { pin, applicability: 'qualified',
     calendarCoverage: { status: 'complete', range: configured },
-    evidence: required.map(reference => ({ reference, status: 'verified' })),
+    evidence: required.map(reference => ({ reference, status: 'verified',
+      ...(reference.kind === 'flex-designated-total-hours' ? { flexTotal: {
+        value: 27001, unit: 'minutes' as const, period: { ...pin.period },
+        ruleRevision: pin.rule.revision, ruleContextRevision: pin.rule.contextRevision,
+      } } : {}),
+    })),
   };
   return structuredClone({ expected, observed });
 }
@@ -39,6 +46,7 @@ describe('#310 extended regime evidence selection', () => {
         kind: 'evidence-review-only', regime,
         period: expected.period, rule: expected.rule, calendarRevision: expected.calendarRevision,
         references: expected.required,
+        ...(regime === 'flextime' ? { flexTotal: { value: 27001, unit: 'minutes' } } : {}),
       });
     }
   });
@@ -157,6 +165,77 @@ describe('#310 extended regime evidence selection', () => {
     ]) {
       expect(selectExtendedRegimeEvidence(expected, { ...observed, calendarCoverage }))
         .toEqual({ kind: 'held', reason: 'calendar-unproved' });
+    }
+  });
+});
+
+describe('#310 designated flextime total', () => {
+  const { expected, observed } = fixture('flextime');
+  const [terms, hours] = observed.evidence;
+  const total = hours.flexTotal!;
+  const withTotal = (flexTotal: typeof total): Observed => ({
+    ...observed, evidence: [{ ...hours, flexTotal }, terms],
+  });
+
+  it('requires both the independently selected value and the verified document value', () => {
+    const noValue = { reference: hours.reference, status: hours.status };
+    expect(selectExtendedRegimeEvidence(expected, { ...observed, evidence: [terms, noValue] }))
+      .toEqual({ kind: 'held', reason: 'flex-total-unproved' });
+    expect(selectExtendedRegimeEvidence({ ...observed.pin, required: expected.required }, observed))
+      .toEqual({ kind: 'held', reason: 'flex-total-unproved' });
+    expect(selectExtendedRegimeEvidence(expected, { ...observed, evidence: [{ ...terms, flexTotal: total }, noValue] }))
+      .toEqual({ kind: 'held', reason: 'stale-evidence' });
+  });
+
+  it('holds a mismatched quantity or unit even when a conversion would give the same duration', () => {
+    for (const flexTotal of [
+      { ...total, value: total.value + 1 },
+      { ...total, unit: 'seconds' as const },
+      { ...total, unit: 'seconds' as const, value: total.value * 60 },
+    ]) {
+      expect(selectExtendedRegimeEvidence(expected, withTotal(flexTotal)))
+        .toEqual({ kind: 'held', reason: 'flex-total-mismatch' });
+    }
+  });
+
+  it('pins the value itself to the whole settlement period and the selected rule context', () => {
+    for (const change of [
+      { period: { ...total.period, fromJst: '2026-11-16' } },
+      { period: { ...total.period, untilJstExclusive: '2027-02-14' } },
+      { period: { ...total.period, id: 'other-period' } },
+      { period: { ...total.period, revision: 'replaced' } },
+      { ruleRevision: 'next-version' }, { ruleContextRevision: 'other-contract-context' },
+    ]) {
+      expect(selectExtendedRegimeEvidence(expected, withTotal({ ...total, ...change })))
+        .toEqual({ kind: 'held', reason: 'flex-total-mismatch' });
+    }
+  });
+
+  it('holds unsafe quantities and unknown units even if both sources agree', () => {
+    for (const value of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      const flexTotal = { ...total, value };
+      expect(selectExtendedRegimeEvidence({ ...expected, flexTotal }, withTotal(flexTotal)))
+        .toEqual({ kind: 'held', reason: 'flex-total-unproved' });
+    }
+    const malformed = { ...total, unit: 'days' } as unknown as typeof total;
+    expect(selectExtendedRegimeEvidence({ ...expected, flexTotal: malformed }, withTotal(malformed)))
+      .toEqual({ kind: 'held', reason: 'flex-total-unproved' });
+  });
+
+  it('preserves explicit zero and exact supplied units without returning arbitrary source properties', () => {
+    for (const unit of ['seconds', 'minutes', 'hours'] as const) {
+      const flexTotal = { ...total, unit, value: 0, privateText: 'synthetic detail' };
+      const result = selectExtendedRegimeEvidence({ ...expected, flexTotal }, withTotal(flexTotal));
+      expect(result.kind).toBe('evidence-review-only');
+      if (result.kind === 'evidence-review-only') expect(result.flexTotal).toEqual({ unit, value: 0 });
+    }
+  });
+
+  it('does not use flex totals in either other extended regime', () => {
+    for (const regime of ['annual-variable', 'nonstandard-weekly'] as const) {
+      const other = fixture(regime);
+      expect(selectExtendedRegimeEvidence({ ...other.expected, flexTotal: total }, other.observed))
+        .toEqual({ kind: 'held', reason: 'invalid-manifest' });
     }
   });
 });
