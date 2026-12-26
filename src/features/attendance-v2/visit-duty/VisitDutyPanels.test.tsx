@@ -42,4 +42,25 @@ describe('visit-duty distinct UI synthetic render',()=>{
   const empty=render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[]}/>);
   expect(empty).toContain('勤怠の確定を意味しません');expect(empty).not.toContain('この申告を独立確認');
  });
+ it('groups only the currently admitted reviewer cards with reasons, keeps existing actions separated',()=>{
+  const partial:VisitDutyVisibleRecord={...current,complete:false,eligibleForConfirmation:false,intervals:[
+    {kind:'work',category:'service',startSecond:32400,endSecond:34000},
+    {kind:'work',category:'travel',startSecond:35001,endSecond:36000},
+  ]};
+  const html=render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[
+    {key:'ordinary',view:{workerLabel:'通常の合成職員',source,current,canConfirm:true,canReturn:true},review:async()=> 'confirmed'},
+    {key:'exception',view:{workerLabel:'確認の合成職員',source,current:partial,canConfirm:false,canReturn:true},review:async()=> 'returned'},
+  ]}/>);
+  expect(html.indexOf('確認の合成職員')).toBeLessThan(html.indexOf('通常の合成職員'));
+  expect(html).toContain('確認事項のある申告');expect(html).toContain('その他の表示済み申告');
+  expect(html).toContain('09:26:40〜09:43:21');expect(html).toContain('閲覧しただけで解消しません');
+  expect(html.split('この申告を独立確認').length-1).toBe(1);
+  expect(html).not.toContain('重大度');expect(html).not.toContain('期限');
+ });
+ it('historical confirmation never masks missing current declaration and no fake next action is shown to a reader',()=>{
+  const html=render(<OwnVisitDutyPanel view={{workDate:'2026-06-10',source,current:null,
+    previousConfirmed:{...current,status:'confirmed',eligibleForConfirmation:false},canSubmit:false}}/>);
+  expect(html).toContain('本人の勤務全体の申告がありません');expect(html).toContain('対応は担当者に確認してください');
+  expect(html).not.toContain('下の勤務区間の申告で');expect(html).toContain('以前の確認済み版（履歴）');
+ });
 });

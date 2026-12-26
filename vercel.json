@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-289-visit-duty-exception-summary-20261226": false,
       "dots/integrate-ui-audit-edge-20261226": false,
       "codex/issue-312-import-workspace-case": false,
       "codex/issue-279-preview-month-overlap": false,

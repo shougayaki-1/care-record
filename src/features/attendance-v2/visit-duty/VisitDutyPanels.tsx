@@ -7,6 +7,7 @@ import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDut
  visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
+import { explainVisitDutyExceptions,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
 type Review=(input:VisitDutyReviewCommand)=>Promise<VisitDutyOutcome>;
@@ -39,6 +40,33 @@ function SourceCard({source}:Readonly<{source:VisitDutyVisibleSource}>){
   {source.intervals.length?<Box component="ul" sx={{m:0,pl:2.5}}>
     {source.intervals.map((r,i)=><Typography component="li" key={i}>{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}（日本時間）</Typography>)}
   </Box>:<Typography variant="body2">表示できる提供記録の時間帯はありません。勤務時間0とはみなしません。</Typography>}
+ </Stack></PageSection>;
+}
+const exceptionText:Readonly<Record<VisitDutyExceptionCode,string>>={
+ 'source-partial':'提供記録の照合に不足があります。担当者に根拠の確認を依頼してください。',
+ 'not-submitted':'本人の勤務全体の申告がありません。勤務なしとはみなしません。',
+ 'source-changed':'現在の申告は提供記録の変更前の版です。現在の根拠で確認し直してください。',
+ 'returned':'差し戻された申告です。差し戻し理由を確認してください。',
+ 'attestation-incomplete':'本人による全区間の確認が済んでいません。',
+ gap:'申告区間の空白があります。勤務・休憩・移動等のどれかは確定していません。',
+ overlap:'申告区間が重なっています。重複する時間を実働として足しません。',
+ boundary:'勤務の開始・終了や日付境界を確認してください。',
+ 'source-conflict':'現在の申告と提供記録の時間帯が一致しません。根拠を確認してください。',
+ 'confirmation-unavailable':'現在の独立確認条件を満たしていません。申告と根拠を見直してください。',
+};
+function ExceptionSummary({source,current,own,canAct}:Readonly<{source:VisitDutyVisibleSource;current:VisitDutyVisibleRecord|null;own:boolean;canAct:boolean}>){
+ const exceptions=explainVisitDutyExceptions(source,current);
+ if(!exceptions.length)return null;
+ return <PageSection component="section"><Stack spacing={1}>
+  <Typography component="h2" variant="h6">現在の確認事項</Typography>
+  <Typography variant="body2">この日の表示済みの申告と提供記録に限った確認事項です。空白を勤務なし・休憩とみなさず、閲覧しただけで解消しません。</Typography>
+  <Box component="ul" sx={{m:0,pl:2.5}}>{exceptions.map(issue=><Box component="li" key={issue.code} sx={{mb:1}}>
+   <Typography>{exceptionText[issue.code]}</Typography>
+   {issue.spans?.length?<Box component="ul" sx={{m:0,pl:2.5}}>{issue.spans.map(span=><Typography component="li" key={span.startSecond+'-'+span.endSecond}>{formatVisitDutyClock(span.startSecond)}〜{formatVisitDutyClock(span.endSecond)}（日本時間）</Typography>)}</Box>:null}
+  </Box>)}</Box>
+  <Typography variant="body2" color="text.secondary">{own
+    ? canAct?'下の勤務区間の申告で、本人が確認できた内容だけを入力してください。':'現在は閲覧のみ可能です。対応は担当者に確認してください。'
+    : canAct?'下の現在の申告を確認し、必要に応じて差し戻してください。':'ここから確認事項を解消する操作はできません。'}</Typography>
  </Stack></PageSection>;
 }
 function RecordCard({record,historical=false}:Readonly<{record:VisitDutyVisibleRecord;historical?:boolean}>){
@@ -185,7 +213,7 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
 export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:Submit}>){
  const path=ownPath+'?date='+view.workDate;
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>
- <Stack spacing={2}><DaySelector day={view.workDate} path={ownPath}/><SourceCard source={view.source}/>
+ <Stack spacing={2}><DaySelector day={view.workDate} path={ownPath}/><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
   {view.current?<RecordCard record={view.current}/>:<Alert severity="info">この日の勤務全体はまだ申告されていません。勤務なしとはみなしません。</Alert>}
   {view.previousConfirmed&&<RecordCard historical record={view.previousConfirmed}/>}
   {view.canSubmit&&submit?<DutyForm current={view.current} source={view.source} submit={submit} path={path}/>:<Alert severity="info">現在は閲覧のみ可能です。</Alert>}
@@ -208,6 +236,7 @@ function ReviewCard({view,review,path}:Readonly<{view:ReviewView;review?:Review;
  }
  return <SectionCard><Stack spacing={2}>
   <Typography component="h2" variant="h6">{view.workerLabel}</Typography>
+  <ExceptionSummary source={view.source} current={view.current} own={false} canAct={view.canReturn&&!!review}/>
   <SourceCard source={view.source}/><RecordCard record={view.current}/>
   {!view.canConfirm&&<Alert severity="warning">勤務全体の確認条件を満たしていません。提供記録だけで実働を確定しません。</Alert>}
   {result?<Outcome value={result} path={path}/>:review&&<Stack spacing={1} direction={{xs:'column',sm:'row'}}>
@@ -232,9 +261,16 @@ function ReviewCard({view,review,path}:Readonly<{view:ReviewView;review?:Review;
 }
 export function AdminVisitDutyPanel({workDate,tasks}:Readonly<{workDate:string;tasks:readonly {view:ReviewView;review?:Review;key:string}[]}>){
  const path=adminPath+'?date='+workDate;
+ const needsReview=tasks.filter(t=>explainVisitDutyExceptions(t.view.source,t.view.current).length>0);
+ const remaining=tasks.filter(t=>explainVisitDutyExceptions(t.view.source,t.view.current).length===0);
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務申告の独立確認" description="現在の専用担当権限で確認できる申告だけを扱います。提供記録だけでは勤務全体を確定しません。"/>
  <Stack spacing={2}><DaySelector day={workDate} path={adminPath}/>
-  {!tasks.length?<Alert severity="info">現在の担当範囲に表示できる確認案件はありません。勤怠の確定を意味しません。</Alert>:tasks.map(t=><ReviewCard key={t.key} view={t.view} review={t.review} path={path}/>)}
+  {!tasks.length?<Alert severity="info">現在の担当範囲に表示できる確認案件はありません。勤怠の確定を意味しません。</Alert>:<>
+   {needsReview.length>0&&<Stack component="section" spacing={1.5}><Typography component="h2" variant="h6">確認事項のある申告</Typography>
+    {needsReview.map(t=><ReviewCard key={t.key} view={t.view} review={t.review} path={path}/>)}</Stack>}
+   {remaining.length>0&&<Stack component="section" spacing={1.5}><Typography component="h2" variant="h6">その他の表示済み申告</Typography>
+    {remaining.map(t=><ReviewCard key={t.key} view={t.view} review={t.review} path={path}/>)}</Stack>}
+  </>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
