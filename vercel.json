@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-395-meta-pull": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
       "dots/ui-w2-u07-review-day-return-20261226": false,
       "dots/issue-289-visit-reference-selection-20261226": false,
@@ -151,6 +150,7 @@
       "dots/issue-330-export-displayed-period": false,
       "dots/issue-282-record-form-save": false,
       "dots/issue-329-out-of-range-recovery": false,
+      "codex/issue-395-meta-pull": false,
       "dots/issue-395-ready-ci": false,
       "dots/issue-313-shift-read-result-validation": false,
       "dots/issue-278-source-identity": false,
