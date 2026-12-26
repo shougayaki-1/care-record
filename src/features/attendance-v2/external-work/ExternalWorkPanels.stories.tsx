@@ -1,0 +1,34 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { expect, fireEvent, userEvent, within } from 'storybook/test';
+import { ExternalWorkDateSelector, ExternalWorkReviewerForm } from './ExternalWorkPanels';
+
+const date = '2026-06-30';
+const path = '/app/attendance-v2/admin/external-work';
+const meta = {
+  title: 'Attendance V2/外部勤務の独立確認',
+  component: ExternalWorkDateSelector,
+  args: {
+    date, path,
+    children: <ExternalWorkReviewerForm workerLabel="合成担当" date={date} href={path + '?date=' + date} action={async () => 'unknown'}
+      data={{ id: '57200000-0000-4000-8000-000000000001', kind: 'intervals', status: 'pending', reason: null,
+        intervals: [{ startSecond: 79201, endSecond: 86400, contractOrder: 'earlier', scheduledStatus: 'unscheduled' }] }}/>,
+  },
+} satisfies Meta<typeof ExternalWorkDateSelector>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const ChangeDayBeforeReview: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const active = { name: 'この申告を確認済みにする' };
+    await userEvent.click(canvas.getByRole('checkbox', { name: /2026-06-30/ }));
+    await expect(canvas.getByRole('button', active)).toBeEnabled();
+    await fireEvent.change(canvas.getByLabelText(/勤務日（日本時間）/), { target: { value: '2026-06-29' } });
+    await expect(canvas.queryByRole('button', active)).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: '2026-06-30 の操作に戻る' }));
+    await userEvent.click(canvas.getByRole('button', active));
+    await expect(await canvas.findByRole('link', { name: '現在の申告状況を確認する' })).toHaveAttribute('href', path + '?date=' + date);
+    await expect(canvas.queryByText('使用者確認待ち')).toBeNull();
+    await expect(canvas.queryByRole('button', active)).toBeNull();
+  },
+};
