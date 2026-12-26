@@ -74,6 +74,7 @@ function requiresClientRosterRecovery(error: unknown) {
   return needsActionRecovery(error) || (error instanceof ActionResultError && error.code === 'FORBIDDEN');
 }
 
+const retainAccessError = (error: unknown) => transitionReadAccessError(error) !== null;
 const logReportError = (error: unknown) => console.error(error);
 
 type TransitionRecovery = Readonly<{
@@ -195,6 +196,8 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const [selectedRows, setSelectedRows] = useState<{ index: number; report: Report }[]>([]);
   const [processing, setProcessing] = useState(false);
   const [transitionReadback, setTransitionReadback] = useState<string | null>(null);
+  const recoveryAlert = useRef<HTMLDivElement>(null);
+  const readbackAlert = useRef<HTMLDivElement>(null);
   const [selectingAll, setSelectingAll] = useState(false);
   const bulkBusy = useRef(false);
   const scopeLifetime = useRef<AbortController | null>(null);
@@ -223,13 +226,37 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     const signal = scopeLifetime.current?.signal;
     signal?.throwIfAborted();
     if (lastRequestedPage.current === page) invalidateResults();
+    setTransitionReadback(null);
     lastRequestedPage.current = page;
     return loadReportPage(requestFilters, page, signal);
   }, [requestFilters, page, invalidateResults]);
-  const { data: { reports, total }, loading, error: loadError, refresh: fetchReports } = useRecordQuery({
+  const { data: { reports, total }, loading, error: loadError, refresh: fetchReports, refreshWithResult } = useRecordQuery({
     organizationId, queryKey: `report-page/${page}`, load: loadReports, empty: EMPTY_REPORT_PAGE, onError: logReportError,
+    retainErrorUntilSuccess: retainAccessError,
   });
 
+  useEffect(() => {
+    const target = transitionReadback && readbackAlert.current
+      ? readbackAlert.current : transitionRecovery?.error ? recoveryAlert.current : null;
+    if (!target) return;
+    const focusIfLost = () => {
+      if (target.isConnected && document.activeElement === document.body) target.focus();
+    };
+    // A fast response can arrive while the confirmation dialog still owns
+    // focus. Wait for its portal to leave without stealing another control's focus.
+    const dialog = document.activeElement?.closest('[role="dialog"]');
+    if (!dialog) {
+      focusIfLost();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (dialog.isConnected) return;
+      observer.disconnect();
+      focusIfLost();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [transitionReadback, transitionRecovery, loadError]);
   const pageCount = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
   const invalidPage = !loading && !loadError && page >= pageCount;
   useEffect(() => {
@@ -252,6 +279,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
 
   const handleSelectAllClick = async (checked: boolean) => {
     if (controlsDisabled) return;
+    setTransitionReadback(null);
     if (!checked) { setSelectedRows([]); return; }
     const signal = getOperationSignal();
     setSelectingAll(true);
@@ -267,6 +295,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     if (controlsDisabled) return;
     const row = reports.findIndex((report) => report.id === id);
     if (row < 0) return;
+    setTransitionReadback(null);
     setSelectedRows((previous) => previous.some(({ report }) => report.id === id)
       ? previous.filter(({ report }) => report.id !== id)
       : [...previous, { index: page * REPORT_PAGE_SIZE + row, report: reports[row] }]);
@@ -279,6 +308,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
 
   const readCurrentTransitionStates = async () => {
     if (!transitionRecovery?.error || bulkBusy.current) return;
+    setTransitionReadback(null);
     const signal = scopeLifetime.current?.signal;
     bulkBusy.current = true;
     setProcessing(true);
@@ -289,8 +319,13 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
         setTransitionReadback('対象の現在の状態をすべて確認できません。元の操作は再送せず、権限と対象を担当者に確認してください。');
         return;
       }
-      await fetchReports();
+      const refreshed = await refreshWithResult();
       signal?.throwIfAborted();
+      if (refreshed.status === 'failed') throw refreshed.error;
+      if (refreshed.status !== 'loaded') {
+        setTransitionReadback('一覧が更新されました。同じ操作を再送せず、現在の状態をもう一度確認してください。');
+        return;
+      }
       setTransitionReadback(`現在の状態：承認待ち ${states.pending} 件、承認済み ${states.approved} 件、差し戻し ${states.remanded} 件。先ほどの操作結果を断定するものではありません。`);
       updateTransition(transitionRecovery, null);
     } catch (error) {
@@ -416,6 +451,10 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   if (loadError != null && needsActionRecovery(loadError)) {
     return <PageLayout><PageBody><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}</Alert></PageBody></PageLayout>;
   }
+  // A newer background refresh can supersede our explicit read. Its access
+  // failure must take precedence over a retry or a previous count.
+  const listAccessError = transitionReadAccessError(loadError);
+  const recoveryError = transitionRecovery?.error && (listAccessError ?? transitionRecovery.error);
   const canApproveRecords = checkRecordPermission(currentOrg.effectivePermissions, 'approve', true);
   const canDeleteRecords = checkRecordPermission(currentOrg.effectivePermissions, 'delete', true);
 
@@ -434,12 +473,19 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            {clientsError != null && <Alert severity="warning" sx={{ mb: 2 }} action={<Button onClick={() => void retryClients()}>利用者一覧を再試行</Button>}>
              利用者の絞り込みを読み込めませんでした。他の絞り込みは使えます。
            </Alert>}
-           {transitionRecovery && <Alert severity={transitionRecovery.error ? "warning" : "info"} sx={{ mb: 2 }} action={
-             !transitionRecovery.error ? undefined : needsActionRecovery(transitionRecovery.error) ? <RecoveryLogoutButton /> :
-               transitionRecovery.error.code === 'FORBIDDEN' ? undefined :
-                 <AppButton intent="secondary" loading={processing} onClick={() => void readCurrentTransitionStates()}>現在の状態を確認</AppButton>
-           }>{transitionRecovery.error ? transitionRecoveryMessage(transitionRecovery.error) : "処理中です。結果が確認できるまで別の記録操作は行えません。"}</Alert>}
-           {transitionReadback && <Alert severity={transitionRecovery ? "warning" : "info"} sx={{ mb: 2 }}>{transitionReadback}</Alert>}
+           {transitionRecovery && <Alert ref={recoveryAlert} tabIndex={-1} severity={recoveryError ? "warning" : "info"}
+             sx={{ mb: 2, '& .MuiAlert-message': { width: '100%' } }}>
+             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
+               <Typography variant="body2">
+                 {recoveryError ? transitionRecoveryMessage(recoveryError) : "処理中です。結果が確認できるまで別の記録操作は行えません。"}
+               </Typography>
+               {recoveryError && (needsActionRecovery(recoveryError) ? <RecoveryLogoutButton /> :
+                 recoveryError.code !== 'FORBIDDEN' && <AppButton intent="secondary" loading={processing}
+                   sx={{ flexShrink: 0, minHeight: { xs: 44, sm: 40 } }}
+                   onClick={() => void readCurrentTransitionStates()}>現在の状態を確認</AppButton>)}
+             </Stack>
+           </Alert>}
+           {transitionReadback && !listAccessError && <Alert ref={readbackAlert} tabIndex={-1} severity={transitionRecovery ? "warning" : "info"} sx={{ mb: 2 }}>{transitionReadback}</Alert>}
            <RecordListFilterBar source="reports" canViewReports>
                     <TextField select label="利用者" size="small" value={filterClientId} disabled={!clients} helperText={!clients && clientsError == null ? "利用者一覧を読み込み中" : undefined} onChange={(e) => setFilterClientId(e.target.value)} sx={{ minWidth: { xs: 0, md: 150 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
                         <MenuItem value="all">全員</MenuItem>
