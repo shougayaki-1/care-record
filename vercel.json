@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-ui-audit-wave5-20261226": false,
       "codex/issue-290-visit-duty-comparison": false,
       "codex/issue-306-correction-return": false,
       "codex/issue-291-remand-guidance": false,
