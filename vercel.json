@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-294-schedule-action-recovery": false,
       "dots/issue-294-schedule-actuals-guidance": false,
       "codex/issue-395-ai-import-story": false,
       "dots/integrate-ui-audit-wave5-20261226": false,
