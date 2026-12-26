@@ -148,4 +148,45 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     }
   });
 
+  for (const tool of ['submit_record_candidate', 'submit_record_candidates_batch']) {
+    await t.test(tool + ' uses the same workspace UUID as the form when asking for clarification', async () => {
+      const id = 'a0000000-0000-4000-8000-00000000000f';
+      const record = {
+        meta: { date: '2026-12-12', start_at: '09:15', end_at: '10:30', client_name: null, helper_names: ['合成職員'] },
+        values: {},
+      };
+      const payload = tool === 'submit_record_candidate' ? { record } : { items: [{ request_id: organization, record }] };
+      const args = { organization_id: id.toUpperCase(), ...payload };
+      const valid = { ...workspace, id };
+      // For the batch rejection cases use a submission-ready item: a partial
+      // membership match must not even attempt the write RPC.
+      const rejectedArgs = tool === 'submit_record_candidate' ? args
+        : { organization_id: args.organization_id, items: [{ request_id: organization, record, send_anyway: true }] };
+      for (const failure of [
+        { data: [nonMember] }, { data: [] }, { data: null }, {}, { data: [valid], error: { code: '42501' } },
+        { reject: 'private-transport-detail' }, { data: valid }, { data: [valid, null] },
+        { data: [valid, { ...nonMember, name: null }] }, { data: [{ ...nonMember, id: 'bad' }, valid] },
+        { data: [valid, { ...valid, id: id.toUpperCase() }] },
+      ]) {
+        const before = rpcCalls.length;
+        await assert.rejects(invoke([failure], tool, rejectedArgs), { message: connectionError });
+        assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+        assert.equal(outcomeQueue.length, 0);
+      }
+      let expected;
+      for (const [member, requested] of [[id, id], [id, id.toUpperCase()], [id.toUpperCase(), id]]) {
+        const before = rpcCalls.length;
+        const reply = await invoke([{ data: [nonMember, { ...workspace, id: member }] }], tool, { ...args, organization_id: requested });
+        const { result } = await reply.json();
+        assert.deepEqual(rpcCalls.slice(before), [workspaceCall]);
+        const item = tool === 'submit_record_candidate' ? result.structuredContent : result.structuredContent.items[0];
+        assert.equal(item.status, 'needs_clarification');
+        assert.ok(item.questions.some(question => question.field_id === 'client_name'));
+        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+        expected ??= result;
+        assert.deepEqual(result, expected);
+      }
+    });
+  }
+
 });
