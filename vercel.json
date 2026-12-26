@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-316-release-review": false,
       "codex/issue-313-shift-evidence": false,
       "codex/issue-312-client-evidence": false,
       "dots/ui-w2-u06-own-day-return-20261226": false,
