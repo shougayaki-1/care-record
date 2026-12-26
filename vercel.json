@@ -396,7 +396,10 @@
       "dots/section11-wave4-visit-month-410-413": false,
       "dots/section11-wave4-visit-payroll-420-422": false,
       "dots/integrate-section11-wave1-ready-20261225": false,
-      "dots/integrate-section11-all-waves-ready-20261225": false
+      "dots/integrate-section11-all-waves-ready-20261225": false,
+      "dots/issue-324-generated-tracking-guard": false,
+      "dots/issue-324-worktree-storage-inventory-20261226": false,
+      "dots/issue-324-integrate-536-safe-20261226": false
     }
   }
 }

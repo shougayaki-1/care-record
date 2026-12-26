@@ -236,3 +236,48 @@ test('cleanup readiness accepts normal Git CRLF checkout but still rejects a wor
   assert.match(modified.stderr, /Repository cleanup ignore rules must be tracked and match the index/);
   assert.equal(git('write-tree'), baseline);
 });
+
+test('rejects a force-added AI output without opening or listing its generated files', (t) => {
+  const { cwd, git, write, base, run } = fixture(t);
+  const output = 'ai_context_output/local-snapshot/demonstration.txt';
+  write(output, 'synthetic fixture, never printed by the guard\n');
+  assert.equal(run('--check', base).status, 0, 'untracked output is not blocked');
+
+  git('add', '-f', '--', output);
+  const index = git('write-tree');
+  const rejected = run('--check', base);
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.match(rejected.stderr, /Generated AI context output must not be tracked/);
+  assert.doesNotMatch(rejected.stdout + rejected.stderr, /demonstration|never printed/);
+  assert.equal(git('write-tree'), index);
+  assert.equal(readFileSync(join(cwd, output), 'utf8'), 'synthetic fixture, never printed by the guard\n');
+});
+
+test('blocked generated roots include case variants and a root itself, but not similarly named source', (t) => {
+  const { git, write, base, run } = fixture(t);
+  write('src/ai_context_output_reader.ts');
+  git('add', '--', 'src/ai_context_output_reader.ts');
+  assert.equal(run('--check', base).status, 0);
+
+  const fixtureBlob = git('rev-parse', `:${archive}`);
+  git('-c', 'core.ignoreCase=false', 'update-index', '--add', '--cacheinfo', `120000,${fixtureBlob},Ai_Context_Output`);
+  assert.equal(run('--check', base).status, 1, 'an indexed symlink at a case-variant output root is blocked');
+});
+
+test('rejects new case-variant CLI state and CLI entry replacement without staging anything itself', (t) => {
+  const { git, base, run } = fixture(t);
+  const fixtureBlob = git('rev-parse', `:${archive}`);
+  const entries = [
+    ['100644', 'SuPaBaSe/nested/.TeMp/cache-fixture'],
+    ['120000', 'supabase/nested/.BrAnChEs'],
+    ['120000', 'supabase/extra/.temp'],
+  ];
+  for (const [mode, path] of entries) {
+    git('-c', 'core.ignoreCase=false', 'update-index', '--add', '--cacheinfo', `${mode},${fixtureBlob},${path}`);
+  }
+  const index = git('write-tree');
+  const rejected = run('--check', base);
+  assert.equal(rejected.status, 1, rejected.stderr);
+  for (const [, path] of entries) assert.ok(rejected.stdout.includes(JSON.stringify(path)));
+  assert.equal(git('write-tree'), index);
+});
