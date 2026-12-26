@@ -54,7 +54,11 @@ function WorkDay({ day }: Readonly<{ day: string }>) {
 function CurrentOutcome({ outcome, readbackHref }: Readonly<{ outcome: EntryResult; readbackHref: string }>) {
   const readbackId = useId();
   useEffect(() => {
-    if (outcome !== 'sending') document.getElementById(readbackId)?.focus();
+    if (outcome === 'sending') return;
+    // The confirmation dialog is removed in the same transition. Restore
+    // focus after its cleanup, rather than competing with its focus trap.
+    const frame = requestAnimationFrame(() => document.getElementById(readbackId)?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [outcome, readbackId]);
   if (outcome === 'sending') return <Typography role="status">提出中です。</Typography>;
   return (

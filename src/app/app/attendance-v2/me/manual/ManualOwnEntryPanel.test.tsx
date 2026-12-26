@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualOwnEntryPanel, ManualWorkIntervalForm, type SubmitManualOwnEntry } from './ManualOwnEntryPanel';
 
@@ -109,7 +109,7 @@ describe('first manual day view', () => {
     expect(await screen.findByText(/再送せず、現在の提出状況/)).toBeTruthy();
     expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readbackHref);
     expect(screen.queryByRole('button', { name: '未承認として提出' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: '現在の提出状況を確認' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: '現在の提出状況を確認' })));
     expect(screen.queryByRole('link', { name: '同じ日のマイ勤怠へ戻る' })).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
   });

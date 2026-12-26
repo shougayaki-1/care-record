@@ -27,16 +27,18 @@ const sourcePin = ownManualWorkspacePin({ actorId: actor.id, organizationId, ses
 const ownContext = { actorId: actor.id, organizationId, staffId: id('9'), projection: 'current', mode: 'formal', modeVersion: 3, grantVersion: 8 };
 const ownHref = '/app/attendance-v2/me?month=2028-02&sourceDate=2028-02-29';
 let readReply: unknown, submitReply: unknown, contextReply: unknown;
+let selectedOrg = organizationId;
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'true');
   readReply = approvedScope;
+  selectedOrg = organizationId;
   contextReply = null;
   submitReply = { status: 'submitted', workDate, receiptId: id('5') };
   mocks.auth.mockResolvedValue(actor);
   mocks.prepareCorrection.mockResolvedValue(null);
   mocks.from.mockImplementation(() => ({ select: () => ({ eq: () => ({
-    maybeSingle: async () => ({ data: { last_organization_id: organizationId }, error: null }),
+    maybeSingle: async () => ({ data: { last_organization_id: selectedOrg }, error: null }),
   }) }) }));
   mocks.client.mockResolvedValue({ rpc: mocks.rpc, from: mocks.from });
   mocks.rpc.mockImplementation(async (name: string) => ({
@@ -63,6 +65,7 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     expect(mocks.rpc.mock.calls).toEqual([
       ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }],
       ['read_attendance_v2_self_context', { p_organization_id: organizationId, p_projection: 'current' }],
+      ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }],
     ]);
     expect(page.props.returnHref).toBeUndefined();
     expect(mocks.prepareCorrection).not.toHaveBeenCalled();
@@ -87,10 +90,8 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     expect(admitted.props.revisionHref).toBe('/app/attendance-v2/me/manual/' + workDate + '/revision');
     expect(renderToStaticMarkup(admitted)).toContain('勤務の訂正を確認');
     expect(admitted.props.submitAction).toBeUndefined();
-    expect(mocks.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_manual_initial_day')).toEqual([
-      ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }],
-      ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }],
-    ]);
+    expect(mocks.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_manual_initial_day')).toEqual(
+      Array.from({ length: 4 }, () => ['read_attendance_v2_manual_initial_day', { p_organization_id: organizationId, p_work_date: workDate }]));
   });
 
   it('admits only independent correction when initial-entry permission is denied', async () => {
@@ -131,6 +132,75 @@ describe('actual first manual own-day route; only verified-session and RPC trans
       }
       return { data: readReply, error: null };
     });
+    await expect(Page(params)).rejects.toThrow('synthetic not found');
+  });
+
+  it.each(['grantVersion', 'bindingVersion', 'selectionRevision', 'selectionHeadVersion'] as const)(
+    'holds the form and return when the original %s changes during the separate self admission', async changed => {
+      let contexts = 0;
+      mocks.rpc.mockImplementation(async (name: string) => {
+        if (name === 'read_attendance_v2_self_context') {
+          contexts++;
+          if (contexts === 2) readReply = { ...approvedScope, [changed]: approvedScope[changed] + 1 };
+          return { data: ownContext, error: null };
+        }
+        return { data: readReply, error: null };
+      });
+      const element = await Page(params);
+      expect(element.props.state).toBe('held');
+      expect(element.props.returnHref).toBeUndefined();
+      expect(element.props.submitAction).toBeUndefined();
+      expect(mocks.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_manual_initial_day')).toHaveLength(2);
+      expect(mocks.prepareCorrection).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a revoked original grant after both navigation admissions and does not switch lanes', async () => {
+    let contexts = 0;
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'read_attendance_v2_self_context') {
+        if (++contexts === 2) readReply = { status: 'denied' };
+        return { data: ownContext, error: null };
+      }
+      return { data: readReply, error: null };
+    });
+    await expect(Page(params)).rejects.toThrow('synthetic not found');
+    expect(mocks.prepareCorrection).not.toHaveBeenCalled();
+  });
+
+  it('shows the fresh submitted status, not an old status or inferred version, when reread differs', async () => {
+    readReply = { status: 'submitted', workDate, decisionState: 'pending' };
+    let contexts = 0;
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'read_attendance_v2_self_context') {
+        if (++contexts === 2) readReply = { status: 'submitted', workDate, decisionState: 'remanded', reason: '合成理由' };
+        return { data: ownContext, error: null };
+      }
+      return { data: readReply, error: null };
+    });
+    const element = await Page(params);
+    expect(element.props.review).toEqual({ state: 'remanded', reason: '合成理由' });
+    expect(element.props.returnHref).toBeUndefined();
+    expect(element.props.submitAction).toBeUndefined();
+  });
+
+  it.each(['actor', 'organization', 'session'] as const)(
+    'does not render the denied-lane fallback when %s changes during independent correction read', async changed => {
+      readReply = { status: 'denied' };
+      mocks.prepareCorrection.mockImplementation(async () => {
+        if (changed === 'actor') mocks.auth.mockResolvedValue({ ...actor, id: id('10') });
+        if (changed === 'session') mocks.auth.mockResolvedValue({ ...actor, sessionId: id('10') });
+        if (changed === 'organization') selectedOrg = id('10');
+        return { view: { workDate, state: 'approved' }, pin: { workspace: sourcePin } };
+      });
+      await expect(Page(params)).rejects.toThrow('synthetic not found');
+      expect(mocks.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_self_context')).toHaveLength(0);
+    },
+  );
+
+  it('does not admit a correction proof from a different workspace after initial-lane denial', async () => {
+    readReply = { status: 'denied' };
+    mocks.prepareCorrection.mockResolvedValue({ view: { workDate, state: 'approved' }, pin: { workspace: 'b'.repeat(64) } });
     await expect(Page(params)).rejects.toThrow('synthetic not found');
   });
 

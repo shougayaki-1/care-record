@@ -17,16 +17,23 @@ export function ownManualWorkspacePin(value: unknown) {
   return createHash('sha256').update(JSON.stringify([parsed.data.actorId, parsed.data.organizationId, parsed.data.sessionId])).digest('hex');
 }
 
-// Capture the final workspace from the existing source read. The source
-// reader already rejects a changed workspace before returning ready/submitted.
-export async function readManualDayWithReturnPin(workDate: string, ports: Parameters<typeof readManualOwnEntry>[1]) {
+// Retain the *first* admitted workspace, not the last callback. A denied
+// initial lane must not authorize an independent fallback in another session.
+export async function readManualDayWithReturnPin(workDate: string, ports: Parameters<typeof readManualOwnEntry>[1],
+  expectedPin?: string) {
   let sourcePin: string | null = null;
+  let scopeChanged = false;
   const page = await readManualOwnEntry(workDate, { ...ports, readWorkspace: async () => {
-    const workspace = await ports.readWorkspace();
-    sourcePin = ownManualWorkspacePin(workspace);
+    const workspace = await ports.readWorkspace().catch(() => null);
+    const next = ownManualWorkspacePin(workspace);
+    if (!next || (sourcePin !== null && next !== sourcePin) || (expectedPin !== undefined && next !== expectedPin)) {
+      scopeChanged = true;
+      return null;
+    }
+    sourcePin = next;
     return workspace;
   } });
-  return { page, sourcePin };
+  return { page, sourcePin, scopeChanged };
 }
 
 const defaultPorts = {
