@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { z } from 'zod';
+import { ownVisitDutyReply, visitDutySourceCovered } from '@/features/attendance-v2/visit-duty/visitDutyContract';
 import { projectOwnVisitReference, type OwnVisitReference } from '@/features/attendance-v2/gap-review/ownVisitReference';
 import { resolveSelfAttendanceMonth, type SelfAttendanceMonth } from '../me/selfAttendanceMonth';
 import type { SelfVerifiedActualsPorts } from '../me/actuals/selfVerifiedActualsWeb';
@@ -15,16 +16,50 @@ type Workspace = NonNullable<Awaited<ReturnType<SelfVerifiedActualsPorts['readWo
 
 export type OwnVisitReferencePorts = Pick<SelfVerifiedActualsPorts, 'permitted' | 'readWorkspace' | 'readAdmission'>
   & Readonly<{
+    readConfirmedDuty: (request: Readonly<{ p_organization_id: string; p_work_date: string }>) => Promise<unknown>;
     readDay: (request: Readonly<{
       p_organization_id: string; p_work_date: string; p_mode_version: number; p_grant_version: number;
     }>) => Promise<unknown>;
   }>;
 
-export type OwnVisitReferencePage = Readonly<{ month: SelfAttendanceMonth; view: OwnVisitReference }>;
+type DutyComparison = Readonly<{ workSeconds: number; outsideVisitSeconds: number }>;
+export type OwnVisitReferencePage = Readonly<{
+  month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null;
+}>;
 export const ownVisitReferencePath = '/app/attendance-v2/visit-gap-comparison';
 
 const sameWorkspace = (before: Workspace, after: Workspace | null) => !!after
   && before.actorId === after.actorId && before.organizationId === after.organizationId && before.sessionId === after.sessionId;
+
+// The month grant alone cannot authorize a duty read. The dedicated day RPC
+// checks the worker, assignment and view-own grant on each read. Never use a
+// previous approval when a new declaration or a changed source is pending.
+async function compareDuty(
+  view: Extract<OwnVisitReference, { state: 'observed' }>, workspace: Workspace,
+  modeVersion: number, ports: OwnVisitReferencePorts,
+): Promise<DutyComparison | 'scope-changed' | null> {
+  const request = { p_organization_id: workspace.organizationId, p_work_date: view.workDate };
+  try {
+    if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return 'scope-changed';
+    const first = ownVisitDutyReply.safeParse(await ports.readConfirmedDuty(request));
+    if (!first.success || first.data.workDate !== view.workDate || first.data.modeVersion !== modeVersion) return null;
+    const { current, source } = first.data;
+    if (!current || current.status !== 'confirmed' || current.kind !== 'work' || current.reviewReason !== null
+      || current.sourcePin !== source.revisionPin || !visitDutySourceCovered(source, current)) return null;
+    const spans = [...source.intervals].sort((a, b) => a.startSecond - b.startSecond || a.endSecond - b.endSecond);
+    if (spans.length !== view.visits.length || spans.some(({ startSecond, endSecond }, i) =>
+      startSecond !== view.visits[i][0] || endSecond !== view.visits[i][1])) return null;
+    if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return 'scope-changed';
+    const latest = ownVisitDutyReply.safeParse(await ports.readConfirmedDuty(request));
+    if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !ports.permitted()) return null;
+    const workSeconds = current.intervals.reduce((total, interval) =>
+      interval.kind === 'work' ? total + interval.endSecond - interval.startSecond : total, 0);
+    return { workSeconds, outsideVisitSeconds: workSeconds - view.documentedSeconds };
+  } catch {
+    // A failed optional comparison is never evidence of zero work.
+    return null;
+  }
+}
 
 /** Date only. Admission is the same dedicated current-month worker contract
  * as the My Attendance actuals page, not V1 roles or a comparison-only grant. */
@@ -62,11 +97,15 @@ export async function readOwnVisitReferencePage(
     }
 
     if (!ports.permitted()) return null;
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(now);
+    const comparison = view.state === 'observed' && !view.incomplete && view.visits.length > 0 && view.workDate < today
+      ? await compareDuty(view, workspace, admitted.data.modeVersion, ports) : null;
+    if (comparison === 'scope-changed' || !ports.permitted()) return null;
     const latest = admissionSchema.safeParse(await ports.readAdmission(workspace.organizationId, month.period.startDate));
     if (!latest.success || latest.data.month !== admitted.data.month
       || latest.data.modeVersion !== admitted.data.modeVersion || latest.data.grantVersion !== admitted.data.grantVersion
       || !ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month, view };
+    return { month, view, comparison };
   } catch {
     return null;
   }
