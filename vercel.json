@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-303-claim-input": false,
       "codex/issue-509-stage-receipt": false,
       "codex/issue-293-initial-review-intervals": false,
       "codex/issue-284-history-return": false,
