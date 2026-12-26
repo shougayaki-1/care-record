@@ -27,7 +27,7 @@ import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 export default function RecordPage() {
   const { aiImportEnabled, reportImageRecoveryEnabled } = useFeatureFlags();
   const {
-    router, showToast, currentOrg, clientId, shiftId, segmentId,
+    handleSegmentChange, showToast, currentOrg, shiftId, segmentId,
     autosaveState, clientName, template, answers, selectableStaffs, staffRoles, serviceTypes,
     unresolvedHelperNames, staffNamesById, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, images, imagesLoading, imagesError, retryImages, loadError, retryLoad,
@@ -110,8 +110,11 @@ export default function RecordPage() {
             {transitionReadComplete && <Alert severity="info" action={<AppButton intent="secondary" onClick={returnFromReadback}>元の一覧へ戻る</AppButton>}>最新の記録を読み込みました。先ほどの操作結果を断定できません。現在の状態を確認してください。</Alert>}
             {actionError && !transitionReadComplete && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
             {currentStatus !== 'approved' && autosaveState !== 'idle' && (
-              <Alert severity={autosaveState === 'error' ? 'warning' : 'info'}>
-                {autosaveState === 'saving' ? '入力内容を保存中です…' : autosaveState === 'saved' ? '入力内容は自動保存されています' : '自動保存に失敗しました。通信を確認して入力を続けてください。'}
+              <Alert severity={autosaveState === 'error' || autosaveState === 'stopped' ? 'warning' : 'info'}>
+                {autosaveState === 'saving' && '入力内容を保存中です…'}
+                {autosaveState === 'saved' && '入力内容は自動保存されています'}
+                {autosaveState === 'error' && '自動保存の結果を確認できません。通信を確認してください。次の入力時に再試行します。'}
+                {autosaveState === 'stopped' && '下書きの状態を確認できないため、自動保存を停止しました。画面を閉じずに、保存先と入力内容を確認してください。'}
               </Alert>
             )}
             {currentStatus === 'remanded' && currentOrg?.id && currentReportId &&
@@ -147,10 +150,11 @@ export default function RecordPage() {
                             {shiftSegments.map((segment, index) => (
                                 <Button
                                     disabled={submitting}
+                                    aria-pressed={selectedSegmentId === segment.id}
                                     key={segment.id}
                                     size="small"
                                     variant={(selectedSegmentId || segmentId) === segment.id ? 'contained' : 'outlined'}
-                                    onClick={() => router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${segment.id}`)}
+                                    onClick={() => void handleSegmentChange(segment.id)}
                                 >
                                     {formatSegmentLabel(segment, index)}
                                 </Button>
@@ -205,7 +209,7 @@ export default function RecordPage() {
               applyDefaultTravelCosts={!currentReportId}
               errors={errors}
               aiFilledFields={aiFilledFields}
-              disabled={isReadOnly || submitting}
+              disabled={isReadOnly || submitting || requiresSegmentSelection}
               onServiceTypeChange={(value) => { setActualServiceTypeId(value); setIsDirty(true); }}
               onStaffChange={handleStaffChange}
               onConfirmStaff={handleConfirmStaff}
@@ -222,7 +226,7 @@ export default function RecordPage() {
               answers={answers}
               errors={errors}
               aiFilledFields={aiFilledFields}
-              disabled={isReadOnly || submitting}
+              disabled={isReadOnly || submitting || requiresSegmentSelection}
               onAnswerChange={handleAnswerChange}
             />
 

@@ -144,7 +144,7 @@ it('returns to the unmodified inputs after a time validation failure in close-an
 });
 
 it('restores intentionally cleared timestamps without filling them from the form defaults', async () => {
-  state.loadDraft.mockResolvedValue({ ok: true, data: { payload: {
+  state.loadDraft.mockResolvedValue({ ok: true, data: { client_id: 'client-fixture', report_id: null, payload: {
     startDateTime: '', endDateTime: '', serviceTime: '1', answers: { note: '自動保存から復元' },
   }, autosave_revision: 7 } });
   const { start, end, note } = await openRecord();
@@ -162,7 +162,7 @@ it('restores intentionally cleared timestamps without filling them from the form
 });
 
 it('retains defaults for missing timestamps in older autosaves', async () => {
-  state.loadDraft.mockResolvedValue({ ok: true, data: { payload: {
+  state.loadDraft.mockResolvedValue({ ok: true, data: { client_id: 'client-fixture', report_id: null, payload: {
     answers: { note: '日時キーのない旧下書き' },
   }, autosave_revision: 2 } });
   const { start, end, note } = await openRecord();
@@ -174,7 +174,7 @@ it('retains defaults for missing timestamps in older autosaves', async () => {
 });
 
 it('continues to restore concrete timestamps from a saved draft', async () => {
-  state.loadDraft.mockResolvedValue({ ok: true, data: { payload: {
+  state.loadDraft.mockResolvedValue({ ok: true, data: { client_id: 'client-fixture', report_id: null, payload: {
     answers: { note: '日時を含む旧下書き' },
     startDateTime: '2026-10-03T09:00', endDateTime: '2026-10-03T10:00',
   }, autosave_revision: 4 } });
@@ -183,4 +183,20 @@ it('continues to restore concrete timestamps from a saved draft', async () => {
   expect(start.value).toBe('2026-10-03T09:00');
   expect(end.value).toBe('2026-10-03T10:00');
   expect(state.save).not.toHaveBeenCalled();
+});
+
+it('keeps a visible warning for an unverified draft without losing the new input or adding a save step', async () => {
+  state.loadDraft.mockResolvedValue({ ok: true, data: {
+    client_id: 'other-client', report_id: null, payload: { answers: { note: '別の利用者の合成下書き' } }, autosave_revision: 1,
+  } });
+  const { note } = await openRecord();
+  const warning = await screen.findByText(/自動保存を停止しました/);
+  expect(note.value).not.toContain('別の利用者');
+  fireEvent.change(note, { target: { value: '現在の入力' } });
+  expect(warning.isConnected).toBe(true);
+  expect(screen.queryByText(/自動保存されています|次の入力時に再試行/)).toBeNull();
+  expect(note.value).toBe('現在の入力');
+  expect(state.loadDraft).toHaveBeenCalledOnce();
+  expect(state.save).not.toHaveBeenCalled();
+  expect(state.confirm).not.toHaveBeenCalled();
 });

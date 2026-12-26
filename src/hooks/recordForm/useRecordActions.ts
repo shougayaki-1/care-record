@@ -12,6 +12,7 @@ import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { monthPartPath, reportMonthPart } from './recordMonthPart';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
@@ -33,6 +34,7 @@ type RecordActionsOptions = {
   applyForm: (patch: Partial<RecordFormState>) => void;
   applyUi: (patch: Partial<RecordUiState>) => void;
   discardCommittedAutosave: () => void;
+  hasHeldDraft: () => boolean;
   transitionBlocked?: boolean;
   onTransitionBegin: (reportId: string) => void;
   onTransitionSettled: (reportId: string, error: ReportTransitionError | null) => void;
@@ -41,7 +43,7 @@ type RecordActionsOptions = {
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
-  form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, transitionBlocked, onTransitionBegin, onTransitionSettled,
+  form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -51,7 +53,7 @@ export function useRecordActions({
   const { currentReportId, currentStatus, isDirty, openCloseDialog, submitting: imageSubmitting } = ui;
   const {
     answers, unresolvedHelperNames, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
-    serviceTime, travelTime, travelExpenses, hasAiDraftSource, selectableStaffs, template,
+    serviceTime, travelTime, travelExpenses, hasAiDraftSource, selectableStaffs, template, isSpanningMonth, selectedPart, originalShiftTimes,
   } = form;
 
   const handleDeleteReport = useCallback(async () => {
@@ -108,7 +110,7 @@ export function useRecordActions({
     return Object.keys(ne).length === 0;
   }, [actualStaffs.length, answers, unresolvedHelperNames.length, serviceTime, applyUi, template, travelExpenseRows]);
 
-  const saveReport = useCallback(async (status: ReportStatus, skipValidation: boolean, feedback: { message: string; confirm?: () => Promise<boolean> }) => {
+  const saveReport = useCallback(async (status: ReportStatus, skipValidation: boolean, feedback: { message: string; confirm?: () => Promise<boolean>; leaving?: boolean }) => {
     if (externalPending.current) return false;
     let savedUrl: string | null = null;
     const outcome = await run(async (isCurrent) => {
@@ -149,8 +151,22 @@ export function useRecordActions({
       applyUi({ isDirty: false });
       discardCommittedAutosave();
 
-      if (!currentReportId && targetReportId) {
-          const newUrl = `/app/record/${clientId}?reportId=${targetReportId}&draftKey=${encodeURIComponent(draftKey)}`;
+      // On exit the caller owns the only navigation. Reopening the saved
+      // portion here would race the close dialog's back or the list push.
+      const monthShift = isSpanningMonth && originalShiftTimes && !segmentId && !selectedSegmentId ? shiftId : null;
+      if (monthShift && feedback.leaving) return true;
+
+      if (currentReportId && targetReportId === currentReportId && monthShift && originalShiftTimes) {
+          const part = reportMonthPart(originalShiftTimes, payload.startAt);
+          if (part !== selectedPart) {
+              savedUrl = monthPartPath({ clientId, shiftId: monthShift, reportId: targetReportId, part, draftKey });
+          }
+      } else if (!currentReportId && targetReportId) {
+          // A corrected start can cross the boundary. Reopen the saved ID
+          // and let its persisted start determine the displayed portion.
+          const newUrl = monthShift
+            ? monthPartPath({ clientId, shiftId: monthShift, reportId: targetReportId, draftKey })
+            : `/app/record/${clientId}?reportId=${targetReportId}&draftKey=${encodeURIComponent(draftKey)}`;
           savedUrl = newUrl;
       }
 
@@ -182,20 +198,23 @@ export function useRecordActions({
     });
     if (outcome.ok && outcome.value && savedUrl) router.replace(savedUrl);
     return outcome.ok && outcome.value;
-  }, [actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
+  }, [isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
 
   const handleDraftSave = useCallback(() => saveReport('draft', true, { message: '下書きを保存しました' }), [saveReport]);
   const handleSubmit = useCallback(async () => {
     if (await saveReport('pending', false, {
-      message: '記録を送信しました',
+      message: '記録を送信しました', leaving: true,
       confirm: () => confirm({ title: '送信の確認', message: '記録を送信しますか？', confirmText: '送信する' }),
     })) router.push('/app/record');
   }, [confirm, router, saveReport]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
   const handleApprove = useCallback(async () => {
-    if (externalPending.current || transitionBlocked) return;
+    if (externalPending.current || transitionBlocked || isDirty) return;
     if (!currentOrg || !currentReportId) return;
+    const held = new Error('Draft received during operation');
     const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
+      // The draft can arrive while the confirmation dialog is open.
+      if (hasHeldDraft()) throw held;
       onTransitionBegin(currentReportId);
       try {
         const result = await readActionResult(transitionReports(currentOrg.id, [currentReportId], 'approve'));
@@ -210,14 +229,17 @@ export function useRecordActions({
       }
     }), {
       confirm: () => confirm({ title: '承認の確認', message: 'この記録を承認しますか？', confirmText: '承認する', confirmColor: 'primary' }),
-      successMessage: '承認しました', errorMessage: '操作を完了できませんでした。現在の記録を確認してください。',
+      successMessage: '承認しました',
+      errorMessage: cause => cause === held
+        ? '未確認の下書きがあるため承認しませんでした。入力内容を保全し、記録を開き直して確認してください。'
+        : '操作を完了できませんでした。現在の記録を確認してください。',
     });
     if (outcome.ok) {
       const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
       const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
       router.push(returnPath ?? '/app/reports');
     }
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
+  }, [hasHeldDraft, isDirty, confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
   const handleRemand = useCallback(async () => {
     if (externalPending.current || transitionBlocked) return;
     if (!currentOrg || !currentReportId) return;
@@ -248,7 +270,7 @@ export function useRecordActions({
   const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else router.back(); }, [imageSubmitting, isDirty, isRunning, router, applyUi, externalPending]);
   const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); router.back(); }, [isRunning, router, applyUi]);
   const handleDialogSaveDraft = useCallback(async () => {
-    if (await saveReport('draft', true, { message: '下書きを保存しました' })) {
+    if (await saveReport('draft', true, { message: '下書きを保存しました', leaving: true })) {
       applyUi({ openCloseDialog: false });
       router.back();
     }
