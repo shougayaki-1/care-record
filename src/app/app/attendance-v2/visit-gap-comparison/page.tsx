@@ -53,6 +53,24 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
                 <Typography color="text.secondary">
                   提供記録が重なる時間は一度だけ数えています。この差だけでは勤務の内容や請求の対象、事業所の負担は判断できません。
                 </Typography>
+                {page.comparison.outsideVisitSeconds > 0 && (
+                  <Stack spacing={1}>
+                    <Typography component="h3" variant="subtitle1">差の理由を確認</Typography>
+                    <Typography variant="body2">
+                      記録作成・移動・内勤などの勤務は、実際の区分と区間を確認してください。サービス延長や記録誤りは、元の提供記録の訂正が必要か確認してください。その他の理由は確認が終わるまで判断を保留してください。
+                    </Typography>
+                    {page.comparison.canSubmit && selectedDate && (
+                      <Stack direction={{ xs: 'column', sm: 'row' }}>
+                        <AppButton variant="outlined" href={'/app/attendance-v2/me/visit-duty?date=' + selectedDate}>
+                          この日の勤務申告を開く
+                        </AppButton>
+                      </Stack>
+                    )}
+                    <Typography variant="body2" color="text.secondary">
+                      この画面からは訂正申請を作成しません。提供記録の訂正や請求の判断は別の確認が必要です。元の承認済み記録は変更されません。
+                    </Typography>
+                  </Stack>
+                )}
               </Stack>
             </SectionCard>
           )}
