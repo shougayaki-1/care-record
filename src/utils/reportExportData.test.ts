@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const db = vi.hoisted(() => ({ in: vi.fn() }));
-vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ in: db.in }) }) } }));
-import { loadPdfTemplates, loadReportValues, snapshotExportReports, type Report } from './reportExportData';
+const db = vi.hoisted(() => ({ in: vi.fn(), select: vi.fn() }));
+vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: db.select }) } }));
+import { loadExportTemplates, loadPdfTemplates, loadReportValues, snapshotExportReports, type Report } from './reportExportData';
 const reports: Report[] = Array.from({ length: 51 }, (_, index) => ({
   id: String(index), start_at: '', end_at: '', created_at: '', updated_at: '', approved_at: null,
   status: 'approved', segment_id: null, clients: { id: `client-${index}`, name: `Client ${index}`, organization_id: 'org' },
   helper: { name: 'Helper' }, report_values: null,
 }));
-beforeEach(() => { db.in.mockReset(); });
+beforeEach(() => { db.in.mockReset(); db.select.mockReset().mockReturnValue({ in: db.in }); });
 
 describe('export data acquisition', () => {
   it('joins reversed responses across 50-row batches by report ID', async () => {
@@ -38,6 +38,25 @@ describe('export data acquisition', () => {
     expect(snapshotExportReports(reports, [])).toEqual(reports);
     expect(snapshotExportReports(reports, ['unavailable'])).toEqual([]);
   });
+});
+
+it('distinguishes missing CSV templates from an incomplete batch without changing non-CSV reads', async () => {
+  db.in.mockResolvedValueOnce({ data: [], error: null, count: 0 })
+    .mockResolvedValueOnce({ data: null, error: null })
+    .mockResolvedValueOnce({ data: [{ client_id: 'a' }], error: null, count: 1 })
+    .mockResolvedValueOnce({ data: null, error: null });
+  await expect(loadExportTemplates(['a'], undefined, 'csv')).resolves.toEqual([]);
+  await expect(loadExportTemplates(['a'], undefined, 'csv')).rejects.toThrow('Invalid CSV template response');
+  await expect(loadExportTemplates(['a'], undefined, 'csv')).rejects.toThrow('Invalid CSV template response');
+  await expect(loadExportTemplates(['a'])).resolves.toEqual([]);
+});
+
+it.each([null, 2])('holds incomplete CSV results when the exact count is %s', async count => {
+  db.in.mockResolvedValueOnce({ data: [{ client_id: 'a', schema: null }], count, error: null })
+    .mockResolvedValueOnce({ data: [{ report_id: '0', data: {} }], count, error: null });
+  await expect(loadExportTemplates(['a'], undefined, 'csv')).rejects.toThrow('Invalid CSV template response');
+  await expect(loadReportValues([reports[0]], undefined, 'csv')).rejects.toThrow('Invalid CSV report response');
+  expect(db.select.mock.calls).toEqual([['client_id, schema', { count: 'exact' }], ['report_id, data', { count: 'exact' }]]);
 });
 
 describe('PDF template acquisition', () => {

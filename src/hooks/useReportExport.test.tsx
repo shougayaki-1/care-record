@@ -56,10 +56,15 @@ beforeEach(() => {
           expect(column).toBe('id');
           return { ...result, data: Array.isArray(data) ? data.filter((row) => 'id' in row && ids.includes(row.id)) : data };
         }
+        if (table === 'report_values' && Array.isArray(data)) {
+          const rows = data.filter(row => 'report_id' in row && ids.includes(row.report_id));
+          return { ...result, data: rows, count: rows.length };
+        }
         if (table !== 'form_templates') return result;
         expect(column).toBe('client_id');
         state.templateBatches.push(ids);
-        return { ...result, data: Array.isArray(data) ? data.filter((row) => 'client_id' in row && ids.includes(row.client_id)) : data };
+        const rows = Array.isArray(data) ? data.filter((row) => 'client_id' in row && ids.includes(row.client_id)) : [];
+        return { ...result, data: rows, count: rows.length };
       }, eq: () => chain,
       single: async () => result,
       maybeSingle: async () => ({ ...result, data: Array.isArray(data) ? data[0] ?? null : data }),

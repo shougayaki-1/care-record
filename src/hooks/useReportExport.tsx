@@ -98,9 +98,9 @@ export function useReportExport({ organizationId, reports, selected, filterShift
       await verifyTargets(targetReports, run, true);
       await run.wait(() => readActionResult(auditReportExport(organizationId!, targetReports.map((report) => report.id), 'csv')));
       const clientIds = Array.from(new Set(targetReports.map(r => r.clients.id)));
-      const templates = await run.wait(() => loadExportTemplates(clientIds, run.signal));
+      const templates = await run.wait(() => loadExportTemplates(clientIds, run.signal, 'csv'));
 
-      const exportReports = await run.wait(() => loadReportValues(targetReports, run.signal));
+      const exportReports = await run.wait(() => loadReportValues(targetReports, run.signal, 'csv'));
       const csvContent = buildReportsCsv(
         exportReports,
         templates,

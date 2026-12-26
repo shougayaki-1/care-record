@@ -120,10 +120,8 @@ beforeEach(() => {
       in: async (column: string, ids: string[]) => {
         state.inQuery(table, column, ids);
         if (table === 'report_values' && state.waitForBody) await state.waitForBody;
-        return {
-          ...result,
-          data: Array.isArray(data) ? data.filter((row) => ids.some((id) => id === row[column])) : data,
-        };
+        const matched = Array.isArray(data) ? data.filter(row => ids.some(id => id === row[column])) : data;
+        return { ...result, data: matched, count: Array.isArray(matched) ? matched.length : null };
       },
       eq: () => chain,
       single: async () => result,

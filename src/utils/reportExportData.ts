@@ -20,15 +20,23 @@ export type ExportReport = Omit<Report, 'report_values'> & {
 const REPORT_PAGE_SIZE = 50;
 const EXPORT_CLIENT_BATCH_SIZE = 50;
 
-export async function loadReportValues(reports: Report[], signal?: AbortSignal): Promise<ExportReport[]> {
+export async function loadReportValues(reports: Report[], signal?: AbortSignal, format?: 'csv'): Promise<ExportReport[]> {
   const valuesById = new Map<string, ReportValuesData>();
   for (let start = 0; start < reports.length; start += REPORT_PAGE_SIZE) {
     signal?.throwIfAborted();
     const ids = reports.slice(start, start + REPORT_PAGE_SIZE).map((report) => report.id);
-    const { data, error } = await supabase.from('report_values').select('report_id, data').in('report_id', ids);
+    const { data, error, count } = await supabase.from('report_values')
+      .select('report_id, data', format === 'csv' ? { count: 'exact' } : undefined).in('report_id', ids);
     signal?.throwIfAborted();
     if (error) throw error;
-    for (const row of data ?? []) valuesById.set(row.report_id, row.data as ReportValuesData);
+    if (format === 'csv' && (error !== null || !Array.isArray(data) || count !== data.length
+      || data.length !== ids.length || data.some(row => !ids.includes(row.report_id)))) {
+      throw new Error('Invalid CSV report response');
+    }
+    for (const row of data ?? []) {
+      if (format === 'csv' && valuesById.has(row.report_id)) throw new Error('Duplicate CSV report');
+      valuesById.set(row.report_id, row.data as ReportValuesData);
+    }
   }
   return reports.map((report) => {
     const value = valuesById.get(report.id);
@@ -42,19 +50,24 @@ export function snapshotExportReports(reports: Report[], selected: readonly stri
   return structuredClone(selected.length > 0 ? reports.filter((report) => selected.includes(report.id)) : reports);
 }
 
-async function loadExportTemplateBatch(clientIds: string[], signal?: AbortSignal) {
+async function loadExportTemplateBatch(clientIds: string[], signal?: AbortSignal, format?: 'csv') {
   signal?.throwIfAborted();
-  const { data, error } = await supabase.from('form_templates').select('client_id, schema').in('client_id', clientIds);
+  const { data, error, count } = await supabase.from('form_templates')
+    .select('client_id, schema', format === 'csv' ? { count: 'exact' } : undefined).in('client_id', clientIds);
   signal?.throwIfAborted();
   if (error) throw error;
+  if (format === 'csv' && (error !== null || !Array.isArray(data) || count !== data.length
+    || data.some(row => !clientIds.includes(row.client_id) || (row.schema !== null && !Array.isArray(row.schema))))) {
+    throw new Error('Invalid CSV template response');
+  }
   return (data ?? []).map((template) => ({ client_id: template.client_id, schema: template.schema as FormItem[] | null }));
 }
 
-export async function loadExportTemplates(clientIds: readonly string[], signal?: AbortSignal) {
+export async function loadExportTemplates(clientIds: readonly string[], signal?: AbortSignal, format?: 'csv') {
   const ids = [...new Set(clientIds)];
   const templates = [];
   for (let start = 0; start < ids.length; start += EXPORT_CLIENT_BATCH_SIZE) {
-    templates.push(...await loadExportTemplateBatch(ids.slice(start, start + EXPORT_CLIENT_BATCH_SIZE), signal));
+    templates.push(...await loadExportTemplateBatch(ids.slice(start, start + EXPORT_CLIENT_BATCH_SIZE), signal, format));
   }
   return templates;
 }
