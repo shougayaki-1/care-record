@@ -95,3 +95,37 @@ it('does not infer statutory holidays from public or scheduled holidays in the h
   expect(screen.getByRole('button', { name: '法定休日（0日）' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: /の実働を確認/ })).toBeNull();
 });
+
+it('carries the selected filter, never a paired date, across separately admitted months', async () => {
+  ports.read.mockResolvedValue({ ...reply, days: days.map((d, i) => i ? { ...d, adjustment: null } : d) });
+  const { rerender } = render(await page());
+  fireEvent.click(screen.getByRole('button', { name: '振替・代休（1日）' }));
+  expect(screen.getByText(/原日1日、変更先0日/)).toBeTruthy();
+  const form = screen.getByRole('button', { name: '対象月を開く' }).closest('form')!;
+  fireEvent.change(form.querySelector('input[name="month"]')!, { target: { value: '2027-03' } });
+  const search = Object.fromEntries(new FormData(form)) as Record<string, string>;
+  expect(search).toEqual({ month: '2027-03', filter: 'adjusted' });
+  expect(ports.read).toHaveBeenCalledTimes(2);
+
+  const march = rangeDays({ from: '2027-03-01', until: '2027-04-01' }).map((day, i) =>
+    i ? { ...days[4], day } : { ...days[1], day, row: { ...days[1].row, day } });
+  ports.admission.mockResolvedValue({ ...admission, month: '2027-03', grantVersion: 5 });
+  ports.read.mockResolvedValue({ ...reply, month: '2027-03', days: march });
+  rerender(await OwnHolidayCalendarPage({ searchParams: Promise.resolve(search) }));
+  expect(screen.getByRole('button', { name: '振替・代休（1日）' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText(/原日0日、変更先1日/)).toBeTruthy();
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+  expect(screen.getByRole('link', { name: '2027-03-01の実働を確認' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/me/actuals?month=2027-03&date=2027-03-01');
+  expect(document.body.innerHTML).not.toContain('2027-02-01');
+  expect(ports.read).toHaveBeenCalledTimes(4);
+  expect(ports.read).toHaveBeenLastCalledWith({
+    organizationId: '35010000-0000-4000-8000-000000000001', periodStart: '2027-03-01', modeVersion: 1, grantVersion: 5,
+  });
+});
+
+it.each([{ filter: 'constructor' }, { filter: ['adjusted', 'missing'] }])('ignores unsupported display choices %j', async params => {
+  render(await OwnHolidayCalendarPage({ searchParams: Promise.resolve({ month, ...params }) }));
+  expect(screen.getByRole('button', { name: '全日（28日）' }).getAttribute('aria-pressed')).toBe('true');
+  expect(document.querySelector('input[name="filter"]')).toBeNull();
+});

@@ -13,10 +13,10 @@ type HolidayDay = Readonly<{
 }>;
 
 const filters = { all: '全日', statutory: '法定休日', adjusted: '振替・代休', missing: '未確定' } as const;
-type Filter = keyof typeof filters;
+export type HolidayFilter = keyof typeof filters;
 
-export function OwnHolidayDays({ days }: { days: readonly HolidayDay[] }) {
-  const [filter, setFilter] = useState<Filter>('all');
+export function OwnHolidayDays({ days, initialFilter }: { days: readonly HolidayDay[]; initialFilter: HolidayFilter }) {
+  const [filter, setFilter] = useState(initialFilter);
   const groups = {
     all: days,
     statutory: days.filter(day => day.statutory),
@@ -26,8 +26,9 @@ export function OwnHolidayDays({ days }: { days: readonly HolidayDay[] }) {
   const visible = groups[filter];
   return (
     <Stack spacing={2}>
+      {filter !== 'all' && <input type="hidden" form="own-holiday-month" name="filter" value={filter} />}
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label="休日暦の絞り込み">
-        {(Object.keys(filters) as Filter[]).map(key => (
+        {(Object.keys(filters) as HolidayFilter[]).map(key => (
           <AppButton key={key} type="button" intent="secondary" variant={key === filter ? 'outlined' : 'text'}
             aria-pressed={key === filter} onClick={() => setFilter(key)} sx={{ minHeight: 44, fontWeight: key === filter ? 'bold' : 'normal' }}>
             {filters[key]}（{groups[key].length}日）
