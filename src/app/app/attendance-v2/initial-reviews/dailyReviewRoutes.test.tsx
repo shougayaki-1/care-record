@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   preview: vi.fn(), read: vi.fn(), queue: vi.fn(), prepare: vi.fn(), write: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound }));
+vi.mock('./workbench/pendingReviewPorts', () => ({ pendingReviewPorts: {} }));
 vi.mock('./manualInitialReviewPorts', () => ({ manualInitialReviewPorts: { permitted: mocks.permitted } }));
 vi.mock('./manualInitialReviewWeb', () => ({
   manualReviewTodayJst: () => '2026-07-01', readManualInitialReview: mocks.read,
@@ -140,7 +141,8 @@ it('removes both old review routes while editing the selected day without readin
 });
 
 it('opens a fresh daily preview on demand and binds approval only to selected pending pins', async () => {
-  const cases = [caseId, '31100000-0000-4000-8000-000000000002', '31100000-0000-4000-8000-000000000003']
+  const cases = [caseId, '31100000-0000-4000-8000-000000000002', '31100000-0000-4000-8000-000000000003',
+    '31100000-0000-4000-8000-000000000004']
     .map((key, index) => ({ caseId: key, workDate: day, workerLabel: '合成' + index }));
   mocks.queue.mockResolvedValue({ state: 'ready', cases });
   const page = render(await DailyQueue({ searchParams: Promise.resolve({ workDate: day }) }));
@@ -148,7 +150,7 @@ it('opens a fresh daily preview on demand and binds approval only to selected pe
   expect(mocks.preview).not.toHaveBeenCalled();
   page.unmount();
   const items = cases.map((item, index) => ({
-    caseId: item.caseId, confirm: index === 2 ? null : { requestId: 'server-only-' + index },
+    caseId: item.caseId, confirm: index >= 2 ? null : { requestId: 'server-only-' + index },
     view: { ...record, workerLabel: item.workerLabel, decisionState: index === 2 ? 'approved' : 'pending',
       intervals: [{ kind: 'work', from: '09:00:00', until: '10:00:00' }] },
   }));
@@ -159,6 +161,8 @@ it('opens a fresh daily preview on demand and binds approval only to selected pe
   render(element);
   expect(screen.getAllByRole('checkbox')).toHaveLength(2);
   expect(screen.getByText('対象外：承認済み')).toBeTruthy();
+  expect(screen.getByText('対象外：この日の初回審査待ちに含まれていません')).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /合成3/ })).toBeNull();
   fireEvent.click(screen.getAllByRole('checkbox')[1]);
   fireEvent.click(screen.getByRole('button', { name: '選択した1件を確認' }));
   expect(mocks.confirm).not.toHaveBeenCalled();

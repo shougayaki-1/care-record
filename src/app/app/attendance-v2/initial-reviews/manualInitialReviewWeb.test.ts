@@ -178,12 +178,37 @@ describe('authorized worker readback', () => {
 });
 
 describe('explicit daily batch preview', () => {
+  const pending = {
+    permitted: () => true, readWorkspace: async () => scope, readEntry: vi.fn(),
+    readPage: vi.fn<() => Promise<unknown>>(),
+  };
+  it('does not bind an approval for a pending historical case missing from the exact-day queue', async () => {
+    pending.readPage.mockResolvedValue({ status: 'ready', cases: [], nextCaseId: null });
+    const batch = await readDailyApprovalPreview(day, ports, pending);
+    if (batch.state !== 'ready') throw Error('expected preview');
+    expect(batch.items[0].confirm).toBeNull();
+    expect(pending.readPage).toHaveBeenCalledWith(scope.organizationId, '2026-12-01', day, undefined);
+    expect(ports.writeCase).not.toHaveBeenCalled();
+  });
+  it('never exposes a partial preview after a session change, incomplete page or mismatch', async () => {
+    const initial = { ...queueCase, kind: 'initial' };
+    const page = { status: 'ready', cases: [initial], nextCaseId: null };
+    pending.readPage.mockResolvedValue(page);
+    expect(await readDailyApprovalPreview(day, ports, {
+      ...pending, readWorkspace: async () => ({ ...scope, sessionId: id(10) }),
+    })).toEqual({ state: 'held' });
+    pending.readPage.mockResolvedValue({ ...page, nextCaseId: id(6) });
+    expect(await readDailyApprovalPreview(day, ports, pending)).toEqual({ state: 'held' });
+    pending.readPage.mockResolvedValue({ ...page, cases: [{ ...initial, workerLabel: '別の合成職員' }] });
+    expect(await readDailyApprovalPreview(day, ports, pending)).toEqual({ state: 'held' });
+  });
   it('binds each pending submission separately and skips a changed version on approval', async () => {
     const second = { ...queueCase, caseId: id(8), workerLabel: '合成職員B' };
     ports.listCases.mockResolvedValue({ status: 'ready', cases: [queueCase, second] });
+    pending.readPage.mockResolvedValue({ status: 'ready', cases: [queueCase, second].map(row => ({ ...row, kind: 'initial' })), nextCaseId: null });
     const next = { ...fixture, ...second };
     ports.readCase.mockImplementation(async input => input.caseId === caseId ? fixture : next);
-    const batch = await readDailyApprovalPreview(day, ports);
+    const batch = await readDailyApprovalPreview(day, ports, pending);
     if (batch.state !== 'ready') throw Error('expected a preview');
     const [first, other] = batch.items.map(item => item.confirm);
     if (!first || !other) throw Error('expected pins');
@@ -197,15 +222,15 @@ describe('explicit daily batch preview', () => {
   it('rejects a scope switch between queue and detail, even for a completed record', async () => {
     ports.readWorkspace.mockResolvedValueOnce(scope).mockResolvedValueOnce(scope).mockResolvedValueOnce(scope)
       .mockResolvedValue({ ...scope, sessionId: id(9) });
-    expect(await readDailyApprovalPreview(day, ports)).toEqual({ state: 'denied' });
+    expect(await readDailyApprovalPreview(day, ports, pending)).toEqual({ state: 'denied' });
     expect(ports.readCase).not.toHaveBeenCalled();
   });
   it('discards incomplete or changed lists and never reads when OFF', async () => {
     ports.listCases.mockResolvedValueOnce({ status: 'ready', cases: [queueCase] }).mockResolvedValue({ status: 'ready', cases: [] });
-    expect(await readDailyApprovalPreview(day, ports)).toEqual({ state: 'held' });
+    expect(await readDailyApprovalPreview(day, ports, pending)).toEqual({ state: 'held' });
     ports.permitted.mockReturnValue(false);
     ports.readWorkspace.mockClear();
-    expect(await readDailyApprovalPreview(day, ports)).toEqual({ state: 'denied' });
+    expect(await readDailyApprovalPreview(day, ports, pending)).toEqual({ state: 'denied' });
     expect(ports.readWorkspace).not.toHaveBeenCalled();
   });
 });

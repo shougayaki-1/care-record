@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { pendingReviewPorts } from './workbench/pendingReviewPorts';
 import { DailyApproval } from './DailyApproval';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -19,7 +20,7 @@ export default async function ManualReviewQueuePage({ searchParams }: Readonly<{
   if (!manualInitialReviewPorts.permitted() || (workDate !== undefined && (!isManualWorkDate(workDate) || workDate > today))) notFound();
   const selectedDate = workDate ?? today;
   if (preview === 'approve' && workDate) {
-    const batch = await readDailyApprovalPreview(selectedDate, manualInitialReviewPorts);
+    const batch = await readDailyApprovalPreview(selectedDate, manualInitialReviewPorts, pendingReviewPorts);
     if (!manualInitialReviewPorts.permitted() || batch.state === 'denied') notFound();
     if (batch.state !== 'ready') return <ManualReviewQueueView selectedDate={selectedDate} today={today} view={{ state: 'held' }} />;
     const rows = batch.items.map(({ caseId, view, confirm }) => {

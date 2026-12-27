@@ -85,7 +85,7 @@ export function DailyApproval({ workDate, monthPage, rows }: ApprovalScope & { r
           <Typography component="h2" variant="subtitle1">{view.workerLabel}{monthPage && ' / ' + view.workDate}</Typography>
           {result ? <Alert severity={result === 'approved' ? 'success' : result === 'sending' ? 'info' : 'warning'}>
             {messages[result]}
-          </Alert> : !eligible ? <Typography>対象外：{view.decisionState === 'approved' ? '承認済み' : view.decisionState === 'remanded' ? '差し戻し済み' : '承認不可'}</Typography>
+          </Alert> : !eligible ? <Typography>対象外：{view.decisionState === 'approved' ? '承認済み' : view.decisionState === 'remanded' ? '差し戻し済み' : 'この日の初回審査待ちに含まれていません'}</Typography>
             : editing ? <>
               <SubmittedIntervals record={view} />
               <FormControlLabel label={view.workerLabel + (monthPage ? ' ' + view.workDate : '') + ' の勤務・休憩を確認済み'}

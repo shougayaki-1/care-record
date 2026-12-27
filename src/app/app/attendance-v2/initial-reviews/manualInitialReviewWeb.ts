@@ -1,4 +1,5 @@
 import 'server-only';
+import { readPendingReviewPage, type PendingReviewPorts } from './workbench/pendingReviewWeb';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -169,13 +170,14 @@ export async function confirmManualInitialReview(pin: Confirmation, input: unkno
 }
 
 // Opt-in preview only. Bind every read to the same session, including closed cases without a confirmation.
-export async function readDailyApprovalPreview(workDate: string, ports: ManualReviewReadPorts) {
-  if (!ports.permitted() || !isManualWorkDate(workDate)) return denied;
+export async function readDailyApprovalPreview(workDate: string, ports: ManualReviewReadPorts, pending: PendingReviewPorts) {
+  const permitted = () => ports.permitted() && pending.permitted();
+  if (!permitted() || !isManualWorkDate(workDate)) return denied;
   try {
     const scope = workspace(await ports.readWorkspace());
-    if (!scope || !ports.permitted()) return denied;
+    if (!scope || !permitted()) return denied;
     const scoped: ManualReviewReadPorts = {
-      permitted: () => ports.permitted(),
+      permitted,
       listCases: input => ports.listCases(input),
       readCase: input => ports.readCase(input),
       async readWorkspace() {
@@ -196,6 +198,28 @@ export async function readDailyApprovalPreview(workDate: string, ports: ManualRe
     if (fresh.state !== 'ready') return fresh;
     if (fresh.cases.length !== items.length || fresh.cases.some((row, index) =>
       row.caseId !== items[index].caseId || row.workerLabel !== items[index].view.workerLabel)) return held;
+    // The historical queue also contains pending submissions from sealed periods.
+    // Only the exact-day workbench can admit them for an initial decision.
+    if (items.some(item => item.confirm)) {
+      const candidates = await readPendingReviewPage({
+        ...pending, permitted,
+        async readWorkspace() {
+          const value = await pending.readWorkspace();
+          return workspace(value)?.fingerprint === scope.fingerprint ? value : null;
+        },
+      }, { month: workDate.slice(0, 7), workDate });
+      if (!candidates || candidates.nextCaseId || !permitted()) return held;
+      const initial = new Set<string>();
+      for (const row of candidates.cases) {
+        const item = items.find(entry => entry.caseId === row.caseId);
+        if (!item || item.view.workerLabel !== row.workerLabel) return held;
+        if (row.kind === 'initial') {
+          if (!item.confirm) return held;
+          initial.add(row.caseId);
+        }
+      }
+      for (const item of items) if (!initial.has(item.caseId)) item.confirm = null;
+    }
     return { state: 'ready', items } as const;
   } catch { return denied; }
 }
