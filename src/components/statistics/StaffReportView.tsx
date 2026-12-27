@@ -17,6 +17,10 @@ import { formatDetailDateTime } from './formatDetailDateTime';
 import { PremiumHours, PremiumHoursChip } from './PremiumHours';
 import { OvertimeReferenceValues } from './OvertimeReferenceValues';
 
+function reviewStatus(item: StaffDetailItem) {
+  return item.status === 'pending' || item.status === 'remanded' ? getReportStatusLabel(item.status) : undefined;
+}
+
 type Props = {
   tabIndex: number;
   premiumTypes: LaborPremiumType[];
@@ -36,10 +40,13 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
     const key = getStatisticsRowKey(row);
     const diff = row.actualHours - row.plannedHours;
     const premiumDiff = !row.staffPlanHeld && premiumTypes.some(type => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id]?.diff ?? 0) >= 1);
-    const canExpand = (!row.staffPlanHeld && Math.abs(diff) >= 0.01) || premiumDiff
-      || (!!row.staffIdentity && (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0);
+    const hasDifference = (!row.staffPlanHeld && Math.abs(diff) >= 0.01) || premiumDiff;
+    const outstanding = row.statusCounts.pending > 0 || row.statusCounts.remanded > 0;
+    const hasDetails = (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0;
+    const canExpand = hasDifference || (hasDetails && (!!row.staffIdentity || outstanding));
+    const detailLabel = row.staffIdentity ? '担当明細' : hasDifference ? '差異詳細' : '記録明細';
     const rowName = `${row.name}${row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}`;
-    return { row, rowName, key, diff, canExpand, isExpanded: Boolean(expandedRows[key]), isAlert: !row.staffPlanHeld && (diff < -2 || diff > 2 || premiumDiff) };
+    return { row, rowName, key, diff, canExpand, detailLabel, isExpanded: Boolean(expandedRows[key]), isAlert: !row.staffPlanHeld && (diff < -2 || diff > 2 || premiumDiff) };
   });
 
   return (
@@ -70,7 +77,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
               </TableHead>
               <TableBody>
                   {rows.length === 0 ? <TableRow><TableCell colSpan={6 + (tabIndex === 0 ? premiumTypes.length : 0)} align="center" sx={{ py: 5, color: 'text.secondary' }}>データがありません</TableCell></TableRow> : (
-                      rows.map(({ row, rowName, key, diff, canExpand, isExpanded, isAlert }) => {
+                      rows.map(({ row, rowName, key, diff, canExpand, detailLabel, isExpanded, isAlert }) => {
                           return (
                               <React.Fragment key={key}>
                                   <TableRow hover>
@@ -80,7 +87,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                                   size="small"
                                                   disabled={!canExpand}
                                                   onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
-                                                  aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
+                                                  aria-label={`${detailLabel}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
                                                   aria-expanded={isExpanded}
                                               >
                                                   {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
@@ -122,7 +129,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                       <TableCell colSpan={6 + (tabIndex === 0 ? premiumTypes.length : 0)} sx={{ p: 0, borderBottom: isExpanded ? undefined : 0 }}>
                                           <Collapse in={isExpanded} timeout="auto" unmountOnExit>
                                               <Box sx={{ px: 3, py: 2, bgcolor: 'background.tint' }}>
-                                                  <Typography variant="subtitle2" fontWeight="bold" mb={1}>差異対象シフト・実績</Typography>
+                                                  <Typography variant="subtitle2" fontWeight="bold" mb={1}>{detailLabel === '差異詳細' ? '差異対象シフト・実績' : detailLabel}</Typography>
                                                   <Stack spacing={1}>
                                                       {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map((item, detailIndex, details) => {
                                                           const recordHref = getDetailRecordHref(item);
@@ -132,6 +139,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                                               <Box key={item.id} sx={{ display: 'grid', gridTemplateColumns: '90px minmax(180px, 1fr) 110px minmax(180px, auto)', gap: 1, alignItems: 'center' }}>
                                                                   <Chip size="small" label={item.kind === 'planned' ? '予定' : item.kind === 'internal' ? '内勤' : '実績'} color={item.kind === 'planned' ? 'default' : item.kind === 'internal' ? 'default' : 'primary'} variant={item.kind === 'planned' ? 'outlined' : 'filled'} />
                                                                   <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                                                                      {reviewStatus(item) && <Typography component="span" fontWeight="bold">{reviewStatus(item)}・</Typography>}
                                                                       {item.clientName} {formatDetailDateTime(item.startAt)} - {formatDetailDateTime(item.endAt)}
                                                                       {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
                                                                       {detailOrdinal && <Typography component="span" variant="caption" color="text.secondary">{detailOrdinal}</Typography>}
@@ -140,7 +148,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                                                   <Typography variant="body2" align="right">{item.hours.toFixed(2)}h</Typography>
                                                                   <Stack direction="row" spacing={0.75} justifyContent="flex-end" useFlexGap flexWrap="wrap">
                                                                       {recordHref && (
-                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={recordHref} component="a">
+                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-description={reviewStatus(item)} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={recordHref} component="a">
                                                                               {item.reportId ? '実績確認' : '実績作成'}
                                                                           </AppButton>
                                                                       )}
@@ -168,7 +176,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
       <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' }, p: 1.5 }}>
           {rows.length === 0 ? (
               <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>データがありません</Box>
-          ) : rows.map(({ row, rowName, key, diff, canExpand, isExpanded, isAlert }) => {
+          ) : rows.map(({ row, rowName, key, diff, canExpand, detailLabel, isExpanded, isAlert }) => {
               return (
                   <Box key={key} sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
                       <Stack direction="row" alignItems="center" spacing={0.5}>
@@ -177,7 +185,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                               disabled={!canExpand}
                               sx={{ width: 44, height: 44 }}
                               onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
-                              aria-label={`${row.staffIdentity ? '担当明細' : '差異詳細'}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
+                              aria-label={`${detailLabel}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
                               aria-expanded={isExpanded}
                           >
                               {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
@@ -244,6 +252,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                               <Typography variant="body2" fontWeight="bold">{item.hours.toFixed(2)}h</Typography>
                                           </Stack>
                                           <Typography variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
+                                              {reviewStatus(item) && <Typography component="span" fontWeight="bold">{reviewStatus(item)}・</Typography>}
                                               {item.clientName} {formatDetailDateTime(item.startAt)} - {formatDetailDateTime(item.endAt)}
                                               {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
                                               {detailOrdinal && <Typography component="span" variant="caption" color="text.secondary">{detailOrdinal}</Typography>}
@@ -251,7 +260,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           {(recordHref || shiftHref) && (
                                               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" mt={1}>
                                                   {recordHref && (
-                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={recordHref} component="a">
+                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-description={reviewStatus(item)} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}${detailOrdinal}`} href={recordHref} component="a">
                                                           {item.reportId ? '実績確認' : '実績作成'}
                                                       </AppButton>
                                                   )}
