@@ -93,7 +93,8 @@ function ClaimInbox({tasks,nextCursor,after}:InboxProps){
   </Stack>
  </PageBody></PageLayout>;
 }
-type Action=(form:FormData)=>Promise<AllocationClaimReply>;
+type ActionReply=AllocationClaimReply & {inboxAvailable?:boolean};
+type Action=(form:FormData)=>Promise<ActionReply>;
 export function AllocationClaimScreen({view,action,returnAfter}:Readonly<{returnAfter?:string;view:AllocationClaimView;action?:Action}>){
  const hash=phaseHash(usePhase());
  const query=(returnAfter?'?after='+encodeURIComponent(returnAfter):'')+hash;
@@ -102,11 +103,12 @@ export function AllocationClaimScreen({view,action,returnAfter}:Readonly<{return
  const validOperand=exactAllocationOperand(view.unit,operand);
  const mismatch=receipt!==view.caseId;
  const invalidOperand=view.stage==='submit'&&!validOperand;
- const [response,submit,pending]=useActionState<AllocationClaimReply|null,FormData>(async(previous,form)=>{
+ const [response,submit,pending]=useActionState<ActionReply|null,FormData>(async(previous,form)=>{
   if(previous)return previous;
   if(!action)return {status:'held'};
   try{return await action(form);}catch{return {status:'unknown'};}
  },null);
+ const decided=response?.status==='confirmed'||response?.status==='returned';
  return <PageLayout><PageBody maxWidth={820}>
    <PageHeader title="訪問・距離・実費の根拠の確認" description="特定の確認済み訪問原本と支給項目に対応する一件の根拠です。"/>
    <Stack spacing={2}><Alert severity="info">{warning}</Alert>
@@ -150,13 +152,20 @@ export function AllocationClaimScreen({view,action,returnAfter}:Readonly<{return
          <AppButton type="submit" name="decision" value="returned" variant="outlined" disabled={pending}>確認できないため返戻</AppButton>
         </Stack>}
       </Stack></Box>:<Typography variant="body2" color="text.secondary">{view.stage==='pending'?'独立確認前の値です。':view.stage==='confirmed'?'確認済み原本ですが、給与額や支払の確定ではありません。月締め後、別の専用権限と変動項目の確認済み単価・規程が揃う場合に給与候補画面から個別候補を確認できます。':view.stage==='returned'?'返戻された値は確認済み根拠ではありません。':'現在の権限では操作できません。'}</Typography>}
-      {response&&<>
+      {response&&!decided&&<>
        <Typography color="text.secondary" variant="body2">操作前に表示していた状態は現在の状態とは限りません。現在の専用読取権限で読み直してください。確認者の権限で読めなくなった場合は担当一覧を確認してください。</Typography>
        <AppButton href={path+'/'+view.caseId+query} variant="outlined">同じ受付の最新状態を読み戻す</AppButton>
       </>}
     </Stack></PageSection>
-    <AppButton href={path+query} variant="outlined">担当一覧へ戻る</AppButton>
-    {returnAfter&&<AppButton href={path+hash} variant="text">担当一覧の最初に戻る</AppButton>}
+    {decided?<Stack spacing={1}>
+      <Typography variant="body2">処理した案件は確認担当の一覧から外れることがあります。</Typography>
+      {response.inboxAvailable
+        ?<AppButton href={path} variant="outlined">担当一覧の最初に戻る</AppButton>
+        :<AppButton href="/app" variant="outlined">ホームへ戻る</AppButton>}
+    </Stack>:<>
+      <AppButton href={path+query} variant="outlined">担当一覧へ戻る</AppButton>
+      {returnAfter&&<AppButton href={path+hash} variant="text">担当一覧の最初に戻る</AppButton>}
+    </>}
    </Stack>
  </PageBody></PageLayout>;
 }

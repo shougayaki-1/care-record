@@ -406,6 +406,7 @@ function SettingsContent() {
     };
 
     if (wsLoading || !currentOrg) return <Box p={5} textAlign="center"><CircularProgress /></Box>;
+    const returnDisabled = saving || connecting || connectingCal || repairingCal || resyncingCal;
     const canEditOrganization = checkManagementPermission(currentOrg.effectivePermissions, 'organization');
     const canManageIntegrations = checkManagementPermission(currentOrg.effectivePermissions, 'integrations');
     const canDeleteOrganization = currentOrg.role === 'owner' && checkManagementPermission(currentOrg.effectivePermissions, 'organizationDelete');
@@ -418,13 +419,14 @@ function SettingsContent() {
                     <Typography variant="h6" fontWeight="bold" color="text.primary">事業所設定</Typography>
                     {canReturnToExport && (
                         <AppButton intent="secondary" variant="text"
-                            disabled={saving || connecting || connectingCal || repairingCal || resyncingCal}
+                            disabled={returnDisabled}
                             onClick={() => router.replace('/app/reports?view=export')}>
                             帳票・出力に戻る
                         </AppButton>
                     )}
                     {shiftQuery && (
-                        <AppButton intent="secondary" variant="text" onClick={() => router.replace(`/app/shifts/manage?${shiftQuery}`)}>
+                        <AppButton intent="secondary" variant="text" disabled={returnDisabled}
+                            onClick={() => router.replace(`/app/shifts/manage?${shiftQuery}`)}>
                             シフト管理に戻る
                         </AppButton>
                     )}

@@ -61,3 +61,22 @@ it('links a later page to its detail and uses only the reader-admitted cursor on
  expect(html).not.toContain('onlyServer');
  expect(render(await open())).not.toContain(after);
 });
+
+it.each(['confirmed','returned'] as const)('rechecks only the same workspace inbox after %s and preserves the recorded outcome',async status=>{
+ fake.enabled=true;
+ fake.submit.mockReset().mockResolvedValue({status});
+ fake.readInbox.mockReset()
+  .mockResolvedValueOnce({workspace:'same',tasks:[card]})
+  .mockResolvedValueOnce(null)
+  .mockResolvedValueOnce({workspace:'changed',tasks:[card]})
+  .mockRejectedValueOnce(Error('unavailable'));
+ fake.load.mockResolvedValue({view:{...card,stage:'confirm',operand:'1',canAct:true},pin:{workspace:'same'},
+  returnAfter:'90000000-0000-4000-8000-000000000001'});
+ for(const inboxAvailable of [true,false,false,false]){
+  const page=await DetailPage({params:Promise.resolve({caseId:id})});
+  expect(await page.props.action(new FormData())).toEqual({status,inboxAvailable});
+  expect(fake.readInbox).toHaveBeenLastCalledWith(null,undefined,'same');
+ }
+ expect(fake.submit).toHaveBeenCalledTimes(4);
+ expect(fake.readInbox).toHaveBeenCalledTimes(4);
+});

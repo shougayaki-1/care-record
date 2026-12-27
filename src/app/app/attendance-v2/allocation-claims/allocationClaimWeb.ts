@@ -63,11 +63,11 @@ export function allocationClaimWeb(p:AllocationClaimPorts){
     const fresh=await workspace();
     return fresh!==null&&pinWorkspace(fresh)===pinWorkspace(w);
   }
-  async function readInbox(after:string|null=null,beforeFinal?:()=>Promise<unknown>){
+  async function readInbox(after:string|null=null,beforeFinal?:()=>Promise<unknown>,expectedWorkspace?:string){
     if(after!==null&&!id.safeParse(after).success)return null;
     try{
       const w=await workspace();
-      if(!w)return null;
+      if(!w||(expectedWorkspace!==undefined&&pinWorkspace(w)!==expectedWorkspace))return null;
       const first=list.safeParse(await p.list(w.organizationId,after));
       if(!first.success||!first.data.tasks.every(live)||!await current(w))return null;
       if(beforeFinal){await beforeFinal();if(!await current(w))return null;}

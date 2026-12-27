@@ -160,3 +160,13 @@ it('does not attach a stable list with a different stage for the same case',asyn
  expect(loaded?.view.stage).toBe('submit');
  expect(loaded?.returnAfter).toBeUndefined();
 });
+
+it('does not probe the inbox for a different workspace after a decision',async()=>{
+ const p=ports();
+ const web=allocationClaimWeb(p);
+ const original=await web.load(id);
+ expect(original?.pin).toBeTruthy();
+ p.workspace.mockResolvedValue({...workspace,sessionId:'b0000000-0000-4000-8000-000000000009'});
+ expect(await web.readInbox(null,undefined,original!.pin!.workspace)).toBeNull();
+ expect(p.list).not.toHaveBeenCalled();
+});

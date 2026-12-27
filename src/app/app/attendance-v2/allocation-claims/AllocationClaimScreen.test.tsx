@@ -133,3 +133,20 @@ describe('page-local claim phases',()=>{
   expect(document.body.innerHTML).not.toContain('private-value');
  });
 });
+
+it.each(['confirmed','returned'] as const)('drops the previous page and detail after %s, with a safe exit for an unavailable inbox',async status=>{
+ const path='/app/attendance-v2/allocation-claims';
+ for(const inboxAvailable of [true,false]){
+  const action=vi.fn(async()=>({status,inboxAvailable}));
+  const {unmount}=render(<ThemeProvider theme={theme}><AllocationClaimScreen
+    view={{...view,stage:'confirm',operand:'1'}} action={action}
+    returnAfter="90000000-0000-4000-8000-000000000001"/></ThemeProvider>);
+  fireEvent.change(screen.getByLabelText(/保護原本に付された受付照合番号/),{target:{value:id}});
+  fireEvent.change(screen.getByLabelText(/現在のパスワード/),{target:{value:'synthetic-password'}});
+  fireEvent.click(screen.getByRole('button',{name:status==='confirmed'?'本人確認して独立確認':'確認できないため返戻'}));
+  await screen.findByText(/処理した案件は確認担当/);
+  expect(screen.getByRole('link').getAttribute('href')).toBe(inboxAvailable?path:'/app');
+  expect(action).toHaveBeenCalledOnce();
+  unmount();
+ }
+});

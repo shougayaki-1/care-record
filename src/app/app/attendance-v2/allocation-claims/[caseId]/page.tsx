@@ -15,7 +15,13 @@ export default async function AllocationClaimCasePage({params,searchParams}:Read
  async function act(form:FormData){
   'use server';
   if(!pin)return {status:'held' as const};
-  return allocationClaimReader.submit(pin,form);
+  const result=await allocationClaimReader.submit(pin,form);
+  if(result.status!=='confirmed'&&result.status!=='returned')return result;
+  // A decision can remove both this case and its page from the reviewer's scope.
+  // Never replace the recorded outcome with a failed navigation probe.
+  const inbox=allocationClaimEnabled()
+    ?await allocationClaimReader.readInbox(null,undefined,pin.workspace).catch(()=>null):null;
+  return {...result,inboxAvailable:!!inbox&&inbox.workspace===pin.workspace&&allocationClaimEnabled()};
  }
  return <AllocationClaimScreen key={randomUUID()} returnAfter={found.returnAfter} view={found.view} action={act}/>;
 }

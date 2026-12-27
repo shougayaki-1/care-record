@@ -104,8 +104,12 @@ it.each(['tab=google', 'tab=google&from=https://example.test', 'tab=google&from=
     },
 );
 
-it('prevents returning to export while a destination folder is being created', async () => {
-    state.params = new URLSearchParams('tab=google&from=report-export');
+it.each([
+    ['帳票・出力に戻る', 'from=report-export', '/app/reports?view=export'],
+    ['シフト管理に戻る', 'shiftTab=byStaff&calendarMonth=2027-02', '/app/shifts/manage?shiftTab=byStaff&calendarMonth=2027-02'],
+])('blocks %s until destination folder creation completes', async (name, origin, destination) => {
+    state.currentOrg.effectivePermissions.shifts.view = 'all';
+    state.params = new URLSearchParams('tab=google&' + origin);
     let finish!: () => void;
     state.updateFolder.mockReturnValueOnce(new Promise(resolve => {
         finish = () => resolve({ ok: true, data: null });
@@ -113,7 +117,7 @@ it('prevents returning to export while a destination folder is being created', a
     await act(async () => { render(<SettingsPage />); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '連携フォルダを作成する' })); });
     expect(state.updateFolder).toHaveBeenCalledExactlyOnceWith('test-org', 'synthetic-folder');
-    const button = screen.getByRole<HTMLButtonElement>('button', { name: '帳票・出力に戻る' });
+    const button = screen.getByRole<HTMLButtonElement>('button', { name });
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
     expect(state.router.replace).not.toHaveBeenCalled();
@@ -121,5 +125,5 @@ it('prevents returning to export while a destination folder is being created', a
     expect(screen.getByText('synthetic-folder')).toBeTruthy();
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
-    expect(state.router.replace).toHaveBeenCalledExactlyOnceWith('/app/reports?view=export');
+    expect(state.router.replace).toHaveBeenCalledExactlyOnceWith(destination);
 });

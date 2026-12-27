@@ -98,6 +98,13 @@ describe('visit duty explicit classification and current native admission',()=>{
   x.p.readAdmin.mockResolvedValue({...admin,tasks:[{...task,current:{...curr,kind:'no-work',intervals:[],eligibleForConfirmation:false}}]});
   const q=await x.web.readAdmin(date);expect(q?.tasks[0].view.canConfirm).toBe(false);expect(q?.tasks[0].view.canReturn).toBe(true);
  });
+ it.each([1,2])('stops the batch on denied admin read %i before dispatch',async read=>{
+  const x=create(),a=await x.web.readAdmin(date);if(!a?.tasks[0].pin)throw Error('fixture');
+  if(read===2)x.p.readAdmin.mockResolvedValueOnce(admin);
+  x.p.readAdmin.mockResolvedValueOnce({status:'denied'});
+  expect(await x.web.review(a.tasks[0].pin,{requestId:id(9),outcome:'confirmed',reason:null})).toBe('denied');
+  expect(x.p.review).not.toHaveBeenCalled();
+ });
  it('independent reviewer native current pin; only complete supported submission can confirm',async()=>{
   const x=create(),a=await x.web.readAdmin(date);if(!a?.tasks[0].pin)throw Error('fixture');
   expect(a.tasks[0].view.canConfirm).toBe(true);expect(JSON.stringify(a.tasks[0].view)).not.toContain(sourcePin);
