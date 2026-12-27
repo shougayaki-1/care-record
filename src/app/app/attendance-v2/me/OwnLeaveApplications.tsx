@@ -13,8 +13,8 @@ function Timestamp({ value }: { value: string }) {
   return <time dateTime={value}>{formatter.format(new Date(value))}</time>;
 }
 
-type Filter = keyof typeof labels | 'all' | 'awaitingEffect';
-const filters = { all: 'すべて', ...labels, awaitingEffect: '承認済みのうち勤怠反映待ち' };
+type Filter = keyof typeof labels | 'all' | 'awaitingEffect' | 'overdue' | 'unset';
+const filters = { all: 'すべて', ...labels, overdue: '差戻しのうち取得時点で期限経過', unset: '差戻しのうち期限未設定', awaitingEffect: '承認済みのうち勤怠反映待ち' };
 
 // Only a fixed display choice travels in the fragment. Never send it to the month reader.
 const fragment = (key: Filter) => key === 'all' ? '' : `#leave-${key}` as const;
@@ -56,6 +56,9 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
   const filter = useLeaveFilter();
   const { rows } = view;
   const returned = rows.filter(row => row.status === 'returned');
+  const captured = Date.parse(view.snapshotAt);
+  const isOverdue = (row: typeof rows[number]) =>
+    row.status === 'returned' && !!row.responseDueAt && Date.parse(row.responseDueAt) < captured;
   const ordered = [
     ...returned.sort((a, b) => {
       if (!a.responseDueAt) return b.responseDueAt ? 1 : 0;
@@ -66,6 +69,8 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
   ];
   const groups = {
     all: ordered, returned,
+    overdue: returned.filter(isOverdue),
+    unset: returned.filter(row => row.responseDueAt === null),
     pending: rows.filter(row => row.status === 'pending'),
     approved: rows.filter(row => row.status === 'approved'),
     rejected: rows.filter(row => row.status === 'rejected'),
@@ -78,7 +83,7 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
     <Stack role="group" aria-label="対象月の休暇申請件数" direction="row" spacing={1} useFlexGap flexWrap="wrap">
       {filterKeys.map(key => {
         const count = groups[key].length;
-        if (key === 'awaitingEffect' && count === 0) return null;
+        if ((key === 'awaitingEffect' || key === 'overdue' || key === 'unset') && count === 0) return null;
         return <AppButton key={key} type="button" intent="secondary" variant={active === key ? 'outlined' : 'text'}
           disabled={!count} aria-pressed={active === key} onClick={() => setFilter(key)}
           sx={{ minHeight: 44, whiteSpace: 'normal' }}>
@@ -91,15 +96,16 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
     </Typography>}
     {rows.length === 0 ? <Typography role="status">対象月の確認済み一覧に休暇申請はありません。</Typography> : <>
       <Typography role="status" variant="body2">{filters[active]}の申請を{visible.length}件表示中</Typography>
-      {(active === 'all' || active === 'returned') && returned.length > 0 && <Typography variant="body2" color="text.secondary">
+      {visible.some(row => row.status === 'returned') && <Typography variant="body2" color="text.secondary">
         差戻しは対応期限の早い順です。対応期限は申請手続きの期限であり、休暇を取得できる最終日ではありません。
-        {returned.some(row => row.responseDueAt === null) && '未設定の期限は担当者に確認してください。'}
+        {visible.some(row => row.responseDueAt === null) && '未設定の期限は担当者に確認してください。'}
       </Typography>}
       <Stack component="ul" aria-label="表示中の休暇申請" spacing={2} sx={{ pl: 3, my: 0 }}>
         {visible.map(row => <Box component="li" key={row.key} sx={{ overflowWrap: 'anywhere' }}>
           <Typography>{labels[row.status]}</Typography>
           <Typography variant="body2">申請日時：<Timestamp value={row.submittedAt} /></Typography>
           {row.status === 'returned' && <Typography variant="body2">申請対応期限：{row.responseDueAt ? <Timestamp value={row.responseDueAt} /> : '未設定'}</Typography>}
+          {isOverdue(row) && <Typography variant="body2" color="warning.main">取得時点で対応期限を過ぎています。担当者に対応方法を確認してください。</Typography>}
           {row.attendanceEffect && <Typography variant="body2">
             {row.attendanceEffect === 'pending' ? '勤怠への反映待ち' : '表示中の勤怠への反映は未確認'}
           </Typography>}

@@ -332,6 +332,23 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(fakes.rpc).toHaveBeenCalledTimes(3);
   });
 
+  it('separates elapsed deadlines from equal and unset deadlines at snapshot time', async () => {
+    const capturedAt = '2028-02-27T23:01:00Z';
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: { ...leaveSnapshot, capturedAt } }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    render(await SelfAttendancePage(leaveProps()));
+    expect(screen.getByText(/取得時点で対応期限を過ぎています/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '差戻しのうち取得時点で期限経過 1件' }));
+    expect(screen.getByRole('listitem').querySelectorAll('time')[1].dateTime).toBe('2028-02-26T23:01:00Z');
+    expect(window.location.hash).toBe('#leave-overdue');
+    fireEvent.click(screen.getByRole('button', { name: '差戻しのうち期限未設定 1件' }));
+    expect(screen.getByRole('listitem').textContent).toContain('申請対応期限：未設定');
+    expect(screen.queryByText(/取得時点で対応期限を過ぎています/)).toBeNull();
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole('button', { name: 'すべて 6件' }));
+  });
+
   it('keeps only the display filter in the fragment across month links and fresh reads', async () => {
     const load = async () => {
       fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
