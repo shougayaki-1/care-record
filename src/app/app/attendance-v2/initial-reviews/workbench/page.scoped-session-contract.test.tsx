@@ -41,10 +41,62 @@ describe('actual scoped pending workbench with production native adapter',()=>{
     expect(f.rpc.mock.calls).toEqual([[native,args],[native,args],[native,{...args,p_after_case_id:caseId(20)}],[native,{...args,p_after_case_id:caseId(20)}]]);
     expect(firstHtml+nextHtml).not.toContain(sessionId);expect(firstHtml+nextHtml).not.toContain(actorId);
   });
+  it.each(['initial', 'correction'])('filters only the admitted page by %s and preserves the original continuation', async kind => {
+    const after = caseId(1);
+    const found = { status: 'ready', cases: [row(2), row(3), row(4)], nextCaseId: caseId(4) };
+    f.rpc.mockResolvedValue({ data: found, error: null });
+    const html = renderToStaticMarkup(await Workbench(props({ month, workDate, after, kind, returnTo: 'https://example.invalid' })));
+    const args = { p_organization_id: organizationId, p_period_start: month + '-01', p_work_date: workDate, p_after_case_id: after };
+    expect(f.rpc.mock.calls).toEqual([[native, args], [native, args]]);
+    expect(html).toContain('このページの表示：' + (kind === 'initial' ? '初回提出' : '訂正'));
+    expect(html).toContain('すべて（3件）');
+    expect(html).toContain('初回提出（2件）');
+    expect(html).toContain('訂正（1件）');
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('name="kind" value="' + kind + '"');
+    expect(html).not.toContain('name="after"');
+    expect(html).not.toContain('example.invalid');
+    const base = path + '?month=' + month + '&amp;workDate=' + workDate;
+    expect(html).toContain('href="' + base + '&amp;after=' + after + '"');
+    expect(html).toContain('href="' + base + '&amp;kind=' + kind + '"');
+    expect(html).toContain('href="' + base + '&amp;after=' + caseId(4) + '&amp;kind=' + kind + '"');
+    for (const item of found.cases) {
+      const detail = '/initial-reviews/' + item.caseId + (item.kind === 'initial' ? '' : '/revision');
+      if (item.kind === kind) {
+        expect(html).toContain(item.workerLabel);
+        expect(html).toContain(detail + '?returnMonth=' + month + '&amp;returnDay=' + workDate
+          + '&amp;returnAfter=' + after + '&amp;returnKind=' + kind);
+      } else {
+        expect(html).not.toContain(item.workerLabel);
+        expect(html).not.toContain(detail);
+      }
+    }
+  });
+
+  it('distinguishes zero matches on this page from an empty month and preserves the next page', async () => {
+    f.rpc.mockResolvedValue({ data: { status: 'ready', cases: [row(2)], nextCaseId: caseId(2) }, error: null });
+    const html = renderToStaticMarkup(await Workbench(props({ month, kind: 'correction' })));
+    expect(html).toContain('このページには訂正の審査待ち案件がありません。続きのページを確認できます。');
+    expect(html).toContain('href="' + path + '?month=' + month + '&amp;after=' + caseId(2) + '&amp;kind=correction"');
+    expect(html).toContain('訂正（0件）');
+    expect(html).not.toContain('合成 2');
+    expect(f.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects unknown and repeated kinds before making a read', async () => {
+    for (const kind of ['https://example.invalid', '', ['initial', 'correction']]) {
+      await expect(Workbench(props({ month, kind }))).rejects.toThrow('not found');
+    }
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+
   it('preserves a neutral narrowing retry only with real broad admission',async()=>{
     f.rpc.mockImplementation(async(name:string)=>({data:name===entry?{status:'ready',month}:null,error:null}));
     const html=renderToStaticMarkup(await Workbench(props({month,workDate})));
-    expect(html).toContain('担当案件を確認できません。');expect(html).not.toContain('現在審査できる担当案件はありません。');
+    expect(html).toContain('担当案件を確認できません。');
+    expect(html).not.toContain('このページの案件種別');
+    expect(html).not.toContain('（0件）');
+    expect(html).not.toContain('審査待ち案件がありません。');
     expect(f.rpc.mock.calls.map(([name])=>name)).toEqual([native,entry,native,entry]);
     f.rpc.mockResolvedValue({data:null,error:null});
     await expect(Workbench(props({month,workDate}))).rejects.toThrow('not found');

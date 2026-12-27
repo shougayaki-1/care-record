@@ -76,6 +76,14 @@ describe('daily origin, detail and correction return routes', () => {
       expect(correction).toContain('href="' + detail + '"');
     }
   });
+  it.each(['initial', 'correction'])('keeps the %s filter on readback and return, separate from daily navigation', async kind => {
+    const input = { returnMonth: '2026-06', returnDay: day, returnAfter: caseId, returnKind: kind };
+    const route = kind === 'initial' ? Initial : Correction;
+    const html = renderToStaticMarkup(await route(props(input)));
+    expect(html).toContain('/initial-reviews/workbench?month=2026-06&amp;workDate=' + day + '&amp;after=' + caseId + '&amp;kind=' + kind);
+    expect(html).toContain('returnMonth=2026-06&amp;returnDay=' + day + '&amp;returnAfter=' + caseId + '&amp;returnKind=' + kind);
+    expect(renderToStaticMarkup(await route(props({ ...input, returnDate: day })))).not.toContain('returnKind=');
+  });
   it('preserves the existing workbench return and direct correction fallback', async () => {
     const input = { returnMonth: '2026-06', returnDay: day, returnAfter: '31100000-0000-4000-8000-000000000002' };
     for (const route of [Initial, Correction]) {
