@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createMobileReceipt, verifyMobileCoverage, formatShardFailureDiagnostic, emitShardFailureDiagnostic } from './mobile-shard-evidence.mjs';
@@ -187,13 +187,18 @@ test('a failing child Playwright mock emits only compact diagnostics and exits w
   const dir = mkdtempSync(join(tmpdir(), 'shard-failure-diagnostics-'));
   try {
     const mock = join(dir, 'npx');
-    writeFileSync(mock, '#!/usr/bin/env node\n' + `
+    const mockScript = join(dir, 'mock-playwright.cjs');
+    // The offline advisory invokes an absolute setup-node binary but intentionally
+    // omits its directory from PATH. Use that same interpreter without widening
+    // the child's PATH or permitting a fallback to a real npx/Playwright.
+    writeFileSync(mock, '#!/bin/sh\nexec "$MOCK_NODE" "$MOCK_SCRIPT" "$@"\n', { mode: 0o700 });
+    writeFileSync(mockScript, `
       const { writeFileSync } = require('node:fs');
       const list = process.argv.includes('--list');
       writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, list ? process.env.MOCK_INVENTORY : process.env.MOCK_EXECUTION);
       process.stderr.write('private raw child output');
       process.exitCode = list ? 0 : 1;
-    `, { mode: 0o700 });
+    `, { mode: 0o600 });
     const failed = report(1, [[a, 'passed', 'unexpected', ['failed', 'failed']]]);
     failed.suites[0].suites[0].specs[0].title = 'private raw title';
     const moduleUrl = new URL('./mobile-shard-evidence.mjs', import.meta.url).href;
@@ -201,7 +206,8 @@ test('a failing child Playwright mock emits only compact diagnostics and exits w
       const receipt=runMobileShard({shard:1,workdir:process.env.WORKDIR,cwd:process.env.WORKDIR,env:process.env});
       console.log('unexpected receipt',receipt);`;
     const run = execution => spawnSync(process.execPath, ['--input-type=module', '-e', program], {
-      encoding: 'utf8', env: { ...env, PATH: dir + delimiter + (process.env.PATH ?? ''), WORKDIR: dir,
+      encoding: 'utf8', env: { ...env, PATH: dir, WORKDIR: dir,
+        MOCK_NODE: process.execPath, MOCK_SCRIPT: mockScript,
         MOCK_INVENTORY: JSON.stringify(inventory), MOCK_EXECUTION: execution },
     });
     const result = run(JSON.stringify(failed));

@@ -20,6 +20,9 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/ci-draft-mock-node-offline-20261227": false,
+      "dots/integrate-313-305-ci395-20261227": false,
+      "dots/issue-305-preflight-header-consolidated-20261227": false,
       "dots/ci-625-current-main-candidate-20261226": false,
       "dots/issue-306-same-day-fresh-read-current-main-20261226": false,
       "dots/issue-324-generated-tracking-guard": false,
@@ -208,6 +211,7 @@
       "dots/issue-329-out-of-range-recovery": false,
       "dots/issue-395-ready-ci": false,
       "dots/issue-313-shift-read-result-validation": false,
+      "dots/issue-313-batch-fresh-main-20261227": false,
       "dots/issue-278-source-identity": false,
       "dots/issue-155-record-entry-recovery": false,
       "dots/issue-316-mcp-controls-feedback": false,
