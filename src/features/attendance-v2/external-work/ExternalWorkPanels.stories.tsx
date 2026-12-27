@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fireEvent, userEvent, within } from 'storybook/test';
-import { ExternalWorkOwnForm, ExternalWorkDateSelector, ExternalWorkReviewerForm, ExternalWorkReviewList } from './ExternalWorkPanels';
+import { OwnExternalWorkHistory, ExternalWorkOwnForm, ExternalWorkDateSelector, ExternalWorkReviewerForm, ExternalWorkReviewList } from './ExternalWorkPanels';
 
 const date = '2026-06-30';
 const path = '/app/attendance-v2/admin/external-work';
@@ -83,5 +83,23 @@ export const ReviewOwnChanges: Story = {
     await expect(changes).toHaveTextContent('訂正前だけにある区間（1件）22:00:01〜24:00');
     await expect(changes).toHaveTextContent('訂正後だけにある区間（1件）22:15:03〜24:00');
     await expect(canvas.getByRole('button', { name: '未確認の申告として提出する' })).toBeDisabled();
+  },
+};
+
+export const ReadOwnChanges: Story = {
+  name: '本人・前の確認済み版との違い',
+  args: {
+    path: '/app/attendance-v2/me/external-work',
+    children: <OwnExternalWorkHistory
+      previous={{ id: '57200000-0000-4000-8000-000000000001', kind: 'intervals', status: 'confirmed', reason: null,
+        intervals: [{ startSecond: 79201, endSecond: 86400, contractOrder: 'earlier', scheduledStatus: 'unscheduled' }] }}
+      current={{ id: '57200000-0000-4000-8000-000000000002', kind: 'intervals', status: 'pending', reason: null,
+        intervals: [{ startSecond: 80103, endSecond: 86400, contractOrder: 'earlier', scheduledStatus: 'unscheduled' }] }}/>,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('現在の申告のみ：')).toBeVisible();
+    await expect(canvas.getByText('前の確認済み版のみ：')).toBeVisible();
+    await expect(canvas.getByText('使用者確認待ち')).toBeVisible();
   },
 };

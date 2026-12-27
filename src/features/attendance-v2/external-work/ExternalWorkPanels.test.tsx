@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import OwnExternalWorkPage from '@/app/app/attendance-v2/me/external-work/page';
 import ReviewExternalWorkPage from '@/app/app/attendance-v2/admin/external-work/page';
 import type { ExternalWorkProjection } from './externalWorkModel';
 import {
@@ -11,9 +12,9 @@ import {
 vi.mock('@/features/attendance-v2/external-work/externalWorkPorts', () => ({
   externalWorkPorts: { permitted: () => true },
 }));
-const api=vi.hoisted(()=>({read:vi.fn(),review:vi.fn()}));
+const api=vi.hoisted(()=>({read:vi.fn(),review:vi.fn(),own:vi.fn()}));
 vi.mock('@/features/attendance-v2/external-work/externalWorkWeb', () => ({
-  reviewExternalWork:api.review,
+  reviewExternalWork:api.review,readOwnExternalWork:api.own,
   readReviewExternalWork: async () => api.read() ?? ({ date, context: {}, tasks: [{ declaration: pending, workerLabel: '合成担当' }] }),
 }));
 afterEach(cleanup);
@@ -240,4 +241,38 @@ it('compares duplicate intervals by occurrence, including classification-only ch
   expect(changes()).not.toContain('訂正後だけ');
   expect(action).not.toHaveBeenCalled();
   expect(current.intervals).toHaveLength(2);
+});
+
+describe('own external work version comparison after a fresh read', () => {
+  const prior = { ...pending, id: '57200000-0000-4000-8000-000000000002', status: 'confirmed' as const };
+  async function open(current: ExternalWorkProjection | null, previousConfirmed: ExternalWorkProjection | null) {
+    api.own.mockResolvedValueOnce({ receipt: { workDate: date, current, previousConfirmed, submitGrant: null } });
+    return OwnExternalWorkPage({ searchParams: Promise.resolve({ date }) });
+  }
+  it('marks only unmatched occurrences on a returned revision without granting write access', async () => {
+    const current = { ...pending, status: 'returned' as const, reason: 'overlap' as const,
+      intervals: [...pending.intervals, ...pending.intervals] };
+    const { rerender } = render(await open(current, prior));
+    expect(screen.getByText('現在の申告のみ：').parentElement?.textContent).toContain('区間2');
+    expect(screen.queryByText('前の確認済み版のみ：')).toBeNull();
+    expect(screen.getByText(/差し戻し理由：申告区間が重複/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '訂正版を作成する' })).toBeNull();
+    expect(document.body.innerHTML).not.toContain(prior.id);
+    rerender(await open(pending, null));
+    expect(screen.queryByText(/前の確認済み版|現在の申告のみ/)).toBeNull();
+    rerender(await open(null, null));
+    expect(screen.getByText(/この日は未申告/)).toBeTruthy();
+  });
+  it('compares classifications and explicit no-work, never borrowing confirmation', async () => {
+    const changed = { ...pending, intervals: [{ ...pending.intervals[0], contractOrder: 'later' as const }] };
+    const { rerender } = render(await open(changed, prior));
+    expect(screen.getByText('現在の申告のみ：').parentElement?.textContent).toContain('後に締結');
+    expect(screen.getByText('前の確認済み版のみ：').parentElement?.textContent).toContain('先に締結');
+    rerender(await open({ ...pending, kind: 'no-external-work', intervals: [] }, prior));
+    expect(screen.getByText(/現在の申告だけにある区間：0件。前の確認済み版だけにある区間：1件/)).toBeTruthy();
+    expect(screen.getByText('この日の外部勤務なしと明示した申告')).toBeTruthy();
+    rerender(await open(pending, prior));
+    expect(screen.getByText(/所定区分は同じです/)).toBeTruthy();
+    expect(screen.getByText('使用者確認待ち')).toBeTruthy();
+  });
 });

@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
-import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
+import { Stack } from '@/components/ui/mui';
 import { externalWorkPorts,readExternalWorkNavigation } from '@/features/attendance-v2/external-work/externalWorkPorts';
-import { ExternalWorkDateSelector,ExternalWorkEvidence,ExternalWorkOwnForm } from '@/features/attendance-v2/external-work/ExternalWorkPanels';
+import { ExternalWorkDateSelector,OwnExternalWorkHistory,ExternalWorkOwnForm } from '@/features/attendance-v2/external-work/ExternalWorkPanels';
 import { readOwnExternalWork,submitOwnExternalWork } from '@/features/attendance-v2/external-work/externalWorkWeb';
 const path='/app/attendance-v2/me/external-work';
 export const dynamic='force-dynamic';
@@ -25,12 +25,7 @@ export default async function OwnExternalWorkPage({searchParams}:Readonly<{searc
       <ExternalWorkDateSelector key={randomUUID()} date={receipt.workDate} path={path}>
         <ExternalWorkOwnForm current={receipt.current} date={receipt.workDate} href={href}
           action={receipt.submitGrant!==null?submit:undefined}>
-          <PageSection component="section"><Typography component="h2" variant="h6">現在の申告</Typography>
-            {receipt.current?<ExternalWorkEvidence data={receipt.current}/>:<Alert severity="info">この日は未申告です。外部勤務なしとはみなしません。</Alert>}
-          </PageSection>
-          {receipt.previousConfirmed&&<PageSection component="section"><Typography component="h2" variant="h6">前の確認済み版</Typography>
-            <ExternalWorkEvidence data={receipt.previousConfirmed} previous/>
-          </PageSection>}
+          <OwnExternalWorkHistory current={receipt.current} previous={receipt.previousConfirmed}/>
         </ExternalWorkOwnForm>
       </ExternalWorkDateSelector>
       <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>

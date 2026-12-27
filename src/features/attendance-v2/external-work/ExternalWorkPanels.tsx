@@ -36,12 +36,51 @@ function overlapMessage(spans:readonly (Span|null)[], index:number){
   return matches.length ? `区間${index+1}は区間${matches.join('・')}と重複しています。` : null;
 }
 
-export function ExternalWorkEvidence({data,previous=false}:Readonly<{data:ExternalWorkProjection;previous?:boolean}>){
+// Input order is not an interval ID. Consume only one occurrence per match.
+function intervalChanges(before: readonly ExternalWorkInterval[], after: readonly ExternalWorkInterval[]) {
+  const removed = new Set(before.keys());
+  const added = new Set<number>();
+  after.forEach((row, index) => {
+    const match = before.findIndex((item, i) => removed.has(i) && item.startSecond === row.startSecond
+      && item.endSecond === row.endSecond && item.contractOrder === row.contractOrder && item.scheduledStatus === row.scheduledStatus);
+    if (match < 0) added.add(index);
+    else removed.delete(match);
+  });
+  return { removed, added };
+}
+
+export function OwnExternalWorkHistory({ current, previous }: Readonly<{
+  current: ExternalWorkProjection | null; previous: ExternalWorkProjection | null;
+}>) {
+  const changes = previous && current ? intervalChanges(previous.intervals, current.intervals) : null;
+  return <>
+    <PageSection component="section">
+      <Typography component="h2" variant="h6">現在の申告</Typography>
+      {changes && <Typography variant="body2">
+        {changes.added.size || changes.removed.size
+          ? '現在の申告だけにある区間：' + changes.added.size + '件。前の確認済み版だけにある区間：' + changes.removed.size + '件。'
+          : '前の確認済み版と外部勤務の有無・時間帯・契約順・所定区分は同じです。'}
+        前の版の確認結果は現在の申告に引き継ぎません。
+      </Typography>}
+      {current ? <ExternalWorkEvidence data={current} distinct={changes?.added}/>
+        : <Alert severity="info">この日は未申告です。外部勤務なしとはみなしません。</Alert>}
+    </PageSection>
+    {previous && <PageSection component="section">
+      <Typography component="h2" variant="h6">前の確認済み版</Typography>
+      <ExternalWorkEvidence data={previous} previous distinct={changes?.removed}/>
+    </PageSection>}
+  </>;
+}
+
+export function ExternalWorkEvidence({data,previous=false,distinct}:Readonly<{
+  data:ExternalWorkProjection;previous?:boolean;distinct?:ReadonlySet<number>;
+}>){
   return <Stack spacing={1}>
     <Typography role="status" color="text.secondary">{previous?'以前の確認済み版（現在の申告ではありません）':statusLabels[data.status]}</Typography>
     {data.kind==='no-external-work'?<Typography>この日の外部勤務なしと明示した申告</Typography>:
       <Box component="ul" sx={{m:0,pl:3}}>
         {data.intervals.map((r,i)=><Typography component="li" key={i}>
+          {distinct?.has(i)&&<Typography component="span" fontWeight="bold">{previous?'前の確認済み版のみ：':'現在の申告のみ：'}</Typography>}
           区間{i+1}：{formatExternalWorkClock(r.startSecond)}〜{formatExternalWorkClock(r.endSecond)} ／ {orders[r.contractOrder]} ／ {kinds[r.scheduledStatus]}
           <Typography component="span" color="warning.main">{overlapMessage(data.intervals,i)}</Typography>
         </Typography>)}
@@ -69,20 +108,17 @@ function RevisionChanges({ current, kind, rows, spans }: Readonly<{
   rows: readonly Row[];
   spans: readonly (Span | null)[];
 }>) {
-  // Compare exactly what will be submitted, without treating an input position
-  // as a persistent interval ID. Match repeated intervals only once per copy.
-  const added: ExternalWorkInterval[] = [];
-  const removed = [...current.intervals];
+  const next: ExternalWorkInterval[] = [];
   if (kind === 'intervals') {
     for (const [index, row] of rows.entries()) {
       const span = spans[index];
       if (!span) return <Typography color="text.secondary">区間の開始・終了を入力すると訂正前後の違いを確認できます。</Typography>;
-      const match = removed.findIndex(item => item.startSecond === span.startSecond && item.endSecond === span.endSecond
-        && item.contractOrder === row.contractOrder && item.scheduledStatus === row.scheduledStatus);
-      if (match < 0) added.push({ ...span, contractOrder: row.contractOrder, scheduledStatus: row.scheduledStatus });
-      else removed.splice(match, 1);
+      next.push({ ...span, contractOrder: row.contractOrder, scheduledStatus: row.scheduledStatus });
     }
   }
+  const changes = intervalChanges(current.intervals, next);
+  const removed = current.intervals.filter((_, index) => changes.removed.has(index));
+  const added = next.filter((_, index) => changes.added.has(index));
   return <Stack spacing={1} component="section" aria-label="訂正前後の違い">
     <Typography component="h3" variant="subtitle1">現在の申告からの変更（日本時間）</Typography>
     {!removed.length && !added.length && <Typography>外部勤務の有無・時間帯・契約順・所定区分に変更はありません。</Typography>}
