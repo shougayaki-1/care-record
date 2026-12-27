@@ -1,5 +1,5 @@
 'use client';
-import { useActionState,useState } from 'react';
+import { useActionState,useState,useSyncExternalStore } from 'react';
 import { AppButton,AppTextField,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
 import { exactAllocationOperand } from './exactAllocationOperand';
@@ -13,6 +13,29 @@ const units={visit:'訪問の対象件数',distance:'確認する距離（km）'
 const suffix={visit:' 件',distance:' km','actual-cost':' 円'};
 const warning='対象の確認済み原本と支給項目に基づいて数量・実費を提出し、別の担当者が確認します。単価による金額計算、給与確定、経費の支払ではありません。';
 
+// Only fixed phase names can be carried between screens. The fragment never
+// becomes a cursor, a claim input, or a condition on the authorized reader.
+type Phase=AllocationClaimCard['stage'];
+const phaseKeys=Object.keys(phases) as Phase[];
+const phaseEvent='allocation-claim-filter';
+function subscribePhase(listener:()=>void){
+ window.addEventListener('hashchange',listener);
+ window.addEventListener(phaseEvent,listener);
+ return ()=>{
+  window.removeEventListener('hashchange',listener);
+  window.removeEventListener(phaseEvent,listener);
+ };
+}
+function phaseHash(phase:Phase|null){return phase?'#claims-'+phase:'';}
+function usePhase(){
+ return useSyncExternalStore(subscribePhase,
+  ()=>phaseKeys.find(key=>phaseHash(key)===window.location.hash)??null,()=>null);
+}
+function choosePhase(phase:Phase|null){
+ window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search+phaseHash(phase));
+ window.dispatchEvent(new Event(phaseEvent));
+}
+
 function Summary({task}:Readonly<{task:AllocationClaimCard}>){
  return <Stack spacing={0.5}>
   <Typography component="h2" variant="subtitle1">{task.workerLabel}：{phases[task.stage]}</Typography>
@@ -23,21 +46,41 @@ function Summary({task}:Readonly<{task:AllocationClaimCard}>){
  </Stack>;
 }
 export function AllocationClaimList({tasks,nextCursor,after}:Readonly<{after?:string;tasks:readonly AllocationClaimCard[];nextCursor:string|null}>){
+ const phase=usePhase();
+ const hash=phaseHash(phase);
+ const visible=phase?tasks.filter(task=>task.stage===phase):tasks;
  return <PageLayout><PageBody maxWidth={820}>
   <PageHeader title="訪問・距離・実費の根拠" description="現在の専用権限で開ける担当案件だけを表示します。"/>
   <Stack spacing={2}><Alert severity="info">{warning}</Alert>
-   {tasks.map(task=><PageSection component="section" key={task.caseId}><Stack spacing={1}>
-     <Summary task={task}/><AppButton href={path+'/'+task.caseId+(after?'?after='+encodeURIComponent(after):'')}>担当案件を確認</AppButton>
+   <Stack spacing={1}>
+    <Typography variant="subtitle1">このページの担当案件</Typography>
+    <Stack role="group" aria-label="このページの状態で絞り込む" direction="row" useFlexGap spacing={1} sx={{flexWrap:'wrap'}}>
+     {([null,...phaseKeys]).map(key=>{
+      const count=key?tasks.filter(task=>task.stage===key).length:tasks.length;
+      if(!count&&phase!==key)return null;
+      return <AppButton key={key??'all'} type="button" intent="secondary" variant={phase===key?'outlined':'text'}
+       aria-pressed={phase===key} onClick={()=>choosePhase(key)} sx={{minHeight:44,whiteSpace:'normal'}}>
+       {key?phases[key]:'すべて'} {count}件
+      </AppButton>;
+     })}
+    </Stack>
+    <Typography role="status" variant="body2">{visible.length
+     ? 'このページの'+tasks.length+'件中'+visible.length+'件を表示しています。'
+     : 'このページに該当する案件はありません。「すべて」でほかの状態を確認できます。'}</Typography>
+   </Stack>
+   {visible.map(task=><PageSection component="section" key={task.caseId}><Stack spacing={1}>
+     <Summary task={task}/><AppButton href={path+'/'+task.caseId+(after?'?after='+encodeURIComponent(after):'')+hash}>担当案件を確認</AppButton>
    </Stack></PageSection>)}
-   {nextCursor&&<AppButton href={path+'?after='+nextCursor} variant="outlined">次の担当案件</AppButton>}
-   <AppButton href={path} variant="text">担当一覧の最初に戻る</AppButton>
+   {nextCursor&&<AppButton href={path+'?after='+nextCursor+hash} variant="outlined">次の担当案件</AppButton>}
+   <AppButton href={path+hash} variant="text">担当一覧の最初に戻る</AppButton>
    <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
 }
 type Action=(form:FormData)=>Promise<AllocationClaimReply>;
 export function AllocationClaimScreen({view,action,returnAfter}:Readonly<{returnAfter?:string;view:AllocationClaimView;action?:Action}>){
- const query=returnAfter?'?after='+encodeURIComponent(returnAfter):'';
+ const hash=phaseHash(usePhase());
+ const query=(returnAfter?'?after='+encodeURIComponent(returnAfter):'')+hash;
  const [operand,setOperand]=useState('');
  const [receipt,setReceipt]=useState('');
  const validOperand=exactAllocationOperand(view.unit,operand);
@@ -97,7 +140,7 @@ export function AllocationClaimScreen({view,action,returnAfter}:Readonly<{return
       </>}
     </Stack></PageSection>
     <AppButton href={path+query} variant="outlined">担当一覧へ戻る</AppButton>
-    {returnAfter&&<AppButton href={path} variant="text">担当一覧の最初に戻る</AppButton>}
+    {returnAfter&&<AppButton href={path+hash} variant="text">担当一覧の最初に戻る</AppButton>}
    </Stack>
  </PageBody></PageLayout>;
 }

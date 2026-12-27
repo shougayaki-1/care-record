@@ -3,7 +3,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {ThemeProvider} from '@/components/ui/mui';
 import theme from '@/theme';
-import {AllocationClaimScreen} from './AllocationClaimScreen';
+import {AllocationClaimList,AllocationClaimScreen} from './AllocationClaimScreen';
 import type {AllocationClaimView} from './allocationClaimWeb';
 const id='a0000000-0000-4000-8000-000000000001';
 const view:AllocationClaimView={caseId:id,stage:'submit',workerLabel:'合成職員',workDate:'2026-06-20',periodFrom:'2026-06-01',
@@ -77,5 +77,38 @@ describe('提出前の原精度と受付番号の確認',()=>{
   await waitFor(()=>expect(act).toHaveBeenCalledTimes(1));
   expect(act.mock.calls[0][0].get('decision')).toBe('returned');
   expect(act.mock.calls[0][0].get('sourceReceipt')).toBe('');
+ });
+});
+
+describe('page-local claim phases',()=>{
+ afterEach(()=>window.history.replaceState(null,'','/'));
+ const root='/app/attendance-v2/allocation-claims';
+ const second='a0000000-0000-4000-8000-000000000002';
+ const after='90000000-0000-4000-8000-000000000001';
+ const tasks=[view,{...view,caseId:second,stage:'confirm' as const}];
+ it('filters only this page and carries the fixed phase through detail and return without changing the cursor',()=>{
+  window.history.replaceState(null,'',root+'?after='+after);
+  const {rerender}=render(<AllocationClaimList tasks={tasks} nextCursor={second} after={after}/>);
+  expect(screen.getAllByRole('link',{name:'担当案件を確認'})).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button',{name:'独立確認の対象 1件'}));
+  const suffix='?after='+after+'#claims-confirm';
+  expect(screen.queryByText(id)).toBeNull();
+  expect(screen.getByRole('link',{name:'担当案件を確認'}).getAttribute('href')).toBe(root+'/'+second+suffix);
+  expect(screen.getByRole('link',{name:'次の担当案件'}).getAttribute('href')).toBe(root+'?after='+second+'#claims-confirm');
+  rerender(<AllocationClaimScreen view={{...view,caseId:second,stage:'confirm',operand:'1',canAct:false}} returnAfter={after}/>);
+  expect(screen.getByRole('link',{name:'担当一覧へ戻る'}).getAttribute('href')).toBe(root+suffix);
+  expect(screen.queryByRole('button')).toBeNull();
+  rerender(<AllocationClaimList tasks={[view]} nextCursor={null} after={after}/>);
+  expect(screen.getByText(/このページに該当する案件はありません/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'すべて 1件'}));
+  expect(screen.getByText(id)).toBeTruthy();
+  expect(window.location.hash).toBe('');
+  expect(window.location.search).toBe('?after='+after);
+ });
+ it('never forwards unrecognized fragment text',()=>{
+  window.history.replaceState(null,'',root+'#claims-confirm&private-value');
+  render(<AllocationClaimList tasks={tasks} nextCursor={null}/>);
+  expect(screen.getAllByRole('link',{name:'担当案件を確認'})).toHaveLength(2);
+  expect(document.body.innerHTML).not.toContain('private-value');
  });
 });
