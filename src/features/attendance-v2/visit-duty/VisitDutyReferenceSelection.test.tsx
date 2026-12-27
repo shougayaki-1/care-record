@@ -282,3 +282,52 @@ describe('manual insertion before the first declared interval',()=>{
   expect(prepend()).toBeNull();
  });
 });
+
+describe('admitted day and unsent visit duty changes',()=>{
+ function exitWarned(){
+  const event=new Event('beforeunload',{cancelable:true});
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+ }
+ it('keeps the admitted date in the submission dialog and removes the exit warning on a completed submission',async()=>{
+  const submit=vi.fn().mockResolvedValue('submitted');
+  render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+  const day=screen.getByLabelText(/勤務日（日本時間）/);
+  fireEvent.change(day,{target:{value:'2026-06-11'}});
+  expect(screen.getByText(/表示と操作の対象は2026-06-10のまま/)).toBeTruthy();
+  expect(exitWarned()).toBe(false);
+  fireEvent.change(day,{target:{value:workDate}});
+  expect(screen.queryByText(/表示と操作の対象は/)).toBeNull();
+  choose(1,1);
+  expect(exitWarned()).toBe(true);
+  fireEvent.change(day,{target:{value:'2026-06-11'}});
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText('勤務日：2026-06-10（日本時間）')).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+  fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
+  expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
+  expect(exitWarned()).toBe(false);
+  expect(screen.getByRole('link',{name:'現在の状態を確認する'}).getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date='+workDate);
+ });
+ it('only guards changed entries, restores a clean revision and drops edits after a new admitted day',()=>{
+  const submit=vi.fn();
+  const {rerender,unmount}=render(<OwnVisitDutyPanel view={{...view,current}} submit={submit}/>);
+  expect(exitWarned()).toBe(false);
+  fireEvent.change(time(1,'開始'),{target:{value:'08:00:00'}});
+  expect(exitWarned()).toBe(true);
+  fireEvent.change(time(1,'開始'),{target:{value:'09:00:01'}});
+  expect(exitWarned()).toBe(false);
+  selectKind('勤務なしと明示して申告');
+  expect(exitWarned()).toBe(true);
+  rerender(<OwnVisitDutyPanel view={{...view,workDate:'2026-06-11'}} submit={submit}/>);
+  expect(time(1,'開始').value).toBe('');
+  expect(exitWarned()).toBe(false);
+  add();
+  expect(exitWarned()).toBe(true);
+  unmount();
+  expect(exitWarned()).toBe(false);
+  expect(submit).not.toHaveBeenCalled();
+ });
+});

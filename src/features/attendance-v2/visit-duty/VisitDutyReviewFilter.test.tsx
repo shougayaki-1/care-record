@@ -59,8 +59,11 @@ it('keeps a submitted review locked across filtering and never re-enables the ac
     { key: 'ordinary', view: standard, review: ordinary },
     { key: 'multiple', view: incomplete, review: exception },
   ]}/>);
+  fireEvent.change(screen.getByLabelText(/勤務日（日本時間）/), { target: { value: '2026-06-11' } });
+  expect(screen.getByText(/表示と操作の対象は2026-06-10のまま/)).toBeTruthy();
   filter('その他の表示済み申告（1件）');
   fireEvent.click(screen.getByRole('button', { name: 'この申告を独立確認' }));
+  expect(screen.getByRole('dialog').textContent).toContain('勤務日：2026-06-10（日本時間）');
   fireEvent.click(screen.getByRole('button', { name: '独立確認を記録' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(ordinary).toHaveBeenCalledExactlyOnceWith({ requestId: expect.any(String), outcome: 'confirmed', reason: null });

@@ -28,9 +28,16 @@ function safeOutcome(v:unknown,allowed:readonly VisitDutyOutcome[]):VisitDutyOut
  return typeof v==='string'&&allowed.includes(v as VisitDutyOutcome)?v as VisitDutyOutcome:'unknown';
 }
 function DaySelector({day,path}:Readonly<{day:string;path:string}>){
- return <Stack component="form" method="get" action={path} spacing={1} direction={{xs:'column',sm:'row'}}>
-  <AppTextField type="date" name="date" label="勤務日（日本時間）" defaultValue={day} required slotProps={{inputLabel:{shrink:true}}}/>
-  <AppButton type="submit">対象日を開く</AppButton>
+ const [selectionChanged,setSelectionChanged]=useState(false);
+ return <Stack spacing={1}>
+  <Stack component="form" method="get" action={path} spacing={1} direction={{xs:'column',sm:'row'}}>
+   <AppTextField type="date" name="date" label="勤務日（日本時間）" defaultValue={day}
+    onChange={event=>setSelectionChanged(event.target.value!==day)} required slotProps={{inputLabel:{shrink:true}}}/>
+   <AppButton type="submit">対象日を開く</AppButton>
+  </Stack>
+  {selectionChanged&&<Alert severity="info" role="status">
+   「対象日を開く」を押すまで、表示と操作の対象は{day}のままです。
+  </Alert>}
  </Stack>;
 }
 function SourceCard({source}:Readonly<{source:VisitDutyVisibleSource}>){
@@ -138,12 +145,24 @@ function draftGap(parsed:readonly VisitDutyInterval[]|null,index:number){
  const start=parsed[index].endSecond,end=parsed[index+1].startSecond;
  return start<end?{from:formatVisitDutyClock(start),until:formatVisitDutyClock(end)}:null;
 }
-function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibleRecord|null;source:VisitDutyVisibleSource;submit:Submit;path:string}>){
- const [rows,setRows]=useState<Row[]>(()=>current?.intervals.length?toRows(current.intervals):[blank]);
+function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVisibleRecord|null;source:VisitDutyVisibleSource;submit:Submit;workDate:string}>){
+ const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
+ const [rows,setRows]=useState<Row[]>(initialRows);
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
  const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null);
  const id=useId(),next=useRef(rows.length),sent=useRef(false);
+ const dirty=complete||kind!==(current?.kind??'work')||rows.length!==initialRows.length||rows.some((row,index)=>{
+  const initial=initialRows[index];
+  return row.from!==initial.from||row.until!==initial.until||row.category!==initial.category;
+ });
+ const guardExit=result==='sending'||(result===null&&dirty);
+ useEffect(()=>{
+  if(!guardExit)return;
+  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+  window.addEventListener('beforeunload',warn);
+  return ()=>window.removeEventListener('beforeunload',warn);
+ },[guardExit]);
  const [copiedTarget,setCopiedTarget]=useState<{key:number}|null>(null);
  useEffect(()=>{
   if(copiedTarget)document.getElementById(id+'-from-'+copiedTarget.key)?.focus();
@@ -194,7 +213,7 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
   try{setResult(safeOutcome(await submit({...declaration,requestId:globalThis.crypto.randomUUID()}),['submitted','held','changed','denied','unknown']));}
   catch{setResult('unknown');}
  }
- if(result)return <Outcome value={result} path={path}/>;
+ if(result)return <Outcome value={result} path={ownPath+'?date='+workDate}/>;
  return <PageSection component="section"><Stack spacing={2}>
   <Typography component="h2" variant="h6">{current?'新しい申告版を作成':'勤務区間を申告'}</Typography>
   <Typography variant="body2" color="text.secondary">移動や待機も業務だったと本人が確認できる時間だけを勤務にします。私用外出が休憩か不明な場合は空白のまま部分申告とし、推測で埋めません。既存の提供記録を変更する操作ではありません。</Typography>
@@ -255,6 +274,7 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
    actions={<><AppButton variant="outlined" onClick={()=>setDialog(false)}>入力に戻る</AppButton>
     <AppButton disabled={!attested} onClick={()=>void send()}>未確認として提出する</AppButton></>}>
    <Stack spacing={1.5}>
+    <Typography fontWeight="bold">勤務日：{workDate}（日本時間）</Typography>
     <Typography>{kind==='no-work'?'勤務なし（本人の明示申告）':'勤務・休憩の区間'}</Typography>
     {declaration?.intervals.map((r,i)=><Typography key={i}>{visitDutyCategoryLabels[r.category]}：{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
@@ -266,16 +286,15 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  </Stack></PageSection>;
 }
 export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:Submit}>){
- const path=ownPath+'?date='+view.workDate;
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>
- <Stack spacing={2}><DaySelector day={view.workDate} path={ownPath}/><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
+ <Stack spacing={2}><DaySelector key={view.workDate} day={view.workDate} path={ownPath}/><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
   {view.current?<RecordCard record={view.current}/>:<Alert severity="info">この日の勤務全体はまだ申告されていません。勤務なしとはみなしません。</Alert>}
   {view.previousConfirmed&&<RecordCard historical record={view.previousConfirmed}/>}
-  {view.canSubmit&&submit?<DutyForm current={view.current} source={view.source} submit={submit} path={path}/>:<Alert severity="info">現在は閲覧のみ可能です。</Alert>}
+  {view.canSubmit&&submit?<DutyForm key={'duty-'+view.workDate} current={view.current} source={view.source} submit={submit} workDate={view.workDate}/>:<Alert severity="info">現在は閲覧のみ可能です。</Alert>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
-function ReviewCard({view,review,path}:Readonly<{view:ReviewView;review?:Review;path:string}>){
+function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Review;workDate:string}>){
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
  const stale=view.current.status==='stale';
@@ -294,7 +313,7 @@ function ReviewCard({view,review,path}:Readonly<{view:ReviewView;review?:Review;
   <ExceptionSummary source={view.source} current={view.current} own={false} canAct={view.canReturn&&!!review}/>
   <SourceCard source={view.source}/><RecordCard record={view.current}/>
   {!view.canConfirm&&<Alert severity="warning">勤務全体の確認条件を満たしていません。提供記録だけで実働を確定しません。</Alert>}
-  {result?<Outcome value={result} path={path}/>:review&&<Stack spacing={1} direction={{xs:'column',sm:'row'}}>
+  {result?<Outcome value={result} path={adminPath+'?date='+workDate}/>:review&&<Stack spacing={1} direction={{xs:'column',sm:'row'}}>
    {view.canConfirm&&<AppButton onClick={()=>open('confirmed')}>この申告を独立確認</AppButton>}
    {view.canReturn&&<AppButton variant="outlined" onClick={()=>open('returned')}>差し戻す</AppButton>}
   </Stack>}
@@ -303,6 +322,7 @@ function ReviewCard({view,review,path}:Readonly<{view:ReviewView;review?:Review;
    actions={<><AppButton variant="outlined" onClick={()=>setDoing(null)}>確認に戻る</AppButton>
     <AppButton disabled={doing==='returned'&&!reason} onClick={()=>void send()}>{doing==='confirmed'?'独立確認を記録':'差し戻しを記録'}</AppButton></>}>
    <Stack spacing={1.5}>
+    <Typography fontWeight="bold">勤務日：{workDate}（日本時間）</Typography>
     <Typography>{view.workerLabel}：版 {view.current.revision}</Typography>
     {doing==='confirmed'?<Typography>勤務・休憩と提供記録の根拠を人間が確認します。月締め・給与確定とは別です。</Typography>:
      <AppTextField select label="差し戻し理由" value={reason??''} disabled={stale} required onChange={e=>{
@@ -321,7 +341,6 @@ const filterLabels:Readonly<Record<VisitDutyExceptionCode,string>>={
  boundary:'勤務や日付の境界','source-conflict':'提供記録との不一致','confirmation-unavailable':'独立確認の条件不足',
 };
 function DailyReviewList({workDate,tasks}:DailyReview){
- const path=adminPath+'?date='+workDate;
  const [filter,setFilter]=useState('all');
  const rows=tasks.map(task=>({
   task,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
@@ -350,14 +369,14 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(row=>matches(row.codes))?'flex':'none'}}>
     <Typography component="h2" variant="h6">{title}</Typography>
     {group.map(({task,codes})=><div key={task.key} hidden={!matches(codes)}>
-     <ReviewCard view={task.view} review={task.review} path={path}/>
+     <ReviewCard view={task.view} review={task.review} workDate={workDate}/>
     </div>)}
    </Stack>)}
  </>;
 }
 export function AdminVisitDutyPanel({workDate,tasks}:DailyReview){
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務申告の独立確認" description="現在の専用担当権限で確認できる申告だけを扱います。提供記録だけでは勤務全体を確定しません。"/>
- <Stack spacing={2}><DaySelector day={workDate} path={adminPath}/>
+ <Stack spacing={2}><DaySelector key={workDate} day={workDate} path={adminPath}/>
   {!tasks.length?<Alert severity="info">現在の担当範囲に表示できる確認案件はありません。勤怠の確定を意味しません。</Alert>:
    <DailyReviewList key={workDate+tasks[0].key} workDate={workDate} tasks={tasks}/>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { AdminVisitDutyPanel } from './VisitDutyPanels';
 import type { VisitDutyVisibleRecord, VisitDutyVisibleSource } from './visitDutyWeb';
 
@@ -60,5 +60,9 @@ export const DirectionalMismatch: Story = {
     await expect(canvas.getByText('10:00:00〜10:10:00（日本時間）')).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'この申告を独立確認' })).not.toBeInTheDocument();
     await expect(canvas.getByRole('button', { name: '差し戻す' })).toBeEnabled();
+    await userEvent.click(canvas.getByRole('button', { name: '差し戻す' }));
+    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
+    await waitFor(() => expect(dialog.getByText('勤務日：2026-06-10（日本時間）')).toBeVisible());
+    await userEvent.click(dialog.getByRole('button', { name: '確認に戻る' }));
   },
 };
