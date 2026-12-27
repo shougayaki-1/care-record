@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AppButton, AppTextField, DateTimeField, PageSection } from '@/components/ui';
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Stack, Typography } from '@/components/ui/mui';
 import {
@@ -163,6 +163,17 @@ function RevisionChanges({ current, kind, rows, spans }: Readonly<{
   </Stack>;
 }
 
+// Several independently authorized review cards can be sending at once.
+const DaySubmissions=createContext<((update:(count:number)=>number)=>void)|null>(null);
+function useDaySubmission(sending:boolean){
+  const update=useContext(DaySubmissions);
+  useLayoutEffect(()=>{
+    if(!sending||!update)return;
+    update(count=>count+1);
+    return ()=>update(count=>count-1);
+  },[sending,update]);
+}
+
 // The date picker hides, but does not unmount, forms. Keep guarding native
 // navigation while the original day's draft or action is still in memory.
 function useExternalWorkExitWarning(enabled:boolean){
@@ -196,6 +207,7 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
       return row.from!==previous.from||row.until!==previous.until
         ||row.contractOrder!==previous.contractOrder||row.scheduledStatus!==previous.scheduledStatus;
     });
+  useDaySubmission(result==='sending');
   useExternalWorkExitWarning(result==='sending'||(result===null&&editing&&!!action&&dirty));
   const prefix=useId();
   const times=rows.map(row=>{
@@ -301,6 +313,7 @@ export function ExternalWorkReviewerForm({data,date,workerLabel,href,action}:Rea
   const [reason,setReason]=useState<keyof typeof returnReasons>('details-incomplete');
   const [checked,setChecked]=useState(false),[result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
   const attempted=useRef(false);
+  useDaySubmission(result==='sending');
   useExternalWorkExitWarning(result==='sending'||(result===null&&(checked||reason!=='details-incomplete')));
   const valid=checkExternalWorkIntervals(data.kind,data.intervals);
   async function send(outcome:'confirmed'|'returned'){
@@ -326,13 +339,16 @@ export function ExternalWorkReviewerForm({data,date,workerLabel,href,action}:Rea
 export function ExternalWorkDateSelector({date,path,children}:Readonly<{date:string;path:string;children:ReactNode}>){
   const [requested,setRequested]=useState(date);
   const changing=requested!==date;
+  const [submissions,setSubmissions]=useState(0);
+  const sending=submissions>0;
   return <>
     <PageSection component="section" aria-label="申告日を選ぶ">
-      <Stack component="form" method="get" action={path} spacing={1} direction={{xs:'column',sm:'row'}} alignItems={{xs:'stretch',sm:'center'}}>
+      <Stack component="form" method="get" action={path} onSubmit={event=>{if(sending)event.preventDefault();}} spacing={1} direction={{xs:'column',sm:'row'}} alignItems={{xs:'stretch',sm:'center'}}>
         <DateTimeField kind="date" name="date" label="勤務日（日本時間）" value={requested} onChange={e=>setRequested(e.target.value)} required/>
-        <AppButton type="submit">この日を確認</AppButton>
+        <AppButton type="submit" disabled={sending}>この日を確認</AppButton>
       </Stack>
     </PageSection>
+    {sending&&<Alert severity="info" role="status">{date} の処理中です（{submissions}件）。結果が届くまで勤務日を読み直せません。</Alert>}
     {changing&&<Stack spacing={1}>
       <Alert severity="info" role="status">日付を変更しました。「この日を確認」で対象日を読み込むと、編集中の入力は失われます。送信済みの結果は元の勤務日で確認してください。</Alert>
       <AppButton variant="outlined" intent="secondary" onClick={()=>setRequested(date)}>{date} の操作に戻る</AppButton>
@@ -341,7 +357,7 @@ export function ExternalWorkDateSelector({date,path,children}:Readonly<{date:str
     <div hidden={changing}>
       <Stack spacing={2}>
         <Typography>表示中の勤務日（日本時間）：<time dateTime={date}>{date}</time></Typography>
-        {children}
+        <DaySubmissions.Provider value={setSubmissions}>{children}</DaySubmissions.Provider>
       </Stack>
     </div>
   </>;

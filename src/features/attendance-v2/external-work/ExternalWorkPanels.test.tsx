@@ -292,3 +292,48 @@ describe('own external work version comparison after a fresh read', () => {
     expect(screen.getByText('使用者確認待ち')).toBeTruthy();
   });
 });
+
+it('blocks day reload until all independent reviews settle, including hidden submissions', async () => {
+  const finish: ((value: ExternalWorkActionResult) => void)[] = [];
+  const action = vi.fn(() => new Promise<ExternalWorkActionResult>(resolve => finish.push(resolve)));
+  render(<ExternalWorkDateSelector date={date} path={admin}>
+    {['甲', '乙'].map((label, index) => <ExternalWorkReviewerForm key={label} workerLabel={label}
+      data={{ ...pending, id: '57200000-0000-4000-8000-00000000000' + (index + 1) }}
+      date={date} href={href(admin)} action={action} />)}
+  </ExternalWorkDateSelector>);
+  const reload = button('この日を確認') as HTMLButtonElement;
+  expect(reload.disabled).toBe(false);
+  for (const check of screen.getAllByRole('checkbox')) fireEvent.click(check);
+  for (const send of screen.getAllByRole('button', { name: confirm })) fireEvent.click(send);
+  changeDay();
+  expect(reload.disabled).toBe(true);
+  expect(screen.getByText(/2026-06-30 の処理中です（2件）/)).toBeTruthy();
+  expect(fireEvent.submit(reload.form!)).toBe(false);
+  await act(async () => finish[1]('confirmed'));
+  expect(reload.disabled).toBe(true);
+  expect(fireEvent.submit(reload.form!)).toBe(false);
+  await act(async () => finish[0]('unknown'));
+  expect(reload.disabled).toBe(false);
+  resume();
+  expect(screen.queryByRole('button', { name: confirm })).toBeNull();
+  expect(action).toHaveBeenCalledTimes(2);
+});
+
+it('blocks a same-day refresh during the worker submission and restores it after a receipt', async () => {
+  let finish!: (value: ExternalWorkActionResult) => void;
+  const action = vi.fn(() => new Promise<ExternalWorkActionResult>(resolve => { finish = resolve; }));
+  render(<ExternalWorkDateSelector date={date} path={own}>
+    <ExternalWorkOwnForm current={pending} date={date} href={href(own)} action={action}>{null}</ExternalWorkOwnForm>
+  </ExternalWorkDateSelector>);
+  fireEvent.click(button('訂正版を作成する'));
+  fireEvent.change(screen.getByLabelText('区間1 開始'), { target: { value: '22:30' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button(submit));
+  const reload = button('この日を確認') as HTMLButtonElement;
+  expect(reload.disabled).toBe(true);
+  expect(fireEvent.submit(reload.form!)).toBe(false);
+  await act(async () => finish('submitted'));
+  expect(reload.disabled).toBe(false);
+  expect(readback().getAttribute('href')).toBe(href(own));
+  expect(action).toHaveBeenCalledOnce();
+});
