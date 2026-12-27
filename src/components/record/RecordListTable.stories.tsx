@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { expect, within } from 'storybook/test';
+import { AppButton } from '@/components/ui/AppButton';
 import { Box, Button, Typography } from '@/components/ui/mui';
 import { RecordListTable, type RecordListRow } from './RecordListTable';
 
@@ -19,3 +21,21 @@ type Story = StoryObj<typeof meta>;
 export const Reports: Story = { args: { rows, selectedIds: ['1'], onToggle: () => {}, onSelectAll: () => {} } };
 export const AiPending: Story = { args: { rows: [{ ...rows[0], status: '送信済み・要確認', detail: <Typography variant="caption" color="warning.main">AI取込・原本要確認</Typography>, actions: <Button size="small" variant="outlined">内容を確認・修正</Button> }] } };
 export const Empty: Story = { args: { rows: [], emptyMessage: '確認待ちのAI送信がありません' } };
+
+const dateWarning = '終了日時が開始日時より前です';
+export const DateWarning: Story = {
+  args: {
+    rows: [{
+      ...rows[0], end: '2026/09/28 08:59', dateWarning,
+      actions: <AppButton size="small" intent="danger" aria-description={dateWarning}>確認・修正</AppButton>,
+    }, rows[1]],
+    onToggle: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const action = canvas.getByRole('button', { name: '確認・修正' });
+    await expect(action).toHaveAttribute('aria-description', dateWarning);
+    await expect(canvas.getByRole('button', { name: '詳細' })).not.toHaveAttribute('aria-description');
+    await expect(canvas.getAllByText(dateWarning).some(node => node.checkVisibility())).toBe(true);
+  },
+};
