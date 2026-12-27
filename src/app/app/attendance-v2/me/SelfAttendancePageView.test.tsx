@@ -167,7 +167,7 @@ describe('same-month verified routes (#306)', () => {
       { state: 'choose' }, { state: 'unconfirmed-source', workDate: '2027-02-01' },
     ] as const) {
       const view = render(<SelfAttendancePageView page={{ ...page, sourceDay }} refreshSourceDate="2027-01-10" />);
-      expect(screen.queryByRole('link', { name: 'この日の実働の確認状況を開く' })).toBeNull();
+      expect(screen.queryByRole('link', { name: /の実働を確認$/ })).toBeNull();
       expect(screen.getByRole('link', { name: '確認済み実働を開く' }).getAttribute('href'))
         .toBe('/app/attendance-v2/me/actuals?month=2027-01');
       view.unmount();

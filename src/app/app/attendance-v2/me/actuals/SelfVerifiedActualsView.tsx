@@ -37,6 +37,10 @@ export function SelfVerifiedActualsView({
   month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string;
 }) {
   const selected = result.days.find(day => day.date === result.selectedDate);
+  const reviewGroups = [
+    { label: '差戻し', days: result.days.filter(day => day.state === 'remanded') },
+    { label: '承認待ち', days: result.days.filter(day => day.state === 'pending') },
+  ];
   return (
     <PageLayout>
       <PageBody>
@@ -68,6 +72,21 @@ export function SelfVerifiedActualsView({
               <Typography color="text.secondary">
                 承認待ち、過去の承認版、提供記録だけの時間は足していません。この表示は月締めや給与の確定ではありません。
               </Typography>
+              {reviewGroups.map(({ label, days }) => days.length > 0 && (
+                <Stack component="nav" aria-label={`${label}の勤務日`} key={label} spacing={0.5}>
+                  <Typography component="h3" variant="subtitle2">{label}（{days.length}日）</Typography>
+                  <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                    {days.map(({ date }) => (
+                      <AppButton key={date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+                        href={`${currentPath}?month=${month.month}&date=${date}`}
+                        aria-current={date === selected?.date ? 'true' : undefined}
+                        aria-label={`${date}の${label}の内訳`}>
+                        {Number(date.slice(8))}日
+                      </AppButton>
+                    ))}
+                  </Stack>
+                </Stack>
+              ))}
               <AppButton variant="outlined" href={`/app/attendance-v2/me/month-closure?month=${month.month}`}
                 sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
                 この月の締めの状態を確認する

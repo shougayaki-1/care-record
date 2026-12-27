@@ -94,7 +94,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
                   <AppButton intent="secondary" variant="outlined"
                     href={`${pathname}/actuals?month=${month}&date=${actualsDate}`}
                     sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
-                    この日の実働の確認状況を開く
+                    {actualsDate} の実働を確認
                   </AppButton>
                 )}
               </Stack>
