@@ -281,3 +281,101 @@ it('erases other rows if an unknown decision target is no longer visible', async
   expect(screen.queryByRole('button', { name: '却下' })).toBeNull();
   expect(state.approve).toHaveBeenCalledOnce();
 });
+
+it('requests pending decisions before the server limit and returns to the authorized report list', async () => {
+  state.manager = true;
+  state.search = '';
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, status: 'completed', reason: '処理済みの合成申請' }] });
+  render(<DeletionRequestsClientPage />);
+  await screen.findByText('処理済みの合成申請');
+  expect(screen.getByRole('link', { name: '提供記録一覧に戻る' }).getAttribute('href')).toBe('/app/reports');
+  fireEvent.click(screen.getByRole('button', { name: '確認待ちのみ' }));
+  expect(screen.queryByText('処理済みの合成申請')).toBeNull();
+  await screen.findByText(row.reason);
+  expect(state.list.mock.calls).toEqual([['org', 'all', undefined], ['org', 'requested', undefined]]);
+  expect(screen.getByRole('button', { name: '確認待ちのみ' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '承認' }));
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, status: 'completed' }] });
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  const summary = await screen.findByText(/再確認した申請の状態：削除完了/);
+  expect(document.activeElement).toBe(summary);
+  expect(screen.getByText('取得した一覧に確認待ちの申請はありません')).toBeTruthy();
+  expect(state.list).toHaveBeenLastCalledWith('org', 'all', row.id);
+  expect(state.approve).toHaveBeenCalledOnce();
+  expect(state.reject).not.toHaveBeenCalled();
+});
+
+it('keeps uncertain decisions visible and blocks repeat writes across list switches', async () => {
+  state.manager = true;
+  state.search = '';
+  render(<DeletionRequestsClientPage />);
+  await screen.findByText(row.reason);
+  fireEvent.click(screen.getByRole('button', { name: '確認待ちのみ' }));
+  fireEvent.click(await screen.findByRole('button', { name: '承認' }));
+  fireEvent.click(screen.getByRole('button', { name: '承認する' }));
+  const check = await screen.findByRole('button', { name: '申請状況を再確認' });
+  const all = screen.getByRole<HTMLButtonElement>('button', { name: 'すべての状態' });
+  expect(all.disabled).toBe(true);
+  expect(screen.queryByRole('link', { name: '提供記録一覧に戻る' })).toBeNull();
+  fireEvent.click(all);
+  expect(state.list).toHaveBeenCalledTimes(3);
+  state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, status: 'rejected' }] });
+  fireEvent.click(check);
+  await screen.findByText(/再確認した申請の状態：却下/);
+  expect(all.disabled).toBe(false);
+  fireEvent.click(all);
+  await screen.findByRole('button', { name: '申請状況を再確認' });
+  expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
+  expect(state.approve).toHaveBeenCalledOnce();
+});
+
+it('does not broaden a targeted read for either managers or requesters', async () => {
+  for (const manager of [false, true]) {
+    state.manager = manager;
+    const view = render(<DeletionRequestsClientPage />);
+    await screen.findByText(row.reason);
+    expect(screen.queryByRole('button', { name: '確認待ちのみ' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '提供記録一覧に戻る' })).toBeNull();
+    view.unmount();
+  }
+  expect(state.list.mock.calls).toEqual(Array(2).fill(['org', 'all', row.id]));
+});
+
+it('retries the pending query instead of showing a failed read as zero', async () => {
+  state.manager = true;
+  state.search = '';
+  render(<DeletionRequestsClientPage />);
+  await screen.findByText(row.reason);
+  state.list.mockRejectedValueOnce(new Error('synthetic failure'));
+  fireEvent.click(screen.getByRole('button', { name: '確認待ちのみ' }));
+  const retry = await screen.findByRole('button', { name: '再試行' });
+  expect(screen.queryByText(/0件表示中/)).toBeNull();
+  expect(screen.queryByText(row.reason)).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText(row.reason);
+  expect(state.list).toHaveBeenLastCalledWith('org', 'requested', undefined);
+});
+
+it('refreshes a capped pending list without repeating decisions or relying on the mixed-status window', async () => {
+  state.manager = true;
+  state.search = '';
+  const pending = Array.from({ length: 200 }, (_, index) => ({
+    ...row, id: '60000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'),
+    resource_id: 'synthetic-' + index, reason: '申請 ' + index,
+  }));
+  state.list.mockResolvedValueOnce({ ok: true, data: [] })
+    .mockResolvedValueOnce({ ok: true, data: pending })
+    .mockResolvedValueOnce({ ok: true, data: [{ ...row, reason: '再取得した申請' }] });
+  render(<DeletionRequestsClientPage />);
+  await screen.findByText('削除申請はありません');
+  fireEvent.click(screen.getByRole('button', { name: '確認待ちのみ' }));
+  await screen.findByText(/取得上限は200件/);
+  expect(screen.getByText('申請 199')).toBeTruthy();
+  fireEvent.click(screen.getByText('確認待ちを再取得'));
+  await screen.findByText('再取得した申請');
+  expect(screen.queryByText('申請 199')).toBeNull();
+  expect(screen.queryByText(/取得上限は200件/)).toBeNull();
+  expect(state.list.mock.calls.slice(1)).toEqual(Array(2).fill(['org', 'requested', undefined]));
+  expect(state.approve).not.toHaveBeenCalled();
+  expect(state.reject).not.toHaveBeenCalled();
+});
