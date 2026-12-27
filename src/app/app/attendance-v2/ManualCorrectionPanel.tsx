@@ -5,7 +5,7 @@ import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, Section
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
 import { ManualCorrectionTotals } from './ManualCorrectionTotals';
-import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from './initial-reviews/reviewPresentation';
+import { manualReviewReasonField } from './initial-reviews/reviewPresentation';
 import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
 
 type Status = CorrectionOutcome | 'sending';
@@ -29,14 +29,8 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
   const [reason, setReason] = useState('');
   const controls = useId();
   const restore = useRef<ReviewAction | null>(null);
-  const trimmedReason = reason.trim();
-  const validReason = validManualReviewReason(trimmedReason);
   const reasonLabel = selected === 'remand' ? '差し戻し理由' : '取下げ理由';
-  const reasonError = !reason || validReason ? null
-    : !trimmedReason ? reasonLabel + 'を入力してください。'
-      : /[\p{Cc}\p{Cf}\p{Cs}]/u.test(trimmedReason)
-        ? '改行や使用できない文字が含まれています。1行で入力してください。'
-        : reasonLabel + 'は' + REVIEW_REASON_MAX_CODE_POINTS + '文字以内で入力してください。';
+  const { trimmedReason, validReason, reasonError, helperText } = manualReviewReasonField(reason, reasonLabel);
   useEffect(() => {
     if (selected) {
       document.getElementById(controls + (selected === 'approve' ? '-notice' : '-reason'))?.focus();
@@ -118,8 +112,7 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
         {selected && <Box component="form" onSubmit={review}><Stack spacing={1.5}>
           {selected !== 'approve' && <AppTextField id={controls + '-reason'} label={reasonLabel} multiline minRows={2} required
             value={reason} onChange={event => setReason(event.target.value)} error={!!reasonError}
-            helperText={reasonError ?? (selected === 'remand' ? '本人に表示されます。第三者の個人情報を書かないでください。' : '')
-              + '1行で入力してください（' + Array.from(trimmedReason).length + '/' + REVIEW_REASON_MAX_CODE_POINTS + '文字）。'} />}
+            helperText={helperText} />}
           <Typography id={controls + '-notice'} tabIndex={-1} variant="body2">いま表示している版だけが対象です。給与や請求の状態は変更しません。</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <AppButton type="submit" disabled={selected !== 'approve' && !validReason}>{actionLabel[selected]}</AppButton>

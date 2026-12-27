@@ -65,3 +65,28 @@ describe('manual review interval evidence', () => {
     expect(screen.queryByText(/休憩区間の合計|翌日0時/)).toBeNull();
   });
 });
+
+it('retains invalid pasted reasons, explains why remand is disabled and sends only corrected text', async () => {
+  const submit = vi.fn(async (): Promise<ReviewOutcome> => 'remanded');
+  render(<ManualInitialReviewView record={record} submit={submit} readbackHref={readback} />);
+  fireEvent.click(screen.getByRole('button', { name: '差し戻す' }));
+  const field = screen.getByRole('textbox', { name: '差し戻し理由' }) as HTMLTextAreaElement;
+  const confirm = screen.getByRole('button', { name: '差し戻しを確定' }) as HTMLButtonElement;
+  expect(field.hasAttribute('maxlength')).toBe(false);
+  for (const [value, message] of [['確認\n時刻', '改行'], ['   ', '入力してください'], ['時\u200b刻', '使用できない文字'], ['𠮷'.repeat(501), '500文字以内']]) {
+    fireEvent.change(field, { target: { value } });
+    expect(field.value).toBe(value);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain(message);
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(submit).not.toHaveBeenCalled();
+  }
+  const reason = '𠮷'.repeat(500);
+  fireEvent.change(field, { target: { value: ' ' + reason + ' ' } });
+  expect(confirm.disabled).toBe(false);
+  expect(screen.getByText(/第三者の個人情報/).textContent).toContain('500/500文字');
+  fireEvent.click(confirm);
+  await screen.findByRole('status');
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ action: 'remand', reason });
+});

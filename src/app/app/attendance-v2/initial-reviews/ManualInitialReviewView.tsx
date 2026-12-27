@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import {
-  REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason,
+  manualReviewReasonField, reviewWorkedDuration,
   type InitialReviewDisplay, type ReviewDecision, type ReviewOperation, type ReviewOutcome,
 } from './reviewPresentation';
 import { checkManualClockIntervals } from '../me/manual/manualIntervalInput';
@@ -56,8 +56,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
   useEffect(() => {
     if (result && result !== 'sending') resultAlert.current?.focus();
   }, [result]);
-  const trimmedReason = reason.trim();
-  const validReason = validManualReviewReason(trimmedReason);
+  const { trimmedReason, validReason, reasonError, helperText } = manualReviewReasonField(reason, '差し戻し理由');
 
   function clearDialog() {
     setReason('');
@@ -132,10 +131,9 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
               <SubmittedIntervals record={record} />
               {decision === 'approve'
                 ? <Typography>勤務・休憩の区間を確認した上で、この1日の提出を承認します。</Typography>
-                : <AppTextField label="差し戻し理由" value={reason} onChange={event => setReason(event.target.value)} required
-                  error={trimmedReason.length > 0 && !validReason}
-                  helperText={`本人に表示されます。第三者の個人情報を書かないでください（${Array.from(trimmedReason).length}/${REVIEW_REASON_MAX_CODE_POINTS}文字）。`}
-                  slotProps={{ htmlInput: { maxLength: 1_500 } }} />}
+                : <AppTextField label="差し戻し理由" multiline minRows={2} required
+                  value={reason} onChange={event => setReason(event.target.value)}
+                  error={!!reasonError} helperText={helperText} />}
             </Stack>
           </AppDialog>
         )}
