@@ -306,18 +306,52 @@ function ReviewCard({view,review,path}:Readonly<{view:ReviewView;review?:Review;
   </AppDialog>
  </Stack></SectionCard>;
 }
-export function AdminVisitDutyPanel({workDate,tasks}:Readonly<{workDate:string;tasks:readonly {view:ReviewView;review?:Review;key:string}[]}>){
+type DailyReview=Readonly<{workDate:string;tasks:readonly {view:ReviewView;review?:Review;key:string}[]}>;
+const filterLabels:Readonly<Record<VisitDutyExceptionCode,string>>={
+ 'source-partial':'提供記録の照合不足','not-submitted':'本人未申告','source-changed':'提供記録の変更',
+ returned:'差し戻し','attestation-incomplete':'全区間の確認不足',gap:'申告区間の空白',overlap:'申告区間の重複',
+ boundary:'勤務や日付の境界','source-conflict':'提供記録との不一致','confirmation-unavailable':'独立確認の条件不足',
+};
+function DailyReviewList({workDate,tasks}:DailyReview){
  const path=adminPath+'?date='+workDate;
- const needsReview=tasks.filter(t=>explainVisitDutyExceptions(t.view.source,t.view.current).length>0);
- const remaining=tasks.filter(t=>explainVisitDutyExceptions(t.view.source,t.view.current).length===0);
+ const [filter,setFilter]=useState('all');
+ const rows=tasks.map(task=>({
+  task,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
+ }));
+ const needsReview=rows.filter(row=>row.codes.length>0);
+ const remaining=rows.filter(row=>row.codes.length===0);
+ const options=Array.from(new Set(rows.flatMap(row=>row.codes))).map(code=>({
+  code,label:filterLabels[code],count:rows.filter(row=>row.codes.includes(code)).length,
+ }));
+ const matches=(codes:VisitDutyExceptionCode[])=>filter==='all'||(filter==='other'?codes.length===0:codes.some(code=>code===filter));
+ const visible=rows.filter(row=>matches(row.codes)).length;
+ return <>
+  <Stack spacing={1}>
+   <Typography variant="body2" color="text.secondary">
+    勤務日 {workDate} の担当範囲で読み込んだ申告だけを対象にします。件数は読み込み時点のもので、組織全体の件数や解決状況を示しません。
+   </Typography>
+   {options.length>0&&<AppTextField select label="確認事項で絞り込む" value={filter} onChange={event=>setFilter(event.target.value)}>
+    <MenuItem value="all">すべての表示済み申告（{tasks.length}件）</MenuItem>
+    {options.map(option=><MenuItem key={option.code} value={option.code}>{option.label}（{option.count}件）</MenuItem>)}
+    {remaining.length>0&&<MenuItem value="other">その他の表示済み申告（{remaining.length}件）</MenuItem>}
+   </AppTextField>}
+   <Typography role="status" variant="body2">{tasks.length}件中{visible}件を表示しています。複数の確認事項がある申告は、それぞれの項目に含まれます。</Typography>
+  </Stack>
+  {/* Keep review locks and outcomes mounted while switching filters. */}
+  {[{title:'確認事項のある申告',group:needsReview},{title:'その他の表示済み申告',group:remaining}].map(({title,group})=>
+   group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(row=>matches(row.codes))?'flex':'none'}}>
+    <Typography component="h2" variant="h6">{title}</Typography>
+    {group.map(({task,codes})=><div key={task.key} hidden={!matches(codes)}>
+     <ReviewCard view={task.view} review={task.review} path={path}/>
+    </div>)}
+   </Stack>)}
+ </>;
+}
+export function AdminVisitDutyPanel({workDate,tasks}:DailyReview){
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務申告の独立確認" description="現在の専用担当権限で確認できる申告だけを扱います。提供記録だけでは勤務全体を確定しません。"/>
  <Stack spacing={2}><DaySelector day={workDate} path={adminPath}/>
-  {!tasks.length?<Alert severity="info">現在の担当範囲に表示できる確認案件はありません。勤怠の確定を意味しません。</Alert>:<>
-   {needsReview.length>0&&<Stack component="section" spacing={1.5}><Typography component="h2" variant="h6">確認事項のある申告</Typography>
-    {needsReview.map(t=><ReviewCard key={t.key} view={t.view} review={t.review} path={path}/>)}</Stack>}
-   {remaining.length>0&&<Stack component="section" spacing={1.5}><Typography component="h2" variant="h6">その他の表示済み申告</Typography>
-    {remaining.map(t=><ReviewCard key={t.key} view={t.view} review={t.review} path={path}/>)}</Stack>}
-  </>}
+  {!tasks.length?<Alert severity="info">現在の担当範囲に表示できる確認案件はありません。勤怠の確定を意味しません。</Alert>:
+   <DailyReviewList key={workDate+tasks[0].key} workDate={workDate} tasks={tasks}/>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

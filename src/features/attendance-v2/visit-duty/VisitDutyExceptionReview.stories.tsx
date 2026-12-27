@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { AdminVisitDutyPanel } from './VisitDutyPanels';
 import type { VisitDutyVisibleRecord, VisitDutyVisibleSource } from './visitDutyWeb';
 
@@ -30,6 +30,17 @@ export const CurrentDay: Story = {
     await expect(canvas.getByText('09:26:40〜09:43:21（日本時間）')).toBeVisible();
     await expect(canvas.getByRole('heading', { name: 'その他の表示済み申告' })).toBeVisible();
     await expect(canvas.getAllByRole('button', { name: 'この申告を独立確認' })).toHaveLength(1);
+    const popup = within(canvasElement.ownerDocument.body);
+    const choose = async (name: string) => {
+      await userEvent.click(canvas.getByRole('combobox', { name: '確認事項で絞り込む' }));
+      await userEvent.click(await popup.findByRole('option', { name }));
+    };
+    await choose('申告区間の空白（1件）');
+    await expect(canvas.getByText(/2件中1件/)).toBeVisible();
+    await expect(canvas.getByText('通常の合成職員')).not.toBeVisible();
+    await expect(canvas.getByRole('button', { name: '差し戻す' })).toBeEnabled();
+    await choose('すべての表示済み申告（2件）');
+    await expect(canvas.getByRole('button', { name: 'この申告を独立確認' })).toBeEnabled();
   },
 };
 export const DirectionalMismatch: Story = {
