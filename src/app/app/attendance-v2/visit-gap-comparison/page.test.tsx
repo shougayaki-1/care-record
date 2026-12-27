@@ -219,6 +219,60 @@ describe('#290 same-day work comparison', () => {
     expect(screen.queryByRole('link', { name: 'この日の勤務申告を開く' })).toBeNull();
   });
 
+  const unsubmitted = { ...duty, current: null, submitGrant: 7 };
+  it('opens the exact past day only after two consistent reads independently admit a first declaration', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
+    render(await route(params));
+    const link = screen.getByRole('link', { name: day + ' の訪問勤務を申告する' });
+    expect(link.getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(screen.getByText(/勤務なしや差分ゼロを意味しません/)).toBeTruthy();
+    expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+    expect(doubles.readConfirmedDuty.mock.calls).toEqual(Array(2).fill([{ p_organization_id: organizationId, p_work_date: day }]));
+    for (const token of [source.revisionPin, organizationId, actorId, sessionId]) {
+      expect(document.body.innerHTML).not.toContain(token);
+    }
+  });
+
+  it('never offers an initial declaration on a missing, partial, conflicting, existing or changed observation', async () => {
+    for (const invalid of [
+      null, { status: 'held' }, { ...unsubmitted, submitGrant: null },
+      { ...unsubmitted, workDate: '2026-01-19' }, { ...unsubmitted, modeVersion: 3 },
+      { ...unsubmitted, previousConfirmed: current },
+      { ...unsubmitted, current: { ...current, status: 'pending' } },
+      { ...unsubmitted, current: { ...current, status: 'stale' } },
+      { ...unsubmitted, source: { ...source, status: 'partial' } },
+      { ...unsubmitted, source: { ...source, intervals: source.intervals.slice(0, 1) } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValue(invalid);
+      render(await route(params));
+      expect(screen.queryByRole('link', { name: /訪問勤務を申告する/ })).toBeNull();
+      expect(screen.queryByText(/まだ申告されていません/)).toBeNull();
+      cleanup();
+    }
+    for (const changed of [
+      { ...unsubmitted, submitGrant: 8 }, { ...unsubmitted, viewGrant: 6 }, duty,
+      { ...unsubmitted, source: { ...source, revisionPin: 'b'.repeat(64) } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce(unsubmitted).mockResolvedValueOnce(changed);
+      render(await route(params));
+      expect(screen.queryByRole('link', { name: /訪問勤務を申告する/ })).toBeNull();
+      expect(screen.getByText(/確認済み勤務との比較はできていません/)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('rejects changed month authority or session after the final unsubmitted-day observation', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
+    doubles.readAdmission.mockResolvedValueOnce({ ...admitted, month: params.month })
+      .mockResolvedValueOnce({ ...admitted, month: params.month, grantVersion: 12 });
+    await expect(route(params)).rejects.toThrow('not-found');
+    doubles.readConfirmedDuty.mockResolvedValueOnce(unsubmitted).mockImplementationOnce(async () => {
+      doubles.readWorkspace.mockResolvedValueOnce({ ...workspace, sessionId: 'replacement' });
+      return unsubmitted;
+    });
+    await expect(route(params)).rejects.toThrow('not-found');
+  });
+
   it('skips incomplete, empty and current-day references', async () => {
     for (const value of [{ ...reference, incomplete: true }, { ...reference, intervals: [] }]) {
       doubles.readDay.mockResolvedValueOnce(value);

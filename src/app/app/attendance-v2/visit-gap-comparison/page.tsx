@@ -46,9 +46,21 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
           </SectionCard>
           <OwnVisitReferencePanel view={page.view} />
           {page.view.state === 'observed' && !page.view.incomplete && page.view.visits.length > 0 && !page.comparison && (
-            <Typography role="status" color="text.secondary">
-              確認済み勤務との比較はできていません。差がないという意味ではありません。対象日が終わってから、勤務の確認状況を「自分の実働」でご確認ください。
-            </Typography>
+            page.canStartDeclaration && selectedDate ? (
+              <Stack spacing={1.5}>
+                <Typography role="status">
+                  この日の訪問勤務はまだ申告されていません。確認済み勤務との比較はできていません。勤務なしや差分ゼロを意味しません。
+                </Typography>
+                <AppButton variant="outlined" href={'/app/attendance-v2/me/visit-duty?date=' + selectedDate}
+                  sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                  {selectedDate} の訪問勤務を申告する
+                </AppButton>
+              </Stack>
+            ) : (
+              <Typography role="status" color="text.secondary">
+                確認済み勤務との比較はできていません。差がないという意味ではありません。対象日が終わってから、勤務の確認状況を「自分の実働」でご確認ください。
+              </Typography>
+            )
           )}
           {page.comparison && (
             <SectionCard component="section" aria-labelledby="visit-duty-comparison">

@@ -25,7 +25,7 @@ export type OwnVisitReferencePorts = Pick<SelfVerifiedActualsPorts, 'permitted' 
 
 type DutyComparison = Readonly<{ outside: readonly VisitDutyInterval[]; workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
 export type OwnVisitReferencePage = Readonly<{
-  month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null;
+  month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null; canStartDeclaration: boolean;
 }>;
 export const ownVisitReferencePath = '/app/attendance-v2/visit-gap-comparison';
 
@@ -38,14 +38,18 @@ const sameWorkspace = (before: Workspace, after: Workspace | null) => !!after
 async function compareDuty(
   view: Extract<OwnVisitReference, { state: 'observed' }>, workspace: Workspace,
   modeVersion: number, ports: OwnVisitReferencePorts,
-): Promise<DutyComparison | 'scope-changed' | null> {
+): Promise<DutyComparison | 'can-declare' | 'scope-changed' | null> {
   const request = { p_organization_id: workspace.organizationId, p_work_date: view.workDate };
   try {
     if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return 'scope-changed';
     const first = ownVisitDutyReply.safeParse(await ports.readConfirmedDuty(request));
     if (!first.success || first.data.workDate !== view.workDate || first.data.modeVersion !== modeVersion) return null;
     const { current, source } = first.data;
-    if (!current || current.status !== 'confirmed' || current.kind !== 'work' || current.reviewReason !== null
+    if (current === null) {
+      // An initial declaration requires its own day-specific submission grant.
+      // A missing/failed read or a historical approval cannot establish absence.
+      if (first.data.submitGrant === null || first.data.previousConfirmed !== null || source.status !== 'observed') return null;
+    } else if (current.status !== 'confirmed' || current.kind !== 'work' || current.reviewReason !== null
       || current.sourcePin !== source.revisionPin || !visitDutySourceCovered(source, current)) return null;
     const spans = [...source.intervals].sort((a, b) => a.startSecond - b.startSecond || a.endSecond - b.endSecond);
     if (spans.length !== view.visits.length || spans.some(({ startSecond, endSecond }, i) =>
@@ -53,6 +57,7 @@ async function compareDuty(
     if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return 'scope-changed';
     const latest = ownVisitDutyReply.safeParse(await ports.readConfirmedDuty(request));
     if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !ports.permitted()) return null;
+    if (current === null) return 'can-declare';
     const workSeconds = current.intervals.reduce((total, interval) =>
       interval.kind === 'work' ? total + interval.endSecond - interval.startSecond : total, 0);
     // Subtract the union of sorted visits from each confirmed work interval.
@@ -112,7 +117,11 @@ export async function readOwnVisitReferencePage(
     if (!latest.success || latest.data.month !== admitted.data.month
       || latest.data.modeVersion !== admitted.data.modeVersion || latest.data.grantVersion !== admitted.data.grantVersion
       || !ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month, view, comparison };
+    return {
+      month, view,
+      comparison: comparison === 'can-declare' ? null : comparison,
+      canStartDeclaration: comparison === 'can-declare',
+    };
   } catch {
     return null;
   }
