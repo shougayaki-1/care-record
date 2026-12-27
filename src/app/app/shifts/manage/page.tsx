@@ -22,7 +22,7 @@ import type { DatesSetArg } from '@fullcalendar/core';
 import { checkManagementPermission, checkShiftPermission } from '@/utils/permissions';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { shiftMonth, shiftRulesPath, shiftTab } from '@/features/shifts/rulesNavigation';
+import { shiftContext, shiftMonth, shiftRulesPath, shiftTab } from '@/features/shifts/rulesNavigation';
 import type { ShiftManageTab as TabId } from '@/features/shifts/manageTypes';
 import { useShiftEditing } from '@/hooks/shifts/useShiftEditing';
 import { useShiftMonthOperations } from '@/hooks/shifts/useShiftMonthOperations';
@@ -175,7 +175,10 @@ export default function ShiftManagePage() {
             return;
         }
         setShiftModalOpen(false);
-        router.push(buildRecordPath(shift.client_id, { shiftId: shift.id, segmentId }));
+        router.push(buildRecordPath(shift.client_id, {
+            shiftId: shift.id, segmentId,
+            ...Object.fromEntries(shiftContext(activeTab, targetMonth, calendarRef.current?.getApi().getDate())),
+        }));
     };
 
     const handleTabChange = useCallback((_: React.SyntheticEvent, value: TabId) => {

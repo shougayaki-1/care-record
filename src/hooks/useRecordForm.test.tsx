@@ -776,6 +776,35 @@ describe('useRecordForm', () => {
       else expect(testState.router.push).not.toHaveBeenCalled();
     });
 
+    it.each(['submit', 'draft', 'discard'])('returns new shift entries to the authorized month once after %s', async exit => {
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search += '&shiftTab=byStaff&month=2026-12&calendarMonth=2026-10&returnTo=https://example.invalid';
+      const { result } = await editing();
+      if (exit === 'submit') testState.confirm.mockResolvedValueOnce(true);
+      if (exit !== 'discard') vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-a', version: 1, success: true, revisionId: 'revision', replayed: false,
+      } });
+      if (exit !== 'submit') act(() => result.current.handleClose());
+      await act(async () => {
+        if (exit === 'submit') await result.current.handleSubmit();
+        else if (exit === 'draft') await result.current.handleDialogSaveDraft();
+        else result.current.handleDialogDiscard();
+      });
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/shifts/manage?shiftTab=byStaff&month=2026-12&calendarMonth=2026-10');
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+      expect(saveReport).toHaveBeenCalledTimes(exit === 'discard' ? 0 : 1);
+    });
+
+    it('ignores a management return when the worker lacks organization-wide access', async () => {
+      testState.search += '&shiftTab=byStaff&month=2026-12';
+      const { result } = await editing();
+      act(() => result.current.handleClose());
+      act(() => result.current.handleDialogDiscard());
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.back).toHaveBeenCalledOnce();
+    });
+
     it('retains month input on cancelled submit and failed save before closing', async () => {
       const { result } = await editing();
       testState.confirm.mockResolvedValueOnce(false);

@@ -17,6 +17,7 @@ import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, 
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
+  shiftReturnPath?: string;
   currentOrg: Workspace | null;
   userId?: string | null;
   clientId: string;
@@ -42,6 +43,7 @@ type RecordActionsOptions = {
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
+  shiftReturnPath,
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
@@ -154,7 +156,7 @@ export function useRecordActions({
       // On exit the caller owns the only navigation. Reopening the saved
       // portion here would race the close dialog's back or the list push.
       const monthShift = isSpanningMonth && originalShiftTimes && !segmentId && !selectedSegmentId ? shiftId : null;
-      if (monthShift && feedback.leaving) return true;
+      if ((monthShift || shiftReturnPath) && feedback.leaving) return true;
 
       if (currentReportId && targetReportId === currentReportId && monthShift && originalShiftTimes) {
           const part = reportMonthPart(originalShiftTimes, payload.startAt);
@@ -198,15 +200,18 @@ export function useRecordActions({
     });
     if (outcome.ok && outcome.value && savedUrl) router.replace(savedUrl);
     return outcome.ok && outcome.value;
-  }, [isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
+  }, [shiftReturnPath, isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
 
   const handleDraftSave = useCallback(() => saveReport('draft', true, { message: '下書きを保存しました' }), [saveReport]);
   const handleSubmit = useCallback(async () => {
     if (await saveReport('pending', false, {
       message: '記録を送信しました', leaving: true,
       confirm: () => confirm({ title: '送信の確認', message: '記録を送信しますか？', confirmText: '送信する' }),
-    })) router.push('/app/record');
-  }, [confirm, router, saveReport]);
+    })) {
+      if (shiftReturnPath) router.replace(shiftReturnPath);
+      else router.push('/app/record');
+    }
+  }, [confirm, router, saveReport, shiftReturnPath]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
   const handleApprove = useCallback(async () => {
     if (externalPending.current || transitionBlocked || isDirty) return;
@@ -269,14 +274,18 @@ export function useRecordActions({
     }
   }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
 
-  const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else router.back(); }, [imageSubmitting, isDirty, isRunning, router, applyUi, externalPending]);
-  const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); router.back(); }, [isRunning, router, applyUi]);
+  const leaveForm = useCallback(() => {
+    if (shiftReturnPath) router.replace(shiftReturnPath);
+    else router.back();
+  }, [router, shiftReturnPath]);
+  const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else leaveForm(); }, [imageSubmitting, isDirty, isRunning, leaveForm, applyUi, externalPending]);
+  const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); leaveForm(); }, [isRunning, leaveForm, applyUi]);
   const handleDialogSaveDraft = useCallback(async () => {
     if (await saveReport('draft', true, { message: '下書きを保存しました', leaving: true })) {
       applyUi({ openCloseDialog: false });
-      router.back();
+      leaveForm();
     }
-  }, [router, saveReport, applyUi]);
+  }, [leaveForm, saveReport, applyUi]);
 
   return {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,

@@ -24,15 +24,19 @@ function shiftQuery(tab: ShiftManageTab, month?: string, calendarMonth?: string)
     const query = new URLSearchParams({ shiftTab: tab });
     if (month && monthPattern.test(month)) query.set('month', month);
     if (calendarMonth && monthPattern.test(calendarMonth)) query.set('calendarMonth', calendarMonth);
-    return query.toString();
+    return query;
+}
+
+export function shiftContext(tab: ShiftManageTab, month: string, calendarDate?: Date) {
+    const calendarMonth = calendarDate && `${calendarDate.getFullYear()}-${String(calendarDate.getMonth() + 1).padStart(2, '0')}`;
+    return shiftQuery(tab, month, calendarMonth);
 }
 
 export function shiftRulesPath(tab: ShiftManageTab, month: string, calendarDate?: Date) {
-    const calendarMonth = calendarDate && `${calendarDate.getFullYear()}-${String(calendarDate.getMonth() + 1).padStart(2, '0')}`;
-    return `/app/settings?tab=rules&${shiftQuery(tab, month, calendarMonth)}`;
+    return `/app/settings?tab=rules&${shiftContext(tab, month, calendarDate)}`;
 }
 
 export function shiftReturnQuery(params: Params) {
     const tab = shiftTab(params);
-    return tab && shiftQuery(tab, shiftMonth(params, 'month'), shiftMonth(params, 'calendarMonth'));
+    return tab && shiftQuery(tab, shiftMonth(params, 'month'), shiftMonth(params, 'calendarMonth')).toString();
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
 import { recordEntryId, returnToRecordEntry } from './recordForm/recordSwitchHistory';
 import { readActionResult } from '@/utils/actionResult';
 
@@ -531,10 +532,16 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     retryImages();
   }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
 
+  // Only a new shift entry may return to management. Existing reports retain
+  // their independent approval/readback destinations. Never accept a return URL.
+  const shiftQuery = shiftId && searchParams.getAll('shiftId').length === 1 && !searchParams.has('reportId')
+    && currentOrg?.effectivePermissions.shifts?.view === 'all' ? shiftReturnQuery(searchParams) : undefined;
+
   const {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
+    shiftReturnPath: shiftQuery ? `/app/shifts/manage?${shiftQuery}` : undefined,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,

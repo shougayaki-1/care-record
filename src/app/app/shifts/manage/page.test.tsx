@@ -237,6 +237,19 @@ it('keeps the open modal after save and delete rejection', async () => {
 });
 
 
+it('keeps the shift and segment for entry and only attaches the allowed display context', async () => {
+  cleanup();
+  state.params = new URLSearchParams('month=2027-02&shiftTab=byClient&staffId=staff-secret&returnTo=https://example.invalid');
+  await act(async () => { render(<ShiftManagePage />); });
+  act(() => state.form!.onCreateRecord!({ id: 'shift-a', client_id: 'client-a' } as ShiftListItem, 'segment-a'));
+  const entry = new URL(state.push.mock.calls[0][0], 'https://example.test');
+  expect(entry.pathname).toBe('/app/record/client-a');
+  expect(Object.fromEntries(entry.searchParams)).toEqual({
+    shiftId: 'shift-a', segmentId: 'segment-a', draftKey: expect.any(String),
+    shiftTab: 'byClient', month: '2027-02', calendarMonth: '2026-10',
+  });
+});
+
 it('returns from the rules page to the staff calendar without copying person identifiers', async () => {
   cleanup();
   state.params = new URLSearchParams('month=2027-02&clientId=client-secret&staffId=staff-secret');
