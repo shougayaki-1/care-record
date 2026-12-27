@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { ListItemButton } from '@/components/ui/mui';
-import { createRecordMenuGuard, RecordMenuGuardContext } from '@/context/RecordMenuGuard';
+import { createRecordMenuGuard, RecordMenuGuardContext, type RecordMenuTarget } from '@/context/RecordMenuGuard';
 import RecordMenuLink from './RecordMenuLink';
 
 const meta = {
@@ -13,7 +13,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const checkPath = fn((path: string) => path === '/app/reports?status=unapproved');
+const checkPath = fn((path: RecordMenuTarget) => path === '/app/reports?status=unapproved');
 
 export const PendingEdit: Story = {
   name: '未保存ならキーボードによる一覧移動を保留',

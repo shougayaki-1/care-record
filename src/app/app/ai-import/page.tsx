@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useContext, useLayoutEffect, useState } from 'react';
-import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
+import { RecordMenuGuardContext, type RecordMenuTarget } from '@/context/RecordMenuGuard';
 import { useRouter } from 'next/navigation';
 import { AiFilePicker, AppButton, PageLayout, RecordFormHeader, RecordFormBody } from '@/components/ui';
 import { Alert, Box, Typography } from '@/components/ui/mui';
@@ -46,12 +46,13 @@ function AiImportWorkspace({ organizationId }: { organizationId: string | undefi
 
   const menuGuard = useContext(RecordMenuGuardContext);
   const needsConfirmation = fileEntries.length > 0 || rows.some((row) => row.saveStatus !== 'saved');
-  const handleClose = useCallback(async (menuPath?: string) => {
+  const handleClose = useCallback(async (target?: RecordMenuTarget) => {
     if (isRunning()) return;
     setOperationKind('close');
     await run(async (isCurrent) => {
       if (!isCurrent()) return;
-      if (menuPath) router.push(menuPath);
+      if (typeof target === 'function') target();
+      else if (target) router.push(target);
       else router.back();
     }, {
       confirm: needsConfirmation
@@ -61,10 +62,10 @@ function AiImportWorkspace({ organizationId }: { organizationId: string | undefi
     });
   }, [confirm, isRunning, needsConfirmation, router, run]);
 
-  useLayoutEffect(() => menuGuard?.register(path => {
+  useLayoutEffect(() => menuGuard?.register(target => {
     if (isRunning()) return true;
-    if (!needsConfirmation || path === '/app/ai-import') return false;
-    void handleClose(path);
+    if (!needsConfirmation || target === '/app/ai-import') return false;
+    void handleClose(target);
     return true;
   }, () => isRunning() || needsConfirmation), [menuGuard, isRunning, needsConfirmation, handleClose]);
 

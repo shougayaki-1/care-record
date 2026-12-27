@@ -707,6 +707,36 @@ describe('useRecordForm', () => {
       expect(menu.shouldBlock('/app/history')).toBe(false);
     });
 
+    it.each(['cancel', 'discard', 'save'] as const)('respects %s before switching workspace', async choice => {
+      const { result, menu } = renderWithMenu();
+      const resume = vi.fn();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      act(() => result.current.handleAnswerChange('note', '事業所Aで入力'));
+      act(() => { expect(menu.shouldBlock(resume)).toBe(true); });
+      expect(result.current.openCloseDialog).toBe(true);
+      expect(resume).not.toHaveBeenCalled();
+      if (choice === 'cancel') {
+        act(() => result.current.setOpenCloseDialog(false));
+        expect(result.current.answers.note).toBe('事業所Aで入力');
+        act(() => result.current.handleClose());
+        act(() => result.current.handleDialogDiscard());
+        expect(resume).not.toHaveBeenCalled();
+      } else {
+        if (choice === 'save') {
+          vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+            reportId: 'report-a', version: 1, success: true, revisionId: 'revision', replayed: false,
+          } });
+          await act(async () => { await result.current.handleDialogSaveDraft(); });
+          expect(saveReport).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'organization-1' }));
+        } else act(() => result.current.handleDialogDiscard());
+        expect(resume).toHaveBeenCalledOnce();
+        expect(testState.router.replace).not.toHaveBeenCalled();
+      }
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+      expect(saveReport).toHaveBeenCalledTimes(choice === 'save' ? 1 : 0);
+    });
+
     it('blocks a second menu navigation while a permission refresh reloads a saving form', async () => {
       testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
       const { result, menu, rerender } = renderWithMenu();

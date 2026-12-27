@@ -237,6 +237,21 @@ describe('split operations share one lifecycle', () => {
     unmount();
     expect(menu.hasPendingRecord()).toBe(false);
   });
+  it('switches workspace only after confirming the loss of selected import files', async () => {
+    const menu = createRecordMenuGuard();
+    const resume = vi.fn();
+    render(<ThemeProvider theme={theme}><RecordMenuGuardContext.Provider value={menu}><Page /></RecordMenuGuardContext.Provider></ThemeProvider>);
+    chooseFile();
+    state.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => { expect(menu.shouldBlock(resume)).toBe(true); });
+    expect(resume).not.toHaveBeenCalled();
+    expect(screen.getByText('retained.pdf')).toBeTruthy();
+    await act(async () => { expect(menu.shouldBlock(resume)).toBe(true); });
+    expect(resume).toHaveBeenCalledOnce();
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.back).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
+  });
   it('discards a pending menu destination after switching organization', async () => {
     const menu = createRecordMenuGuard();
     const workspace = () => <ThemeProvider theme={theme}><RecordMenuGuardContext.Provider value={menu}><Page /></RecordMenuGuardContext.Provider></ThemeProvider>;

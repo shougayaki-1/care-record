@@ -2,7 +2,9 @@
 
 import { createContext } from 'react';
 
-export type RecordMenuGuard = (path: string) => boolean;
+// Workspace changes use the existing authorized selector, never a synthetic URL.
+export type RecordMenuTarget = string | (() => void);
+export type RecordMenuGuard = (target: RecordMenuTarget) => boolean;
 
 // One registry per shell. Never persist record contents or pending destinations.
 export function createRecordMenuGuard() {
@@ -17,8 +19,8 @@ export function createRecordMenuGuard() {
     hasPendingRecord() {
       return current?.pending() ?? false;
     },
-    shouldBlock(path: string) {
-      return current?.guard(path) ?? false;
+    shouldBlock(target: RecordMenuTarget) {
+      return current?.guard(target) ?? false;
     },
   };
 }

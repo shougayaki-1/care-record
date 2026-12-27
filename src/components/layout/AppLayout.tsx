@@ -183,10 +183,24 @@ const TopAppBar = React.memo(function TopAppBar({
     };
   }, [userId, invalidateNotifications]);
 
-  const handleSwitchOrg = useCallback((id: string) => {
-    switchOrg(id);
+  // A save or confirmation may outlive the workspace list that opened the menu.
+  const selection = useRef<{ source?: string; list: Workspace[]; switchOrg: (id: string) => void } | null>(null);
+  React.useLayoutEffect(() => {
+    selection.current = { source: currentOrg?.id, list: orgList, switchOrg };
+    return () => { selection.current = null; };
+  }, [currentOrg?.id, orgList, switchOrg]);
+
+  const handleSwitchOrg = (id: string) => {
     setOrgAnchor(null);
-  }, [switchOrg]);
+    if (id === currentOrg?.id && recordGuard?.hasPendingRecord()) return;
+    const resume = () => {
+      const latest = selection.current;
+      if (latest && latest.source === currentOrg?.id && latest.list.some(org => org.id === id)) {
+        latest.switchOrg(id);
+      }
+    };
+    if (!recordGuard?.shouldBlock(resume)) resume();
+  };
 
   const handleLogout = useCallback(async () => {
     setAccountAnchor(null);

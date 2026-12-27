@@ -1,7 +1,7 @@
 'use client';
 
 import { useContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { RecordMenuGuardContext, type RecordMenuGuard } from '@/context/RecordMenuGuard';
+import { RecordMenuGuardContext, type RecordMenuGuard, type RecordMenuTarget } from '@/context/RecordMenuGuard';
 import { useRouter } from 'next/navigation';
 import { saveReport as saveReportAction, softDeleteReports, transitionReports } from '@/app/actions/reports';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -54,7 +54,7 @@ export function useRecordActions({
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
   const router = useRouter();
-  const menuTarget = useRef<string | null>(null);
+  const menuTarget = useRef<RecordMenuTarget | null>(null);
   const confirm = useConfirm();
   // A permission refresh can remove the return path during a confirmation or write.
   const currentShiftPath = useRef(shiftReturnPath);
@@ -324,10 +324,10 @@ export function useRecordActions({
     // Keep the operation lock without consulting stale edits or destinations.
     if (!formVisible) return menuGuard.register(isRunning, isRunning);
     const busy = () => openCloseDialog || isRunning() || imageSubmitting || externalPending.current;
-    const guard: RecordMenuGuard = path => {
+    const guard: RecordMenuGuard = target => {
       if (busy()) return true;
       if (!isDirty || autosaveAcknowledged || transitionBlocked) return false;
-      menuTarget.current = path;
+      menuTarget.current = target;
       applyUi({ openCloseDialog: true });
       return true;
     };
@@ -337,6 +337,7 @@ export function useRecordActions({
   const leaveForm = useCallback(() => {
     const target = menuTarget.current;
     menuTarget.current = null;
+    if (typeof target === 'function') { target(); return; }
     if (target) { router.push(target); return; }
     if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
     else returnToRecords();
