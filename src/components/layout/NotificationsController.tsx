@@ -29,6 +29,7 @@ export const NotificationsController = React.memo(function NotificationsControll
 }) {
   const [notificationList, setNotificationList] = useState<{ userId: string | null; rows: NotificationItem[] } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [listAttempt, setListAttempt] = useState(0);
   const [listError, setListError] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [openFailure, setOpenFailure] = useState<OpenFailure | null>(null);
@@ -56,14 +57,17 @@ export const NotificationsController = React.memo(function NotificationsControll
         const data = await fetchRecentNotifications(userId);
         if (!cancelled) setNotificationList({ userId, rows: data });
       } catch {
-        if (!cancelled) setListError('通知を取得できませんでした。閉じてからもう一度お試しください。');
+        if (!cancelled) {
+          setNotificationList(null);
+          setListError('通知一覧を取得できませんでした。');
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     void fetchNotifications();
     return () => { cancelled = true; };
-  }, [anchorEl, refreshKey, userId]);
+  }, [anchorEl, refreshKey, userId, listAttempt]);
 
   const handleClose = () => {
     attempt.current = null;
@@ -141,7 +145,8 @@ export const NotificationsController = React.memo(function NotificationsControll
   };
 
   return <NotificationsPopover anchorEl={anchorEl} onClose={handleClose} notifications={notifications}
-    loading={Boolean(userId) && loading} error={readError ?? listError} pendingId={pendingId} onSelect={notification => void runOpen(notification.id, notification)}
+    loading={Boolean(userId) && loading} error={listError ?? readError}
+    onRetryList={listError && userId ? () => setListAttempt(previous => previous + 1) : undefined} pendingId={pendingId} onSelect={notification => void runOpen(notification.id, notification)}
     openFailed={Boolean(failure)} onRetryOpen={failure && retryTarget
       ? () => { void runOpen(failure.id, undefined, retryTarget); } : undefined} />;
 });

@@ -29,6 +29,7 @@ describe('notification interaction', () => {
   it('marks a linkless notification read in place and refreshes the unread badge', async () => {
     mount(); await selectNotification();
     await screen.findByText('要対応 · 既読');
+    expect(screen.getByText('移動先のない通知です')).toBeTruthy();
     expect(state.refresh).toHaveBeenCalledOnce(); expect(state.push).not.toHaveBeenCalled(); expect(state.close).not.toHaveBeenCalled();
     await selectNotification(); expect(state.read).toHaveBeenCalledOnce();
   });
@@ -51,6 +52,25 @@ describe('notification interaction', () => {
     state.fetch.mockResolvedValue({ data: [{ ...notification, is_read: true }], error: null });
     view.rerender(<NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={1} />);
     await screen.findByText('要対応 · 既読'); expect(state.fetch).toHaveBeenCalledTimes(2);
+  });
+  it('hides stale rows after a failed refresh and retries only the current recipient list', async () => {
+    const view = mount();
+    await screen.findByText('移動先なし・選択すると既読になります');
+    state.fetch.mockResolvedValueOnce({ data: null, error: { message: 'private test failure' } });
+    view.rerender(<NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={1} />);
+    const retry = await screen.findByRole('button', { name: '通知一覧を再取得' });
+    expect(screen.queryByText(notification.content)).toBeNull();
+    expect(screen.queryByText('通知はありません')).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText(/private test failure/)).toBeNull();
+    state.fetch.mockResolvedValueOnce({ data: [], error: null });
+    fireEvent.click(retry);
+    await screen.findByText('通知はありません');
+    expect(state.fetch).toHaveBeenCalledTimes(3);
+    expect(state.recipient).toHaveBeenLastCalledWith('user_id', 'receiver');
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.workspace).not.toHaveBeenCalled();
   });
   it('contains fetch failures in the notification popover', async () => {
     state.fetch.mockRejectedValue(new Error('sensitive fixture text'));

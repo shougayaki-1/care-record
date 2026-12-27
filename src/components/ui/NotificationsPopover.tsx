@@ -16,13 +16,14 @@ export type NotificationsPopoverProps = {
   error?: string | null;
   pendingId?: string | null;
   openFailed?: boolean;
+  onRetryList?: () => void;
   onRetryOpen?: () => void;
   onClose: () => void;
   onSelect: (notification: NotificationItem) => void;
 };
 
 export function NotificationsPopover({
-  anchorEl, notifications, loading, error, pendingId, openFailed, onRetryOpen, onClose, onSelect,
+  anchorEl, notifications, loading, error, pendingId, openFailed, onRetryList, onRetryOpen, onClose, onSelect,
 }: NotificationsPopoverProps) {
   const titleId = useId();
   return (
@@ -40,7 +41,11 @@ export function NotificationsPopover({
       </Box>
       <Box sx={{ minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
       {error && <Typography role="alert" sx={{ p: 2, overflowWrap: 'anywhere' }}>{error}</Typography>}
-      {openFailed && (
+      {onRetryList && !loading && <Box sx={{ px: 2, pb: 2 }}>
+        <AppButton variant="outlined" intent="secondary" disabled={Boolean(pendingId)}
+          onClick={onRetryList}>通知一覧を再取得</AppButton>
+      </Box>}
+      {openFailed && !onRetryList && (
         <Box sx={{ p: 2, display: 'grid', gap: 1, justifyItems: 'start', overflowWrap: 'anywhere' }}>
           <Typography role="alert" variant="body2">通知は既読ですが、リンクを開けませんでした。業務の完了を示すものではありません。</Typography>
           {onRetryOpen
@@ -49,9 +54,10 @@ export function NotificationsPopover({
             : <Typography variant="body2" color="text.secondary">通知一覧で内容を確認してください。</Typography>}
         </Box>
       )}
-      {loading ? <Box p={2} textAlign="center"><CircularProgress size={20} aria-label="通知を読み込み中" /></Box> : (
+      {loading ? <Box p={2} textAlign="center"><CircularProgress size={20} aria-label="通知を読み込み中" /></Box> :
+        onRetryList || (error && !notifications.length) ? null :
+        notifications.length === 0 ? <Typography role="status" color="text.secondary" sx={{ p: 2 }}>通知はありません</Typography> : (
         <List aria-label="通知一覧" sx={{ p: 0 }}>
-          {notifications.length === 0 && <ListItem><Typography color="text.secondary">通知はありません</Typography></ListItem>}
           {notifications.map(notification => {
             const category = getNotificationCategory(notification);
             const Icon = category === 'action_required' ? AssignmentLateOutlinedIcon : category === 'warning' ? WarningAmberIcon : InfoOutlinedIcon;
@@ -64,6 +70,9 @@ export function NotificationsPopover({
                   <Typography variant="caption" component="div">{notificationCategoryLabels[category]} · {notification.is_read ? '既読' : '未読'}</Typography>
                   {notification.title && <Typography component="div" variant="body2" fontWeight="bold">{notification.title}</Typography>}
                   <Typography component="div" variant="body2" fontWeight={notification.is_read ? 'normal' : 'bold'}>{notification.content}</Typography>
+                  {!notification.link_url && <Typography component="div" variant="caption" color="text.secondary">
+                    {notification.is_read ? '移動先のない通知です' : '移動先なし・選択すると既読になります'}
+                  </Typography>}
                   {notification.created_at && <Typography component="div" variant="caption" color="text.secondary">
                     {new Date(notification.created_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}
                   </Typography>}
