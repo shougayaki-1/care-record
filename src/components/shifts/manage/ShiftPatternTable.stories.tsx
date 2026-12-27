@@ -37,7 +37,12 @@ export const MasterFailure: Story = { args: { mastersReady: false }, render: arg
 </>, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await expect(canvas.getByText(/シフトの閲覧はできます/)).toBeVisible();
-  await expect(canvas.getByRole('button', { name: /^ひな形を編集：/ })).toBeDisabled();
+  const edit = canvas.getByRole('button', { name: /^ひな形を編集：/ });
+  await expect(edit).toBeDisabled();
+  const help = '利用者・スタッフ情報の取得後にひな形を編集できます。';
+  await expect(canvas.getByText(help)).toBeVisible();
+  await expect(edit).toHaveAccessibleDescription(help);
+  await expect(canvas.getByRole('button', { name: 'マスタを再試行' })).toBeEnabled();
   await expect(canvas.getByRole('button', { name: /^ひな形を削除：/ })).toBeEnabled();
 } };
 

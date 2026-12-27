@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
+import { RecordFormBody } from '@/components/ui';
 import { RecordMetaForm } from './RecordMetaForm';
 
 const meta = {
@@ -130,5 +131,24 @@ export const StaffIdentityWithCollapsedWhitespace: Story = {
     await userEvent.click(list.getByRole('option', { name: '佐藤 花子（職員ID: staff-2）' }));
     await expect(args.onStaffChange).toHaveBeenCalledTimes(1);
     await expect(args.onStaffChange).toHaveBeenCalledWith(['staff-2']);
+  },
+};
+
+export const StaffConfirmationRequired: Story = {
+  args: {
+    ...StaffIdentity.args,
+    actualStaffs: [{ staff_id: 'staff-2', staff_role_id: null }],
+    errors: { helpers: '未確認の氏名を確認し、選択した担当スタッフで確定してください' },
+    onConfirmStaff: fn(),
+  },
+  render: args => <RecordFormBody invalidSubmission={1}><RecordMetaForm {...args} /></RecordFormBody>,
+  play: async ({ canvasElement, args, userEvent }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/未確認の氏名（職員ID未確定）/)).toHaveFocus();
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: '選択した担当スタッフで確定' })).toHaveFocus();
+    await expect(args.onConfirmStaff).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onConfirmStaff).toHaveBeenCalledTimes(1);
   },
 };

@@ -77,7 +77,9 @@ export const SeparateOvertimeReferences: Story = {
     for (const reference of referenceTexts) await expect(canvas.getAllByText(reference)).toHaveLength(3);
     await expect(within(canvas.getByRole('region', { name: '時間外の参考集計' })).getByText(/足し合わせないでください/)).toBeVisible();
     await expect(canvas.getAllByText(/従来集計/)).toHaveLength(2);
-    await expect(canvas.getAllByText(/9.0 \/ 6.0 \/ -3.0/)).toHaveLength(2);
+    for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
+      await expect(canvas.getAllByText(value)).toHaveLength(2);
+    }
   },
 };
 
@@ -115,6 +117,14 @@ export const ResponsiveOvertimeReferences: Story = {
       const summary = frameCanvas.getByRole('region', { name: '時間外の参考集計' });
       const desktopTable = frameCanvas.getByRole('table', { hidden: true });
       await expect(within(summary).getByText(/足し合わせないでください/)).toBeVisible();
+      for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
+        const displayed = frameCanvas.getAllByText(value).filter(node => node.checkVisibility());
+        await expect(displayed).toHaveLength(1);
+        await expect(displayed[0]).toBeVisible();
+        if (width === 390) {
+          await expect(displayed[0].getBoundingClientRect().right).toBeLessThanOrEqual(width);
+        }
+      }
       for (const text of referenceTexts) {
         const overview = within(summary).getByText(text);
         const desktop = within(desktopTable).getByText(text);
@@ -264,6 +274,35 @@ export const IdenticalDetailsInOneRow: Story = {
         const link = frameCanvas().getByRole('link', { name: label });
         await expect(link).toHaveAttribute('href', `/app/record/client-a?reportId=synthetic-report-${index}`);
         await expect(link.getAttribute('aria-label')).not.toMatch(/synthetic-/);
+      }
+    }
+  },
+};
+
+export const OutstandingRecordsWithoutHoursDifference: Story = {
+  args: {
+    visibleAggregatedData: {
+      ...data,
+      rows: [{ ...data.rows[0], actualHours: 2, serviceHours: 2, statusCounts: { pending: 1, remanded: 1 } }],
+      detailItemsPerStaff: { '職員A': ['pending', 'remanded'].map(status => ({
+        ...data.detailItemsPerStaff.職員A[0], id: status, status, reportId: `report-${status}`,
+      })) },
+    },
+  },
+  render: args => <>{[390, 768].map(width => <StaffIdentityPreviewFrame key={width} width={width}
+    args={{ ...args, getDetailRecordHref: item => `/app/record/client-a?reportId=${item.reportId}` }} />)}</>,
+  play: async ({ canvasElement }) => {
+    for (const width of [390, 768]) {
+      const frame = within(canvasElement).getByTitle(`職員ID別の試算 ${width}px`) as HTMLIFrameElement;
+      const view = () => within(frame.contentDocument!.body);
+      const button = await waitFor(() => view().getByRole('button', { name: '記録明細を開く：職員A' }));
+      await expect(button).toBeEnabled();
+      await userEvent.click(button);
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      for (const [index, label, status] of [[1, '承認待ち', 'pending'], [2, '差戻し', 'remanded']] as const) {
+        const link = view().getByRole('link', { name: new RegExp(`実績確認：職員A.*明細 ${index}）`) });
+        await expect(link).toHaveAccessibleDescription(label);
+        await expect(link).toHaveAttribute('href', `/app/record/client-a?reportId=report-${status}`);
       }
     }
   },

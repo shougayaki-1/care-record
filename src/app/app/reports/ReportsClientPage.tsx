@@ -414,11 +414,13 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     }
   };
 
-  const isAbnormalReport = (report: Report) => {
+  const getReportDateWarning = (report: Report) => {
       const start = new Date(report.start_at);
       const end = new Date(report.end_at);
       const durationHours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-      return durationHours > 24 || durationHours < 0;
+      if (durationHours < 0) return '終了日時が開始日時より前です';
+      if (durationHours > 24) return '期間が24時間を超えています';
+      return undefined;
   };
 
   const handleOpenDetail = (report: Report) => {
@@ -429,7 +431,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     router.push(path);
   };
   const listRows: RecordListRow[] = reports.map((report) => {
-    const abnormal = isAbnormalReport(report);
+    const dateWarning = getReportDateWarning(report);
     return {
       id: report.id,
       status: getReportStatusLabel(report.status),
@@ -438,8 +440,8 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       end: formatReportDateTime(report.end_at),
       client: report.clients.name,
       helper: getHelperNames(report),
-      abnormal,
-      actions: <Button size="small" variant={abnormal ? 'contained' : 'outlined'} color={abnormal ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{abnormal ? '確認・修正' : '詳細'}</Button>,
+      dateWarning,
+      actions: <Button aria-description={dateWarning} size="small" variant={dateWarning ? 'contained' : 'outlined'} color={dateWarning ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{dateWarning ? '確認・修正' : '詳細'}</Button>,
     };
   });
   let headerTitle = "全件表示";
@@ -544,7 +546,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              <Alert severity="error" action={<Button onClick={() => void fetchReports()}>再試行</Button>}>
                {getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}
              </Alert>
-           ) : loading || invalidPage ? <CircularProgress /> : (
+           ) : loading || invalidPage ? <CircularProgress aria-label="記録を読み込んでいます" /> : (
              <>
              <RecordListTable
                rows={listRows}

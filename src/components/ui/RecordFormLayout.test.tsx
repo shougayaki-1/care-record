@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RecordFormBody } from './RecordFormLayout';
 
@@ -36,4 +36,22 @@ describe('record form validation focus', () => {
       scrollWindow.mockRestore();
     }
   });
+});
+
+it('links only current validation blockers and follows corrections without another submit', async () => {
+  const view = (staff: boolean, service: boolean) => <RecordFormBody invalidSubmission={1}>
+    <aside>AI出典の確認</aside>
+    <section data-record-invalid={staff ? '担当スタッフ' : undefined}><input aria-label="担当スタッフ" /></section>
+    <section data-record-invalid={service ? '提供時間' : undefined}><input aria-label="提供時間" /></section>
+  </RecordFormBody>;
+  const { rerender } = render(view(true, true));
+  expect(await screen.findByText(/入力に不備があります（2件）/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /AI出典/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '2. 提供時間' }));
+  expect(document.activeElement).toBe(screen.getByLabelText('提供時間'));
+  rerender(view(false, true));
+  expect(await screen.findByRole('button', { name: '1. 提供時間' })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByLabelText('提供時間'));
+  rerender(view(false, false));
+  await waitFor(() => expect(screen.queryByText(/入力に不備があります/)).toBeNull());
 });

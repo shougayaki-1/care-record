@@ -344,15 +344,20 @@ const NavDrawer = React.memo(function NavDrawer({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [openReports, setOpenReports] = useState(true);
+  const reportsId = React.useId();
 
   if (!currentOrg) return null;
 
-  const isActive = (path: string, queryCheck?: { key: string, val: string }) => {
-    if (pathname !== path) return false;
-    if (queryCheck) return searchParams.get(queryCheck.key) === queryCheck.val;
-    if (!queryCheck && Array.from(searchParams.keys()).length === 0) return true;
-    return false;
-  };
+  // Match the title precedence in ReportsClientPage. Shift-specific lists
+  // have no corresponding drawer link. Dates, sorting and other filters do
+  // not change the current navigation destination.
+  let activeHref: string | null = pathname;
+  if (pathname === '/app/reports') {
+    if (searchParams.get('view') === 'export') activeHref = '/app/reports?view=export';
+    else if (searchParams.get('shiftId')) activeHref = null;
+    else if (searchParams.get('period') === 'current_month') activeHref = '/app/reports?period=current_month';
+    else if (searchParams.get('status') === 'unapproved') activeHref = '/app/reports?status=unapproved';
+  }
 
   const isAdmin = Object.values(currentOrg.effectivePermissions.management).some(Boolean);
   const canViewShiftManagement = currentOrg.effectivePermissions.shifts.view === 'all';
@@ -388,6 +393,7 @@ const NavDrawer = React.memo(function NavDrawer({
     color: active ? 'primary.main' : 'text.primary',
     bgcolor: active ? (t: Theme) => alpha(t.palette.primary.main, 0.12) : 'transparent',
     fontWeight: active ? 600 : 500,
+    ...(active && { boxShadow: 'inset 0 0 0 2px currentColor' }),
     '&:hover': {
       bgcolor: active ? (t: Theme) => alpha(t.palette.primary.main, 0.16) : 'action.hover'
     },
@@ -408,12 +414,12 @@ const NavDrawer = React.memo(function NavDrawer({
     primaryTypographyProps: { fontSize: '0.95rem' },
   };
 
-  const navButton = (label: string, icon: React.ReactNode, path: string, queryCheck?: { key: string, val: string }) => {
-    const activePath = path.split('?')[0];
+  const navButton = (label: string, icon: React.ReactNode, path: string) => {
+    const active = path === activeHref;
     return (
     <ListItem disablePadding>
       <Tooltip title={sidebarOpen ? '' : label} placement="right" arrow>
-        <ListItemButton component={Link} href={path} onClick={() => onClose?.()} sx={itemStyle(isActive(activePath, queryCheck))}>
+        <ListItemButton component={Link} href={path} aria-current={active ? 'page' : undefined} onClick={() => onClose?.()} sx={itemStyle(active)}>
           <ListItemIcon>{icon}</ListItemIcon>
           <ListItemText primary={label} {...textProps} />
         </ListItemButton>
@@ -456,21 +462,32 @@ const NavDrawer = React.memo(function NavDrawer({
           <>
             {canViewReports && (
               <>
-                <Box onClick={() => sidebarOpen && setOpenReports(!openReports)} sx={{ ...categoryStyle, display: 'flex', alignItems: 'center', cursor: sidebarOpen ? 'pointer' : 'default', '&:hover': { color: 'text.primary' } }}>
-                  提供記録一覧
-                  {openReports ? <ExpandLess fontSize="small" sx={{ ml: 'auto' }} /> : <ExpandMore fontSize="small" sx={{ ml: 'auto' }} />}
+                {sidebarOpen ? (
+                  <Box component="button" type="button" aria-expanded={openReports} aria-controls={reportsId}
+                    onClick={() => setOpenReports(open => !open)}
+                    sx={{
+                      ...categoryStyle, display: 'flex', alignItems: 'center', width: '100%', border: 0,
+                      bgcolor: 'transparent', fontFamily: 'inherit', cursor: 'pointer',
+                      '&:hover': { color: 'text.primary' },
+                      '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: -2 },
+                    }}>
+                    提供記録一覧
+                    {openReports ? <ExpandLess fontSize="small" sx={{ ml: 'auto' }} /> : <ExpandMore fontSize="small" sx={{ ml: 'auto' }} />}
+                  </Box>
+                ) : <Box sx={categoryStyle} />}
+                <Box id={reportsId}>
+                  <Collapse in={!sidebarOpen || openReports} timeout="auto" unmountOnExit>
+                    <List disablePadding>
+                      {navButton('全件表示', <TagIcon fontSize="small" />, '/app/reports')}
+                      {navButton('未承認・差戻し', <WarningAmberIcon fontSize="small" color="warning" />, '/app/reports?status=unapproved')}
+                      {navButton('AI送信・要確認', <AutoFixHighIcon fontSize="small" />, '/app/ai-candidates')}
+                      {navButton('今月の記録', <CalendarMonthIcon fontSize="small" />, '/app/reports?period=current_month')}
+                    </List>
+                  </Collapse>
                 </Box>
-                <Collapse in={sidebarOpen ? openReports : true} timeout="auto" unmountOnExit>
-                  <List disablePadding>
-                    {navButton('全件表示', <TagIcon fontSize="small" />, '/app/reports')}
-                    {navButton('未承認・差戻し', <WarningAmberIcon fontSize="small" color="warning" />, '/app/reports?status=unapproved', { key: 'status', val: 'unapproved' })}
-                    {navButton('AI送信・要確認', <AutoFixHighIcon fontSize="small" />, '/app/ai-candidates')}
-                    {navButton('今月の記録', <CalendarMonthIcon fontSize="small" />, '/app/reports?period=current_month', { key: 'period', val: 'current_month' })}
-                  </List>
-                </Collapse>
                 <Typography sx={categoryStyle}>帳票</Typography>
                 <List disablePadding>
-                  {navButton('帳票・出力', <ArticleIcon fontSize="small" />, '/app/reports?view=export', { key: 'view', val: 'export' })}
+                  {navButton('帳票・出力', <ArticleIcon fontSize="small" />, '/app/reports?view=export')}
                 </List>
               </>
             )}

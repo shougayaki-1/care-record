@@ -55,7 +55,11 @@ vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows
   rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void;
 }) => (<>
   <button onClick={() => onSelectAll(true)}>select all</button>
-  {rows.map(({ id }) => <button aria-pressed={selectedIds.includes(id)} key={id} onClick={() => onToggle(id)}>{id}</button>)}
+  {rows.map(({ id, dateWarning, actions }) => <div key={id}>
+    <button aria-pressed={selectedIds.includes(id)} onClick={() => onToggle(id)}>{id}</button>
+    {dateWarning && <span>{dateWarning}</span>}
+    {dateWarning && actions}
+  </div>)}
 </>) }));
 
 import ReportsClientPage from './ReportsClientPage';
@@ -93,6 +97,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('report pagination integration', () => {
+  it('explains reversed and over-24h periods separately while accepting zero and exactly 24h', async () => {
+    const ends = ['2026-09-30T23:59:59Z', '2026-10-02T00:00:01Z', '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z'];
+    state.loadPage.mockResolvedValueOnce({
+      reports: ends.map((end_at, i) => ({ ...reports[i], end_at })), total: ends.length,
+    });
+    await start();
+    const buttons = screen.getAllByRole('button', { name: '確認・修正' });
+    expect(buttons.map(button => button.getAttribute('aria-description'))).toEqual([
+      '終了日時が開始日時より前です', '期間が24時間を超えています',
+    ]);
+  });
+
   it.each(['success', 'error'] as const)('renders the first page while the AI request is pending, then handles %s independently', async (outcome) => {
     let finish!: () => void;
     state.loadCount.mockImplementationOnce(() => new Promise<number>((resolve, reject) => {

@@ -18,6 +18,9 @@ describe('provider-independent error recovery', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const retry = vi.fn();
     render(<ErrorPage error={Object.assign(new Error(message), { digest: '123' })} retry={retry} />);
+    expect(screen.getByText(/同じ操作を繰り返す前に最新の状態を確認/)).toBeTruthy();
+    expect(screen.getByText(/未保存の入力が失われる/)).toBeTruthy();
+    expect(screen.getByText(/再ログインが必要/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '再試行' }));
     expect(retry).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: '再読み込み' })).toBeTruthy();
