@@ -20,7 +20,14 @@ type Story = StoryObj<typeof meta>;
 
 export const Reports: Story = { args: { rows, selectedIds: ['1'], onToggle: () => {}, onSelectAll: () => {} } };
 export const AiPending: Story = { args: { rows: [{ ...rows[0], status: '送信済み・要確認', detail: <Typography variant="caption" color="warning.main">AI取込・原本要確認</Typography>, actions: <Button size="small" variant="outlined">内容を確認・修正</Button> }] } };
-export const Empty: Story = { args: { rows: [], emptyMessage: '確認待ちのAI送信がありません' } };
+export const Empty: Story = {
+  args: { rows: [], emptyMessage: '確認待ちのAI送信がありません' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toHaveTextContent('確認待ちのAI送信がありません');
+    await expect(canvas.queryByRole('table', { hidden: true })).toBeNull();
+  },
+};
 
 const dateWarning = '終了日時が開始日時より前です';
 export const DateWarning: Story = {

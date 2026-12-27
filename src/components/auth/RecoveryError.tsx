@@ -26,9 +26,11 @@ export function RecoveryError({ error, retry, boundary }: RecoveryErrorProps & {
   return (
     <main className={styles.surface}>
       <h1>画面を表示できませんでした</h1>
-      <p>再試行するか、ログアウトしてログインし直してください。</p>
-      <button type="button" onClick={retry} className={styles.button}>再試行</button>{' '}
+      <p>まず「再試行」で画面をもう一度表示してください。保存や送信の途中だった場合は、同じ操作を繰り返す前に最新の状態を確認してください。</p>
+      <button type="button" onClick={retry} className={styles.button}>再試行</button>
+      <p>表示できない場合はページを再読み込みしてください。未保存の入力が失われることがあります。</p>
       <button type="button" onClick={() => window.location.reload()} className={styles.button}>再読み込み</button>
+      <p>それでも解決しない場合はログアウトしてください。続けるには再ログインが必要です。</p>
       <RecoveryLogoutButton attemptClientLogout={false} />
       <p><a href="/api/auth/recover">復旧ページを開く</a></p>
     </main>

@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/Layout';
 import type { ReactNode } from 'react';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import {
@@ -34,6 +35,7 @@ type Props = {
 };
 
 export function RecordListTable({ rows, emptyMessage = '該当する記録がありません', selectedIds = [], onToggle, onSelectAll, allSelected, selectionDisabled, sort }: Props) {
+  if (rows.length === 0) return <EmptyState title={emptyMessage} />;
   const selectable = Boolean(onToggle);
   const date = (row: RecordListRow) => (
     <Box>
@@ -67,12 +69,11 @@ export function RecordListTable({ rows, emptyMessage = '該当する記録があ
           <Box display="flex" justifyContent="flex-end">{row.actions}</Box>
         </Stack>
       </Box>)}
-      {rows.length === 0 && <Box sx={{ py: 5, px: 2, textAlign: 'center', color: 'text.secondary' }}>{emptyMessage}</Box>}
     </Stack>
     <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto', boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
       <Table>
         <TableHead sx={{ bgcolor: 'background.muted' }}><TableRow>
-          {selectable && <TableCell padding="checkbox" aria-label="選択"><Checkbox disabled={selectionDisabled || rows.length === 0} checked={allSelected ?? (rows.length > 0 && rows.every((row) => selectedIds.includes(row.id)))} indeterminate={selectedIds.length > 0 && allSelected === false} onChange={(event) => onSelectAll?.(event.target.checked)} slotProps={{ input: { 'aria-label': 'すべての記録を選択' } }} /></TableCell>}
+          {selectable && <TableCell padding="checkbox" aria-label="選択"><Checkbox disabled={selectionDisabled} checked={allSelected ?? (rows.every((row) => selectedIds.includes(row.id)))} indeterminate={selectedIds.length > 0 && allSelected === false} onChange={(event) => onSelectAll?.(event.target.checked)} slotProps={{ input: { 'aria-label': 'すべての記録を選択' } }} /></TableCell>}
           <TableCell sx={{ fontWeight: 'bold', color: 'text.secondary' }}>ステータス</TableCell>
           <TableCell sx={{ fontWeight: 'bold', color: 'text.secondary' }}>
             {sort ? <TableSortLabel active={sort.active} direction={sort.order} onClick={sort.onChange}>開始 〜 終了日時</TableSortLabel> : '開始 〜 終了日時'}
@@ -90,7 +91,6 @@ export function RecordListTable({ rows, emptyMessage = '該当する記録があ
             <TableCell>{row.helper}</TableCell>
             <TableCell>{row.actions}</TableCell>
           </TableRow>)}
-          {rows.length === 0 && <TableRow><TableCell colSpan={selectable ? 6 : 5} align="center" sx={{ py: 5, color: 'text.secondary' }}>{emptyMessage}</TableCell></TableRow>}
         </TableBody>
       </Table>
     </TableContainer>

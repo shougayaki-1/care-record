@@ -546,7 +546,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              <Alert severity="error" action={<Button onClick={() => void fetchReports()}>再試行</Button>}>
                {getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}
              </Alert>
-           ) : loading || invalidPage ? <CircularProgress /> : (
+           ) : loading || invalidPage ? <CircularProgress aria-label="記録を読み込んでいます" /> : (
              <>
              <RecordListTable
                rows={listRows}
