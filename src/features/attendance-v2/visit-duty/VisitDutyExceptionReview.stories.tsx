@@ -93,9 +93,11 @@ export const PendingOutsideVisits: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('heading', { name: '提供時間帯以外の申告勤務（独立確認前）' })).toBeVisible();
     await expect(canvas.getByText('10:00:00〜10:15:00（日本時間） 内勤')).toBeVisible();
+    await expect(canvas.getByText('提供時間帯以外の申告合計：0時間15分')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'この申告を独立確認' }));
     const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
     await waitFor(() => expect(dialog.getByText('10:00:00〜10:15:00（日本時間） 内勤')).toBeVisible());
+    await expect(dialog.getByText('提供時間帯以外の申告合計：0時間15分')).toBeVisible();
     await userEvent.click(dialog.getByRole('button', { name: '確認に戻る' }));
     await expect(args.tasks[0].review).not.toHaveBeenCalled();
   },

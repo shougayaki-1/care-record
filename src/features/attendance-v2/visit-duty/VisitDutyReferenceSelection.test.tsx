@@ -267,6 +267,7 @@ describe('manual insertion before the first declared interval',()=>{
   expect(dialog.getByText('準備：08:50:00〜09:00:01')).toBeTruthy();
   expect(dialog.getByRole('heading',{name:'提供時間帯以外の申告勤務（独立確認前）'})).toBeTruthy();
   expect(dialog.getByText('08:50:00〜09:00:01（日本時間） 準備')).toBeTruthy();
+  expect(dialog.getByText('提供時間帯以外の申告合計：0時間10分1秒')).toBeTruthy();
   expect(submit).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
   fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));

@@ -83,12 +83,26 @@ describe('work declared outside observed visits before independent confirmation'
  it('keeps categories and seconds, omits breaks and introduces no new review exception',()=>{
   const html=reviewHtml(view);
   expect(html).toContain(label);
+  expect(html).toContain('提供時間帯以外の申告合計：0時間35分');
+  expect(html).toContain('準備：0時間10分');
+  expect(html).toContain('内勤：0時間10分1秒');
+  expect(html).toContain('業務としての移動：0時間14分59秒');
   expect(html).toContain('08:50:00〜09:00:00（日本時間） 準備');
   expect(html).toContain('10:05:00〜10:15:01（日本時間） 内勤');
   expect(html).toContain('10:15:01〜10:30:00（日本時間） 業務としての移動');
   expect(html).not.toContain('10:00:00〜10:05:00（日本時間）');
   expect(html).not.toContain('確認事項のある申告');
   expect(html).toContain('この申告を独立確認');
+ });
+ it('combines the same category on either side of overlapping visits without swallowing the break',()=>{
+  const html=reviewHtml({...view,current:{...declaration,intervals:[
+   {kind:'work',category:'internal',startSecond:31800,endSecond:36000},
+   ...declaration.intervals.slice(2),
+  ]}});
+  expect(html).toContain('提供時間帯以外の申告合計：0時間35分');
+  expect(html).toContain('内勤：0時間20分1秒');
+  expect(html).toContain('業務としての移動：0時間14分59秒');
+  expect(html).not.toContain('内勤：0時間10分');
  });
  it('withholds the breakdown without a coherent confirmable pending observation or positive difference',()=>{
   for(const task of [
@@ -102,6 +116,10 @@ describe('work declared outside observed visits before independent confirmation'
    {...view,current:{...declaration,reviewReason:'incomplete' as const}},
    {...view,current:{...declaration,complete:false}},
    {...view,current:{...declaration,intervals:declaration.intervals.slice(2)}},
-  ])expect(reviewHtml(task)).not.toContain(label);
+  ]){
+   const html=reviewHtml(task);
+   expect(html).not.toContain(label);
+   expect(html).not.toContain('提供時間帯以外の申告合計');
+  }
  });
 });

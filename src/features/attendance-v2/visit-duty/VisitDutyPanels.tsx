@@ -7,6 +7,7 @@ import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDut
  visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
+import { formatVerifiedSeconds } from '../self-actuals/selfVerifiedActuals';
 import { visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
 import { explainVisitDutyExceptions,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
@@ -74,9 +75,21 @@ function DeclaredOutsideVisits({source,declaration}:Readonly<{source:VisitDutyVi
  if(!source.intervals.length||declaration.kind!=='work'||!visitDutySourceCovered(source,declaration))return null;
  const outside=workOutsideVisitSpans(declaration.intervals,source.intervals);
  if(!outside.length)return null;
+ const byCategory=new Map<VisitDutyCategory,number>();
+ for(const row of outside){
+  const seconds=row.endSecond-row.startSecond;
+  byCategory.set(row.category,(byCategory.get(row.category)??0)+seconds);
+ }
+ const total=Array.from(byCategory.values()).reduce((sum,value)=>sum+value,0);
  return <Stack spacing={0.5}>
   <Typography component="h3" variant="subtitle1">提供時間帯以外の申告勤務（独立確認前）</Typography>
-  <Typography variant="body2" color="text.secondary">申告した勤務から提供記録の時間帯を除いた区間です。休憩は含みません。</Typography>
+  <Typography fontWeight="bold">{'提供時間帯以外の申告合計：'+formatVerifiedSeconds(total)}</Typography>
+  <Typography variant="body2" color="text.secondary">休憩を除く申告勤務から、重複を除いた提供時間帯を差し引いています。確定した実働ではありません。</Typography>
+  {outside.length>1&&<Box component="ul" aria-label="提供時間帯以外の区分別申告時間" sx={{m:0,pl:2.5}}>
+   {Array.from(byCategory,([category,seconds])=><Typography component="li" key={category} variant="body2">
+    {visitDutyCategoryLabels[category]+'：'+formatVerifiedSeconds(seconds)}
+   </Typography>)}
+  </Box>}
   <Box component="ul" sx={{m:0,pl:2.5}}>
    {outside.map(row=><Typography component="li" key={row.startSecond}>
     {formatVisitDutyClock(row.startSecond)}〜{formatVisitDutyClock(row.endSecond)}（日本時間） {visitDutyCategoryLabels[row.category]}
