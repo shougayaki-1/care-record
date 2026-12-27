@@ -136,6 +136,9 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  const validComplete=kind==='no-work'||!complete||(intervals!==null&&contiguousDuty(intervals));
  const overlap=intervals?.some((r,i)=>i>0&&intervals[i-1].endSecond>r.startSecond);
  const ordered=!overlap&&intervals?.every(row=>row.startSecond<row.endSecond)?intervals:null;
+ const gapGuidance=rows.length===maxVisitDutyIntervals-1
+  ?'追加できるのはあと1区間です。この空白を2つに分けるには、2区間分の空きが必要です。'
+  :'分割する場合は追加後に終了時刻を短くし、残りを追加できます。';
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
  const referenceCovered=declaration&&visitDutySourceCovered(source,declaration);
  // Attestation only covers the exact intervals the worker reviewed.
@@ -204,7 +207,7 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
      {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>editRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
      {gap&&<AppTextField select value="" label={`区間 ${i+1} の後に追加（任意）`}
-       helperText={`${gap.from}〜${gap.until} の実際の区分を選んでください。分割する場合は追加後に終了時刻を短くし、残りを追加できます。不明なら選ばずに残してください。`}
+       helperText={`${gap.from}〜${gap.until} の実際の区分を選んでください。${gapGuidance}不明なら選ばずに残してください。`}
        onChange={e=>insertGap(i,e.target.value)}>
        {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
      </AppTextField>}

@@ -47,6 +47,7 @@ export const ManualGap:Story={
    await userEvent.click(canvas.getByRole('combobox',{name:`区間 ${row} の参考時刻を転記（任意）`}));
    await userEvent.click(popup.getByRole('option',{name:new RegExp('^参考 '+reference+'：')}));
   }
+  await expect(canvas.getByText(/残りを追加できます/)).toBeVisible();
   await userEvent.click(canvas.getByRole('combobox',{name:'区間 1 の後に追加（任意）'}));
   await userEvent.click(popup.getByRole('option',{name:'業務としての移動'}));
   await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('10:00:02');
