@@ -31,7 +31,8 @@ export type OwnConfirmedSchedulePorts = Readonly<{
 const sameWorkspace = (a: Active, b: Active) =>
   (a.organizationId === b.organizationId && a.actorId === b.actorId && a.sessionId === b.sessionId);
 
-export async function readOwnConfirmedSchedule(ports: OwnConfirmedSchedulePorts, month?: unknown) {
+export async function readOwnConfirmedSchedule(ports: OwnConfirmedSchedulePorts, month?: unknown,
+  expected?: Readonly<{ workspace: Active; admission: Admission }>) {
   if (!ports.enabled()) return null;
   const selected = monthSchema.optional().safeParse(month);
   if (!selected.success) return null;
@@ -39,8 +40,12 @@ export async function readOwnConfirmedSchedule(ports: OwnConfirmedSchedulePorts,
     const settledScope = scope.safeParse(await ports.workspace());
     if (!ports.enabled() || !settledScope.success) return null;
     const w = settledScope.data;
+    if (expected && !sameWorkspace(expected.workspace, w)) return null;
     const current = admission.safeParse(await ports.admission(w.organizationId, selected.data));
     if (!ports.enabled() || !current.success || (selected.data && current.data.month !== selected.data)) return null;
+    if (expected && (current.data.month !== expected.admission.month ||
+      current.data.modeVersion !== expected.admission.modeVersion ||
+      current.data.grantVersion !== expected.admission.grantVersion)) return null;
     const exact = { ...current.data, organizationId: w.organizationId };
     const first = output.safeParse(await ports.read(exact));
     if (!ports.enabled() || !first.success || first.data.month !== exact.month) return null;

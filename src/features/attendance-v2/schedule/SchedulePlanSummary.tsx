@@ -1,7 +1,7 @@
 import { Stack, Typography } from '@/components/ui/mui';
 import type { SchedulePlan } from './versionedScheduleContract';
 
-const labelTime = (s: number) => [
+export const labelTime = (s: number) => [
   Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60,
 ].map(n => String(n).padStart(2, '0')).slice(0, s % 60 === 0 ? 2 : 3).join(':');
 

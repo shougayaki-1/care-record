@@ -9,6 +9,7 @@ export const ownCurrentSchedulePorts: OwnCurrentSchedulePorts = {
   permitted: isAttendanceV2RuntimePermitted,
   readWorkspace: selfVerifiedActualsPorts.readWorkspace,
   readAdmission: selfVerifiedActualsPorts.readAdmission,
+  readActuals: selfVerifiedActualsPorts.readMonth,
   async readCurrentPlan(selection) {
     if (!isAttendanceV2RuntimePermitted()) return null;
     const db = await createSessionClient();
