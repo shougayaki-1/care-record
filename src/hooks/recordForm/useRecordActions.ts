@@ -248,6 +248,17 @@ export function useRecordActions({
     }
   }, [confirm, router, saveReport, shiftReturnPath]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
+  const returnAfterTransition = useCallback(() => {
+    if (!currentReportsAllowed.current) {
+      router.push('/app/history');
+      return;
+    }
+    const scope = userId && currentOrg && currentReportId
+      ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
+    const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
+    router.push(returnPath ?? '/app/reports');
+  }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
+
   const handleApprove = useCallback(async () => {
     if (externalPending.current || transitionBlocked || isDirty) return;
     if (!currentOrg || !currentReportId) return;
@@ -275,12 +286,8 @@ export function useRecordActions({
         ? '未確認の下書きがあるため承認しませんでした。入力内容を保全し、記録を開き直して確認してください。'
         : '操作を完了できませんでした。現在の記録を確認してください。',
     });
-    if (outcome.ok) {
-      const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
-      const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
-      router.push(returnPath ?? '/app/reports');
-    }
-  }, [hasHeldDraft, isDirty, confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
+    if (outcome.ok) returnAfterTransition();
+  }, [hasHeldDraft, isDirty, confirm, currentOrg, currentReportId, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
   const handleRemand = useCallback(async () => {
     if (externalPending.current || transitionBlocked) return;
     if (!currentOrg || !currentReportId) return;
@@ -302,12 +309,8 @@ export function useRecordActions({
       confirm: () => confirm({ title: '承認取消の確認', message: '承認を取り消し、差し戻しますか？', confirmText: '差し戻す', confirmColor: 'warning' }),
       successMessage: '記録を差し戻しました', successSeverity: 'info', errorMessage: '操作を完了できませんでした。現在の記録を確認してください。',
     });
-    if (outcome.ok) {
-      const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
-      const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
-      router.push(returnPath ?? '/app/reports');
-    }
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
+    if (outcome.ok) returnAfterTransition();
+  }, [confirm, currentOrg, currentReportId, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
 
   const menuGuard = useContext(RecordMenuGuardContext);
   useLayoutEffect(() => {

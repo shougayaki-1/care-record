@@ -512,13 +512,13 @@ describe('useRecordForm', () => {
     });
 
     it.each([['pending', 'handleApprove'], ['approved', 'handleRemand']] as const)(
-      'keeps the normal destination when the reopened record changed to %s', async (status, handler) => {
+      'returns to personal history without reports access when the reopened record changed to %s', async (status, handler) => {
         const { result } = await saveAndReopen(status);
         testState.confirm.mockResolvedValueOnce(true);
         vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
         await act(async () => { await result.current[handler](); });
         expect(testState.router.replace).not.toHaveBeenCalled();
-        expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
+        expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
       },
     );
 
@@ -1989,7 +1989,29 @@ describe('useRecordForm', () => {
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
   });
 
+  it.each(['handleApprove', 'handleRemand'] as const)('avoids restricted destinations when reports access changes during %s', async handler => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const receipt = deferred<Awaited<ReturnType<typeof transitionReports>>>();
+    vi.mocked(transitionReports).mockReturnValueOnce(receipt.promise);
+    testState.confirm.mockResolvedValueOnce(true);
+    let completion!: Promise<void>;
+    await act(async () => { completion = result.current[handler](); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+    testState.workspace.currentOrg = { ...testState.workspace.currentOrg, effectivePermissions: { management: { reports: false } } };
+    rerender();
+    await act(async () => {
+      receipt.resolve({ ok: true, data: { success: true, updated: 1 } });
+      await completion;
+    });
+    expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
   it.each(['handleApprove', 'handleRemand'] as const)('only leaves the record after a successful %s', async handler => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
     const { result } = renderHook(() => useRecordForm());
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -2045,6 +2067,7 @@ describe('useRecordForm', () => {
   });
 
   it.each(['handleApprove', 'handleRemand'] as const)('returns to the originating statistics month only after successful %s', async handler => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
     const reportId = '00000000-0000-4000-8000-000000000101';
     const draftKey = '00000000-0000-4000-8000-000000000102';
     const clientId = '00000000-0000-4000-8000-000000000103';
