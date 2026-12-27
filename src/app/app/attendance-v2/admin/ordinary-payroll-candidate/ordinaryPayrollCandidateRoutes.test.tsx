@@ -6,13 +6,14 @@ import ListPage from './page';
 import CasePage from './[caseId]/page';
 
 const f=vi.hoisted(()=>({enabled:true,variableEnabled:false,variable:vi.fn(),list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
-vi.mock('next/navigation',()=>({notFound:f.notFound}));
+const redirect=vi.hoisted(()=>vi.fn(()=>{throw Error('first page');}));
+vi.mock('next/navigation',()=>({notFound:f.notFound,redirect}));
 const verification=vi.hoisted(()=>({enabled:false,read:vi.fn()}));
 vi.mock('./payrollVerificationPorts',()=>({
   payrollSourceVerificationEnabled:()=>verification.enabled,payrollSourceVerification:{read:verification.read},
 }));
 vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({
-  ordinaryPayrollCandidateEnabled:()=>f.enabled,listOrdinaryPayrollCandidateCases:f.list,readOrdinaryPayrollCandidateReceipt:f.read,
+  ordinaryPayrollCandidateEnabled:()=>f.enabled,readOrdinaryPayrollCandidatePage:f.list,readOrdinaryPayrollCandidateReceipt:f.read,
 }));
 vi.mock('../allocation-value-policy/allocationValuePorts',()=>({allocationValueCandidateEnabled:()=>f.variableEnabled,allocationValueReader:{readClaims:f.variable}}));
 const caseId='a0000000-0000-4000-8000-000000000001';
@@ -22,6 +23,7 @@ const held={status:'held',reason:'master',periodStart,periodEndExclusive};
 const receipt=()=>({view:held,workspace:'synthetic-actor-and-session-A',deadline:Date.now()+60000});
 const render=(element:React.ReactNode)=>renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
 const href='/app/attendance-v2/admin/ordinary-payroll-candidate/'+caseId;
+const firstPage=()=>ListPage({searchParams:Promise.resolve({})});
 
 describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=>{
   beforeEach(()=>{
@@ -30,7 +32,7 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
   });
   it('stops before parameters or read when the switch is OFF',async()=>{
     f.enabled=false;
-    await expect(ListPage()).rejects.toThrow('synthetic notFound');
+    await expect(firstPage()).rejects.toThrow('synthetic notFound');
     await expect(CasePage({params:Promise.resolve({get caseId():never{throw Error('parameter read');}})})).rejects.toThrow('synthetic notFound');
     expect(f.list).not.toHaveBeenCalled();expect(f.read).not.toHaveBeenCalled();
     expect(verification.read).not.toHaveBeenCalled();
@@ -41,16 +43,38 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     }
     expect(f.read).not.toHaveBeenCalled();
     f.list.mockResolvedValue(null);f.read.mockResolvedValue(null);
-    await expect(ListPage()).rejects.toThrow('synthetic notFound');
+    await expect(firstPage()).rejects.toThrow('synthetic notFound');
     await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
     expect(f.read).toHaveBeenCalledWith(caseId);
   });
   it('links admitted cases without doing a monetary read or offering an action',async()=>{
-    f.list.mockResolvedValue([card]);
-    const html=render(await ListPage());
+    f.list.mockResolvedValue({cases:[card],nextCaseId:null,previousCaseId:null});
+    const html=render(await firstPage());
+    expect(f.list).toHaveBeenCalledWith({direction:'first'});
     expect(html).toContain('href="'+href+'"');
     expect(html).toContain('合成職員');
     expect(html).not.toContain('<form');
+    expect(f.read).not.toHaveBeenCalled();
+  });
+  it('uses only admitted page edges, falls back to the first request when an anchor expires and never follows a supplied URL',async()=>{
+    const laterId='a0000000-0000-4000-8000-000000000002';
+    const lastId='a0000000-0000-4000-8000-000000000003';
+    const path='/app/attendance-v2/admin/ordinary-payroll-candidate';
+    f.list.mockResolvedValue({cases:[{...card,caseId:laterId},{...card,caseId:lastId}],previousCaseId:laterId,nextCaseId:lastId});
+    const html=render(await ListPage({searchParams:Promise.resolve({after:caseId})}));
+    expect(f.list).toHaveBeenCalledWith({direction:'after',anchorCaseId:caseId});
+    expect(html).toContain('href="'+path+'?before='+laterId+'"');
+    expect(html).toContain('href="'+path+'?after='+lastId+'"');
+    expect(html).toContain('担当一覧の先頭へ戻る');
+    expect(html).not.toContain(caseId);
+    f.list.mockResolvedValue(null);
+    await expect(ListPage({searchParams:Promise.resolve({before:laterId})})).rejects.toThrow('first page');
+    expect(f.list).toHaveBeenLastCalledWith({direction:'before',anchorCaseId:laterId});
+    expect(redirect).toHaveBeenCalledWith(path);
+    for(const input of [{after:'https://example.invalid'},{before:caseId.toUpperCase()},{after:[caseId]},{after:caseId,before:lastId}]){
+      await expect(ListPage({searchParams:Promise.resolve(input)})).rejects.toThrow('synthetic notFound');
+    }
+    expect(f.list).toHaveBeenCalledTimes(2);
     expect(f.read).not.toHaveBeenCalled();
   });
   it('shows the held detail reason without synthetic zero or mutation',async()=>{
@@ -77,8 +101,9 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
         correction:{changedDay:periodStart,secondsDifference:-3600,yenDifference:-1600}},
     };
     verification.enabled=true;verification.read.mockResolvedValue(current);
-    f.list.mockResolvedValue([card,{...card,caseId:'a0000000-0000-4000-8000-000000000002',workerLabel:'別の合成職員'}]);
-    const list=render(await ListPage());
+    f.list.mockResolvedValue({cases:[card,{...card,caseId:'a0000000-0000-4000-8000-000000000002',workerLabel:'別の合成職員'}],
+      previousCaseId:null,nextCaseId:null});
+    const list=render(await firstPage());
     const references=list.match(/対象の照合番号 [A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}/gu)??[];
     expect(new Set(references).size).toBe(2);
     const html=render(await CasePage({params:Promise.resolve({caseId})}));
@@ -129,7 +154,7 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
   });
   it('drops both case and list when the switch changes during the protected read',async()=>{
     f.list.mockImplementationOnce(async()=>{f.enabled=false;return [card];});
-    await expect(ListPage()).rejects.toThrow('synthetic notFound');
+    await expect(firstPage()).rejects.toThrow('synthetic notFound');
     f.enabled=true;
     f.read.mockImplementationOnce(async()=>{f.enabled=false;return receipt();});
     await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');

@@ -7,15 +7,33 @@ import {
 } from './calculateOrdinaryPayrollCandidate';
 
 const caseId = z.uuid();
+const cursorId = caseId.regex(/^[a-f0-9-]+$/u);
+const pageRequest = z.union([
+  z.strictObject({ direction: z.enum(['first','entry']) }),
+  z.strictObject({ direction: z.enum(['before','after']), anchorCaseId: cursorId }),
+]);
+export type PayrollCandidatePage = z.infer<typeof pageRequest>;
 const date = z.iso.date();
 const expiry = z.iso.datetime({ offset: true });
 const valuePin = z.string().length(64).regex(/^[a-f0-9]{64}$/u);
 const card = z.strictObject({
-  caseId, workerLabel: z.string().min(1).max(120).refine(s => s === s.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s)),
+  caseId:cursorId, workerLabel: z.string().min(1).max(120).refine(s => s === s.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s)),
   periodStart: date, periodEndExclusive: date, expiresAt: expiry,
 }).refine(c => c.periodStart < c.periodEndExclusive);
-const listReply = z.strictObject({ status: z.literal('ready'), cases: z.array(card).min(1).max(20) })
-  .refine(v => new Set(v.cases.map(c => c.caseId)).size === v.cases.length);
+const listReply = z.strictObject({
+  status: z.literal('ready'), cases: z.array(card).min(1).max(20),
+  previousCaseId: cursorId.nullable(), nextCaseId: cursorId.nullable(),
+}).refine(v => new Set(v.cases.map(c => c.caseId)).size === v.cases.length
+  && (v.previousCaseId === null || v.previousCaseId === v.cases[0]?.caseId)
+  && (v.nextCaseId === null || v.nextCaseId === v.cases.at(-1)?.caseId));
+
+function matchesPage(request: PayrollCandidatePage, reply: z.infer<typeof listReply>) {
+  const { previousCaseId, nextCaseId, cases } = reply;
+  if ('anchorCaseId' in request && cases.some(c => c.caseId === request.anchorCaseId)) return false;
+  if (request.direction === 'entry') return cases.length === 1 && !previousCaseId && !nextCaseId;
+  if (request.direction === 'before') return !!nextCaseId && (!previousCaseId || cases.length === 20);
+  return (request.direction === 'after') === !!previousCaseId && (!nextCaseId || cases.length === 20);
+}
 const heldReply = z.strictObject({
   status: z.literal('held'), caseId, periodStart: date, periodEndExclusive: date, expiresAt: expiry, valuePin,
   reason: z.enum(['source', 'master', 'value', 'actual', 'rule', 'scope', 'boundary', 'rounding', 'basis', 'credit', 'eligibility', 'overlap', 'versions']),
@@ -30,7 +48,7 @@ export type OrdinaryPayrollCandidateCase = Readonly<Omit<z.infer<typeof card>, '
 type Ports = Readonly<{
   permitted: () => boolean;
   readWorkspace: () => Promise<unknown>;
-  list: (organizationId: string) => Promise<unknown>;
+  list: (organizationId: string, page: PayrollCandidatePage) => Promise<unknown>;
   read: (organizationId: string, id: string) => Promise<unknown>;
 }>;
 const live = (expiresAt: string) => Date.parse(expiresAt) > Date.now();
@@ -45,19 +63,23 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
     const fresh = await workspace();
     return fresh !== null && pinWorkspace(fresh) === pinWorkspace(initial);
   }
-  async function list() {
+  async function list(page: PayrollCandidatePage = { direction: 'first' }) {
     try {
+      const request = pageRequest.safeParse(page);
+      if (!request.success) return null;
       const w = await workspace();
       if (!w) return null;
-      const first = listReply.safeParse(await p.list(w.organizationId));
-      if (!first.success || !first.data.cases.every(c => live(c.expiresAt)) || !await same(w)) return null;
-      const latest = listReply.safeParse(await p.list(w.organizationId));
+      const first = listReply.safeParse(await p.list(w.organizationId, request.data));
+      if (!first.success || !matchesPage(request.data, first.data)
+        || !first.data.cases.every(c => live(c.expiresAt)) || !await same(w)) return null;
+      const latest = listReply.safeParse(await p.list(w.organizationId, request.data));
       if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !await same(w)
         || !p.permitted() || !latest.data.cases.every(c => live(c.expiresAt))) return null;
       const cases: OrdinaryPayrollCandidateCase[] = latest.data.cases.map(c => ({
         caseId: c.caseId, workerLabel: c.workerLabel, periodStart: c.periodStart, periodEndExclusive: c.periodEndExclusive,
       }));
-      return { workspace: pinWorkspace(w), deadline: Math.min(...latest.data.cases.map(c => Date.parse(c.expiresAt))), cases };
+      return { workspace: pinWorkspace(w), deadline: Math.min(...latest.data.cases.map(c => Date.parse(c.expiresAt))),
+        cases, previousCaseId: latest.data.previousCaseId, nextCaseId: latest.data.nextCaseId };
     } catch { return null; }
   }
   // Internal-only receipt: use the exact final authorization observation to

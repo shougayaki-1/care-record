@@ -68,7 +68,8 @@ function ready(f=workedFrame(),m=money()){
 }
 function ports(){
   return {permitted:vi.fn(()=>true),readWorkspace:vi.fn(async()=>workspace),
-    list:vi.fn(async()=>({status:'ready',cases:[{caseId,periodStart,periodEndExclusive,expiresAt,workerLabel:'合成職員'}]})),
+    list:vi.fn(async()=>({status:'ready',previousCaseId:null as string|null,nextCaseId:null as string|null,
+      cases:[{caseId,periodStart,periodEndExclusive,expiresAt,workerLabel:'合成職員'}]})),
     read:vi.fn(async():Promise<unknown>=>ready())};
 }
 
@@ -234,6 +235,52 @@ describe('salary candidate reader observation boundaries',()=>{
     const secretCard={...b.cases[0],hourlyYen:'1600'};
     z.list.mockResolvedValueOnce({...b,cases:[secretCard]});
     expect(await ordinaryPayrollCandidateReader(z).list()).toBeNull();
+  });
+  it('rechecks a full adjacent page and carries only its authorized first and last cards',async()=>{
+    const p=ports(),r=ordinaryPayrollCandidateReader(p);
+    const seed=await p.list();
+    const cases=Array.from({length:20},(_,i)=>({...seed.cases[0],
+      caseId:'a0000000-0000-4000-8000-'+String(i+10).padStart(12,'0'),
+      ...(i<5?{}:{periodStart:'2026-05-01',periodEndExclusive:'2026-06-01'})}));
+    const nextCaseId=cases[19].caseId,previousCaseId=cases[0].caseId;
+    const adjacent={...seed,cases,previousCaseId,nextCaseId};
+    const after={direction:'after' as const,anchorCaseId:caseId};
+    p.list.mockClear().mockResolvedValue(adjacent);
+    expect(await r.list(after)).toMatchObject({previousCaseId,nextCaseId,cases:cases.map(v=>({caseId:v.caseId}))});
+    expect(p.list.mock.calls).toEqual([[organizationId,after],[organizationId,after]]);
+    expect(p.read).not.toHaveBeenCalled();
+    for(const reply of [{...adjacent,previousCaseId:null},{...adjacent,nextCaseId:caseId},
+      {...adjacent,previousCaseId:nextCaseId},{...adjacent,cases:cases.slice(1)},
+      {...adjacent,cases:[cases[0],...cases.slice(2),cases[19]]},{...adjacent,cases:[...cases,seed.cases[0]]}]){
+      p.list.mockResolvedValue(reply);
+      expect(await r.list(after)).toBeNull();
+    }
+    p.list.mockResolvedValue(adjacent);
+    expect(await r.list({direction:'after',anchorCaseId:previousCaseId})).toBeNull();
+    expect(await r.list()).toBeNull();
+    expect(await r.list({direction:'entry'})).toBeNull();
+    p.list.mockResolvedValueOnce(adjacent).mockResolvedValueOnce({...adjacent,nextCaseId:null});
+    expect(await r.list(after)).toBeNull();
+    p.list.mockResolvedValueOnce(adjacent).mockResolvedValueOnce({...adjacent,cases:[...cases].reverse()});
+    expect(await r.list(after)).toBeNull();
+  });
+  it('keeps the one-card entry and short first or last pages scoped to the current session',async()=>{
+    const p=ports(),r=ordinaryPayrollCandidateReader(p),seed=await p.list();
+    p.list.mockClear();
+    expect((await r.list({direction:'entry'}))?.cases).toHaveLength(1);
+    expect(p.list.mock.calls).toEqual([[organizationId,{direction:'entry'}],[organizationId,{direction:'entry'}]]);
+    const before={direction:'before' as const,anchorCaseId:workspace.sessionId};
+    p.list.mockResolvedValue({...seed,nextCaseId:caseId});
+    expect(await r.list(before)).toMatchObject({previousCaseId:null,nextCaseId:caseId});
+    const after={direction:'after' as const,anchorCaseId:workspace.sessionId};
+    p.list.mockResolvedValue({...seed,previousCaseId:caseId});
+    expect(await r.list(after)).toMatchObject({previousCaseId:caseId,nextCaseId:null});
+    p.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace)
+      .mockResolvedValueOnce({...workspace,sessionId:caseId});
+    expect(await r.list(after)).toBeNull();
+    p.list.mockClear();
+    expect(await r.list({...after,anchorCaseId:'untrusted'})).toBeNull();
+    expect(p.list).not.toHaveBeenCalled();
   });
 });
 

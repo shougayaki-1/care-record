@@ -3823,6 +3823,14 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_ordinary_payroll_candidate_page: {
+        Args: {
+          p_anchor_case_id?: string
+          p_direction?: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_ordinary_payroll_offers: {
         Args: { p_organization_id: string; p_period_start: string }
         Returns: Json

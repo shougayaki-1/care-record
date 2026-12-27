@@ -2,7 +2,7 @@ import 'server-only';
 import { readSelfAttendanceActiveWorkspace } from '@/app/app/attendance-v2/me/readSelfAttendanceWorkspace';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
-import { ordinaryPayrollCandidateReader } from './ordinaryPayrollCandidateReader';
+import { ordinaryPayrollCandidateReader, type PayrollCandidatePage } from './ordinaryPayrollCandidateReader';
 export type { OrdinaryPayrollCandidateView } from './calculateOrdinaryPayrollCandidate';
 export type { OrdinaryPayrollCandidateCase } from './ordinaryPayrollCandidateReader';
 
@@ -21,15 +21,23 @@ async function invoke(call: (client: Client) => PromiseLike<{ data: unknown; err
 
 const reader = ordinaryPayrollCandidateReader({
   permitted: ordinaryPayrollCandidateEnabled, readWorkspace: readSelfAttendanceActiveWorkspace,
-  list: organizationId => invoke(c => c.rpc('list_attendance_v2_ordinary_payroll_candidate_cases', { p_organization_id: organizationId })),
+  list: (organizationId, page) => invoke(c => c.rpc('list_attendance_v2_ordinary_payroll_candidate_page', {
+    p_organization_id: organizationId, p_direction: page.direction,
+    ...('anchorCaseId' in page ? { p_anchor_case_id: page.anchorCaseId } : {}),
+  })),
   read: (organizationId, id) => invoke(c => c.rpc('read_attendance_v2_ordinary_payroll_candidate_case', {
     p_organization_id: organizationId, p_case_id: id,
   })),
 });
 
+export async function readOrdinaryPayrollCandidatePage(page: PayrollCandidatePage) {
+  const found = await reader.list(page);
+  if (!found || !ordinaryPayrollCandidateEnabled() || found.deadline <= Date.now()) return null;
+  const { cases, previousCaseId, nextCaseId } = found;
+  return { cases, previousCaseId, nextCaseId };
+}
 export async function listOrdinaryPayrollCandidateCases() {
-  const found = await reader.list();
-  return found && ordinaryPayrollCandidateEnabled() && found.deadline > Date.now() ? found.cases : null;
+  return (await readOrdinaryPayrollCandidatePage({ direction: 'first' }))?.cases ?? null;
 }
 export async function readOrdinaryPayrollCandidateCase(id: string) {
   return reader.read(id);
@@ -40,7 +48,7 @@ export async function readOrdinaryPayrollCandidateReceipt(id: string) {
   return found&&ordinaryPayrollCandidateEnabled()&&found.deadline>Date.now()?found:null;
 }
 export async function readOrdinaryPayrollCandidateEntry() {
-  const found = await reader.list();
+  const found = await reader.list({ direction: 'entry' });
   if (!found?.cases.length || !ordinaryPayrollCandidateEnabled() || found.deadline <= Date.now()) return null;
   return { workspace: found.workspace, available: true as const, deadline: found.deadline };
 }

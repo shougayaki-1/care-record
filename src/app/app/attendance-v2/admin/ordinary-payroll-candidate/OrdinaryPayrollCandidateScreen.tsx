@@ -60,7 +60,9 @@ function Pair({label,amount}:Readonly<{label:string;amount:ExactYen}>){
  return <><Typography component="dt" color="text.secondary" variant="body2">{label}</Typography><Typography component="dd" sx={{m:0,overflowWrap:'anywhere'}}><Money amount={amount}/></Typography></>;
 }
 const definitionGrid={m:0,display:'grid',gridTemplateColumns:{xs:'1fr',sm:'auto minmax(0,1fr)'},columnGap:2,rowGap:0.75};
-export function OrdinaryPayrollCandidateList({cases}:Readonly<{cases:readonly Card[]}>){
+export function OrdinaryPayrollCandidateList({cases,previousCaseId,nextCaseId}:Readonly<{
+ cases:readonly Card[];previousCaseId?:string|null;nextCaseId?:string|null;
+}>){
  return <PageLayout><PageBody maxWidth={860}>
   <PageHeader title="通常勤務の支給額候補" description="現在の専用閲覧権限で確認できる給与契約の支給額候補を開きます。"/>
   <Stack spacing={2}>
@@ -72,6 +74,11 @@ export function OrdinaryPayrollCandidateList({cases}:Readonly<{cases:readonly Ca
      <Period from={c.periodStart} until={c.periodEndExclusive}/>
      <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+c.caseId}>支給額候補と根拠を確認する</AppButton>
     </Stack></PageSection>)}
+   {(previousCaseId||nextCaseId)&&<Stack component="nav" aria-label="担当一覧のページ移動" spacing={1}>
+    {previousCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'?before='+previousCaseId} variant="outlined">前の担当案件</AppButton>}
+    {nextCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'?after='+nextCaseId} variant="outlined">次の担当案件</AppButton>}
+    {previousCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="text">担当一覧の先頭へ戻る</AppButton>}
+   </Stack>}
    <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
