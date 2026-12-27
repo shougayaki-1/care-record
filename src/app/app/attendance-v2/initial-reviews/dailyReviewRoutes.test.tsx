@@ -125,3 +125,16 @@ it('remounts the same case after a fresh authorized read so an open decision can
   fireEvent.click(confirm);
   expect(mocks.confirm).not.toHaveBeenCalled();
 });
+
+it('removes both old review routes while editing the selected day without reading a new queue', async () => {
+  render(await DailyQueue({ searchParams: Promise.resolve({ workDate: day }) }));
+  const date = screen.getByLabelText(/勤務日（日本時間）/);
+  expect(screen.getByText(/審査対象日：2026-06-30/)).toBeTruthy();
+  fireEvent.change(date, { target: { value: '2026-06-29' } });
+  expect(screen.queryByText('合成職員')).toBeNull();
+  expect(screen.queryByText('この日の審査待ち・訂正を確認')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('2026-06-29');
+  fireEvent.change(date, { target: { value: day } });
+  expect(screen.getByText('審査を開く').closest('a')?.getAttribute('href')).toBe(detail + query);
+  expect(mocks.queue).toHaveBeenCalledTimes(1);
+});
