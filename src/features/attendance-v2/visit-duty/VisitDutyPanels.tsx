@@ -239,6 +239,13 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   setRows(edit);
   setComplete(false);
  }
+ function removeRow(index:number){
+  const neighbor=rows[index+1]??rows[index-1];
+  if(!neighbor)return;
+  const key=rows[index].key;
+  editRows(previous=>previous.filter(row=>row.key!==key));
+  setFocusTarget({key:neighbor.key});
+ }
  function update(key:number,change:Partial<Omit<Row,'key'>>){editRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
  // Original row keys survive inserts and removals. Never refill a cleared prior declaration.
  function acceptsReference(key:number){return key>=(current?.intervals.length??0);}
@@ -316,7 +323,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
        kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
-     {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>editRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
+     {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>removeRow(i)}>この区間を削除</AppButton>}
      {i===0&&canPrepend&&<AppTextField select value="" label="先頭に区間を追加（任意）"
        helperText="区間 1 より前の準備や移動などを追加する場合は、実際の分類を選び、開始・終了を入力してください。"
        onChange={e=>insertAt(0,e.target.value)}>
@@ -331,6 +338,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    })}
    <AppButton type="button" variant="outlined" disabled={rows.length>=maxVisitDutyIntervals} onClick={()=>{
     const key=next.current++;editRows(r=>r.length<maxVisitDutyIntervals?[...r,{...blank,key}]:r);
+    setFocusTarget({key});
    }}>区間を追加（最大32区間）</AppButton>
   </>}
   <FormControlLabel control={<Checkbox checked={complete} onChange={(_,checked)=>setComplete(checked)}/>}

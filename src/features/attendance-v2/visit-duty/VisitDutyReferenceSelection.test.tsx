@@ -457,3 +457,24 @@ describe('blocked preview focuses the first field needing correction',()=>{
   expect(screen.queryByRole('dialog')).toBeNull();
  });
 });
+
+it('keeps keyboard editing on the appended row or a surviving neighbor after deletion',()=>{
+ const submit=vi.fn();
+ render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+ add();
+ expect(document.activeElement).toBe(time(2,'開始'));
+ add();
+ const last=time(3,'開始');
+ fireEvent.change(last,{target:{value:'13:00:00'}});
+ function remove(n:number){
+  const button=screen.getByRole('button',{name:'区間 '+n+' を削除'});
+  button.focus();
+  fireEvent.click(button);
+ }
+ remove(2);
+ expect(document.activeElement).toBe(last);
+ expect(time(2,'開始').value).toBe('13:00:00');
+ remove(2);
+ expect(document.activeElement).toBe(time(1,'開始'));
+ expect(submit).not.toHaveBeenCalled();
+});
