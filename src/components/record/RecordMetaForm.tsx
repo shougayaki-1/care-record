@@ -99,7 +99,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           </TextField>
         </Box>
 
-        <Box data-record-invalid={selectionError ? '' : undefined} tabIndex={selectionError ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
+        <Box data-record-invalid={selectionError ? '担当スタッフ' : undefined} tabIndex={selectionError ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
           {aiFilledFields.has('_helpers') && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}>
             <PersonIcon fontSize="small" /> 担当スタッフ <Typography component="span" color="error">*</Typography>
@@ -107,7 +107,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffSearchLabel} getOptionDisplayLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
           {unresolvedHelperNames.length > 0 && (
             <Box mt={1}>
-              <Typography data-record-invalid={confirmationError ? '' : undefined} tabIndex={confirmationError ? -1 : undefined} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+              <Typography data-record-invalid={confirmationError ? '担当スタッフの氏名確認' : undefined} tabIndex={confirmationError ? -1 : undefined} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                 未確認の氏名（職員ID未確定）：{unresolvedHelperNames.join('、')}
               </Typography>
               {needsConfirmation && (
@@ -141,9 +141,9 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           {(aiFilledFields.has('startDateTime') || aiFilledFields.has('endDateTime')) && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}><CalendarTodayIcon fontSize="small" /> サービス日時</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }}>
-            <DateTimeField data-record-invalid={startError ? '' : undefined} error={Boolean(startError)} helperText={startError} label="開始日時" value={startDateTime} onChange={(event) => onStartChange(event.target.value)} disabled={disabled} />
+            <DateTimeField data-record-invalid={startError ? '開始日時' : undefined} error={Boolean(startError)} helperText={startError} label="開始日時" value={startDateTime} onChange={(event) => onStartChange(event.target.value)} disabled={disabled} />
             <Typography color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>～</Typography>
-            <DateTimeField data-record-invalid={endError ? '' : undefined} error={Boolean(endError)} helperText={endError} label="終了日時" value={endDateTime} onChange={(event) => onEndChange(event.target.value)} disabled={disabled} />
+            <DateTimeField data-record-invalid={endError ? '終了日時' : undefined} error={Boolean(endError)} helperText={endError} label="終了日時" value={endDateTime} onChange={(event) => onEndChange(event.target.value)} disabled={disabled} />
           </Stack>
         </Box>
 
@@ -151,7 +151,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           {aiFilledFields.has('serviceTime') && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}><AccessTimeIcon fontSize="small" /> 提供時間 <Typography component="span" color="error">*</Typography></Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField data-record-invalid={errors.serviceTime ? '' : undefined} tabIndex={errors.serviceTime ? -1 : undefined} helperText={errors.serviceTime} label="サービス提供" type="number" fullWidth value={serviceTime} onChange={(event) => onServiceTimeChange(event.target.value)} onWheel={(event) => (event.target as HTMLElement).blur()} error={!!errors.serviceTime} disabled={disabled} slotProps={{ input: { endAdornment: <UnitAdornment>時間</UnitAdornment> }, htmlInput: { inputMode: 'decimal', step: '0.5' } }} />
+            <TextField data-record-invalid={errors.serviceTime ? 'サービス提供時間' : undefined} tabIndex={errors.serviceTime ? -1 : undefined} helperText={errors.serviceTime} label="サービス提供" type="number" fullWidth value={serviceTime} onChange={(event) => onServiceTimeChange(event.target.value)} onWheel={(event) => (event.target as HTMLElement).blur()} error={!!errors.serviceTime} disabled={disabled} slotProps={{ input: { endAdornment: <UnitAdornment>時間</UnitAdornment> }, htmlInput: { inputMode: 'decimal', step: '0.5' } }} />
             <TextField label="移動" type="number" fullWidth value={travelTime} onChange={(event) => onTravelTimeChange(event.target.value)} onWheel={(event) => (event.target as HTMLElement).blur()} disabled={disabled} slotProps={{ input: { endAdornment: <UnitAdornment>時間</UnitAdornment> }, htmlInput: { inputMode: 'decimal', step: '0.5' } }} />
           </Stack>
         </Box>
@@ -160,7 +160,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom>スタッフ別の交通費（精算額）</Typography>
           <Typography variant="caption" color="text.secondary" display="block" mb={1}>1訪問あたりの往復額です。いつもと違う日は金額を変更してください。</Typography>
           <Stack spacing={1.5}>
-            {actualStaffs.map((actualStaff) => {
+            {actualStaffs.map((actualStaff, index) => {
               const staff = selectableStaffs.find((helper) => helper.id === actualStaff.staff_id);
               const expense = travelExpenses[actualStaff.staff_id] ?? { method: 'car', amountYen: applyDefaultTravelCosts && staff?.defaultTravelCostYen != null ? String(staff.defaultTravelCostYen) : '' };
               return <Stack key={actualStaff.staff_id} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
@@ -168,7 +168,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
                 <TextField select size="small" label="移動手段" value={expense.method} onChange={(event) => { const method = event.target.value as TravelExpense['method']; onTravelExpenseChange(actualStaff.staff_id, { method, amountYen: method === 'none' ? '0' : method === 'car' ? (staff?.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen)) : '' }); }} disabled={disabled} sx={{ minWidth: 150 }}>
                   <MenuItem value="car">車</MenuItem><MenuItem value="public_transport">公共交通機関</MenuItem><MenuItem value="other">その他</MenuItem><MenuItem value="none">交通費なし</MenuItem>
                 </TextField>
-                <TextField data-record-invalid={errors[`travel_${actualStaff.staff_id}`] ? '' : undefined} tabIndex={errors[`travel_${actualStaff.staff_id}`] ? -1 : undefined} size="small" type="number" label="精算額" value={expense.amountYen} onChange={(event) => onTravelExpenseChange(actualStaff.staff_id, { ...expense, amountYen: event.target.value })} disabled={disabled || expense.method === 'none'} error={Boolean(errors[`travel_${actualStaff.staff_id}`])} helperText={errors[`travel_${actualStaff.staff_id}`]} slotProps={{ input: { endAdornment: <UnitAdornment>円</UnitAdornment> }, htmlInput: { inputMode: 'numeric', step: 1, min: 0, max: 100000 } }} />
+                <TextField data-record-invalid={errors[`travel_${actualStaff.staff_id}`] ? `交通費（${index + 1}人目）` : undefined} tabIndex={errors[`travel_${actualStaff.staff_id}`] ? -1 : undefined} size="small" type="number" label="精算額" value={expense.amountYen} onChange={(event) => onTravelExpenseChange(actualStaff.staff_id, { ...expense, amountYen: event.target.value })} disabled={disabled || expense.method === 'none'} error={Boolean(errors[`travel_${actualStaff.staff_id}`])} helperText={errors[`travel_${actualStaff.staff_id}`]} slotProps={{ input: { endAdornment: <UnitAdornment>円</UnitAdornment> }, htmlInput: { inputMode: 'numeric', step: 1, min: 0, max: 100000 } }} />
               </Stack>;
             })}
           </Stack>

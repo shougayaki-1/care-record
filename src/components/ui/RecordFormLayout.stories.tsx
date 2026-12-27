@@ -45,10 +45,10 @@ function InvalidOnSubmitFixture() {
       <RecordFormHeader title="提供記録" onClose={() => {}} actions={<AppButton size="small" onClick={() => setAttempt((previous) => previous + 1)}>送信</AppButton>} />
       <RecordFormBody invalidSubmission={attempt}>
         <Box sx={{ height: 800 }} />
-        <Box data-testid="invalid-field" data-record-invalid={attempt ? '' : undefined}>
+        <Box data-testid="invalid-field" data-record-invalid={attempt ? '担当スタッフ' : undefined}>
           <AppTextField label="担当スタッフ" error={!!attempt} helperText={attempt ? '選択してください' : undefined} />
         </Box>
-        <Box data-record-invalid={attempt ? '' : undefined}>
+        <Box data-record-invalid={attempt ? '提供時間' : undefined}>
           <AppTextField label="提供時間" error={!!attempt} />
         </Box>
       </RecordFormBody>
@@ -70,6 +70,8 @@ export const InvalidOnSubmit: Story = {
     await expect(canvas.getByRole('textbox', { name: '担当スタッフ' })).toHaveFocus();
     await expect(canvas.getByText('選択してください')).toBeVisible();
     await expect(scrollBody.scrollTop).toBeGreaterThan(0);
+    await userEvent.click(canvas.getByRole('button', { name: '2. 提供時間' }));
+    await expect(canvas.getByRole('textbox', { name: '提供時間' })).toHaveFocus();
     await expect(submit.getBoundingClientRect().top).toBe(headerTop);
   },
 };
