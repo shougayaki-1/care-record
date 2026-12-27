@@ -9,6 +9,11 @@ import { readyPayrollCandidateSchema } from './ordinaryPayrollCandidateReader';
 const pin = z.string().length(64).regex(/^[a-f0-9]{64}$/u);
 const nonnegative = z.number().int().nonnegative();
 const units = z.string().max(20).regex(/^(?:0|[1-9][0-9]*)$/u);
+const exportSummary = z.strictObject({
+  documentKind: z.literal('ordinary-calculation-nonpayment-v2'),
+  sealVersion: z.number().int().positive(), overtimeSeconds: nonnegative.max(31 * 86400),
+});
+export type VerificationReceipt = Readonly<z.infer<typeof exportSummary> & { recordId: string }>;
 const breakdown = z.strictObject({
   version: z.literal('ordinary-second-bps-v1'),
   workedSeconds: nonnegative, dailySeconds: nonnegative, additionalWeeklySeconds: nonnegative, over60Seconds: nonnegative,
@@ -22,6 +27,7 @@ export const verificationCard = z.strictObject({
   progress: z.enum(['waiting','pending','completed']), kind: z.enum(['initial','replacement','adjustment']),
   previous: z.strictObject({ workedSeconds: nonnegative, grossYen: nonnegative, changedDay: z.iso.date() }).nullable(),
   deadline: z.iso.datetime({ offset: true }), pin, outputPin: pin.nullable(),
+  outputSummary: exportSummary.optional(),
   proofActionId: z.uuid().nullable(), reviewId: z.uuid().nullable(),
   canReauthenticateWithPassword: z.boolean(), candidate: readyPayrollCandidateSchema, amount: breakdown,
 }).refine(card => {
@@ -32,13 +38,16 @@ export const verificationCard = z.strictObject({
     || (card.stage === 'review' && card.progress === 'waiting')) return false;
   if ((decision && card.kind !== 'initial') !== !!card.previous) return false;
   if ((card.stage === 'retrieve' && card.progress === 'pending') !== !!card.outputPin) return false;
+  if (card.outputSummary && (card.kind === 'adjustment'
+    || card.outputSummary.sealVersion !== card.candidate.frame.sealVersion
+    || card.outputSummary.overtimeSeconds !== card.amount.dailySeconds + card.amount.additionalWeeklySeconds)) return false;
   const { periodStart, periodEndExclusive } = card.candidate.frame;
   return (!card.previous || (card.previous.changedDay >= periodStart && card.previous.changedDay < periodEndExclusive))
     && Date.parse(card.deadline) <= Date.parse(card.candidate.expiresAt);
 });
 export type VerificationCard = z.infer<typeof verificationCard>;
 export type PayrollVerificationView = Readonly<Pick<VerificationCard,
-  'stage' | 'progress' | 'kind' | 'canReauthenticateWithPassword'> & {
+  'stage' | 'progress' | 'kind' | 'canReauthenticateWithPassword' | 'outputSummary'> & {
   sealVersion: number;
   correction: { changedDay: string; secondsDifference: number; yenDifference: number } | null;
 }>;
@@ -82,6 +91,7 @@ export function verifiedCalculation(card: VerificationCard) {
   const action: PayrollVerificationView = {
     stage: card.stage, progress: card.progress, kind: card.kind, sealVersion: frame.sealVersion,
     canReauthenticateWithPassword: card.canReauthenticateWithPassword,
+    ...(card.outputSummary && { outputSummary: card.outputSummary }),
     correction: previous && {
       changedDay: previous.changedDay, secondsDifference: view.workedSeconds - previous.workedSeconds,
       yenDifference: card.amount.grossYen - previous.grossYen,
@@ -93,6 +103,7 @@ export function verifiedCalculation(card: VerificationCard) {
 const output = z.strictObject({
   status: z.literal('retrieved'), caseId: z.uuid(), actionPin: pin,
   document: z.discriminatedUnion('documentKind', [
+    exportSummary.extend({ recordId: z.uuid(), workedSeconds: nonnegative, grossYen: nonnegative }),
     z.strictObject({
       documentKind: z.literal('ordinary-calculation-nonpayment-v1'),
       recordId: z.uuid(), workedSeconds: nonnegative, grossYen: nonnegative,
@@ -105,13 +116,20 @@ const output = z.strictObject({
   ]),
 });
 
+// Keep the v1 string interface for callers that need only the CSV bytes.
+export function verificationCsv(card: VerificationCard, raw: unknown) {
+  return verificationDownload(card, raw)?.csv ?? null;
+}
+
 // Only fixed ASCII markers, UUIDs, and checked decimal integers enter the file.
 // Never export names, item labels, internal approvals, or a second gross row.
-export function verificationCsv(card: VerificationCard, raw: unknown) {
+export function verificationDownload(card: VerificationCard, raw: unknown):
+  Readonly<{ csv: string; receipt?: VerificationReceipt }> | null {
   const checked = output.safeParse(raw);
   if (!checked.success || card.stage !== 'retrieve' || card.progress !== 'pending'
     || checked.data.actionPin !== card.pin || checked.data.caseId !== card.candidate.frame.caseId) return null;
   const item = checked.data.document;
+  if (!!card.outputSummary !== (item.documentKind === 'ordinary-calculation-nonpayment-v2')) return null;
   if (item.documentKind === 'ordinary-adjustment-nonpayment-v1') {
     if (card.kind !== 'adjustment' || item.priorRecordId === item.revisedRecordId) return null;
     const cells = [item.documentKind,item.priorRecordId,item.revisedRecordId,item.workedSecondsDifference,item.grossYenDifference];
@@ -119,6 +137,17 @@ export function verificationCsv(card: VerificationCard, raw: unknown) {
   }
   if (card.kind === 'adjustment' || item.workedSeconds !== card.amount.workedSeconds
     || item.grossYen !== card.amount.grossYen) return null;
+  if (item.documentKind === 'ordinary-calculation-nonpayment-v2') {
+    const { documentKind, recordId, sealVersion, workedSeconds, overtimeSeconds, grossYen } = item;
+    if (card.outputSummary?.documentKind !== documentKind
+      || sealVersion !== card.outputSummary.sealVersion || sealVersion !== card.candidate.frame.sealVersion
+      || overtimeSeconds !== card.outputSummary.overtimeSeconds
+      || overtimeSeconds !== card.amount.dailySeconds + card.amount.additionalWeeklySeconds
+      || overtimeSeconds > workedSeconds || overtimeSeconds < card.amount.over60Seconds) return null;
+    return boundRow(card, 'document_kind,record_id,seal_version,worked_seconds,overtime_seconds,gross_yen',
+      [documentKind, recordId, sealVersion, workedSeconds, overtimeSeconds, grossYen],
+      { documentKind, recordId, sealVersion, overtimeSeconds });
+  }
   const row = formatCanonicalPayrollCsvPreview({
     schemaVersion: 1, templateId: 'ordinary-calculation', revision: item.documentKind, format: 'csv', encoding: 'utf-8',
     columns: [
@@ -134,8 +163,9 @@ export function verificationCsv(card: VerificationCard, raw: unknown) {
 // Same ordered ASCII cells as private.attendance_v2_verification_output.
 // The server checks the issued row against the live card both before and
 // after the audited retrieval, without exposing prior amounts on the card.
-function boundRow(card: VerificationCard, heading: string, cells: readonly (string | number)[]) {
+function boundRow(card: VerificationCard, heading: string, cells: readonly (string | number)[], receipt?: VerificationReceipt) {
   const row = cells.join(',');
   if (createHash('sha256').update(row).digest('hex') !== card.outputPin) return null;
-  return heading + '\r\n' + row + '\r\n';
+  const csv = heading + '\r\n' + row + '\r\n';
+  return receipt ? { csv, receipt } : { csv };
 }

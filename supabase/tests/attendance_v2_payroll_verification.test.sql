@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(39);
+select plan(47);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -165,6 +165,53 @@ select is(private.attendance_v2_verification_output(
 select is(private.attendance_v2_verification_output(
  '{"template":"ordinary-calculation-nonpayment-v1","lineage":{"kind":"adjustment"},"amount":{"workedSeconds":0,"grossYen":0}}',
  'a0000000-0000-4000-8000-000000000007'),null::jsonb,'issued predecessor cannot be replaced by another gross row');
+
+-- #610 T03/T48, same final record and exact row as the TypeScript test.
+-- Only the protected admission may opt a new gross calculation into v2.
+select is(private.admit_attendance_v2_payroll_verification(gen_random_uuid(),gen_random_uuid(),null,
+ array[gen_random_uuid()],gen_random_uuid(),gen_random_uuid(),repeat('c',64),clock_timestamp()+interval '5 minutes',
+ 'ordinary-calculation-nonpayment-v2'),null::uuid,'v2 still requires an independently selected value');
+create function pg_temp.v2_snapshot(amount jsonb) returns jsonb language sql as $$
+ select '{"template":"ordinary-calculation-nonpayment-v2","lineage":{"kind":"initial"},
+          "frame":{"sealVersion":1},"value":{"closeResultVersion":1}}'::jsonb||jsonb_build_object('amount',amount)
+$$;
+create function pg_temp.v2_export(snapshot jsonb) returns jsonb language sql as $$
+ select private.attendance_v2_verification_output(snapshot,'a0000000-0000-4000-8000-000000000006')
+$$;
+create function pg_temp.t03_snapshot() returns jsonb language sql as $$
+ select pg_temp.v2_snapshot(private.attendance_v2_verify_payroll_amount(
+   pg_temp.payroll_frame('{"14":[32400,50400,54000,72000]}'),
+   pg_temp.payroll_money()||'{"allowances":[{"amountYen":"1000","stackingMode":"coexist","stackingGroup":null,"creditCategory":null}]}'::jsonb))
+$$;
+select is(private.attendance_v2_verification_export_summary(pg_temp.t03_snapshot()),
+ '{"documentKind":"ordinary-calculation-nonpayment-v2","sealVersion":1,"overtimeSeconds":7200}'::jsonb,
+ 'read card binds seal and overtime but does not release a record ID');
+select is(pg_temp.v2_export(pg_temp.t03_snapshot()),
+ '{"pin":"a04bf6f6163ac9351b9fba9acc3b69b29f48da48bedb6255b307dc6e720b6987",
+   "document":{"documentKind":"ordinary-calculation-nonpayment-v2","sealVersion":1,
+     "recordId":"a0000000-0000-4000-8000-000000000006","workedSeconds":36000,"overtimeSeconds":7200,"grossYen":17800}}'::jsonb,
+ 'T48 final row uses T03 daily seconds exactly once, with the seal and final event');
+select is(pg_temp.v2_export(pg_temp.v2_snapshot(pg_temp.payroll_check(pg_temp.long_days())))->'document'->'overtimeSeconds',
+ '223200'::jsonb,'T54 does not add the 7200 seconds beyond 60 hours again');
+select is(pg_temp.v2_export(pg_temp.v2_snapshot(pg_temp.payroll_check((
+ select jsonb_object_agg(i,'[32400,43200,46800,64800]'::jsonb)
+   ||'{"14":[32400,50400,54000,72000],"19":[32400,61200]}' from generate_series(15,18) i
+ )))||'{"lineage":{"kind":"replacement","priorIssuanceId":null}}')->'document'->'overtimeSeconds',
+ '36000'::jsonb,'unissued replacement combines two daily hours and eight additional weekly hours');
+select is(pg_temp.v2_export(pg_temp.v2_snapshot(pg_temp.payroll_check('{}')))->'document'->'overtimeSeconds',
+ '0'::jsonb,'confirmed zero overtime stays zero');
+select ok(not exists(select 1 from (values
+ ('{"lineage":{"kind":"adjustment"}}'::jsonb),
+ ('{"lineage":{"kind":"replacement","priorIssuanceId":"a0000000-0000-4000-8000-000000000008"}}'),
+ ('{"value":{"closeResultVersion":2}}'),('{"frame":{}}'),('{"template":"ordinary-calculation-nonpayment-v3"}')
+ ) variants(patch) where pg_temp.v2_export(pg_temp.t03_snapshot()||patch) is not null),
+ 'no v2 gross after issuance, unknown template, missing or different seal');
+select ok(not exists(select 1 from (values
+ ('{"dailySeconds":null}'::jsonb),('{"dailySeconds":"7200"}'),('{"additionalWeeklySeconds":-1}'),
+ ('{"additionalWeeklySeconds":28801}'),('{"over60Seconds":7201}')
+ ) variants(patch) where pg_temp.v2_export(pg_temp.v2_snapshot((pg_temp.t03_snapshot()->'amount')||patch)) is not null),
+ 'absent, negative or inconsistent durations are not zero-filled');
+
 -- 560. The empty-db boundary exercises the real transaction lock. It
 -- conveys no payroll authority. The populated concurrent test separately
 -- checks that only one retrieval, one audit and one document survive.

@@ -2,7 +2,9 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pinWorkspace, workspaceSchema } from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
-import { verificationCard, verificationCsv, verifiedCalculation, type VerificationCard } from './payrollVerification';
+import {
+  verificationCard, verificationDownload, verifiedCalculation, type VerificationCard, type VerificationReceipt,
+} from './payrollVerification';
 
 type AuthoritativeScope = Readonly<{ organizationId: string; caseId: string }>;
 type Write = AuthoritativeScope & Readonly<{
@@ -20,7 +22,7 @@ const expectedSuccess = { review: 'reviewed', finalize: 'finalized', release: 'r
 const status = z.strictObject({ status: z.enum(['held','reviewed','finalized','released','issued']) });
 export type PayrollVerificationResult =
   | Readonly<{ status: z.infer<typeof status>['status'] | 'unknown' }>
-  | Readonly<{ status: 'download'; csv: string }>;
+  | Readonly<{ status: 'download'; csv: string; receipt?: VerificationReceipt }>;
 
 type Pin = Readonly<{ workspace: string; caseId: string; digest: string; deadline: number }>;
 const held = { status: 'held' } as const;
@@ -98,8 +100,8 @@ export function payrollVerificationHandler(p: Ports) {
       // After a retrieval event, the same authorized issuance must still be
       // live for this actor. An interrupted dispatch is never retried here.
       if (stage !== 'retrieve' || !await observe(pin.caseId, pin) || !p.permitted() || Date.now() >= pin.deadline) return unknown;
-      const csv = verificationCsv(card, result);
-      return csv === null ? unknown : { status: 'download', csv };
+      const download = verificationDownload(card, result);
+      return download === null ? unknown : { status: 'download', ...download };
     } catch { return sent ? unknown : held; }
   }
   return { read, dispatch };

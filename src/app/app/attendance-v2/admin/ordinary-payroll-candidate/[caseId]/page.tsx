@@ -38,5 +38,6 @@ export default async function OrdinaryPayrollCandidateCasePage({params}:Readonly
     return withActionResult('verifyAttendanceV2PayrollSource',async()=>payrollSourceVerification.dispatch(pin,requestId,form));
   }
   return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} reference={reference}
-    verification={<PayrollVerification view={verified.action} reference={reference} submitAction={submitAction}/>}/>;
+    verification={<PayrollVerification key={reference+'-'+verified.action.sealVersion+'-'+verified.action.stage}
+      view={verified.action} reference={reference} submitAction={submitAction}/>}/>;
 }

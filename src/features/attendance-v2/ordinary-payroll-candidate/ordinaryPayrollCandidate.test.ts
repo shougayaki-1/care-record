@@ -402,6 +402,93 @@ describe('independent payroll source verification, synthetic server boundary', (
   });
   const gross={status:'retrieved',caseId,actionPin:pin,document:{documentKind:'ordinary-calculation-nonpayment-v1',
     recordId:reviewId,workedSeconds:36000,grossYen:17540}};
+  const summary={documentKind:'ordinary-calculation-nonpayment-v2' as const,sealVersion:1,overtimeSeconds:7200};
+  const retrieved={...gross,document:{...summary,recordId:reviewId,workedSeconds:36000,grossYen:17800}};
+  function t03():VerificationCard {
+    const base=card('retrieve');
+    const f=frame();
+    put(f,periodStart,9,36000);
+    const duty=f.actualDays[0].duties[0];
+    const start=duty.span.startSecond;
+    duty.span.endSecond=start+11*3600;
+    duty.evidence=[
+      {reference:'am',kind:'confirmed-attendance',startSecond:start,endSecond:start+5*3600},
+      {reference:'break',kind:'confirmed-break',startSecond:start+5*3600,endSecond:start+6*3600},
+      {reference:'pm',kind:'confirmed-attendance',startSecond:start+6*3600,endSecond:start+11*3600},
+    ];
+    const m=money();
+    m.statutory[0].proposedBps=2500;
+    m.allowances=[{...m.allowances[2],amountYen:'1000',creditCategory:null}];
+    m.expenses=[];
+    const statutory=[800,0,0,0].map(yen=>({
+      requiredUnits:String(yen*36_000_000),proposedUnits:String(yen*36_000_000),creditedUnits:'0',
+    }));
+    return {...base,outputSummary:summary,candidate:{...ready(f,m),status:'ready'},
+      outputPin:'a04bf6f6163ac9351b9fba9acc3b69b29f48da48bedb6255b307dc6e720b6987',
+      amount:{...base.amount,nightSeconds:0,overtimeNightSeconds:0,statutory,
+        selected:[true],allowanceYen:1000,expenseYen:0,grossYen:17800}};
+  }
+  it('T48 reconciles T03 against the protected v2 RPC, web receipt and exact CSV without releasing an ID on read',async()=>{
+    for(const kind of ['initial','replacement'] as const) {
+      const p=handler({...t03(),kind},retrieved);
+      const before=(await p.web.read(caseId))!;
+      expect(before.action.outputSummary).toEqual(summary);
+      expect(before.view.proposedGross).toEqual(amount('17800'));
+      expect(JSON.stringify(before.action)).not.toContain(reviewId);
+      expect(await p.web.dispatch(before.pin,requestId,new FormData())).toEqual({
+        status:'download',receipt:{...summary,recordId:reviewId},
+        csv:'document_kind,record_id,seal_version,worked_seconds,overtime_seconds,gross_yen\r\n'
+          +'ordinary-calculation-nonpayment-v2,'+reviewId+',1,36000,7200,17800\r\n',
+      });
+    }
+  });
+  it('exports the daily and additional weekly total once even when both contribute to a month above 60 hours',async()=>{
+    const current=t03();
+    const f=frame();
+    for(const i of [1,2,3,4,5,8,9,10,11,12])put(f,'2026-06-'+String(i).padStart(2,'0'),7,14*3600);
+    put(f,'2026-06-06',9,8*3600);
+    put(f,'2026-06-15',9,10*3600);
+    current.candidate.frame=f;
+    const statutory=[24000,8000,0,0].map(yen=>({
+      requiredUnits:String(yen*36_000_000),proposedUnits:String(yen*36_000_000),creditedUnits:'0',
+    }));
+    // 62 daily + 8 additional weekly = 70 h. The 10 h over 60 h are already counted.
+    current.amount={...current.amount,statutory,workedSeconds:568800,dailySeconds:223200,
+      additionalWeeklySeconds:28800,over60Seconds:36000,baseUnits:'9100800000000',grossYen:285800};
+    current.outputSummary={...summary,overtimeSeconds:252000};
+    const row=[summary.documentKind,reviewId,1,568800,252000,285800].join(',');
+    current.outputPin=createHash('sha256').update(row).digest('hex');
+    const p=handler(current,{...retrieved,document:{...retrieved.document,
+      workedSeconds:568800,overtimeSeconds:252000,grossYen:285800}});
+    const before=(await p.web.read(caseId))!;
+    expect(before.action.outputSummary?.overtimeSeconds).toBe(252000);
+    expect(await p.web.dispatch(before.pin,requestId,new FormData())).toMatchObject({
+      status:'download',receipt:{overtimeSeconds:252000},csv:expect.stringContaining(row+'\r\n'),
+    });
+  });
+  it('rejects another template, seal, final record, duration or amount and rechecks the v2 card after acquisition',async()=>{
+    const issued=t03();
+    for(const change of [{sealVersion:2},{overtimeSeconds:14400},{documentKind:'ordinary-calculation-nonpayment-v1'},
+      {recordId:reviewId},{label:'=x'}]) {
+      const bad=handler(issued);
+      bad.read.mockResolvedValue({...issued,outputSummary:{...summary,...change}});
+      expect(await bad.web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...issued,kind:'adjustment'}).web.read(caseId)).toBeNull();
+    for(const change of [{recordId:requestId},{sealVersion:2},{workedSeconds:35999},{overtimeSeconds:14400},
+      {grossYen:17799},{documentKind:'ordinary-calculation-nonpayment-v1'},{label:'=x'}]) {
+      expect(verificationCsv(issued,{...retrieved,document:{...retrieved.document,...change}})).toBeNull();
+    }
+    expect(verificationCsv({...issued,outputSummary:undefined},retrieved)).toBeNull();
+    expect(verificationCsv({...card('retrieve'),outputSummary:summary},gross)).toBeNull();
+    const p=handler(issued,retrieved);
+    const before=(await p.web.read(caseId))!;
+    const form=new FormData();form.set('template',summary.documentKind);
+    expect(await p.web.dispatch(before.pin,requestId,form)).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+    p.read.mockResolvedValueOnce(issued).mockResolvedValueOnce({...issued,outputSummary:undefined});
+    expect(await p.web.dispatch(before.pin,requestId,new FormData())).toEqual({status:'unknown'});
+  });
   it('requires live retrieval permission after dispatch and matches the exact case, action, template and amount',async()=>{
     const p=handler(card('retrieve'),gross);
     const receipt=(await p.web.read(caseId))!;
