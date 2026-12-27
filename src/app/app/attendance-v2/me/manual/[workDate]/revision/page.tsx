@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readOwnManualDayReturn } from '../../ownDayReturn';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -24,5 +25,7 @@ export default async function OwnManualCorrection({ params }: Readonly<{ params:
     'use server';
     return writeManualCorrection(pin, input);
   }
-  return <ManualCorrectionPanel view={view} returnHref={returnHref} action={action} href={href} back={back} backLabel="訂正の日付選択へ戻る" />;
+  // Each authorized read binds a fresh action. Never carry a draft or withdrawal
+  // confirmation across reads, and keep the server's snapshot out of the key.
+  return <ManualCorrectionPanel key={randomUUID()} view={view} returnHref={returnHref} action={action} href={href} back={back} backLabel="訂正の日付選択へ戻る" />;
 }

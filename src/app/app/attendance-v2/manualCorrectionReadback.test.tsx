@@ -82,3 +82,34 @@ it('requires fresh confirmation when a new review action replaces the same case 
   expect(screen.queryByRole('button', { name: /承認|差し戻/ })).toBeNull();
   expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(Array(6).fill('read_attendance_v2_manual_revision'));
 });
+
+it('does not transfer a withdrawal reason to a new pending version for the same day', async () => {
+  const props = { params: Promise.resolve({ workDate }) };
+  const { rerender } = render(await OwnCorrection(props));
+  fireEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '旧版への合成理由' } });
+  mocks.rpc.mockResolvedValue({ data: { ...receipt, version: 22, proposedSeconds: 5400,
+    intervals: [{ ...receipt.intervals[0], endSecond: startSecond + 5400 }] } });
+  rerender(await OwnCorrection(props));
+  expect(screen.getByText('勤務：18:00:00 ～ 19:30:00')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'この訂正申請を取り下げる' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+  expect((screen.getByRole('button', { name: 'この訂正申請を取り下げる' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(mocks.rpc.mock.calls.every(([name]) => name === 'read_attendance_v2_manual_revision')).toBe(true);
+});
+
+it('uses the newly read remanded intervals instead of the previous local draft', async () => {
+  const props = { params: Promise.resolve({ workDate }) };
+  const remanded = { ...receipt, state: 'remanded', canWithdraw: false, canSubmit: true };
+  mocks.rpc.mockResolvedValue({ data: remanded });
+  const { rerender } = render(await OwnCorrection(props));
+  fireEvent.change(screen.getByDisplayValue('19:00:00'), { target: { value: '19:15' } });
+  fireEvent.change(screen.getByLabelText(/訂正理由/), { target: { value: '旧版のみ' } });
+  mocks.rpc.mockResolvedValue({ data: { ...remanded, version: 22, proposedSeconds: 5400,
+    intervals: [{ ...receipt.intervals[0], endSecond: startSecond + 5400 }] } });
+  rerender(await OwnCorrection(props));
+  expect(screen.getByDisplayValue('19:30:00')).toBeTruthy();
+  expect(screen.queryByDisplayValue('旧版のみ')).toBeNull();
+  expect(mocks.rpc.mock.calls.every(([name]) => name === 'read_attendance_v2_manual_revision')).toBe(true);
+});
