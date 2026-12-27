@@ -1,0 +1,45 @@
+-- Local isolated, populated synthetic fixture only. Supply the original
+-- close_case of a month with one directly approved manual correction.
+-- Read the existing sealed and current manifests, not a fabricated grant.
+-- Never write decisions, print identifiers, amounts, or access credentials.
+\set ON_ERROR_STOP on
+begin;
+select pg_catalog.set_config('qa.prior_case',:'close_case',true) as prior_case \gset
+do $$
+declare
+  c private.attendance_v2_month_close_cases%rowtype;
+  approved jsonb;
+  observed jsonb;
+  changed jsonb;
+  altered jsonb;
+  cutoff timestamptz;
+  side text;
+  field_name text;
+begin
+  select * into strict c from private.attendance_v2_month_close_cases
+    where case_id=current_setting('qa.prior_case')::uuid;
+  select days into strict approved from private.attendance_v2_month_close_artifacts where case_id=c.case_id;
+  observed:=private.attendance_v2_month_close_manifest(c);
+  changed:=private.attendance_v2_single_reseal_day(approved,observed->'days');
+  cutoff:=clock_timestamp();
+  if observed->>'missingDays' is distinct from '0' or changed is null
+    or private.attendance_v2_manual_independent_reseal_matches(changed,c.binding_version,cutoff) is not true
+  then raise exception 'expected one genuinely approved change on an independent binding'; end if;
+  if private.attendance_v2_manual_independent_reseal_matches(changed,null,cutoff)
+    or private.attendance_v2_manual_independent_reseal_matches(changed,0,cutoff)
+    or private.attendance_v2_manual_independent_reseal_matches(changed,c.binding_version,c.recorded_at)
+    or private.attendance_v2_manual_independent_reseal_matches(changed,c.binding_version,'infinity')
+  then raise exception 'an unavailable binding or invalid cutoff admitted the correction'; end if;
+  foreach side in array array['previous','current'] loop
+    foreach field_name in array array['day','state','approvedRevision','sourceRevision','assignmentVersion',
+      'employmentVersion','settingRevision','settingHeadVersion','confirmedWorkedSeconds'] loop
+      altered:=jsonb_set(changed,array[side,field_name],'0'::jsonb);
+      if private.attendance_v2_manual_independent_reseal_matches(altered,c.binding_version,cutoff)
+        then raise exception 'mismatched % % admitted',side,field_name; end if;
+    end loop;
+  end loop;
+  if private.attendance_v2_manual_independent_reseal_matches(
+    jsonb_set(changed,'{current,sourceKind}','"visit-duty"'),c.binding_version,cutoff)
+  then raise exception 'manual and visit paths mixed'; end if;
+end $$;
+rollback;

@@ -1,6 +1,6 @@
 # Independent historical correction and narrow reseal (review follow-up)
 
-This follow-up preserves existing migration bytes and the real isolated single-day correction/reseal evidence. It does not claim the new paths were already exercised by that evidence.
+The original single-day reseal and the independent initial review have separate evidence. See [the authenticated workflow](attendance-v2-authenticated-workflow-evidence.md) for the additional positive and negative cases.
 
 - A historically valid, immutable manual submit with an exact immutable first human decision remains evidence after expiry or revocation of the initial-submit operation. An initially unreviewed receipt retains the original current initial grant, issuer and binding checks; revocation/expiry before or during the first decision does not permit initial review. The original grant/issuer/binding are explicitly rechecked at the decision timestamp and after the insert/audit/readback; a failed final check rolls back both rows in the original exception boundary. Existing completed correction/readback is not rechecked against current initial authorization. The original independently reviewed grant, issuer, binding, exact recorded scope and submission instant are checked; the current identity/assignment/employment, same office, manual source selection, setting revisions and dedicated current read/correction/review grants still gate every use. Current equivalent worker bindings must match exact organization/employer/office/worker/group/assignment/employment/payroll lineage; never match a name or V1 role. The first-submission writer remains unchanged. The current binding chosen for a reviewer must be common to both detail and approval. An equivalent replacement reviewer binding remains allowed for an exactly reviewed historic receipt whose original binding is no longer current. The additive #430 path also permits a different, independently admitted #330 worker binding while both bindings are current, only for the exact canonical worker, original immutable submit evidence and actual work-day scope. An unreviewed receipt still requires its original live grant/issuer. An already decided receipt can use this new branch only if its immutable decision records both dedicated independent other-person grants on that same #330 binding. Both current reviewer grants, session, policy, canonical source and identity checks still apply; the first-decision writer continues to require original live authority before and after the decision/audit. Canonical current grants must have been validly issued; this does not mint any replacement grant or new post-retirement identity.
 - The dedicated correction date selector does not depend on first-entry submission permission. Its admission RPC returns only a boolean, never a staff/date/case list. The date-specific route continues to require the actual exact correction receipt. A denied initial submission route may return a link only after independent correction readback, not a new submission control.
@@ -8,7 +8,25 @@ This follow-up preserves existing migration bytes and the real isolated single-d
 - A browser-authenticated newly prepared reseal confirmation ticket records the actual actor/session and prior case/reopen reference in a separate success audit event. Existing historical custody intake remains append-only. Reusing an existing confirmation ticket does not create a duplicate new-create audit event.
 - Before any production or merge readiness claim, test actual new permissions and receipt behavior: old initial permission revoked while a separately valid correction grant and reviewer pair remain, contrasted with a genuine independently submitted but not initially reviewed receipt whose initial grant has expired or been revoked (held); before revocation both original live sources must read successfully; expired original binding with a separately legitimate equivalent current binding (if a real such grant can be issued); unauthorized/mismatched subject scope denied; while reopened, new submit and approval blocked but different month/worker unaffected, then original pinned reseal succeeds. Verify new audit principal/session on that created confirmation ticket and no duplicate on reuse. Empty DB TAP is a boundary check only, not that positive native/browser proof. Native schema authoritative RPC type generation required; no production/flag changes authorized.
 
-## Protected native prior/current regression (not run by this patch)
+## Independent initial authority and resealing
+
+Migration 520 connects the 430 independent initial review to the 411 manual
+reopen path. The first-submit grant and the independent worker binding may be
+different. The original reviewer must have used both dedicated grants on the
+specific worker binding held by the closing case. The correction must be the
+next submitted and independently approved revision of the sealed day, with
+the same subject, employment, assignment and setting versions. Each event
+must match the recorded actor and the authority in effect at that instant.
+The current manifest, actor, close head, scope, mode, reauthentication and
+write-time checks still apply. A rejected or missing intermediate approval,
+a skipped revision or multiple changed days cannot take this path.
+
+Use `scripts/testing/attendance-v2-520-independent-reseal-regression.psql`
+with `-v close_case=...` after reapproval and before another change. It checks
+one genuine pair of manifests and altered copies in a rolled-back transaction.
+The original matching-binding and visit branches are unchanged.
+
+## Protected native prior/current regression
 
 Use the existing isolated native QA coordinator, not a shared DB. The two distinct
 original receipt revisions must be created by actual initial-submit sessions and
