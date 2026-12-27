@@ -43,6 +43,7 @@ describe('external work day and outcome', () => {
     </ExternalWorkDateSelector>);
     fireEvent.click(button('訂正版を作成する'));
     expect(screen.getByDisplayValue('22:00:01')).toBeTruthy();
+    expect(screen.getByText(/所定区分に変更はありません/)).toBeTruthy();
     expect(screen.getByDisplayValue('24:00')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('区間1 開始'), { target: { value: '22:15:03' } });
     changeDay();
@@ -50,6 +51,9 @@ describe('external work day and outcome', () => {
     expect(action).not.toHaveBeenCalled();
     resume();
     expect(screen.getByDisplayValue('22:15:03')).toBeTruthy();
+    const changes = screen.getByRole('region', { name: '訂正前後の違い' });
+    expect(changes.textContent).toContain('訂正前だけにある区間（1件）22:00:01〜24:00');
+    expect(changes.textContent).toContain('訂正後だけにある区間（1件）22:15:03〜24:00');
     fireEvent.click(screen.getByRole('checkbox', { name: /2026-06-30/ }));
     fireEvent.click(button(submit));
     await screen.findByText(/未確認として記録しました/);
@@ -212,4 +216,28 @@ it('filters the authorized read in place and never restores an attempted review 
   expect(readback().getAttribute('href')).toBe(href(admin));
   expect(api.review).toHaveBeenCalledOnce();
   expect(api.review.mock.calls[0][0].task.workerLabel).toBe('担当甲');
+});
+
+it('compares duplicate intervals by occurrence, including classification-only changes and explicit no-work', () => {
+  const action = vi.fn();
+  const current = { ...pending, intervals: [...pending.intervals, ...pending.intervals] };
+  render(<ExternalWorkOwnForm current={current} date={date} href={href(own)} action={action}>{null}</ExternalWorkOwnForm>);
+  fireEvent.click(button('訂正版を作成する'));
+  const changes = () => screen.getByRole('region', { name: '訂正前後の違い' }).textContent;
+  expect(changes()).toContain('変更はありません');
+  fireEvent.click(button('区間1を削除'));
+  expect(changes()).toContain('訂正前だけにある区間（1件）');
+  expect(changes()).not.toContain('訂正後だけ');
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '区間1 所定区分' }));
+  fireEvent.click(screen.getByRole('option', { name: '所定' }));
+  expect(changes()).toContain('訂正前だけにある区間（2件）');
+  expect(changes()).toContain('訂正後だけにある区間（1件）22:00:01〜24:00 ／ この雇用主より先に締結 ／ 所定');
+  fireEvent.click(button('勤務区間を追加'));
+  expect(screen.queryByRole('region', { name: '訂正前後の違い' })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'この日の外部勤務' }));
+  fireEvent.click(screen.getByRole('option', { name: '外部勤務なしと明示' }));
+  expect(changes()).toContain('「外部勤務なし」に変更');
+  expect(changes()).not.toContain('訂正後だけ');
+  expect(action).not.toHaveBeenCalled();
+  expect(current.intervals).toHaveLength(2);
 });

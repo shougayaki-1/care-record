@@ -5,7 +5,7 @@ import { AppButton, AppTextField, DateTimeField, PageSection } from '@/component
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Stack, Typography } from '@/components/ui/mui';
 import {
   checkExternalWorkIntervals, clockSecond, formatExternalWorkClock, prepareExternalWorkInput,
-  type ExternalWorkKind, type ExternalWorkProjection,
+  type ExternalWorkInterval, type ExternalWorkKind, type ExternalWorkProjection,
 } from './externalWorkModel';
 
 export type ExternalWorkActionResult = 'submitted'|'confirmed'|'returned'|'held'|'denied'|'changed'|'unknown';
@@ -63,6 +63,44 @@ function Outcome({state,href}:Readonly<{state:ExternalWorkActionResult|'sending'
 type Row={key:number;from:string;until:string;contractOrder:keyof typeof orders;scheduledStatus:keyof typeof kinds};
 const blank:Omit<Row,'key'>={from:'',until:'',contractOrder:'unknown',scheduledStatus:'unknown'};
 
+function RevisionChanges({ current, kind, rows, spans }: Readonly<{
+  current: ExternalWorkProjection;
+  kind: ExternalWorkKind;
+  rows: readonly Row[];
+  spans: readonly (Span | null)[];
+}>) {
+  // Compare exactly what will be submitted, without treating an input position
+  // as a persistent interval ID. Match repeated intervals only once per copy.
+  const added: ExternalWorkInterval[] = [];
+  const removed = [...current.intervals];
+  if (kind === 'intervals') {
+    for (const [index, row] of rows.entries()) {
+      const span = spans[index];
+      if (!span) return <Typography color="text.secondary">区間の開始・終了を入力すると訂正前後の違いを確認できます。</Typography>;
+      const match = removed.findIndex(item => item.startSecond === span.startSecond && item.endSecond === span.endSecond
+        && item.contractOrder === row.contractOrder && item.scheduledStatus === row.scheduledStatus);
+      if (match < 0) added.push({ ...span, contractOrder: row.contractOrder, scheduledStatus: row.scheduledStatus });
+      else removed.splice(match, 1);
+    }
+  }
+  return <Stack spacing={1} component="section" aria-label="訂正前後の違い">
+    <Typography component="h3" variant="subtitle1">現在の申告からの変更（日本時間）</Typography>
+    {!removed.length && !added.length && <Typography>外部勤務の有無・時間帯・契約順・所定区分に変更はありません。</Typography>}
+    {kind !== current.kind && <Typography>{kind === 'no-external-work'
+      ? '勤務区間の申告から「外部勤務なし」に変更します。'
+      : '「外部勤務なし」から勤務区間の申告に変更します。'}</Typography>}
+    {([['訂正前', removed], ['訂正後', added]] as const).map(([label, items]) => items.length > 0 &&
+      <Stack key={label} spacing={0.5}>
+        <Typography variant="body2" fontWeight="bold">{label}だけにある区間（{items.length}件）</Typography>
+        <Box component="ul" sx={{ m: 0, pl: 3 }}>
+          {items.map((item, index) => <Typography key={index} component="li" variant="body2">
+            {formatExternalWorkClock(item.startSecond)}〜{formatExternalWorkClock(item.endSecond)} ／ {orders[item.contractOrder]} ／ {kinds[item.scheduledStatus]}
+          </Typography>)}
+        </Box>
+      </Stack>)}
+  </Stack>;
+}
+
 export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly<{
   current:ExternalWorkProjection|null;date:string;href:string;action?:Action;children:ReactNode;
 }>){
@@ -102,7 +140,7 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
       {kind==='intervals'&&<>
         {rows.map((row,i)=><PageSection key={row.key} component="section" aria-label={`勤務区間${i+1}`}>
           <Stack spacing={1}>
-            <Typography variant="subtitle2">勤務区間 {i+1}</Typography>
+            <Typography component="h3" variant="subtitle2">勤務区間 {i+1}</Typography>
             <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
               <AppTextField id={prefix+'-from-'+row.key} error={invalid&&times[i].startError} label={`区間${i+1} 開始`} placeholder="09:00" value={row.from} onChange={e=>patch(row.key,{from:e.target.value})}
                 slotProps={{htmlInput:{maxLength:8}}} helperText="HH:mm または HH:mm:ss"/>
@@ -121,6 +159,7 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
         </PageSection>)}
         <AppButton variant="outlined" disabled={rows.length>=32} onClick={()=>{const key=nextKey.current++;setRows(old=>[...old,{key,...blank}]);setAttest(false);}}>勤務区間を追加</AppButton>
       </>}
+      {current&&<RevisionChanges current={current} kind={kind} rows={rows} spans={spans}/>}
       {current&&<AppTextField select label="訂正理由" value={reason} onChange={e=>{setReason(e.target.value as keyof typeof reasons);setAttest(false);}}>
         {Object.entries(reasons).filter(([key])=>key!=='initial').map(([value,text])=><MenuItem key={value} value={value}>{text}</MenuItem>)}
       </AppTextField>}

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fireEvent, userEvent, within } from 'storybook/test';
-import { ExternalWorkDateSelector, ExternalWorkReviewerForm, ExternalWorkReviewList } from './ExternalWorkPanels';
+import { ExternalWorkOwnForm, ExternalWorkDateSelector, ExternalWorkReviewerForm, ExternalWorkReviewList } from './ExternalWorkPanels';
 
 const date = '2026-06-30';
 const path = '/app/attendance-v2/admin/external-work';
@@ -63,5 +63,25 @@ export const FilterReview: Story = {
     await userEvent.click(within(canvasElement.ownerDocument.body).getByRole('option', { name: '確認待ち（重複・不明あり）（1件）' }));
     await expect(canvas.getByRole('button', { name: 'この申告を確認済みにする' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: '訂正を依頼する' })).toBeEnabled();
+  },
+};
+
+export const ReviewOwnChanges: Story = {
+  name: '本人・訂正前後の区間を提出前に比較',
+  args: {
+    path: '/app/attendance-v2/me/external-work',
+    children: <ExternalWorkOwnForm date={date} href={'/app/attendance-v2/me/external-work?date=' + date}
+      current={{ id: '57200000-0000-4000-8000-000000000001', kind: 'intervals', status: 'confirmed', reason: null,
+        intervals: [{ startSecond: 79201, endSecond: 86400, contractOrder: 'earlier', scheduledStatus: 'unscheduled' }] }}
+      action={async () => 'unknown'}>{null}</ExternalWorkOwnForm>,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: '訂正版を作成する' }));
+    await fireEvent.change(canvas.getByLabelText('区間1 開始'), { target: { value: '22:15:03' } });
+    const changes = canvas.getByRole('region', { name: '訂正前後の違い' });
+    await expect(changes).toHaveTextContent('訂正前だけにある区間（1件）22:00:01〜24:00');
+    await expect(changes).toHaveTextContent('訂正後だけにある区間（1件）22:15:03〜24:00');
+    await expect(canvas.getByRole('button', { name: '未確認の申告として提出する' })).toBeDisabled();
   },
 };
