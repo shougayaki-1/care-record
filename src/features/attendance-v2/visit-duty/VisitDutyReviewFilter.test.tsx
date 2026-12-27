@@ -206,6 +206,8 @@ it.each(['unknown','denied'] as const)('stops remaining dispatches on %s and kee
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   expect(second).not.toHaveBeenCalled();
   await act(async () => finish(status));
+  expect(screen.getByRole('link', { name: 'この日の確認案件を再読み込み' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/admin/visit-duty?date=2026-06-10');
   expect(screen.getByText(/合成1：版 1.*未送信/)).toBeTruthy();
   expect(second).not.toHaveBeenCalled();
   expect(first).toHaveBeenCalledOnce();
@@ -223,4 +225,50 @@ it('does not submit the next selected version after leaving the admitted day', a
   await act(async () => finish('confirmed'));
   expect(first).toHaveBeenCalledOnce();
   expect(second).not.toHaveBeenCalled();
+});
+
+it.each([true,false])('stops unstarted reviews and keeps the outstanding receipt (close early: %s)', async closeEarly => {
+  let finish!: (value: 'confirmed') => void;
+  const first = vi.fn(() => new Promise<'confirmed'>(resolve => { finish = resolve; }));
+  const second = vi.fn();
+  render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={batchTasks([first, second])}/>);
+  fireEvent.click(selectBatch(2));
+  const back = screen.getByRole('button', { name: '一覧に戻る' }) as HTMLButtonElement;
+  expect(back.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '残りの送信を停止' }));
+  expect(back.disabled).toBe(false);
+  expect(screen.getByText(/合成1：版 1.*未送信/)).toBeTruthy();
+  if (closeEarly) {
+    fireEvent.click(back);
+    expect(screen.getByText('確認中です。')).toBeTruthy();
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  }
+  await act(async () => finish('confirmed'));
+  if (!closeEarly) {
+    expect(screen.getByText(/独立確認成功1件、未送信1件/)).toBeTruthy();
+    fireEvent.click(back);
+  }
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: '合成0：版 1' })).toBeTruthy();
+  expect(screen.getByText(/申告を独立確認しました/)).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'この申告を独立確認' })).toHaveLength(1);
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+});
+
+it('allows returning while the last response is pending without enabling a repeat submission', async () => {
+  let finish!: (value: 'unknown') => void;
+  const first = vi.fn().mockResolvedValue('confirmed');
+  const last = vi.fn(() => new Promise<'unknown'>(resolve => { finish = resolve; }));
+  render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={batchTasks([first, last])}/>);
+  fireEvent.click(selectBatch(2));
+  await screen.findByText(/独立確認成功1件、未送信0件/);
+  expect(screen.queryByRole('button', { name: '残りの送信を停止' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
+  expect(screen.queryByRole('button', { name: 'この申告を独立確認' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '一括確認の対象を選ぶ' })).toBeNull();
+  await act(async () => finish('unknown'));
+  expect(screen.getByText(/処理結果を確認できません/)).toBeTruthy();
+  expect(screen.getByText(/申告を独立確認しました/)).toBeTruthy();
+  expect(last).toHaveBeenCalledOnce();
 });

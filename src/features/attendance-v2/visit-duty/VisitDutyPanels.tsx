@@ -633,7 +633,8 @@ function BatchReview({items,workDate,record,close}:Readonly<{
  const [chosen,setChosen]=useState<ReadonlySet<string>>(new Set());
  const [phase,setPhase]=useState<'preview'|'sending'|'done'>('preview');
  const [results,setResults]=useState<ReadonlyMap<string,BatchResult>>(new Map());
- const locked=useRef(false),active=useRef(false);
+ const locked=useRef(false),active=useRef(false),stop=useRef(false);
+ const [stopping,setStopping]=useState(false);
  useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
  useWarnBeforeUnload(phase==='sending');
  const selected=items.filter(({task,excluded})=>!excluded&&task.review&&chosen.has(task.key));
@@ -647,24 +648,33 @@ function BatchReview({items,workDate,record,close}:Readonly<{
   }
   // Each closure binds one authorized version. Do not queue writes after losing the page or an uncertain response.
   for(const {task} of selected){
-   if(!active.current||!task.review)break;
+   if(!active.current||stop.current||!task.review)break;
    update(task.key,'sending');
    let result:VisitDutyOutcome;
    try{
     result=safeOutcome(await task.review({requestId:globalThis.crypto.randomUUID(),outcome:'confirmed',reason:null}),
      ['confirmed','changed','held','denied','unknown']);
    }catch{result='unknown';}
-   if(!active.current)return;
+   // The dialog may be dismissed after stopping. Keep the in-flight receipt on the original daily list.
+   if(!active.current){record(task.key,result);return;}
    update(task.key,result);
    if(result==='unknown'||result==='denied')break;
   }
   if(active.current)setPhase('done');
  }
  const preview=phase==='preview';
- return <AppDialog open onClose={()=>{if(phase!=='sending')close();}} aria-labelledby={title}
+ const pending=phase==='sending';
+ const unsent=selected.length-results.size;
+ const values=[...results.values()];
+ const interrupted=values.includes('denied')||values.includes('unknown');
+ const canClose=!pending||stopping||unsent===0;
+ return <AppDialog open onClose={()=>{if(canClose)close();}} aria-labelledby={title}
   title={<span id={title}>勤務申告の一括確認</span>}
   actions={<>
-   <AppButton variant="outlined" disabled={phase==='sending'} onClick={close}>一覧に戻る</AppButton>
+   <AppButton variant="outlined" disabled={!canClose} onClick={close}>一覧に戻る</AppButton>
+   {pending&&!stopping&&unsent>0&&<AppButton variant="outlined" onClick={()=>{stop.current=true;setStopping(true);}}>
+    残りの送信を停止
+   </AppButton>}
    {preview&&<AppButton disabled={!selected.length} onClick={()=>void send()}>選択した{selected.length}件の独立確認を記録</AppButton>}
   </>}>
   <Stack spacing={2}>
@@ -685,11 +695,17 @@ function BatchReview({items,workDate,record,close}:Readonly<{
      </>}
     </Box>)}
    </>:<>
-    <Typography role="status">{phase==='sending'?'順に送信しています':'送信を終了しました'}。選択{selected.length}件中、独立確認成功{[...results.values()].filter(value=>value==='confirmed').length}件</Typography>
+    <Typography role="status">{pending?'送信中です':'送信を終了しました'}。選択{selected.length}件中、独立確認成功{values.filter(value=>value==='confirmed').length}件、未送信{unsent}件</Typography>
+    {pending&&<Typography>送信中の処理は取り消せません。{canClose?'一覧でも結果を確認できます。':'停止すると残りの申告は送信しません。'}</Typography>}
+    {stopping&&<Typography>残りの送信を停止しました。未送信の申告は一覧から確認できます。</Typography>}
+    {interrupted&&<Alert severity="warning">
+     {unsent>0&&'後続の申告は送信していません。'}再送せず、対象日の確認案件を再読み込みしてください。一覧から消えたことだけでは結果を判断できません。
+     <AppButton href={adminPath+'?date='+workDate} variant="outlined">この日の確認案件を再読み込み</AppButton>
+    </Alert>}
     {selected.map(({task:{key,view}})=>{
      const result=results.get(key);
      return <Typography key={key}>{view.workerLabel}：版 {view.current.revision}　
-      {!result?(phase==='sending'?'送信待ち':'未送信'):result==='sending'?'送信中':resultText[result]}
+      {!result?(pending&&!stopping?'送信待ち':'未送信'):result==='sending'?'送信中':resultText[result]}
      </Typography>;
     })}
    </>}
