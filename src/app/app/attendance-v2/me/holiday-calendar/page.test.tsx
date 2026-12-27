@@ -13,16 +13,18 @@ vi.mock('./ownHolidayCalendarPorts', () => ({ ownHolidayCalendarPorts: ports }))
 const month = '2027-02';
 const admission = { month, modeVersion: 1, grantVersion: 2 };
 const dates = rangeDays({ from: '2027-02-01', until: '2027-03-01' });
-const timestamp = '2027-01-31T15:30:00Z';
-const days = dates.map((day, index) => index >= 4
-  ? { day, row: null, version: null, recordedAt: null, confirmedAt: null, adjustment: null }
-  : {
+const days = dates.map((day, index) => {
+  if (index >= 4) return { day, row: null, version: null, recordedAt: null, confirmedAt: null, adjustment: null };
+  // Before both substitute dates, or after the original duty on February 3 JST.
+  const timestamp = index < 2 ? '2027-01-30T15:30:00Z' : '2027-02-03T15:30:00Z';
+  return {
     day, version: 7, recordedAt: timestamp, confirmedAt: timestamp,
     row: { day, basis: 'rule_designation', statutoryHoliday: index % 2 === 0,
       scheduledHoliday: false, publicHoliday: false, officeHoliday: false, specialPremiumDay: false },
     adjustment: { kind: index < 2 ? 'predesignated_substitute' : 'retroactive_rest',
       role: index % 2 === 0 ? 'original' : 'replacement', decidedAt: timestamp },
-  });
+  };
+});
 const reply = { month, calendarStatus: 'held', days };
 const page = () => OwnHolidayCalendarPage({ searchParams: Promise.resolve({ month }) });
 
@@ -43,7 +45,8 @@ it('filters the admitted month by masked role and missing days without re-readin
   expect(screen.getByRole('button', { name: '全日（28日）' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '振替・代休（4日）' }));
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(4);
-  expect(screen.getAllByText(/版 7 ／ 確定 .*0:30/)).toHaveLength(4);
+  expect(screen.getAllByText(/版 7 ／ 確定 2027\/01\/31 0:30/)).toHaveLength(2);
+  expect(screen.getAllByText(/版 7 ／ 確定 2027\/02\/04 0:30/)).toHaveLength(2);
   for (const [role, flag] of [
     ['事前振替（原日）', 'すべて非該当'], ['事前振替（変更先）', '法定休日'],
     ['事後代休（原日）', '法定休日'], ['事後代休（変更先）', 'すべて非該当'],
