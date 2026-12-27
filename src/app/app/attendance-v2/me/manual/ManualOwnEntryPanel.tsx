@@ -313,8 +313,9 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
   );
 }
 
-export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction, revisionHref, returnHref }: Readonly<{
+export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, submitAction, revisionHref, returnHref, actualsHref }: Readonly<{
   workDate: string; readbackHref: string; state: AuthorizedView; review?: OwnManualReview; submitAction?: SubmitManualOwnEntry; revisionHref?: string; returnHref?: string;
+  actualsHref?: string;
 }>) {
   return (
     <PageLayout>
@@ -340,6 +341,7 @@ export function ManualOwnEntryPanel({ workDate, readbackHref, state, review, sub
               )}
               {revisionHref && <Box><AppButton href={revisionHref}>勤務の訂正を確認</AppButton></Box>}
               <Box><AppButton href={readbackHref} variant="outlined">現在の提出状況を確認</AppButton></Box>
+              {actualsHref && <Box><AppButton href={actualsHref} variant="outlined">この日の実働と日超過を確認</AppButton></Box>}
               {returnHref && <Box><AppButton href={returnHref} intent="secondary" variant="text">同じ日のマイ勤怠へ戻る</AppButton></Box>}
             </>
           ) :

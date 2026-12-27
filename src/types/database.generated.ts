@@ -4387,6 +4387,15 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_own_manual_daily_comparison: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_own_month_closure_status: {
         Args: {
           p_grant_version: number

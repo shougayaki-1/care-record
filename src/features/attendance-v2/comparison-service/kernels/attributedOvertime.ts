@@ -35,6 +35,12 @@ export type AttributedOvertimeSpan = OvertimeSpan & Readonly<{
   comparisonWeekStartSecond: number;
 }>;
 
+/** Daily portion of one verified work segment, or of a complete day when
+ * only the net duration may be disclosed. No week or clock time is inferred. */
+export function dailyExcessSeconds(seconds: number, dailyLimitSeconds: number, dayUsed = 0) {
+  return seconds - Math.min(seconds, Math.max(0, dailyLimitSeconds - dayUsed));
+}
+
 /** Pure arithmetic. Callers must validate thresholds, coverage and ascending, non-overlapping eligible work. */
 export function measureAttributedOvertime(
   work: readonly AttributedOvertimeSpan[], dailyLimitSeconds: number, weeklyLimitSeconds: number,
@@ -55,7 +61,7 @@ export function measureAttributedOvertime(
     const weekUsed = weekWork.get(comparisonWeekStartSecond) ?? 0;
     const weekReconciled = weekExcludingDaily.get(comparisonWeekStartSecond) ?? 0;
     const length = end - start;
-    const dailyStart = start + Math.min(length, Math.max(0, dailyLimitSeconds - dayUsed));
+    const dailyStart = end - dailyExcessSeconds(length, dailyLimitSeconds, dayUsed);
     const independentStart = start + Math.min(length, Math.max(0, weeklyLimitSeconds - weekUsed));
     const eligibleLength = dailyStart - start;
     const additionalStart = start + Math.min(eligibleLength, Math.max(0, weeklyLimitSeconds - weekReconciled));

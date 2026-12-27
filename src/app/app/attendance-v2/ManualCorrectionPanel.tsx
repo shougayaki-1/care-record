@@ -25,8 +25,9 @@ const copy: Record<CorrectionOutcome, string> = {
 const decisions = { pending: '訂正の承認待ち', approved: '承認済み', remanded: '差し戻し', withdrawn: '訂正取下げ済み' } as const;
 const actionLabel = { approve: 'この訂正版を承認', remand: 'この訂正版を差し戻す', withdraw: 'この訂正申請を取り下げる' } as const;
 
-export function ManualCorrectionPanel({ view, action, href, back, returnHref, backLabel = '元の勤務へ戻る' }: Readonly<{
+export function ManualCorrectionPanel({ view, action, href, back, returnHref, actualsHref, backLabel = '元の勤務へ戻る' }: Readonly<{
   view: ManualCorrectionView; action: CorrectionAction; href: string; back: string; backLabel?: string; returnHref?: string;
+  actualsHref?: string;
 }>) {
   const [selected, setSelected] = useState<ReviewAction | null>(null);
   const [reason, setReason] = useState('');
@@ -127,6 +128,7 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
       </>}
       {outcome !== 'sending' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <AppButton href={href} variant="outlined">現在の訂正状況を確認</AppButton>
+        {actualsHref && <AppButton href={actualsHref} variant="outlined">この日の実働と日超過を確認</AppButton>}
         {returnHref && <AppButton href={returnHref} variant="text">同じ日のマイ勤怠へ戻る</AppButton>}
         <AppButton href={back} variant="text">{backLabel}</AppButton>
       </Stack>}

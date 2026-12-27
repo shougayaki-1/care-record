@@ -12,7 +12,10 @@ vi.mock('@/utils/supabase/reauth', () => ({ issueAttendanceV2PrivilegeDecisionRe
 vi.mock('./me/readSelfAttendanceWorkspace', () => ({
   readSelfAttendanceActiveWorkspace: async () => ({ organizationId: 'org', actorId: 'actor', sessionId: 'session' }),
 }));
-vi.mock('./me/manual/ownDayReturn', () => ({ readOwnManualDayReturn: async () => ({ state: 'unavailable' }) }));
+vi.mock('./me/manual/ownDayReturn', () => ({
+  readOwnManualDayReturn: async () => ({ state: 'unavailable' }),
+  readOwnActualsDayReturn: async () => ({ state: 'unavailable' }),
+}));
 
 const workDate = '2028-02-29';
 const caseId = '31100000-0000-4000-8000-000000000001';

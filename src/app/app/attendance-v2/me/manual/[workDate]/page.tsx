@@ -4,7 +4,7 @@ import { ManualOwnEntryPanel, type SubmitManualOwnEntry } from '../ManualOwnEntr
 import { manualOwnEntryPorts } from '../manualOwnEntryPorts';
 import { prepareManualCorrection } from '../../../manualRevisionServer';
 import { submitManualOwnEntry } from '../manualOwnEntryWeb';
-import { ownManualWorkspacePin, readManualDayWithReturnPin, readOwnManualDayReturn } from '../ownDayReturn';
+import { ownManualWorkspacePin, readManualDayWithReturnPin, readOwnActualsDayReturn, readOwnManualDayReturn } from '../ownDayReturn';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
@@ -37,6 +37,8 @@ export default async function ManualOwnEntryPage({ params }: Readonly<{ params: 
 
   const entry = await readOwnManualDayReturn(workDate, sourcePin);
   if (entry.state === 'scope-changed' || !manualOwnEntryPorts.permitted()) notFound();
+  const actuals = page.state === 'submitted' ? await readOwnActualsDayReturn(workDate, sourcePin) : null;
+  if (actuals?.state === 'scope-changed' || !manualOwnEntryPorts.permitted()) notFound();
   // The additional self-context probe must not leave the earlier manual
   // grant, selection/source version or submission status visible after it
   // changes. Read exactly the original day under the original workspace.
@@ -56,6 +58,7 @@ export default async function ManualOwnEntryPage({ params }: Readonly<{ params: 
     await sameWorkspace();
     return <ManualOwnEntryPanel workDate={workDate} readbackHref={readbackHref} state="submitted"
       review={fresh.review} returnHref={returnHref}
+      actualsHref={sameProof && actuals?.state === 'available' ? actuals.href : undefined}
       revisionHref={revision && revision.pin.workspace === sourcePin && revision.view.workDate === workDate
         ? readbackHref + '/revision' : undefined} />;
   }

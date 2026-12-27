@@ -22,6 +22,13 @@ export const selfVerifiedActualsPorts: SelfVerifiedActualsPorts = {
     const { readOwnCorrectionNavigation } = await import('../../manualRevisionServer');
     return readOwnCorrectionNavigation(workspace, modeVersion, day);
   },
+  async readManualDaily(request) {
+    if (!isAttendanceV2RuntimePermitted()) return null;
+    const db = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return null;
+    const { data, error } = await db.rpc('read_attendance_v2_own_manual_daily_comparison', request);
+    return error || !isAttendanceV2RuntimePermitted() ? null : data;
+  },
   async readMonth(request) {
     if (!isAttendanceV2RuntimePermitted()) return null;
     const db = await createSessionClient();

@@ -26,7 +26,7 @@ const input = {
 const sourcePin = ownManualWorkspacePin({ actorId: actor.id, organizationId, sessionId: actor.sessionId });
 const ownContext = { actorId: actor.id, organizationId, staffId: id('9'), projection: 'current', mode: 'formal', modeVersion: 3, grantVersion: 8 };
 const ownHref = '/app/attendance-v2/me?month=2028-02&sourceDate=2028-02-29';
-let readReply: unknown, submitReply: unknown, contextReply: unknown;
+let readReply: unknown, submitReply: unknown, contextReply: unknown, actualsAdmission: unknown;
 let selectedOrg = organizationId;
 beforeEach(() => {
   vi.resetAllMocks();
@@ -34,6 +34,7 @@ beforeEach(() => {
   readReply = approvedScope;
   selectedOrg = organizationId;
   contextReply = null;
+  actualsAdmission = null;
   submitReply = { status: 'submitted', workDate, receiptId: id('5') };
   mocks.auth.mockResolvedValue(actor);
   mocks.prepareCorrection.mockResolvedValue(null);
@@ -42,7 +43,8 @@ beforeEach(() => {
   }) }) }));
   mocks.client.mockResolvedValue({ rpc: mocks.rpc, from: mocks.from });
   mocks.rpc.mockImplementation(async (name: string) => ({
-    data: name === 'read_attendance_v2_manual_initial_day' ? readReply : name === 'read_attendance_v2_self_context' ? contextReply : submitReply, error: null,
+    data: name === 'read_attendance_v2_manual_initial_day' ? readReply : name === 'read_attendance_v2_self_context' ? contextReply
+      : name === 'read_attendance_v2_self_verified_actuals_admission' ? actualsAdmission : submitReply, error: null,
   }));
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -76,6 +78,19 @@ describe('actual first manual own-day route; only verified-session and RPC trans
     expect(renderToStaticMarkup(await Page(params))).toContain('承認待ちです。提出は記録されていますが、この勤務はまだ承認されていません。');
     expect(readback.props.submitAction).toBeUndefined();
     expect(readback.props.revisionHref).toBeUndefined();
+  });
+
+  it('links the submitted day with repeated own-month admission and no preview of its actuals', async () => {
+    readReply = { status: 'submitted', workDate, decisionState: 'pending' };
+    expect((await Page(params)).props.actualsHref).toBeUndefined();
+    mocks.rpc.mockClear();
+    actualsAdmission = { month: '2028-02', modeVersion: 3, grantVersion: 12 };
+    const page = await Page(params);
+    expect(page.props.actualsHref).toBe('/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29#verified-actuals-selected-title');
+    expect(renderToStaticMarkup(page)).toContain('この日の実働と日超過を確認');
+    expect(mocks.rpc.mock.calls.filter(([name]) => name.includes('actuals') || name.includes('daily_comparison')))
+      .toEqual(Array(2).fill(['read_attendance_v2_self_verified_actuals_admission',
+        { p_organization_id: organizationId, p_period_start: '2028-02-01' }]));
   });
 
   it('links a correction only after its independent authorization on an existing submission', async () => {

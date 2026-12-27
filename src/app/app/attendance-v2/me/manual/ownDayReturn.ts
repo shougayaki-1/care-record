@@ -7,6 +7,8 @@ import { readAttendanceV2SelfContext } from '@/features/attendance-v2/access/sel
 import { readSelfAttendanceActiveWorkspace } from '../readSelfAttendanceWorkspace';
 import { isManualWorkDate } from './manualIntervalInput';
 import { readManualOwnEntry } from './manualOwnEntryWeb';
+import { readSelfVerifiedMonthEntry } from '../actuals/selfVerifiedActualsWeb';
+import { selfVerifiedActualsPorts } from '../actuals/selfVerifiedActualsPorts';
 
 const scope = z.strictObject({ actorId: z.uuid(), organizationId: z.uuid(), sessionId: z.uuid() });
 type Scope = z.infer<typeof scope>;
@@ -45,6 +47,27 @@ type Ports = Pick<typeof defaultPorts, 'permitted' | 'context'> & { workspace: (
 type ReturnEntry = Readonly<{ state: 'unavailable' | 'scope-changed' }> | Readonly<{ state: 'available'; href: string }>;
 const unavailable = { state: 'unavailable' } as const;
 const scopeChanged = { state: 'scope-changed' } as const;
+
+// The manual-submit and correction lanes do not imply #240 view-own.
+// Ask only for month admission here; the selected day is re-read at destination.
+export async function readOwnActualsDayReturn(workDate: string, sourcePin: string,
+  ports: Parameters<typeof readSelfVerifiedMonthEntry>[1] = selfVerifiedActualsPorts): Promise<ReturnEntry> {
+  if (!isManualWorkDate(workDate) || !sourcePin) return unavailable;
+  let lost = false;
+  const month = workDate.slice(0, 7);
+  const admitted = await readSelfVerifiedMonthEntry(month, { ...ports, readWorkspace: async () => {
+    const w = await ports.readWorkspace().catch(() => null);
+    if (!w || ownManualWorkspacePin(w) !== sourcePin) {
+      lost = true;
+      return null;
+    }
+    return w;
+  } });
+  if (lost || !ports.permitted()) return scopeChanged;
+  return admitted ? {
+    state: 'available', href: '/app/attendance-v2/me/actuals?month=' + month + '&date=' + workDate + '#verified-actuals-selected-title',
+  } : unavailable;
+}
 
 /** Navigation is separately admitted, on the exact workspace that admitted
  * the manual/correction case. This reads no month or day business payload.
