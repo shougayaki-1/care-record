@@ -199,6 +199,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const recoveryAlert = useRef<HTMLDivElement>(null);
   const readbackAlert = useRef<HTMLDivElement>(null);
   const [selectingAll, setSelectingAll] = useState(false);
+  const resultCount = useRef<HTMLElement>(null);
+  const resultList = useRef<HTMLDivElement>(null);
+  const resumeReview = useRef<{ start: number; handled: Set<string> } | null>(null);
   const bulkBusy = useRef(false);
   const scopeLifetime = useRef<AbortController | null>(null);
   const resultLifetime = useRef<AbortController | null>(null);
@@ -235,12 +238,41 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     retainErrorUntilSuccess: retainAccessError,
   });
 
+  const pageCount = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
+  const invalidPage = !loading && !loadError && page >= pageCount;
   useEffect(() => {
-    const target = transitionReadback && readbackAlert.current
+    if (invalidPage) {
+      // An update can remove the last page (including a range error after a deletion).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPage(pageCount - 1);
+    }
+  }, [invalidPage, pageCount]);
+
+  useEffect(() => {
+    const alert = transitionReadback && readbackAlert.current
       ? readbackAlert.current : transitionRecovery?.error ? recoveryAlert.current : null;
-    if (!target) return;
+    if (alert || loadError != null) resumeReview.current = null;
+    const resume = resumeReview.current;
+    if (!alert && (!resume || processing || loading || invalidPage || transitionRecovery)) return;
+    resumeReview.current = null;
     const focusIfLost = () => {
-      if (target.isConnected && document.activeElement === document.body) target.focus();
+      if (document.activeElement !== document.body) return;
+      if (alert) {
+        if (alert.isConnected) alert.focus();
+        return;
+      }
+      if (!resume) return;
+      const pending = reports.findIndex((row, index) => index >= resume.start &&
+        row.status === 'pending' && !resume.handled.has(row.id));
+      const index = pending >= 0 ? pending : reports.findIndex(row =>
+        row.status === 'pending' && !resume.handled.has(row.id));
+      // Both responsive layouts render the action. Only the visible one accepts focus.
+      const actions = resultList.current?.querySelectorAll<HTMLElement>(`[data-review-index="${index}"]`);
+      for (const action of Array.from(actions ?? [])) {
+        action.focus();
+        if (document.activeElement === action) return;
+      }
+      resultCount.current?.focus();
     };
     // A fast response can arrive while the confirmation dialog still owns
     // focus. Wait for its portal to leave without stealing another control's focus.
@@ -256,16 +288,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     });
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [transitionReadback, transitionRecovery, loadError]);
-  const pageCount = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
-  const invalidPage = !loading && !loadError && page >= pageCount;
-  useEffect(() => {
-    if (invalidPage) {
-      // An update can remove the last page (including a range error after a deletion).
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPage(pageCount - 1);
-    }
-  }, [invalidPage, pageCount]);
+  }, [transitionReadback, transitionRecovery, loadError, reports, processing, loading, invalidPage]);
 
   const selectedReports = useMemo(() => [...selectedRows].sort((a, b) => a.index - b.index).map(({ report }) => report), [selectedRows]);
   const selected = useMemo(() => selectedReports.map(({ id }) => id), [selectedReports]);
@@ -381,6 +404,11 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       // generation. Only a scope change should suppress that success message.
       if (transitionEntry) updateTransition(transitionEntry, null);
       if (!scope?.aborted) {
+        if (action !== 'delete') {
+          const handled = new Set(selected);
+          const start = reports.findIndex(row => handled.has(row.id));
+          resumeReview.current = { start: Math.max(0, start), handled };
+        }
         setSelectedRows([]);
         showToast({ approve: '一括承認しました', remand: '差し戻しました', delete: '削除しました' }[action]);
       }
@@ -428,7 +456,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       reportId: report.id, draftKey }, requestFilters, isCurrentMonth, isExportView);
     router.push(path);
   };
-  const listRows: RecordListRow[] = reports.map((report) => {
+  const listRows: RecordListRow[] = reports.map((report, index) => {
     const abnormal = isAbnormalReport(report);
     return {
       id: report.id,
@@ -439,7 +467,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       client: report.clients.name,
       helper: getHelperNames(report),
       abnormal,
-      actions: <Button size="small" variant={abnormal ? 'contained' : 'outlined'} color={abnormal ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{abnormal ? '確認・修正' : '詳細'}</Button>,
+      actions: <Button data-review-index={index} size="small" variant={abnormal ? 'contained' : 'outlined'} color={abnormal ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{abnormal ? '確認・修正' : '詳細'}</Button>,
     };
   });
   let headerTitle = "全件表示";
@@ -506,7 +534,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            
            <Box sx={{ p: 2, mb: 2, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
                <Box>
-                   <Typography variant="body1" fontWeight="bold">
+                   <Typography ref={resultCount} tabIndex={-1} variant="body1" fontWeight="bold">
                        {transitionRecovery ? '操作結果の確認待ち' : loadError != null ? '検索結果を表示できません' : selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
                </Box>
@@ -546,15 +574,17 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              </Alert>
            ) : loading || invalidPage ? <CircularProgress /> : (
              <>
-             <RecordListTable
-               rows={listRows}
-               selectedIds={selected}
-               onToggle={handleClick}
-               onSelectAll={handleSelectAllClick}
-               allSelected={total > 0 && selected.length === total && reports.every(({ id }) => selected.includes(id))}
-               selectionDisabled={controlsDisabled}
-               sort={{ order, active: orderBy === 'start_at', onChange: () => { setOrder(order === 'asc' ? 'desc' : 'asc'); setOrderBy('start_at'); } }}
-             />
+             <Box ref={resultList}>
+               <RecordListTable
+                 rows={listRows}
+                 selectedIds={selected}
+                 onToggle={handleClick}
+                 onSelectAll={handleSelectAllClick}
+                 allSelected={total > 0 && selected.length === total && reports.every(({ id }) => selected.includes(id))}
+                 selectionDisabled={controlsDisabled}
+                 sort={{ order, active: orderBy === 'start_at', onChange: () => { setOrder(order === 'asc' ? 'desc' : 'asc'); setOrderBy('start_at'); } }}
+               />
+             </Box>
              {pageCount > 1 && (
                <Stack direction="row" spacing={2} alignItems="center" justifyContent="center" sx={{ mt: 2 }}>
                  <Button variant="outlined" size="small" disabled={controlsDisabled || page === 0} onClick={() => setPage(page - 1)}>前へ</Button>
