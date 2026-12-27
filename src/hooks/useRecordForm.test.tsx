@@ -537,8 +537,8 @@ describe('useRecordForm', () => {
           hook.rerender();
         }
         act(() => hook.result.current.handleClose());
-        expect(testState.router.replace).not.toHaveBeenCalled();
-        expect(testState.router.back).toHaveBeenCalledOnce();
+        expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history');
+        expect(testState.router.back).not.toHaveBeenCalled();
       },
     );
   });
@@ -689,7 +689,8 @@ describe('useRecordForm', () => {
         expect(result.current.answers.note).toBe('未保存の合成入力');
         act(() => result.current.handleClose());
         act(() => result.current.handleDialogDiscard());
-        expect(testState.router.back).toHaveBeenCalledOnce();
+        expect(testState.router.back).not.toHaveBeenCalled();
+        expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record');
         expect(testState.router.push).not.toHaveBeenCalled();
       } else {
         if (choice === 'save') {
@@ -978,8 +979,9 @@ describe('useRecordForm', () => {
         reportId: source === 'new' ? null : 'report-a', shiftId: 'shift-1',
         startAt: source === 'new' ? start : boundary, status: destination === 'close' ? 'draft' : 'pending',
       }));
-      expect(testState.router.replace).not.toHaveBeenCalled();
-      expect(testState.router.back).toHaveBeenCalledTimes(destination === 'close' ? 1 : 0);
+      if (destination === 'close') expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(source === 'new' ? '/app/record' : '/app/history');
+      else expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
       expect(testState.confirm).toHaveBeenCalledTimes(destination === 'close' ? 0 : 1);
       if (destination === 'submit') expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
       else expect(testState.router.push).not.toHaveBeenCalled();
@@ -1039,8 +1041,8 @@ describe('useRecordForm', () => {
       const { result } = await editing();
       act(() => result.current.handleClose());
       act(() => result.current.handleDialogDiscard());
-      expect(testState.router.replace).not.toHaveBeenCalled();
-      expect(testState.router.back).toHaveBeenCalledOnce();
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record');
+      expect(testState.router.back).not.toHaveBeenCalled();
     });
 
     it('retains month input on cancelled submit and failed save before closing', async () => {
@@ -1807,6 +1809,32 @@ describe('useRecordForm', () => {
   // URL (in-app navigation always supplies one via buildRecordPath(), so this
   // path only exists for e.g. a typed URL or bookmark — see
   // src/utils/recordNavigation.ts).
+  it.each([
+    ['/app/history', true, false, 'back'],
+    ['/app/reports', true, true, 'back'],
+    ['/app/reports', true, false, '/app/history'],
+    ['/app/history', false, false, '/app/history'],
+    ['https://other.invalid/app/history', true, true, '/app/reports'],
+    ['/app/record?returnTo=https://other.invalid', true, false, '/app/history'],
+  ] as const)('closes from %s (same document %s, reports %s) to %s', async (path, sameDocument, reports, destination) => {
+    const source = { id: 'detail', key: 'current', index: 1, sameDocument: true,
+      url: location.origin + '/app/record/client-1?' + testState.search };
+    vi.stubGlobal('navigation', { currentEntry: source, entries: () => [
+      { index: 0, sameDocument, url: new URL(path, location.origin).href }, source,
+    ] });
+    try {
+      testState.workspace.currentOrg.effectivePermissions = { management: { reports } };
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(testState.requestedReports).toContain('report-a'));
+      await act(async () => { testState.reports.get('report-a')?.resolve(report('report-a', '2026-07-19T09:00:00.000Z')); });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.handleClose());
+      expect(testState.router.back).toHaveBeenCalledTimes(destination === 'back' ? 1 : 0);
+      if (destination === 'back') expect(testState.router.replace).not.toHaveBeenCalled();
+      else expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(destination);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('normalizes the URL with a draftKey when one is missing', () => {
     testState.search = 'reportId=report-a';
     renderHook(() => useRecordForm());
@@ -1834,7 +1862,7 @@ describe('useRecordForm', () => {
     expect(vi.mocked(saveReport).mock.calls[1][0].idempotencyKey).toBe(key);
     await act(async () => { response.resolve({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } }); await retry; });
     expect(result.current.openCloseDialog).toBe(false); expect(result.current.submitting).toBe(false); expect(result.current.isDirty).toBe(false);
-    expect(testState.router.back).toHaveBeenCalledOnce(); expect(testState.showToast).toHaveBeenLastCalledWith('下書きを保存しました', 'success');
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history'); expect(testState.showToast).toHaveBeenLastCalledWith('下書きを保存しました', 'success');
   });
   it.each(['VERSION_CONFLICT', 'SESSION_EXPIRED'])('keeps normal record input and its retry key on %s', async code => {
     const { result } = renderHook(() => useRecordForm());
@@ -1974,6 +2002,25 @@ describe('useRecordForm', () => {
     await act(async () => { await result.current[handler](); });
     expect(transitionReports).toHaveBeenLastCalledWith('organization-1', ['report-a'], handler === 'handleApprove' ? 'approve' : 'remand');
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
+  });
+
+  it('closes to the same scoped statistics month without relying on browser history', async () => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+    const reportId = '00000000-0000-4000-8000-000000000101';
+    const draftKey = '00000000-0000-4000-8000-000000000102';
+    const clientId = '00000000-0000-4000-8000-000000000103';
+    testState.clientId = clientId;
+    testState.search = `reportId=${reportId}&draftKey=${draftKey}`;
+    testState.reports.set(reportId, deferred());
+    const origin = { organizationId: 'organization-1', userId: 'user-1', clientId, reportId, draftKey };
+    expect(rememberStatisticsRecordReturn(origin, '2026-07')).toBe(true);
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get(reportId)!.resolve(report(reportId, '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.handleClose());
+    expect(testState.router.back).not.toHaveBeenCalled();
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/app\/statistics\?recordReturn=[\da-f-]+$/i));
+    expect(transitionReports).not.toHaveBeenCalled();
   });
 
   it.each(['handleApprove', 'handleRemand'] as const)('returns to the originating statistics month only after successful %s', async handler => {

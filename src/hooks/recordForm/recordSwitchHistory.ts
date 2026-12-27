@@ -29,3 +29,21 @@ export function returnToRecordEntry(id: string | undefined, clientId: string, dr
   const previous = recordEntry(navigation.entries()[current.index - 1], clientId, target);
   if (previous?.id === id) return navigation.traverseTo(previous.key).finished;
 }
+
+// A browser Back is safe only for a known in-app predecessor of this draft.
+// Do not follow a referrer, an arbitrary return URL, or a cross-document entry.
+export function hasRecordListPredecessor(clientId: string, draftKey: string, reports: boolean): boolean {
+  try {
+    const navigation = (window as Window & { navigation?: RecordNavigation }).navigation;
+    const current = recordEntry(navigation?.currentEntry, clientId, draftKey);
+    if (!navigation || !current || current.index < 1) return false;
+    const previous = navigation.entries()[current.index - 1];
+    if (!previous?.sameDocument || !previous.url || previous.index !== current.index - 1) return false;
+    const url = new URL(previous.url);
+    if (url.origin !== window.location.origin || url.search || url.hash) return false;
+    return ['/app', '/app/history', '/app/record', '/app/shifts/my'].includes(url.pathname) ||
+      (reports && ['/app/reports', '/app/statistics', '/app/reports/deletion-requests'].includes(url.pathname));
+  } catch {
+    return false;
+  }
+}

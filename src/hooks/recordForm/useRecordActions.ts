@@ -13,6 +13,7 @@ import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { readTransitionReceipt, transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { hasRecordListPredecessor } from './recordSwitchHistory';
 import { monthPartPath, reportMonthPart } from './recordMonthPart';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
@@ -70,6 +71,17 @@ export function useRecordActions({
     serviceTime, travelTime, travelExpenses, hasAiDraftSource, selectableStaffs, template, isSpanningMonth, selectedPart, originalShiftTimes,
   } = form;
 
+  const returnToRecords = useCallback(() => {
+    const reports = currentOrg?.effectivePermissions?.management?.reports === true;
+    if (reports && currentOrg && currentReportId && userId) {
+      const scope = { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey };
+      const origin = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope);
+      if (origin) { router.replace(origin); return; }
+    }
+    if (hasRecordListPredecessor(clientId, draftKey, reports)) { router.back(); return; }
+    router.replace(!currentReportId ? '/app/record' : reports ? '/app/reports' : '/app/history');
+  }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
+
   const handleDeleteReport = useCallback(async () => {
     if (externalPending.current) return;
     if (currentStatus === 'approved') { showToast('承認済みの記録は削除できません', 'error'); return; }
@@ -80,8 +92,8 @@ export function useRecordActions({
       confirm: () => confirm({ title: '記録の削除', message: '本当に削除しますか？', confirmText: '削除する', confirmColor: 'error' }),
       successMessage: '削除しました', errorMessage: '削除に失敗しました。もう一度操作してください。',
     });
-    if (outcome.ok) router.back();
-  }, [confirm, currentOrg, currentReportId, currentStatus, router, run, showToast, externalPending]);
+    if (outcome.ok) returnToRecords();
+  }, [confirm, currentOrg, currentReportId, currentStatus, returnToRecords, run, showToast, externalPending]);
 
   const getTravelExpense = useCallback((staffId: string): TravelExpense => {
     const configured = travelExpenses[staffId];
@@ -169,7 +181,7 @@ export function useRecordActions({
       // On exit the caller owns the only navigation. Reopening the saved
       // portion here would race the close dialog's back or the list push.
       const monthShift = isSpanningMonth && originalShiftTimes && !segmentId && !selectedSegmentId ? shiftId : null;
-      if ((monthShift || shiftReturnPath || menuTarget.current) && feedback.leaving) return true;
+      if (feedback.leaving) return true;
 
       if (currentReportId && targetReportId === currentReportId && monthShift && originalShiftTimes) {
           const part = reportMonthPart(originalShiftTimes, payload.startAt);
@@ -315,8 +327,8 @@ export function useRecordActions({
     menuTarget.current = null;
     if (target) { router.push(target); return; }
     if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
-    else router.back();
-  }, [router, shiftReturnPath]);
+    else returnToRecords();
+  }, [router, shiftReturnPath, returnToRecords]);
   const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else leaveForm(); }, [imageSubmitting, isDirty, isRunning, leaveForm, applyUi, externalPending]);
   const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); leaveForm(); }, [isRunning, leaveForm, applyUi]);
   const handleDialogSaveDraft = useCallback(async () => {
