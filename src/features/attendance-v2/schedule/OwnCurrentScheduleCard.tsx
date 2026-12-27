@@ -11,9 +11,10 @@ const calendarDay = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', weekday: 'short',
 });
 
-function ShiftGroup({ title, cancelled, days }: Readonly<{
+function ShiftGroup({ title, cancelled, days, hideLinks }: Readonly<{
   title: string;
   cancelled?: boolean;
+  hideLinks?: boolean;
   days: readonly OwnScheduleDay[];
 }>) {
   if (days.length === 0) return null;
@@ -33,14 +34,14 @@ function ShiftGroup({ title, cancelled, days }: Readonly<{
                 </Typography>
               ))}
             </Stack>
-            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+            {!hideLinks && <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
               <AppButton variant="text" sx={{ minHeight: 44 }}
                 href={`/app/attendance-v2/me/confirmed-schedule?month=${day.dateJst.slice(0, 7)}&date=${day.dateJst}#schedule-${day.dateJst}`}
                 aria-label={`この日の確定予定（${day.dateJst}・${title}）`}>この日の確定予定</AppButton>
               <AppButton variant="text" sx={{ minHeight: 44 }}
                 href={`/app/attendance-v2/me/actuals?month=${day.dateJst.slice(0, 7)}&date=${day.dateJst}`}
                 aria-label={`この日の実働（${day.dateJst}・${title}）`}>この日の実働</AppButton>
-            </Stack>
+            </Stack>}
           </Box>
         ))}
       </Stack>
@@ -48,8 +49,21 @@ function ShiftGroup({ title, cancelled, days }: Readonly<{
   );
 }
 
-export function OwnCurrentScheduleCard({ view }: Readonly<{ view: OwnCurrentScheduleWindow }>) {
-  const days = view.status === 'unavailable' ? null : projectOwnVisibleScheduleDays(view);
+function visibleDays(view: OwnCurrentScheduleWindow, date?: string) {
+  if (view.status === 'unavailable') return null;
+  if (!date) return projectOwnVisibleScheduleDays(view);
+  // Compare half-open intervals at the wire's microsecond precision, including overnight shifts.
+  const midnight = Date.parse(date + 'T00:00:00+09:00');
+  const boundary = (ms: number) => new Date(ms).toISOString().replace('.000Z', '.000000Z');
+  const start = boundary(midnight);
+  const end = boundary(midnight + 86_400_000);
+  return projectOwnVisibleScheduleDays({
+    ...view, segments: view.segments.filter(segment => segment.startAt < end && segment.endAt > start),
+  });
+}
+
+export function OwnCurrentScheduleCard({ view, date }: Readonly<{ view: OwnCurrentScheduleWindow; date?: string }>) {
+  const days = visibleDays(view, date);
   return (
     <SectionCard role="region" aria-label="現時点の勤務予定">
       <Typography component="h2" variant="h6">現時点の勤務予定</Typography>
@@ -59,14 +73,17 @@ export function OwnCurrentScheduleCard({ view }: Readonly<{ view: OwnCurrentSche
       <Typography variant="body2" color="text.secondary">
         月をまたぐ予定は選んだ月内の区間だけ表示します。予定から実働や所定時間を計算しません。
       </Typography>
+      {date && <Typography component="p" variant="subtitle1">
+        <time dateTime={date}>{date}</time> に重なる予定・取消のみを開始日別に表示しています。
+      </Typography>}
       {!days ? (
         <EmptyState title="予定を表示できません" description="表示に必要な情報を確認できませんでした。" />
       ) : days.current.length === 0 && days.cancelled.length === 0 ? (
         <EmptyState title="表示できる予定はありません" description="勤務や予定が存在しないことを示すものではありません。" />
       ) : (
         <>
-          <ShiftGroup title="現行の予定" days={days.current} />
-          <ShiftGroup title="取消済み" cancelled days={days.cancelled} />
+          <ShiftGroup title="現行の予定" days={days.current} hideLinks={!!date} />
+          <ShiftGroup title="取消済み" cancelled days={days.cancelled} hideLinks={!!date} />
         </>
       )}
     </SectionCard>

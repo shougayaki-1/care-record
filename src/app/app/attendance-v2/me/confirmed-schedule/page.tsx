@@ -46,7 +46,7 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
       </Stack>}
       {!date && selected.dates.length === 0 && <Alert severity="info" role="status">この月の勤務予定に確定版は未登録です。「予定なし」の確定とは異なります。</Alert>}
       {changed.length > 0 && <Stack spacing={1} component="nav" aria-label="最初の確定版から変更のある日">
-        <Typography variant="subtitle1">最初の確定版から変更のある日（{changed.length}日）</Typography>
+        <Typography component="p" variant="subtitle1">最初の確定版から変更のある日（{changed.length}日）</Typography>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
           {changed.map(({ day }) => <AppButton key={day} variant="outlined" intent="secondary"
             href={`#schedule-${day}`} aria-label={`${labelDay(day)}の変更を確認`} sx={{ minHeight: 44 }}>
@@ -83,6 +83,11 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
               確定 <time dateTime={d.original.confirmedAt}>{dt.format(new Date(d.original.confirmedAt))}</time>
             </Typography>
           </>}
+          <AppButton variant="outlined" href={`/app/attendance-v2/current-schedule?month=${selected.month}&date=${d.day}`}
+            aria-label={`この日の現在の勤務予定を確認（${labelDay(d.day)}）`}
+            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+            この日の現在の勤務予定を確認
+          </AppButton>
           <AppButton variant="outlined" href={`/app/attendance-v2/me/actuals?month=${selected.month}&date=${d.day}`}
             aria-label={`この日の実働の内訳を確認（${labelDay(d.day)}）`}
             aria-describedby="confirmed-schedule-actuals-guidance"

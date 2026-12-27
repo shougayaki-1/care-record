@@ -61,3 +61,33 @@ describe('real page components for the schedule round trip', () => {
     expect(mocks.readCurrentPlan).not.toHaveBeenCalled();
   });
 });
+
+it('shows overlapping plans and cancellations with the same-day return links and a way back to the month', async () => {
+  mocks.readCurrentPlan.mockResolvedValueOnce({
+    status: 'visible-current-plan', month: june, segments: [
+      { status: 'current-plan', startAt: '2026-06-02T11:00:00.000000Z', endAt: '2026-06-02T15:00:00.000000Z' },
+      { status: 'current-plan', startAt: '2026-06-02T14:00:00.000000Z', endAt: '2026-06-02T15:00:00.000001Z' },
+      { status: 'cancelled', startAt: '2026-06-03T09:00:00.000000Z', endAt: '2026-06-03T11:00:00.000000Z' },
+      { status: 'current-plan', startAt: '2026-06-03T15:00:00.000000Z', endAt: '2026-06-03T16:00:00.000000Z' },
+    ],
+  });
+  const schedule = render(await OwnCurrentSchedulePage({ searchParams: Promise.resolve({ month: june, date: '2026-06-03' }) }));
+  expect(schedule).not.toContain('2026-06-02T11:00');
+  expect(schedule).not.toContain('2026-06-03T15:00');
+  expect(schedule).toContain('2026-06-02T15:00:00.000001Z');
+  expect(schedule).toContain('2026-06-03T09:00');
+  expect(schedule).toContain('取消済み');
+  expect(schedule).toContain('href="/app/attendance-v2/me/confirmed-schedule?month=2026-06&amp;date=2026-06-03#schedule-2026-06-03"');
+  expect(schedule).toContain('href="/app/attendance-v2/me/actuals?month=2026-06&amp;date=2026-06-03"');
+  expect(schedule).toContain('href="/app/attendance-v2/current-schedule?month=2026-06"');
+  expect(mocks.readCurrentPlan).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { month: june, date: '2026-06-31' }, { month: june, date: '2026-07-01' },
+  { date: '2026-06-02' }, { month: june, date: ['2026-06-02'] },
+])('rejects invalid day selections before reading plans: %j', async search => {
+  await expect(OwnCurrentSchedulePage({ searchParams: Promise.resolve(search) })).rejects.toThrow('synthetic denied');
+  expect(mocks.readWorkspace).not.toHaveBeenCalled();
+  expect(mocks.readCurrentPlan).not.toHaveBeenCalled();
+});

@@ -46,3 +46,14 @@ export const AcrossMonthBoundaries: Story = {
     { status: 'current-plan', startAt: '2028-02-29T13:00:00.000000Z', endAt: '2028-02-29T15:00:00.000000Z' },
   ] } },
 };
+
+export const DayFromConfirmedSchedule: Story = {
+  args: { ...PlannedAndCancelled.args, date: '2028-02-29' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('2028-02-29')).toBeVisible();
+    await expect(canvas.getByRole('region', { name: '現行の予定' })).toBeVisible();
+    await expect(canvas.getByRole('region', { name: '取消済み' })).toBeVisible();
+    await expect(canvas.queryByRole('link')).toBeNull();
+  },
+};

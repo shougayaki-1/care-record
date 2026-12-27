@@ -44,6 +44,7 @@ describe('employee confirmed schedules page', () => {
     expect(html).not.toContain('合計時間');
     expect(html).toContain('href="/app/attendance-v2/me/actuals?month=2026-06"');
     expect(html).toContain('href="/app/attendance-v2/current-schedule?month=2026-06"');
+    expect(html).toContain('href="/app/attendance-v2/current-schedule?month=2026-06&amp;date=2026-06-24"');
   });
   it('uses only the admitted dates and drops day links when the next month has no confirmed version', async () => {
     const latest = {
