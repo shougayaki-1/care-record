@@ -34,7 +34,9 @@ export function closeNavigation(caseId:string,view:CloseCaseView,query:CloseNavi
   const context=closeReturnQuery(query,knownMonth);
   const detail=root+'/approved-month/'+caseId;
   const reviewDay=review?.day;
-  const reviewQuery=reviewDay?new URLSearchParams({month:reviewDay.slice(0,7),workDate:reviewDay}).toString():undefined;
+  const reviewQuery=reviewDay?new URLSearchParams({month:reviewDay.slice(0,7),workDate:reviewDay,closing:caseId}):undefined;
+  const closingAfter=new URLSearchParams(context).get('after');
+  if(closingAfter)reviewQuery?.set('closingAfter',closingAfter);
   const missingDay=requestedMissingDay(view,query);
   return {
     readbackHref:detail+context,

@@ -40,6 +40,19 @@ const ports: CloseCasePorts = {
   },
 };
 
+// A day in the review queue identifies neither the worker nor a closing grant.
+// Only the exact currently admitted ticket can offer a route back.
+export async function readClosingReturn(caseId:string, day:string, after?:string) {
+  const prepared=await prepareCloseCase('month',caseId,ports);
+  if(!prepared || !isAttendanceV2RuntimePermitted())return null;
+  const {view,pin}=prepared;
+  const query={month:day.slice(0,7),after,checkDay:day};
+  if(!requestedMissingDay(view,query))return null;
+  const navigation=closeNavigation(caseId,view,query,pin.expectedWorkspace,null,null,undefined);
+  const href=navigation.missingDayLinks?.[day];
+  return href?{href,workspace:pin.expectedWorkspace}:null;
+}
+
 export async function renderCloseCase(lane: CloseLane, caseId: string, query:CloseNavigationQuery={}) {
   const prepared = await prepareCloseCase(lane, caseId, ports);
   if (!prepared || !isAttendanceV2RuntimePermitted()) notFound();

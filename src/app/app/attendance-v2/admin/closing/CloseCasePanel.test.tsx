@@ -99,7 +99,7 @@ describe('monthly unresolved days', () => {
       '/app/attendance-v2/admin/closing/approved-month/' + caseId + '?month=2026-06&after=' + after + '&checkDay=2026-06-01#closing-day-review');
     expect(screen.getByText(/初回提出 0件、訂正 0件/).textContent).toContain('非勤務や確認済みとはみなしません');
     expect(screen.getByRole('link', { name: 'この日の担当審査を開く' }).getAttribute('href'))
-      .toBe('/app/attendance-v2/initial-reviews/workbench?month=2026-06&workDate=2026-06-04');
+      .toBe('/app/attendance-v2/initial-reviews/workbench?month=2026-06&workDate=2026-06-04&closing='+caseId+'&closingAfter='+after);
     expect(screen.queryByLabelText(/現在のパスワード/)).toBeNull();
     expect(action).not.toHaveBeenCalled();
   });

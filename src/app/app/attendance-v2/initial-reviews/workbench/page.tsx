@@ -4,7 +4,7 @@ import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, Section
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { pendingReviewPath, readPendingReviewWorkbench } from './pendingReviewWeb';
-import { pendingReviewPorts } from './pendingReviewPorts';
+import { reviewContext } from './reviewContext';
 import { INITIAL_REVIEW_PATH } from '../reviewPresentation';
 import { reviewReturnQuery } from './reviewReturn';
 
@@ -13,6 +13,7 @@ export const metadata:Metadata={robots:{index:false,follow:false},referrer:'no-r
 export default async function InitialPendingWorkbench({searchParams}:Readonly<{
   searchParams:Promise<{month?:string|string[];workDate?:string|string[];after?:string|string[]}>;
 }>){
+  const {ports:pendingReviewPorts,closing}=await reviewContext(await searchParams);
   if(!isAttendanceV2RuntimePermitted())notFound();
   const {month,workDate,after}=await searchParams;
   const state=await readPendingReviewWorkbench(pendingReviewPorts,{month,workDate,after});
@@ -22,6 +23,10 @@ export default async function InitialPendingWorkbench({searchParams}:Readonly<{
   const returnQuery=reviewReturnQuery(query);
   return <PageLayout><InnerPageHeader title="本人提出・訂正の担当案件" titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
+      {found&&closing&&query.workDate===closing.day&&
+        <AppButton href={closing.href} variant="outlined" sx={{minHeight:44}}>
+          {closing.day} の確認元の月締めに戻る
+        </AppButton>}
       <Typography>現在の専用権限で審査できる勤務を、初回提出と訂正に分けて確認します。承認・差戻しは各確認画面で行います。</Typography>
       <Stack component="form" action={pendingReviewPath} method="get" spacing={1.5}>
         <AppTextField name="month" type="month" label="対象月（日本時間）" required defaultValue={query.month}

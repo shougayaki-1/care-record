@@ -17,7 +17,7 @@ vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCand
 vi.mock('../../initial-reviews/workbench/pendingReviewPorts',()=>({pendingReviewPorts:{readWorkspace:mocks.workspace,permitted:mocks.enabled}}));
 vi.mock('../../initial-reviews/workbench/pendingReviewWeb',()=>({readPendingReviewPage:mocks.page}));
 vi.mock('../identity/additional/additionalIdentityWeb',()=>({pinWorkspace:(w:{scope:string})=>w.scope}));
-import { renderCloseCase } from './closeCasesRoute';
+import { readClosingReturn, renderCloseCase } from './closeCasesRoute';
 const caseId='00000000-0000-4000-8000-000000000001',month='2026-06',day='2026-06-03';
 const source={pin:{expectedWorkspace:'same',expectedTicket:'current'},view:{status:'finalized'}};
 const receipt={workspace:'same',deadline:Date.now()+100000,view:{periodStart:month+'-01',periodEndExclusive:'2026-07-01'}};
@@ -105,4 +105,19 @@ it('does not reuse the password form across fresh tickets for the same close cas
   expect(second.props.action).toBeTypeOf('function');
   expect(first.key).not.toBe(second.key);
   expect(mocks.confirm).not.toHaveBeenCalled();
+});
+
+it('admits only a day still missing from the exact month ticket for the review return',async()=>{
+  const after='00000000-0000-4000-8000-000000000002';
+  mocks.prepare.mockResolvedValue({...source,view:incomplete});
+  expect(await readClosingReturn(caseId,day,after)).toEqual({workspace:'same',
+    href:'/app/attendance-v2/admin/closing/approved-month/'+caseId+'?month='+month+'&after='+after+'&checkDay='+day+'#closing-day-review'});
+  expect(mocks.prepare).toHaveBeenCalledWith('month',caseId,expect.anything());
+  expect(await readClosingReturn(caseId,'2026-06-04')).toBeNull();
+  mocks.prepare.mockResolvedValue(source);
+  expect(await readClosingReturn(caseId,day)).toBeNull();
+  mocks.prepare.mockResolvedValue(null);
+  expect(await readClosingReturn(caseId,day)).toBeNull();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.page).not.toHaveBeenCalled();
 });
