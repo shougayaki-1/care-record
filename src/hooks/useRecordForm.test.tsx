@@ -431,6 +431,116 @@ describe('useRecordForm', () => {
     expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reportId: null, expectedVersion: 0, shiftId: 'shift-1', segmentId: 'segment-1' }));
   });
 
+  describe('shift management after saving a new draft in place', () => {
+    async function saveAndReopen(change = '') {
+      const start = '2026-10-22T01:00:00Z';
+      const times = { start_at: start, end_at: '2026-10-22T02:00:00Z' };
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search = 'shiftId=shift-1&segmentId=seg&draftKey=test-draft&shiftTab=byClient&calendarMonth=2026-10';
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        ...times, client_id: 'client-1', shift_staffs: [], shift_segments: [{ ...times, id: 'seg', shift_segment_staffs: [] }],
+      }, error: null }));
+      const hook = renderHook(() => useRecordForm());
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        success: true, reportId: 'report-a', revisionId: 'revision', version: 1, replayed: false,
+      } });
+      await act(async () => { await hook.result.current.handleDraftSave(); });
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?reportId=report-a&draftKey=test-draft');
+      testState.search = 'reportId=report-a&draftKey=test-draft';
+      if (change === 'draft key') testState.search = 'reportId=report-a&draftKey=other';
+      if (change === 'user') testState.workspace.userId = 'user-2';
+      if (change === 'organization') testState.workspace.currentOrg.id = 'organization-2';
+      const row = report('report-a', start);
+      testState.tableResults.set('report_actual_staffs', Promise.resolve({
+        data: [{ staff_id: 'staff', staff_role_id: null, staff: { name: 'Staff' } }], error: null,
+      }));
+      testState.reports.get('report-a')!.resolve({ ...row, data: {
+        ...row.data, shift_id: change === 'shift' ? 'other' : 'shift-1', segment_id: change === 'segment' ? 'other' : 'seg',
+        status: change === 'pending' || change === 'approved' ? change : 'draft',
+      } });
+      testState.router.replace.mockClear();
+      hook.rerender();
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      expect(auditReportView).toHaveBeenCalledOnce();
+      return hook;
+    }
+
+    it.each(['close', 'submit'])('returns only after audited draft readback and %s', async action => {
+      const { result } = await saveAndReopen();
+      if (action === 'submit') {
+        act(() => {
+          result.current.setServiceTime('1');
+          result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
+        });
+        testState.confirm.mockResolvedValueOnce(true);
+        vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+          success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false,
+        } });
+        await act(async () => result.current.handleSubmit());
+        expect(saveReport).toHaveBeenLastCalledWith(expect.objectContaining({
+          reportId: 'report-a', segmentId: 'seg', expectedVersion: 1, status: 'pending',
+        }));
+      } else act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/shifts/manage?shiftTab=byClient&calendarMonth=2026-10');
+      expect(testState.router.back).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate to management after access is lost during submit', async () => {
+      const { result, rerender } = await saveAndReopen();
+      act(() => {
+        result.current.setServiceTime('1');
+        result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
+      });
+      const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+      testState.confirm.mockResolvedValueOnce(true);
+      vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+      let submission!: Promise<void>;
+      await act(async () => { submission = result.current.handleSubmit(); });
+      expect(saveReport).toHaveBeenCalledTimes(2);
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'assigned' } };
+      rerender();
+      await act(async () => {
+        saved.resolve({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } });
+        await submission;
+      });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
+    });
+
+    it.each([['pending', 'handleApprove'], ['approved', 'handleRemand']] as const)(
+      'keeps the normal destination when the reopened record changed to %s', async (status, handler) => {
+        const { result } = await saveAndReopen(status);
+        testState.confirm.mockResolvedValueOnce(true);
+        vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+        await act(async () => { await result.current[handler](); });
+        expect(testState.router.replace).not.toHaveBeenCalled();
+        expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
+      },
+    );
+
+    it.each(['shift', 'segment', 'draft key', 'user', 'organization', 'pending', 'revocation', 'remount'])(
+      'does not carry a saved return across %s', async change => {
+        let hook = await saveAndReopen(change);
+        if (change === 'remount') {
+          hook.unmount();
+          hook = renderHook(() => useRecordForm());
+          await waitFor(() => expect(hook.result.current.loading).toBe(false));
+        }
+        if (change === 'revocation') {
+          testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'assigned' } };
+          hook.rerender();
+          testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+          hook.rerender();
+        }
+        act(() => hook.result.current.handleClose());
+        expect(testState.router.replace).not.toHaveBeenCalled();
+        expect(testState.router.back).toHaveBeenCalledOnce();
+      },
+    );
+  });
+
   it.each(['organization changed', 'lookup failed'] as const)('rechecks the canonical route when the %s', async reason => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {
@@ -775,6 +885,23 @@ describe('useRecordForm', () => {
       expect(testState.confirm).toHaveBeenCalledTimes(destination === 'close' ? 0 : 1);
       if (destination === 'submit') expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
       else expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('keeps the original calendar month after a saved month portion is reopened', async () => {
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search += '&shiftTab=byStaff&month=2026-12&calendarMonth=2026-10';
+      const { result, rerender } = await editing();
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        success: true, reportId: 'report-a', revisionId: 'revision', version: 1, replayed: false,
+      } });
+      await act(async () => { await result.current.handleDraftSave(); });
+      const saved = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ ...saved, data: { ...saved.data, shift_id: 'shift-1' } });
+      expect(handOff(rerender).toString()).toBe('reportId=report-a&shiftId=shift-1&draftKey=test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.isSpanningMonth).toBe(true);
+      act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenLastCalledWith('/app/shifts/manage?shiftTab=byStaff&month=2026-12&calendarMonth=2026-10');
     });
 
     it('keeps only the authorized display context when switching to a new month portion', async () => {

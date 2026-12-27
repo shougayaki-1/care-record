@@ -539,11 +539,38 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     retryImages();
   }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
 
+  // A new draft is reopened at its canonical report URL for e.g. image attachments.
+  // Keep its origin only in this mounted form, never in a report URL or storage.
+  const [savedShift, setSavedShift] = useState<{
+    scope: string; source: string; reportId: string; shiftId: string; segmentId: string | null; query: string;
+  } | null>(null);
+  const onNewDraftSaved = (reportId: string) => {
+    if (!shiftQuery || !shiftId || !userId || !currentOrg || currentReportId) return;
+    setSavedShift({ scope: transitionScope, source: recordScopeKey, reportId, shiftId, segmentId: selectedSegmentId, query: shiftQuery });
+  };
+  let returnQuery = shiftQuery;
+  if (savedShift) {
+    const source = savedShift.source === recordScopeKey && shiftQuery === savedShift.query;
+    const destination = paramReportId === savedShift.reportId && searchParams.getAll('reportId').length === 1
+      && searchParams.getAll('draftKey').length === 1
+      && (!searchParams.has('shiftId') || (searchParams.getAll('shiftId').length === 1 && shiftId === savedShift.shiftId));
+    const matchesRead = readyLoad?.scope === recordScopeKey && readyLoad.reportId === savedShift.reportId
+      && currentReportId === savedShift.reportId && currentStatus === 'draft'
+      && readyLoad.shiftId === savedShift.shiftId && selectedSegmentId === savedShift.segmentId;
+    if (savedShift.scope !== transitionScope || wsLoading || currentOrg?.effectivePermissions.shifts?.view !== 'all'
+        || loadError || transitionBlocked || (!source && (!destination || (!loading && !matchesRead)))) {
+      setSavedShift(null);
+    } else if (destination && !loading && matchesRead) {
+      returnQuery = savedShift.query;
+    }
+  }
+
   const {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
-    shiftReturnPath: shiftQuery ? `/app/shifts/manage?${shiftQuery}` : undefined,
+    shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : undefined,
+    onNewDraftSaved,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
