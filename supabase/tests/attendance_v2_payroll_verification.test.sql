@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(47);
+select plan(55);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -211,6 +211,38 @@ select ok(not exists(select 1 from (values
  ('{"additionalWeeklySeconds":28801}'),('{"over60Seconds":7201}')
  ) variants(patch) where pg_temp.v2_export(pg_temp.v2_snapshot((pg_temp.t03_snapshot()->'amount')||patch)) is not null),
  'absent, negative or inconsistent durations are not zero-filled');
+
+-- #640. No caller-selected missing predecessor is an initial result.
+-- A real issued chain is tested by the read-only populated regression.
+select is(private.attendance_v2_verification_ancestors(null),array[]::uuid[],'initial case has no prior exemptions');
+select is(private.attendance_v2_verification_ancestors(gen_random_uuid()),null::uuid[],'missing predecessor fails closed');
+select is(private.attendance_v2_verification_reserved(gen_random_uuid(),gen_random_uuid(),'2026-12-01','2027-01-01',
+ clock_timestamp(),null,gen_random_uuid()),true,'unknown predecessor cannot bypass the reservation');
+select is(private.attendance_v2_verification_material_pins(gen_random_uuid(),gen_random_uuid()),null::jsonb,
+ 'no history material proof without both explicit receipts');
+select is(private.attendance_v2_verification_lineage(null::private.attendance_v2_payroll_ordinary_value_offers,gen_random_uuid()),
+ null::jsonb,'a missing verification cannot be treated as an unissued replacement');
+select is(private.attendance_v2_verification_issued_step(null::private.attendance_v2_payroll_verifications,
+ null::private.attendance_v2_payroll_ordinary_value_offers,pg_temp.t03_snapshot(),gen_random_uuid(),clock_timestamp()),
+ false,'a calculation alone is never a verified historical issuance');
+create function pg_temp.issued_delta(prior_id uuid,final_id uuid,prior_seconds int,prior_yen int,seconds int,yen int)
+returns jsonb language sql as $$
+ select private.attendance_v2_verification_output(jsonb_build_object(
+   'template','ordinary-adjustment-nonpayment-v1','lineage',jsonb_build_object('kind','adjustment',
+   'priorSeconds',prior_seconds,'priorGrossYen',prior_yen,'priorRecordId',prior_id,'priorIssuanceId',gen_random_uuid()),
+   'amount',jsonb_build_object('workedSeconds',seconds,'grossYen',yen)),final_id)->'document'
+$$;
+with finals as (select gen_random_uuid() a,gen_random_uuid() b,gen_random_uuid() c),
+deltas as (select a,b,c,pg_temp.issued_delta(a,b,36000,17800,32400,15800) first_row,
+ pg_temp.issued_delta(b,c,32400,15800,34200,16800) second_row from finals)
+select ok(first_row->'revisedRecordId'=second_row->'priorRecordId' and second_row=jsonb_build_object(
+ 'documentKind','ordinary-adjustment-nonpayment-v1','priorRecordId',b,'revisedRecordId',c,
+ 'workedSecondsDifference',1800,'grossYenDifference',1000)
+ and 17800+(first_row->>'grossYenDifference')::int+(second_row->>'grossYenDifference')::int=16800
+ and 36000+(first_row->>'workedSecondsDifference')::int+(second_row->>'workedSecondsDifference')::int=34200,
+ 'only adjacent signed differences reconcile to the latest gross, with no gross column') from deltas;
+select is(pg_temp.issued_delta('a0000000-0000-4000-8000-000000000007','a0000000-0000-4000-8000-000000000007',
+ 32400,15800,34200,16800),null::jsonb,'the same final record cannot be both sides of a second adjustment');
 
 -- 560. The empty-db boundary exercises the real transaction lock. It
 -- conveys no payroll authority. The populated concurrent test separately

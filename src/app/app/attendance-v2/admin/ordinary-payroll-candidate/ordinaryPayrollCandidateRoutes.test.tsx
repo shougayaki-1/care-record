@@ -113,6 +113,8 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(html).not.toContain(card.workerLabel);
     expect(html).toContain('算定根拠を確認する');
     expect(html).toContain('訂正前後の差額だけを出力');
+    expect(html).toContain('直前の確定明細を基準');
+    expect(html).toContain('過去の差額は加算しません');
     expect(html).toContain('-1,600');
     expect(html).toContain('type="password"');
     for(const hidden of ['synthetic-internal-pin',current.workspace,'検証用CSVを発行する','発行済みの検証用CSVを取得する'])

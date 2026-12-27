@@ -506,6 +506,28 @@ describe('independent payroll source verification, synthetic server boundary', (
       expect(verificationCsv(card('retrieve'),invalid)).toBeNull();
     }
   });
+  it('keeps the second adjustment relative to the immediately preceding final record on review and download',async()=>{
+    // Synthetic gross records G0=13,540, G1=19,540, G2=17,540.
+    // The first adjustment was +6,000. Only G2-G1 belongs in the new output.
+    const pending=handler({...card(),kind:'adjustment',
+      previous:{workedSeconds:39600,grossYen:19540,changedDay:periodStart}});
+    expect((await pending.web.read(caseId))?.action.correction).toEqual({
+      changedDay:periodStart,secondsDifference:-3600,yenDifference:-2000,
+    });
+    const document={documentKind:'ordinary-adjustment-nonpayment-v1',priorRecordId:reviewId,revisedRecordId:requestId,
+      workedSecondsDifference:-3600,grossYenDifference:-2000};
+    const row=[document.documentKind,reviewId,requestId,-3600,-2000].join(',');
+    const current={...card('retrieve'),kind:'adjustment' as const,outputPin:createHash('sha256').update(row).digest('hex')};
+    const p=handler(current,{...gross,document});
+    const before=(await p.web.read(caseId))!;
+    expect(before.action.correction).toBeNull();
+    expect(await p.web.dispatch(before.pin,requestId,new FormData())).toEqual({status:'download',
+      csv:'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'+row+'\r\n'});
+    for(const change of [{priorRecordId:actionId},{workedSecondsDifference:7200,grossYenDifference:4000},
+      {grossYenDifference:11540},{grossYen:17540}]) {
+      expect(verificationCsv(current,{...gross,document:{...document,...change}})).toBeNull();
+    }
+  });
   it('an issued predecessor permits only signed adjustment rows, including proved zero',()=>{
     const revised={...card('retrieve'),kind:'adjustment' as const};
     expect(verificationCsv(revised,gross)).toBeNull();

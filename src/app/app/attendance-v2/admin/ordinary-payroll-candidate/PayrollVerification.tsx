@@ -60,7 +60,7 @@ export function PayrollVerification({ view, reference, submitAction }: Readonly<
     {outputSummary && <Typography sx={{ overflowWrap: 'anywhere' }}>
       検証用CSVの形式 {outputSummary.documentKind}。時間外合計 {outputSummary.overtimeSeconds} 秒は日超過と追加の週超過の合計です。月60時間を超えた分もこの中に含みます。
     </Typography>}
-    {view.kind === 'adjustment' && <Alert severity="warning">前回分は発行済みです。今回は訂正前後の差額だけを出力します。支払や相殺は行いません。</Alert>}
+    {view.kind === 'adjustment' && <Alert severity="warning">前回分は発行済みです。直前の確定明細を基準に、訂正前後の差額だけを出力します。過去の差額は加算しません。支払や相殺は行いません。</Alert>}
     {view.kind === 'replacement' && <Alert severity="info">前回分は未発行です。再締め後の算定結果だけを出力します。</Alert>}
     {correction && <Typography>訂正対象日 {correction.changedDay}。前回から実働 {signed.format(correction.secondsDifference)} 秒、
       支給額 {signed.format(correction.yenDifference)} 円の差があります。</Typography>}
