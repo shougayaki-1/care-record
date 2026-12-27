@@ -1,5 +1,7 @@
 begin;
-select plan(35);
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select plan(39);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -163,5 +165,30 @@ select is(private.attendance_v2_verification_output(
 select is(private.attendance_v2_verification_output(
  '{"template":"ordinary-calculation-nonpayment-v1","lineage":{"kind":"adjustment"},"amount":{"workedSeconds":0,"grossYen":0}}',
  'a0000000-0000-4000-8000-000000000007'),null::jsonb,'issued predecessor cannot be replaced by another gross row');
+-- 560. The empty-db boundary exercises the real transaction lock. It
+-- conveys no payroll authority. The populated concurrent test separately
+-- checks that only one retrieval, one audit and one document survive.
+create function pg_temp.owns_request_lock(who uuid, req uuid) returns boolean language sql stable as $$
+  select exists(select 1 from pg_catalog.pg_locks l
+    cross join lateral (select pg_catalog.hashtextextended(
+      'attendance-v2-payroll-verification:'||who::text||':'||req::text,0) k) q
+    where l.pid=pg_catalog.pg_backend_pid() and l.locktype='advisory' and l.objsubid=1
+      and l.granted and l.classid::bigint=(q.k>>32 & 4294967295) and l.objid::bigint=(q.k & 4294967295))
+$$;
+select gen_random_uuid() as who,gen_random_uuid() as req,gen_random_uuid() as sid \gset
+insert into auth.users(id,aud,role,created_at,updated_at) values(:'who','authenticated','authenticated',now(),now());
+select set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',:'who','session_id',:'sid')::text,true)
+  as claims \gset
+select is(public.apply_attendance_v2_payroll_verification(gen_random_uuid(),gen_random_uuid(),'retrieve',repeat('a',64),:'req',''),
+ '{"status":"held"}'::jsonb,'a claimed user without an active session cannot request a document');
+select ok(not pg_temp.owns_request_lock(:'who',:'req'),'an inactive session cannot reserve a request');
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ values(gen_random_uuid()::text,:'sid',:'who',now(),now()+interval '1 hour');
+select is(public.apply_attendance_v2_payroll_verification(gen_random_uuid(),gen_random_uuid(),'retrieve',repeat('a',64),:'req',''),
+ '{"status":"held"}'::jsonb,'a valid session and an uncontended request cannot replace payroll authorization');
+select ok(pg_temp.owns_request_lock(:'who',:'req')
+ and not pg_temp.owns_request_lock(gen_random_uuid(),:'req')
+ and not pg_temp.owns_request_lock(:'who',gen_random_uuid()),
+ 'only the signed-in actor and this exact request share a transaction lock');
 select * from finish();
 rollback;
