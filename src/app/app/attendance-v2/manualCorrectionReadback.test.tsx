@@ -59,3 +59,26 @@ it('rechecks the approved baseline before acting and hides the old comparison wh
   expect(screen.queryByText(/直近承認版との差/)).toBeNull();
   expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(Array(3).fill('read_attendance_v2_manual_revision'));
 });
+
+it('requires fresh confirmation when a new review action replaces the same case and visible details', async () => {
+  const props = { params: Promise.resolve({ caseId }) };
+  mocks.rpc.mockResolvedValue({ data: reviewer, error: null });
+  const { rerender } = render(await ReviewCorrection(props));
+  fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+  expect(screen.getByRole('button', { name: 'この訂正版を承認' })).toBeTruthy();
+
+  const latest = { ...reviewer, version: 22 };
+  mocks.rpc.mockResolvedValue({ data: latest, error: null });
+  rerender(await ReviewCorrection(props));
+  expect(screen.queryByRole('button', { name: 'この訂正版を承認' })).toBeNull();
+  expect(screen.getByRole('button', { name: '承認を確認' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '差し戻しを確認' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '再確認してください' } });
+  mocks.rpc.mockResolvedValue({ data: { ...latest, heldForReseal: true, canReview: false }, error: null });
+  rerender(await ReviewCorrection(props));
+  expect(screen.getByText(/この月は締め直し中/)).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: /承認|差し戻/ })).toBeNull();
+  expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(Array(6).fill('read_attendance_v2_manual_revision'));
+});
