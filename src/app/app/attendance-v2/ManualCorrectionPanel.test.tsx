@@ -195,3 +195,24 @@ it.each([
   await screen.findByRole('alert');
   expect(action).toHaveBeenCalledExactlyOnceWith({ action: operation, requestId: expect.any(String), reason: valid });
 });
+
+it('keeps the submitted break total and JST midnight visible through review, then clears stale intervals', async () => {
+  const action = vi.fn<CorrectionAction>(async () => 'changed');
+  render(<ManualCorrectionPanel action={action} href={href} back={back} view={{
+    ...view, proposedSeconds: 5399, rows: [
+      { kind: 'work', from: '22:00:00', until: '22:30:00' },
+      { kind: 'break', from: '22:30:00', until: '22:45:01' },
+      { kind: 'work', from: '22:45:01', until: '23:30:00' },
+      { kind: 'break', from: '23:30:00', until: '23:45:00' },
+      { kind: 'work', from: '23:45:00', until: '24:00:00' },
+    ],
+  }} />);
+  fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+  expect(screen.getByText('休憩区間の合計：0時間30分1秒')).toBeTruthy();
+  expect(screen.getByText(/24:00:00 は翌日0時/)).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(action).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'この訂正版を承認' }));
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/休憩区間の合計|翌日0時/)).toBeNull();
+});

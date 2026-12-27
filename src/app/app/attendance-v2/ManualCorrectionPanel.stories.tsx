@@ -54,6 +54,7 @@ export const LongerDay: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
     await expect(screen.getByText('直近承認版との差：1時間0分増加')).toBeVisible();
+    await expect(screen.getByText('休憩区間の合計：1時間0分')).toBeVisible();
     await expect(screen.getByText('休憩：12:00:00 ～ 13:00:00')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
     const field = screen.getByRole('textbox', { name: '取下げ理由' });

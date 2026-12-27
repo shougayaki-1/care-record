@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
+import { SubmittedIntervals } from './initial-reviews/SubmittedIntervals';
 import { ManualCorrectionTotals } from './ManualCorrectionTotals';
 import { manualReviewReasonField } from './initial-reviews/reviewPresentation';
 import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
@@ -102,7 +103,7 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
             {view.state === 'approved' ? '承認済みの勤務・休憩（日本時間）'
               : view.state === 'remanded' ? '差し戻した勤務・休憩（日本時間）' : '提出された勤務・休憩（日本時間）'}
           </Typography>
-          <Box component="ol" sx={{ m: 0, pl: 3 }}>{view.rows.map((r, i) => <li key={i}>{r.kind === 'work' ? '勤務' : '休憩'}：{r.from} ～ {r.until}</li>)}</Box>
+          <SubmittedIntervals record={{ workDate: view.workDate, intervals: view.rows }} />
           {view.canReview && !selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <AppButton type="button" id={controls + '-approve'} onClick={() => setSelected('approve')}>承認を確認</AppButton>
             <AppButton type="button" id={controls + '-remand'} onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
