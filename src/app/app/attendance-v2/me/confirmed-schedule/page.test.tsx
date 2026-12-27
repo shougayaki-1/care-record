@@ -99,3 +99,23 @@ it('links only changed days and compares confirmed coverage across splits, exten
     expect(html).toContain(`id="schedule-2026-06-${day}"`);
   }
 });
+
+it('anchors the requested leap day even without a confirmed version without inventing an admitted date link', async () => {
+  m.read.mockResolvedValueOnce({ month: '2028-02', dates: [] });
+  const html = renderToStaticMarkup(await OwnConfirmedSchedulePage({
+    searchParams: Promise.resolve({ month: '2028-02', date: '2028-02-29' }),
+  }));
+  expect(html).toContain('id="schedule-2028-02-29"');
+  expect(html).toContain('この日の確定版は未登録です。');
+  expect(html).not.toContain('&amp;date=');
+  expect(html).not.toContain('最新の確定版（版');
+});
+
+it.each([{ date: '2026-02-29' }, { date: '2026-03-01' }, { date: ['2026-02-01', '2026-02-02'] }])(
+  'ignores an invalid cross-month or repeated anchor without changing the admitted month: %s', async ({ date }) => {
+    m.read.mockResolvedValueOnce({ month: '2026-02', dates: [] });
+    const html = renderToStaticMarkup(await OwnConfirmedSchedulePage({ searchParams: Promise.resolve({ month: '2026-02', date }) }));
+    expect(html).not.toContain('id="schedule-');
+    expect(html).not.toContain('&amp;date=');
+    expect(html).toContain('この月の勤務予定に確定版は未登録です');
+  });

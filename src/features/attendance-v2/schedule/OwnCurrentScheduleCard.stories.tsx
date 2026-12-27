@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { expect, within } from 'storybook/test';
 import { OwnCurrentScheduleCard } from './OwnCurrentScheduleCard';
 
 const meta = {
@@ -26,6 +27,16 @@ export const PlannedAndCancelled: Story = {
 
 export const NarrowPlannedAndCancelled: Story = {
   ...PlannedAndCancelled,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of ['現行の予定', '取消済み']) {
+      const group = within(canvas.getByRole('region', { name }));
+      await expect(group.getByRole('link', { name: /この日の確定予定/ })).toHaveAttribute('href',
+        '/app/attendance-v2/me/confirmed-schedule?month=2028-02&date=2028-02-29#schedule-2028-02-29');
+      await expect(group.getByRole('link', { name: /この日の実働/ })).toHaveAttribute('href',
+        '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29');
+    }
+  },
   render: args => <div style={{ width: 320, maxWidth: '100%' }}><OwnCurrentScheduleCard {...args} /></div>,
 };
 

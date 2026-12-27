@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { z } from 'zod';
 import { notFound } from 'next/navigation';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
@@ -14,12 +15,15 @@ const planLabel = { scheduled: '勤務予定あり', cancelled: '取消', 'no-sc
 const labelDay = (s: string) => `${s.slice(0, 4)}年${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日`;
 
 export default async function OwnConfirmedSchedulePage({ searchParams }: Readonly<{
-  searchParams?: Promise<{ month?: string | string[] }>;
+  searchParams?: Promise<{ month?: string | string[]; date?: string | string[] }>;
 }>) {
   if (!ownConfirmedSchedulePorts.enabled()) notFound();
-  const month = (await searchParams)?.month;
+  const { month, date: requested } = await searchParams ?? {};
   const selected = await readOwnConfirmedSchedule(ownConfirmedSchedulePorts, month);
   if (!selected || !ownConfirmedSchedulePorts.enabled()) notFound();
+  // An optional anchor never expands the admitted month or supplies a data row.
+  const date = typeof requested === 'string' && month === selected.month && requested.slice(0, 7) === selected.month
+    && z.iso.date().safeParse(requested).success ? requested : null;
   const dates = selected.dates.map(d => ({
     ...d, changes: d.original ? confirmedPlanChanges(d.original.plan, d.latest.plan) : null,
   }));
@@ -34,7 +38,13 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
         <AppTextField type="month" name="month" label="対象月" defaultValue={selected.month} InputLabelProps={{ shrink: true }} required />
         <AppButton type="submit">対象月を開く</AppButton>
       </Stack>
-      {selected.dates.length === 0 && <Alert severity="info" role="status">この月の勤務予定に確定版は未登録です。「予定なし」の確定とは異なります。</Alert>}
+      {date && !dates.some(d => d.day === date) && <Stack spacing={1}>
+        <Typography component="h2" variant="subtitle1" id={`schedule-${date}`} tabIndex={-1} sx={{ scrollMarginTop: 10 }}>
+          <time dateTime={date}>{labelDay(date)}</time>
+        </Typography>
+        <Alert severity="info" role="status">この日の確定版は未登録です。「予定なし」の確定や取消とは異なります。</Alert>
+      </Stack>}
+      {!date && selected.dates.length === 0 && <Alert severity="info" role="status">この月の勤務予定に確定版は未登録です。「予定なし」の確定とは異なります。</Alert>}
       {changed.length > 0 && <Stack spacing={1} component="nav" aria-label="最初の確定版から変更のある日">
         <Typography variant="subtitle1">最初の確定版から変更のある日（{changed.length}日）</Typography>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">

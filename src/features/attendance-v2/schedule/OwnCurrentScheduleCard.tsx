@@ -1,3 +1,4 @@
+import { AppButton } from '@/components/ui/AppButton';
 import { EmptyState, SectionCard } from '@/components/ui/Layout';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { projectOwnVisibleScheduleDays, type OwnScheduleDay } from './projectOwnVisibleScheduleDays';
@@ -31,6 +32,14 @@ function ShiftGroup({ title, cancelled, days }: Readonly<{
                   〜<time dateTime={segment.endAt}>{time.format(new Date(segment.endAt))}</time>（日本時間）
                 </Typography>
               ))}
+            </Stack>
+            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+              <AppButton variant="text" sx={{ minHeight: 44 }}
+                href={`/app/attendance-v2/me/confirmed-schedule?month=${day.dateJst.slice(0, 7)}&date=${day.dateJst}#schedule-${day.dateJst}`}
+                aria-label={`この日の確定予定（${day.dateJst}・${title}）`}>この日の確定予定</AppButton>
+              <AppButton variant="text" sx={{ minHeight: 44 }}
+                href={`/app/attendance-v2/me/actuals?month=${day.dateJst.slice(0, 7)}&date=${day.dateJst}`}
+                aria-label={`この日の実働（${day.dateJst}・${title}）`}>この日の実働</AppButton>
             </Stack>
           </Box>
         ))}

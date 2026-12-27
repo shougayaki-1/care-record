@@ -44,6 +44,8 @@ describe('real page components for the schedule round trip', () => {
     const schedule = render(await OwnCurrentSchedulePage(params()));
     expect(schedule).toContain('href="/app/attendance-v2/me/actuals?month=2026-06"');
     expect(schedule).toContain('href="/app/attendance-v2/me/confirmed-schedule?month=2026-06"');
+    expect(schedule).toContain('href="/app/attendance-v2/me/confirmed-schedule?month=2026-06&amp;date=2026-06-03#schedule-2026-06-03"');
+    expect(schedule).toContain('href="/app/attendance-v2/me/actuals?month=2026-06&amp;date=2026-06-03"');
     expect(schedule).toContain('現時点の勤務予定');
     expect(schedule).toContain('2026-06-03T00:00:00.000000Z');
     expect(schedule).not.toContain('前月（2026-05）');
