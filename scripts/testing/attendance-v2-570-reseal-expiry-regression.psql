@@ -1,0 +1,48 @@
+-- Local synthetic QA only. Supply an initially approved month subsequently
+-- resealed using the independent #330 binding. The original submission
+-- binding must expire before that worker binding. No clock or record writes.
+\set ON_ERROR_STOP on
+-- The real authority check takes a shared row lock.
+begin;
+select pg_catalog.set_config('qa.prior_case',:'close_case',true) as prior_case \gset
+do $$
+declare
+  change jsonb;
+  worker_binding bigint;
+  submit_binding bigint;
+  submission_end timestamptz;
+  worker_end timestamptz;
+  first_decision timestamptz;
+begin
+  select private.attendance_v2_single_reseal_day(a.days,b.days),e.binding_version
+    into strict change,worker_binding
+  from private.attendance_v2_month_close_artifacts a
+  join private.attendance_v2_month_reopen_events e on e.prior_result_version=a.result_version
+  join private.attendance_v2_month_reseal_links l on l.reopen_reference=e.reference_id
+  join private.attendance_v2_month_close_artifacts b on b.result_version=l.result_version
+  where a.case_id=current_setting('qa.prior_case')::uuid and e.approval_version is not null;
+  select x.version,x.valid_until::timestamp at time zone 'Asia/Tokyo',
+      y.valid_until::timestamp at time zone 'Asia/Tokyo',d.decided_at
+    into strict submit_binding,submission_end,worker_end,first_decision
+  from private.attendance_v2_manual_revision_events a
+  join private.attendance_v2_manual_initial_submissions s on a.initial_revision=s.revision
+  join private.attendance_v2_manual_initial_reviews d on d.version=a.initial_review_version
+  join private.attendance_v2_privilege_bindings x on x.version=s.binding_version
+  join private.attendance_v2_privilege_bindings y on y.version=worker_binding
+  where a.version=(change->'current'->>'approvedRevision')::bigint
+    and x.valid_until<y.valid_until and d.source_revision=s.revision
+    and a.recorded_at < (x.valid_until::timestamp at time zone 'Asia/Tokyo');
+  if private.attendance_v2_privilege_binding_is_current(submit_binding,submission_end-interval '1 second') is not true
+    or private.attendance_v2_privilege_binding_is_current(submit_binding,submission_end) is not false
+    or private.attendance_v2_independent_worker_binding_current(worker_binding,submission_end) is not true
+    or private.attendance_v2_independent_worker_binding_current(worker_binding,worker_end) is not false
+  then raise exception 'fixture requires independent and distinct expiry boundaries'; end if;
+  if private.attendance_v2_manual_independent_reseal_matches(change,worker_binding,submission_end-interval '1 second') is not true
+    or private.attendance_v2_manual_independent_reseal_matches(change,worker_binding,submission_end) is not true
+  then raise exception 'initial submission expiry invalidated a recorded decision'; end if;
+  if private.attendance_v2_manual_independent_reseal_matches(change,worker_binding,first_decision-interval '1 second') is not false
+    or private.attendance_v2_manual_independent_reseal_matches(change,worker_binding,worker_end) is not false
+    or private.attendance_v2_manual_independent_reseal_matches(change,worker_binding,'infinity') is not false
+  then raise exception 'future evidence or expired worker authority admitted'; end if;
+end $$;
+rollback;

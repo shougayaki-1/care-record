@@ -26,6 +26,14 @@ with `-v close_case=...` after reapproval and before another change. It checks
 one genuine pair of manifests and altered copies in a rolled-back transaction.
 The original matching-binding and visit branches are unchanged.
 
+Migration 570 checks the first submission binding and its independent
+review binding at the recorded first decision. The independent binding
+must still be current when reopening. Natural expiry of the first binding
+alone does not revoke a completed decision or confer any new authority.
+After resealing, use `scripts/testing/attendance-v2-570-reseal-expiry-regression.psql`
+with the original `close_case` on a synthetic month where the submission
+binding ends before its independent worker binding.
+
 ## Protected native prior/current regression
 
 Use the existing isolated native QA coordinator, not a shared DB. The two distinct
