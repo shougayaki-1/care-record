@@ -1,5 +1,5 @@
 begin;
-select plan(28);
+select plan(35);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -27,6 +27,9 @@ select is(private.admit_attendance_v2_payroll_verification(gen_random_uuid(),gen
  null::uuid,'a missing approved value cannot initialize a source');
 select is(private.attendance_v2_verification_evidence_distinct(array['00000000-0000-4000-8000-000000000001'::uuid,
  '00000000-0000-4000-8000-000000000001'::uuid]),false,'two independent materials cannot be aliases');
+select is(private.renew_attendance_v2_payroll_verification(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
+ gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),repeat('d',64),clock_timestamp()+interval '5 minutes'),
+ null::uuid,'renewal cannot create a new calculation or bypass finalization');
 
 -- December 2026, Sunday weeks, full November 29 to January 3 window.
 -- Day numbers => local second boundaries alternating confirmed work/break.
@@ -84,7 +87,8 @@ select ok(pg_temp.payroll_check('{"13":[72000,86400]}') @>
  '{"workedSeconds":14400,"holidayNightSeconds":7200,"holidaySeconds":14400,"grossYen":9440}','T31 statutory holiday + night');
 select ok(pg_temp.payroll_check((select jsonb_object_agg(i,'[32400,43200,46800,64800]'::jsonb) from generate_series(13,18) i)) @>
  '{"workedSeconds":172800,"additionalWeeklySeconds":0,"holidaySeconds":28800,"grossYen":81280}','T32 H excluded from week');
-select ok(pg_temp.payroll_check((select jsonb_object_agg(i,'[32400,43200,46800,64800]'::jsonb) from generate_series(14,19) i)) @>
+select ok(pg_temp.payroll_check((select jsonb_object_agg(i,'[32400,43200,46800,64800]'::jsonb)||'{"19":[32400,61200]}'
+ from generate_series(14,18) i)) @>
  '{"workedSeconds":172800,"additionalWeeklySeconds":28800,"holidaySeconds":0,"grossYen":80000}','T33 scheduled day off counts toward week');
 create function pg_temp.long_days() returns jsonb language sql as $$
  select jsonb_object_agg(i,'[25200,75600]'::jsonb)||'{"14":[32400,68400]}' from generate_series(1,11) i where i<>6
@@ -134,5 +138,30 @@ select ok(private.attendance_v2_verify_payroll_amount(
  jsonb_set(pg_temp.payroll_frame('{"14":[32400,61200]}'),'{actualDays,15,sourceKind}','"visit-duty"'),
  pg_temp.payroll_money()||'{"sourceFamily":"visit-included"}') @> '{"grossYen":12800}',
  'the amount kernel handles approved visit work in the exact source family');
+select ok(pg_temp.payroll_check('{}') @> '{"workedSeconds":0,"grossYen":0}',
+ 'all explicit nonwork confirmations can result in zero after a correction');
+select ok(private.attendance_v2_verify_payroll_amount(pg_temp.payroll_frame('{}'),
+ pg_temp.payroll_money()||jsonb_build_object('allowances',pg_temp.credit())) @>
+ '{"workedSeconds":0,"grossYen":1000,"allowanceYen":1000}', 'a separately confirmed fixed item survives zero attendance');
+select is(private.attendance_v2_verify_payroll_amount(
+ jsonb_set(pg_temp.payroll_frame('{}'),'{actualDays,15,explicitNonwork}','false'),pg_temp.payroll_money()),
+ null::jsonb,'an unconfirmed day must not produce zero');
+
+-- Match the exact fixtures consumed by the web CSV verification.
+select is(private.attendance_v2_verification_output(
+ '{"template":"ordinary-calculation-nonpayment-v1","lineage":{"kind":"initial"},"amount":{"workedSeconds":36000,"grossYen":17540}}',
+ 'a0000000-0000-4000-8000-000000000006')->>'pin',
+ 'da553745a31bebc1dba9c58854c1dda4ed4ea37d43663b70a9139dffd4eb25ba','gross pin includes the issued record identifier');
+select is(private.attendance_v2_verification_output(
+ '{"template":"ordinary-adjustment-nonpayment-v1","lineage":{"kind":"adjustment","priorSeconds":3600,"priorGrossYen":2000,
+ "priorRecordId":"a0000000-0000-4000-8000-000000000006","priorIssuanceId":"a0000000-0000-4000-8000-000000000008"},
+ "amount":{"workedSeconds":0,"grossYen":0}}','a0000000-0000-4000-8000-000000000007'),
+ '{"pin":"a1f0f4dfac5919589bff6c08bb362bb0544b44411b4ed0d587f70c075af651c4",
+ "document":{"documentKind":"ordinary-adjustment-nonpayment-v1","priorRecordId":"a0000000-0000-4000-8000-000000000006",
+ "revisedRecordId":"a0000000-0000-4000-8000-000000000007","workedSecondsDifference":-3600,"grossYenDifference":-2000}}'::jsonb,
+ 'adjustment pin includes both final records and both signed differences, even down to zero');
+select is(private.attendance_v2_verification_output(
+ '{"template":"ordinary-calculation-nonpayment-v1","lineage":{"kind":"adjustment"},"amount":{"workedSeconds":0,"grossYen":0}}',
+ 'a0000000-0000-4000-8000-000000000007'),null::jsonb,'issued predecessor cannot be replaced by another gross row');
 select * from finish();
 rollback;

@@ -77,7 +77,15 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
         correction:{changedDay:periodStart,secondsDifference:-3600,yenDifference:-1600}},
     };
     verification.enabled=true;verification.read.mockResolvedValue(current);
+    f.list.mockResolvedValue([card,{...card,caseId:'a0000000-0000-4000-8000-000000000002',workerLabel:'別の合成職員'}]);
+    const list=render(await ListPage());
+    const references=list.match(/対象の照合番号 [A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}/gu)??[];
+    expect(new Set(references).size).toBe(2);
     const html=render(await CasePage({params:Promise.resolve({caseId})}));
+    expect(html.split(references[0]!)).toHaveLength(3);
+    expect(html).not.toContain(references[1]);
+    expect(html).not.toContain(caseId);
+    expect(html).not.toContain(card.workerLabel);
     expect(html).toContain('算定根拠を確認する');
     expect(html).toContain('訂正前後の差額だけを出力');
     expect(html).toContain('-1,600');

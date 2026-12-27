@@ -2,6 +2,37 @@
 -- #422 frame, never from a simulation, a client projection or a gross figure.
 -- A reviewer, finalizer, release officer, issuer and retriever are distinct.
 -- Only a private, independently admitted non-payment case can reach the RPCs.
+-- Bind the exact ASCII row to the issued record, without including the
+-- earlier record or its gross in the retrieval card. Only the audited
+-- retrieval procedure can return the underlying document.
+create function private.attendance_v2_verification_output(p_snapshot jsonb,p_record uuid)
+returns jsonb language plpgsql stable strict security invoker set search_path='' as $$
+declare
+  amount jsonb:=p_snapshot->'amount'; prior jsonb:=p_snapshot->'lineage';
+  template text:=p_snapshot->>'template'; document jsonb; cells text;
+  seconds integer:=(amount->>'workedSeconds')::integer; yen bigint:=(amount->>'grossYen')::bigint;
+begin
+  if prior->>'kind'='adjustment' then
+    if template is distinct from 'ordinary-adjustment-nonpayment-v1'
+      or prior->>'priorIssuanceId' is null or prior->>'priorRecordId' is null
+      or (prior->>'priorRecordId')::uuid=p_record then return null; end if;
+    seconds:=seconds-(prior->>'priorSeconds')::integer;
+    yen:=yen-(prior->>'priorGrossYen')::bigint;
+    document:=jsonb_build_object('documentKind',template,'priorRecordId',prior->'priorRecordId',
+      'revisedRecordId',p_record,'workedSecondsDifference',seconds,'grossYenDifference',yen);
+    cells:=template||','||(prior->>'priorRecordId')||','||p_record::text||','||seconds::text||','||yen::text;
+  elsif prior->>'kind' in ('initial','replacement') then
+    if template is distinct from 'ordinary-calculation-nonpayment-v1'
+      or prior->>'priorIssuanceId' is not null then return null; end if;
+    document:=jsonb_build_object('documentKind',template,'recordId',p_record,'workedSeconds',seconds,'grossYen',yen);
+    cells:=template||','||p_record::text||','||seconds::text||','||yen::text;
+  end if;
+  if cells is null then return null; end if;
+  return jsonb_build_object('document',document,'pin',encode(extensions.digest(cells,'sha256'),'hex'));
+end $$;
+revoke all on function private.attendance_v2_verification_output(jsonb,uuid)
+  from public,anon,authenticated,service_role,mcp_import;
+
 create function private.attendance_v2_payroll_verification_case(p_org uuid,p_case uuid,p_write boolean)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare
@@ -9,8 +40,10 @@ declare
   v private.attendance_v2_payroll_ordinary_value_offers%rowtype;
   c private.attendance_v2_ordinary_payroll_cases%rowtype;
   stages constant text[]:=array['review','finalize','release','issue','retrieve'];
-  materials uuid[]; position_no integer; next_no integer; stage_name text; progress text; actor_proof jsonb;
+  materials jsonb; position_no integer; next_no integer; stage_name text; progress text; actor_proof jsonb;
   reviewed jsonb; reviewed_pin text; issued uuid; finalized uuid; released uuid; activity uuid[];
+  renewal private.attendance_v2_payroll_verification_renewals%rowtype;
+  approval_expires timestamptz; output_record jsonb;
   evidence jsonb; candidate jsonb; frame jsonb; amount jsonb; snapshot jsonb; evidence_pin text;
   step_id uuid; deadline timestamptz; requires_proof boolean; action_pin text; t timestamptz;
 begin
@@ -25,7 +58,9 @@ begin
   select x.* into strict f from private.attendance_v2_payroll_verifications x
     where (x.organization_id,x.close_case_id)=(p_org,p_case) and auth.uid()=any(x.actors)
       and (x.expires_at>t or exists(select 1 from private.attendance_v2_payroll_verification_events e
-        where e.verification_id=x.verification_id and e.stage='release'))
+        where e.verification_id=x.verification_id and e.stage='release')
+        or exists(select 1 from private.attendance_v2_payroll_verification_renewals r
+          where r.verification_id=x.verification_id and r.expires_at>t))
       and not exists(select 1 from private.attendance_v2_payroll_verification_materials m
         where m.verification_id=x.verification_id and m.purpose='withdrawal');
   if p_write then
@@ -43,10 +78,8 @@ begin
   perform 1 from public.profiles p where p.id=auth.uid() and p.last_organization_id=p_org and p.deleted_at is null for share;
   if not found then return null; end if;
 
-  select array_agg(m.evidence_id order by m.evidence_id) into materials
-    from private.attendance_v2_payroll_verification_materials m where m.verification_id in (f.verification_id,f.previous_id);
-  if cardinality(materials) is distinct from (case when f.previous_id is null then 2 else 4 end)
-    or private.attendance_v2_verification_evidence_distinct(materials) is distinct from true
+  materials:=private.attendance_v2_verification_material_pins(f.verification_id,f.previous_id);
+  if materials is null
     or private.attendance_v2_verification_reserved(f.employer_id,f.contract_id,f.period_start,f.period_end,
        clock_timestamp(),f.verification_id,f.previous_id)
     or (f.previous_id is not null and not exists(select 1 from private.attendance_v2_payroll_verifications p
@@ -67,9 +100,13 @@ begin
   select array_agg(e.event_id order by array_position(stages,e.stage)) into activity
     from private.attendance_v2_payroll_verification_events e where e.verification_id=f.verification_id and e.stage<>'retrieve';
   finalized:=activity[2]; released:=activity[3]; issued:=activity[4];
+  select r.* into renewal from private.attendance_v2_payroll_verification_renewals r
+    where r.verification_id=f.verification_id order by r.expires_at desc limit 1;
+  approval_expires:=coalesce(renewal.expires_at,f.expires_at);
   next_no:=coalesce(cardinality(activity),0)+1;
   progress:=case when next_no=position_no then 'pending' when next_no<position_no then 'waiting' else 'completed' end;
-  if (p_write and progress<>'pending') or (released is null and clock_timestamp()>=f.expires_at)
+  if (p_write and progress<>'pending') or (released is null and clock_timestamp()>=approval_expires)
+    or (renewal.renewal_id is not null and finalized is distinct from renewal.finalized_event_id)
     or exists(select 1 from private.attendance_v2_payroll_verification_events e
       cross join lateral (select array_position(stages,e.stage) as n) z
       where e.verification_id=f.verification_id and
@@ -106,20 +143,23 @@ begin
   if next_no>1 and (reviewed,reviewed_pin) is distinct from (snapshot,evidence_pin) then return null; end if;
   deadline:=(candidate->>'expiresAt')::timestamptz;
   if deadline is null then return null; end if;
-  if released is null then deadline:=least(deadline,f.expires_at); end if;
+  if released is null then deadline:=least(deadline,approval_expires); end if;
   requires_proof:=position_no<=3 and progress='pending';
   if requires_proof then
-    step_id:=case position_no when 1 then f.review_id when 2 then f.final_id else f.release_id end;
+    step_id:=case position_no when 1 then f.review_id when 2 then f.final_id else coalesce(renewal.renewal_id,f.release_id) end;
+  elsif position_no=5 and progress='pending' then
+    output_record:=private.attendance_v2_verification_output(snapshot,finalized);
+    if issued is null or output_record is null then return null; end if;
   end if;
   action_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(f.verification_id,f.fingerprint,materials,
-    auth.uid(),auth.jwt()->>'session_id',actor_proof,candidate->'valuePin',stage_name,activity,evidence_pin,step_id));
+    auth.uid(),auth.jwt()->>'session_id',actor_proof,candidate->'valuePin',stage_name,activity,evidence_pin,step_id,output_record->'pin'));
   if private.attendance_v2_verification_parties(c,f.actors,clock_timestamp()) is distinct from f.participants
     or private.attendance_v2_privilege_session_at(clock_timestamp()) is distinct from true or clock_timestamp()>=deadline
   then return null; end if;
   return jsonb_build_object('verificationId',f.verification_id,'grant',actor_proof->'grant','snapshot',snapshot,
-    'evidencePin',evidence_pin,'recordId',finalized,'issuanceId',issued,
+    'evidencePin',evidence_pin,'document',output_record->'document',
     'view',jsonb_build_object('status','ready','stage',stage_name,'progress',progress,'kind',f.lineage->'kind',
-      'candidate',candidate,'amount',amount,'deadline',deadline,'pin',action_pin,
+      'candidate',candidate,'amount',amount,'deadline',deadline,'pin',action_pin,'outputPin',output_record->'pin',
       'previous',case when f.previous_id is not null and position_no<=3 then jsonb_build_object(
         'workedSeconds',f.lineage->'priorSeconds','grossYen',f.lineage->'priorGrossYen','changedDay',f.lineage->'changedDay') end,
       'proofActionId',case when requires_proof then f.verification_id end,'reviewId',step_id,
@@ -146,7 +186,7 @@ create function public.apply_attendance_v2_payroll_verification(
 ) returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
   ctx jsonb; card jsonb; after_write jsonb; assignment uuid; step_id uuid; recorded timestamptz;
-  event_ref uuid; amount jsonb; prior jsonb; csv jsonb;
+  event_ref uuid;
 begin
   if p_request_id is null or p_expected_pin is null or p_expected_pin!~'^[a-f0-9]{64}$'
     or p_stage is null or p_stage not in ('review','finalize','release','issue','retrieve')
@@ -196,20 +236,9 @@ begin
     return jsonb_build_object('status',case p_stage when 'review' then 'reviewed' when 'finalize' then 'finalized'
       when 'release' then 'released' else 'issued' end);
   end if;
-  if ctx->>'recordId' is null or ctx->>'issuanceId' is null then raise check_violation; end if;
-  amount:=ctx->'snapshot'->'amount';
-  prior:=ctx->'snapshot'->'lineage';
-  if card->>'kind'='adjustment' then
-    if prior->>'priorIssuanceId' is null or prior->>'priorRecordId' is null then raise check_violation; end if;
-    csv:=jsonb_build_object('documentKind',ctx->'snapshot'->'template','priorRecordId',prior->'priorRecordId',
-      'revisedRecordId',ctx->'recordId','workedSecondsDifference',(amount->>'workedSeconds')::integer-(prior->>'priorSeconds')::integer,
-      'grossYenDifference',(amount->>'grossYen')::bigint-(prior->>'priorGrossYen')::bigint);
-  else
-    if prior->>'priorIssuanceId' is not null then raise check_violation; end if;
-    csv:=jsonb_build_object('documentKind',ctx->'snapshot'->'template','recordId',ctx->'recordId',
-      'workedSeconds',amount->'workedSeconds','grossYen',amount->'grossYen');
-  end if;
-  return jsonb_build_object('status','retrieved','caseId',p_case_id,'actionPin',p_expected_pin,'document',csv);
+  if ctx->>'document' is null or after_write->'document' is distinct from ctx->'document'
+    or after_write->'view'->'pin' is distinct from card->'pin' then raise check_violation; end if;
+  return jsonb_build_object('status','retrieved','caseId',p_case_id,'actionPin',p_expected_pin,'document',ctx->'document');
 exception when data_exception or no_data_found or too_many_rows or integrity_constraint_violation
   or serialization_failure or deadlock_detected then return '{"status":"held"}'::jsonb;
 end $$;

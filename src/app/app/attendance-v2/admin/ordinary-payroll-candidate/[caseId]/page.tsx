@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { ordinaryPayrollCandidateEnabled, readOrdinaryPayrollCandidateReceipt } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
-import { OrdinaryPayrollCandidateScreen,ORDINARY_PAYROLL_CANDIDATE_PATH } from '../OrdinaryPayrollCandidateScreen';
+import { OrdinaryPayrollCandidateScreen,ORDINARY_PAYROLL_CANDIDATE_PATH,payrollCaseReference } from '../OrdinaryPayrollCandidateScreen';
 import { allocationValueCandidateEnabled,allocationValueReader } from '../../allocation-value-policy/allocationValuePorts';
 import { PayrollVerification } from '../PayrollVerification';
 import { payrollSourceVerification, payrollSourceVerificationEnabled } from '../payrollVerificationPorts';
@@ -29,13 +29,14 @@ export default async function OrdinaryPayrollCandidateCasePage({params}:Readonly
   // Ordinary receipt is minted only after its final native read and exact
   // current actor/workspace/session recheck. Never expose either proof.
   const link=variable?.tasks.length&&variable.workspace===found.workspace&&allocationValueCandidateEnabled()&&allocationValueDeadlineLive(variable.deadline)?ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+id.data+'/allocation-values':undefined;
-  if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link}/>;
+  const reference=payrollCaseReference(id.data);
+  if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} reference={reference}/>;
   const pin=verified.pin;
   const requestId=randomUUID();
   async function submitAction(form:FormData) {
     'use server';
     return withActionResult('verifyAttendanceV2PayrollSource',async()=>payrollSourceVerification.dispatch(pin,requestId,form));
   }
-  return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link}
-    verification={<PayrollVerification view={verified.action} submitAction={submitAction}/>}/>;
+  return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} reference={reference}
+    verification={<PayrollVerification view={verified.action} reference={reference} submitAction={submitAction}/>}/>;
 }

@@ -1,8 +1,15 @@
+import { createHash } from 'node:crypto';
 import { AppButton,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
 import type { OrdinaryPayrollCandidateView } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
 
 export const ORDINARY_PAYROLL_CANDIDATE_PATH='/app/attendance-v2/admin/ordinary-payroll-candidate';
+// A visual reference for matching a case across the authorized list and
+// the confirmation form. It is never a selector or authorization proof.
+export function payrollCaseReference(caseId:string) {
+ const hash=createHash('sha256').update('attendance-v2/payroll-case/'+caseId).digest('hex').toUpperCase();
+ return [hash.slice(0,4),hash.slice(4,8),hash.slice(8,12)].join('-');
+}
 type Card=Readonly<{caseId:string;workerLabel:string;periodStart:string;periodEndExclusive:string}>;
 type Candidate=Exclude<OrdinaryPayrollCandidateView,{status:'held'}>;
 type Held=Extract<OrdinaryPayrollCandidateView,{status:'held'}>;
@@ -61,6 +68,7 @@ export function OrdinaryPayrollCandidateList({cases}:Readonly<{cases:readonly Ca
    {!cases.length?<Alert severity="info">表示できる対象はありません。未算定を0円とはみなしません。</Alert>:cases.map(c=>
     <PageSection component="section" key={c.caseId}><Stack spacing={1}>
      <Typography component="h2" variant="subtitle1">{c.workerLabel}</Typography>
+     <Typography variant="body2">対象の照合番号 {payrollCaseReference(c.caseId)}</Typography>
      <Period from={c.periodStart} until={c.periodEndExclusive}/>
      <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+c.caseId}>支給額候補と根拠を確認する</AppButton>
     </Stack></PageSection>)}
@@ -136,14 +144,15 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification}:Readonly<{
- view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification,reference}:Readonly<{
+ view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;reference?:string;
 }>){
  return <PageLayout><PageBody maxWidth={860}>
   <PageHeader title="通常勤務の支給額候補の根拠" description={verification
    ? '単一時給、確認済みの契約・支給項目と実働を照合し、ページ下部で担当の検証手続きを確認できます。'
    : '単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。'}/>
   <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
+   {reference&&<Typography variant="body2">対象の照合番号 {reference}</Typography>}
    {view.status==='held'?<PageSection component="section"><Stack spacing={1}>
     <Typography component="h2" variant="h6">支給額算定を保留しています</Typography>
     <Alert severity="warning" role="status">{heldReasons[view.reason]}未算定の金額を0円として表示しません。</Alert>

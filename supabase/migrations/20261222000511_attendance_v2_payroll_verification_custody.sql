@@ -24,12 +24,6 @@ create index attendance_v2_payroll_verifications_scope
   on private.attendance_v2_payroll_verifications(employer_id,contract_id,period_start);
 create index attendance_v2_payroll_verifications_inbox
   on private.attendance_v2_payroll_verifications(organization_id,close_case_id);
-create table private.attendance_v2_payroll_verification_materials (
-  evidence_id uuid primary key,
-  verification_id uuid not null references private.attendance_v2_payroll_verifications,
-  purpose text not null check (purpose in ('source','independent','withdrawal')),
-  recorded_at timestamptz not null, unique(verification_id,purpose)
-);
 create table private.attendance_v2_payroll_verification_events (
   event_id uuid primary key default gen_random_uuid(),
   verification_id uuid not null references private.attendance_v2_payroll_verifications,
@@ -46,11 +40,32 @@ create unique index attendance_v2_payroll_verification_single_stage
   on private.attendance_v2_payroll_verification_events(verification_id,stage) where stage<>'retrieve';
 create index attendance_v2_payroll_verification_history
   on private.attendance_v2_payroll_verification_events(verification_id,stage,recorded_at);
+-- Never extend the original admission. A new decision window after
+-- finalization binds a fresh proof target to that same immutable event.
+create table private.attendance_v2_payroll_verification_renewals (
+  renewal_id uuid primary key default gen_random_uuid(),
+  verification_id uuid not null references private.attendance_v2_payroll_verifications,
+  prior_action_id uuid not null unique check(prior_action_id<>renewal_id),
+  finalized_event_id uuid not null references private.attendance_v2_payroll_verification_events,
+  recorded_at timestamptz not null, expires_at timestamptz not null check(expires_at>recorded_at),
+  unique(verification_id,renewal_id)
+);
+create table private.attendance_v2_payroll_verification_materials (
+  evidence_id uuid primary key,
+  verification_id uuid not null references private.attendance_v2_payroll_verifications,
+  renewal_id uuid, foreign key(verification_id,renewal_id)
+    references private.attendance_v2_payroll_verification_renewals(verification_id,renewal_id),
+  purpose text not null check (purpose in ('source','independent','withdrawal')),
+  fingerprint text unique check (fingerprint~'^[a-f0-9]{64}$'),
+  check((purpose='source')=(fingerprint is not null)),
+  check(purpose<>'withdrawal' or renewal_id is null),
+  recorded_at timestamptz not null, unique nulls not distinct(verification_id,renewal_id,purpose)
+);
 do $$
 declare t text;
 begin
   foreach t in array array['attendance_v2_payroll_verifications','attendance_v2_payroll_verification_materials',
-                           'attendance_v2_payroll_verification_events'] loop
+                           'attendance_v2_payroll_verification_events','attendance_v2_payroll_verification_renewals'] loop
     execute format('alter table private.%I enable row level security',t);
     execute format('alter table private.%I force row level security',t);
     execute format('revoke all on table private.%I from public,anon,authenticated,service_role,mcp_import',t);
@@ -249,14 +264,94 @@ begin
     values(p_org,v.employer_id,v.office_id,v.staff_id,v.contract_id,v.effective_from,v.effective_until,v.close_case_id,
       p_value,private.attendance_v2_month_close_hash(evidence),p_previous,lineage,p_actors,participants,p_fingerprint,t,p_expires)
     returning verification_id into created;
-  insert into private.attendance_v2_payroll_verification_materials(evidence_id,verification_id,purpose,recorded_at)
-    values(p_source,created,'source',t),(p_independent,created,'independent',t);
+  insert into private.attendance_v2_payroll_verification_materials(evidence_id,verification_id,purpose,recorded_at,fingerprint)
+    values(p_source,created,'source',t,p_fingerprint),(p_independent,created,'independent',t,null);
   insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome,details)
     values(p_org,'attendance_v2.payroll-verification.admitted','attendance_v2_payroll_verification',created::text,p_source::text,
       'success',jsonb_build_object('verificationOnly',true,'periodStart',v.effective_from,'kind',lineage->'kind'));
   if clock_timestamp()>=p_expires or private.attendance_v2_verification_parties(c,p_actors,clock_timestamp()) is distinct from participants
     or private.resolve_attendance_v2_payroll_ordinary_value(p_org,v.employer_id,v.office_id,v.staff_id,
       v.binding_version,v.payroll_version,v.contract_id,v.effective_from,v.effective_until,p_value) is distinct from evidence
+    or clock_timestamp()>=p_expires then raise check_violation; end if;
+  return created;
+exception when data_exception or no_data_found or too_many_rows or integrity_constraint_violation
+  or serialization_failure or deadlock_detected then return null;
+end $$;
+
+-- Every original or renewed decision has exactly two distinct materials.
+-- Bind the entire chain, including any earlier settled result, to the
+-- operation. Withdrawal or reuse by another source invalidates the chain.
+create function private.attendance_v2_verification_material_pins(p_id uuid,p_previous uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select jsonb_agg(jsonb_build_array(m.evidence_id,m.renewal_id,m.purpose,m.fingerprint) order by m.evidence_id)
+  from private.attendance_v2_payroll_verification_materials m
+  where m.verification_id in (p_id,p_previous)
+  having bool_and(m.purpose<>'withdrawal')
+    and count(*)=(case when p_previous is null then 2 else 4 end)+2*(
+      select count(*) from private.attendance_v2_payroll_verification_renewals r
+      where r.verification_id in (p_id,p_previous))
+    and private.attendance_v2_verification_evidence_distinct(array_agg(m.evidence_id))
+$$;
+
+-- A protected second intake can request release approval for an expired,
+-- still unissued final record. No amendment to that record, no revival of a
+-- previous grant or proof, and no parallel window. The release officer must
+-- still reauthenticate against the NEW step after full #422 reconciliation.
+create function private.renew_attendance_v2_payroll_verification(
+  p_org uuid,p_verification uuid,p_finalized_event uuid,p_prior_action uuid,
+  p_source uuid,p_independent uuid,p_fingerprint text,p_expires timestamptz
+) returns uuid language plpgsql volatile security invoker set search_path='' as $$
+declare
+  f private.attendance_v2_payroll_verifications%rowtype;
+  r private.attendance_v2_payroll_verification_renewals%rowtype;
+  v private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  c private.attendance_v2_ordinary_payroll_cases%rowtype;
+  t timestamptz; created uuid; reviewed jsonb; evidence jsonb;
+begin
+  if current_setting('transaction_isolation')<>'read committed' or p_expires is null or not isfinite(p_expires)
+    or p_fingerprint is null or p_fingerprint!~'^[a-f0-9]{64}$'
+    or private.attendance_v2_verification_evidence_distinct(array[p_source,p_independent]) is distinct from true
+  then return null; end if;
+  select x.* into strict f from private.attendance_v2_payroll_verifications x
+    join private.attendance_v2_identity_employers e on e.employer_id=x.employer_id
+    where (x.organization_id,x.verification_id)=(p_org,p_verification) for update of e;
+  select a.snapshot into strict reviewed from private.attendance_v2_payroll_verification_events a
+    join private.attendance_v2_payroll_verification_events b on b.verification_id=a.verification_id
+    where a.verification_id=p_verification and a.stage='review' and b.stage='finalize' and b.event_id=p_finalized_event
+      and a.evidence_pin=b.evidence_pin and private.attendance_v2_month_close_hash(a.snapshot)=a.evidence_pin;
+  select x.* into r from private.attendance_v2_payroll_verification_renewals x
+    where x.verification_id=p_verification order by x.expires_at desc limit 1;
+  t:=clock_timestamp();
+  if p_prior_action is distinct from coalesce(r.renewal_id,f.release_id) or coalesce(r.expires_at,f.expires_at)>t
+    or p_expires<=t or p_expires>t+interval '30 minutes'
+    or (p_expires at time zone 'Asia/Tokyo')::date<>(t at time zone 'Asia/Tokyo')::date
+    or exists(select 1 from private.attendance_v2_payroll_verification_events e
+      where e.verification_id=p_verification and e.stage in ('release','issue','retrieve'))
+    or private.attendance_v2_verification_material_pins(p_verification,f.previous_id) is null
+    or private.attendance_v2_verification_reserved(f.employer_id,f.contract_id,f.period_start,f.period_end,t,p_verification,f.previous_id)
+  then return null; end if;
+  select o.* into strict v from private.attendance_v2_payroll_ordinary_value_offers o where o.offer_id=f.value_version;
+  c:=private.attendance_v2_verification_payroll_scope(v);
+  evidence:=private.resolve_attendance_v2_payroll_ordinary_value(p_org,f.employer_id,f.office_id,f.staff_id,
+    v.binding_version,v.payroll_version,f.contract_id,f.period_start,f.period_end,f.value_version);
+  if evidence is null or evidence is distinct from reviewed->'value'
+    or private.attendance_v2_month_close_hash(evidence) is distinct from f.basis_pin
+    or private.attendance_v2_verification_lineage(v,f.previous_id) is distinct from f.lineage
+    or private.attendance_v2_verification_parties(c,f.actors,clock_timestamp()) is distinct from f.participants
+  then return null; end if;
+  insert into private.attendance_v2_payroll_verification_renewals(
+    verification_id,prior_action_id,finalized_event_id,recorded_at,expires_at)
+    values(p_verification,p_prior_action,p_finalized_event,t,p_expires) returning renewal_id into created;
+  insert into private.attendance_v2_payroll_verification_materials(
+    evidence_id,verification_id,renewal_id,purpose,recorded_at,fingerprint)
+    values(p_source,p_verification,created,'source',t,p_fingerprint),(p_independent,p_verification,created,'independent',t,null);
+  insert into public.audit_events(organization_id,action_type,resource_type,resource_id,request_id,outcome,details)
+    values(p_org,'attendance_v2.payroll-verification.renewed','attendance_v2_payroll_verification',p_verification::text,
+      p_source::text,'success',jsonb_build_object('verificationOnly',true,'eventId',p_finalized_event,'renewalId',created));
+  if private.attendance_v2_verification_material_pins(p_verification,f.previous_id) is null
+    or private.attendance_v2_verification_parties(c,f.actors,clock_timestamp()) is distinct from f.participants
+    or private.resolve_attendance_v2_payroll_ordinary_value(p_org,f.employer_id,f.office_id,f.staff_id,
+      v.binding_version,v.payroll_version,f.contract_id,f.period_start,f.period_end,f.value_version) is distinct from evidence
     or clock_timestamp()>=p_expires then raise check_violation; end if;
   return created;
 exception when data_exception or no_data_found or too_many_rows or integrity_constraint_violation
@@ -287,6 +382,8 @@ revoke all on function
   private.attendance_v2_verification_reserved(uuid,uuid,date,date,timestamptz,uuid,uuid),
   private.attendance_v2_guard_legacy_payroll_verification(),
   private.attendance_v2_verification_evidence_distinct(uuid[]),
+  private.attendance_v2_verification_material_pins(uuid,uuid),
   private.admit_attendance_v2_payroll_verification(uuid,uuid,uuid,uuid[],uuid,uuid,text,timestamptz),
+  private.renew_attendance_v2_payroll_verification(uuid,uuid,uuid,uuid,uuid,uuid,text,timestamptz),
   private.withdraw_attendance_v2_payroll_verification(uuid,uuid,uuid)
   from public,anon,authenticated,service_role,mcp_import;

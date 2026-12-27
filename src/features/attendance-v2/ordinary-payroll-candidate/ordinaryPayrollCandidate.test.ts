@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { requiredOrdinaryWindow, type OrdinaryCalculationFrame } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import {
@@ -243,6 +244,8 @@ describe('independent payroll source verification, synthetic server boundary', (
     });
     return {
       status:'ready', stage, progress:'pending', kind:'initial', previous:null, pin, deadline:expiresAt,
+      // Cross-checked against the same issued row in the SQL fixture.
+      outputPin:stage==='retrieve'?'da553745a31bebc1dba9c58854c1dda4ed4ea37d43663b70a9139dffd4eb25ba':null,
       proofActionId:proof?actionId:null, reviewId:proof?reviewId:null, canReauthenticateWithPassword:proof,
       candidate:{ ...ready(f),status:'ready' },
       amount:{ version:'ordinary-second-bps-v1', workedSeconds:36000, dailySeconds:7200, additionalWeeklySeconds:0,
@@ -324,6 +327,24 @@ describe('independent payroll source verification, synthetic server boundary', (
     expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
     expect(p.apply).toHaveBeenCalledTimes(2);
   });
+  it('accepts a fully confirmed nonwork month after a correction and keeps independent fixed items',async()=>{
+    for(const fixed of [false,true]){
+      const current = card('release');
+      const m = money();
+      if (!fixed) m.allowances=[];
+      current.candidate={...ready(frame(),m),status:'ready'};
+      current.kind='adjustment';
+      current.previous={workedSeconds:36000,grossYen:17540,changedDay:periodStart};
+      current.amount={...current.amount,workedSeconds:0,dailySeconds:0,nightSeconds:0,overtimeNightSeconds:0,
+        baseUnits:'0',statutory:current.amount.statutory.map(()=>({requiredUnits:'0',proposedUnits:'0',creditedUnits:'0'})),
+        allowanceYen:fixed?500:0,grossYen:fixed?500:0,selected:fixed?[false,true,true]:[]};
+      expect((await handler(current).web.read(caseId))?.action.correction).toEqual({
+        changedDay:periodStart,secondsDifference:-36000,yenDifference:fixed?-17040:-17540,
+      });
+      current.candidate.frame.actualDays[0].explicitNonwork=false;
+      expect(await handler(current).web.read(caseId)).toBeNull();
+    }
+  });
   const gross={status:'retrieved',caseId,actionPin:pin,document:{documentKind:'ordinary-calculation-nonpayment-v1',
     recordId:reviewId,workedSeconds:36000,grossYen:17540}};
   it('requires live retrieval permission after dispatch and matches the exact case, action, template and amount',async()=>{
@@ -333,7 +354,12 @@ describe('independent payroll source verification, synthetic server boundary', (
       csv:'document_kind,record_id,worked_seconds,gross_yen\r\nordinary-calculation-nonpayment-v1,'+reviewId+',36000,17540\r\n'});
     p.read.mockResolvedValueOnce(card('retrieve')).mockResolvedValueOnce({status:'denied'});
     expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    p.read.mockResolvedValueOnce(card('retrieve')).mockResolvedValueOnce({...card('retrieve'),outputPin:pin});
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    expect(await handler({...card('retrieve'),outputPin:null}).web.read(caseId)).toBeNull();
+    expect(await handler({...card('issue'),outputPin:pin}).web.read(caseId)).toBeNull();
     for(const invalid of [{...gross,caseId:actionId},{...gross,actionPin:'b'.repeat(64)},
+      {...gross,document:{...gross.document,recordId:requestId}},
       {...gross,document:{...gross.document,grossYen:17541}},{...gross,document:{...gross.document,label:'=x'}}]) {
       expect(verificationCsv(card('retrieve'),invalid)).toBeNull();
     }
@@ -344,11 +370,19 @@ describe('independent payroll source verification, synthetic server boundary', (
     for(const delta of [-1,0,1]){
       const document={documentKind:'ordinary-adjustment-nonpayment-v1', priorRecordId:reviewId, revisedRecordId:requestId,
         workedSecondsDifference:delta*3600,grossYenDifference:delta*2000};
-      expect(verificationCsv(revised,{...gross,document})).toBe(
+      const row=[document.documentKind,reviewId,requestId,delta*3600,delta*2000].join(',');
+      const outputPin=createHash('sha256').update(row).digest('hex');
+      const bound={...revised,outputPin};
+      if(delta===-1)expect(outputPin).toBe('a1f0f4dfac5919589bff6c08bb362bb0544b44411b4ed0d587f70c075af651c4');
+      expect(verificationCsv(bound,{...gross,document})).toBe(
         'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'
-        +[document.documentKind,reviewId,requestId,delta*3600,delta*2000].join(',')+'\r\n');
+        +row+'\r\n');
       expect(verificationCsv(card('retrieve'),{...gross,document})).toBeNull();
-      expect(verificationCsv(revised,{...gross,document:{...document,revisedRecordId:reviewId}})).toBeNull();
+      expect(verificationCsv(revised,{...gross,document})).toBeNull();
+      for(const change of [{revisedRecordId:reviewId},{priorRecordId:actionId},{revisedRecordId:actionId},
+        {workedSecondsDifference:delta*3600+1},{grossYenDifference:delta*2000+1}]) {
+        expect(verificationCsv(bound,{...gross,document:{...document,...change}})).toBeNull();
+      }
     }
   });
 });

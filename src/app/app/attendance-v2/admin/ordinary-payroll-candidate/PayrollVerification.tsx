@@ -34,8 +34,8 @@ function download(csv: string) {
   } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
 
-export function PayrollVerification({ view, submitAction }: Readonly<{
-  view: PayrollVerificationView; submitAction: (form: FormData) => Promise<ActionResult<PayrollVerificationResult>>;
+export function PayrollVerification({ view, reference, submitAction }: Readonly<{
+  view: PayrollVerificationView; reference: string; submitAction: (form: FormData) => Promise<ActionResult<PayrollVerificationResult>>;
 }>) {
   const [state, submit, pending] = useActionState<keyof typeof messages | 'idle', FormData>(async (prior, form) => {
     if (prior !== 'idle') return prior;
@@ -51,6 +51,7 @@ export function PayrollVerification({ view, submitAction }: Readonly<{
   const warning = state === 'held' || state === 'unknown';
   return <PageSection component="section"><Stack spacing={1.5}>
     <Typography component="h2" variant="h6">内部算定の検証手続き</Typography>
+    <Typography>対象の照合番号 {reference} が担当一覧と一致することを確認してください。</Typography>
     <Alert severity="info">合成データでの検証専用です。正式な給与や支払には使えません。勤怠締め版 {view.sealVersion} の根拠を各段階で照合します。</Alert>
     {view.kind === 'adjustment' && <Alert severity="warning">前回分は発行済みです。今回は訂正前後の差額だけを出力します。支払や相殺は行いません。</Alert>}
     {view.kind === 'replacement' && <Alert severity="info">前回分は未発行です。再締め後の算定結果だけを出力します。</Alert>}

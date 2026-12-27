@@ -130,7 +130,9 @@ begin
     if day_used<=0 or actual->'workedSeconds' is distinct from to_jsonb(day_used)
       or (duty->'span'->>'endSecond')::bigint is distinct from midnight+next_start then return null; end if;
   end loop;
-  if worked<=0 or p_frame->'sealedWorkedSeconds' is distinct from to_jsonb(worked) then return null; end if;
+  -- Zero is possible only after every covered day above passed its
+  -- explicit non-work or positive, evidence-backed attendance checks.
+  if p_frame->'sealedWorkedSeconds' is distinct from to_jsonb(worked) then return null; end if;
   return jsonb_build_object('workedSeconds',worked,'dailySeconds',daily,'additionalWeeklySeconds',additional,
     'over60Seconds',over_sixty,'holidaySeconds',on_holiday,'nightSeconds',night,
     'overtimeNightSeconds',ot_night,'holidayNightSeconds',holiday_night);
