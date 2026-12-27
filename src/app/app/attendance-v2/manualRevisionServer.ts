@@ -74,22 +74,24 @@ export async function prepareManualCorrection(target: CorrectionTarget) {
 
 // Navigation only. The month and the correction use separate grants, but must
 // agree on the active session, mode and the public facts of this selected day.
-export async function readOwnCorrectionNavigation(workspace: Workspace, modeVersion: number, day: Readonly<{
+export async function readOwnCorrectionNavigation(monthWorkspace: Workspace, modeVersion: number, day: Readonly<{
   date: string; previousApprovedSeconds?: number;
 } & ({ state: 'remanded' } | { state: 'pending'; seconds: number })>) {
   if (!isManualWorkDate(day.date)) return 'unavailable';
-  const subject = workspaceKey(workspace);
-  let switched = false;
-  const entry = await fresh(async current => {
-    if (workspaceKey(current) !== subject) {
-      switched = true;
-      return null;
-    }
-    return readCorrection(current, { workDate: day.date });
-  });
-  if (switched) return 'scope-changed';
-  const value = entry?.value;
-  if (!value || value.modeVersion !== modeVersion || value.state !== day.state
+  const subject = workspaceKey(monthWorkspace);
+  // An unavailable receipt hides only the link. A lost scope at any checkpoint
+  // invalidates the whole month, even if the original session later returns.
+  const inScope = () => workspace(subject).catch(() => null);
+  const current = await inScope();
+  if (!current) return 'scope-changed';
+  const target = { workDate: day.date };
+  const first = await readCorrection(current, target).catch(() => null);
+  if (!await inScope()) return 'scope-changed';
+  if (!first) return 'unavailable';
+  const value = await readCorrection(current, target).catch(() => null);
+  if (!await inScope()) return 'scope-changed';
+  if (!value || digest(value) !== digest(first)) return 'unavailable';
+  if (value.modeVersion !== modeVersion || value.state !== day.state
       || value.previousApprovedSeconds !== (day.previousApprovedSeconds ?? null)) return 'unavailable';
   const allowed = day.state === 'remanded' ? value.canSubmit : value.canWithdraw && value.proposedSeconds === day.seconds;
   return allowed ? 'available' : 'unavailable';

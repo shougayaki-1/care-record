@@ -103,3 +103,26 @@ it('stops before reading corrections when the authenticated session changes', as
   await expect(Actuals(query)).rejects.toThrow('not found');
   expect(corrections()).toHaveLength(0);
 });
+
+it.each([1, 2])('rejects a transient session mismatch after correction read %i even if the original session returns', async count => {
+  provide(selected, receipt);
+  for (let i = 0; i < 3 + count; i++) mocks.workspace.mockResolvedValueOnce(workspace);
+  mocks.workspace.mockResolvedValueOnce({ ...workspace, sessionId: '31000000-0000-4000-8000-000000000005' });
+  await expect(Actuals(query)).rejects.toThrow('not found');
+  expect(corrections()).toHaveLength(count);
+});
+
+it('keeps the authorized month but hides navigation when only the correction version changed', async () => {
+  provide(selected, receipt);
+  const read = mocks.rpc.getMockImplementation()!;
+  mocks.rpc.mockImplementation(async (name, args) => {
+    if (name === 'read_attendance_v2_manual_revision' && corrections().length === 2) {
+      return { data: { ...receipt, version: receipt.version + 1 } };
+    }
+    return read(name, args);
+  });
+  const page = await Actuals(query);
+  expect(page.props.correctionDate).toBeUndefined();
+  expect(page.props.result.selectedDate).toBe(date);
+  expect(corrections()).toHaveLength(2);
+});
