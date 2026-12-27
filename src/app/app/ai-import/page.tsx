@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useState } from 'react';
+import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import { useRouter } from 'next/navigation';
 import { AiFilePicker, AppButton, PageLayout, RecordFormHeader, RecordFormBody } from '@/components/ui';
 import { Alert, Box, Typography } from '@/components/ui/mui';
@@ -24,7 +25,7 @@ export default function AiImportPage() {
 
 function AiImportWorkspace({ organizationId }: { organizationId: string | undefined }) {
   const action = useAsyncRecordAction(organizationId);
-  const { pending, error: actionError, isRunning, clearError } = action;
+  const { pending, error: actionError, isRunning, clearError, run } = action;
   const [operationKind, setOperationKind] = useState<'extract' | 'save' | 'close'>('extract');
   const processing = pending && operationKind === 'extract';
   const saving = pending && operationKind === 'save';
@@ -43,18 +44,29 @@ function AiImportWorkspace({ organizationId }: { organizationId: string | undefi
     organizationId, candidatesReady, clients, helpers, fileEntries, groups: files.groups, rows, setRows, action, setOperationKind,
   });
 
-  const handleClose = async () => {
+  const menuGuard = useContext(RecordMenuGuardContext);
+  const needsConfirmation = fileEntries.length > 0 || rows.some((row) => row.saveStatus !== 'saved');
+  const handleClose = useCallback(async (menuPath?: string) => {
     if (isRunning()) return;
     setOperationKind('close');
-    await action.run(async (isCurrent) => {
-      if (isCurrent()) router.back();
+    await run(async (isCurrent) => {
+      if (!isCurrent()) return;
+      if (menuPath) router.push(menuPath);
+      else router.back();
     }, {
-      confirm: fileEntries.length > 0 || rows.some((row) => row.saveStatus !== 'saved')
+      confirm: needsConfirmation
         ? () => confirm({ title: '保存されていない変更があります', message: '選択したファイルや未保存の確認内容があります。保存せず閉じますか？', confirmText: '保存せず閉じる', confirmColor: 'warning' })
         : undefined,
       errorMessage: '画面を閉じられませんでした。もう一度お試しください。',
     });
-  };
+  }, [confirm, isRunning, needsConfirmation, router, run]);
+
+  useLayoutEffect(() => menuGuard?.register(path => {
+    if (isRunning()) return true;
+    if (!needsConfirmation || path === '/app/ai-import') return false;
+    void handleClose(path);
+    return true;
+  }, () => isRunning() || needsConfirmation), [menuGuard, isRunning, needsConfirmation, handleClose]);
 
   return (
     <PageLayout>
