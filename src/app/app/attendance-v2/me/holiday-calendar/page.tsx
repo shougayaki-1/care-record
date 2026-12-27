@@ -32,20 +32,23 @@ export default async function OwnHolidayCalendarPage({ searchParams }: Readonly<
     <SectionCard><Stack spacing={1}>
       <Typography component="h2" variant="h6">{result.selected.month} の休日区分（日本時間）</Typography>
       <Typography variant="body2" color="text.secondary">
-        振替・代休は表示できる履歴の日数です。原日と変更先をそれぞれ1日として数えます。
+        表示中の履歴に基づく日数です。振替・代休は原日と変更先をそれぞれ1日として数えます。
       </Typography>
-      <OwnHolidayDays key={result.selected.month} days={result.days.map(h => ({
-        day: h.day,
-        classification: h.row ? [
-          confirmedStatutory(h.row, h.adjustment) && '法定休日', h.row.scheduledHoliday && '所定休日',
-          h.row.publicHoliday && '祝日', h.row.officeHoliday && '事業所休日', h.row.specialPremiumDay && '特別割増日',
-        ].filter(Boolean).join(' / ') || 'すべて非該当' : '未確定',
-        adjustment: h.adjustment
-          ? (h.adjustment.kind === 'predesignated_substitute' ? '事前振替' : '事後代休')
-            + (h.adjustment.role === 'original' ? '（原日）' : '（変更先）')
-          : null,
-        confirmation: h.confirmedAt ? `版 ${h.version} ／ 確定 ${jst.format(new Date(h.confirmedAt))}` : null,
-      }))} />
+      <OwnHolidayDays key={result.selected.month} days={result.days.map(h => {
+        const statutory = h.row !== null && confirmedStatutory(h.row, h.adjustment);
+        return {
+          day: h.day, statutory,
+          classification: h.row ? [
+            statutory && '法定休日', h.row.scheduledHoliday && '所定休日',
+            h.row.publicHoliday && '祝日', h.row.officeHoliday && '事業所休日', h.row.specialPremiumDay && '特別割増日',
+          ].filter(Boolean).join(' / ') || 'すべて非該当' : '未確定',
+          adjustment: h.adjustment
+            ? (h.adjustment.kind === 'predesignated_substitute' ? '事前振替' : '事後代休')
+              + (h.adjustment.role === 'original' ? '（原日）' : '（変更先）')
+            : null,
+          confirmation: h.confirmedAt ? `版 ${h.version} ／ 確定 ${jst.format(new Date(h.confirmedAt))}` : null,
+        };
+      })} />
     </Stack></SectionCard>
     <AppButton href={'/app/attendance-v2/me/actuals?month='+result.selected.month} variant="text">本人勤怠へ戻る</AppButton>
   </Stack></PageBody></PageLayout>;

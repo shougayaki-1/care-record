@@ -51,7 +51,14 @@ it('filters the admitted month by masked role and missing days without re-readin
     ['事前振替（原日）', 'すべて非該当'], ['事前振替（変更先）', '法定休日'],
     ['事後代休（原日）', '法定休日'], ['事後代休（変更先）', 'すべて非該当'],
   ]) expect(screen.getByText(role).parentElement?.textContent).toContain(flag);
+  expect(screen.getByRole('link', { name: '2027-02-01の実働を確認' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/me/actuals?month=2027-02&date=2027-02-01');
+  fireEvent.click(screen.getByRole('button', { name: '法定休日（2日）' }));
+  expect(screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent)).toEqual(['2027-02-02', '2027-02-03']);
+  expect(screen.getByRole('link', { name: '2027-02-03の実働を確認' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/me/actuals?month=2027-02&date=2027-02-03');
   fireEvent.click(screen.getByRole('button', { name: '未確定（24日）' }));
+  expect(screen.queryByRole('link', { name: /の実働を確認/ })).toBeNull();
   expect(screen.getAllByText('未確定')).toHaveLength(24);
   expect(screen.queryByText(/版 7/)).toBeNull();
   expect(screen.getByText(/現在の法定判定や給与は確定できません/)).toBeTruthy();
@@ -76,4 +83,15 @@ it('keeps a held month visible when no adjustment is available', async () => {
   expect(screen.getByRole('status').textContent).toContain('表示中の休日暦に該当する日はありません');
   expect(screen.getByText(/現在の法定判定や給与は確定できません/)).toBeTruthy();
   expect(screen.getByRole('button', { name: '未確定（24日）' })).toBeTruthy();
+});
+
+it('does not infer statutory holidays from public or scheduled holidays in the history', async () => {
+  ports.read.mockResolvedValue({ ...reply, days: days.map(day => day.row ? {
+    ...day, adjustment: null,
+    row: { ...day.row, statutoryHoliday: false, publicHoliday: true, scheduledHoliday: true },
+  } : day) });
+  render(await page());
+  expect(screen.getAllByText('所定休日 / 祝日')).toHaveLength(4);
+  expect(screen.getByRole('button', { name: '法定休日（0日）' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /の実働を確認/ })).toBeNull();
 });

@@ -7,17 +7,19 @@ import { Stack, Typography } from '@/components/ui/mui';
 type HolidayDay = Readonly<{
   day: string;
   classification: string;
+  statutory: boolean;
   adjustment: string | null;
   confirmation: string | null;
 }>;
 
-const filters = { all: '全日', adjusted: '振替・代休', missing: '未確定' } as const;
+const filters = { all: '全日', statutory: '法定休日', adjusted: '振替・代休', missing: '未確定' } as const;
 type Filter = keyof typeof filters;
 
 export function OwnHolidayDays({ days }: { days: readonly HolidayDay[] }) {
   const [filter, setFilter] = useState<Filter>('all');
   const groups = {
     all: days,
+    statutory: days.filter(day => day.statutory),
     adjusted: days.filter(day => day.adjustment !== null),
     missing: days.filter(day => day.confirmation === null),
   };
@@ -37,7 +39,14 @@ export function OwnHolidayDays({ days }: { days: readonly HolidayDay[] }) {
       </Typography>
       {visible.map(day => (
         <Stack key={day.day} spacing={0.5}>
-          <Typography component="h3" variant="subtitle2"><time dateTime={day.day}>{day.day}</time></Typography>
+          <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
+            <Typography component="h3" variant="subtitle2"><time dateTime={day.day}>{day.day}</time></Typography>
+            {(day.adjustment || day.statutory) && (
+              <AppButton variant="text" intent="secondary" sx={{ minHeight: 44 }}
+                href={`/app/attendance-v2/me/actuals?month=${day.day.slice(0, 7)}&date=${day.day}`}
+                aria-label={`${day.day}の実働を確認`}>実働を確認</AppButton>
+            )}
+          </Stack>
           <Typography variant="body2">{day.classification}</Typography>
           {day.adjustment && <Typography variant="body2">{day.adjustment}</Typography>}
           {day.confirmation && <Typography variant="caption" color="text.secondary">{day.confirmation}</Typography>}
