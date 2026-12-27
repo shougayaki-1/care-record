@@ -261,14 +261,50 @@ describe('#290 same-day work comparison', () => {
     }
   });
 
-  it('rejects changed month authority or session after the final unsubmitted-day observation', async () => {
-    doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
+  const returned = { ...duty, submitGrant: 7, current: { ...current, status: 'returned', reviewReason: 'incomplete', complete: false },
+    previousConfirmed: { ...current, revision: 2, id: 'a0000000-0000-4000-8000-000000000003' } };
+  it('opens a returned day without counting it or using the previous approval', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(returned);
+    render(await route(params));
+    expect(screen.getByRole('link', { name: day + ' の差し戻し理由を確認して訂正する' }).getAttribute('href'))
+      .toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/まだ申告されていません|同日の確認済み勤務との比較|10:25〜10:40:01/)).toBeNull();
+    for (const token of [current.id, returned.previousConfirmed.id, source.revisionPin, organizationId, actorId, sessionId]) {
+      expect(document.body.innerHTML).not.toContain(token);
+    }
+  });
+
+  it('withholds corrections on incompatible evidence or a changed second read', async () => {
+    for (const invalid of [
+      { ...returned, submitGrant: null }, { ...returned, source: { ...source, status: 'partial' } },
+      { ...returned, source: { ...source, intervals: source.intervals.slice(0, 1) } },
+      { ...returned, current: { ...returned.current, sourcePin: 'b'.repeat(64) } },
+      { ...returned, current: { ...returned.current, reviewReason: 'source-changed' } },
+      { ...returned, current: { ...returned.current, reviewReason: null } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValue(invalid);
+      render(await route(params));
+      expect(screen.queryByText(/差し戻し/)).toBeNull();
+      cleanup();
+    }
+    for (const changed of [null, { ...returned, submitGrant: null }, { ...returned, viewGrant: 9 },
+      { ...returned, current: { ...returned.current, revision: 4 } }, duty]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce(returned).mockResolvedValueOnce(changed);
+      render(await route(params));
+      expect(screen.queryByText(/差し戻し|同日の確認済み勤務との比較/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([unsubmitted, returned])('rejects changed month authority or session after the final actionable observation %#', async (snapshot) => {
+    doubles.readConfirmedDuty.mockResolvedValue(snapshot);
     doubles.readAdmission.mockResolvedValueOnce({ ...admitted, month: params.month })
       .mockResolvedValueOnce({ ...admitted, month: params.month, grantVersion: 12 });
     await expect(route(params)).rejects.toThrow('not-found');
-    doubles.readConfirmedDuty.mockResolvedValueOnce(unsubmitted).mockImplementationOnce(async () => {
+    doubles.readConfirmedDuty.mockResolvedValueOnce(snapshot).mockImplementationOnce(async () => {
       doubles.readWorkspace.mockResolvedValueOnce({ ...workspace, sessionId: 'replacement' });
-      return unsubmitted;
+      return snapshot;
     });
     await expect(route(params)).rejects.toThrow('not-found');
   });
