@@ -214,3 +214,23 @@ describe('manual gap classification in a visit duty draft',()=>{
   }
  });
 });
+
+it('compares the visible current version and the edited declaration separately without submitting',()=>{
+ const submit=vi.fn();
+ const conflict:VisitDutyVisibleRecord={...current,complete:true,intervals:[
+  {kind:'work',category:'service',startSecond:33000,endSecond:36600},
+ ]};
+ const submitted={...view,source:{...source,intervals:[source.intervals[0]]},current:conflict};
+ render(<OwnVisitDutyPanel view={submitted} submit={submit}/>);
+ expect(screen.getByText('提供記録のうち、申告した勤務に含まれない時間帯')).toBeTruthy();
+ expect(screen.getByText('09:00:01〜09:10:00（日本時間）')).toBeTruthy();
+ expect(screen.getByText('提供サービスとして申告したうち、提供記録で確認できない時間帯')).toBeTruthy();
+ expect(screen.getByText('10:00:02〜10:10:00（日本時間）')).toBeTruthy();
+ fireEvent.change(time(1,'開始'),{target:{value:'09:00:01'}});
+ fireEvent.click(screen.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'}));
+ fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+ const dialog=within(screen.getByRole('dialog'));
+ expect(dialog.queryByText(/申告した勤務に含まれない/)).toBeNull();
+ expect(dialog.getByText('10:00:02〜10:10:00（日本時間）')).toBeTruthy();
+ expect(submit).not.toHaveBeenCalled();
+});

@@ -32,3 +32,22 @@ export const CurrentDay: Story = {
     await expect(canvas.getAllByRole('button', { name: 'この申告を独立確認' })).toHaveLength(1);
   },
 };
+export const DirectionalMismatch: Story = {
+  args: {
+    tasks: [{
+      key: 'mismatch', review: fn(async () => 'returned' as const),
+      view: {
+        workerLabel: '照合用の合成職員', source, canConfirm: false, canReturn: true,
+        current: { ...current, eligibleForConfirmation: false,
+          intervals: [{ kind: 'work', category: 'service', startSecond: 33000, endSecond: 36600 }] },
+      },
+    }],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('09:00:00〜09:10:00（日本時間）')).toBeVisible();
+    await expect(canvas.getByText('10:00:00〜10:10:00（日本時間）')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'この申告を独立確認' })).not.toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: '差し戻す' })).toBeEnabled();
+  },
+};

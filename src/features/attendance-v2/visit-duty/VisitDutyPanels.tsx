@@ -7,6 +7,7 @@ import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDut
  visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
+import { visitDutyConflictDetails } from './visitDutyDifferences';
 import { explainVisitDutyExceptions,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
@@ -54,6 +55,21 @@ const exceptionText:Readonly<Record<VisitDutyExceptionCode,string>>={
  'source-conflict':'現在の申告と提供記録の時間帯が一致しません。根拠を確認してください。',
  'confirmation-unavailable':'現在の独立確認条件を満たしていません。申告と根拠を見直してください。',
 };
+function ConflictDetails({source,declaration}:Readonly<{source:VisitDutyVisibleSource;declaration:VisitDutyDeclaration}>){
+ const details=visitDutyConflictDetails(source,declaration);
+ if(!details)return null;
+ return <Stack spacing={1}>
+  {([
+   ['提供記録のうち、申告した勤務に含まれない時間帯',details.outsideWork],
+   ['提供サービスとして申告したうち、提供記録で確認できない時間帯',details.outsideVisits],
+  ] as const).map(([label,spans])=>spans.length>0&&<Box key={label}>
+   <Typography variant="body2" fontWeight="bold">{label}</Typography>
+   <Box component="ul" sx={{m:0,pl:2.5}}>{spans.map(span=><Typography component="li" key={span.startSecond}>
+    {formatVisitDutyClock(span.startSecond)}〜{formatVisitDutyClock(span.endSecond)}（日本時間）
+   </Typography>)}</Box>
+  </Box>)}
+ </Stack>;
+}
 function ExceptionSummary({source,current,own,canAct}:Readonly<{source:VisitDutyVisibleSource;current:VisitDutyVisibleRecord|null;own:boolean;canAct:boolean}>){
  const exceptions=explainVisitDutyExceptions(source,current);
  if(!exceptions.length)return null;
@@ -62,6 +78,7 @@ function ExceptionSummary({source,current,own,canAct}:Readonly<{source:VisitDuty
   <Typography variant="body2">この日の表示済みの申告と提供記録に限った確認事項です。空白を勤務なし・休憩とみなさず、閲覧しただけで解消しません。</Typography>
   <Box component="ul" sx={{m:0,pl:2.5}}>{exceptions.map(issue=><Box component="li" key={issue.code} sx={{mb:1}}>
    <Typography>{exceptionText[issue.code]}</Typography>
+   {issue.code==='source-conflict'&&current&&<ConflictDetails source={source} declaration={current}/>}
    {issue.spans?.length?<Box component="ul" sx={{m:0,pl:2.5}}>{issue.spans.map(span=><Typography component="li" key={span.startSecond+'-'+span.endSecond}>{formatVisitDutyClock(span.startSecond)}〜{formatVisitDutyClock(span.endSecond)}（日本時間）</Typography>)}</Box>:null}
   </Box>)}</Box>
   <Typography variant="body2" color="text.secondary">{own
@@ -234,6 +251,7 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
     {declaration?.intervals.map((r,i)=><Typography key={i}>{visitDutyCategoryLabels[r.category]}：{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
+    {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration}/>}
     <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label="表示内容を確認し、未確認の申告として提出します"/>
    </Stack>
   </AppDialog>
