@@ -87,6 +87,8 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
     const groups = groupPatterns(patterns, mode);
     const headingId = useId();
     const scrollHelpId = useId();
+    const editHelpId = useId();
+    const editHelp = '利用者・スタッフ情報の取得後にひな形を編集できます。';
     return <>
         <Typography id={headingId} variant="subtitle1" fontWeight="bold" mb={2}>登録済みのひな形パターン一覧</Typography>
         <RadioGroupField label="表示方法" options={modes} value={mode}
@@ -95,6 +97,9 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
         <Typography id={scrollHelpId} variant="caption" color="text.secondary" sx={{ display: { xs: 'block', sm: 'none' }, mt: 1 }}>
             表は横にスクロールして右端の操作まで確認できます。
         </Typography>
+        {canEditShift && !mastersReady && patterns.length > 0 && (
+            <Typography id={editHelpId} variant="body2" color="text.secondary" sx={{ my: 1 }}>{editHelp}</Typography>
+        )}
         <TableContainer role="region" aria-labelledby={headingId} aria-describedby={scrollHelpId} tabIndex={0}
             sx={{ borderRadius: 1, mb: 4, minWidth: 0, maxWidth: '100%', overflowX: 'auto',
                 '&:focus-visible': { outlineOffset: -3 } }}>
@@ -127,7 +132,15 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
                                     <TableCell>{time}</TableCell>
                                     <TableCell><Chip label={cycle} size="small" color="primary" variant="outlined" /></TableCell>
                                     <TableCell align="center">
-                                        {canEditShift && <Tooltip title="ひな形を編集"><IconButton aria-label={`ひな形を編集：${context}`} disabled={!mastersReady} size="small" color="primary" onClick={() => onEdit(p)} sx={{ mr: 1, width: { xs: 44, sm: 30 }, height: { xs: 44, sm: 30 } }}><EditIcon fontSize="small" /></IconButton></Tooltip>}
+                                        {canEditShift && <Tooltip title={mastersReady ? 'ひな形を編集' : editHelp} describeChild>
+                                            <span style={{ display: 'inline-flex', verticalAlign: 'middle' }}>
+                                                <IconButton aria-label={`ひな形を編集：${context}`} aria-describedby={mastersReady ? undefined : editHelpId}
+                                                    disabled={!mastersReady} size="small" color="primary" onClick={() => onEdit(p)}
+                                                    sx={{ mr: 1, width: { xs: 44, sm: 30 }, height: { xs: 44, sm: 30 } }}>
+                                                    <EditIcon fontSize="small" />
+                                                </IconButton>
+                                            </span>
+                                        </Tooltip>}
                                         {canDeleteShift && <Tooltip title="ひな形を削除"><IconButton aria-label={`ひな形を削除：${context}`} size="small" color="error" onClick={() => onDelete(p.id)} sx={{ width: { xs: 44, sm: 30 }, height: { xs: 44, sm: 30 } }}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
                                     </TableCell>
                                 </TableRow>
