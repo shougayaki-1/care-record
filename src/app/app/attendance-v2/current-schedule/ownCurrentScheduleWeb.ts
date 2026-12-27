@@ -1,3 +1,4 @@
+import { readOwnConfirmedSchedule, type OwnConfirmedSchedulePorts } from '../me/confirmed-schedule/ownConfirmedSchedule';
 import { parseOwnCurrentSchedule, parseOwnScheduleAdmission, type ScheduleAdmission } from '@/features/attendance-v2/schedule/ownCurrentSchedule';
 import { resolveSelfAttendanceMonth } from '../me/selfAttendanceMonth';
 
@@ -20,6 +21,7 @@ const sameAdmission = (left: ScheduleAdmission, right: ScheduleAdmission | null)
 
 export async function readOwnCurrentSchedulePage(
   search: Readonly<Record<string, string | string[] | undefined>>, now: Date, ports: OwnCurrentSchedulePorts,
+  comparison?: Readonly<{ day: string; ports: OwnConfirmedSchedulePorts }>,
 ) {
   if (!ports.permitted() || Object.keys(search).some(key => key !== 'month')) return null;
   const requested = search.month === undefined ? undefined : resolveSelfAttendanceMonth(search.month, now);
@@ -32,10 +34,11 @@ export async function readOwnCurrentSchedulePage(
       || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
     const month = requested ?? resolveSelfAttendanceMonth(admitted.month, now);
     if (!month) return null;
-    const view = parseOwnCurrentSchedule(await ports.readCurrentPlan({
+    const selection = {
       p_organization_id: workspace.organizationId, p_period_start: month.period.startDate,
       p_mode_version: admitted.modeVersion, p_grant_version: admitted.grantVersion,
-    }), month.month);
+    };
+    const view = parseOwnCurrentSchedule(await ports.readCurrentPlan(selection), month.month);
     if (!view || !ports.permitted()) return null;
 
     // Each navigation link needs its own exact-month grant. Do not query
@@ -50,10 +53,22 @@ export async function readOwnCurrentSchedulePage(
       }
     };
     const [previousMonth, nextMonth] = await Promise.all([candidate(month.previousMonth), candidate(month.nextMonth)]);
+    // Only an explicit daily view may join the separately authorized publication.
+    // Do not expose another day's plan or substitute a missing publication with zero.
+    const confirmed = comparison && requested && comparison.day.startsWith(month.month + '-') &&
+      view.status === 'visible-current-plan' && ports.permitted()
+      ? await readOwnConfirmedSchedule(comparison.ports, month.month, { workspace, admission: admitted })
+      : undefined;
+    if (confirmed) {
+      if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
+      const current = parseOwnCurrentSchedule(await ports.readCurrentPlan(selection), month.month);
+      if (!current || JSON.stringify(current) !== JSON.stringify(view)) return null;
+    }
     if (!ports.permitted() || !sameAdmission(admitted, parseOwnScheduleAdmission(
       await ports.readAdmission(workspace.organizationId, month.period.startDate)))
       || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month: { ...month, previousMonth, nextMonth }, view };
+    return { month: { ...month, previousMonth, nextMonth }, view,
+      publication: confirmed ? confirmed.dates.find(row => row.day === comparison?.day) ?? null : undefined };
   } catch {
     return null;
   }
