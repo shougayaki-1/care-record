@@ -50,6 +50,7 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
   const [pendingOnly, setPendingOnly] = useState(false);
   const [atLimit, setAtLimit] = useState(false);
   const [lastResult, setLastResult] = useState('');
+  const recovery = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLParagraphElement>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [reason, setReason] = useState('');
@@ -91,18 +92,23 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
   }, [orgId, userId, canDecide, requestId, refresh, pendingOnly]);
 
   useEffect(() => {
-    if (!lastResult || processing || loading || loadError != null) return;
-    const restore = () => {
-      if (document.activeElement === document.body) summary.current?.focus();
-    };
+    if (processing || loading) return;
+    const target = loadError != null && submitted.current.size > 0 ? recovery.current
+      : lastResult ? summary.current : null;
+    if (!target) return;
+    // A dialog can release focus before its background becomes accessible.
+    // Wait for both, without pulling focus back from another control.
     const dialog = document.activeElement?.closest('[role="dialog"]');
-    if (!dialog) { restore(); return; }
+    const restore = () => {
+      if (dialog?.isConnected || target.closest('[aria-hidden="true"], [inert]')) return false;
+      if (document.activeElement === document.body) target.focus();
+      return true;
+    };
+    if (restore()) return;
     const observer = new MutationObserver(() => {
-      if (dialog.isConnected) return;
-      observer.disconnect();
-      restore();
+      if (restore()) observer.disconnect();
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-hidden', 'inert'] });
     return () => observer.disconnect();
   }, [lastResult, processing, loading, loadError]);
 
@@ -229,7 +235,7 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
           {held && '処理結果が未確認の申請を含みます。申請状況を再確認してから表示対象を切り替えてください。'}
         </Typography>}
       </Stack>}
-      {loadError != null && <Alert severity="error" action={needsActionRecovery(loadError)
+      {loadError != null && <Alert ref={recovery} tabIndex={-1} severity="error" action={needsActionRecovery(loadError)
         ? <RecoveryLogoutButton />
         : <AppButton intent="secondary" onClick={() => { setLoading(true); setLoadError(null); setRefresh(value => value + 1); }}>再試行</AppButton>
       }>{getActionErrorMessage(loadError, '削除申請を取得できませんでした')}</Alert>}
