@@ -104,3 +104,20 @@ export const EarlierVisitAddedLast:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+
+export const InvalidTimeFocus:Story={
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement);
+  const start=canvas.getByLabelText(/^区間 1 開始/),end=canvas.getByLabelText(/^区間 1 終了/);
+  const preview=canvas.getByRole('button',{name:'申告内容を確認'});
+  await userEvent.click(preview);
+  await expect(start).toHaveFocus();
+  await expect(start).toHaveAccessibleDescription('開始時刻を入力してください。');
+  fireEvent.change(start,{target:{value:'09:30:00'}});
+  fireEvent.change(end,{target:{value:'09:00:00'}});
+  await userEvent.click(preview);
+  await expect(end).toHaveFocus();
+  await expect(end).toHaveAccessibleDescription(/終了は開始（09:30:00）より後/);
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};

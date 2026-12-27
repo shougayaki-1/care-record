@@ -145,6 +145,25 @@ function parseRows(rows:readonly Row[]):VisitDutyInterval[]|null{
  }
  return intervals;
 }
+// Explain only blocked submissions. The schema and contiguousDuty still decide validity.
+function explainDraftRows(rows:readonly Row[],complete:boolean,timed:readonly VisitDutyInterval[]|null){
+ return rows.map((row,i)=>{
+  const from=parseVisitDutyClock(row.from,false),until=parseVisitDutyClock(row.until,true);
+  const previous=timed?.[i-1];
+  let startError=from===null?'開始時刻を入力してください。':undefined;
+  if(previous&&from!==null){
+   if(from<previous.startSecond)startError='区間 '+i+' より開始が早くなっています。時刻を確認し、必要なら下のボタンで並べ替えてください。';
+   else if(complete&&from!==previous.endSecond){
+    startError='区間 '+i+' の終了（'+rows[i-1].until+'）との間に'+(from<previous.endSecond?'重複':'空白')+'があります。実際の区間を確認し、不明なら全区間の確認を外してください。';
+   }
+  }
+  const endError=until===null?'終了時刻を入力してください。翌日の0時なら下の24:00を選んでください。':
+   from!==null&&from>=until?'終了は開始（'+row.from+'）より後にしてください。':undefined;
+  const categoryError=complete&&row.category==='break'&&(i===0||i===rows.length-1)
+   ?'全区間を確認する場合、最初と最後は勤務区間です。実際の分類と前後の勤務を確認し、不明なら全区間の確認を外してください。':undefined;
+  return {startError,endError,categoryError};
+ });
+}
 /** A convenience copy must never replace an entered time, manufacture a category,
  * or insert a duplicate/overlapping or out-of-order interval. Unknown other
  * rows are left for the user to finish manually instead of guessing around them. */
@@ -184,10 +203,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   window.addEventListener('beforeunload',warn);
   return ()=>window.removeEventListener('beforeunload',warn);
  },[guardExit]);
- const [copiedTarget,setCopiedTarget]=useState<{key:number}|null>(null);
+ const [focusTarget,setFocusTarget]=useState<{key:number;field?:'from'|'until'|'category'}|null>(null);
  useEffect(()=>{
-  if(copiedTarget)document.getElementById(id+'-from-'+copiedTarget.key)?.focus();
- },[copiedTarget,id]);
+  if(focusTarget)document.getElementById(id+'-'+(focusTarget.field??'from')+'-'+focusTarget.key)?.focus();
+ },[focusTarget,id]);
  const intervals=kind==='no-work'?[]:parseRows(rows);
  const valid=intervals!==null?visitDutyDeclaration.safeParse({kind,intervals,complete}):null;
  const validComplete=kind==='no-work'||!complete||(intervals!==null&&contiguousDuty(intervals));
@@ -201,6 +220,19 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   ?'追加できるのはあと1区間です。この空白を2つに分けるには、2区間分の空きが必要です。'
   :'分割する場合は追加後に終了時刻を短くし、残りを追加できます。';
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
+ const errors=!declaration&&kind==='work'?explainDraftRows(rows,complete,timed):[];
+ function preview(){
+  setAttempt(true);
+  if(!declaration){
+   const index=errors.findIndex(e=>e.startError||e.endError||e.categoryError);
+   if(index>=0){
+    const error=errors[index];
+    setFocusTarget({key:rows[index].key,field:error.startError?'from':error.endError?'until':'category'});
+   }
+   return;
+  }
+  setAttested(false);setDialog(true);
+ }
  const referenceCovered=declaration&&visitDutySourceCovered(source,declaration);
  // Attestation only covers the exact intervals the worker reviewed.
  function editRows(edit:(previous:Row[])=>Row[]){
@@ -218,7 +250,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    ...row,from:formatVisitDutyClock(reference.startSecond),until:formatVisitDutyClock(reference.endSecond),
   }:row):previous);
   // The copied values are a candidate, never attestation of the whole day.
-  setCopiedTarget({key});
+  setFocusTarget({key});
  }
  function sortByStart(){
   if(!timed||!outOfOrder||sent.current||kind!=='work')return;
@@ -229,7 +261,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   if(!firstMoved)return;
   editRows(()=>sorted);
   setAttempt(false);
-  setCopiedTarget({key:firstMoved.key});
+  setFocusTarget({key:firstMoved.key});
  }
  function insertAt(index:number,value:string){
   const category=visitDutyCategory.safeParse(value);
@@ -241,7 +273,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    if(previous!==rows)return previous;
    return [...previous.slice(0,index),{key,category:category.data,...times},...previous.slice(index)];
   });
-  setCopiedTarget({key});
+  setFocusTarget({key});
  }
  async function send(){
   if(!dialog||!attested||!declaration||sent.current)return;
@@ -260,10 +292,12 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    {source.intervals.length>0&&rows.some(row=>acceptsReference(row.key))&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
    {rows.map((r,i)=>{
     const gap=draftGap(ordered,i);
+    const error=attempt?errors[i]:undefined;
     return <SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
     <Typography component="legend" variant="subtitle1">区間 {i+1}</Typography>
     <Stack spacing={1.5}>
-     <AppTextField select label={`区間 ${i+1} の分類`} value={r.category} onChange={e=>{
+     <AppTextField select id={id+'-category-'+r.key} error={!!error?.categoryError} helperText={error?.categoryError}
+      label={`区間 ${i+1} の分類`} value={r.category} onChange={e=>{
        const category=visitDutyCategory.safeParse(e.target.value);if(category.success)update(r.key,{category:category.data});
      }}>{Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}</AppTextField>
      {acceptsReference(r.key)&&source.intervals.length>0&&r.category==='service'&&r.from===''&&r.until===''&&
@@ -276,8 +310,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
         </MenuItem>)}
        </AppTextField>}
      <Stack spacing={1.5} direction={{xs:'column',sm:'row'}}>
-      <DateTimeField id={id+'-from-'+r.key} kind="time" label={`区間 ${i+1} 開始`} value={r.from} required onChange={e=>update(r.key,{from:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
-      <DateTimeField kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
+      <DateTimeField id={id+'-from-'+r.key} error={!!error?.startError} helperText={error?.startError}
+       kind="time" label={`区間 ${i+1} 開始`} value={r.from} required onChange={e=>update(r.key,{from:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
+      <DateTimeField id={id+'-until-'+r.key} error={!!error?.endError} helperText={error?.endError}
+       kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
      {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>editRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
@@ -309,7 +345,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   {kind==='no-work'&&source.intervals.length>0&&<Alert severity="warning">提供記録があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
   {complete&&declaration&&!referenceCovered&&<Alert severity="warning">提供記録の根拠と申告の照合が完了していません。独立確認済み化できない状態です。</Alert>}
   {attempt&&!declaration&&!outOfOrder&&<Alert severity="warning">区間の開始・終了、時刻順、勤務区分を確認してください。全区間を確認した場合は最初と最後を勤務にし、途中の重複や空白を解消してください。部分申告の場合は矛盾や空白を残せます。</Alert>}
-  <AppButton type="button" onClick={()=>{setAttempt(true);if(!declaration)return;setAttested(false);setDialog(true);}}>申告内容を確認</AppButton>
+  <AppButton type="button" onClick={preview}>申告内容を確認</AppButton>
   <AppDialog open={dialog} onClose={()=>setDialog(false)} aria-labelledby={id} title={<span id={id}>未確認の申告として提出しますか？</span>}
    actions={<><AppButton variant="outlined" onClick={()=>setDialog(false)}>入力に戻る</AppButton>
     <AppButton disabled={!attested} onClick={()=>void send()}>未確認として提出する</AppButton></>}>

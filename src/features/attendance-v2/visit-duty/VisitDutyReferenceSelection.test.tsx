@@ -416,3 +416,44 @@ it('retains real overlap and each classification after sorting a revision',()=>{
  expect(time(2,'開始').value).toBe('09:00:01');
  expect(submit).not.toHaveBeenCalled();
 });
+
+describe('blocked preview focuses the first field needing correction',()=>{
+ const preview=()=>fireEvent.click(screen.getByText('申告内容を確認',{selector:'button'}));
+ const attest=()=>fireEvent.click(screen.getByRole('checkbox',{name:/全区間を本人が確認/}));
+ it('locates the missing end among 32 intervals and keeps a reversed interval blocked',()=>{
+  const intervals=Array.from({length:32},(_,i)=>({...current.intervals[0],startSecond:32400+i*600,endSecond:33000+i*600}));
+  const submit=vi.fn();
+  render(<OwnVisitDutyPanel view={{...view,current:{...current,intervals}}} submit={submit}/>);
+  const row=within(screen.getByText('区間 28',{selector:'legend'}).closest('fieldset')!);
+  const end=row.getByLabelText(/^区間 28 終了/);
+  fireEvent.change(end,{target:{value:''}});
+  expect(end.getAttribute('aria-invalid')).toBe('false');
+  preview();
+  expect(document.activeElement).toBe(end);
+  expect(end.getAttribute('aria-describedby')).toBe(row.getByText(/終了時刻を入力してください/).id);
+  fireEvent.change(end,{target:{value:'13:30:00'}});
+  preview();
+  expect(row.getByText(/終了は開始（13:30:00）より後/)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+ });
+ it.each([['10:30:00','空白'],['09:30:00','重複']])('explains the boundary at %s only for complete declarations',(from,reason)=>{
+  render(<OwnVisitDutyPanel view={view} submit={vi.fn()}/>);
+  choose(1,1);add();
+  fireEvent.change(time(2,'開始'),{target:{value:from}});
+  fireEvent.change(time(2,'終了'),{target:{value:'12:00:00'}});
+  attest();preview();
+  expect(document.activeElement).toBe(time(2,'開始'));
+  expect(screen.getByText(new RegExp('区間 1 の終了（10:00:02）との間に'+reason))).toBeTruthy();
+  attest();preview();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(time(2,'開始').getAttribute('aria-invalid')).toBe('false');
+ });
+ it('focuses a break at a day boundary without rewriting its classification',()=>{
+  render(<OwnVisitDutyPanel view={{...view,current:{...current,intervals:[{...current.intervals[0],category:'break',kind:'break'}]}}} submit={vi.fn()}/>);
+  attest();preview();
+  expect(document.activeElement).toBe(screen.getByRole('combobox',{name:/区間 1 の分類/}));
+  expect(screen.getByText(/最初と最後は勤務区間です/)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+ });
+});
