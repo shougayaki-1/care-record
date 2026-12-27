@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import type { ReactNode } from 'react';
+import { RecordMenuGuardContext, createRecordMenuGuard } from '@/context/RecordMenuGuard';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -660,6 +662,99 @@ describe('useRecordForm', () => {
       rerender();
       return url.searchParams;
     }
+
+    function renderWithMenu() {
+      const menu = createRecordMenuGuard();
+      const hook = renderHook(() => useRecordForm(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          <RecordMenuGuardContext.Provider value={menu}>{children}</RecordMenuGuardContext.Provider>,
+      });
+      return { ...hook, menu };
+    }
+
+    it.each(['discard', 'save', 'cancel'] as const)('protects a new edit before debounce on menu navigation: %s', async choice => {
+      const { result, menu, unmount } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      expect(menu.shouldBlock('/app/history')).toBe(false);
+      act(() => result.current.handleAnswerChange('note', '未保存の合成入力'));
+      act(() => { expect(menu.shouldBlock('/app/history')).toBe(true); });
+      expect(result.current.openCloseDialog).toBe(true);
+      expect(saveReportAutosave).not.toHaveBeenCalled();
+      expect(saveReport).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      if (choice === 'cancel') {
+        act(() => result.current.setOpenCloseDialog(false));
+        expect(result.current.answers.note).toBe('未保存の合成入力');
+        act(() => result.current.handleClose());
+        act(() => result.current.handleDialogDiscard());
+        expect(testState.router.back).toHaveBeenCalledOnce();
+        expect(testState.router.push).not.toHaveBeenCalled();
+      } else {
+        if (choice === 'save') {
+          vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+            reportId: 'report-a', version: 1, success: true, revisionId: 'revision', replayed: false,
+          } });
+          await act(async () => { await result.current.handleDialogSaveDraft(); });
+        } else act(() => result.current.handleDialogDiscard());
+        expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+        expect(testState.router.back).not.toHaveBeenCalled();
+        expect(saveReport).toHaveBeenCalledTimes(choice === 'save' ? 1 : 0);
+      }
+      unmount();
+      expect(menu.shouldBlock('/app/history')).toBe(false);
+    });
+
+    it('navigates once to the selected list after saving an unlinked new record', async () => {
+      testState.search = 'draftKey=test-draft';
+      const { result, menu } = renderWithMenu();
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.isSpanningMonth).toBe(false);
+      expect(result.current.currentReportId).toBeNull();
+      act(() => result.current.handleAnswerChange('note', '単月の新規入力'));
+      act(() => { menu.shouldBlock('/app/reports?status=unapproved'); });
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-new', version: 1, success: true, revisionId: 'revision', replayed: false,
+      } });
+      await act(async () => { await result.current.handleDialogSaveDraft(); });
+      expect(saveReport).toHaveBeenCalledOnce();
+      expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports?status=unapproved');
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+    });
+
+    it('allows an acknowledged private snapshot but protects the next edit before its debounce', async () => {
+      const { result, menu } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      vi.useFakeTimers();
+      try {
+        act(() => result.current.handleAnswerChange('note', '保存対象'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(result.current.autosaveState).toBe('saved');
+        expect(menu.shouldBlock('/app/history')).toBe(false);
+        act(() => result.current.handleAnswerChange('note', '次の入力'));
+        act(() => { expect(menu.shouldBlock('/app/history')).toBe(true); });
+        expect(result.current.openCloseDialog).toBe(true);
+        expect(saveReportAutosave).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps menu navigation pending on a failed draft save without redirecting or retrying', async () => {
+      const { result, menu } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      act(() => result.current.handleAnswerChange('note', '合成入力'));
+      act(() => { menu.shouldBlock('/app/history'); });
+      vi.mocked(saveReport).mockRejectedValueOnce(new Error('synthetic failure'));
+      await act(async () => { await result.current.handleDialogSaveDraft(); });
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(result.current.openCloseDialog).toBe(true);
+      expect(result.current.answers.note).toBe('合成入力');
+      expect(saveReport).toHaveBeenCalledOnce();
+      act(() => { menu.shouldBlock('/app/settings'); });
+      act(() => result.current.handleDialogDiscard());
+      expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+    });
 
     async function editing() {
       const hook = renderHook(() => useRecordForm());

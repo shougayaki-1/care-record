@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from './RecordMenuLink';
+import { RecordMenuGuardContext, createRecordMenuGuard } from '@/context/RecordMenuGuard';
 import {
   Box, CircularProgress, Avatar, Tooltip, IconButton, Divider, List, ListItem, ListItemButton,
   ListItemIcon, ListItemText, Typography, Drawer, useMediaQuery, Collapse, Badge,
@@ -532,6 +533,7 @@ export default function AppLayout({
   const router = useRouter();
   const pathname = usePathname();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [recordGuard] = useState(createRecordMenuGuard);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -569,6 +571,7 @@ export default function AppLayout({
   );
 
   return (
+    <RecordMenuGuardContext.Provider value={recordGuard}>
     <FeatureFlagsProvider flags={{ aiImportEnabled, reportImageRecoveryEnabled }}>
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <IdleTimeout />
@@ -633,5 +636,6 @@ export default function AppLayout({
       </Box>
     </Box>
     </FeatureFlagsProvider>
+    </RecordMenuGuardContext.Provider>
   );
 }

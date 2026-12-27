@@ -569,6 +569,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
+    recordScopeKey, autosaveAcknowledged: autosaveState === 'saved', formVisible: !loading && loadError == null && !transitionBlocked,
     shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : undefined,
     onNewDraftSaved,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,

@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { RecordMenuGuardContext, type RecordMenuGuard } from '@/context/RecordMenuGuard';
 import { useRouter } from 'next/navigation';
 import { saveReport as saveReportAction, softDeleteReports, transitionReports } from '@/app/actions/reports';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -17,6 +18,9 @@ import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, 
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
+  recordScopeKey: string;
+  autosaveAcknowledged: boolean;
+  formVisible: boolean;
   shiftReturnPath?: string;
   onNewDraftSaved?: (reportId: string) => void;
   currentOrg: Workspace | null;
@@ -44,11 +48,12 @@ type RecordActionsOptions = {
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
-  shiftReturnPath, onNewDraftSaved,
+  recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved,
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
   const router = useRouter();
+  const menuTarget = useRef<string | null>(null);
   const confirm = useConfirm();
   // A permission refresh can remove the return path during a confirmation or write.
   const currentShiftPath = useRef(shiftReturnPath);
@@ -164,7 +169,7 @@ export function useRecordActions({
       // On exit the caller owns the only navigation. Reopening the saved
       // portion here would race the close dialog's back or the list push.
       const monthShift = isSpanningMonth && originalShiftTimes && !segmentId && !selectedSegmentId ? shiftId : null;
-      if ((monthShift || shiftReturnPath) && feedback.leaving) return true;
+      if ((monthShift || shiftReturnPath || menuTarget.current) && feedback.leaving) return true;
 
       if (currentReportId && targetReportId === currentReportId && monthShift && originalShiftTimes) {
           const part = reportMonthPart(originalShiftTimes, payload.startAt);
@@ -286,7 +291,28 @@ export function useRecordActions({
     }
   }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
 
+  const menuGuard = useContext(RecordMenuGuardContext);
+  useLayoutEffect(() => {
+    if (!openCloseDialog) menuTarget.current = null;
+  }, [openCloseDialog]);
+  useLayoutEffect(() => () => { menuTarget.current = null; }, [recordScopeKey]);
+
+  useLayoutEffect(() => {
+    if (!menuGuard || !formVisible) return;
+    const guard: RecordMenuGuard = path => {
+      if (openCloseDialog || isRunning() || imageSubmitting || externalPending.current) return true;
+      if (!isDirty || autosaveAcknowledged || transitionBlocked) return false;
+      menuTarget.current = path;
+      applyUi({ openCloseDialog: true });
+      return true;
+    };
+    return menuGuard.register(guard);
+  }, [menuGuard, formVisible, openCloseDialog, isRunning, imageSubmitting, externalPending, isDirty, autosaveAcknowledged, transitionBlocked, applyUi]);
+
   const leaveForm = useCallback(() => {
+    const target = menuTarget.current;
+    menuTarget.current = null;
+    if (target) { router.push(target); return; }
     if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
     else router.back();
   }, [router, shiftReturnPath]);
