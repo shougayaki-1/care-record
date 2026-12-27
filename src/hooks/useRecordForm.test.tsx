@@ -2004,6 +2004,27 @@ describe('useRecordForm', () => {
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
   });
 
+  it('rechecks report access when a save-and-close finishes after a permission refresh', async () => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.handleAnswerChange('note', '保存中の入力'));
+    act(() => result.current.handleClose());
+    const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+    vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+    let exit!: Promise<void>;
+    await act(async () => { exit = result.current.handleDialogSaveDraft(); });
+    expect(saveReport).toHaveBeenCalledOnce();
+    testState.workspace.currentOrg = { ...testState.workspace.currentOrg, effectivePermissions: { management: { reports: false } } };
+    rerender();
+    await act(async () => {
+      saved.resolve({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } });
+      await exit;
+    });
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history');
+  });
+
   it('closes to the same scoped statistics month without relying on browser history', async () => {
     testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
     const reportId = '00000000-0000-4000-8000-000000000101';

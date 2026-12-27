@@ -58,6 +58,12 @@ export function useRecordActions({
   const confirm = useConfirm();
   // A permission refresh can remove the return path during a confirmation or write.
   const currentShiftPath = useRef(shiftReturnPath);
+  const reportsAllowed = currentOrg?.effectivePermissions?.management?.reports === true;
+  const currentReportsAllowed = useRef(reportsAllowed);
+  useLayoutEffect(() => {
+    currentReportsAllowed.current = reportsAllowed;
+    return () => { currentReportsAllowed.current = false; };
+  }, [reportsAllowed]);
   useLayoutEffect(() => {
     currentShiftPath.current = shiftReturnPath;
     return () => { currentShiftPath.current = undefined; };
@@ -72,7 +78,7 @@ export function useRecordActions({
   } = form;
 
   const returnToRecords = useCallback(() => {
-    const reports = currentOrg?.effectivePermissions?.management?.reports === true;
+    const reports = currentReportsAllowed.current;
     if (reports && currentOrg && currentReportId && userId) {
       const scope = { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey };
       const origin = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope);
