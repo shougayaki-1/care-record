@@ -31,7 +31,9 @@ export const RemandedDay: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
     const dates = within(screen.getByRole('navigation', { name: '差戻しの勤務日' }));
-    await expect(dates.getByRole('link')).toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29');
+    await expect(dates.getByRole('link')).toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29#verified-actuals-selected-title');
+    const adjacent = within(screen.getByRole('navigation', { name: '前後の日の内訳' }));
+    await expect(adjacent.getByRole('link')).toHaveAccessibleName('前日（2028-02-28）の内訳');
     await expect(screen.getByRole('link', { name: '差戻しを確認して訂正する' }))
       .toHaveAttribute('href', '/app/attendance-v2/me/manual/2028-02-29/revision');
   },
@@ -85,7 +87,7 @@ export const EvidenceReview: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
     const conflicts = within(screen.getByRole('navigation', { name: '勤務・非勤務の根拠が一致しない日' }));
-    await expect(conflicts.getByRole('link')).toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-28');
+    await expect(conflicts.getByRole('link')).toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-28#verified-actuals-selected-title');
     const rechecks = within(screen.getByRole('navigation', { name: '実働の根拠の再確認が必要な日' }));
     await expect(rechecks.getByRole('link')).toHaveAttribute('aria-current', 'true');
     await expect(screen.queryByRole('link', { name: /訂正/ })).toBeNull();

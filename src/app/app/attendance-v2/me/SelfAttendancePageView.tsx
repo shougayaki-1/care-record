@@ -92,7 +92,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
                 )}
                 {actualsDate && (
                   <AppButton intent="secondary" variant="outlined"
-                    href={`${pathname}/actuals?month=${month}&date=${actualsDate}`}
+                    href={`${pathname}/actuals?month=${month}&date=${actualsDate}#verified-actuals-selected-title`}
                     sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
                     {actualsDate} の実働を確認
                   </AppButton>

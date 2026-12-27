@@ -87,7 +87,7 @@ export const SelfSourceNotYetAttested: Story = {
     const screen = within(canvasElement);
     await expect(screen.getByText(/すべての勤務について必要な承認を確認できない/)).toBeVisible();
     await expect(screen.getByRole('link', { name: '2026-12-22 の実働を確認' }))
-      .toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-22');
+      .toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-22#verified-actuals-selected-title');
     await expect(screen.queryByRole('link', { name: /給与|他の職員|設定/ })).not.toBeInTheDocument();
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
   },

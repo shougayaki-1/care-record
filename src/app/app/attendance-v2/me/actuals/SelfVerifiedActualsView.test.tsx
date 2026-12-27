@@ -55,7 +55,7 @@ describe('verified actuals day links', () => {
     ];
     for (const [day, state] of expected) {
       const link = list.getByRole('link', { name: `${dateAt(day)}の内訳：${state}` });
-      expect(link.getAttribute('href')).toBe(`/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(day)}`);
+      expect(link.getAttribute('href')).toBe(`/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(day)}#verified-actuals-selected-title`);
       expect(link.querySelector('time')?.dateTime).toBe(dateAt(day));
       expect(link.textContent).toContain(state);
     }
@@ -77,12 +77,12 @@ describe('verified actuals day links', () => {
       expect(group.getByRole('heading').textContent).toBe(label + '（1日）');
       expect(group.getAllByRole('link')).toHaveLength(1);
       const link = group.getByRole('link', { name: dateAt(n) + 'の' + label + 'の内訳' });
-      expect(link.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2026-12&date=' + dateAt(n));
+      expect(link.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2026-12&date=' + dateAt(n) + '#verified-actuals-selected-title');
       expect(link.getAttribute('aria-current')).toBe(n === 4 ? 'true' : null);
     }
     const conflicts = within(screen.getByRole('navigation', { name: '勤務・非勤務の根拠が一致しない日' }));
     expect(conflicts.getAllByRole('link').map(link => link.textContent)).toEqual(['6日']);
-    expect(conflicts.getByRole('link').getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-06');
+    expect(conflicts.getByRole('link').getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-06#verified-actuals-selected-title');
     const rechecks = () => within(screen.getByRole('navigation', { name: '実働の根拠の再確認が必要な日' }));
     expect(rechecks().getAllByRole('link').map(link => link.textContent)).toEqual(['11日']);
     const updated = selectedDays.map(day => day.state === 'pending' || day.state === 'remanded'
@@ -100,7 +100,7 @@ describe('verified actuals day links', () => {
     const links = dayList().getAllByRole('link');
     expect(links.filter(link => link.getAttribute('aria-current') === 'true')).toEqual([links[4]]);
     for (const [i, link] of links.entries()) {
-      expect(link.getAttribute('href')).toBe(`/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(i + 1)}`);
+      expect(link.getAttribute('href')).toBe(`/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(i + 1)}#verified-actuals-selected-title`);
     }
     expect(screen.getByRole('link', { name: '同じ月の勤務予定' }).getAttribute('href'))
       .toBe('/app/attendance-v2/current-schedule?month=2026-12');
@@ -218,3 +218,23 @@ it('opens only unconfirmed days immediately around multi-day runs, once each, in
   rerender(<SelfVerifiedActualsView month={month} result={result} />);
   expect(screen.queryByRole('navigation', nav)).toBeNull();
 });
+
+it.each([[1, [2]], [5, [4, 6]], [31, [30]], [null, []]] as const)(
+  'navigates only within the admitted month from day %s', (day, neighbors) => {
+    const selectedDate = day && dateAt(day);
+    const rows = days.map(row => row.date === dateAt(5)
+      ? { date: row.date, state: 'unknown' as const, reason: 'visit-only' as const } : row);
+    const parsed = parseSelfVerifiedActuals({
+      status: 'available', month: month.month, asOf: dateAt(15), selectedDate, days: rows,
+    }, { month: month.month, ...month.period, selectedDate })!;
+    render(<SelfVerifiedActualsView month={month} result={parsed} />);
+    const nav = screen.queryByRole('navigation', { name: '前後の日の内訳' });
+    if (!day) {
+      expect(nav).toBeNull();
+      return;
+    }
+    expect(within(nav!).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(
+      neighbors.map(n => '/app/attendance-v2/me/actuals?month=2026-12&date=' + dateAt(n) + '#verified-actuals-selected-title'));
+    expect(document.getElementById('verified-actuals-selected-title')?.textContent).toContain(selectedDate);
+  },
+);

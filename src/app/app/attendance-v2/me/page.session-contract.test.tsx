@@ -183,7 +183,7 @@ describe('native MY attendance route through the application adapters; only sess
     const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date, staffId: unrelated }) });
     render(result);
     const link = screen.queryByRole('link', { name: '2028-02-29 の実働を確認' });
-    if (admitted) expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29');
+    if (admitted) expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29#verified-actuals-selected-title');
     else expect(link).toBeNull();
     expect(fakes.rpc).toHaveBeenCalledTimes(admitted ? 7 : 6);
     const payload = { p_organization_id: organizationId, p_work_date: date,
