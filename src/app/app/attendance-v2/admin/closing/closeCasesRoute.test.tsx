@@ -50,14 +50,30 @@ describe('closing page navigation admission',()=>{
     mocks.prepare.mockResolvedValue({...source,view:incomplete});
     mocks.workspace.mockResolvedValue({scope:'other'});
     mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toBeNull();return null;});
+    await expect(renderCloseCase('month',caseId,{checkDay:day})).rejects.toThrow('not found');
+    mocks.workspace.mockResolvedValue({scope:'same'});
+    mocks.page.mockResolvedValueOnce(null);
     const denied=await renderCloseCase('month',caseId,{checkDay:day});
     expect(mocks.page).toHaveBeenCalledWith(expect.anything(),{month,workDate:day});
     expect(denied.props.navigation.dayReview.href).toBeUndefined();
     mocks.workspace.mockResolvedValue({scope:'same'});
-    mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toEqual({scope:'same'});return {status:'ready',cases:[]};});
+    mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toEqual({scope:'same'});return {status:'ready',cases:[{kind:'initial',workerLabel:'合成職員A'},{kind:'correction',caseId:'private-id'}],nextCaseId:null};});
     const allowed=await renderCloseCase('month',caseId,{checkDay:day});
+    expect(allowed.props.navigation.dayReview.summary).toEqual({day,initial:1,correction:1,hasMore:false});
+    expect(JSON.stringify(allowed.props.navigation)).not.toMatch(/合成職員A|private-id/);
     expect(allowed.props.navigation.dayReview.href).toContain('workDate='+day);
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();
+  });
+  it('does not recover a closing screen after a transient mismatch during day discovery',async()=>{
+    mocks.prepare.mockResolvedValue({...source,view:incomplete});
+    mocks.workspace.mockResolvedValue({scope:'same'}).mockResolvedValueOnce({scope:'same'}).mockResolvedValueOnce({scope:'other'});
+    mocks.page.mockImplementation(async ports=>{
+      expect(await ports.readWorkspace()).toEqual({scope:'same'});
+      expect(await ports.readWorkspace()).toBeNull();
+      return null;
+    });
+    await expect(renderCloseCase('month',caseId,{month,checkDay:day})).rejects.toThrow('not found');
+    expect(mocks.confirm).not.toHaveBeenCalled();
   });
   it('uses only the admitted nonwork case for readback and omits monthly navigation', async () => {
     mocks.prepare.mockResolvedValue({

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { CloseCaseView } from './closeCaseWeb';
 
 export type CloseNavigationQuery = Readonly<{month?:string|string[];after?:string|string[];checkDay?:string|string[]}>;
+type ReviewSummary = Readonly<{day:string;initial:number;correction:number;hasMore:boolean}>;
 type CandidateReceipt = Readonly<{workspace:string;deadline:number;view:Readonly<{periodStart:string;periodEndExclusive:string}>}>;
 const root='/app/attendance-v2/admin/closing';
 const revisionPath=root+'/revisions';
@@ -25,22 +26,23 @@ export function candidateMonth(receipt:CandidateReceipt|null,workspace:string,no
     ?receipt.view.periodStart.slice(0,7):undefined;
 }
 export function closeNavigation(caseId:string,view:CloseCaseView,query:CloseNavigationQuery,workspace:string,
-  time:CandidateReceipt|null,amount:CandidateReceipt|null,reviewDay:string|undefined,now=Date.now()){
+  time:CandidateReceipt|null,amount:CandidateReceipt|null,review:ReviewSummary|undefined,now=Date.now()){
   const timeMonth=view.status==='finalized'?candidateMonth(time,workspace,now):undefined;
   const amountMonth=view.status==='finalized'?candidateMonth(amount,workspace,now):undefined;
   const conflicting=timeMonth&&amountMonth&&(timeMonth!==amountMonth||time?.view.periodEndExclusive!==amount?.view.periodEndExclusive);
   const knownMonth='periodStart' in view?view.periodStart.slice(0,7):conflicting?undefined:(timeMonth??amountMonth);
   const context=closeReturnQuery(query,knownMonth);
   const detail=root+'/approved-month/'+caseId;
+  const reviewDay=review?.day;
   const reviewQuery=reviewDay?new URLSearchParams({month:reviewDay.slice(0,7),workDate:reviewDay}).toString():undefined;
   const missingDay=requestedMissingDay(view,query);
   return {
     readbackHref:detail+context,
     listHref:revisionPath+(context||(knownMonth?'?month='+knownMonth:'')),
-    dayReview: missingDay?{day:missingDay,href:reviewDay===missingDay&&reviewQuery?'/app/attendance-v2/initial-reviews/workbench?'+reviewQuery:undefined}:undefined,
+    dayReview: missingDay?{day:missingDay,summary:reviewDay===missingDay?review:undefined,href:reviewDay===missingDay&&reviewQuery?'/app/attendance-v2/initial-reviews/workbench?'+reviewQuery:undefined}:undefined,
     missingDayLinks: view.status==='incomplete'?Object.fromEntries(view.days.filter(d=>d.state==='unconfirmed').map(d=>{
       const params=new URLSearchParams(context.slice(1));params.set('checkDay',d.day);
-      return [d.day,detail+'?'+params.toString()];
+      return [d.day,detail+'?'+params.toString()+'#closing-day-review'];
     })):undefined,
     timeHref:timeMonth&&!conflicting?'/app/attendance-v2/admin/ordinary-calculation/'+caseId:undefined,
     amountHref:amountMonth&&!conflicting?'/app/attendance-v2/admin/ordinary-payroll-candidate/'+caseId:undefined,

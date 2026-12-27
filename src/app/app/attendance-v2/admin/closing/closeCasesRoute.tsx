@@ -54,21 +54,34 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   // Only one explicitly selected missing day; don't fan out to 31 reads or
   // infer which worker's case is in a day-level queue. Bind both reads to
   // the source principal, and let the destination independently re-admit.
+  let scopeLost=false;
   const day=selectedDay?await readPendingReviewPage({
     ...pendingReviewPorts,
     readWorkspace:async()=>{
-      const w=await pendingReviewPorts.readWorkspace();
-      return w&&pinWorkspace(w)===pin.expectedWorkspace?w:null;
+      const w=await pendingReviewPorts.readWorkspace().catch(()=>null);
+      if(!w||pinWorkspace(w)!==pin.expectedWorkspace){
+        scopeLost=true;
+        return null;
+      }
+      return w;
     },
   },{month:selectedDay.slice(0,7),workDate:selectedDay}):null;
+  if(scopeLost)notFound();
   if(selectedDay||probeTime||probeAmount){
     const current=await prepareCloseCase(lane,caseId,ports);
     if(!current||current.pin.expectedWorkspace!==pin.expectedWorkspace||current.pin.expectedTicket!==pin.expectedTicket)
       notFound();
   }
   if(!isAttendanceV2RuntimePermitted())notFound();
+  // Only project first-page counts. A matching date does not identify this worker.
+  const summary=day&&selectedDay?{
+    day:selectedDay,
+    initial:day.cases.filter(item=>item.kind==='initial').length,
+    correction:day.cases.filter(item=>item.kind==='correction').length,
+    hasMore:day.nextCaseId!==null,
+  }:undefined;
   const navigation=lane==='month'?closeNavigation(caseId,view,query,pin.expectedWorkspace,
-    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,day?selectedDay:undefined):undefined;
+    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,summary):undefined;
   async function confirm(previous: CloseOutcome, form: FormData) {
     'use server';
     return confirmCloseCase(pin, previous, form, ports);

@@ -16,7 +16,7 @@ const view: CloseCaseView = {
 };
 const selected = '2028-02-02';
 const id = '00000000-0000-4000-8000-000000000001';
-const navigation = closeNavigation(id, view, { month: '2028-02', checkDay: selected }, 'synthetic', null, null, selected);
+const navigation = closeNavigation(id, view, { month: '2028-02', checkDay: selected }, 'synthetic', null, null, { day: selected, initial: 12, correction: 8, hasMore: true });
 const meta = {
   title: 'Attendance V2/月締め前の未確認日',
   component: CloseCasePanel,
@@ -36,7 +36,8 @@ export const CheckMissing: Story = {
     await expect(canvas.getByRole('link', { name: 'この日の担当審査を開く' })).toHaveAttribute('href',
       '/app/attendance-v2/initial-reviews/workbench?month=2028-02&workDate=2028-02-02');
     await expect(canvas.getByRole('link', { name: /次の未確認日/ })).toHaveAttribute('href',
-      '/app/attendance-v2/admin/closing/approved-month/' + id + '?month=2028-02&checkDay=2028-02-29');
+      '/app/attendance-v2/admin/closing/approved-month/' + id + '?month=2028-02&checkDay=2028-02-29#closing-day-review');
+    await expect(canvas.getByText(/初回提出 12件、訂正 8件/)).toHaveTextContent('担当一覧で続きを確認できます');
     await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
   },
 };

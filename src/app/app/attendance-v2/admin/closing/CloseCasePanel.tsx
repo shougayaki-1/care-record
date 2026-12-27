@@ -86,6 +86,8 @@ function MonthlyChecks({ view, navigation }: Readonly<{
   const missing = view.days.filter(day => day.state === 'unconfirmed');
   const selected = incomplete ? navigation?.dayReview : undefined;
   const index = missing.findIndex(d => d.day === selected?.day);
+  const previous = index > 0 ? missing[index - 1] : undefined;
+  const previousHref = previous && navigation?.missingDayLinks?.[previous.day];
   const next = index < 0 ? undefined : missing[index + 1];
   const nextHref = next && navigation?.missingDayLinks?.[next.day];
   const visible = incomplete && missingOnly ? missing : view.days;
@@ -94,13 +96,21 @@ function MonthlyChecks({ view, navigation }: Readonly<{
       <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
       <Typography variant="body2">未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務とせず、非勤務は別の保護資料・確認票が必要です。</Typography>
       {selected && index >= 0 && <Stack spacing={1}>
-        <Typography component="h2" variant="subtitle1">
+        <Typography component="h2" variant="subtitle1" id="closing-day-review" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
           <time dateTime={selected.day}>{selected.day}</time> の担当確認先（未確認日の{index + 1}件目／{missing.length}件）
         </Typography>
         {selected.href ? <>
           <Typography variant="body2">同日の審査担当一覧です。対象職員の案件があるとは限りません。</Typography>
+          {selected.summary && <Typography role="status" variant="body2">
+            担当一覧の先頭ページ：初回提出 {selected.summary.initial}件、訂正 {selected.summary.correction}件。
+            {selected.summary.hasMore && '担当一覧で続きを確認できます。'}
+            {!selected.summary.initial && !selected.summary.correction && '表示できる案件がなくても、非勤務や確認済みとはみなしません。'}
+          </Typography>}
           <AppButton href={selected.href} variant="outlined" sx={{ minHeight: 44 }}>この日の担当審査を開く</AppButton>
         </> : <Alert severity="info">この日の担当審査を確認できません。保全担当にご確認ください。</Alert>}
+        {previousHref && <AppButton href={previousHref} variant="text" sx={{ minHeight: 44 }}>
+          前の未確認日（{previous.day}）の担当確認先を探す
+        </AppButton>}
         {nextHref && <AppButton href={nextHref} variant="text" sx={{ minHeight: 44 }}>
           次の未確認日（{next.day}）の担当確認先を探す
         </AppButton>}
