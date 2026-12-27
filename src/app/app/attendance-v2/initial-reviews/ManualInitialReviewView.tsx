@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
+import { useAttendanceMenu } from '@/features/attendance-v2/AttendanceMenuBoundary';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import {
   REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason,
@@ -53,6 +54,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<'sending' | ReviewOutcome | null>(null);
   const resultAlert = useRef<HTMLDivElement>(null);
+  useAttendanceMenu(result === null && reason !== '', result === 'sending');
   useEffect(() => {
     if (result && result !== 'sending') resultAlert.current?.focus();
   }, [result]);

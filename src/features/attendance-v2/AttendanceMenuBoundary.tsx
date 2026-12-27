@@ -19,7 +19,7 @@ export function useAttendanceMenu(dirty: boolean, sending: boolean) {
   }, [entries, dirty, sending]);
 }
 
-export function AttendanceMenuBoundary({ children, subject }: { children: ReactNode; subject: '外部勤務' | '訪問勤務' }) {
+export function AttendanceMenuBoundary({ children, subject }: { children: ReactNode; subject: '外部勤務' | '訪問勤務' | '勤務の手入力・訂正' | '勤務審査' }) {
   const menu = useContext(RecordMenuGuardContext);
   return menu ? <Guard menu={menu} subject={subject}>{children}</Guard> : <>{children}</>;
 }
@@ -47,7 +47,7 @@ function Guard({ menu, children, subject }: {
       asking = true;
       void confirm({
         title: subject + 'の入力を破棄しますか？',
-        message: '未提出の申告や確認中の選択内容は保存されません。',
+        message: '未提出の入力や確認中の選択内容は保存されません。',
         confirmText: '破棄して移動', confirmColor: 'warning',
       }).then(leave => {
         // A new day, replaced card, or intervening submission invalidates consent.

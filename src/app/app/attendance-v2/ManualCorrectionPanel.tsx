@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { useAttendanceMenu } from '@/features/attendance-v2/AttendanceMenuBoundary';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
 import { reviewWorkedDuration, validManualReviewReason } from './initial-reviews/reviewPresentation';
@@ -30,6 +31,7 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
   // The amendment form owns its result and focus. Its source snapshot is stale once dispatched.
   const [amendmentStarted, setAmendmentStarted] = useState(false);
   const attempted = useRef(false);
+  useAttendanceMenu(outcome === null && reason !== '', outcome === 'sending');
   const resultAlert = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (outcome && outcome !== 'sending') resultAlert.current?.focus();

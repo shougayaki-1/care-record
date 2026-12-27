@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, DateTimeField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { useAttendanceMenu } from '@/features/attendance-v2/AttendanceMenuBoundary';
 import { Alert, Box, Checkbox, FormControlLabel, Stack, Typography } from '@/components/ui/mui';
 import {
   checkManualClockIntervals, maxManualDayIntervals, type ManualClockInterval, type ManualIntervalIssue,
@@ -82,6 +83,12 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
   const [complete, setComplete] = useState(false);
   const [outcome, setOutcome] = useState<EntryResult | null>(null);
   const nextKey = useRef(amendment?.initialRows.length ?? 1);
+  const baseline = amendment?.initialRows ?? [unentered];
+  useAttendanceMenu(outcome === null && (reason !== '' || verify || complete || rows.length !== baseline.length
+    || rows.some((row, index) => {
+      const initial = baseline[index];
+      return row.kind !== initial.kind || row.from !== initial.from || row.until !== initial.until;
+    })), outcome === 'sending');
   const attempted = useRef(false);
   const dialogTitle = useId();
   const formId = useId();
