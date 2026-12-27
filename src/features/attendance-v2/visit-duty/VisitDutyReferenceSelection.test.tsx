@@ -134,6 +134,7 @@ describe('initial visit duty reference time selection, existing authorized view 
   expect(await screen.findByText(/確認中に権限、申告または根拠が変わりました。再送せず/)).toBeTruthy();
   expect(submit).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button',{name:'申告内容を確認'})).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading',{name:workDate+' の勤務申告の送信状況'}));
   expect(screen.getByRole('link',{name:'現在の状態を確認する'}).getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date='+workDate);
  });
 
@@ -315,6 +316,7 @@ describe('admitted day and unsent visit duty changes',()=>{
   fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
   expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
   expect(exitWarned()).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole('heading',{name:workDate+' の勤務申告の送信状況'}));
   expect(screen.getByRole('link',{name:'現在の状態を確認する'}).getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date='+workDate);
  });
  it('only guards changed entries, restores a clean revision and drops edits after a new admitted day',()=>{

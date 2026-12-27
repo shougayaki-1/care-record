@@ -121,3 +121,24 @@ export const InvalidTimeFocus:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+
+export const LongDeclarationReceipt:Story={
+ args:{
+  view:{...meta.args.view,current:{revision:2,status:'returned',reviewReason:'incomplete',complete:false,
+   eligibleForConfirmation:false,kind:'work',intervals:Array.from({length:32},(_,i)=>({
+    kind:'work' as const,category:'internal' as const,startSecond:32400+i*600,endSecond:33000+i*600,
+   }))}},
+ },
+ play:async({canvasElement})=>{
+  const canvas=within(canvasElement);
+  await userEvent.click(canvas.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+  await userEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
+  await expect(await canvas.findByText(/未確認の申告を記録しました/)).toBeVisible();
+  await userEvent.tab();
+  const link=canvas.getByRole('link',{name:'現在の状態を確認する'});
+  await expect(link).toHaveFocus();
+  await expect(link).toHaveAttribute('href','/app/attendance-v2/me/visit-duty?date=2026-06-10');
+ },
+};

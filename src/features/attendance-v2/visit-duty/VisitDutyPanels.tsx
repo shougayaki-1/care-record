@@ -129,6 +129,13 @@ function RecordCard({record,historical=false}:Readonly<{record:VisitDutyVisibleR
   {record.reviewReason&&<Typography color="text.secondary" variant="body2">確認結果の理由：{visitDutyReasonLabels[record.reviewReason]}</Typography>}
  </Stack></PageSection>;
 }
+// The dialog trigger is removed on send. Focus its replacement once, without
+// stealing focus back when an asynchronous response arrives.
+function ReceiptHeading({children}:Readonly<{children:React.ReactNode}>){
+ const heading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{heading.current?.focus();},[]);
+ return <Typography ref={heading} tabIndex={-1} component="h2" variant="h6">{children}</Typography>;
+}
 function Outcome({value,workDate,admin=false}:Readonly<{value:VisitDutyOutcome|'sending';workDate:string;admin?:boolean}>){
  if(value==='sending')return <Typography role="status">確認中です。</Typography>;
  const good=value==='submitted'||value==='confirmed'||value==='returned';
@@ -291,7 +298,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   try{setResult(safeOutcome(await submit({...declaration,requestId:globalThis.crypto.randomUUID()}),['submitted','held','changed','denied','unknown']));}
   catch{setResult('unknown');}
  }
- if(result)return <Outcome value={result} workDate={workDate}/>;
+ if(result)return <Stack spacing={1.5}>
+  <ReceiptHeading>{workDate} の勤務申告の送信状況</ReceiptHeading>
+  <Outcome value={result} workDate={workDate}/>
+ </Stack>;
  return <>{children}<PageSection component="section"><Stack spacing={2}>
   <Typography component="h2" variant="h6">{current?'新しい申告版を作成':'勤務区間を申告'}</Typography>
   <Typography variant="body2" color="text.secondary">移動や待機も業務だったと本人が確認できる時間だけを勤務にします。私用外出が休憩か不明な場合は空白のまま部分申告とし、推測で埋めません。既存の提供記録を変更する操作ではありません。</Typography>
@@ -391,12 +401,6 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
  useWarnBeforeUnload(result==='sending');
- const showingReceipt=result!==null;
- // Move focus once when the dialog and trigger disappear. A delayed result
- // must not pull the reviewer away from another case or the filter.
- useEffect(()=>{
-  if(showingReceipt)document.getElementById(id+'-receipt')?.focus();
- },[showingReceipt,id]);
  const stale=view.current.status==='stale';
  const declaredOutside=review&&view.canConfirm&&view.current.status==='pending'
   &&view.current.eligibleForConfirmation&&view.current.reviewReason===null
@@ -412,7 +416,7 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
   }catch{setResult('unknown');}
  }
  if(result)return <SectionCard><Stack spacing={1.5}>
-  <Typography id={id+'-receipt'} tabIndex={-1} component="h2" variant="h6">{view.workerLabel}：版 {view.current.revision}</Typography>
+  <ReceiptHeading>{view.workerLabel}：版 {view.current.revision}</ReceiptHeading>
   <Outcome value={result} workDate={workDate} admin/>
  </Stack></SectionCard>;
  return <SectionCard><Stack spacing={2}>
