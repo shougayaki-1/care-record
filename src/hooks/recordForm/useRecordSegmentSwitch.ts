@@ -13,6 +13,7 @@ type Options = {
   shiftId: string | null;
   segmentId: string | null;
   draftKey: string;
+  shiftQuery?: string;
   currentReportId: string | null;
   shiftSegments: readonly Pick<ShiftSegmentData, 'id'>[];
   isDirty: boolean;
@@ -36,7 +37,7 @@ type SegmentDrafts = {
 
 /** Remember only keys from this mounted form's own sequence of segment switches. */
 export function useRecordSegmentSwitch({
-  userId, organizationId, clientId, shiftId, segmentId, draftKey, currentReportId,
+  userId, organizationId, clientId, shiftId, segmentId, draftKey, shiftQuery, currentReportId,
   shiftSegments, isDirty, loading, submitting, formState, run, externalPending, router, preserveDraft, startSwitch,
 }: Options) {
   const drafts = useRef<SegmentDrafts | null>(null);
@@ -76,7 +77,7 @@ export function useRecordSegmentSwitch({
       if (segmentId) keys.set(segmentId, draftKey);
       const destinationKey = keys.get(target) ?? crypto.randomUUID();
       const query = new URLSearchParams({ shiftId, segmentId: target, draftKey: destinationKey });
-      const path = `/app/record/${clientId}?${query}`;
+      const path = `/app/record/${clientId}?${query}` + (shiftQuery ? '&' + shiftQuery : '');
       // An existing destination report replaces its URL and hides the segment
       // selector. Preserve the edited source URL so Back can re-read its draft.
       const push = isDirty && segmentId;

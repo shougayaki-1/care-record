@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   countStatus: 'success' as 'loading' | 'success' | 'error',
   count: 0 as number | null,
   fetchCount: vi.fn(),
+  shiftRead: 'ready' as 'loading' | 'failed' | 'ready',
   params: new URLSearchParams(), gotoDate: vi.fn(), push: vi.fn(), replace: vi.fn(),
   rows: [] as ShiftListItem[],
   view: 'all', create: 'all', edit: 'all', delete: 'all',
@@ -55,7 +56,9 @@ vi.mock('@/app/actions/shift', () => ({
 vi.mock('@/hooks/useShiftData', () => ({
   useShiftData: (options: Parameters<typeof useShiftData>[0]) => { state.dataOptions = options; return ({
     rawShifts: state.rows, patterns: [], events: [], clients: [], staffs: [], currentStaffId: null,
-    initialLoading: false, isFetching: false, unsyncedCount: state.count, masterDataStatus: state.masterStatus, unsyncedCountStatus: state.countStatus, fetchUnsyncedCount: state.fetchCount, setUnsyncedCount: vi.fn(),
+    initialLoading: false, isFetching: state.shiftRead === 'loading',
+    shiftListFailure: state.shiftRead === 'failed' ? { cause: new Error('read failed') } : null,
+    unsyncedCount: state.count, masterDataStatus: state.masterStatus, unsyncedCountStatus: state.countStatus, fetchUnsyncedCount: state.fetchCount, setUnsyncedCount: vi.fn(),
     fetchData: state.fetch, fetchMasterData: state.fetchMaster,
   }); },
 }));
@@ -72,6 +75,7 @@ import ShiftManagePage from './page';
 beforeEach(async () => {
   vi.clearAllMocks();
   state.params = new URLSearchParams(); state.rows = [];
+  state.shiftRead = 'ready';
   state.view = 'all'; state.create = 'all'; state.edit = 'all'; state.delete = 'all';
   state.masterStatus = 'success'; state.countStatus = 'success'; state.count = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -210,6 +214,34 @@ it('connects staff and client filter selections to fetching and preserves PDF ac
   expect(screen.queryByRole('button', { name: '全体マトリックスPDF' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '表示中の形式でPDF出力' })); await act(async () => {});
   expect(state.pdf).toHaveBeenCalledWith(expect.objectContaining({ activeTab: 'byClient', selectedClientId: 'all' }));
+});
+it('blocks both PDFs until the restored staff calendar finishes a successful read', async () => {
+  cleanup();
+  state.params = new URLSearchParams('shiftTab=byStaff&calendarMonth=2026-10');
+  state.rows = [shift];
+  state.shiftRead = 'loading';
+  const { rerender } = render(<ShiftManagePage />);
+  const buttons = () => ['全体マトリックスPDF', '表示中の形式でPDF出力']
+    .map(name => screen.getByRole('button', { name }));
+  for (const status of ['loading', 'failed'] as const) {
+    state.shiftRead = status;
+    rerender(<ShiftManagePage />);
+    for (const button of buttons()) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(state.matrix).not.toHaveBeenCalled();
+    expect(state.pdf).not.toHaveBeenCalled();
+  }
+  state.shiftRead = 'ready';
+  state.rows = [];
+  rerender(<ShiftManagePage />);
+  for (const button of buttons()) {
+    expect(button.hasAttribute('disabled')).toBe(false);
+    await act(async () => { fireEvent.click(button); });
+  }
+  expect(state.matrix).toHaveBeenCalledWith(expect.objectContaining({ rawShifts: [] }));
+  expect(state.pdf).toHaveBeenCalledOnce();
 });
 it('maintains permission-based edit and delete routes while redirecting restricted viewers', async () => {
   state.params = new URLSearchParams('shiftTab=byStaff&month=2026-03');

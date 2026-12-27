@@ -191,6 +191,8 @@ export default function ShiftManagePage() {
     if (wsLoading || !currentOrg) return <CalendarPageSkeleton />;
 
     const canUseOrgWideTabs = currentOrg.effectivePermissions.shifts.view === 'all';
+    // The calendar can still hold the previous range during a refresh or after a failed read.
+    const pdfDisabled = pdfGenerating || resyncingCal || isFetching || Boolean(shiftListFailure);
     const canCreateShift = checkShiftPermission(currentOrg.effectivePermissions, 'create', true);
     const canEditShift = checkShiftPermission(currentOrg.effectivePermissions, 'edit', true);
     const canDeleteShift = checkShiftPermission(currentOrg.effectivePermissions, 'delete', true);
@@ -274,11 +276,11 @@ export default function ShiftManagePage() {
                                         </Button>
                                     )}
                                     {activeTab === 'byStaff' && selectedStaffId === 'all' && (
-                                        <AppButton variant="outlined" intent="secondary" startIcon={<GridOnIcon />} onClick={handleDownloadMatrixPdf} disabled={pdfGenerating || resyncingCal} sx={{ bgcolor: 'background.paper' }}>
+                                        <AppButton variant="outlined" intent="secondary" startIcon={<GridOnIcon />} onClick={handleDownloadMatrixPdf} disabled={pdfDisabled} sx={{ bgcolor: 'background.paper' }}>
                                             {pdfGenerating ? '作成中...' : '全体マトリックスPDF'}
                                         </AppButton>
                                     )}
-                                    <AppButton variant="outlined" intent="secondary" startIcon={<PictureAsPdfIcon />} onClick={handleDownloadPdf} disabled={pdfGenerating || resyncingCal} sx={{ bgcolor: 'background.paper' }}>
+                                    <AppButton variant="outlined" intent="secondary" startIcon={<PictureAsPdfIcon />} onClick={handleDownloadPdf} disabled={pdfDisabled} sx={{ bgcolor: 'background.paper' }}>
                                         {pdfGenerating ? '作成中...' : '表示中の形式でPDF出力'}
                                     </AppButton>
                                 </Stack>

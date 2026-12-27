@@ -401,8 +401,9 @@ describe('useRecordForm', () => {
     expect(result.current.unresolvedHelperNames).toEqual([]);
   });
 
-  it('selects the sole shift segment and keeps its staff, service and draft identity', async () => {
-    testState.search = 'shiftId=shift-1&draftKey=test-draft';
+  it.each(['', '&shiftTab=fullCalendar&month=2026-10'])('selects the sole shift segment and keeps its staff, service and draft identity %s', async suffix => {
+    testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+    testState.search = 'shiftId=shift-1&draftKey=test-draft' + suffix;
     testState.tableResults.set('shifts', Promise.resolve({ data: {
       client_id: 'client-1',
       start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', shift_staffs: [],
@@ -422,7 +423,7 @@ describe('useRecordForm', () => {
     expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff', staff_role_id: 'role' }]);
     expect(result.current.selectedHelpers).toEqual(['Staff']);
     expect(result.current.serviceTime).toBe('1');
-    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?shiftId=shift-1&segmentId=segment-1&draftKey=test-draft');
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?shiftId=shift-1&segmentId=segment-1&draftKey=test-draft' + suffix);
     expect(loadReportAutosave).toHaveBeenCalledExactlyOnceWith('organization-1', 'test-draft');
     expect(auditReportView).not.toHaveBeenCalled();
     vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: { success: true, reportId: 'report-new', revisionId: 'revision-1', version: 1, replayed: false } });
@@ -774,6 +775,18 @@ describe('useRecordForm', () => {
       expect(testState.confirm).toHaveBeenCalledTimes(destination === 'close' ? 0 : 1);
       if (destination === 'submit') expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
       else expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('keeps only the authorized display context when switching to a new month portion', async () => {
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search += '&shiftTab=byClient&calendarMonth=2026-10&staffId=ignored';
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      await act(async () => result.current.handlePartChange('part2'));
+      const query = new URL(testState.router.replace.mock.calls.at(-1)![0], 'https://example.invalid').searchParams;
+      expect(query.get('shiftTab')).toBe('byClient');
+      expect(query.get('calendarMonth')).toBe('2026-10');
+      expect(query.has('staffId')).toBe(false);
     });
 
     it.each(['submit', 'draft', 'discard'])('returns new shift entries to the authorized month once after %s', async exit => {

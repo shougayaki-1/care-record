@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -23,6 +23,7 @@ type RecordInitializationOptions = {
   shiftId: string | null;
   segmentId: string | null;
   draftKey: string;
+  shiftQuery?: string;
   uiLoading: boolean;
   contentVersionRef: RefObject<number>;
   applyForm: (patch: Partial<RecordFormState>) => void;
@@ -47,10 +48,12 @@ type SingleSegmentHandoff = {
 /** Own the initialization lane; publish only responses belonging to its current generation. */
 export function useRecordInitialization({
   recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, requestedPart = null, shiftId,
-  segmentId, draftKey, uiLoading, contentVersionRef, applyForm, applyUi, applyShift,
+  segmentId, draftKey, shiftQuery, uiLoading, contentVersionRef, applyForm, applyUi, applyShift,
   reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
 }: RecordInitializationOptions) {
   const router = useRouter();
+  // Display-only navigation changes must never restart form initialization.
+  const shiftSuffix = useEffectEvent(() => shiftQuery ? '&' + shiftQuery : '');
   const { showToast } = useToast();
   const [loadFailure, setLoadFailure] = useState<{ scope: string; attempt: number; cause: unknown } | null>(null);
   const [loadReload, setLoadReload] = useState(0);
@@ -178,7 +181,7 @@ export function useRecordInitialization({
                           organization: currentOrg, userId, clientId, shiftId, draftKey,
                           attempt: loadReload, segment: targetSegment,
                       };
-                      router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${targetSegment.id}&draftKey=${encodeURIComponent(draftKey)}`);
+                      router.replace(`/app/record/${clientId}?shiftId=${shiftId}&segmentId=${targetSegment.id}&draftKey=${encodeURIComponent(draftKey)}` + shiftSuffix());
                       return; // Let the canonical route load the form masters once.
                   }
                   applySegmentDefaults(targetSegment);
