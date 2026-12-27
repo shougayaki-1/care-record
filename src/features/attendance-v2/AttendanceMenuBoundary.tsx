@@ -9,7 +9,7 @@ import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 type Entry = { sending: boolean };
 const Drafts = createContext<Set<Entry> | null>(null);
 
-export function useExternalWorkMenu(dirty: boolean, sending: boolean) {
+export function useAttendanceMenu(dirty: boolean, sending: boolean) {
   const entries = useContext(Drafts);
   useLayoutEffect(() => {
     if (!entries || (!dirty && !sending)) return;
@@ -19,12 +19,13 @@ export function useExternalWorkMenu(dirty: boolean, sending: boolean) {
   }, [entries, dirty, sending]);
 }
 
-export function ExternalWorkMenuBoundary({ children }: { children: ReactNode }) {
+export function AttendanceMenuBoundary({ children, subject }: { children: ReactNode; subject: '外部勤務' | '訪問勤務' }) {
   const menu = useContext(RecordMenuGuardContext);
-  return menu ? <Guard menu={menu}>{children}</Guard> : <>{children}</>;
+  return menu ? <Guard menu={menu} subject={subject}>{children}</Guard> : <>{children}</>;
 }
 
-function Guard({ menu, children }: {
+function Guard({ menu, children, subject }: {
+  subject: string;
   menu: NonNullable<React.ContextType<typeof RecordMenuGuardContext>>;
   children: ReactNode;
 }) {
@@ -40,12 +41,12 @@ function Guard({ menu, children }: {
       if (!entries.size) return false;
       const snapshot = [...entries];
       if (snapshot.some(entry => entry.sending)) {
-        showToast('外部勤務の処理中です。結果を確認してから移動してください。', 'warning');
+        showToast(subject + 'の処理中です。結果を確認してから移動してください。', 'warning');
         return true;
       }
       asking = true;
       void confirm({
-        title: '外部勤務の入力を破棄しますか？',
+        title: subject + 'の入力を破棄しますか？',
         message: '未提出の申告や確認中の選択内容は保存されません。',
         confirmText: '破棄して移動', confirmColor: 'warning',
       }).then(leave => {
@@ -59,6 +60,6 @@ function Guard({ menu, children }: {
       return true;
     }, () => entries.size > 0);
     return () => { active = false; unregister(); };
-  }, [menu, entries, confirm, router, showToast]);
+  }, [menu, entries, confirm, router, showToast, subject]);
   return <Drafts.Provider value={entries}>{children}</Drafts.Provider>;
 }

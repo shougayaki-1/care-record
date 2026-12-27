@@ -1,5 +1,6 @@
 'use client';
 
+import { useAttendanceMenu } from '../AttendanceMenuBoundary';
 import { useEffect,useId,useRef,useState } from 'react';
 import { AppButton,AppDialog,AppTextField,DateTimeField,PageBody,PageHeader,PageLayout,PageSection,SectionCard } from '@/components/ui';
 import { Alert,Box,Checkbox,FormControlLabel,MenuItem,Stack,Typography } from '@/components/ui/mui';
@@ -120,6 +121,12 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
  const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null);
+ const baseline=current?.intervals.length?toRows(current.intervals):[blank];
+ useAttendanceMenu(result===null&&(complete||dialog||kind!==(current?.kind??'work')
+  ||rows.length!==baseline.length||rows.some((row,index)=>{
+   const original=baseline[index];
+   return row.from!==original.from||row.until!==original.until||row.category!==original.category;
+  })),result==='sending');
  const id=useId(),next=useRef(rows.length),sent=useRef(false);
  const [copiedTarget,setCopiedTarget]=useState<{key:number}|null>(null);
  useEffect(()=>{
