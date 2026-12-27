@@ -9,18 +9,22 @@ import type { CloseNavigation } from './closeNavigation';
 function secondsLabel(seconds: number) {
   return `${Math.floor(seconds / 3600)}時間${Math.floor(seconds / 60) % 60}分${seconds % 60}秒`;
 }
+type Result = Readonly<{ outcome: CloseOutcome; inboxHref?: string }>;
 type Props = {
   lane: CloseLane;
   view: CloseCaseView;
   navigation?:CloseNavigation;
   nonworkReadbackHref?: string;
-  action?: (previous: CloseOutcome, form: FormData) => Promise<CloseOutcome>;
+  inboxHref?: string;
+  action?: (previous: CloseOutcome, form: FormData) => Promise<Result>;
 };
-export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, action }: Readonly<Props>) {
-  const [outcome, submit, pending] = useActionState<CloseOutcome, FormData>(async (previous, form) => {
-    if (previous !== 'idle' || !action) return previous;
-    try { return await action(previous, form); } catch { return 'unknown'; }
-  }, 'idle');
+export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, inboxHref, action }: Readonly<Props>) {
+  const [result, submit, pending] = useActionState<Result, FormData>(async (previous, form) => {
+    if (previous.outcome !== 'idle' || !action) return previous;
+    try { return await action(previous.outcome, form); } catch { return { outcome: 'unknown' }; }
+  }, { outcome: 'idle' });
+  const { outcome } = result;
+  const returnHref = outcome === 'idle' ? inboxHref : result.inboxHref;
   return (
     <PageLayout>
       <InnerPageHeader title={lane === 'nonwork' ? '勤怠V2：非勤務の確認' : '勤怠V2：月次集計・締め'} titleComponent="h1" />
@@ -69,6 +73,9 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, ac
               {navigation.amountHref&&<AppButton href={navigation.amountHref} variant="outlined">この締め版の支給額候補を確認</AppButton>}
               <Typography variant="body2">算定候補の確認と正式給与・支払・出力は別です。</Typography>
             </>}
+            {!pending && returnHref && <AppButton href={returnHref} variant="outlined" sx={{ minHeight: 44 }}>
+              担当の確認票一覧に戻る
+            </AppButton>}
             {navigation&&<AppButton href={navigation.listHref} variant="text">締め解除・締め直し一覧へ</AppButton>}
           </Stack>
         </SectionCard>

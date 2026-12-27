@@ -1,7 +1,7 @@
 import { beforeEach,describe,it,expect,vi } from 'vitest';
 import type { CloseCaseView } from './closeCaseWeb';
 const mocks=vi.hoisted(()=>({
-  enabled:vi.fn(()=>true),prepare:vi.fn(),confirm:vi.fn(),timeEnabled:vi.fn(()=>true),amountEnabled:vi.fn(()=>true),
+  enabled:vi.fn(()=>true),prepare:vi.fn(),confirm:vi.fn(),inbox:vi.fn(),timeEnabled:vi.fn(()=>true),amountEnabled:vi.fn(()=>true),
   time:vi.fn(),amount:vi.fn(),page:vi.fn(),visit:vi.fn(),workspace:vi.fn(),notFound:vi.fn(()=>{throw new Error('not found');}),
 }));
 vi.mock('server-only',()=>({}));
@@ -11,6 +11,7 @@ vi.mock('@/utils/supabase/auth',()=>({createSessionClient:vi.fn()}));
 vi.mock('@/utils/supabase/reauth',()=>({issueAttendanceV2PrivilegeDecisionReauth:vi.fn()}));
 vi.mock('../../me/readSelfAttendanceWorkspace',()=>({readSelfAttendanceActiveWorkspace:mocks.workspace}));
 vi.mock('./closeCaseWeb',()=>({prepareCloseCase:mocks.prepare,confirmCloseCase:mocks.confirm}));
+vi.mock('./inbox/closeInbox',()=>({readCloseInboxEntry:mocks.inbox,closeInboxPath:'/app/attendance-v2/admin/closing/inbox'}));
 vi.mock('./CloseCasePanel',()=>({CloseCasePanel:()=>null}));
 vi.mock('@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb',()=>({ordinaryCalculationEnabled:mocks.timeEnabled,readOrdinaryCalculationReceipt:mocks.time}));
 vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({ordinaryPayrollCandidateEnabled:mocks.amountEnabled,readOrdinaryPayrollCandidateReceipt:mocks.amount}));
@@ -32,6 +33,39 @@ beforeEach(()=>{
   mocks.time.mockResolvedValue(receipt);mocks.amount.mockResolvedValue(null);
 });
 describe('closing page navigation admission',()=>{
+  it.each(['nonwork','month'] as const)('rechecks the independently assigned inbox after confirming a %s ticket',async lane=>{
+    const inboxHref='/app/attendance-v2/admin/closing/inbox';
+    const active={workspace:'same',deadline:Date.now()+30000,available:true};
+    mocks.prepare.mockImplementation(async(_lane,_id,_ports,beforeRecheck)=>{
+      await beforeRecheck('same');
+      return {...source,view:{status:'ready',canReauthenticateWithPassword:true}};
+    });
+    mocks.inbox.mockResolvedValue(active);
+    mocks.confirm.mockResolvedValue('confirmed');
+    const page=await renderCloseCase(lane,caseId);
+    expect(page.props.inboxHref).toBe(inboxHref);
+    expect(await page.props.action('idle',new FormData())).toEqual({outcome:'confirmed',inboxHref});
+    expect(mocks.inbox).toHaveBeenCalledTimes(2);
+    for(const denied of [null,{...active,deadline:Date.now()-1},{...active,workspace:'other'}]){
+      mocks.inbox.mockResolvedValueOnce(active).mockResolvedValueOnce(denied);
+      const pinned=await renderCloseCase(lane,caseId);
+      expect((await pinned.props.action('idle',new FormData())).inboxHref).toBeUndefined();
+    }
+    mocks.inbox.mockRejectedValue(new Error('sensitive'));
+    const failed=await renderCloseCase(lane,caseId);
+    expect(failed.props.inboxHref).toBeUndefined();
+    expect(await failed.props.action('idle',new FormData())).toEqual({outcome:'confirmed',inboxHref:undefined});
+  });
+  it('does not recover a ticket when the inbox probe saw another workspace',async()=>{
+    mocks.prepare.mockImplementation(async(_lane,_id,_ports,beforeRecheck)=>{
+      await beforeRecheck('same');
+      return source;
+    });
+    mocks.workspace.mockResolvedValueOnce({scope:'other'}).mockResolvedValue({scope:'same'});
+    mocks.inbox.mockImplementation(async ports=>{expect(await ports.workspace()).toBeNull();return null;});
+    await expect(renderCloseCase('nonwork',caseId)).rejects.toThrow('not found');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
   it('calls candidate readers only for a finalized month; only a matching independent receipt supplies a link',async()=>{
     const el=await renderCloseCase('month',caseId,{month});
     expect(mocks.time).toHaveBeenCalledWith(caseId);expect(mocks.amount).toHaveBeenCalledWith(caseId);

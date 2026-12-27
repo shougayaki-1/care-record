@@ -15,6 +15,8 @@ import { pendingReviewPorts } from '../../initial-reviews/workbench/pendingRevie
 import { readPendingReviewPage } from '../../initial-reviews/workbench/pendingReviewWeb';
 import { readVisitReviewAdmission } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
 import { pinWorkspace } from '../identity/additional/additionalIdentityWeb';
+import { closeInboxPath, readCloseInboxEntry } from './inbox/closeInbox';
+import { closeInboxPorts } from './inbox/closeInboxPorts';
 
 const ports: CloseCasePorts = {
   permitted: isAttendanceV2RuntimePermitted,
@@ -54,9 +56,28 @@ export async function readClosingReturn(caseId:string, day:string, after?:string
   return href?{href,workspace:pin.expectedWorkspace}:null;
 }
 
+type InboxEntry = Awaited<ReturnType<typeof readCloseInboxEntry>>;
+function inboxReturn(entry: InboxEntry, workspace: string) {
+  return entry?.workspace === workspace && entry.available && entry.deadline > Date.now() &&
+    isAttendanceV2RuntimePermitted() ? closeInboxPath : undefined;
+}
+
 export async function renderCloseCase(lane: CloseLane, caseId: string, query:CloseNavigationQuery={}) {
-  const prepared = await prepareCloseCase(lane, caseId, ports);
-  if (!prepared || !isAttendanceV2RuntimePermitted()) notFound();
+  let scopeLost=false;
+  const boundWorkspace=(expected:string)=>async()=>{
+    if(scopeLost||!isAttendanceV2RuntimePermitted())return null;
+    const w=await readSelfAttendanceActiveWorkspace().catch(()=>null);
+    if(!w||pinWorkspace(w)!==expected){
+      scopeLost=true;
+      return null;
+    }
+    return w;
+  };
+  let entry: InboxEntry = null;
+  const prepared = await prepareCloseCase(lane, caseId, ports, async expected => {
+    entry = await readCloseInboxEntry({ ...closeInboxPorts, workspace: boundWorkspace(expected) }).catch(() => null);
+  });
+  if (!prepared || scopeLost || !isAttendanceV2RuntimePermitted()) notFound();
   const { view, pin } = prepared;
   // The existing native exact-case candidate readers only admit the current
   // finalized artifact of this case. Never search by a worker display name.
@@ -68,16 +89,7 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   // Only one explicitly selected missing day; don't fan out to 31 reads or
   // infer which worker's case is in a day-level queue. Bind both reads to
   // the source principal, and let the destination independently re-admit.
-  let scopeLost=false;
-  const readWorkspace=async()=>{
-    if(scopeLost||!isAttendanceV2RuntimePermitted())return null;
-    const w=await readSelfAttendanceActiveWorkspace().catch(()=>null);
-    if(!w||pinWorkspace(w)!==pin.expectedWorkspace){
-      scopeLost=true;
-      return null;
-    }
-    return w;
-  };
+  const readWorkspace=boundWorkspace(pin.expectedWorkspace);
   const day=selectedDay?await readPendingReviewPage({...pendingReviewPorts,readWorkspace},
     {month:selectedDay.slice(0,7),workDate:selectedDay}):null;
   const visitDay=selectedDay&&!scopeLost&&isAttendanceV2RuntimePermitted()
@@ -100,12 +112,19 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
     ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,summary,Date.now(),visitDay):undefined;
   async function confirm(previous: CloseOutcome, form: FormData) {
     'use server';
-    return confirmCloseCase(pin, previous, form, ports);
+    if (previous !== 'idle' || !isAttendanceV2RuntimePermitted()) return { outcome: 'unavailable' as const };
+    const outcome = await confirmCloseCase(pin, previous, form, ports);
+    // The active ticket may have been consumed. Never reuse the old
+    // admission or cursor, or let a failed inbox read change the receipt.
+    const latest = isAttendanceV2RuntimePermitted()
+      ? await readCloseInboxEntry(closeInboxPorts).catch(() => null) : null;
+    return { outcome, inboxHref: inboxReturn(latest, pin.expectedWorkspace) };
   }
   // A new read binds a different action. Never carry password input across tickets
   // or use a server-side ticket identifier as the public React key.
   const actionable = view.status === 'ready' && view.canReauthenticateWithPassword;
   return <CloseCasePanel key={actionable ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+    inboxHref={inboxReturn(entry, pin.expectedWorkspace)}
     nonworkReadbackHref={lane === 'nonwork' && actionable
       ? '/app/attendance-v2/admin/closing/nonwork/' + pin.caseId : undefined}
     action={actionable ? confirm : undefined} />;
