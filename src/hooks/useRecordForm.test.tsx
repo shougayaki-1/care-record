@@ -707,6 +707,32 @@ describe('useRecordForm', () => {
       expect(menu.shouldBlock('/app/history')).toBe(false);
     });
 
+    it('blocks a second menu navigation while a permission refresh reloads a saving form', async () => {
+      testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+      const { result, menu, rerender } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      act(() => result.current.handleAnswerChange('note', '未保存の合成入力'));
+      act(() => { expect(menu.shouldBlock('/app/reports?status=unapproved')).toBe(true); });
+      const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+      vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+      let completion!: Promise<void>;
+      await act(async () => { completion = result.current.handleDialogSaveDraft(); });
+      expect(saveReport).toHaveBeenCalledOnce();
+      expect(menu.shouldBlock('/app/history')).toBe(true);
+      testState.workspace.currentOrg = { ...testState.workspace.currentOrg, effectivePermissions: { management: { reports: false } } };
+      rerender();
+      expect(result.current.loading).toBe(true);
+      expect(menu.shouldBlock('/app/history')).toBe(true);
+      expect(menu.hasPendingRecord()).toBe(true);
+      await act(async () => {
+        saved.resolve({ ok: true, data: { reportId: 'report-new', version: 1, success: true, revisionId: 'revision', replayed: false } });
+        await completion;
+      });
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record');
+      expect(menu.hasPendingRecord()).toBe(false);
+    });
+
     it('navigates once to the selected list after saving an unlinked new record', async () => {
       testState.search = 'draftKey=test-draft';
       const { result, menu } = renderWithMenu();

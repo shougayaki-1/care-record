@@ -319,7 +319,10 @@ export function useRecordActions({
   useLayoutEffect(() => () => { menuTarget.current = null; }, [recordScopeKey]);
 
   useLayoutEffect(() => {
-    if (!menuGuard || !formVisible) return;
+    if (!menuGuard) return;
+    // A workspace refresh can hide the form before its write and exit finish.
+    // Keep the operation lock without consulting stale edits or destinations.
+    if (!formVisible) return menuGuard.register(isRunning, isRunning);
     const busy = () => openCloseDialog || isRunning() || imageSubmitting || externalPending.current;
     const guard: RecordMenuGuard = path => {
       if (busy()) return true;
