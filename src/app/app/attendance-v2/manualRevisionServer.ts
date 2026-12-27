@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { OwnApprovedIntervals } from '@/features/attendance-v2/self-actuals/ownApprovedIntervals';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { isAttendanceV2RuntimePermitted as permitted } from '@/features/attendance-v2/access/runtimeSwitch';
@@ -58,6 +59,25 @@ export async function readOwnCorrectionEntry(): Promise<boolean> {
       return !error && permitted() && data === true ? true : null;
     });
     return read?.value === true;
+  } catch { return false; }
+}
+
+// A verified day alone grants no access to the correction workflow.
+export async function canCorrectApprovedDay(source: Workspace, workDate: string, modeVersion: number,
+  day: Extract<OwnApprovedIntervals, { state: 'approved' }>) {
+  if (!isManualWorkDate(workDate)) return false;
+  try {
+    const read = await fresh(w => workspaceKey(w) === workspaceKey(source)
+      ? readCorrection(w, { workDate }) : Promise.resolve(null));
+    const revision = read?.value;
+    if (!revision?.canSubmit || revision.heldForReseal || revision.modeVersion !== modeVersion ||
+        revision.previousApprovedSeconds !== day.workedSeconds ||
+        (revision.state !== 'approved' && revision.state !== 'withdrawn') ||
+        revision.intervals.length !== day.intervals.length) return false;
+    const midnight = Date.parse(workDate + 'T00:00:00+09:00') / 1000;
+    return revision.intervals.every((row, i) => row.kind === day.intervals[i].kind &&
+      row.startSecond === midnight + day.intervals[i].startSecond &&
+      row.endSecond === midnight + day.intervals[i].endSecond);
   } catch { return false; }
 }
 

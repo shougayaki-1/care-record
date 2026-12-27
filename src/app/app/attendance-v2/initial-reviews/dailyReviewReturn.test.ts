@@ -15,7 +15,7 @@ describe('daily review return', () => {
     for (const params of [
       undefined, {}, { returnDate: '2026-06-29' }, { returnDate: 'https://example.com' },
       { returnDate: [day, day] }, { returnDate: day, returnMonth: '2026-06' },
-      { returnDate: day, returnDay: day }, { returnDate: day, returnAfter: 'cursor' },
+      { returnDate: day, returnDay: day }, { returnDate: day, returnAfter: 'cursor' }, { returnDate: day, returnKind: 'initial' },
     ]) expect(dailyReviewReturn(params, day, now)).toBeNull();
     expect(dailyReviewReturn({ returnDate: day }, undefined, now)).toBeNull();
     expect(dailyReviewReturn({ returnDate: '2026-07-01' }, '2026-07-01', now)).toBeNull();

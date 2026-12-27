@@ -1,13 +1,14 @@
 'use client';
 
+import { useManualExitWarning } from '../useManualExitWarning';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import {
-  REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason,
+  manualReviewReasonField,
   type InitialReviewDisplay, type ReviewDecision, type ReviewOperation, type ReviewOutcome,
 } from './reviewPresentation';
-import { checkManualClockIntervals } from '../me/manual/manualIntervalInput';
+import { SubmittedIntervals } from './SubmittedIntervals';
 import { dailyReviewHref } from './dailyReviewReturn';
 
 const initialMessages: Record<InitialReviewDisplay['decisionState'], string> = {
@@ -22,28 +23,6 @@ const resultMessages: Record<ReviewOutcome, string> = {
   unknown: '結果を確認できません。再送せず、現在の状態を確認してください。',
 };
 
-function SubmittedIntervals({ record }: Readonly<{ record: InitialReviewDisplay }>) {
-  const checked = checkManualClockIntervals(record.workDate, record.intervals);
-  const breaks = 'intervals' in checked ? checked.intervals.filter(row => row.kind === 'break') : null;
-  const midnight = record.intervals.at(-1)?.until === '24:00:00';
-  return <Stack spacing={1}>
-    <Typography>提出された勤務時間：{reviewWorkedDuration(record.workedSeconds)}</Typography>
-    {breaks && <Typography>{breaks.length
-      ? '休憩区間の合計：' + reviewWorkedDuration(breaks.reduce((sum, row) => sum + (row.endSecond - row.startSecond), 0))
-      : '休憩区間の申告はありません。休憩の有無は推測しません。'}</Typography>}
-    <Box component="ol" aria-label="申告された勤務・休憩（日本時間）" sx={{ m: 0, pl: 3 }}>
-      {record.intervals.map((row, index) => (
-        <Typography key={`${row.from}-${index}`} component="li">
-          {row.kind === 'work' ? '勤務' : '休憩'}：{row.from} ～ {row.until}
-        </Typography>
-      ))}
-    </Box>
-    {midnight && <Typography variant="body2" color="text.secondary">
-      24:00:00 は翌日0時です。ここで確認するのは、この勤務日（日本時間）の区間だけです。
-    </Typography>}
-  </Stack>;
-}
-
 export function ManualInitialReviewView({ record, submit, revisionHref, readbackHref, backHref, backLabel }: Readonly<{
   record: InitialReviewDisplay; submit?: ReviewOperation; revisionHref?: string; readbackHref: string; backHref?: string; backLabel?: string;
 }>) {
@@ -52,12 +31,12 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
   const [decision, setDecision] = useState<ReviewDecision | null>(null);
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<'sending' | ReviewOutcome | null>(null);
+  useManualExitWarning(result === 'sending' || (result === null && reason !== ''));
   const resultAlert = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (result && result !== 'sending') resultAlert.current?.focus();
   }, [result]);
-  const trimmedReason = reason.trim();
-  const validReason = validManualReviewReason(trimmedReason);
+  const { trimmedReason, validReason, reasonError, helperText } = manualReviewReasonField(reason, '差し戻し理由');
 
   function clearDialog() {
     setReason('');
@@ -132,10 +111,9 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
               <SubmittedIntervals record={record} />
               {decision === 'approve'
                 ? <Typography>勤務・休憩の区間を確認した上で、この1日の提出を承認します。</Typography>
-                : <AppTextField label="差し戻し理由" value={reason} onChange={event => setReason(event.target.value)} required
-                  error={trimmedReason.length > 0 && !validReason}
-                  helperText={`本人に表示されます。第三者の個人情報を書かないでください（${Array.from(trimmedReason).length}/${REVIEW_REASON_MAX_CODE_POINTS}文字）。`}
-                  slotProps={{ htmlInput: { maxLength: 1_500 } }} />}
+                : <AppTextField label="差し戻し理由" multiline minRows={2} required
+                  value={reason} onChange={event => setReason(event.target.value)}
+                  error={!!reasonError} helperText={helperText} />}
             </Stack>
           </AppDialog>
         )}

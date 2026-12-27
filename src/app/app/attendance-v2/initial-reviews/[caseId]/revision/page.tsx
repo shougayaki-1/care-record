@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ManualCorrectionPanel } from '../../../ManualCorrectionPanel';
@@ -21,6 +22,7 @@ export default async function ReviewManualCorrection({ params, searchParams }: R
     'use server';
     return writeManualCorrection(pin, input);
   }
-  return <ManualCorrectionPanel view={view} action={action} href={`${detail}/revision`+(returnTo?.query??'')} back={returnTo?.href??detail}
+  // Each read binds a fresh action. Never transfer confirmation or a remand reason to its new pin.
+  return <ManualCorrectionPanel key={randomUUID()} view={view} action={action} href={`${detail}/revision`+(returnTo?.query??'')} back={returnTo?.href??detail}
     backLabel={dailyReturn ? '対象日の審査一覧へ' : workbenchReturn ? '担当案件一覧へ戻る' : undefined} />;
 }

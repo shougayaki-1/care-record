@@ -1,4 +1,5 @@
 import 'server-only';
+import { readPendingReviewPage, type PendingReviewPorts } from './workbench/pendingReviewWeb';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -166,4 +167,59 @@ export async function confirmManualInitialReview(pin: Confirmation, input: unkno
     const expected = command.data.action === 'approve' ? 'approved' : 'remanded';
     return result.data.decisionState === expected ? expected : 'unknown';
   } catch { return sent ? 'unknown' : 'denied'; }
+}
+
+// Opt-in preview only. Bind every read to the same session, including closed cases without a confirmation.
+export async function readDailyApprovalPreview(workDate: string, ports: ManualReviewReadPorts, pending: PendingReviewPorts) {
+  const permitted = () => ports.permitted() && pending.permitted();
+  if (!permitted() || !isManualWorkDate(workDate)) return denied;
+  try {
+    const scope = workspace(await ports.readWorkspace());
+    if (!scope || !permitted()) return denied;
+    const scoped: ManualReviewReadPorts = {
+      permitted,
+      listCases: input => ports.listCases(input),
+      readCase: input => ports.readCase(input),
+      async readWorkspace() {
+        const value = await ports.readWorkspace();
+        return workspace(value)?.fingerprint === scope.fingerprint ? value : null;
+      },
+    };
+    const queue = await readManualReviewQueue(workDate, scoped);
+    if (queue.state !== 'ready') return queue;
+    const items: { caseId: string; view: InitialReviewDisplay; confirm: Confirmation | null }[] = [];
+    for (const item of queue.cases) {
+      const detail = await readManualInitialReview(item.caseId, scoped);
+      if (detail.state !== 'ready') return detail;
+      if (detail.view.workDate !== workDate || detail.view.workerLabel !== item.workerLabel) return held;
+      items.push({ caseId: item.caseId, view: detail.view, confirm: detail.confirm });
+    }
+    const fresh = await readManualReviewQueue(workDate, scoped);
+    if (fresh.state !== 'ready') return fresh;
+    if (fresh.cases.length !== items.length || fresh.cases.some((row, index) =>
+      row.caseId !== items[index].caseId || row.workerLabel !== items[index].view.workerLabel)) return held;
+    // The historical queue also contains pending submissions from sealed periods.
+    // Only the exact-day workbench can admit them for an initial decision.
+    if (items.some(item => item.confirm)) {
+      const candidates = await readPendingReviewPage({
+        ...pending, permitted,
+        async readWorkspace() {
+          const value = await pending.readWorkspace();
+          return workspace(value)?.fingerprint === scope.fingerprint ? value : null;
+        },
+      }, { month: workDate.slice(0, 7), workDate });
+      if (!candidates || candidates.nextCaseId || !permitted()) return held;
+      const initial = new Set<string>();
+      for (const row of candidates.cases) {
+        const item = items.find(entry => entry.caseId === row.caseId);
+        if (!item || item.view.workerLabel !== row.workerLabel) return held;
+        if (row.kind === 'initial') {
+          if (!item.confirm) return held;
+          initial.add(row.caseId);
+        }
+      }
+      for (const item of items) if (!initial.has(item.caseId)) item.confirm = null;
+    }
+    return { state: 'ready', items } as const;
+  } catch { return denied; }
 }
