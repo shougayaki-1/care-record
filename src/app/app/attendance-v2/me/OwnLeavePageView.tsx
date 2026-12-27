@@ -4,8 +4,7 @@ import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/L
 import { Stack, Typography } from '@/components/ui/mui';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import type { SelfAttendanceMonth } from './selfAttendanceMonth';
-import { OwnLeaveApplications } from './OwnLeaveApplications';
-import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
+import { OwnLeaveApplications, OwnLeaveNavigation } from './OwnLeaveApplications';
 
 type VisiblePage = Extract<SelfAttendancePageResult, { state: 'visible' }>;
 type Application = Extract<VisiblePage['view'], { state: 'ready' }>['applications'][number];
@@ -36,22 +35,14 @@ export function projectOwnLeaveView(view: VisiblePage['view']): OwnLeaveView {
 }
 
 const root = '/app/attendance-v2/me';
-const leavePath = (month?: string) => month ? `${root}?view=leave&month=${month}` : `${root}?view=leave`;
 export function OwnLeavePageView({ month, view }: { month: SelfAttendanceMonth; view: OwnLeaveView }) {
-  const { previousMonth, nextMonth, label } = month;
   return (
     <PageLayout>
       <PageBody>
         <PageHeader title="自分の休暇申請" description="本人の対象月の申請状況を確認する読み取り専用画面です。" />
         <Stack spacing={2}>
           <AppButton variant="text" href={`${root}?month=${month.month}`} sx={{ alignSelf: 'flex-start' }}>マイ勤怠へ戻る</AppButton>
-          <Stack component="nav" aria-label="休暇申請の対象月" direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-            {previousMonth && <AppButton variant="text" href={leavePath(previousMonth)}>前の月</AppButton>}
-            <Typography component="span" variant="subtitle1">{label}</Typography>
-            {nextMonth && <AppButton variant="text" href={leavePath(nextMonth)}>次の月</AppButton>}
-            <AppButton variant="text" href={leavePath()}>今月</AppButton>
-            <SelfAttendanceFreshReadForm page="leave" month={month} />
-          </Stack>
+          <OwnLeaveNavigation month={month} />
           <SectionCard component="section" aria-labelledby="own-leave-balance">
             <Typography component="h2" variant="h6" id="own-leave-balance">休暇の残数・取得期限</Typography>
             <Typography>未確認（台帳未接続）</Typography>

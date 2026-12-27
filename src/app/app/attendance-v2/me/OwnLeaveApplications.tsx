@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
+import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
+import type { SelfAttendanceMonth } from './selfAttendanceMonth';
 import { AppButton } from '@/components/ui/AppButton';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import type { OwnLeaveView } from './OwnLeavePageView';
@@ -14,8 +16,44 @@ function Timestamp({ value }: { value: string }) {
 type Filter = keyof typeof labels | 'all' | 'awaitingEffect';
 const filters = { all: 'すべて', ...labels, awaitingEffect: '承認済みのうち勤怠反映待ち' };
 
+// Only a fixed display choice travels in the fragment. Never send it to the month reader.
+const fragment = (key: Filter) => key === 'all' ? '' : `#leave-${key}` as const;
+const filterKeys = Object.keys(filters) as Filter[];
+const readFilter = () => filterKeys.find(key => fragment(key) === window.location.hash) ?? 'all';
+const changeEvent = 'own-leave-filter-change';
+function subscribe(listener: () => void) {
+  window.addEventListener('hashchange', listener);
+  window.addEventListener(changeEvent, listener);
+  return () => {
+    window.removeEventListener('hashchange', listener);
+    window.removeEventListener(changeEvent, listener);
+  };
+}
+function useLeaveFilter(): Filter {
+  return useSyncExternalStore(subscribe, readFilter, () => 'all' as const);
+}
+function setFilter(key: Filter) {
+  window.history.replaceState(null, '', fragment(key) || window.location.pathname + window.location.search);
+  window.dispatchEvent(new Event(changeEvent));
+}
+
+export function OwnLeaveNavigation({ month }: { month: SelfAttendanceMonth }) {
+  const { previousMonth, nextMonth, label } = month;
+  const hash = fragment(useLeaveFilter());
+  const leavePath = (target?: string) => `/app/attendance-v2/me?view=leave${target ? '&month=' + target : ''}${hash}`;
+  return (
+    <Stack component="nav" aria-label="休暇申請の対象月" direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+      {previousMonth && <AppButton variant="text" href={leavePath(previousMonth)}>前の月</AppButton>}
+      <Typography component="span" variant="subtitle1">{label}</Typography>
+      {nextMonth && <AppButton variant="text" href={leavePath(nextMonth)}>次の月</AppButton>}
+      <AppButton variant="text" href={leavePath()}>今月</AppButton>
+      <SelfAttendanceFreshReadForm page="leave" leaveFragment={hash} month={month} />
+    </Stack>
+  );
+}
+
 export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { state: 'ready' }> }) {
-  const [filter, setFilter] = useState<Filter>('all');
+  const filter = useLeaveFilter();
   const { rows } = view;
   const returned = rows.filter(row => row.status === 'returned');
   const ordered = [
@@ -38,7 +76,7 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
   return <>
     <Typography variant="body2" color="text.secondary">取得日時：<Timestamp value={view.snapshotAt} />（日本時間）</Typography>
     <Stack role="group" aria-label="対象月の休暇申請件数" direction="row" spacing={1} useFlexGap flexWrap="wrap">
-      {(Object.keys(filters) as Filter[]).map(key => {
+      {filterKeys.map(key => {
         const count = groups[key].length;
         if (key === 'awaitingEffect' && count === 0) return null;
         return <AppButton key={key} type="button" intent="secondary" variant={active === key ? 'outlined' : 'text'}
@@ -48,6 +86,9 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
         </AppButton>;
       })}
     </Stack>
+    {filter !== active && rows.length > 0 && <Typography variant="body2">
+      「{filters[filter]}」に該当する申請がないため、すべて表示しています。
+    </Typography>}
     {rows.length === 0 ? <Typography role="status">対象月の確認済み一覧に休暇申請はありません。</Typography> : <>
       <Typography role="status" variant="body2">{filters[active]}の申請を{visible.length}件表示中</Typography>
       {(active === 'all' || active === 'returned') && returned.length > 0 && <Typography variant="body2" color="text.secondary">
