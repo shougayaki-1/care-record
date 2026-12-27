@@ -182,3 +182,26 @@ export const SplitInterval:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+
+export const BreakConflict:Story={
+ args:{view:{...meta.args.view,source:{status:'observed',intervals:[{startSecond:32401,endSecond:36002}]},
+  current:{revision:1,status:'returned',reviewReason:'source-changed',complete:true,eligibleForConfirmation:false,
+   kind:'work',intervals:[
+    {kind:'work',category:'service',startSecond:32401,endSecond:33000},
+    {kind:'break',category:'break',startSecond:33000,endSecond:33600},
+    {kind:'work',category:'service',startSecond:33600,endSecond:36002},
+   ]}}},
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),popup=within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole('checkbox',{name:/全区間を本人が確認/}));
+  await userEvent.click(canvas.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(await popup.findByRole('dialog'));
+  const back=dialog.getByRole('button',{name:/区間 2 の入力に戻る/});
+  await waitFor(()=>expect(back).toBeVisible());
+  await expect(dialog.getAllByRole('button',{name:/の入力に戻る/})).toHaveLength(1);
+  await userEvent.click(back);
+  await waitFor(()=>expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveFocus());
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('09:10:00');
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};

@@ -97,18 +97,27 @@ function DeclaredOutsideVisits({source,declaration}:Readonly<{source:VisitDutyVi
   </Box>
  </Stack>;
 }
-function ConflictDetails({source,declaration}:Readonly<{source:VisitDutyVisibleSource;declaration:VisitDutyDeclaration}>){
+function ConflictDetails({source,declaration,onEdit}:Readonly<{
+ source:VisitDutyVisibleSource;declaration:VisitDutyDeclaration;onEdit?:(index:number)=>void;
+}>){
  const details=visitDutyConflictDetails(source,declaration);
  if(!details)return null;
  return <Stack spacing={1}>
   {([
-   ['提供記録のうち、申告した勤務に含まれない時間帯',details.outsideWork],
-   ['提供サービスとして申告したうち、提供記録で確認できない時間帯',details.outsideVisits],
-  ] as const).map(([label,spans])=>spans.length>0&&<Box key={label}>
+   ['提供記録のうち、申告した勤務に含まれない時間帯',details.outsideWork,'break'],
+   ['提供サービスとして申告したうち、提供記録で確認できない時間帯',details.outsideVisits,'service'],
+  ] as const).map(([label,spans,category])=>spans.length>0&&<Box key={label}>
    <Typography variant="body2" fontWeight="bold">{label}</Typography>
    <Box component="ul" sx={{m:0,pl:2.5}}>{spans.map(span=><Typography component="li" key={span.startSecond}>
     {formatVisitDutyClock(span.startSecond)}〜{formatVisitDutyClock(span.endSecond)}（日本時間）
    </Typography>)}</Box>
+   {onEdit&&declaration.intervals.map((row,index)=>{
+    // A missing declaration outside the draft has no row to edit. Never guess a neighbor.
+    const relevant=row.category===category;
+    if(!relevant||!spans.some(span=>span.startSecond<row.endSecond&&row.startSecond<span.endSecond))return null;
+    return <AppButton key={index} type="button" variant="outlined" sx={{mt:1,minHeight:44}}
+     onClick={()=>onEdit(index)}>区間 {index+1} の入力に戻る（{intervalLabel(row)}）</AppButton>;
+   })}
   </Box>)}
  </Stack>;
 }
@@ -323,6 +332,9 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   :'追加した区間は「この区間を分割」で分けられます。';
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
  const errors=!declaration&&kind==='work'?explainDraftRows(rows,complete,timed):[];
+ function returnToRow(index:number){
+  setDialog(false);setAttested(false);setFocusTarget({key:rows[index].key});
+ }
  function preview(){
   setAttempt(true);
   if(!declaration){
@@ -501,12 +513,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
      declaration?.intervals.map((r,i)=><Typography key={i}>{intervalLabel(r)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
     {declaration?.kind==='work'&&!complete&&<DraftDiscontinuities intervals={declaration.intervals}
-     onEdit={index=>{
-      setDialog(false);setAttested(false);setFocusTarget({key:rows[index].key});
-     }}/>}
+     onEdit={returnToRow}/>}
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
     {referenceCovered&&declaration&&<DeclaredOutsideVisits source={source} declaration={declaration}/>}
-    {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration}/>}
+    {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration} onEdit={returnToRow}/>}
     <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label="表示内容を確認し、未確認の申告として提出します"/>
    </Stack>
   </AppDialog>

@@ -220,7 +220,7 @@ describe('manual gap classification in a visit duty draft',()=>{
  });
 });
 
-it('compares the visible current version and the edited declaration separately without submitting',()=>{
+it('compares the visible current version and the edited declaration separately without submitting',async()=>{
  const submit=vi.fn();
  const conflict:VisitDutyVisibleRecord={...current,complete:true,intervals:[
   {kind:'work',category:'service',startSecond:33000,endSecond:36600},
@@ -238,6 +238,12 @@ it('compares the visible current version and the edited declaration separately w
  expect(dialog.queryByText(/申告した勤務に含まれない/)).toBeNull();
  expect(dialog.getByText('10:00:02〜10:10:00（日本時間）')).toBeTruthy();
  expect(dialog.queryByText(/提供時間帯以外の申告勤務/)).toBeNull();
+ fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+ fireEvent.click(dialog.getByRole('button',{name:/区間 1 の入力に戻る/}));
+ expect(document.activeElement).toBe(time(1,'開始'));
+ expect(time(1,'終了').value).toBe('10:10:00');
+ fireEvent.click(await screen.findByRole('button',{name:'申告内容を確認'}));
+ expect((screen.getByRole('button',{name:'未確認として提出する'}) as HTMLButtonElement).disabled).toBe(true);
  expect(submit).not.toHaveBeenCalled();
 });
 
