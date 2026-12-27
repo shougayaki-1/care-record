@@ -77,6 +77,23 @@ describe('monthly unresolved days', () => {
       { day: '2026-06-04', state: 'unconfirmed', confirmedWorkedSeconds: null },
     ],
   };
+  it('uses the first missing day ticket and keeps confirmed work and nonwork separate', () => {
+    const action = vi.fn();
+    const nav = closeNavigation(caseId, incomplete, { month, after }, 'workspace', null, null, undefined);
+    const { rerender } = render(<CloseCasePanel lane="month" view={incomplete} navigation={nav} action={action} />);
+    expect(screen.getByRole('link', { name: /最初の未確認日/ }).getAttribute('href')).toBe(
+      '/app/attendance-v2/admin/closing/approved-month/' + caseId + '?month=2026-06&after=' + after + '&checkDay=2026-06-01#closing-day-review');
+    fireEvent.click(screen.getByRole('button', { name: '勤務確認済み 1日' }));
+    expect(screen.getByRole('listitem').textContent).toContain('2026-06-02');
+    fireEvent.click(screen.getByRole('button', { name: '非勤務確認済み 1日' }));
+    expect(screen.getByRole('listitem').textContent).toContain('2026-06-03');
+    expect(screen.getByText('確認済み実働合計：未確定')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'この日の担当審査を開く' })).toBeNull();
+    rerender(<CloseCasePanel lane="month" view={incomplete} />);
+    expect(screen.queryByRole('link', { name: /最初の未確認日/ })).toBeNull();
+    expect(action).not.toHaveBeenCalled();
+  });
+
   it('filters locally without granting day access and preserves the return cursor across unresolved days', () => {
     const action = vi.fn();
     const nav = closeNavigation(caseId, incomplete, { month, after, checkDay: '2026-06-01' }, 'workspace', null, null, undefined);

@@ -81,7 +81,8 @@ function MonthlyChecks({ view, navigation }: Readonly<{
   view: Extract<CloseCaseView, { days: unknown }>;
   navigation?: CloseNavigation;
 }>) {
-  const [missingOnly, setMissingOnly] = useState(false);
+  type Filter = 'all' | typeof view.days[number]['state'];
+  const [filter, setFilter] = useState<Filter>('all');
   const incomplete = view.status === 'incomplete';
   const missing = view.days.filter(day => day.state === 'unconfirmed');
   const selected = incomplete ? navigation?.dayReview : undefined;
@@ -90,11 +91,24 @@ function MonthlyChecks({ view, navigation }: Readonly<{
   const previousHref = previous && navigation?.missingDayLinks?.[previous.day];
   const next = index < 0 ? undefined : missing[index + 1];
   const nextHref = next && navigation?.missingDayLinks?.[next.day];
-  const visible = incomplete && missingOnly ? missing : view.days;
+  const first = missing[0];
+  const firstHref = first && navigation?.missingDayLinks?.[first.day];
+  const groups = [
+    { value: 'all', label: 'すべて', days: view.days },
+    { value: 'unconfirmed', label: '未確認のみ', days: missing },
+    { value: 'work', label: '勤務確認済み', days: view.days.filter(d => d.state === 'work') },
+    { value: 'confirmed-nonwork', label: '非勤務確認済み', days: view.days.filter(d => d.state === 'confirmed-nonwork') },
+  ] as const;
+  const options = groups.filter(group => group.days.length > 0);
+  const active = (incomplete && options.find(group => group.value === filter)) || groups[0];
+  const visible = active.days;
   return <>
     {incomplete && <>
       <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
       <Typography variant="body2">未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務とせず、非勤務は別の保護資料・確認票が必要です。</Typography>
+      {!selected && firstHref && <AppButton href={firstHref} variant="outlined" sx={{ minHeight: 44 }}>
+        最初の未確認日（{first.day}）の担当確認先を探す
+      </AppButton>}
       {selected && index >= 0 && <Stack spacing={1}>
         <Typography component="h2" variant="subtitle1" id="closing-day-review" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
           <time dateTime={selected.day}>{selected.day}</time> の担当確認先（未確認日の{index + 1}件目／{missing.length}件）
@@ -115,11 +129,11 @@ function MonthlyChecks({ view, navigation }: Readonly<{
           次の未確認日（{next.day}）の担当確認先を探す
         </AppButton>}
       </Stack>}
-      {missing.length < view.days.length && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <AppButton type="button" aria-pressed={!missingOnly} variant={missingOnly ? 'outlined' : 'contained'}
-          onClick={() => setMissingOnly(false)}>すべて {view.days.length}日</AppButton>
-        <AppButton type="button" aria-pressed={missingOnly} variant={missingOnly ? 'contained' : 'outlined'}
-          onClick={() => setMissingOnly(true)}>未確認のみ {missing.length}日</AppButton>
+      {options.length > 2 && <Stack role="group" aria-label="確認状況で日を絞り込む"
+        direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        {options.map(option => <AppButton key={option.value} type="button" aria-pressed={active.value === option.value}
+          variant={active.value === option.value ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
+          onClick={() => setFilter(option.value)}>{option.label} {option.days.length}日</AppButton>)}
       </Stack>}
     </>}
     <Box component="ul" aria-label="日ごとの確認状況" sx={{ pl: 2, m: 0 }}>

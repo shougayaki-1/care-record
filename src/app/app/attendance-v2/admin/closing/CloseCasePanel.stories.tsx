@@ -41,3 +41,17 @@ export const CheckMissing: Story = {
     await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
   },
 };
+
+export const StartMissing: Story = {
+  name: '最初の未確認日を探す',
+  args: { navigation: closeNavigation(id, view, { month: '2028-02' }, 'synthetic', null, null, undefined) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('link', { name: /最初の未確認日（2028-02-02）/ })).toHaveAttribute('href',
+      '/app/attendance-v2/admin/closing/approved-month/' + id + '?month=2028-02&checkDay=2028-02-02#closing-day-review');
+    await userEvent.click(canvas.getByRole('button', { name: '勤務確認済み 27日' }));
+    await expect(canvas.getAllByRole('listitem')).toHaveLength(27);
+    await expect(canvas.getByText('確認済み実働合計：未確定')).toBeVisible();
+    await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
+  },
+};
