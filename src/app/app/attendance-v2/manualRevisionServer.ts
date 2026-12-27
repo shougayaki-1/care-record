@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { OwnApprovedIntervals } from '@/features/attendance-v2/self-actuals/ownApprovedIntervals';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { isAttendanceV2RuntimePermitted as permitted } from '@/features/attendance-v2/access/runtimeSwitch';
@@ -61,6 +62,25 @@ export async function readOwnCorrectionEntry(): Promise<boolean> {
   } catch { return false; }
 }
 
+// A verified day alone grants no access to the correction workflow.
+export async function canCorrectApprovedDay(source: Workspace, workDate: string, modeVersion: number,
+  day: Extract<OwnApprovedIntervals, { state: 'approved' }>) {
+  if (!isManualWorkDate(workDate)) return false;
+  try {
+    const read = await fresh(w => workspaceKey(w) === workspaceKey(source)
+      ? readCorrection(w, { workDate }) : Promise.resolve(null));
+    const revision = read?.value;
+    if (!revision?.canSubmit || revision.heldForReseal || revision.modeVersion !== modeVersion ||
+        revision.previousApprovedSeconds !== day.workedSeconds ||
+        (revision.state !== 'approved' && revision.state !== 'withdrawn') ||
+        revision.intervals.length !== day.intervals.length) return false;
+    const midnight = Date.parse(workDate + 'T00:00:00+09:00') / 1000;
+    return revision.intervals.every((row, i) => row.kind === day.intervals[i].kind &&
+      row.startSecond === midnight + day.intervals[i].startSecond &&
+      row.endSecond === midnight + day.intervals[i].endSecond);
+  } catch { return false; }
+}
+
 export async function prepareManualCorrection(target: CorrectionTarget) {
   if ('workDate' in target ? !isManualWorkDate(target.workDate) : !ref.safeParse(target.caseId).success) return null;
   try {
@@ -70,6 +90,31 @@ export async function prepareManualCorrection(target: CorrectionTarget) {
     const view: ManualCorrectionView = { workDate, state, previousApprovedSeconds, proposedSeconds, reason, canSubmit, canWithdraw, canReview, workerLabel, rows, heldForReseal };
     return { view, pin: { lane: 'correction', target, ...read.binding } satisfies CorrectionPin };
   } catch { return null; }
+}
+
+// Navigation only. The month and the correction use separate grants, but must
+// agree on the active session, mode and the public facts of this selected day.
+export async function readOwnCorrectionNavigation(monthWorkspace: Workspace, modeVersion: number, day: Readonly<{
+  date: string; previousApprovedSeconds?: number;
+} & ({ state: 'remanded' } | { state: 'pending'; seconds: number })>) {
+  if (!isManualWorkDate(day.date)) return 'unavailable';
+  const subject = workspaceKey(monthWorkspace);
+  // An unavailable receipt hides only the link. A lost scope at any checkpoint
+  // invalidates the whole month, even if the original session later returns.
+  const inScope = () => workspace(subject).catch(() => null);
+  const current = await inScope();
+  if (!current) return 'scope-changed';
+  const target = { workDate: day.date };
+  const first = await readCorrection(current, target).catch(() => null);
+  if (!await inScope()) return 'scope-changed';
+  if (!first) return 'unavailable';
+  const value = await readCorrection(current, target).catch(() => null);
+  if (!await inScope()) return 'scope-changed';
+  if (!value || digest(value) !== digest(first)) return 'unavailable';
+  if (value.modeVersion !== modeVersion || value.state !== day.state
+      || value.previousApprovedSeconds !== (day.previousApprovedSeconds ?? null)) return 'unavailable';
+  const allowed = day.state === 'remanded' ? value.canSubmit : value.canWithdraw && value.proposedSeconds === day.seconds;
+  return allowed ? 'available' : 'unavailable';
 }
 
 const success = z.strictObject({ status: z.literal('confirmed'), action: z.enum(['submit', 'withdraw', 'approve', 'remand']),

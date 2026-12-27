@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RecordFormBody } from '@/components/ui';
 import { RecordMetaForm } from './RecordMetaForm';
 
 afterEach(cleanup);
@@ -112,7 +113,16 @@ describe('RecordMetaForm staff identity', () => {
     expect(onConfirmStaff).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '選択した担当スタッフで確定' })).toBeNull();
     const actualStaffs = [{ staff_id: 'staff-2', staff_role_id: null }];
-    rerender(<RecordMetaForm {...form.props} actualStaffs={actualStaffs} />);
+    const invalidForm = (selected: typeof actualStaffs, attempt: number) => (
+      <RecordFormBody invalidSubmission={attempt}>
+        <RecordMetaForm {...form.props} actualStaffs={selected} errors={{ helpers: '担当スタッフを確認してください' }} />
+      </RecordFormBody>
+    );
+    rerender(invalidForm([], 1));
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: '担当スタッフ' }));
+    rerender(invalidForm(actualStaffs, 2));
+    expect(document.activeElement).toBe(screen.getByText(/未確認の氏名（職員ID未確定）/));
+    expect(onConfirmStaff).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '選択した担当スタッフで確定' }));
     expect(onConfirmStaff).toHaveBeenCalledTimes(1);
     expect(onStaffChange).toHaveBeenCalledTimes(1);

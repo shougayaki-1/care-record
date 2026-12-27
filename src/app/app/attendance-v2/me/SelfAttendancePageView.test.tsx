@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SelfAttendanceSourceSnapshot } from '@/features/attendance-v2/self-service/projectSelfAttendanceView';
 import { readSelfAttendancePage, type CurrentSelfAttendanceScope, type SelfAttendancePageReads } from './readSelfAttendancePage';
@@ -66,6 +66,29 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     expect(screen.getByText('表示中の勤怠への反映は未確認')).toBeTruthy();
     expect(screen.queryByText('表示中の勤怠に反映済み')).toBeNull();
     expect(screen.getByText(/^対応期限：/)).toBeTruthy();
+    const jump = screen.getByRole('button', { name: '差戻し1件の申請状況を確認' });
+    expect(jump.getAttribute('aria-controls')).toBe(screen.getByRole('heading', { name: '申請状況・対応期限' }).id);
+    fireEvent.click(jump);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '申請状況・対応期限' }));
+    expect(screen.queryByText('表示中の勤怠への反映は未確認')).toBeNull();
+    expect(screen.getByText('勤怠訂正：差戻し・要対応')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'すべての申請' }));
+    expect(screen.getByText('表示中の勤怠への反映は未確認')).toBeTruthy();
+    expect(screen.getByText(/最も早い対応期限/).textContent).toContain('2027/01/09 10:00');
+  });
+
+  it('selects the leave-only filter and clears it when a new snapshot arrives', async () => {
+    const deps = reads();
+    const page = await readSelfAttendancePage(undefined, now, deps);
+    if (page.state !== 'visible' || page.view.state !== 'ready') throw new Error('expected authorized self page');
+    const view = { ...page.view, applications: page.view.applications.map(row => ({ ...row, kind: 'leave' as const })) };
+    const { rerender } = render(<SelfAttendancePageView page={{ ...page, view }} />);
+    fireEvent.click(screen.getByRole('button', { name: '差戻し1件の申請状況を確認' }));
+    expect(screen.getByRole('button', { name: '差戻しの休暇（1件）' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('休暇：承認済み')).toBeNull();
+    rerender(<SelfAttendancePageView page={{ ...page, view: { ...view, snapshotAt: '2027-01-11T00:00:00Z' } }} />);
+    expect(screen.getByText('休暇：承認済み')).toBeTruthy();
+    expect(deps.readScopedPeriod).toHaveBeenCalledTimes(1);
   });
 
   it('does not confuse a source being recalculated with a current amount lacking all approvals', async () => {
@@ -159,6 +182,19 @@ describe('same-month verified routes (#306)', () => {
     ].map(route => '/app/attendance-v2/me/'+route+'?month=2027-01'));
     expect(JSON.stringify(page)).not.toContain(binding.actorId);
     expect(nav.queryByRole('link',{name:/給与|他の職員|設定/})).toBeNull();
+  });
+  it('does not use a refresh hint, an unselected day or an out-of-month day for the actuals link', async () => {
+    const page = await readSelfAttendancePage('2027-01', now, reads({ readScopedVerifiedMonthEntry: async () => true }));
+    if (page.state !== 'visible') throw new Error('expected visible');
+    for (const sourceDay of [
+      { state: 'choose' }, { state: 'unconfirmed-source', workDate: '2027-02-01' },
+    ] as const) {
+      const view = render(<SelfAttendancePageView page={{ ...page, sourceDay }} refreshSourceDate="2027-01-10" />);
+      expect(screen.queryByRole('link', { name: /の実働を確認$/ })).toBeNull();
+      expect(screen.getByRole('link', { name: '確認済み実働を開く' }).getAttribute('href'))
+        .toBe('/app/attendance-v2/me/actuals?month=2027-01');
+      view.unmount();
+    }
   });
   it('hides links on unavailable independent admission, without deleting ordinary monthly view',async()=>{
     for (const probe of [async()=>false, async()=>{throw Error('read unavailable');}]) {

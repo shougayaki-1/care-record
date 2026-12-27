@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectOwnApprovedIntervals } from '@/features/attendance-v2/self-actuals/ownApprovedIntervals';
 import type { SelfVerifiedDay } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { SelfVerifiedActualsView } from '../actuals/SelfVerifiedActualsView';
 import { resolveSelfAttendanceMonth } from '../selfAttendanceMonth';
@@ -8,6 +9,7 @@ import OwnApprovedIntervalsPage, { dynamic } from './page';
 
 const f = vi.hoisted(() => ({ rpc: vi.fn(), session: vi.fn(), actor: vi.fn(), profile: vi.fn(),
   notFound: vi.fn((): never => { throw new Error('synthetic_not_found'); }) }));
+vi.mock('@/utils/supabase/reauth', () => ({ issueAttendanceV2PrivilegeDecisionReauth: vi.fn() }));
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: f.actor, createSessionClient: f.session }));
 vi.mock('next/navigation', () => ({ notFound: f.notFound }));
 
@@ -19,6 +21,7 @@ const date = month + '-11';
 const grant = { month, modeVersion: 4311, grantVersion: 1538 };
 const reply = (data: unknown) => ({ data, error: null });
 const admission = 'read_attendance_v2_self_verified_actuals_admission';
+const revision = 'read_attendance_v2_manual_revision';
 const intervals = 'read_attendance_v2_own_approved_day_intervals';
 const input = (query: Record<string, string | string[] | undefined> = { month, date }) => ({ searchParams: Promise.resolve(query) });
 const approved = { workDate: date, state: 'approved', workedSeconds: 25200, intervals: [
@@ -28,7 +31,9 @@ const approved = { workDate: date, state: 'approved', workedSeconds: 25200, inte
 ] };
 
 function fixture(data: unknown, after: unknown = grant) {
-  f.rpc.mockResolvedValueOnce(reply(grant)).mockResolvedValueOnce(reply(data)).mockResolvedValueOnce(reply(after));
+  f.rpc.mockResolvedValueOnce(reply(grant)).mockResolvedValueOnce(reply(data));
+  if (projectOwnApprovedIntervals(data, date).state === 'approved') f.rpc.mockResolvedValueOnce(reply(null));
+  f.rpc.mockResolvedValueOnce(reply(after));
 }
 
 beforeEach(() => {
@@ -83,8 +88,39 @@ describe('approved work and explicit breaks from the existing day entry', () => 
     expect(f.rpc.mock.calls).toEqual([
       [admission, { p_organization_id: organizationId, p_period_start: month + '-01' }],
       [intervals, { p_organization_id: organizationId, p_work_date: date, p_mode_version: grant.modeVersion, p_grant_version: grant.grantVersion }],
+      [revision, { p_organization_id: organizationId, p_work_date: date }],
       [admission, { p_organization_id: organizationId, p_period_start: month + '-01' }],
     ]);
+    expect(screen.queryByRole('link', { name: 'この日の勤務を訂正する' })).toBeNull();
+  });
+
+  const midnight = Date.parse(date + 'T00:00:00+09:00') / 1000;
+  const current = {
+    status: 'ready', state: 'approved', workDate: date, caseId: '31100000-0000-4000-8000-000000000001',
+    sourceRevision: 11, version: 21, modeVersion: grant.modeVersion, policyVersion: 8,
+    scope: { grantVersion: 12, bindingVersion: 13 }, previousApprovedSeconds: 25200, proposedSeconds: null,
+    intervals: approved.intervals.map(row => ({ ...row, startSecond: midnight + row.startSecond, endSecond: midnight + row.endSecond })),
+    reason: null, canSubmit: true, canWithdraw: false, canReview: false, workerLabel: null,
+  };
+  it.each([
+    ['same approved day', current, true],
+    ['revision changed', { ...current, version: 22 }, false],
+    ['permission lost', null, false],
+    ['wrong mode', { ...current, modeVersion: 13 }, false],
+    ['read only', { ...current, canSubmit: false }, false],
+    ['different intervals with same total', { ...current, intervals: current.intervals.map(row =>
+      ({ ...row, startSecond: row.startSecond + 1, endSecond: row.endSecond + 1 })) }, false],
+  ] as const)('checks independent correction access for %s', async (name, value, visible) => {
+    const first = name === 'revision changed' || name === 'permission lost' ? current : value;
+    f.rpc.mockResolvedValueOnce(reply(grant)).mockResolvedValueOnce(reply(approved))
+      .mockResolvedValueOnce(reply(first)).mockResolvedValueOnce(reply(value)).mockResolvedValueOnce(reply(grant));
+    const { container } = render(await OwnApprovedIntervalsPage(input()));
+    expect(screen.getByRole('list')).toBeTruthy();
+    const link = screen.queryByRole('link', { name: 'この日の勤務を訂正する' });
+    if (visible) expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/manual/' + date + '/revision');
+    else expect(link).toBeNull();
+    expect(container.innerHTML).not.toContain(current.caseId);
+    expect(f.rpc.mock.calls.map(([key]) => key)).toEqual([admission, intervals, revision, revision, admission]);
   });
 
   it('prints exact nonzero seconds once and the final boundary as 24:00', async () => {
@@ -137,7 +173,7 @@ describe('approved work and explicit breaks from the existing day entry', () => 
     expect(screen.queryByRole('link', { name: 'この日の勤務・休憩を読み直す' })).toBeNull();
     expect(screen.queryByRole('list')).toBeNull();
     expect(f.rpc.mock.calls.map(([name]) => name)).toEqual([
-      admission, intervals, admission, admission, intervals, admission, admission, intervals, admission,
+      admission, intervals, revision, admission, admission, intervals, admission, admission, intervals, admission,
     ]);
   });
 

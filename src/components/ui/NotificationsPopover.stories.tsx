@@ -17,13 +17,13 @@ const notifications: NotificationItem[] = [
   { id: 'long', type: 'legacy', content: 'long-unbroken-legacy-notification-text'.repeat(5), is_read: false, created_at: null },
 ];
 const onSelect = fn();
-function Showcase({ error, items = notifications, openFailed, onRetryOpen }: {
-  error?: string; items?: NotificationItem[]; openFailed?: boolean; onRetryOpen?: () => void;
+function Showcase({ onRecheckRead, onRetryList, error, items = notifications, openFailed, onRetryOpen }: {
+  onRecheckRead?: () => void; onRetryList?: () => void; error?: string; items?: NotificationItem[]; openFailed?: boolean; onRetryOpen?: () => void;
 }) {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   return <><AppButton onClick={event => setAnchorEl(event.currentTarget)}>通知を開く</AppButton>
     <NotificationsPopover anchorEl={anchorEl} onClose={() => setAnchorEl(null)} notifications={items} loading={false} error={error}
-      openFailed={openFailed} onRetryOpen={onRetryOpen} onSelect={onSelect} /></>;
+      onRecheckRead={onRecheckRead} onRetryList={onRetryList} openFailed={openFailed} onRetryOpen={onRetryOpen} onSelect={onSelect} /></>;
 }
 
 const screenWidths = [240, 320, 375, 1280];
@@ -133,5 +133,30 @@ export const DestinationUnavailable: Story = {
     await userEvent.click(within(dialog).getByRole('button', { name: 'リンクを再試行' }));
     await expect(retryOpen).toHaveBeenCalledOnce();
     await expect(within(dialog).getByRole('button', { name: '通知を閉じる' })).toBeEnabled();
+  },
+};
+
+const retryList = fn();
+export const ListUnavailable: Story = {
+  render: () => <Showcase error="通知一覧を取得できませんでした。" items={[]} onRetryList={retryList} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: '通知を開く' }));
+    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: '通知' }));
+    await expect(dialog.getByRole('alert')).toHaveTextContent('通知一覧を取得できませんでした。');
+    await expect(dialog.queryByText('通知はありません')).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: '通知一覧を再取得' }));
+    await expect(retryList).toHaveBeenCalledOnce();
+  },
+};
+
+const recheckRead = fn();
+export const ReadUncertain: Story = {
+  render: () => <Showcase error="通知の既読状態を確認できませんでした。" onRecheckRead={recheckRead} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: '通知を開く' }));
+    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: '通知' }));
+    await expect(dialog.getByRole('button', { name: /記録が差し戻されました/ })).toHaveTextContent('要対応 · 未読');
+    await userEvent.click(dialog.getByRole('button', { name: '既読状態を再確認' }));
+    await expect(recheckRead).toHaveBeenCalledOnce();
   },
 };

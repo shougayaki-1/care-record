@@ -12,5 +12,5 @@ export default async function AllocationClaimPage({searchParams}:Readonly<{searc
  if(after!==undefined&&typeof after!=='string')notFound();
  const found=await allocationClaimReader.readInbox(after??null);
  if(!found||!allocationClaimEnabled())notFound();
- return <AllocationClaimList tasks={found.tasks.map(allocationClaimCardForDisplay)} nextCursor={found.nextCursor}/>;
+ return <AllocationClaimList after={after} tasks={found.tasks.map(allocationClaimCardForDisplay)} nextCursor={found.nextCursor}/>;
 }

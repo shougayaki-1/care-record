@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OwnVisitGapComparisonPage from './page';
 
@@ -152,14 +152,113 @@ describe('#290 same-day work comparison', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  const pending = { ...duty, previousConfirmed: current,
+    current: { ...current, id: 'a0000000-0000-4000-8000-000000000002', revision: 4, status: 'pending', eligibleForConfirmation: true } };
+
+  it.each([null, 7])('shows a stable pending revision without comparing either version (submit grant %s)', async submitGrant => {
+    doubles.readConfirmedDuty.mockResolvedValue({ ...pending, submitGrant });
+    render(await route(params));
+    expect(screen.getByText(/独立確認待ち/)).toBeTruthy();
+    expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+    expect(screen.queryByText(/10:25〜10:40:01/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /訪問勤務を申告する/ })).toBeNull();
+    const link = screen.queryByRole('link', { name: day + ' の申告内容を確認する' });
+    if (submitGrant === null) expect(link).toBeNull();
+    else expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(document.body.innerHTML).not.toContain(pending.current.id);
+    expect(document.body.innerHTML).not.toContain(source.revisionPin);
+  });
+
+  it('withholds pending guidance on incompatible evidence or a changed second observation', async () => {
+    for (const snapshot of [
+      { ...pending, current: { ...pending.current, eligibleForConfirmation: false } },
+      { ...pending, current: { ...pending.current, sourcePin: 'b'.repeat(64) } },
+      { ...pending, source: { ...source, status: 'partial' } },
+      { ...pending, source: { ...source, intervals: source.intervals.slice(1) } },
+      pending,
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce({ ...snapshot, submitGrant: 7 })
+        .mockResolvedValue({ ...snapshot, submitGrant: snapshot === pending ? null : 7 });
+      render(await route(params));
+      expect(screen.queryByText(/独立確認待ち/)).toBeNull();
+      expect(screen.queryByRole('link', { name: /申告内容を確認する/ })).toBeNull();
+      expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('counts overlapping visits once and excludes actual breaks without exposing internal evidence', async () => {
     render(await route(params));
     expect(screen.getByText('休憩を除いた勤務時間：1時間30分1秒')).toBeTruthy();
     expect(screen.getByText('提供記録の時間帯以外の勤務：0時間15分1秒')).toBeTruthy();
+    expect(screen.getByText('10:25〜10:40:01（15分1秒） 内勤')).toBeTruthy();
     expect(doubles.readConfirmedDuty.mock.calls).toEqual(Array(2).fill([{ p_organization_id: organizationId, p_work_date: day }]));
     for (const token of [current.id, current.sourcePin, organizationId, actorId, sessionId]) {
       expect(document.body.innerHTML).not.toContain(token);
     }
+  });
+
+  it('splits confirmed work around overlapping visits without inventing a category', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue({
+      ...duty, current: { ...current, intervals: [
+        { ...current.intervals[2], startSecond: 31800, endSecond: 37800 },
+        { ...current.intervals[2], category: 'travel', startSecond: 37800, endSecond: 38400 },
+      ] },
+    });
+    render(await route(params));
+    expect(screen.getByText('08:50〜09:00（10分） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:15〜10:30（15分） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:30〜10:40（10分） 業務としての移動')).toBeTruthy();
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間35分')).toBeTruthy();
+  });
+
+  it('shows the confirmed classifications between visits, splitting a work interval and keeping breaks separate', async () => {
+    const visits = [[32400, 36000], [34200, 35100], [37800, 39600], [40200, 41400]];
+    doubles.readDay.mockResolvedValue({ ...reference, intervals: visits });
+    doubles.readConfirmedDuty.mockResolvedValue({
+      ...duty, source: { ...source, intervals: visits.map(([startSecond, endSecond]) => ({ startSecond, endSecond })) },
+      current: { ...current, intervals: [
+        { kind: 'work', category: 'internal', startSecond: 31800, endSecond: 36301 },
+        { kind: 'break', category: 'break', startSecond: 36301, endSecond: 36901 },
+        { kind: 'work', category: 'travel', startSecond: 36901, endSecond: 37800 },
+        { kind: 'work', category: 'service', startSecond: 37800, endSecond: 39600 },
+        { kind: 'break', category: 'break', startSecond: 39600, endSecond: 40200 },
+        { kind: 'work', category: 'service', startSecond: 40200, endSecond: 41400 },
+      ] },
+    });
+    render(await route(params));
+    expect(screen.getByText('勤務 0時間20分 ／ 休憩 0時間10分')).toBeTruthy();
+    expect(screen.getByText('勤務 0時間0分 ／ 休憩 0時間10分')).toBeTruthy();
+    expect(screen.getByText('08:50〜09:00（10分） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:00〜10:05:01（5分1秒） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:05:01〜10:15:01（10分） 休憩（業務から解放された時間）')).toBeTruthy();
+    expect(screen.getByText('10:15:01〜10:30（14分59秒） 業務としての移動')).toBeTruthy();
+    expect(screen.getByText('内勤：0時間15分1秒')).toBeTruthy();
+    expect(screen.getByText('業務としての移動：0時間14分59秒')).toBeTruthy();
+    expect(screen.queryByText(/^休憩.*：0時間/)).toBeNull();
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間30分')).toBeTruthy();
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a break-only gap without inventing extra work or carrying over an old approval', async () => {
+    const intervals = [[32400, 36000], [36600, 37800]];
+    const observed = { ...source, intervals: intervals.map(([startSecond, endSecond]) => ({ startSecond, endSecond })) };
+    const confirmed = { ...current, intervals: [
+      { ...current.intervals[0], endSecond: 36000 },
+      { ...current.intervals[1], startSecond: 36000, endSecond: 36600 },
+      { ...current.intervals[0], startSecond: 36600, endSecond: 37800 },
+    ] };
+    doubles.readDay.mockResolvedValue({ ...reference, intervals });
+    doubles.readConfirmedDuty.mockResolvedValue({ ...duty, source: observed, current: confirmed, submitGrant: 7 });
+    render(await route(params));
+    expect(screen.getByText('勤務 0時間0分 ／ 休憩 0時間10分')).toBeTruthy();
+    expect(screen.queryByText('差の理由を確認')).toBeNull();
+    cleanup();
+    doubles.readConfirmedDuty.mockResolvedValue({ ...pending, source: observed, previousConfirmed: confirmed,
+      current: { ...pending.current, intervals: confirmed.intervals } });
+    render(await route(params));
+    expect(screen.getByText(/独立確認待ち/)).toBeTruthy();
+    expect(screen.queryByText(/訪問間の確認済み勤務|業務から解放された時間/)).toBeNull();
   });
 
   it('X02 shows an explicitly confirmed extra 15 minutes without deciding the reason', async () => {
@@ -204,6 +303,111 @@ describe('#290 same-day work comparison', () => {
     expect(screen.queryByRole('link', { name: 'この日の勤務申告を開く' })).toBeNull();
   });
 
+  const unsubmitted = { ...duty, current: null, submitGrant: 7 };
+  it('keeps adjacent navigation and declaration links bound to the displayed, authorized day', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
+    render(await route(params));
+    const previous = () => screen.queryByRole('link', { name: '前日の記録を照合' });
+    const declare = () => screen.queryByRole('link', { name: day + ' の訪問勤務を申告する' });
+    expect(previous()?.getAttribute('href')).toBe('/app/attendance-v2/visit-gap-comparison?month=2026-01&date=2026-01-19');
+    expect(screen.getByRole('link', { name: '翌日の記録を照合' }).getAttribute('href')).toContain('date=2026-01-21');
+    fireEvent.change(screen.getByLabelText(/^勤務日（日本時間）/), { target: { value: '2026-01-25' } });
+    expect(declare()).toBeNull();
+    expect(previous()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: day + ' の表示に戻す' }));
+    expect(declare()?.getAttribute('href')).toContain('date=' + day);
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens the exact past day only after two consistent reads independently admit a first declaration', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
+    render(await route(params));
+    const link = screen.getByRole('link', { name: day + ' の訪問勤務を申告する' });
+    expect(link.getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(screen.getByText(/勤務なしや差分ゼロを意味しません/)).toBeTruthy();
+    expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+    expect(doubles.readConfirmedDuty.mock.calls).toEqual(Array(2).fill([{ p_organization_id: organizationId, p_work_date: day }]));
+    for (const token of [source.revisionPin, organizationId, actorId, sessionId]) {
+      expect(document.body.innerHTML).not.toContain(token);
+    }
+  });
+
+  it('never offers an initial declaration on a missing, partial, conflicting, existing or changed observation', async () => {
+    for (const invalid of [
+      null, { status: 'held' }, { ...unsubmitted, submitGrant: null },
+      { ...unsubmitted, workDate: '2026-01-19' }, { ...unsubmitted, modeVersion: 3 },
+      { ...unsubmitted, previousConfirmed: current },
+      { ...unsubmitted, current: { ...current, status: 'pending' } },
+      { ...unsubmitted, current: { ...current, status: 'stale' } },
+      { ...unsubmitted, source: { ...source, status: 'partial' } },
+      { ...unsubmitted, source: { ...source, intervals: source.intervals.slice(0, 1) } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValue(invalid);
+      render(await route(params));
+      expect(screen.queryByRole('link', { name: /訪問勤務を申告する/ })).toBeNull();
+      expect(screen.queryByText(/まだ申告されていません/)).toBeNull();
+      cleanup();
+    }
+    for (const changed of [
+      { ...unsubmitted, submitGrant: 8 }, { ...unsubmitted, viewGrant: 6 }, duty,
+      { ...unsubmitted, source: { ...source, revisionPin: 'b'.repeat(64) } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce(unsubmitted).mockResolvedValueOnce(changed);
+      render(await route(params));
+      expect(screen.queryByRole('link', { name: /訪問勤務を申告する/ })).toBeNull();
+      expect(screen.getByText(/確認済み勤務との比較はできていません/)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  const returned = { ...duty, submitGrant: 7, current: { ...current, status: 'returned', reviewReason: 'incomplete', complete: false },
+    previousConfirmed: { ...current, revision: 2, id: 'a0000000-0000-4000-8000-000000000003' } };
+  it('opens a returned day without counting it or using the previous approval', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(returned);
+    render(await route(params));
+    expect(screen.getByRole('link', { name: day + ' の差し戻し理由を確認して訂正する' }).getAttribute('href'))
+      .toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/まだ申告されていません|同日の確認済み勤務との比較|10:25〜10:40:01/)).toBeNull();
+    for (const token of [current.id, returned.previousConfirmed.id, source.revisionPin, organizationId, actorId, sessionId]) {
+      expect(document.body.innerHTML).not.toContain(token);
+    }
+  });
+
+  it('withholds corrections on incompatible evidence or a changed second read', async () => {
+    for (const invalid of [
+      { ...returned, submitGrant: null }, { ...returned, source: { ...source, status: 'partial' } },
+      { ...returned, source: { ...source, intervals: source.intervals.slice(0, 1) } },
+      { ...returned, current: { ...returned.current, sourcePin: 'b'.repeat(64) } },
+      { ...returned, current: { ...returned.current, reviewReason: 'source-changed' } },
+      { ...returned, current: { ...returned.current, reviewReason: null } },
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValue(invalid);
+      render(await route(params));
+      expect(screen.queryByText(/差し戻し/)).toBeNull();
+      cleanup();
+    }
+    for (const changed of [null, { ...returned, submitGrant: null }, { ...returned, viewGrant: 9 },
+      { ...returned, current: { ...returned.current, revision: 4 } }, duty]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce(returned).mockResolvedValueOnce(changed);
+      render(await route(params));
+      expect(screen.queryByText(/差し戻し|同日の確認済み勤務との比較/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([unsubmitted, returned])('rejects changed month authority or session after the final actionable observation %#', async (snapshot) => {
+    doubles.readConfirmedDuty.mockResolvedValue(snapshot);
+    doubles.readAdmission.mockResolvedValueOnce({ ...admitted, month: params.month })
+      .mockResolvedValueOnce({ ...admitted, month: params.month, grantVersion: 12 });
+    await expect(route(params)).rejects.toThrow('not-found');
+    doubles.readConfirmedDuty.mockResolvedValueOnce(snapshot).mockImplementationOnce(async () => {
+      doubles.readWorkspace.mockResolvedValueOnce({ ...workspace, sessionId: 'replacement' });
+      return snapshot;
+    });
+    await expect(route(params)).rejects.toThrow('not-found');
+  });
+
   it('skips incomplete, empty and current-day references', async () => {
     for (const value of [{ ...reference, incomplete: true }, { ...reference, intervals: [] }]) {
       doubles.readDay.mockResolvedValueOnce(value);
@@ -226,6 +430,8 @@ describe('#290 same-day work comparison', () => {
       doubles.readConfirmedDuty.mockResolvedValueOnce(invalid);
       render(await route(params));
       expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+      expect(screen.getByText(/確認済み勤務との比較はできていません/)).toBeTruthy();
+      expect(screen.queryByText(/10:25〜10:40:01/)).toBeNull();
       cleanup();
     }
     doubles.readConfirmedDuty.mockResolvedValueOnce(duty).mockResolvedValueOnce({ ...duty, viewGrant: 6 });

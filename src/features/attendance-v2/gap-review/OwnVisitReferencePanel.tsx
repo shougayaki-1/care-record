@@ -21,11 +21,15 @@ function duration(value: number): string {
   return (hours ? hours + '時間' : '') + (minutes ? minutes + '分' : '') + (seconds ? seconds + '秒' : '');
 }
 
+export function formatVisitSpan(start: number, end: number) {
+  return clock(start) + '〜' + clock(end) + '（' + duration(end - start) + '）';
+}
+
 function SpanList({ spans }: { spans: readonly VisitReferenceSpan[] }) {
   return (
     <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
       {spans.map(([start, end], index) => (
-        <Typography component="li" key={`${start}-${end}-${index}`}>{clock(start)}〜{clock(end)}（{duration(end - start)}）</Typography>
+        <Typography component="li" key={`${start}-${end}-${index}`}>{formatVisitSpan(start, end)}</Typography>
       ))}
     </Stack>
   );

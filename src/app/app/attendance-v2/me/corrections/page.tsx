@@ -1,6 +1,7 @@
+import { ManualWorkDateResults } from '../../ManualWorkDateResults';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { isManualWorkDate } from '../manual/manualIntervalInput';
 import { prepareManualCorrection, readOwnCorrectionEntry } from '../../manualRevisionServer';
@@ -21,13 +22,13 @@ export default async function OwnCorrectionDatePage({ searchParams }: Readonly<{
   return <PageLayout><InnerPageHeader title="自分の勤務の訂正" titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
       <Typography>過去に提出した勤務を対象にします。初回勤務の提出とは別の専用権限が必要です。</Typography>
-      <SectionCard><Stack component="form" action={root} method="get" spacing={1.5}>
-        <AppTextField name="workDate" type="date" label="勤務日（日本時間）" required defaultValue={selected ?? ''}
-          slotProps={{ inputLabel: { shrink: true }, htmlInput: { min:'1000-01-01', max:'9999-12-30' } }} />
-        <AppButton type="submit">対象日の訂正を確認</AppButton>
-      </Stack></SectionCard>
-      {page && selected ? <AppButton href={'/app/attendance-v2/me/manual/' + selected + '/revision'}>勤務の訂正を開く</AppButton>
-        : workDate !== undefined && <Alert severity="info" role="status">この日の訂正を現在確認できません。勤務日と担当権限を確認してください。</Alert>}
+      <ManualWorkDateResults selectedDate={selected ?? ''} action={root} mode="correction" max="9999-12-30">
+        {selected && page?.view.workDate === selected
+          ? <AppButton href={'/app/attendance-v2/me/manual/' + selected + '/revision'}>{selected} の勤務の訂正を開く</AppButton>
+          : workDate !== undefined && <Alert severity="info" role="status">
+            {selected ? selected + ' の訂正を現在確認できません。勤務日と担当権限を確認してください。' : '正しい勤務日を入力してください。'}
+          </Alert>}
+      </ManualWorkDateResults>
       <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;

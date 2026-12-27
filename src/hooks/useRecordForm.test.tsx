@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import type { ReactNode } from 'react';
+import { RecordMenuGuardContext, createRecordMenuGuard } from '@/context/RecordMenuGuard';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -401,8 +403,9 @@ describe('useRecordForm', () => {
     expect(result.current.unresolvedHelperNames).toEqual([]);
   });
 
-  it('selects the sole shift segment and keeps its staff, service and draft identity', async () => {
-    testState.search = 'shiftId=shift-1&draftKey=test-draft';
+  it.each(['', '&shiftTab=fullCalendar&month=2026-10'])('selects the sole shift segment and keeps its staff, service and draft identity %s', async suffix => {
+    testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+    testState.search = 'shiftId=shift-1&draftKey=test-draft' + suffix;
     testState.tableResults.set('shifts', Promise.resolve({ data: {
       client_id: 'client-1',
       start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T02:00:00Z', shift_staffs: [],
@@ -422,12 +425,122 @@ describe('useRecordForm', () => {
     expect(result.current.actualStaffs).toEqual([{ staff_id: 'staff', staff_role_id: 'role' }]);
     expect(result.current.selectedHelpers).toEqual(['Staff']);
     expect(result.current.serviceTime).toBe('1');
-    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?shiftId=shift-1&segmentId=segment-1&draftKey=test-draft');
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?shiftId=shift-1&segmentId=segment-1&draftKey=test-draft' + suffix);
     expect(loadReportAutosave).toHaveBeenCalledExactlyOnceWith('organization-1', 'test-draft');
     expect(auditReportView).not.toHaveBeenCalled();
     vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: { success: true, reportId: 'report-new', revisionId: 'revision-1', version: 1, replayed: false } });
     await act(async () => { await result.current.handleDraftSave(); });
     expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reportId: null, expectedVersion: 0, shiftId: 'shift-1', segmentId: 'segment-1' }));
+  });
+
+  describe('shift management after saving a new draft in place', () => {
+    async function saveAndReopen(change = '') {
+      const start = '2026-10-22T01:00:00Z';
+      const times = { start_at: start, end_at: '2026-10-22T02:00:00Z' };
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search = 'shiftId=shift-1&segmentId=seg&draftKey=test-draft&shiftTab=byClient&calendarMonth=2026-10';
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        ...times, client_id: 'client-1', shift_staffs: [], shift_segments: [{ ...times, id: 'seg', shift_segment_staffs: [] }],
+      }, error: null }));
+      const hook = renderHook(() => useRecordForm());
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        success: true, reportId: 'report-a', revisionId: 'revision', version: 1, replayed: false,
+      } });
+      await act(async () => { await hook.result.current.handleDraftSave(); });
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record/client-1?reportId=report-a&draftKey=test-draft');
+      testState.search = 'reportId=report-a&draftKey=test-draft';
+      if (change === 'draft key') testState.search = 'reportId=report-a&draftKey=other';
+      if (change === 'user') testState.workspace.userId = 'user-2';
+      if (change === 'organization') testState.workspace.currentOrg.id = 'organization-2';
+      const row = report('report-a', start);
+      testState.tableResults.set('report_actual_staffs', Promise.resolve({
+        data: [{ staff_id: 'staff', staff_role_id: null, staff: { name: 'Staff' } }], error: null,
+      }));
+      testState.reports.get('report-a')!.resolve({ ...row, data: {
+        ...row.data, shift_id: change === 'shift' ? 'other' : 'shift-1', segment_id: change === 'segment' ? 'other' : 'seg',
+        status: change === 'pending' || change === 'approved' ? change : 'draft',
+      } });
+      testState.router.replace.mockClear();
+      hook.rerender();
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      expect(auditReportView).toHaveBeenCalledOnce();
+      return hook;
+    }
+
+    it.each(['close', 'submit'])('returns only after audited draft readback and %s', async action => {
+      const { result } = await saveAndReopen();
+      if (action === 'submit') {
+        act(() => {
+          result.current.setServiceTime('1');
+          result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
+        });
+        testState.confirm.mockResolvedValueOnce(true);
+        vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+          success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false,
+        } });
+        await act(async () => result.current.handleSubmit());
+        expect(saveReport).toHaveBeenLastCalledWith(expect.objectContaining({
+          reportId: 'report-a', segmentId: 'seg', expectedVersion: 1, status: 'pending',
+        }));
+      } else act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/shifts/manage?shiftTab=byClient&calendarMonth=2026-10');
+      expect(testState.router.back).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate to management after access is lost during submit', async () => {
+      const { result, rerender } = await saveAndReopen();
+      act(() => {
+        result.current.setServiceTime('1');
+        result.current.setTravelExpenses({ staff: { method: 'car', amountYen: '0' } });
+      });
+      const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+      testState.confirm.mockResolvedValueOnce(true);
+      vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+      let submission!: Promise<void>;
+      await act(async () => { submission = result.current.handleSubmit(); });
+      expect(saveReport).toHaveBeenCalledTimes(2);
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'assigned' } };
+      rerender();
+      await act(async () => {
+        saved.resolve({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } });
+        await submission;
+      });
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
+    });
+
+    it.each([['pending', 'handleApprove'], ['approved', 'handleRemand']] as const)(
+      'returns to personal history without reports access when the reopened record changed to %s', async (status, handler) => {
+        const { result } = await saveAndReopen(status);
+        testState.confirm.mockResolvedValueOnce(true);
+        vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+        await act(async () => { await result.current[handler](); });
+        expect(testState.router.replace).not.toHaveBeenCalled();
+        expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+      },
+    );
+
+    it.each(['shift', 'segment', 'draft key', 'user', 'organization', 'pending', 'revocation', 'remount'])(
+      'does not carry a saved return across %s', async change => {
+        let hook = await saveAndReopen(change);
+        if (change === 'remount') {
+          hook.unmount();
+          hook = renderHook(() => useRecordForm());
+          await waitFor(() => expect(hook.result.current.loading).toBe(false));
+        }
+        if (change === 'revocation') {
+          testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'assigned' } };
+          hook.rerender();
+          testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+          hook.rerender();
+        }
+        act(() => hook.result.current.handleClose());
+        expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history');
+        expect(testState.router.back).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it.each(['organization changed', 'lookup failed'] as const)('rechecks the canonical route when the %s', async reason => {
@@ -549,6 +662,159 @@ describe('useRecordForm', () => {
       rerender();
       return url.searchParams;
     }
+
+    function renderWithMenu() {
+      const menu = createRecordMenuGuard();
+      const hook = renderHook(() => useRecordForm(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          <RecordMenuGuardContext.Provider value={menu}>{children}</RecordMenuGuardContext.Provider>,
+      });
+      return { ...hook, menu };
+    }
+
+    it.each(['discard', 'save', 'cancel'] as const)('protects a new edit before debounce on menu navigation: %s', async choice => {
+      const { result, menu, unmount } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      expect(menu.shouldBlock('/app/history')).toBe(false);
+      act(() => result.current.handleAnswerChange('note', '未保存の合成入力'));
+      expect(menu.hasPendingRecord()).toBe(true);
+      expect(result.current.openCloseDialog).toBe(false);
+      act(() => { expect(menu.shouldBlock('/app/history')).toBe(true); });
+      expect(result.current.openCloseDialog).toBe(true);
+      expect(saveReportAutosave).not.toHaveBeenCalled();
+      expect(saveReport).not.toHaveBeenCalled();
+      expect(testState.router.push).not.toHaveBeenCalled();
+      if (choice === 'cancel') {
+        act(() => result.current.setOpenCloseDialog(false));
+        expect(result.current.answers.note).toBe('未保存の合成入力');
+        act(() => result.current.handleClose());
+        act(() => result.current.handleDialogDiscard());
+        expect(testState.router.back).not.toHaveBeenCalled();
+        expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record');
+        expect(testState.router.push).not.toHaveBeenCalled();
+      } else {
+        if (choice === 'save') {
+          vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+            reportId: 'report-a', version: 1, success: true, revisionId: 'revision', replayed: false,
+          } });
+          await act(async () => { await result.current.handleDialogSaveDraft(); });
+        } else act(() => result.current.handleDialogDiscard());
+        expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+        expect(testState.router.back).not.toHaveBeenCalled();
+        expect(saveReport).toHaveBeenCalledTimes(choice === 'save' ? 1 : 0);
+      }
+      unmount();
+      expect(menu.shouldBlock('/app/history')).toBe(false);
+    });
+
+    it.each(['cancel', 'discard', 'save'] as const)('respects %s before switching workspace', async choice => {
+      const { result, menu } = renderWithMenu();
+      const resume = vi.fn();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      act(() => result.current.handleAnswerChange('note', '事業所Aで入力'));
+      act(() => { expect(menu.shouldBlock(resume)).toBe(true); });
+      expect(result.current.openCloseDialog).toBe(true);
+      expect(resume).not.toHaveBeenCalled();
+      if (choice === 'cancel') {
+        act(() => result.current.setOpenCloseDialog(false));
+        expect(result.current.answers.note).toBe('事業所Aで入力');
+        act(() => result.current.handleClose());
+        act(() => result.current.handleDialogDiscard());
+        expect(resume).not.toHaveBeenCalled();
+      } else {
+        if (choice === 'save') {
+          vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+            reportId: 'report-a', version: 1, success: true, revisionId: 'revision', replayed: false,
+          } });
+          await act(async () => { await result.current.handleDialogSaveDraft(); });
+          expect(saveReport).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'organization-1' }));
+        } else act(() => result.current.handleDialogDiscard());
+        expect(resume).toHaveBeenCalledOnce();
+        expect(testState.router.replace).not.toHaveBeenCalled();
+      }
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+      expect(saveReport).toHaveBeenCalledTimes(choice === 'save' ? 1 : 0);
+    });
+
+    it('blocks a second menu navigation while a permission refresh reloads a saving form', async () => {
+      testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+      const { result, menu, rerender } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      act(() => result.current.handleAnswerChange('note', '未保存の合成入力'));
+      act(() => { expect(menu.shouldBlock('/app/reports?status=unapproved')).toBe(true); });
+      const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+      vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+      let completion!: Promise<void>;
+      await act(async () => { completion = result.current.handleDialogSaveDraft(); });
+      expect(saveReport).toHaveBeenCalledOnce();
+      expect(menu.shouldBlock('/app/history')).toBe(true);
+      testState.workspace.currentOrg = { ...testState.workspace.currentOrg, effectivePermissions: { management: { reports: false } } };
+      rerender();
+      expect(result.current.loading).toBe(true);
+      expect(menu.shouldBlock('/app/history')).toBe(true);
+      expect(menu.hasPendingRecord()).toBe(true);
+      await act(async () => {
+        saved.resolve({ ok: true, data: { reportId: 'report-new', version: 1, success: true, revisionId: 'revision', replayed: false } });
+        await completion;
+      });
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record');
+      expect(menu.hasPendingRecord()).toBe(false);
+    });
+
+    it('navigates once to the selected list after saving an unlinked new record', async () => {
+      testState.search = 'draftKey=test-draft';
+      const { result, menu } = renderWithMenu();
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.isSpanningMonth).toBe(false);
+      expect(result.current.currentReportId).toBeNull();
+      act(() => result.current.handleAnswerChange('note', '単月の新規入力'));
+      act(() => { menu.shouldBlock('/app/reports?status=unapproved'); });
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-new', version: 1, success: true, revisionId: 'revision', replayed: false,
+      } });
+      await act(async () => { await result.current.handleDialogSaveDraft(); });
+      expect(saveReport).toHaveBeenCalledOnce();
+      expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports?status=unapproved');
+      expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+    });
+
+    it('allows an acknowledged private snapshot but protects the next edit before its debounce', async () => {
+      const { result, menu } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      vi.useFakeTimers();
+      try {
+        act(() => result.current.handleAnswerChange('note', '保存対象'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(result.current.autosaveState).toBe('saved');
+        expect(menu.hasPendingRecord()).toBe(false);
+        expect(menu.shouldBlock('/app/history')).toBe(false);
+        act(() => result.current.handleAnswerChange('note', '次の入力'));
+        act(() => { expect(menu.shouldBlock('/app/history')).toBe(true); });
+        expect(result.current.openCloseDialog).toBe(true);
+        expect(saveReportAutosave).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps menu navigation pending on a failed draft save without redirecting or retrying', async () => {
+      const { result, menu } = renderWithMenu();
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      act(() => result.current.handleAnswerChange('note', '合成入力'));
+      act(() => { menu.shouldBlock('/app/history'); });
+      vi.mocked(saveReport).mockRejectedValueOnce(new Error('synthetic failure'));
+      await act(async () => { await result.current.handleDialogSaveDraft(); });
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(result.current.openCloseDialog).toBe(true);
+      expect(result.current.answers.note).toBe('合成入力');
+      expect(saveReport).toHaveBeenCalledOnce();
+      act(() => { menu.shouldBlock('/app/settings'); });
+      act(() => result.current.handleDialogDiscard());
+      expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+    });
 
     async function editing() {
       const hook = renderHook(() => useRecordForm());
@@ -769,11 +1035,70 @@ describe('useRecordForm', () => {
         reportId: source === 'new' ? null : 'report-a', shiftId: 'shift-1',
         startAt: source === 'new' ? start : boundary, status: destination === 'close' ? 'draft' : 'pending',
       }));
-      expect(testState.router.replace).not.toHaveBeenCalled();
-      expect(testState.router.back).toHaveBeenCalledTimes(destination === 'close' ? 1 : 0);
+      if (destination === 'close') expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(source === 'new' ? '/app/record' : '/app/history');
+      else expect(testState.router.replace).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
       expect(testState.confirm).toHaveBeenCalledTimes(destination === 'close' ? 0 : 1);
       if (destination === 'submit') expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
       else expect(testState.router.push).not.toHaveBeenCalled();
+    });
+
+    it('keeps the original calendar month after a saved month portion is reopened', async () => {
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search += '&shiftTab=byStaff&month=2026-12&calendarMonth=2026-10';
+      const { result, rerender } = await editing();
+      vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        success: true, reportId: 'report-a', revisionId: 'revision', version: 1, replayed: false,
+      } });
+      await act(async () => { await result.current.handleDraftSave(); });
+      const saved = report('report-a', start);
+      testState.reports.get('report-a')!.resolve({ ...saved, data: { ...saved.data, shift_id: 'shift-1' } });
+      expect(handOff(rerender).toString()).toBe('reportId=report-a&shiftId=shift-1&draftKey=test-draft');
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.isSpanningMonth).toBe(true);
+      act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenLastCalledWith('/app/shifts/manage?shiftTab=byStaff&month=2026-12&calendarMonth=2026-10');
+    });
+
+    it('keeps only the authorized display context when switching to a new month portion', async () => {
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search += '&shiftTab=byClient&calendarMonth=2026-10&staffId=ignored';
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
+      await act(async () => result.current.handlePartChange('part2'));
+      const query = new URL(testState.router.replace.mock.calls.at(-1)![0], 'https://example.invalid').searchParams;
+      expect(query.get('shiftTab')).toBe('byClient');
+      expect(query.get('calendarMonth')).toBe('2026-10');
+      expect(query.has('staffId')).toBe(false);
+    });
+
+    it.each(['submit', 'draft', 'discard'])('returns new shift entries to the authorized month once after %s', async exit => {
+      testState.workspace.currentOrg.effectivePermissions = { shifts: { view: 'all' } };
+      testState.search += '&shiftTab=byStaff&month=2026-12&calendarMonth=2026-10&returnTo=https://example.invalid';
+      const { result } = await editing();
+      if (exit === 'submit') testState.confirm.mockResolvedValueOnce(true);
+      if (exit !== 'discard') vi.mocked(saveReport).mockResolvedValueOnce({ ok: true, data: {
+        reportId: 'report-a', version: 1, success: true, revisionId: 'revision', replayed: false,
+      } });
+      if (exit !== 'submit') act(() => result.current.handleClose());
+      await act(async () => {
+        if (exit === 'submit') await result.current.handleSubmit();
+        else if (exit === 'draft') await result.current.handleDialogSaveDraft();
+        else result.current.handleDialogDiscard();
+      });
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/shifts/manage?shiftTab=byStaff&month=2026-12&calendarMonth=2026-10');
+      expect(testState.router.push).not.toHaveBeenCalled();
+      expect(testState.router.back).not.toHaveBeenCalled();
+      expect(saveReport).toHaveBeenCalledTimes(exit === 'discard' ? 0 : 1);
+    });
+
+    it('ignores a management return when the worker lacks organization-wide access', async () => {
+      testState.search += '&shiftTab=byStaff&month=2026-12';
+      const { result } = await editing();
+      act(() => result.current.handleClose());
+      act(() => result.current.handleDialogDiscard());
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/record');
+      expect(testState.router.back).not.toHaveBeenCalled();
     });
 
     it('retains month input on cancelled submit and failed save before closing', async () => {
@@ -1540,6 +1865,32 @@ describe('useRecordForm', () => {
   // URL (in-app navigation always supplies one via buildRecordPath(), so this
   // path only exists for e.g. a typed URL or bookmark — see
   // src/utils/recordNavigation.ts).
+  it.each([
+    ['/app/history', true, false, 'back'],
+    ['/app/reports', true, true, 'back'],
+    ['/app/reports', true, false, '/app/history'],
+    ['/app/history', false, false, '/app/history'],
+    ['https://other.invalid/app/history', true, true, '/app/reports'],
+    ['/app/record?returnTo=https://other.invalid', true, false, '/app/history'],
+  ] as const)('closes from %s (same document %s, reports %s) to %s', async (path, sameDocument, reports, destination) => {
+    const source = { id: 'detail', key: 'current', index: 1, sameDocument: true,
+      url: location.origin + '/app/record/client-1?' + testState.search };
+    vi.stubGlobal('navigation', { currentEntry: source, entries: () => [
+      { index: 0, sameDocument, url: new URL(path, location.origin).href }, source,
+    ] });
+    try {
+      testState.workspace.currentOrg.effectivePermissions = { management: { reports } };
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(testState.requestedReports).toContain('report-a'));
+      await act(async () => { testState.reports.get('report-a')?.resolve(report('report-a', '2026-07-19T09:00:00.000Z')); });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.handleClose());
+      expect(testState.router.back).toHaveBeenCalledTimes(destination === 'back' ? 1 : 0);
+      if (destination === 'back') expect(testState.router.replace).not.toHaveBeenCalled();
+      else expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(destination);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('normalizes the URL with a draftKey when one is missing', () => {
     testState.search = 'reportId=report-a';
     renderHook(() => useRecordForm());
@@ -1567,7 +1918,7 @@ describe('useRecordForm', () => {
     expect(vi.mocked(saveReport).mock.calls[1][0].idempotencyKey).toBe(key);
     await act(async () => { response.resolve({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } }); await retry; });
     expect(result.current.openCloseDialog).toBe(false); expect(result.current.submitting).toBe(false); expect(result.current.isDirty).toBe(false);
-    expect(testState.router.back).toHaveBeenCalledOnce(); expect(testState.showToast).toHaveBeenLastCalledWith('下書きを保存しました', 'success');
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history'); expect(testState.showToast).toHaveBeenLastCalledWith('下書きを保存しました', 'success');
   });
   it.each(['VERSION_CONFLICT', 'SESSION_EXPIRED'])('keeps normal record input and its retry key on %s', async code => {
     const { result } = renderHook(() => useRecordForm());
@@ -1694,7 +2045,29 @@ describe('useRecordForm', () => {
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
   });
 
+  it.each(['handleApprove', 'handleRemand'] as const)('avoids restricted destinations when reports access changes during %s', async handler => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const receipt = deferred<Awaited<ReturnType<typeof transitionReports>>>();
+    vi.mocked(transitionReports).mockReturnValueOnce(receipt.promise);
+    testState.confirm.mockResolvedValueOnce(true);
+    let completion!: Promise<void>;
+    await act(async () => { completion = result.current[handler](); });
+    expect(transitionReports).toHaveBeenCalledOnce();
+    testState.workspace.currentOrg = { ...testState.workspace.currentOrg, effectivePermissions: { management: { reports: false } } };
+    rerender();
+    await act(async () => {
+      receipt.resolve({ ok: true, data: { success: true, updated: 1 } });
+      await completion;
+    });
+    expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
+    expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
   it.each(['handleApprove', 'handleRemand'] as const)('only leaves the record after a successful %s', async handler => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
     const { result } = renderHook(() => useRecordForm());
     await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -1709,7 +2082,48 @@ describe('useRecordForm', () => {
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports');
   });
 
+  it('rechecks report access when a save-and-close finishes after a permission refresh', async () => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+    const { result, rerender } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get('report-a')!.resolve(report('report-a', '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.handleAnswerChange('note', '保存中の入力'));
+    act(() => result.current.handleClose());
+    const saved = deferred<Awaited<ReturnType<typeof saveReport>>>();
+    vi.mocked(saveReport).mockReturnValueOnce(saved.promise);
+    let exit!: Promise<void>;
+    await act(async () => { exit = result.current.handleDialogSaveDraft(); });
+    expect(saveReport).toHaveBeenCalledOnce();
+    testState.workspace.currentOrg = { ...testState.workspace.currentOrg, effectivePermissions: { management: { reports: false } } };
+    rerender();
+    await act(async () => {
+      saved.resolve({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-2', version: 2, replayed: false } });
+      await exit;
+    });
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history');
+  });
+
+  it('closes to the same scoped statistics month without relying on browser history', async () => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+    const reportId = '00000000-0000-4000-8000-000000000101';
+    const draftKey = '00000000-0000-4000-8000-000000000102';
+    const clientId = '00000000-0000-4000-8000-000000000103';
+    testState.clientId = clientId;
+    testState.search = `reportId=${reportId}&draftKey=${draftKey}`;
+    testState.reports.set(reportId, deferred());
+    const origin = { organizationId: 'organization-1', userId: 'user-1', clientId, reportId, draftKey };
+    expect(rememberStatisticsRecordReturn(origin, '2026-07')).toBe(true);
+    const { result } = renderHook(() => useRecordForm());
+    await act(async () => { testState.reports.get(reportId)!.resolve(report(reportId, '2026-07-20T12:00:00Z')); });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.handleClose());
+    expect(testState.router.back).not.toHaveBeenCalled();
+    expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/app\/statistics\?recordReturn=[\da-f-]+$/i));
+    expect(transitionReports).not.toHaveBeenCalled();
+  });
+
   it.each(['handleApprove', 'handleRemand'] as const)('returns to the originating statistics month only after successful %s', async handler => {
+    testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
     const reportId = '00000000-0000-4000-8000-000000000101';
     const draftKey = '00000000-0000-4000-8000-000000000102';
     const clientId = '00000000-0000-4000-8000-000000000103';

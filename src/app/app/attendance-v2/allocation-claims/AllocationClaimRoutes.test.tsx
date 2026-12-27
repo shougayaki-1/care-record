@@ -43,3 +43,40 @@ describe('real allocation claim route entries (injected source)',()=>{
   await expect(ListPage({searchParams:Promise.resolve({})})).rejects.toThrow('synthetic notFound');
  });
 });
+
+it('links a later page to its detail and uses only the reader-admitted cursor on return',async()=>{
+ fake.enabled=true;
+ const after='90000000-0000-4000-8000-000000000001';
+ const path='/app/attendance-v2/allocation-claims';
+ const searchParams=Promise.resolve({after});
+ fake.readInbox.mockResolvedValue({tasks:[card],nextCursor:null});
+ expect(render(await ListPage({searchParams}))).toContain('href="'+path+'/'+id+'?after='+after+'"');
+ const detail={view:{...card,operand:null,canAct:true},pin:{onlyServer:true}};
+ fake.load.mockResolvedValueOnce({...detail,returnAfter:after}).mockResolvedValueOnce(detail);
+ const open=()=>DetailPage({params:Promise.resolve({caseId:id}),searchParams});
+ const html=render(await open());
+ expect(fake.load).toHaveBeenLastCalledWith(id,after);
+ expect(html).toContain('href="'+path+'?after='+after+'"');
+ expect(html).toContain('href="'+path+'"');
+ expect(html).not.toContain('onlyServer');
+ expect(render(await open())).not.toContain(after);
+});
+
+it.each(['confirmed','returned'] as const)('rechecks only the same workspace inbox after %s and preserves the recorded outcome',async status=>{
+ fake.enabled=true;
+ fake.submit.mockReset().mockResolvedValue({status});
+ fake.readInbox.mockReset()
+  .mockResolvedValueOnce({workspace:'same',tasks:[card]})
+  .mockResolvedValueOnce(null)
+  .mockResolvedValueOnce({workspace:'changed',tasks:[card]})
+  .mockRejectedValueOnce(Error('unavailable'));
+ fake.load.mockResolvedValue({view:{...card,stage:'confirm',operand:'1',canAct:true},pin:{workspace:'same'},
+  returnAfter:'90000000-0000-4000-8000-000000000001'});
+ for(const inboxAvailable of [true,false,false,false]){
+  const page=await DetailPage({params:Promise.resolve({caseId:id})});
+  expect(await page.props.action(new FormData())).toEqual({status,inboxAvailable});
+  expect(fake.readInbox).toHaveBeenLastCalledWith(null,undefined,'same');
+ }
+ expect(fake.submit).toHaveBeenCalledTimes(4);
+ expect(fake.readInbox).toHaveBeenCalledTimes(4);
+});

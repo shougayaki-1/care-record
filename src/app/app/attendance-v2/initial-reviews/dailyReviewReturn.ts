@@ -19,6 +19,7 @@ export function dailyReviewQuery(workDate: string) {
  * independently rechecks its current list admission. */
 export function dailyReviewReturn(params: InitialReviewReturnParams | undefined, actualDay?: string, now = new Date()) {
   if (!params || params.returnMonth !== undefined || params.returnDay !== undefined || params.returnAfter !== undefined ||
+      params.returnKind !== undefined ||
       !isManualWorkDate(params.returnDate) || params.returnDate !== actualDay ||
       params.returnDate > new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10)) return null;
   return { href: dailyReviewHref(params.returnDate), query: dailyReviewQuery(params.returnDate) };

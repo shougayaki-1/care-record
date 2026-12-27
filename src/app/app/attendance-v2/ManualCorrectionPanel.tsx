@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useManualExitWarning } from './useManualExitWarning';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { useAttendanceMenu } from '@/features/attendance-v2/AttendanceMenuBoundary';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
-import { reviewWorkedDuration, validManualReviewReason } from './initial-reviews/reviewPresentation';
+import { SubmittedIntervals } from './initial-reviews/SubmittedIntervals';
+import { ManualCorrectionTotals } from './ManualCorrectionTotals';
+import { manualReviewReasonField } from './initial-reviews/reviewPresentation';
 import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
 
 type Status = CorrectionOutcome | 'sending';
@@ -26,22 +30,36 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
 }>) {
   const [selected, setSelected] = useState<ReviewAction | null>(null);
   const [reason, setReason] = useState('');
+  const controls = useId();
+  const restore = useRef<ReviewAction | null>(null);
+  const reasonLabel = selected === 'remand' ? '差し戻し理由' : '取下げ理由';
+  const { trimmedReason, validReason, reasonError, helperText } = manualReviewReasonField(reason, reasonLabel);
+  useEffect(() => {
+    if (selected) {
+      document.getElementById(controls + (selected === 'approve' ? '-notice' : '-reason'))?.focus();
+    } else if (restore.current) {
+      document.getElementById(controls + '-' + restore.current)?.focus();
+      restore.current = null;
+    }
+  }, [controls, selected]);
   const [outcome, setOutcome] = useState<Status | null>(null);
+  useManualExitWarning(outcome === 'sending' || (outcome === null && reason !== ''));
   // The amendment form owns its result and focus. Its source snapshot is stale once dispatched.
   const [amendmentStarted, setAmendmentStarted] = useState(false);
   const attempted = useRef(false);
+  useAttendanceMenu(outcome === null && reason !== '', outcome === 'sending');
   const resultAlert = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (outcome && outcome !== 'sending') resultAlert.current?.focus();
   }, [outcome]);
   async function review(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || attempted.current || (selected !== 'approve' && !validManualReviewReason(reason.trim()))) return;
+    if (!selected || attempted.current || (selected !== 'approve' && !validReason)) return;
     attempted.current = true;
     setOutcome('sending');
     try {
       const requestId = crypto.randomUUID();
-      setOutcome(await action(selected === 'approve' ? { action: selected, requestId } : { action: selected, requestId, reason: reason.trim() }));
+      setOutcome(await action(selected === 'approve' ? { action: selected, requestId } : { action: selected, requestId, reason: trimmedReason }));
     } catch { setOutcome('unknown'); }
   }
   async function send(command: ManualOwnEntryCommand, reason: string) {
@@ -55,6 +73,12 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
   }
   const warning = outcome === 'unknown' || outcome === 'changed' || outcome === 'held';
   const hideSnapshot = amendmentStarted || warning || outcome === 'sending';
+  // The dedicated reviewer read returns the latest approved intervals after approval,
+  // and the submitted intervals after remand. A withdrawal can instead return the original day.
+  const reviewed = view.workerLabel !== null && !view.heldForReseal && (
+    (view.state === 'approved' && view.previousApprovedSeconds !== null) ||
+    (view.state === 'remanded' && view.proposedSeconds !== null)
+  );
   return <PageLayout><InnerPageHeader title={view.workerLabel ? '勤務の訂正を審査' : '自分の勤務を訂正'} titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       {!hideSnapshot && <>
@@ -63,8 +87,8 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
         <SectionCard><Stack spacing={1}>
           {outcome && <Typography color="text.secondary" variant="body2">操作前の表示です。現在の承認状態は再読して確認してください。</Typography>}
           <Typography component="h2" variant="subtitle1">{decisions[view.state]}</Typography>
-          <Typography>直近承認版の実働：{view.previousApprovedSeconds === null ? '承認済みの値なし' : reviewWorkedDuration(view.previousApprovedSeconds)}</Typography>
-          {view.proposedSeconds !== null && <Typography>訂正後の実働（未承認）：{reviewWorkedDuration(view.proposedSeconds)}</Typography>}
+          <ManualCorrectionTotals previous={view.previousApprovedSeconds} stage={view.state}
+            proposed={view.proposedSeconds} />
           {view.reason !== null && <Typography sx={{ overflowWrap: 'anywhere' }}>{view.state === 'remanded' ? '差し戻し理由' : '理由'}：{view.reason}</Typography>}
           <Typography variant="body2">承認・締め・給与確定は別です。以前の承認・締めの記録は削除しません。</Typography>
         </Stack></SectionCard>
@@ -74,24 +98,30 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
         role={warning ? 'alert' : 'status'}>{outcome === 'sending' ? '確認結果を記録中です。' : copy[outcome]}</Alert> : <>
         {view.canSubmit && (
           <ManualWorkIntervalForm workDate={view.workDate} readbackHref={href}
-            submitAction={async () => 'held'} amendment={{ initialRows: view.rows, submit: send }} />
+            submitAction={async () => 'held'} amendment={{
+              initialRows: view.rows, previousApprovedSeconds: view.previousApprovedSeconds, submit: send,
+            }} />
         )}
-        {view.canReview && <SectionCard><Stack spacing={1}>
-          <Typography component="h2" variant="subtitle1">提出された勤務・休憩（日本時間）</Typography>
-          <Box component="ol" sx={{ m: 0, pl: 3 }}>{view.rows.map((r, i) => <li key={i}>{r.kind === 'work' ? '勤務' : '休憩'}：{r.from} ～ {r.until}</li>)}</Box>
-          {!selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <AppButton type="button" onClick={() => setSelected('approve')}>承認を確認</AppButton>
-            <AppButton type="button" onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
+        {(view.canReview || view.canWithdraw || reviewed) && <SectionCard><Stack spacing={1}>
+          <Typography component="h2" variant="subtitle1">
+            {view.state === 'approved' ? '承認済みの勤務・休憩（日本時間）'
+              : view.state === 'remanded' ? '差し戻した勤務・休憩（日本時間）' : '提出された勤務・休憩（日本時間）'}
+          </Typography>
+          <SubmittedIntervals record={{ workDate: view.workDate, intervals: view.rows }} />
+          {view.canReview && !selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <AppButton type="button" id={controls + '-approve'} onClick={() => setSelected('approve')}>承認を確認</AppButton>
+            <AppButton type="button" id={controls + '-remand'} onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
           </Stack>}
         </Stack></SectionCard>}
-        {view.canWithdraw && !selected && <Box><AppButton type="button" variant="outlined" onClick={() => setSelected('withdraw')}>取下げを確認</AppButton></Box>}
+        {view.canWithdraw && !selected && <Box><AppButton type="button" variant="outlined" id={controls + '-withdraw'} onClick={() => setSelected('withdraw')}>取下げを確認</AppButton></Box>}
         {selected && <Box component="form" onSubmit={review}><Stack spacing={1.5}>
-          {selected !== 'approve' && <AppTextField label={selected === 'remand' ? '差し戻し理由' : '取下げ理由'} multiline minRows={2} required
-            value={reason} onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
-          <Typography variant="body2">いま表示している版だけが対象です。給与や請求の状態は変更しません。</Typography>
+          {selected !== 'approve' && <AppTextField id={controls + '-reason'} label={reasonLabel} multiline minRows={2} required
+            value={reason} onChange={event => setReason(event.target.value)} error={!!reasonError}
+            helperText={helperText} />}
+          <Typography id={controls + '-notice'} tabIndex={-1} variant="body2">いま表示している版だけが対象です。給与や請求の状態は変更しません。</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <AppButton type="submit" disabled={selected !== 'approve' && !validManualReviewReason(reason.trim())}>{actionLabel[selected]}</AppButton>
-            <AppButton type="button" variant="outlined" onClick={() => { setSelected(null); setReason(''); }}>戻る</AppButton>
+            <AppButton type="submit" disabled={selected !== 'approve' && !validReason}>{actionLabel[selected]}</AppButton>
+            <AppButton type="button" variant="outlined" onClick={() => { restore.current = selected; setSelected(null); setReason(''); }}>戻る</AppButton>
           </Stack>
         </Stack></Box>}
       </>}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SelfAttendancePage from './page';
@@ -158,7 +158,7 @@ describe('native MY attendance route through the application adapters; only sess
     ]);
   });
 
-  it('uses both actual day-adapter reads but shows no V1 evidence, hours or zero in the authenticated view', async () => {
+  it.each([true, false])('keeps day evidence private and links to that day only with independent admission (%s)', async admitted => {
     const date = '2028-02-29';
     const observation = {
       ...admission, workDate: date, status: 'held', reason: 'attendance-approvals-unattested',
@@ -175,11 +175,17 @@ describe('native MY attendance route through the application adapters; only sess
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
       .mockResolvedValueOnce({ data: day, error: null })
-      .mockResolvedValueOnce({ data: day, error: null })
-      .mockResolvedValueOnce({ data: null, error: null }) // independent verified-month navigation denied
-      .mockResolvedValueOnce({ data: facts, error: null });
+      .mockResolvedValueOnce({ data: day, error: null });
+    const nav = { month: '2028-02', modeVersion: admission.modeVersion, grantVersion: 19 };
+    fakes.rpc.mockResolvedValueOnce({ data: admitted ? nav : null, error: null });
+    if (admitted) fakes.rpc.mockResolvedValueOnce({ data: nav, error: null });
+    fakes.rpc.mockResolvedValueOnce({ data: facts, error: null });
     const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date, staffId: unrelated }) });
     render(result);
+    const link = screen.queryByRole('link', { name: '2028-02-29 の実働を確認' });
+    if (admitted) expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29#verified-actuals-selected-title');
+    else expect(link).toBeNull();
+    expect(fakes.rpc).toHaveBeenCalledTimes(admitted ? 7 : 6);
     const payload = { p_organization_id: organizationId, p_work_date: date,
       p_mode_version: admission.modeVersion, p_grant_version: admission.grantVersion };
     expect(fakes.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_self_actual_source_day'))
@@ -251,6 +257,7 @@ describe('same-scope fresh read recovery (#306)', () => {
 });
 
 describe('own leave view through the existing native month read boundary (#299)', () => {
+  afterEach(() => { window.history.replaceState(null, '', '/'); });
   const leaveProps = () => ({ searchParams: Promise.resolve({
     month: '2028-02', view: 'leave', organizationId: unrelated, staffId: unrelated, userId: unrelated,
     sourceDate: '2028-02-15',
@@ -307,6 +314,75 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(JSON.stringify(fakes.rpc.mock.calls)).not.toContain(unrelated);
   });
 
+  it('filters admitted leave rows in place, retaining deadline order without another read or mutation', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: leaveSnapshot }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    render(await SelfAttendancePage(leaveProps()));
+    const select = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const rows = () => within(screen.getByRole('list', { name: '表示中の休暇申請' })).getAllByRole('listitem');
+    expect(rows()).toHaveLength(6);
+    select('差戻し・要対応 3件');
+    expect(rows().map(row => row.querySelectorAll('time')[1]?.dateTime)).toEqual([
+      '2028-02-26T23:01:00Z', '2028-02-27T23:01:00Z', undefined,
+    ]);
+    select('承認済みのうち勤怠反映待ち 1件');
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain('勤怠への反映待ち');
+    expect(screen.queryByText(/申請対応期限：/)).toBeNull();
+    select('不承認 1件');
+    expect(rows()[0].textContent).toContain('不承認');
+    select('すべて 6件');
+    expect(rows()).toHaveLength(6);
+    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('separates elapsed deadlines from equal and unset deadlines at snapshot time', async () => {
+    const capturedAt = '2028-02-27T23:01:00Z';
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: { ...leaveSnapshot, capturedAt } }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    render(await SelfAttendancePage(leaveProps()));
+    expect(screen.getByText(/取得時点で対応期限を過ぎています/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '差戻しのうち取得時点で期限経過 1件' }));
+    expect(screen.getByRole('listitem').querySelectorAll('time')[1].dateTime).toBe('2028-02-26T23:01:00Z');
+    expect(window.location.hash).toBe('#leave-overdue');
+    fireEvent.click(screen.getByRole('button', { name: '差戻しのうち期限未設定 1件' }));
+    expect(screen.getByRole('listitem').textContent).toContain('申請対応期限：未設定');
+    expect(screen.queryByText(/取得時点で対応期限を過ぎています/)).toBeNull();
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole('button', { name: 'すべて 6件' }));
+  });
+
+  it('keeps only the display filter in the fragment across month links and fresh reads', async () => {
+    const load = async () => {
+      fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+        .mockResolvedValueOnce({ data: { facts, snapshot: leaveSnapshot }, error: null })
+        .mockResolvedValueOnce({ data: facts, error: null });
+      return render(await SelfAttendancePage(leaveProps()));
+    };
+    window.history.replaceState(null, '', '/app/attendance-v2/me?view=leave&month=2028-02#leave-returned-extra');
+    const first = await load();
+    expect(screen.getAllByRole('listitem')).toHaveLength(6);
+    expect(screen.getByRole('link', { name: '今月' }).getAttribute('href')).toBe('/app/attendance-v2/me?view=leave');
+    fireEvent.click(screen.getByRole('button', { name: '差戻し・要対応 3件' }));
+    expect(window.location.hash).toBe('#leave-returned');
+    expect(screen.getByRole('link', { name: '次の月' }).getAttribute('href')).toBe('/app/attendance-v2/me?view=leave&month=2028-03#leave-returned');
+    const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
+    expect(refresh.getAttribute('action')).toBe('/app/attendance-v2/me#leave-returned');
+    expect(Object.fromEntries(new FormData(refresh))).toEqual({ month: '2028-02', view: 'leave' });
+    first.unmount();
+    await load();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: '差戻し・要対応 3件' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'すべて 6件' }));
+    expect(window.location.hash).toBe('');
+    expect(screen.getAllByRole('listitem')).toHaveLength(6);
+    expect(fakes.rpc).toHaveBeenCalledTimes(6);
+    expect(JSON.stringify(fakes.rpc.mock.calls)).not.toContain('leave-returned');
+  });
+
   it('shows zero leave request counts only from a complete authorized snapshot', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
@@ -341,6 +417,7 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(screen.getByText('承認済み 1件')).toBeTruthy();
     const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
     const data = Object.fromEntries(new FormData(refresh)) as Record<string, string>;
+    fireEvent.click(screen.getByRole('button', { name: '確認待ち 1件' }));
     const revision = 'f0000001-0000-4000-8000-000000000099';
     const updated = { ...facts, headVersion: 68, snapshotVersion: 50,
       currentRevisions: { ...currentRevisions, applications: revision } };
@@ -354,6 +431,10 @@ describe('own leave view through the existing native month read boundary (#299)'
     rerender(await SelfAttendancePage({ searchParams: Promise.resolve(data) }));
     expect(screen.getByText('確認待ち 0件')).toBeTruthy();
     expect(screen.getByText('承認済み 2件')).toBeTruthy();
+    expect(screen.getByText(/該当する申請がないため、すべて表示/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'すべて 6件' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '承認済みのうち勤怠反映待ち 1件' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByText('確認待ち 1件')).toBeNull();
     expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
     expect(fakes.rpc).toHaveBeenCalledTimes(6);

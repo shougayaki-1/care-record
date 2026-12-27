@@ -18,6 +18,10 @@ export const selfVerifiedActualsPorts: SelfVerifiedActualsPorts = {
     });
     return error ? null : data;
   },
+  async readCorrectionNavigation(workspace, modeVersion, day) {
+    const { readOwnCorrectionNavigation } = await import('../../manualRevisionServer');
+    return readOwnCorrectionNavigation(workspace, modeVersion, day);
+  },
   async readMonth(request) {
     if (!isAttendanceV2RuntimePermitted()) return null;
     const db = await createSessionClient();

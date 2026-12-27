@@ -6,6 +6,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ e
 vi.mock('@/app/actions/user', () => ({ markNotificationRead: state.read }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'current-org' }, userId: state.userId, selectWorkspaceForNotification: state.workspace }) }));
+import { createRecordMenuGuard, RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import { NotificationsController } from './NotificationsController';
 
 const notification = { user_id: 'receiver', id: 'notification', type: 'report.remanded', category: 'action_required', content: '内容を確認してください。', is_read: false, created_at: null, link_url: null as string | null };
@@ -29,6 +30,7 @@ describe('notification interaction', () => {
   it('marks a linkless notification read in place and refreshes the unread badge', async () => {
     mount(); await selectNotification();
     await screen.findByText('要対応 · 既読');
+    expect(screen.getByText('移動先のない通知です')).toBeTruthy();
     expect(state.refresh).toHaveBeenCalledOnce(); expect(state.push).not.toHaveBeenCalled(); expect(state.close).not.toHaveBeenCalled();
     await selectNotification(); expect(state.read).toHaveBeenCalledOnce();
   });
@@ -52,10 +54,57 @@ describe('notification interaction', () => {
     view.rerender(<NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={1} />);
     await screen.findByText('要対応 · 既読'); expect(state.fetch).toHaveBeenCalledTimes(2);
   });
+  it('hides stale rows after a failed refresh and retries only the current recipient list', async () => {
+    const view = mount();
+    await screen.findByText('移動先なし・選択すると既読になります');
+    state.fetch.mockResolvedValueOnce({ data: null, error: { message: 'private test failure' } });
+    view.rerender(<NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={1} />);
+    const retry = await screen.findByRole('button', { name: '通知一覧を再取得' });
+    expect(screen.queryByText(notification.content)).toBeNull();
+    expect(screen.queryByText('通知はありません')).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText(/private test failure/)).toBeNull();
+    state.fetch.mockResolvedValueOnce({ data: [], error: null });
+    fireEvent.click(retry);
+    await screen.findByText('通知はありません');
+    expect(state.fetch).toHaveBeenCalledTimes(3);
+    expect(state.recipient).toHaveBeenLastCalledWith('user_id', 'receiver');
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.workspace).not.toHaveBeenCalled();
+  });
   it('contains fetch failures in the notification popover', async () => {
     state.fetch.mockRejectedValue(new Error('sensitive fixture text'));
     mount(); await screen.findByRole('alert'); expect(screen.queryByText('sensitive fixture text')).toBeNull();
   });
+});
+
+it.each([null, 'other-org'])('protects record edits before reading and before leaving for %s', async organization_id => {
+  const menu = createRecordMenuGuard();
+  let pending = true;
+  menu.register(vi.fn(), () => pending);
+  state.fetch.mockResolvedValue({ data: [{ ...notification, organization_id, link_url: '/app/reports' }], error: null });
+  render(<RecordMenuGuardContext.Provider value={menu}>
+    <NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={0} />
+  </RecordMenuGuardContext.Provider>);
+  await selectNotification();
+  await screen.findByText(/入力中の記録があります/);
+  expect(state.read).not.toHaveBeenCalled();
+  pending = false;
+  state.read.mockImplementationOnce(async () => {
+    pending = true;
+    return { ok: true, data: { success: true, readAt: '2026-10-04T00:00:00Z' } };
+  });
+  await selectNotification();
+  await screen.findByText('要対応 · 既読');
+  expect(state.workspace).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
+  expect(state.close).not.toHaveBeenCalled();
+  pending = false;
+  await selectNotification();
+  await waitFor(() => expect(state.close).toHaveBeenCalledOnce());
+  expect(state.read).toHaveBeenCalledOnce();
+  expect(organization_id ? state.workspace : state.push).toHaveBeenCalledOnce();
 });
 
 it('selects and refreshes the authorized notification workspace before navigation', async () => {
@@ -205,4 +254,24 @@ it('dismissal cancels navigation intent even while the provider owns a pending s
   expect(state.close).toHaveBeenCalledOnce();
   expect(state.push).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'リンクを再試行' })).toBeNull();
+});
+
+it('refreshes the badge and list after an uncertain read without repeating the action or following its link', async () => {
+  const row = { ...notification, link_url: '/app/reports' };
+  state.fetch.mockResolvedValueOnce({ data: [row], error: null });
+  state.read.mockRejectedValueOnce(new Error('synthetic lost reply'));
+  const view = mount();
+  await selectNotification();
+  const retry = await screen.findByRole('button', { name: '既読状態を再確認' });
+  expect(screen.getByText('要対応 · 未読')).toBeTruthy();
+  fireEvent.click(retry);
+  expect(state.refresh).toHaveBeenCalledOnce();
+  state.fetch.mockResolvedValueOnce({ data: [{ ...row, is_read: true }], error: null });
+  view.rerender(<NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={1} />);
+  await screen.findByText('要対応 · 既読');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(state.read).toHaveBeenCalledOnce();
+  expect(state.close).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
+  expect(state.workspace).not.toHaveBeenCalled();
 });

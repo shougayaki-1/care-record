@@ -121,6 +121,8 @@ describe('returned leave follow-up', () => {
     const items = () => screen.getAllByRole('listitem').map(item => item.textContent);
     const all = items();
     expect(all).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: 'すべての差戻し（4件）' }));
+    expect(items()).toEqual([all[3], all[2], all[0], all[1]]);
     choose();
     expect(items()).toEqual([all[3], all[2], all[0]]);
     expect(items()[0]).toContain('2027/02/02 9:30');
@@ -136,8 +138,12 @@ describe('returned leave follow-up', () => {
     rerender(<SelfAttendanceDashboard view={{ ...mixed, snapshotAt: '2027-02-01T03:00:00Z' }} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
     rerender(<SelfAttendanceDashboard view={{ ...ready, applications: [mixed.applications[1], mixed.applications[4]] }} />);
-    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('button', { name: /差戻しの休暇/ })).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'すべての差戻し（1件）' }));
+    expect(screen.getByRole('listitem').textContent).toContain('勤怠訂正');
+    rerender(<SelfAttendanceDashboard view={{ ...ready, applications: [mixed.applications[4]] }} />);
+    expect(screen.queryByRole('group')).toBeNull();
     rerender(<SelfAttendanceDashboard view={{ state: 'unavailable' }} />);
     expect(screen.queryByRole('listitem')).toBeNull();
   });

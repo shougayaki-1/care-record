@@ -167,3 +167,10 @@ it.each(['original', 'replaced', 'unrelated'])('checks the immediate %s history 
     vi.unstubAllGlobals();
   }
 });
+
+it('carries the validated management month across a new segment', async () => {
+  const props = { ...options(), shiftQuery: 'shiftTab=byStaff&month=2027-03' };
+  const { move } = setup(props);
+  await move('b');
+  expect(props.router.replace.mock.calls[0][0]).toMatch(/&shiftTab=byStaff&month=2027-03$/);
+});

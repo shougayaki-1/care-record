@@ -38,9 +38,13 @@ describe('employee confirmed schedules page', () => {
     expect(html.match(/aria-describedby="confirmed-schedule-actuals-guidance"/g)).toHaveLength(2);
     expect(html).toContain('09:00');
     expect(html).toContain('取消');
+    expect(html).toContain('勤務予定あり → 取消');
+    expect(html).toContain('予定から外れた時間帯：09:00〜10:00');
+    expect(html).toContain('href="#schedule-2026-06-24"');
     expect(html).not.toContain('合計時間');
     expect(html).toContain('href="/app/attendance-v2/me/actuals?month=2026-06"');
     expect(html).toContain('href="/app/attendance-v2/current-schedule?month=2026-06"');
+    expect(html).toContain('href="/app/attendance-v2/current-schedule?month=2026-06&amp;date=2026-06-24"');
   });
   it('uses only the admitted dates and drops day links when the next month has no confirmed version', async () => {
     const latest = {
@@ -56,6 +60,7 @@ describe('employee confirmed schedules page', () => {
     expect(html).toContain('month=2028-02&amp;date=2028-02-28');
     expect(html).toContain('month=2028-02&amp;date=2028-02-29');
     expect(html).not.toContain('2028-03-01');
+    expect(html).not.toContain('最初の確定版からの変更');
     expect(html).not.toContain('example.invalid');
     m.read.mockResolvedValueOnce({ month: '2028-03', dates: [] });
     const next = renderToStaticMarkup(await OwnConfirmedSchedulePage({ searchParams: Promise.resolve({ month: '2028-03' }) }));
@@ -64,3 +69,64 @@ describe('employee confirmed schedules page', () => {
     expect(next.match(/aria-describedby="confirmed-schedule-actuals-guidance"/g)).toHaveLength(1);
   });
 });
+
+it('links only changed days and compares confirmed coverage across splits, extensions and cancellations', async () => {
+  const plan = (...ranges: [number, number][]) => ({
+    kind: 'scheduled', intervals: ranges.map(([startSecond, endSecond]) => ({ startSecond, endSecond })),
+  });
+  const version = (version: number, value: ReturnType<typeof plan>) => ({
+    version, plan: value, proposedAt: `2026-06-20T1${version}:00:00Z`, confirmedAt: `2026-06-20T1${version}:01:00Z`,
+  });
+  m.read.mockResolvedValueOnce({ month: '2026-06', dates: [
+    { day: '2026-06-21', original: version(1, plan([32400, 43200], [46800, 61200])),
+      latest: version(3, plan([32401, 36000], [37800, 64800])) },
+    { day: '2026-06-22', original: version(1, plan([0, 86400])),
+      latest: version(2, plan([0, 36000], [36000, 86400])) },
+    { day: '2026-06-23', original: version(1, { kind: 'no-schedule', intervals: [] }),
+      latest: version(2, plan([82800, 84600], [84600, 86400])) },
+    // An intervening scheduled revision was cancelled. Only the endpoints are visible.
+    { day: '2026-06-24', original: version(1, { kind: 'no-schedule', intervals: [] }),
+      latest: version(3, { kind: 'cancelled', intervals: [] }) },
+  ] });
+  const html = renderToStaticMarkup(await OwnConfirmedSchedulePage({}));
+  expect(html).toContain('追加された時間帯：12:00〜13:00、17:00〜18:00');
+  expect(html).toContain('予定から外れた時間帯：09:00〜09:00:01、10:00〜10:30');
+  expect(html).toContain('追加された時間帯：23:00〜24:00');
+  expect(html).toContain('予定の状態と時間帯は同じです。');
+  expect(html).toContain('予定なし → 取消');
+  expect(html).not.toContain('href="#schedule-2026-06-22"');
+  expect(html).toContain('21日・時間帯を変更');
+  expect(html).toContain('23日・予定なし → 勤務予定あり');
+  expect(html).toContain('24日・予定なし → 取消');
+  const sections = html.split('id="schedule-2026-06-');
+  expect(sections[1]).toContain('次の変更日（2026年6月23日・予定なし → 勤務予定あり）');
+  expect(sections[1]).not.toContain('前の変更日');
+  expect(sections[2]).not.toContain('前後の変更日');
+  expect(sections[3]).toContain('前の変更日（2026年6月21日・時間帯を変更）');
+  expect(sections[3]).toContain('次の変更日（2026年6月24日・予定なし → 取消）');
+  expect(sections[4]).not.toContain('次の変更日');
+  for (const day of ['21', '23', '24']) {
+    expect(html).toContain(`href="#schedule-2026-06-${day}"`);
+    expect(html).toContain(`id="schedule-2026-06-${day}"`);
+  }
+});
+
+it('anchors the requested leap day even without a confirmed version without inventing an admitted date link', async () => {
+  m.read.mockResolvedValueOnce({ month: '2028-02', dates: [] });
+  const html = renderToStaticMarkup(await OwnConfirmedSchedulePage({
+    searchParams: Promise.resolve({ month: '2028-02', date: '2028-02-29' }),
+  }));
+  expect(html).toContain('id="schedule-2028-02-29"');
+  expect(html).toContain('この日の確定版は未登録です。');
+  expect(html).not.toContain('&amp;date=');
+  expect(html).not.toContain('最新の確定版（版');
+});
+
+it.each([{ date: '2026-02-29' }, { date: '2026-03-01' }, { date: ['2026-02-01', '2026-02-02'] }])(
+  'ignores an invalid cross-month or repeated anchor without changing the admitted month: %s', async ({ date }) => {
+    m.read.mockResolvedValueOnce({ month: '2026-02', dates: [] });
+    const html = renderToStaticMarkup(await OwnConfirmedSchedulePage({ searchParams: Promise.resolve({ month: '2026-02', date }) }));
+    expect(html).not.toContain('id="schedule-');
+    expect(html).not.toContain('&amp;date=');
+    expect(html).toContain('この月の勤務予定に確定版は未登録です');
+  });

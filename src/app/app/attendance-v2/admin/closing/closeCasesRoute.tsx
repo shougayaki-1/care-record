@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { createSessionClient } from '@/utils/supabase/auth';
@@ -39,6 +40,19 @@ const ports: CloseCasePorts = {
   },
 };
 
+// A day in the review queue identifies neither the worker nor a closing grant.
+// Only the exact currently admitted ticket can offer a route back.
+export async function readClosingReturn(caseId:string, day:string, after?:string) {
+  const prepared=await prepareCloseCase('month',caseId,ports);
+  if(!prepared || !isAttendanceV2RuntimePermitted())return null;
+  const {view,pin}=prepared;
+  const query={month:day.slice(0,7),after,checkDay:day};
+  if(!requestedMissingDay(view,query))return null;
+  const navigation=closeNavigation(caseId,view,query,pin.expectedWorkspace,null,null,undefined);
+  const href=navigation.missingDayLinks?.[day];
+  return href?{href,workspace:pin.expectedWorkspace}:null;
+}
+
 export async function renderCloseCase(lane: CloseLane, caseId: string, query:CloseNavigationQuery={}) {
   const prepared = await prepareCloseCase(lane, caseId, ports);
   if (!prepared || !isAttendanceV2RuntimePermitted()) notFound();
@@ -53,27 +67,43 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   // Only one explicitly selected missing day; don't fan out to 31 reads or
   // infer which worker's case is in a day-level queue. Bind both reads to
   // the source principal, and let the destination independently re-admit.
+  let scopeLost=false;
   const day=selectedDay?await readPendingReviewPage({
     ...pendingReviewPorts,
     readWorkspace:async()=>{
-      const w=await pendingReviewPorts.readWorkspace();
-      return w&&pinWorkspace(w)===pin.expectedWorkspace?w:null;
+      const w=await pendingReviewPorts.readWorkspace().catch(()=>null);
+      if(!w||pinWorkspace(w)!==pin.expectedWorkspace){
+        scopeLost=true;
+        return null;
+      }
+      return w;
     },
   },{month:selectedDay.slice(0,7),workDate:selectedDay}):null;
+  if(scopeLost)notFound();
   if(selectedDay||probeTime||probeAmount){
     const current=await prepareCloseCase(lane,caseId,ports);
     if(!current||current.pin.expectedWorkspace!==pin.expectedWorkspace||current.pin.expectedTicket!==pin.expectedTicket)
       notFound();
   }
   if(!isAttendanceV2RuntimePermitted())notFound();
+  // Only project first-page counts. A matching date does not identify this worker.
+  const summary=day&&selectedDay?{
+    day:selectedDay,
+    initial:day.cases.filter(item=>item.kind==='initial').length,
+    correction:day.cases.filter(item=>item.kind==='correction').length,
+    hasMore:day.nextCaseId!==null,
+  }:undefined;
   const navigation=lane==='month'?closeNavigation(caseId,view,query,pin.expectedWorkspace,
-    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,day?selectedDay:undefined):undefined;
+    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,summary):undefined;
   async function confirm(previous: CloseOutcome, form: FormData) {
     'use server';
     return confirmCloseCase(pin, previous, form, ports);
   }
-  return <CloseCasePanel lane={lane} view={view} navigation={navigation}
-    nonworkReadbackHref={lane === 'nonwork' && view.status === 'ready' && view.canReauthenticateWithPassword
+  // A new read binds a different action. Never carry password input across tickets
+  // or use a server-side ticket identifier as the public React key.
+  const actionable = view.status === 'ready' && view.canReauthenticateWithPassword;
+  return <CloseCasePanel key={actionable ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+    nonworkReadbackHref={lane === 'nonwork' && actionable
       ? '/app/attendance-v2/admin/closing/nonwork/' + pin.caseId : undefined}
-    action={view.status === 'ready' && view.canReauthenticateWithPassword ? confirm : undefined} />;
+    action={actionable ? confirm : undefined} />;
 }

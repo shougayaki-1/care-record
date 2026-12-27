@@ -28,6 +28,7 @@ import { useFetchData } from '@/hooks/useFetchData';
 import { downloadBlob } from '@/utils/downloadBlob';
 import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
 import { OvertimeReferenceSummary } from '@/components/statistics/OvertimeReferenceValues';
+import { PremiumHoursChip } from '@/components/statistics/PremiumHours';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
 import { ShiftVarianceView } from '@/components/statistics/ShiftVarianceView';
 import { buildRecordPath } from '@/utils/recordNavigation';
@@ -313,13 +314,8 @@ export default function StatisticsPage() {
                                 {tabIndex === 0 && heldPlannedShiftCount === 0 && premiumTypes.map((type) => {
                                     const premium = premiumTotals[type.id] ?? { planned: 0, actual: 0, diff: 0 };
                                     return (
-                                        <Chip
-                                            key={type.id}
-                                            size="small"
-                                            variant="outlined"
-                                            color={Math.abs(premium.diff / 60) >= 0.1 ? 'warning' : 'default'}
-                                            label={`${type.name}${overtimeReference?.totals.has(type.id) ? '（従来集計）' : ''} ${((premium.planned) / 60).toFixed(1)} / ${(premium.actual / 60).toFixed(1)} / ${(premium.diff / 60) >= 0 ? '+' : ''}${(premium.diff / 60).toFixed(1)}h`}
-                                        />
+                                        <PremiumHoursChip key={type.id} name={type.name} premium={premium}
+                                            reference={overtimeReference?.totals.has(type.id) ?? false} alertColor="warning" />
                                     );
                                 })}
                             </Stack>

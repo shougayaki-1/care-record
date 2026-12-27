@@ -57,6 +57,31 @@ function MeasureEvidence({kind,measure}:Readonly<{kind:MeasureName;measure:Measu
     </Box>:<Typography color="text.secondary" variant="body2">確認済みの範囲に該当する区間はありません。</Typography>}
   </Box>;
 }
+function OvertimeTimeline({view}:Readonly<{view:Candidate}>){
+  const rows = (['daily','additionalWeekly'] as const)
+    .flatMap(kind => view[kind].intervals.map(interval => ({kind,...interval})))
+    .sort((a,b) => a.startSecond - b.startSecond);
+  if (!rows.length) return null;
+
+  return <Box component="details">
+    <Box component="summary" sx={{cursor:'pointer',py:1.5}}>
+      時間外の内訳を時刻順に確認（日本時間・{rows.length}区間）
+    </Box>
+    <Stack component="ol" spacing={1.5} sx={{pl:3,my:1}}>
+      {rows.map(({kind,startSecond,endSecond}) =>
+        <Box component="li" key={kind+'-'+startSecond+'-'+endSecond}>
+          <Typography variant="subtitle2">
+            {kind==='daily'?'日次超過':'追加週次超過'}（{duration(endSecond-startSecond)}）
+          </Typography>
+          <Typography variant="body2">
+            <time dateTime={new Date(startSecond*1000).toISOString()}>{time.format(startSecond*1000)}</time>
+            〜<time dateTime={new Date(endSecond*1000).toISOString()}>{time.format(endSecond*1000)}</time>
+          </Typography>
+        </Box>)}
+    </Stack>
+  </Box>;
+}
+
 export function OrdinaryCalculationList({cases}:Readonly<{cases:readonly Card[]}>){
   return <PageLayout><PageBody maxWidth={860}>
     <PageHeader title="通常勤務の算定候補" description="現在の専用閲覧権限に基づき、確認済み勤怠締め版の算定根拠を開きます。"/>
@@ -86,6 +111,7 @@ export function OrdinaryCalculationScreen({view}:Readonly<{view:OrdinaryCalculat
         <PageSection component="section"><Stack spacing={2}>
           <Typography component="h2" variant="h6">確認済み実働と通常の時間外候補</Typography>
           <Typography variant="body2" color="text.secondary">日次超過と、日次超過を除いた追加週次超過を区別します。通常の時間外候補はこの二つを重複なく集計した範囲です。</Typography>
+          <OvertimeTimeline view={view}/>
           {(['worked','daily','additionalWeekly','ordinaryOvertime'] as const).map(k=><MeasureEvidence key={k} kind={k} measure={view[k]}/>)}
         </Stack></PageSection>
         <PageSection component="section"><Stack spacing={2}>

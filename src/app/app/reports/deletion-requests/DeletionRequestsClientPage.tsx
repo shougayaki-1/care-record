@@ -47,6 +47,11 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [atLimit, setAtLimit] = useState(false);
+  const [lastResult, setLastResult] = useState('');
+  const recovery = useRef<HTMLDivElement>(null);
+  const summary = useRef<HTMLParagraphElement>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [reason, setReason] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -61,9 +66,12 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
 
   useEffect(() => {
     let cancelled = false;
-    void readActionResult(listDeletionRequests(orgId, 'all', requestId)).then(rows => {
+    // Ask for pending requests before the server's 200-row limit. A client-side
+    // filter of the latest mixed statuses could miss older requests entirely.
+    void readActionResult(listDeletionRequests(orgId, pendingOnly ? 'requested' : 'all', requestId)).then(rows => {
       if (cancelled) return;
-      const visible = rows.filter(row => row.organization_id === orgId && row.resource_type === 'report'
+      setAtLimit(rows.length === 200);
+      const visible = rows.filter(row => (!pendingOnly || row.status === 'requested') && row.organization_id === orgId && row.resource_type === 'report'
         && (!requestId || row.id === requestId) && (canDecide || row.requested_by === userId));
       // Do not restore a different request under a previously submitted ID.
       setRequests(requestId && rows.length !== 1 ? [] : visible.flatMap(row => {
@@ -81,7 +89,41 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
       }
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [orgId, userId, canDecide, requestId, refresh]);
+  }, [orgId, userId, canDecide, requestId, refresh, pendingOnly]);
+
+  useEffect(() => {
+    if (processing || loading) return;
+    const target = loadError != null && submitted.current.size > 0 ? recovery.current
+      : lastResult ? summary.current : null;
+    if (!target) return;
+    // A dialog can release focus before its background becomes accessible.
+    // Wait for both, without pulling focus back from another control.
+    const dialog = document.activeElement?.closest('[role="dialog"]');
+    const restore = () => {
+      if (dialog?.isConnected || target.closest('[aria-hidden="true"], [inert]')) return false;
+      if (document.activeElement === document.body) target.focus();
+      return true;
+    };
+    if (restore()) return;
+    const observer = new MutationObserver(() => {
+      if (restore()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-hidden', 'inert'] });
+    return () => observer.disconnect();
+  }, [lastResult, processing, loading, loadError]);
+
+  const held = requests.some(row => row.hold);
+  const listBusy = loading || processing || !!decision || held;
+  const readList = (pending: boolean) => {
+    if (requestId || !canDecide || locked.current || listBusy) return;
+    setPendingOnly(pending);
+    setRequests([]);
+    setLoading(true);
+    setAtLimit(false);
+    setLastResult('');
+    setLoadError(null);
+    setRefresh(value => value + 1);
+  };
 
   const replace = (request: Row, next: Row) => {
     if (active.current) setRequests(rows => rows.map(row => row.id === request.id ? next : row));
@@ -105,6 +147,7 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
         && !(action === 'reject' && submitted.current.get(request.id)?.state === 'reject-only'))
       || !requests.includes(request) || Boolean(request.hold) !== (action === 'read')) return;
     locked.current = true;
+    setLastResult('');
     setProcessing(true);
     let reading = action === 'read';
     try {
@@ -140,6 +183,13 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
         } else {
           hold(request, '確認待ちです。再送せずに時間をおいて再確認してください。');
         }
+      } else if (pendingOnly && !['approved', 'completed', 'rejected'].includes(fresh.status)) {
+        hold(request, '処理結果を確認できません。再送せずに申請状況を確認してください。');
+      } else if (pendingOnly) {
+        // Only an exact, non-pending readback removes the row. Never infer a
+        // successful decision from the original write or a missing result.
+        setRequests(rows => rows.filter(row => row.id !== request.id));
+        setLastResult('再確認した申請の状態：' + statusLabels[fresh.status] + '。');
       } else {
         replace(request, fresh);
       }
@@ -161,14 +211,36 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
   };
 
   return <PageLayout>
-    <InnerPageHeader icon={<DeleteOutlineIcon />} title="削除申請" />
+    <InnerPageHeader icon={<DeleteOutlineIcon />} title="削除申請" actions={
+      canDecide && !requestId && !processing && !decision && !held && loadError == null
+        ? <AppButton href="/app/reports" intent="secondary" variant="text">提供記録一覧に戻る</AppButton> : undefined
+    } />
     <PageBody>
       <Typography sx={{ mb: 2 }}>本人の申請と、権限のある事業所の申請を確認できます。</Typography>
-      {loadError != null && <Alert severity="error" action={needsActionRecovery(loadError)
+      {canDecide && !requestId && loadError == null && <Stack spacing={1} sx={{ mb: 2 }}>
+        <Stack role="group" aria-label="削除申請の表示対象" direction="row" spacing={1} useFlexGap flexWrap="wrap">
+          {([false, true] as const).map(pending => (
+            <AppButton key={String(pending)} intent="secondary" variant={pendingOnly === pending ? 'outlined' : 'text'}
+              aria-pressed={pendingOnly === pending} disabled={listBusy}
+              onClick={() => { if (pendingOnly !== pending) readList(pending); }}>
+              {pending ? '確認待ちのみ' : 'すべての状態'}
+            </AppButton>
+          ))}
+          {pendingOnly && atLimit && <AppButton variant="text" intent="secondary"
+            disabled={listBusy} onClick={() => readList(true)}>確認待ちを再取得</AppButton>}
+        </Stack>
+        {!loading && <Typography ref={summary} tabIndex={-1} role="status" variant="body2">
+          {lastResult}{pendingOnly ? '確認待ち' : 'すべての状態'}の申請を{requests.length}件表示中です。
+          {atLimit && (pendingOnly ? '取得上限は200件です。処理後は再取得して、以前の申請も確認してください。' : '最新の200件を表示しています。')}
+          {held && '処理結果が未確認の申請を含みます。申請状況を再確認してから表示対象を切り替えてください。'}
+        </Typography>}
+      </Stack>}
+      {loadError != null && <Alert ref={recovery} tabIndex={-1} severity="error" action={needsActionRecovery(loadError)
         ? <RecoveryLogoutButton />
         : <AppButton intent="secondary" onClick={() => { setLoading(true); setLoadError(null); setRefresh(value => value + 1); }}>再試行</AppButton>
       }>{getActionErrorMessage(loadError, '削除申請を取得できませんでした')}</Alert>}
-      {loadError == null && <DataTable rows={requests} loading={loading} getRowKey={row => row.id} emptyTitle={requestId ? 'この申請にアクセスできません' : '削除申請はありません'} columns={[
+      {loadError == null && <DataTable rows={requests} loading={loading} getRowKey={row => row.id} emptyTitle={requestId ? 'この申請にアクセスできません'
+        : pendingOnly ? '取得した一覧に確認待ちの申請はありません' : '削除申請はありません'} columns={[
         { key: 'date', header: '申請日時', render: row => new Date(row.requested_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) },
         { key: 'target', header: '対象記録', render: row => row.hold ? null : row.clientId ? <AppButton intent="secondary" variant="text" href={buildRecordPath(row.clientId, { reportId: row.resource_id })}>記録を確認</AppButton> : '閲覧できる記録はありません' },
         { key: 'status', header: '状態', render: row => row.hold ?? (row.rejectOnly ? '承認権限なし・却下のみ可能' : statusLabels[row.status] ?? row.status) },
@@ -180,7 +252,6 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
           <AppButton intent="secondary" disabled={processing} onClick={() => { setDecision({ request: row, action: 'reject' }); setReason(''); }}>却下</AppButton>
         </Stack> : null },
       ]} />}
-      {!requestId && requests.length === 200 && <Typography>最新の200件を表示しています。</Typography>}
       {decision && <AppDialog title={decision.action === 'approve' ? '削除申請を承認' : '削除申請を却下'} open loading={processing}
         onClose={() => { setDecision(null); setReason(''); }} actions={<>
         <AppButton intent="secondary" disabled={processing} onClick={() => { setDecision(null); setReason(''); }}>キャンセル</AppButton>

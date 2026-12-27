@@ -13,6 +13,7 @@ describe('safe review workbench return',()=>{
   });
   it('rejects mismatched source dates, malformed or external input and repeated values',()=>{
     for(const p of [{returnMonth:'https://example.com'},{returnMonth:['2026-06','2026-07']},
+      {returnMonth:'2026-06',returnKind:'//example.com'},{returnMonth:'2026-06',returnKind:['initial','initial']},
       {returnMonth:'2026-05'},{returnMonth:'2026-06',returnDay:'2026-06-29'},
       {returnMonth:'2026-06',returnAfter:'//example.com'}])expect(reviewReturn(p,'2026-06-30',now)).toBeNull();
     expect(reviewReturn(undefined,'2026-06-30',now)).toBeNull();

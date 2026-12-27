@@ -224,3 +224,24 @@ describe('visit-only day handoff', () => {
     }
   });
 });
+
+describe('selected correction navigation on an independently authorized day', () => {
+  const date = '2026-06-01';
+  const selected = { date, state: 'remanded' };
+  it.each(['off', 'revoked', 'unavailable'])('rechecks month admission after a correction lookup (%s)', async change => {
+    const test = ports();
+    test.readMonth.mockResolvedValue({ ...response, selectedDate: date, days: [selected, ...response.days.slice(1)] });
+    const readCorrectionNavigation = vi.fn(async () => {
+      if (change === 'off') test.permitted.mockReturnValue(false);
+      if (change === 'revoked') test.readAdmission.mockResolvedValue({ ...admission, grantVersion: 112 });
+      if (change === 'unavailable') throw Error('unavailable');
+      return 'available' as const;
+    });
+    const page = await readSelfVerifiedActualsPage({ date, month: admission.month }, now, { ...test, readCorrectionNavigation });
+    expect(readCorrectionNavigation).toHaveBeenCalledExactlyOnceWith(workspace, admission.modeVersion, selected);
+    if (change === 'unavailable') {
+      expect(page?.result.selectedDate).toBe(date);
+      expect(page?.correctionDate).toBeUndefined();
+    } else expect(page).toBeNull();
+  });
+});

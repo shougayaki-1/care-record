@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
+import { userEvent } from 'storybook/test';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
+import { useContext, useLayoutEffect } from 'react';
+import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
   pathname: '/app',
+  query: '',
   workspace: null as Workspace | null,
   userId: 'notification-receiver' as string | null,
   unread: 2,
+  orgList: [] as Workspace[],
+  switchOrg: vi.fn(),
   pendingSelection: false,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
@@ -27,12 +33,12 @@ const state = vi.hoisted(() => ({
   removeChannel: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ orgList: [], currentOrg: state.workspace, switchOrg: vi.fn(), userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
+  useWorkspace: () => ({ orgList: state.orgList, currentOrg: state.workspace, switchOrg: state.switchOrg, userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => state.pathname,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(state.query),
 }));
 vi.mock('@/components/auth/IdleTimeout', () => ({ default: () => null }));
 vi.mock('@/utils/clientLogout', () => ({ logoutAndRedirect: vi.fn() }));
@@ -60,11 +66,14 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 import AppLayout from './AppLayout';
+import { logoutAndRedirect } from '@/utils/clientLogout';
 
 beforeEach(() => {
   vi.resetAllMocks();
   state.pathname = '/app';
+  state.query = '';
   state.workspace = null;
+  state.orgList = [];
   state.userId = 'notification-receiver';
   state.unread = 2;
   state.pendingSelection = false;
@@ -335,6 +344,95 @@ describe('notification bell count refresh', () => {
   });
 });
 
+describe('workspace menu while editing', () => {
+  const current = { id: 'org-a', name: '合成事業所A', role: 'member', effectivePermissions: EMPTY_PERMISSIONS } satisfies Workspace;
+  const other = { ...current, id: 'org-b', name: '合成事業所B' };
+  const guard = vi.fn();
+  function PendingRecord() {
+    const menu = useContext(RecordMenuGuardContext);
+    useLayoutEffect(() => menu?.register(guard, () => true), [menu]);
+    return null;
+  }
+  beforeEach(() => {
+    state.workspace = current;
+    state.orgList = [current, other];
+    guard.mockReturnValue(true);
+  });
+  const view = () => <ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><PendingRecord /></AppLayout></ThemeProvider>;
+  async function select(name: string) {
+    fireEvent.click(screen.getByRole('button', { name: current.name }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(name + '$') }));
+  }
+  async function openAccount() {
+    fireEvent.click(screen.getByRole('button', { name: 'アカウント' }));
+    return screen.findByRole('menu');
+  }
+  it('keeps manual logout immediate without a pending edit', async () => {
+    render(application());
+    await openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ログアウト' }));
+    expect(logoutAndRedirect).toHaveBeenCalledTimes(1);
+  });
+  it('warns in the menu and allows returning to input without terminating the session', async () => {
+    render(view());
+    await openAccount();
+    expect(screen.getByText(/未保存の入力や処理中の作業/)).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'ログアウト' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: '入力画面に戻る' }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(logoutAndRedirect).not.toHaveBeenCalled();
+    expect(guard).not.toHaveBeenCalled();
+  });
+  it('still allows explicit logout in one selection without invoking a record action', async () => {
+    render(view());
+    await openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'このままログアウト' }));
+    expect(logoutAndRedirect).toHaveBeenCalledTimes(1);
+    expect(guard).not.toHaveBeenCalled();
+  });
+  it('rechecks work started after the menu opened before allowing logout', async () => {
+    let pending = false;
+    function Editor() {
+      const menu = useContext(RecordMenuGuardContext);
+      useLayoutEffect(() => menu?.register(guard, () => pending), [menu]);
+      return null;
+    }
+    render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><Editor /></AppLayout></ThemeProvider>);
+    await openAccount();
+    pending = true;
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ログアウト' }));
+    expect(logoutAndRedirect).not.toHaveBeenCalled();
+    expect(screen.getByRole('menuitem', { name: 'このままログアウト' })).toBeTruthy();
+  });
+  it('keeps an unfinished record mounted on same-workspace selection', async () => {
+    render(view());
+    await select(current.name);
+    expect(guard).not.toHaveBeenCalled();
+    expect(state.switchOrg).not.toHaveBeenCalled();
+  });
+  it('runs the selected switch only on explicit continuation', async () => {
+    render(view());
+    await select(other.name);
+    expect(state.switchOrg).not.toHaveBeenCalled();
+    expect(guard).toHaveBeenCalledOnce();
+    act(() => guard.mock.calls[0][0]());
+    expect(state.switchOrg).toHaveBeenCalledExactlyOnceWith(other.id);
+  });
+  it('does not resume a switch after the target leaves the authorized list', async () => {
+    const { rerender } = render(view());
+    await select(other.name);
+    state.orgList = [current];
+    rerender(view());
+    act(() => guard.mock.calls[0][0]());
+    expect(state.switchOrg).not.toHaveBeenCalled();
+  });
+  it.each([current, other])('allows unguarded selection and revalidation of $name', async org => {
+    render(application());
+    await select(org.name);
+    expect(state.switchOrg).toHaveBeenCalledExactlyOnceWith(org.id);
+  });
+});
+
 it('withholds the protected page while workspace selection is unresolved but keeps the notification header mounted', async () => {
   const view = render(application());
   const header = await screen.findByRole('button', {name:'通知（未読2件）'});
@@ -347,4 +445,97 @@ it('withholds the protected page while workspace selection is unresolved but kee
   state.pendingSelection = false;
   view.rerender(application());
   expect(screen.getByText('Application')).not.toBe(oldPage);
+});
+
+describe('workspace drawer navigation', () => {
+  beforeEach(() => {
+    state.pathname = '/app/reports';
+    state.workspace = { id: 'org-fixture', name: '事業所', role: 'member', effectivePermissions: FULL_PERMISSIONS };
+    window.localStorage.removeItem('care-record-sidebar-open');
+  });
+
+  it.each([
+    ['/app/reports', 'recordStatus=pending&from=2026-12-01&order=asc', '全件表示'],
+    ['/app/reports', 'status=unapproved&orderBy=start_at', '未承認・差戻し'],
+    ['/app/reports', 'status=unapproved&period=current_month', '今月の記録'],
+    ['/app/reports', 'status=unapproved&period=current_month&shiftId=fixture&view=export', '帳票・出力'],
+    ['/app/settings', 'tab=rules', '事業所設定'],
+    ['/app/statistics', 'month=2026-12&tab=staff', '統計・予実管理'],
+  ])('marks a single current destination for %s?%s', async (path, query, label) => {
+    state.pathname = path;
+    state.query = query;
+    render(application());
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    expect(screen.getAllByRole('link', { current: 'page' }).map(link => link.textContent)).toEqual([label]);
+  });
+
+  it('does not identify a shift-specific list as a drawer mode', async () => {
+    state.query = 'shiftId=fixture&period=current_month&status=unapproved';
+    render(application());
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    expect(screen.queryByRole('link', { current: 'page' })).toBeNull();
+  });
+
+  it('exposes no reports toggle or current link without report access', async () => {
+    state.workspace = { ...state.workspace!, effectivePermissions: EMPTY_PERMISSIONS };
+    render(application());
+    await screen.findByRole('button', { name: '通知（未読2件）' });
+    expect(screen.queryByText('提供記録一覧')).toBeNull();
+    expect(screen.queryByRole('link', { current: 'page' })).toBeNull();
+  });
+
+  it('keeps report links available without a hidden focus target in the compact desktop sidebar', async () => {
+    window.localStorage.setItem('care-record-sidebar-open', 'false');
+    try {
+      render(application());
+      await screen.findByRole('button', { name: '通知（未読2件）' });
+      expect(screen.queryByRole('button', { name: '提供記録一覧' })).toBeNull();
+      expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/app/reports');
+    } finally {
+      window.localStorage.removeItem('care-record-sidebar-open');
+    }
+  });
+
+  it('operates the mobile drawer group independently from the desktop group', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
+    }));
+    try {
+      const user = userEvent.setup();
+      render(application());
+      const desktopToggle = screen.getByRole('button', { name: '提供記録一覧' });
+      await user.click(await screen.findByRole('button', { name: 'メニューを開く' }));
+      const mobileToggle = await screen.findByRole('button', { name: '提供記録一覧' });
+      expect(mobileToggle.getAttribute('aria-controls')).not.toBe(desktopToggle.getAttribute('aria-controls'));
+      mobileToggle.focus();
+      await user.keyboard(' ');
+      expect(mobileToggle.getAttribute('aria-expanded')).toBe('false');
+      expect(desktopToggle.getAttribute('aria-expanded')).toBe('true');
+      await user.keyboard('{Enter}');
+      expect(mobileToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/app/reports');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('toggles the default-expanded list with Enter and Space and keeps its target stable', async () => {
+    const user = userEvent.setup();
+    render(application());
+    const toggle = await screen.findByRole('button', { name: '提供記録一覧' });
+    const target = document.getElementById(toggle.getAttribute('aria-controls')!);
+    expect(target?.contains(screen.getByRole('link', { name: '全件表示' }))).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    screen.getByRole('link', { name: 'シフト管理' }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(toggle);
+    await user.keyboard('{Enter}');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await waitFor(() => expect(target?.querySelector('a')).toBeNull());
+    expect(document.activeElement).toBe(toggle);
+    await user.keyboard(' ');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '全件表示' }));
+  });
 });

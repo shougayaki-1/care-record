@@ -144,10 +144,11 @@ export function visitDutyWeb(p:VisitDutyPorts){
   const command=visitDutyReviewCommand.safeParse(input);if(!command.success)return 'held';
   let dispatched=false;
   try{
-   const w=await workspace();if(!w||pinWorkspace(w)!==pin.workspace)return 'changed';
+   const w=await workspace();if(!w||pinWorkspace(w)!==pin.workspace)return 'denied';
    const value=await admin(w,pin.workDate);
-   const task=value?.tasks.find(t=>t.current.id===pin.declarationId&&digest(t)===pin.recordHash);
-   if(!task||!p.permitted())return 'changed';
+   if(!value||!p.permitted())return 'denied';
+   const task=value.tasks.find(t=>t.current.id===pin.declarationId&&digest(t)===pin.recordHash);
+   if(!task)return 'changed';
    if(command.data.outcome==='confirmed'?!canConfirm(task):!canReturn(task))return 'held';
    if(command.data.outcome==='returned'&&(task.current.status==='stale')!==(command.data.reason==='source-changed'))return 'held';
    dispatched=true;
@@ -157,7 +158,7 @@ export function visitDutyWeb(p:VisitDutyPorts){
    if(!out.success||!await same(w)||!p.permitted())return 'unknown';
    if(!('workDate' in out.data))return out.data.status;
    return out.data.status===command.data.outcome&&out.data.workDate===pin.workDate&&out.data.id===task.current.id?out.data.status:'unknown';
-  }catch{return dispatched?'unknown':'held';}
+  }catch{return dispatched?'unknown':'denied';}
  }
  return {readNavigation,readOwn,readAdmin,submit,review};
 }

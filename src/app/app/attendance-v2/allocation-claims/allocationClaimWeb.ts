@@ -63,11 +63,11 @@ export function allocationClaimWeb(p:AllocationClaimPorts){
     const fresh=await workspace();
     return fresh!==null&&pinWorkspace(fresh)===pinWorkspace(w);
   }
-  async function readInbox(after:string|null=null,beforeFinal?:()=>Promise<unknown>){
+  async function readInbox(after:string|null=null,beforeFinal?:()=>Promise<unknown>,expectedWorkspace?:string){
     if(after!==null&&!id.safeParse(after).success)return null;
     try{
       const w=await workspace();
-      if(!w)return null;
+      if(!w||(expectedWorkspace!==undefined&&pinWorkspace(w)!==expectedWorkspace))return null;
       const first=list.safeParse(await p.list(w.organizationId,after));
       if(!first.success||!first.data.tasks.every(live)||!await current(w))return null;
       if(beforeFinal){await beforeFinal();if(!await current(w))return null;}
@@ -82,16 +82,40 @@ export function allocationClaimWeb(p:AllocationClaimPorts){
     const r=detail.safeParse(await p.read({organizationId:w.organizationId,caseId}));
     return r.success&&r.data.caseId===caseId&&live(r.data)&&await current(w)&&p.permitted()&&live(r.data)?r.data:null;
   }
-  async function load(caseId:string){
+  // The optional cursor is not authority. Probe only with the principal that
+  // opened the detail, including on denied replies, before re-reading the case.
+  async function checkReturnPage(w:Workspace,after:string,expected:z.infer<typeof card>){
+    let previous:string|undefined;
+    for(let i=0;i<2;i++){
+      if(!p.permitted()||!await current(w))return 'scope-changed';
+      const page=list.safeParse(await p.list(w.organizationId,after).catch(()=>null));
+      if(!await current(w)||!p.permitted())return 'scope-changed';
+      if(!page.success||!page.data.tasks.every(live))return 'unavailable';
+      const match=page.data.tasks.find(task=>task.caseId===expected.caseId);
+      if(!match||!Object.keys(base.shape).every(key=>match[key as keyof typeof match]===expected[key as keyof typeof expected]))return 'unavailable';
+      const snapshot=digest(page.data);
+      if(previous&&previous!==snapshot)return 'unavailable';
+      previous=snapshot;
+    }
+    return 'available';
+  }
+  async function load(caseId:string,after?:unknown){
     if(!id.safeParse(caseId).success)return null;
     try{
       const w=await workspace();if(!w)return null;
       const first=await readCase(w,caseId);if(!first)return null;
+      let returnAfter:string|undefined;
+      const cursor=id.safeParse(after);
+      if(cursor.success&&cursor.data<caseId){
+        const status=await checkReturnPage(w,cursor.data,first);
+        if(status==='scope-changed')return null;
+        if(status==='available')returnAfter=cursor.data;
+      }
       const last=await readCase(w,caseId);if(!last||digest(first)!==digest(last))return null;
       const {actionId,canReauthenticateWithPassword,status:_status,expiresAt,...safe}=last;void _status;void expiresAt;
       const pin:Pin|null=(last.stage==='submit'||last.stage==='confirm')&&actionId!==null&&canReauthenticateWithPassword
         ?{workspace:pinWorkspace(w),ref:{organizationId:w.organizationId,caseId},stage:last.stage,actionId,snapshot:digest(last),unit:last.unit}:null;
-      return {view:{...safe,canAct:pin!==null} satisfies AllocationClaimView,pin};
+      return {view:{...safe,canAct:pin!==null} satisfies AllocationClaimView,pin,returnAfter};
     }catch{return null;}
   }
   async function submit(pin:Pin,form:FormData):Promise<AllocationClaimReply>{

@@ -102,3 +102,71 @@ describe('allocation operational source forms (injected synthetic native respons
   expect(await web.readInbox()).toBeNull();
  });
 });
+
+describe('authorized claim inbox return',()=>{
+ const after='90000000-0000-4000-8000-000000000001';
+ it('requires a stable page containing the case between the two detail reads',async()=>{
+  const p=ports();
+  const result=await allocationClaimWeb(p).load(id,after);
+  expect(result?.returnAfter).toBe(after);
+  expect(p.list.mock.calls).toEqual([[workspace.organizationId,after],[workspace.organizationId,after]]);
+  expect(p.read.mock.invocationCallOrder[0]).toBeLessThan(p.list.mock.invocationCallOrder[0]);
+  expect(p.list.mock.invocationCallOrder[1]).toBeLessThan(p.read.mock.invocationCallOrder[1]);
+  expect(result?.pin).not.toHaveProperty('returnAfter');
+  expect(p.act).not.toHaveBeenCalled();
+ });
+ it('never forwards an arbitrary URL, repeated cursor or nonpreceding case',async()=>{
+  const p=ports();
+  for(const cursor of ['https://other.invalid', [after,after],id,actionId]){
+   const result=await allocationClaimWeb(p).load(id,cursor);
+   expect(result?.view.caseId).toBe(id);
+   expect(result?.returnAfter).toBeUndefined();
+  }
+  expect(p.list).not.toHaveBeenCalled();
+ });
+ it('falls back to the first page for denied, unrelated, expired or changing cursors',async()=>{
+  for(const data of [{status:'denied'},null,...[{caseId:actionId},{expiresAt:'2000-01-01T00:00:00Z'},{workerLabel:'別の表示'}]
+    .map(change=>({status:'ready',tasks:[{...base,...change}],nextCursor:null}))]){
+   const p=ports();
+   p.list.mockResolvedValueOnce({status:'ready',tasks:[base],nextCursor:null}).mockResolvedValueOnce(data);
+   const result=await allocationClaimWeb(p).load(id,after);
+   expect(result?.view.caseId).toBe(id);
+   expect(result?.returnAfter).toBeUndefined();
+  }
+ });
+ it('fails closed on principal changes even when the optional page is denied',async()=>{
+  for(const key of ['sessionId','actorId','organizationId']){
+   const p=ports();
+   p.list.mockImplementationOnce(async()=>{
+    p.workspace.mockResolvedValueOnce({...workspace,[key]:actionId});
+    return {status:'denied'};
+   });
+   expect(await allocationClaimWeb(p).load(id,after)).toBeNull();
+   expect(p.list).toHaveBeenCalledExactlyOnceWith(workspace.organizationId,after);
+   expect(p.read).toHaveBeenCalledOnce();
+  }
+ });
+ it('does not disclose stale detail after the optional page lookup',async()=>{
+  const p=ports();
+  p.read.mockResolvedValueOnce(view).mockResolvedValueOnce({...view,workerLabel:'変更後'});
+  expect(await allocationClaimWeb(p).load(id,after)).toBeNull();
+ });
+});
+
+it('does not attach a stable list with a different stage for the same case',async()=>{
+ const p=ports();
+ p.list.mockResolvedValue({status:'ready',tasks:[{...base,stage:'confirmed'}],nextCursor:null});
+ const loaded=await allocationClaimWeb(p).load(id,'90000000-0000-4000-8000-000000000001');
+ expect(loaded?.view.stage).toBe('submit');
+ expect(loaded?.returnAfter).toBeUndefined();
+});
+
+it('does not probe the inbox for a different workspace after a decision',async()=>{
+ const p=ports();
+ const web=allocationClaimWeb(p);
+ const original=await web.load(id);
+ expect(original?.pin).toBeTruthy();
+ p.workspace.mockResolvedValue({...workspace,sessionId:'b0000000-0000-4000-8000-000000000009'});
+ expect(await web.readInbox(null,undefined,original!.pin!.workspace)).toBeNull();
+ expect(p.list).not.toHaveBeenCalled();
+});

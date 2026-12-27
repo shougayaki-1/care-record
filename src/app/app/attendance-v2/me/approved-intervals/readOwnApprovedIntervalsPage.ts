@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { canCorrectApprovedDay } from '../../manualRevisionServer';
 import { z } from 'zod';
 import { projectOwnApprovedIntervals } from '@/features/attendance-v2/self-actuals/ownApprovedIntervals';
 import type { SelfVerifiedActualsPorts } from '../actuals/selfVerifiedActualsWeb';
@@ -44,11 +45,15 @@ export async function readOwnApprovedIntervalsPage(raw: unknown, now: Date, port
     } catch { /* Do not show old or inferred intervals when the read fails. */ }
 
     if (!ports.permitted()) return null;
+    const view = projectOwnApprovedIntervals(input, date);
+    const canCorrect = view.state === 'approved' &&
+      await canCorrectApprovedDay(workspace, date, initial.data.modeVersion, view);
+    if (!ports.permitted()) return null;
     const latest = admission.safeParse(await ports.readAdmission(workspace.organizationId, month.period.startDate));
     if (!latest.success || latest.data.month !== month.month || latest.data.modeVersion !== initial.data.modeVersion
       || latest.data.grantVersion !== initial.data.grantVersion || !ports.permitted()
       || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month: month.month, date, view: projectOwnApprovedIntervals(input, date) };
+    return { month: month.month, date, view, canCorrect };
   } catch {
     return null;
   }

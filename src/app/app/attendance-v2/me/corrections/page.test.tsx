@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './page';
@@ -38,4 +40,22 @@ describe('independent correction date entry',()=>{
     m.prepare.mockResolvedValue({view:{workDate:'2026-06-30'}});
     await expect(route('2026-06-30')).rejects.toThrow('synthetic not found');
   });
+});
+
+afterEach(cleanup);
+it('shows a correction link only when the input, selected day and authorized result agree', async () => {
+  m.prepare.mockResolvedValue({view:{workDate:'2026-06-30'}});
+  const page = render(await route('2026-06-30'));
+  const date = screen.getByLabelText(/勤務日（日本時間）/);
+  expect(screen.getByRole('link', { name: /2026-06-30 の勤務の訂正を開く/ })).toBeTruthy();
+  fireEvent.change(date, { target: { value: '' } });
+  expect(screen.queryByRole('link', { name: /勤務の訂正を開く/ })).toBeNull();
+  fireEvent.change(date, { target: { value: '2026-06-29' } });
+  expect(screen.queryByRole('link', { name: /勤務の訂正を開く/ })).toBeNull();
+  expect(m.prepare).toHaveBeenCalledTimes(1);
+  page.rerender(await route('2026-06-29'));
+  expect(screen.queryByRole('link', { name: /勤務の訂正を開く/ })).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('2026-06-29 の訂正を現在確認できません');
+  page.rerender(await route('2026-06-30'));
+  expect(screen.getByRole('link', { name: /2026-06-30 の勤務の訂正を開く/ })).toBeTruthy();
 });

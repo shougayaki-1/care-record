@@ -1,5 +1,7 @@
+import {randomUUID} from 'node:crypto';
+import {AllocationClaimCards} from './AllocationClaimCards';
 import {AppButton,PageBody,PageHeader,PageLayout,PageSection} from '@/components/ui';
-import {Alert,Stack,Typography} from '@/components/ui/mui';
+import {Alert,Box,Stack,Typography} from '@/components/ui/mui';
 import type {AllocationValueLineView,ClaimCard} from '../allocation-value-policy/allocationValueWeb';
 import {ORDINARY_PAYROLL_CANDIDATE_PATH,exactYenText} from './OrdinaryPayrollCandidateScreen';
 const units={visit:'件',distance:'km','actual-cost':'円'};
@@ -15,11 +17,7 @@ export function AllocationValueClaimList({closeCaseId,periodFrom,periodUntil,tas
 }>){
  return <PageLayout><PageBody maxWidth={820}><PageHeader title="確認済み変動項目の個別候補" description="現在の専用権限と保護された変動項目の閲覧適用範囲が一致する案件のみを表示します。"/>
  <Stack spacing={2}><Alert severity="info">{notice}</Alert><Typography variant="body2">対象月：{periodFrom} から {periodUntil} の前日</Typography>
- {tasks.map(t=><PageSection component="section" key={t.claimId}><Stack spacing={1}>
- <Typography component="h2" variant="subtitle1">{t.workDate}：{t.itemLabel}（{t.kind==='expense'?'経費':'賃金・手当'}）</Typography>
- <Typography variant="body2">受付照合番号：{t.claimId}</Typography>
- <AppButton href={path(closeCaseId)+'/'+t.claimId+(currentCursor?'?returnAfter='+encodeURIComponent(currentCursor):'')}>個別の金額候補と根拠を確認</AppButton>
- </Stack></PageSection>)}
+ <AllocationClaimCards key={randomUUID()} tasks={tasks} listPath={path(closeCaseId)} currentCursor={currentCursor}/>
  {nextCursor&&<AppButton href={path(closeCaseId)+'?after='+nextCursor} variant="outlined">次の担当案件</AppButton>}
  <AppButton href={path(closeCaseId)} variant="text">最初の一覧</AppButton><AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+closeCaseId} variant="outlined">通常勤務候補へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
@@ -28,6 +26,7 @@ export function AllocationValueLineScreen({view,returnAfter=null}:Readonly<{view
  return <PageLayout><PageBody maxWidth={820}><PageHeader title="変動項目の原本1件の金額候補"/>
  <Stack spacing={2}><Alert severity="info">{notice}</Alert><PageSection component="section"><Stack spacing={1.5}>
  <Typography component="h2" variant="h6">{view.itemLabel}（{view.kind==='expense'?'経費':'賃金・手当'}）</Typography>
+ <Typography variant="body2">受付照合番号：<Box component="code" sx={{overflowWrap:'anywhere',userSelect:'all'}}>{view.claimId}</Box></Typography>
  <Typography variant="body2">対象日：{view.workDate}／対象月：{view.periodFrom} から {view.periodUntil} の前日</Typography>
  {view.status==='held'?<Alert severity="warning" role="status">{reason[view.reason]}未算定を0円として扱いません。</Alert>:<>
  <Typography>確認済み数量・実費：{view.operand} {units[view.unit]}（原精度）</Typography>

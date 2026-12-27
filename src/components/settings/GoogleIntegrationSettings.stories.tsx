@@ -49,3 +49,12 @@ export const KeyboardConnection: Story = { play: async ({ canvasElement, args })
   await userEvent.keyboard('{Enter}');
   await expect(args.handleConnectCalendar).toHaveBeenCalledOnce();
 } };
+
+export const UpdatingExportFolder: Story = {
+  args: { googleFolderId: 'synthetic-folder', connecting: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('button', { name: '連携を解除' })).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: 'フォルダを再作成/修復' })).toBeDisabled();
+  },
+};

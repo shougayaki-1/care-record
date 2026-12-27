@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createRecordMenuGuard, RecordMenuGuardContext } from "@/context/RecordMenuGuard";
+import RecordMenuLink from "@/components/layout/RecordMenuLink";
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -199,4 +201,25 @@ it('keeps a visible warning for an unverified draft without losing the new input
   expect(state.loadDraft).toHaveBeenCalledOnce();
   expect(state.save).not.toHaveBeenCalled();
   expect(state.confirm).not.toHaveBeenCalled();
+});
+
+it('lets a worker return to the input from a menu exit without saving or losing the edited values', async () => {
+  const guard = createRecordMenuGuard();
+  render(<RecordMenuGuardContext.Provider value={guard}>
+    <RecordMenuLink href="/app/history">自分の履歴</RecordMenuLink>
+    <RecordPage />
+  </RecordMenuGuardContext.Provider>);
+  const note = await screen.findByLabelText('支援メモ') as HTMLInputElement;
+  fireEvent.change(note, { target: { value: '合成入力を保持' } });
+  const status = screen.getByText('最新の入力内容はまだ保存されていません。').closest('[role="status"]');
+  expect(status).toBeTruthy();
+  const link = screen.getByRole('link', { name: '自分の履歴' });
+  expect(fireEvent.click(link)).toBe(false);
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: '入力に戻る' }));
+  await waitFor(() => expect(document.activeElement).toBe(status));
+  expect(note.value).toBe('合成入力を保持');
+  expect(state.save).not.toHaveBeenCalled();
+  expect(state.router.push).not.toHaveBeenCalled();
+  expect(state.router.back).not.toHaveBeenCalled();
 });

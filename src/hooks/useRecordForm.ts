@@ -1,5 +1,6 @@
 'use client';
 
+import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
 import { recordEntryId, returnToRecordEntry } from './recordForm/recordSwitchHistory';
 import { readActionResult } from '@/utils/actionResult';
 
@@ -203,6 +204,11 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const paramReportId = searchParams.get('reportId');
   const shiftId = searchParams.get('shiftId');
   const segmentId = searchParams.get('segmentId');
+  // Only a new shift entry may return to management. Existing reports retain
+  // their independent approval/readback destinations. Never accept a return URL.
+  const shiftQuery = shiftId && searchParams.getAll('shiftId').length === 1 && !searchParams.has('reportId')
+    && currentOrg?.effectivePermissions.shifts?.view === 'all' ? shiftReturnQuery(searchParams) : undefined;
+
   const parts = searchParams.getAll('part');
   const requestedPart = parts.length > 1 ? '' : parts[0] ?? null;
   const incomingDraftKey = searchParams.get('draftKey');
@@ -379,6 +385,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     shiftDispatch({ type: 'RESET', selectedSegmentId: segmentId });
   }, [paramReportId, segmentId]);
   const { loading, readyLoad, loadError, retryLoad, retryTransitionLoad } = useRecordInitialization({
+    shiftQuery,
     recordScopeKey, currentOrg, wsLoading, userId, clientId, paramReportId, shiftId, requestedPart,
     segmentId, draftKey, uiLoading, contentVersionRef, applyForm, applyUi, applyShift,
     reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
@@ -473,6 +480,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     restore: restoreAutosave,
   });
   const { handleSegmentChange } = useRecordSegmentSwitch({
+    shiftQuery,
     userId, organizationId: currentOrg?.id, clientId: clientId as string, shiftId,
     segmentId: selectedSegmentId, draftKey, currentReportId, shiftSegments, isDirty,
     loading: loading || loadError != null || transitionBlocked,
@@ -531,10 +539,39 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     retryImages();
   }, [imageUploadReview, imagesLoading, isRunning, retryImages]);
 
+  // A new draft is reopened at its canonical report URL for e.g. image attachments.
+  // Keep its origin only in this mounted form, never in a report URL or storage.
+  const [savedShift, setSavedShift] = useState<{
+    scope: string; source: string; reportId: string; shiftId: string; segmentId: string | null; query: string;
+  } | null>(null);
+  const onNewDraftSaved = (reportId: string) => {
+    if (!shiftQuery || !shiftId || !userId || !currentOrg || currentReportId) return;
+    setSavedShift({ scope: transitionScope, source: recordScopeKey, reportId, shiftId, segmentId: selectedSegmentId, query: shiftQuery });
+  };
+  let returnQuery = shiftQuery;
+  if (savedShift) {
+    const source = savedShift.source === recordScopeKey && shiftQuery === savedShift.query;
+    const destination = paramReportId === savedShift.reportId && searchParams.getAll('reportId').length === 1
+      && searchParams.getAll('draftKey').length === 1
+      && (!searchParams.has('shiftId') || (searchParams.getAll('shiftId').length === 1 && shiftId === savedShift.shiftId));
+    const matchesRead = readyLoad?.scope === recordScopeKey && readyLoad.reportId === savedShift.reportId
+      && currentReportId === savedShift.reportId && currentStatus === 'draft'
+      && readyLoad.shiftId === savedShift.shiftId && selectedSegmentId === savedShift.segmentId;
+    if (savedShift.scope !== transitionScope || wsLoading || currentOrg?.effectivePermissions.shifts?.view !== 'all'
+        || loadError || transitionBlocked || (!source && (!destination || (!loading && !matchesRead)))) {
+      setSavedShift(null);
+    } else if (destination && !loading && matchesRead) {
+      returnQuery = savedShift.query;
+    }
+  }
+
   const {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
+    recordScopeKey, autosaveAcknowledged: autosaveState === 'saved', formVisible: !loading && loadError == null && !transitionBlocked,
+    shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : undefined,
+    onNewDraftSaved,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
@@ -579,7 +616,8 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
       const returning = previous?.scope === scope && previous.part === part && previous.reportId === reportId
         && previous.destinationKey === draftKey && previous.key !== draftKey;
       const key = returning ? previous.key : crypto.randomUUID();
-      const path = monthPartPath({ clientId, shiftId: monthShiftId, part, reportId, draftKey: key });
+      const destination = monthPartPath({ clientId, shiftId: monthShiftId, part, reportId, draftKey: key });
+      const path = !reportId && shiftQuery ? destination + '&' + shiftQuery : destination;
       // Keep this record intact until the new URL owns the form and its initialization.
       // Back must still find the preserved draft if the destination reloads
       // and the in-memory pairing below is lost.
