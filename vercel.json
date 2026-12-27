@@ -65,6 +65,7 @@
       "codex/issue-290-actuals-visit-entry": false,
       "codex/issue-292-nonwork-readback": false,
       "codex/issue-289-visit-reconfirm": false,
+      "codex/issue-291-manual-correction-delta": false,
       "codex/issue-299-leave-carryover": false,
       "dots/integrate-ui-audit-wave3-20261226": false,
       "codex/issue-314-candidate-replay": false,

@@ -138,6 +138,7 @@ describe('manual form error navigation', () => {
 
   it('focuses the particular error at the end of 32 intervals and preserves all values', () => {
     render(<ManualWorkIntervalForm {...screenProps} submitAction={vi.fn()} amendment={{
+      previousApprovedSeconds: null,
       initialRows: Array.from({ length: 32 }, (_, index) => ({
         kind: 'work' as const, from: `09:${String(index).padStart(2, '0')}`,
         until: index === 31 ? '' : `09:${String(index + 1).padStart(2, '0')}`,
@@ -154,6 +155,7 @@ describe('manual form error navigation', () => {
   it('identifies an invalid correction reason without changing the submission contract', () => {
     const submit = vi.fn().mockResolvedValue('submitted');
     render(<ManualWorkIntervalForm {...screenProps} submitAction={vi.fn()} amendment={{
+      previousApprovedSeconds: null,
       initialRows: [{ kind: 'work', from: '09:00', until: '12:10' }], submit,
     }} />);
     const reason = screen.getByLabelText(/訂正理由/);

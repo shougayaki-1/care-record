@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualCorrectionPanel } from './ManualCorrectionPanel';
 import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
@@ -18,7 +18,7 @@ function show(action: CorrectionAction) {
   return render(<ManualCorrectionPanel view={view} action={action} href={href} back={back} backLabel="対象日の審査一覧へ" />);
 }
 function expectNoSnapshot() {
-  for (const detail of [/合成職員/, /合成理由/, /勤務日（日本時間）/, /直近承認版の実働/, /訂正後の実働/, /訂正の承認待ち/, /09:00:00/, /操作前の表示です/]) {
+  for (const detail of [/合成職員/, /合成理由/, /勤務日（日本時間）/, /直近承認版の実働/, /直近承認版との差/, /差し戻された申請の実働/, /訂正後の実働/, /訂正の承認待ち/, /09:00:00/, /操作前の表示です/]) {
     expect(screen.queryByText(detail)).toBeNull();
   }
 }
@@ -40,6 +40,55 @@ it.each(['changed', 'held', 'unknown'] as const)('hides the previous submission 
   expectNoSnapshot();
   expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readback);
   expect(action).toHaveBeenCalledTimes(1);
+});
+
+describe('manual correction comparison', () => {
+  it.each([
+    [7200, '直近承認版との差：1時間0分減少'],
+    [3599, '直近承認版との差：0時間0分1秒増加'],
+    [3600, '実働合計に増減はありません。勤務・休憩の区間も確認してください。'],
+    [null, '直近承認版の実働：承認済みの値なし'],
+  ] as const)('compares the proposed hour to %s approved seconds without changing the proposal', (previous, text) => {
+    const action = vi.fn<CorrectionAction>();
+    render(<ManualCorrectionPanel view={{ ...view, previousApprovedSeconds: previous }} action={action} href={href} back={back} />);
+    fireEvent.click(screen.getByRole('button', { name: '承認を確認' }));
+    expect(screen.getByText('訂正後の実働（未承認）：1時間0分')).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+    if (previous === null) expect(screen.queryByText(/直近承認版との差|増減/)).toBeNull();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it('recalculates only the edited work intervals in the confirmation, excluding breaks and retaining seconds', () => {
+    const action = vi.fn<CorrectionAction>();
+    render(<ManualCorrectionPanel view={{ ...view, state: 'remanded', workerLabel: null, canSubmit: true, canReview: false,
+      rows: [
+        { kind: 'work', from: '22:00:00', until: '22:30:00' },
+        { kind: 'break', from: '22:30:00', until: '23:00:00' },
+        { kind: 'work', from: '23:00:00', until: '23:30:00' },
+      ],
+    }} action={action} href={href} back={back} />);
+    expect(screen.getByText('差し戻された申請の実働（未承認）：1時間0分')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/3：勤務の終了/), { target: { value: '23:59:59' } });
+    fireEvent.change(screen.getByRole('textbox', { name: '訂正理由' }), { target: { value: '勤務終了時刻の訂正' } });
+    fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('今回入力した実働（提出前）：1時間29分59秒')).toBeTruthy();
+    expect(dialog.getByText('直近承認版の実働：2時間0分')).toBeTruthy();
+    expect(dialog.getByText('直近承認版との差：0時間30分1秒減少')).toBeTruthy();
+    expect(dialog.queryByText(/差し戻された申請/)).toBeNull();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it.each(['approved', 'remanded', 'withdrawn'] as const)('shows the authorized reviewer readback for %s without another decision', state => {
+    render(<ManualCorrectionPanel view={{ ...view, state, canReview: false,
+      previousApprovedSeconds: state === 'approved' ? 3600 : 7200,
+      proposedSeconds: state === 'remanded' ? 3600 : null,
+    }} action={vi.fn()} href={href} back={back} />);
+    if (state === 'withdrawn') expect(screen.queryByText(/09:00:00/)).toBeNull();
+    else expect(screen.getByText('勤務：09:00:00 ～ 10:00:00')).toBeTruthy();
+    if (state !== 'remanded') expect(screen.queryByText(/直近承認版との差|未承認/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /承認を確認|差し戻しを確認|取下げを確認/ })).toBeNull();
+  });
 });
 
 describe('correction reviewer outcome', () => {
@@ -102,6 +151,8 @@ it('hides the own-day link while withdrawing and restores it after the reply', a
     action={action} href={'/app/attendance-v2/me/manual/' + workDate + '/revision'}
     back={'/app/attendance-v2/me/corrections?workDate=' + workDate} returnHref={returnHref} />);
   expect(link()?.getAttribute('href')).toBe(returnHref);
+  expect(screen.getByText('勤務：09:00:00 ～ 10:00:00')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /承認を確認|差し戻しを確認/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
   fireEvent.change(screen.getByRole('textbox', { name: '取下げ理由' }), { target: { value: '入力を見直します' } });
   fireEvent.click(screen.getByRole('button', { name: 'この訂正申請を取り下げる' }));

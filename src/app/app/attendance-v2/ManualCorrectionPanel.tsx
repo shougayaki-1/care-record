@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
-import { reviewWorkedDuration, validManualReviewReason } from './initial-reviews/reviewPresentation';
+import { ManualCorrectionTotals } from './ManualCorrectionTotals';
+import { validManualReviewReason } from './initial-reviews/reviewPresentation';
 import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
 
 type Status = CorrectionOutcome | 'sending';
@@ -55,6 +56,12 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
   }
   const warning = outcome === 'unknown' || outcome === 'changed' || outcome === 'held';
   const hideSnapshot = amendmentStarted || warning || outcome === 'sending';
+  // The dedicated reviewer read returns the latest approved intervals after approval,
+  // and the submitted intervals after remand. A withdrawal can instead return the original day.
+  const reviewed = view.workerLabel !== null && !view.heldForReseal && (
+    (view.state === 'approved' && view.previousApprovedSeconds !== null) ||
+    (view.state === 'remanded' && view.proposedSeconds !== null)
+  );
   return <PageLayout><InnerPageHeader title={view.workerLabel ? '勤務の訂正を審査' : '自分の勤務を訂正'} titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       {!hideSnapshot && <>
@@ -63,8 +70,8 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
         <SectionCard><Stack spacing={1}>
           {outcome && <Typography color="text.secondary" variant="body2">操作前の表示です。現在の承認状態は再読して確認してください。</Typography>}
           <Typography component="h2" variant="subtitle1">{decisions[view.state]}</Typography>
-          <Typography>直近承認版の実働：{view.previousApprovedSeconds === null ? '承認済みの値なし' : reviewWorkedDuration(view.previousApprovedSeconds)}</Typography>
-          {view.proposedSeconds !== null && <Typography>訂正後の実働（未承認）：{reviewWorkedDuration(view.proposedSeconds)}</Typography>}
+          <ManualCorrectionTotals previous={view.previousApprovedSeconds} stage={view.state}
+            proposed={view.proposedSeconds} />
           {view.reason !== null && <Typography sx={{ overflowWrap: 'anywhere' }}>{view.state === 'remanded' ? '差し戻し理由' : '理由'}：{view.reason}</Typography>}
           <Typography variant="body2">承認・締め・給与確定は別です。以前の承認・締めの記録は削除しません。</Typography>
         </Stack></SectionCard>
@@ -74,12 +81,17 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
         role={warning ? 'alert' : 'status'}>{outcome === 'sending' ? '確認結果を記録中です。' : copy[outcome]}</Alert> : <>
         {view.canSubmit && (
           <ManualWorkIntervalForm workDate={view.workDate} readbackHref={href}
-            submitAction={async () => 'held'} amendment={{ initialRows: view.rows, submit: send }} />
+            submitAction={async () => 'held'} amendment={{
+              initialRows: view.rows, previousApprovedSeconds: view.previousApprovedSeconds, submit: send,
+            }} />
         )}
-        {view.canReview && <SectionCard><Stack spacing={1}>
-          <Typography component="h2" variant="subtitle1">提出された勤務・休憩（日本時間）</Typography>
+        {(view.canReview || view.canWithdraw || reviewed) && <SectionCard><Stack spacing={1}>
+          <Typography component="h2" variant="subtitle1">
+            {view.state === 'approved' ? '承認済みの勤務・休憩（日本時間）'
+              : view.state === 'remanded' ? '差し戻した勤務・休憩（日本時間）' : '提出された勤務・休憩（日本時間）'}
+          </Typography>
           <Box component="ol" sx={{ m: 0, pl: 3 }}>{view.rows.map((r, i) => <li key={i}>{r.kind === 'work' ? '勤務' : '休憩'}：{r.from} ～ {r.until}</li>)}</Box>
-          {!selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {view.canReview && !selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <AppButton type="button" onClick={() => setSelected('approve')}>承認を確認</AppButton>
             <AppButton type="button" onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
           </Stack>}

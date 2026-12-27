@@ -7,6 +7,7 @@ import {
   checkManualClockIntervals, maxManualDayIntervals, type ManualClockInterval, type ManualIntervalIssue,
   type ManualIntervalKind,
 } from './manualIntervalInput';
+import { ManualCorrectionTotals } from '../../ManualCorrectionTotals';
 import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from '../../initial-reviews/reviewPresentation';
 
 export type ManualOwnEntryCommand = Readonly<{
@@ -73,7 +74,8 @@ function CurrentOutcome({ outcome, readbackHref }: Readonly<{ outcome: EntryResu
 
 export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, amendment, returnHref }: Readonly<{
   workDate: string; readbackHref: string; submitAction: SubmitManualOwnEntry; returnHref?: string;
-  amendment?: { initialRows: readonly ManualClockInterval[]; submit: (input: ManualOwnEntryCommand, reason: string) => Promise<ManualOwnEntryOutcome> };
+  amendment?: { initialRows: readonly ManualClockInterval[]; previousApprovedSeconds: number | null;
+    submit: (input: ManualOwnEntryCommand, reason: string) => Promise<ManualOwnEntryOutcome> };
 }>) {
   const [rows, setRows] = useState<Row[]>(() => amendment ? amendment.initialRows.map((row, key) => ({ ...row, key })) : [unentered]);
   const [reason, setReason] = useState('');
@@ -241,6 +243,9 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
           </>}>
           <Stack spacing={1}>
             <WorkDay day={workDate} />
+            {amendment && 'intervals' in result && <ManualCorrectionTotals stage="preview"
+              previous={amendment.previousApprovedSeconds}
+              proposed={result.intervals.reduce((sum, row) => row.kind === 'work' ? sum + (row.endSecond - row.startSecond) : sum, 0)} />}
             <Box component="ol" sx={{ m: 0, pl: 3 }}>
               {rows.map(row => <Typography component="li" key={row.key}>
                 {captions[row.kind]}：{row.from} ～ {row.until}
