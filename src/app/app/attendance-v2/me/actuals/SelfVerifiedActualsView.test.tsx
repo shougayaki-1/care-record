@@ -64,7 +64,7 @@ describe('verified actuals day links', () => {
     expect(screen.getByText(/承認待ち、過去の承認版/)).toBeTruthy();
   });
 
-  it('opens only the admitted pending or remanded days without inferring other statuses', () => {
+  it('groups only observed review states and reclassifies dates on refresh', () => {
     const selectedDate = dateAt(4);
     const admitted = (rows: SelfVerifiedDay[]) => parseSelfVerifiedActuals({
       status: 'available', month: month.month, asOf: dateAt(15), selectedDate, days: rows,
@@ -80,10 +80,18 @@ describe('verified actuals day links', () => {
       expect(link.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2026-12&date=' + dateAt(n));
       expect(link.getAttribute('aria-current')).toBe(n === 4 ? 'true' : null);
     }
+    const conflicts = within(screen.getByRole('navigation', { name: '勤務・非勤務の根拠が一致しない日' }));
+    expect(conflicts.getAllByRole('link').map(link => link.textContent)).toEqual(['6日']);
+    expect(conflicts.getByRole('link').getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-06');
+    const rechecks = () => within(screen.getByRole('navigation', { name: '実働の根拠の再確認が必要な日' }));
+    expect(rechecks().getAllByRole('link').map(link => link.textContent)).toEqual(['11日']);
     const updated = selectedDays.map(day => day.state === 'pending' || day.state === 'remanded'
       ? { date: day.date, state: 'unknown' as const, reason: 'recheck-required' as const } : day);
     rerender(<SelfVerifiedActualsView month={month} result={admitted(updated)} />);
     expect(screen.queryByRole('navigation', { name: /の勤務日$/ })).toBeNull();
+    expect(rechecks().getAllByRole('link').map(link => link.textContent)).toEqual(['3日', '4日', '11日']);
+    expect(rechecks().getByRole('link', { current: true }).textContent).toBe('4日');
+    expect(screen.queryByRole('link', { name: /訂正/ })).toBeNull();
     expect(dayList().getAllByRole('link')).toHaveLength(31);
   });
 

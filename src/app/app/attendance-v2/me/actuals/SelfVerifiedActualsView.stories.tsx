@@ -72,3 +72,22 @@ export const VisitSourceDays: Story = {
     await expect(screen.queryByRole('link', { name: /訪問勤務申告/ })).not.toBeInTheDocument();
   },
 };
+
+export const EvidenceReview: Story = {
+  name: '根拠の不一致と再確認が必要な日を区別',
+  args: { month, result: parseSelfVerifiedActuals({
+    status: 'available', month: month.month, asOf: selectedDate, selectedDate, days: [
+      ...result.days.slice(0, 27),
+      { date: '2028-02-28', state: 'unknown', reason: 'evidence-conflict' },
+      { date: selectedDate, state: 'unknown', reason: 'recheck-required', previousApprovedSeconds: 7200 },
+    ],
+  }, { month: month.month, ...month.period, selectedDate })! },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    const conflicts = within(screen.getByRole('navigation', { name: '勤務・非勤務の根拠が一致しない日' }));
+    await expect(conflicts.getByRole('link')).toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-28');
+    const rechecks = within(screen.getByRole('navigation', { name: '実働の根拠の再確認が必要な日' }));
+    await expect(rechecks.getByRole('link')).toHaveAttribute('aria-current', 'true');
+    await expect(screen.queryByRole('link', { name: /訂正/ })).toBeNull();
+  },
+};

@@ -41,8 +41,12 @@ export function SelfVerifiedActualsView({
   const visitDays = result.days.filter(day => day.state === 'unknown' && day.reason === 'visit-only');
   const comparisonPath = (date: string) => `/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${date}`;
   const reviewGroups = [
-    { label: '差戻し', days: result.days.filter(day => day.state === 'remanded') },
-    { label: '承認待ち', days: result.days.filter(day => day.state === 'pending') },
+    { label: '差戻し', group: '差戻しの勤務日', days: result.days.filter(day => day.state === 'remanded') },
+    { label: '承認待ち', group: '承認待ちの勤務日', days: result.days.filter(day => day.state === 'pending') },
+    { label: '勤務・非勤務の根拠が不一致', group: '勤務・非勤務の根拠が一致しない日',
+      days: result.days.filter(day => day.state === 'unknown' && day.reason === 'evidence-conflict') },
+    { label: '実働の根拠を再確認', group: '実働の根拠の再確認が必要な日',
+      days: result.days.filter(day => day.state === 'unknown' && day.reason === 'recheck-required') },
   ];
   return (
     <PageLayout>
@@ -75,8 +79,8 @@ export function SelfVerifiedActualsView({
               <Typography color="text.secondary">
                 承認待ち、過去の承認版、提供記録だけの時間は足していません。この表示は月締めや給与の確定ではありません。
               </Typography>
-              {reviewGroups.map(({ label, days }) => days.length > 0 && (
-                <Stack component="nav" aria-label={`${label}の勤務日`} key={label} spacing={0.5}>
+              {reviewGroups.map(({ label, group, days }) => days.length > 0 && (
+                <Stack component="nav" aria-label={group} key={label} spacing={0.5}>
                   <Typography component="h3" variant="subtitle2">{label}（{days.length}日）</Typography>
                   <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                     {days.map(({ date }) => (
