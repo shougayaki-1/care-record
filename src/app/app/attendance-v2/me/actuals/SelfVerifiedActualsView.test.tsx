@@ -238,3 +238,16 @@ it.each([[1, [2]], [5, [4, 6]], [31, [30]], [null, []]] as const)(
     expect(document.getElementById('verified-actuals-selected-title')?.textContent).toContain(selectedDate);
   },
 );
+
+it('skips other unknown reasons and keeps the selected month without wrapping', () => {
+  const view = (day: number) => <SelfVerifiedActualsView month={month} result={{ ...result, selectedDate: dateAt(day) }} />;
+  const { rerender } = render(view(12));
+  const navigation = () => within(screen.getByRole('navigation', { name: '同じ理由で未確認の日の内訳' }));
+  expect(navigation().getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(
+    [10, 13].map(day => `/app/attendance-v2/me/actuals?month=2026-12&date=${dateAt(day)}#verified-actuals-selected-title`),
+  );
+  rerender(view(15));
+  expect(navigation().getByRole('link').getAttribute('aria-label')).toBe('前の同じ理由で未確認の日（2026-12-14）の内訳');
+  rerender(view(11));
+  expect(screen.queryByRole('navigation', { name: '同じ理由で未確認の日の内訳' })).toBeNull();
+});

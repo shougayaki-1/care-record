@@ -111,3 +111,14 @@ export const UnconfirmedBetweenRuns: Story = {
     await expect(screen.queryByRole('link', { name: /訂正する/ })).toBeNull();
   },
 };
+
+export const PreviousRemand: Story = {
+  name: '承認待ちを飛ばして前の差戻し日へ',
+  args: { month, result: { ...result, days: result.days.map(day =>
+    day.date === '2028-02-27' ? { date: day.date, state: 'remanded' } : day) } },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    await expect(screen.getByRole('link', { name: '前の差戻しの日（2028-02-27）の内訳' }))
+      .toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-27#verified-actuals-selected-title');
+  },
+};

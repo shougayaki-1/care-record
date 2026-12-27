@@ -36,6 +36,35 @@ function status(day: SelfVerifiedDay): string {
   }
 }
 
+function SameStatusNavigation({ days, selected }: { days: readonly SelfVerifiedDay[]; selected: SelfVerifiedDay }) {
+  if (selected.state !== 'pending' && selected.state !== 'remanded' && selected.state !== 'unknown') return null;
+  const matches = days.filter(day => selected.state === 'unknown'
+    ? day.state === 'unknown' && day.reason === selected.reason
+    : day.state === selected.state);
+  if (matches.length < 2) return null;
+  const index = matches.indexOf(selected);
+  const label = selected.state === 'pending' ? '承認待ち' : selected.state === 'remanded' ? '差戻し' : '同じ理由で未確認';
+  return (
+    <Stack component="nav" aria-label={`${label}の日の内訳`} spacing={0.5}>
+      <Typography component="h3" variant="subtitle2">{label}の日（対象月 {index + 1} / {matches.length} 件）</Typography>
+      <Stack direction="row" useFlexGap spacing={1} flexWrap="wrap">
+        {[-1, 1].map(offset => {
+          const day = matches[index + offset];
+          if (!day) return null;
+          const direction = offset < 0 ? '前' : '次';
+          return (
+            <AppButton key={day.date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+              href={dayPath(day.date.slice(0, 7), day.date)}
+              aria-label={`${direction}の${label}の日（${day.date}）の内訳`}>
+              {direction}の該当日（{Number(day.date.slice(8))}日）
+            </AppButton>
+          );
+        })}
+      </Stack>
+    </Stack>
+  );
+}
+
 function RunBoundaryNavigation({ result, month }: { result: SelfVerifiedActuals; month: string }) {
   // Use the same admitted, ordered JST month as the observation. A day between
   // two runs is a single destination, never evidence of rest or of a violation.
@@ -173,6 +202,7 @@ export function SelfVerifiedActualsView({
                     );
                   })}
                 </Stack>
+                <SameStatusNavigation days={result.days} selected={selected} />
                 {correctionDate === selected.date && (selected.state === 'remanded' || selected.state === 'pending') && (
                   <AppButton variant="outlined" href={`/app/attendance-v2/me/manual/${selected.date}/revision`}
                     sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
