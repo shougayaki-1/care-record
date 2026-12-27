@@ -16,6 +16,7 @@ declare
   cutoff timestamptz;
   approval private.attendance_v2_manual_revision_events%rowtype;
   intermediate private.attendance_v2_manual_revision_events%rowtype;
+  tail_event private.attendance_v2_manual_revision_events%rowtype;
   side text;
   field_name text;
 begin
@@ -49,6 +50,13 @@ begin
       or private.attendance_v2_manual_resubmission_matches(
         jsonb_set(changed,'{previous,approvedRevision}',to_jsonb(intermediate.version)),c.binding_version,cutoff)
     then raise exception 'the interrupted chain did not require the exact pair of approvals'; end if;
+    select x.* into strict tail_event from private.attendance_v2_manual_revision_events x
+      where x.initial_revision=approval.initial_revision order by x.version desc limit 1;
+    if tail_event.version>approval.version and (tail_event.action<>'withdraw'
+      or private.attendance_v2_manual_resubmission_matches(changed,c.binding_version,tail_event.recorded_at-interval '1 microsecond')
+      or private.attendance_v2_manual_resubmission_matches(
+        jsonb_set(changed,'{current,sourceRevision}',to_jsonb(tail_event.previous_version)),c.binding_version,cutoff))
+    then raise exception 'post-approval withdrawal was skipped or adopted as worked time'; end if;
   elsif private.attendance_v2_manual_resubmission_matches(changed,c.binding_version,cutoff) then
     raise exception 'a direct approval was mistaken for a resubmission';
   end if;

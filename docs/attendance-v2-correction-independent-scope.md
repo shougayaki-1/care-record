@@ -41,13 +41,23 @@ initial decision. Every intervening draft needs its own withdrawal by the
 worker or remand by an independent reviewer. Check the original intervals,
 order, policy and dedicated protected grants at each operation. A withdrawn
 or returned value never contributes seconds. Keep a pending draft, missing
-link, changed binding, intervening approval or newer event on hold.
+link, changed binding or intervening approval on hold.
+
+Migration 635 aligns the last effective approval with the approved-day
+reader after the worker withdraws a further draft. Before using that
+approval, verify every newer submit/withdraw pair from the ledger tip,
+including its original cutoff, grants, policy, links and intervals.
+An outstanding draft or further remand still prevents this path.
 
 Repeat the 520 regression on both a direct correction and the sequence
 submit, withdraw, submit, remand, submit, approve. On the second sequence
 the script also checks the cutoff just before approval, a different binding,
 the returned draft, and attempts to substitute the intermediate decision for
-either actual approval. Run before the next correction on that day.
+either actual approval. For a second correction, try two further
+submit/withdraw pairs after approval and before reopening. The request
+stays held while pending. After withdrawal, the regression also verifies
+the final withdrawal cutoff and rejects the withdrawn intervals as the
+approved source. Run before the next correction on that day.
 
 ## Protected native prior/current regression
 
