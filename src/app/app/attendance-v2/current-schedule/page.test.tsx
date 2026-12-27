@@ -67,7 +67,7 @@ it('shows overlapping plans and cancellations with the same-day return links and
     status: 'visible-current-plan', month: june, segments: [
       { status: 'current-plan', startAt: '2026-06-02T11:00:00.000000Z', endAt: '2026-06-02T15:00:00.000000Z' },
       { status: 'current-plan', startAt: '2026-06-02T14:00:00.000000Z', endAt: '2026-06-02T15:00:00.000001Z' },
-      { status: 'cancelled', startAt: '2026-06-03T09:00:00.000000Z', endAt: '2026-06-03T11:00:00.000000Z' },
+      { status: 'cancelled', startAt: '2026-06-03T09:00:01.000000Z', endAt: '2026-06-03T11:00:00.000000Z' },
       { status: 'current-plan', startAt: '2026-06-03T15:00:00.000000Z', endAt: '2026-06-03T16:00:00.000000Z' },
     ],
   });
@@ -76,6 +76,9 @@ it('shows overlapping plans and cancellations with the same-day return links and
   expect(schedule).not.toContain('2026-06-03T15:00');
   expect(schedule).toContain('2026-06-02T15:00:00.000001Z');
   expect(schedule).toContain('2026-06-03T09:00');
+  expect(schedule).toContain('00:00:00.000001</time>');
+  expect(schedule).toContain('18:00:01</time>');
+  expect(schedule).toContain('20:00</time>');
   expect(schedule).toContain('取消済み');
   expect(schedule).toContain('href="/app/attendance-v2/me/confirmed-schedule?month=2026-06&amp;date=2026-06-03#schedule-2026-06-03"');
   expect(schedule).toContain('href="/app/attendance-v2/me/actuals?month=2026-06&amp;date=2026-06-03"');

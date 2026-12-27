@@ -7,6 +7,16 @@ import type { OwnCurrentScheduleWindow } from './ownCurrentSchedule';
 const time = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
+// UTC and JST share the seconds field. Keep the exact RPC fraction because
+// Date alone would make a shift ending just after midnight look like it ended at midnight.
+function labelTimestamp(utc: string) {
+  const minute = time.format(new Date(utc));
+  const seconds = utc.slice(17, 19);
+  const fraction = utc.slice(20, 26).replace(/0+$/, '');
+  if (fraction) return `${minute}:${seconds}.${fraction}`;
+  return seconds === '00' ? minute : `${minute}:${seconds}`;
+}
+
 const calendarDay = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', weekday: 'short',
 });
@@ -29,8 +39,8 @@ function ShiftGroup({ title, cancelled, days, hideLinks }: Readonly<{
             <Stack component="ul" spacing={0.5} sx={{ my: 0, pl: 2.5, minWidth: 0 }}>
               {day.segments.map((segment, index) => (
                 <Typography component="li" key={index} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                  <time dateTime={segment.startAt}>{time.format(new Date(segment.startAt))}</time>
-                  〜<time dateTime={segment.endAt}>{time.format(new Date(segment.endAt))}</time>（日本時間）
+                  <time dateTime={segment.startAt}>{labelTimestamp(segment.startAt)}</time>
+                  〜<time dateTime={segment.endAt}>{labelTimestamp(segment.endAt)}</time>（日本時間）
                 </Typography>
               ))}
             </Stack>
