@@ -109,7 +109,11 @@ export const InsertBreak: Story = {
     await waitFor(() => expect(preview.getByText('直近承認版との差：1時間0分減少')).toBeVisible());
     await expect(preview.getByText('勤務：18:00:00 ～ 20:00:00')).toBeVisible();
     await expect(preview.getByText('休憩：18:30:00 ～ 19:30:00')).toBeVisible();
+    await expect(preview.getByText('休憩区間の合計：1時間0分')).toBeVisible();
     await expect(preview.getByRole('button', { name: '未承認として提出' })).toBeDisabled();
+    await userEvent.click(preview.getByRole('button', { name: '区間2の入力に戻る' }));
+    await waitFor(() => expect(screen.getByLabelText(/2：休憩の開始/)).toHaveFocus());
+    await expect(screen.getByRole('textbox', { name: '訂正理由' })).toHaveValue('休憩の記載漏れ');
     await expect(args.action).not.toHaveBeenCalled();
   },
 };

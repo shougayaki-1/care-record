@@ -9,7 +9,8 @@ import {
 } from './manualIntervalInput';
 import { CorrectionBreakDialog } from './CorrectionBreakDialog';
 import { ManualCorrectionTotals } from '../../ManualCorrectionTotals';
-import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from '../../initial-reviews/reviewPresentation';
+import { SubmittedIntervals } from '../../initial-reviews/SubmittedIntervals';
+import { REVIEW_REASON_MAX_CODE_POINTS, reviewWorkedDuration, validManualReviewReason } from '../../initial-reviews/reviewPresentation';
 
 export type ManualOwnEntryCommand = Readonly<{
   requestId: string;
@@ -99,6 +100,9 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
   }, [focusTarget]);
   const focus = (id: string) => setFocusTarget({ id });
   const result = checkManualClockIntervals(workDate, rows);
+  const workedSeconds = verify && 'intervals' in result
+    ? result.intervals.reduce((sum, row) => row.kind === 'work' ? sum + (row.endSecond - row.startSecond) : sum, 0)
+    : null;
   const issue = 'issue' in result ? result : null;
   const alertIndex = issue?.index ?? (issue?.issue === 'boundary-kind' ? rows[0]?.kind !== 'work' ? 0 : rows.length - 1 : undefined);
   const intervalAlert = triedPreview && issue ? (
@@ -265,9 +269,9 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
           </>}>
           <Stack spacing={1}>
             <WorkDay day={workDate} />
-            {amendment && 'intervals' in result && <ManualCorrectionTotals stage="preview"
-              previous={amendment.previousApprovedSeconds}
-              proposed={result.intervals.reduce((sum, row) => row.kind === 'work' ? sum + (row.endSecond - row.startSecond) : sum, 0)} />}
+            {workedSeconds !== null && (amendment
+              ? <ManualCorrectionTotals stage="preview" previous={amendment.previousApprovedSeconds} proposed={workedSeconds} />
+              : <Typography>今回入力した実働（提出前）：{reviewWorkedDuration(workedSeconds)}</Typography>)}
             {amendment && <>
               <Typography component="p" variant="subtitle2">訂正画面を開いた時の区間（承認版とは限りません）</Typography>
               <Box component="ol" aria-label="入力前の区間" sx={{ m: 0, pl: 3 }}>
@@ -277,11 +281,11 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
               </Box>
               <Typography component="p" variant="subtitle2">今回提出する区間</Typography>
             </>}
-            <Box component="ol" sx={{ m: 0, pl: 3 }}>
-              {rows.map(row => <Typography component="li" key={row.key}>
-                {captions[row.kind]}：{row.from} ～ {row.until}
-              </Typography>)}
-            </Box>
+            <SubmittedIntervals record={{ workDate, intervals: rows }} onEdit={index => {
+              setComplete(false);
+              setVerify(false);
+              focus(fieldId(rows[index].key, 'from'));
+            }} />
             {amendment && <Typography>訂正理由：{reason.trim()}</Typography>}
             <Typography>提出しても、承認済みの勤怠と給与は変わりません。</Typography>
             {!hasBreak && <Typography>休憩は入力されていません。休憩を取った場合は入力に戻ってください。</Typography>}

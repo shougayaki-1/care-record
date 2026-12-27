@@ -104,7 +104,13 @@ describe('first manual day view', () => {
     time('3：勤務の終了', '17:00');
     const confirm = dialog();
     expect(confirm.getByText('休憩：12:10 ～ 13:00')).toBeTruthy();
-    expect(confirm.getByRole('checkbox', { name: 'この日の勤務と休憩をすべて入力しました' })).toBeTruthy();
+    expect(confirm.getByText('今回入力した実働（提出前）：7時間9分59秒')).toBeTruthy();
+    expect(confirm.getByText('休憩区間の合計：0時間50分')).toBeTruthy();
+    fireEvent.click(confirm.getByRole('checkbox'));
+    fireEvent.click(confirm.getByRole('button', { name: '区間2の入力に戻る' }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/2：休憩の開始/));
+    expect((dialog().getByRole('button', { name: '未承認として提出' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('checkbox', { name: 'この日の勤務と休憩をすべて入力しました' })).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
   });
 
