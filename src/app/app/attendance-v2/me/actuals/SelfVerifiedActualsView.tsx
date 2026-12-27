@@ -32,9 +32,9 @@ function status(day: SelfVerifiedDay): string {
 }
 
 export function SelfVerifiedActualsView({
-  month, result, visitDutyDate,
+  month, result, visitDutyDate, correctionDate,
 }: {
-  month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string;
+  month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string; correctionDate?: string;
 }) {
   const selected = result.days.find(day => day.date === result.selectedDate);
   const reviewGroups = [
@@ -101,6 +101,12 @@ export function SelfVerifiedActualsView({
                   <time dateTime={selected.date}>{selected.date}</time> の内訳
                 </Typography>
                 <Typography>{status(selected)}</Typography>
+                {correctionDate === selected.date && (selected.state === 'remanded' || selected.state === 'pending') && (
+                  <AppButton variant="outlined" href={`/app/attendance-v2/me/manual/${selected.date}/revision`}
+                    sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                    {selected.state === 'remanded' ? '差戻しを確認して訂正する' : 'この日の訂正申請を確認する'}
+                  </AppButton>
+                )}
                 {selected.state === 'verified-work' && <AppButton variant="outlined"
                   href={`/app/attendance-v2/me/approved-intervals?month=${month.month}&date=${selected.date}`}
                   sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
