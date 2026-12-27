@@ -20,12 +20,12 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-534-shift-rules-return": false,
       "dots/ci-625-current-main-candidate-20261226": false,
       "dots/issue-306-same-day-fresh-read-current-main-20261226": false,
       "dots/issue-324-generated-tracking-guard": false,
       "dots/issue-324-integrate-536-safe-20261226": false,
       "dots/issue-324-worktree-storage-inventory-20261226": false,
+      "codex/issue-534-shift-rules-return": false,
       "dots/integrate-self-read-storage-guard-20261226": false,
       "codex/issue-395-meta-pull": false,
       "dots/ci-shard-failure-diagnostics-20261226": false,
