@@ -1,8 +1,16 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { AppButton } from '@/components/ui/AppButton';
 import { Stack, Typography } from '@/components/ui/mui';
+
+type Filter = 'all' | 'returned' | 'leave';
+const ApplicationFilter = createContext<readonly [Filter, (value: Filter) => void] | null>(null);
+
+export function ApplicationFilterProvider({ children }: { children: ReactNode }) {
+  const state = useState<Filter>('all');
+  return <ApplicationFilter.Provider value={state}>{children}</ApplicationFilter.Provider>;
+}
 
 type Row = Readonly<{
   item: ReactNode;
@@ -11,11 +19,12 @@ type Row = Readonly<{
 }>;
 
 export function SelfApplicationList({ rows }: { rows: readonly Row[] }) {
-  const [filter, setFilter] = useState<'all' | 'returned' | 'leave'>('all');
+  const local = useState<Filter>('all');
+  const [filter, setFilter] = useContext(ApplicationFilter) ?? local;
   const returned = rows.filter(row => row.followUp);
   const leave = returned.filter(row => row.followUp?.leave);
   const showReturned = returned.length > leave.length;
-  const selected = filter === 'returned' && showReturned ? returned
+  const selected = filter === 'returned' && returned.length ? (showReturned ? returned : leave)
     : filter === 'leave' && leave.length ? leave : null;
   const visible = selected ? selected.sort((a, b) => {
     const first = a.followUp?.dueAt;
@@ -47,9 +56,15 @@ export function SelfApplicationList({ rows }: { rows: readonly Row[] }) {
 }
 
 export function ApplicationJump({ target, count }: { target: string; count: number }) {
+  const [, setFilter] = useContext(ApplicationFilter) ?? [];
   return (
     <AppButton type="button" variant="outlined" aria-controls={target} sx={{ minHeight: 44 }}
-      onClick={() => document.getElementById(target)?.focus()}>
+      onClick={() => {
+        const heading = document.getElementById(target);
+        if (!heading) return;
+        setFilter?.('returned');
+        heading.focus();
+      }}>
       差戻し{count}件の申請状況を確認
     </AppButton>
   );

@@ -144,7 +144,7 @@ export const ReturnedApplications: Story = {
     canvas.getByRole('button', { name: '差戻し3件の申請状況を確認' }).focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(canvas.getByRole('heading', { name: '申請状況・対応期限' })).toHaveFocus());
-    await userEvent.click(canvas.getByRole('button', { name: 'すべての差戻し（3件）' }));
+    await expect(canvas.getByRole('button', { name: 'すべての差戻し（3件）' })).toHaveAttribute('aria-pressed', 'true');
     const rows = canvas.getAllByText(/差戻し・要対応/);
     await expect(rows[0]).toHaveTextContent('経費');
     await expect(rows[1]).toHaveTextContent('勤怠訂正');

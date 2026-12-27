@@ -2,6 +2,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { AppTextField } from '@/components/ui/Fields';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Box, Stack, Typography } from '@/components/ui/mui';
+import { ApplicationFilterProvider } from '@/features/attendance-v2/self-service/SelfApplicationList';
 import { ReturnedApplicationSummary, SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
 import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
@@ -17,6 +18,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
   const actualsDate = page.verifiedMonthEntry === true && page.sourceDay && page.sourceDay.state !== 'choose'
     ? resolveSelfAttendanceSourceDay(page.sourceDay.workDate, page.month.period) : null;
   return (
+    <ApplicationFilterProvider key={month + '/' + (page.view.state === 'ready' ? page.view.snapshotAt : page.view.state)}>
     <PageLayout>
       <PageBody>
         <PageHeader title="マイ勤怠" description="自分の勤務予定と申請状況を確認できます。" />
@@ -107,5 +109,6 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
         </Stack>
       </PageBody>
     </PageLayout>
+    </ApplicationFilterProvider>
   );
 }
