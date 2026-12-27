@@ -22,6 +22,11 @@ export function ManualReviewQueueView({ selectedDate, today, view }: Readonly<{
             {view.state === 'held' && <Alert severity="info" role="status">
               この日の提出を安全に一覧にできないため、表示を保留しています。件数の一部だけを表示することはありません。
             </Alert>}
+            {view.state === 'ready' && view.cases.length > 1 && (
+              <AppButton variant="outlined" href={INITIAL_REVIEW_PATH + '?workDate=' + selectedDate + '&preview=approve'}>
+                初回提出の一括承認を確認
+              </AppButton>
+            )}
             {view.state === 'ready' && (view.cases.length > 0 ? (
               <Stack component="ul" spacing={1.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
                 {view.cases.map(item => (

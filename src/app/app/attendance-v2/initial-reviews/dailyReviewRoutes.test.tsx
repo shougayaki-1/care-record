@@ -10,13 +10,13 @@ import { INITIAL_REVIEW_PATH } from './reviewPresentation';
 
 const mocks = vi.hoisted(() => ({
   permitted: vi.fn(), notFound: vi.fn((): never => { throw Error('not found'); }),
-  read: vi.fn(), queue: vi.fn(), prepare: vi.fn(), write: vi.fn(), confirm: vi.fn(),
+  preview: vi.fn(), read: vi.fn(), queue: vi.fn(), prepare: vi.fn(), write: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound }));
 vi.mock('./manualInitialReviewPorts', () => ({ manualInitialReviewPorts: { permitted: mocks.permitted } }));
 vi.mock('./manualInitialReviewWeb', () => ({
   manualReviewTodayJst: () => '2026-07-01', readManualInitialReview: mocks.read,
-  readManualReviewQueue: mocks.queue, confirmManualInitialReview: mocks.confirm,
+  readDailyApprovalPreview: mocks.preview, readManualReviewQueue: mocks.queue, confirmManualInitialReview: mocks.confirm,
 }));
 vi.mock('../manualRevisionServer', () => ({ prepareManualCorrection: mocks.prepare, writeManualCorrection: mocks.write }));
 vi.mock('../ManualCorrectionPanel', () => ({
@@ -137,4 +137,33 @@ it('removes both old review routes while editing the selected day without readin
   fireEvent.change(date, { target: { value: day } });
   expect(screen.getByText('審査を開く').closest('a')?.getAttribute('href')).toBe(detail + query);
   expect(mocks.queue).toHaveBeenCalledTimes(1);
+});
+
+it('opens a fresh daily preview on demand and binds approval only to selected pending pins', async () => {
+  const cases = [caseId, '31100000-0000-4000-8000-000000000002', '31100000-0000-4000-8000-000000000003']
+    .map((key, index) => ({ caseId: key, workDate: day, workerLabel: '合成' + index }));
+  mocks.queue.mockResolvedValue({ state: 'ready', cases });
+  const page = render(await DailyQueue({ searchParams: Promise.resolve({ workDate: day }) }));
+  expect(screen.getByRole('link', { name: '初回提出の一括承認を確認' }).getAttribute('href')).toBe(list + '&preview=approve');
+  expect(mocks.preview).not.toHaveBeenCalled();
+  page.unmount();
+  const items = cases.map((item, index) => ({
+    caseId: item.caseId, confirm: index === 2 ? null : { requestId: 'server-only-' + index },
+    view: { ...record, workerLabel: item.workerLabel, decisionState: index === 2 ? 'approved' : 'pending',
+      intervals: [{ kind: 'work', from: '09:00:00', until: '10:00:00' }] },
+  }));
+  mocks.preview.mockResolvedValue({ state: 'ready', items });
+  mocks.confirm.mockResolvedValue('approved');
+  const element = await DailyQueue({ searchParams: Promise.resolve({ workDate: day, preview: 'approve' }) });
+  expect(JSON.stringify(element.props)).not.toContain('server-only');
+  render(element);
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  expect(screen.getByText('対象外：承認済み')).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('checkbox')[1]);
+  fireEvent.click(screen.getByRole('button', { name: '選択した1件を確認' }));
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '1件を承認' }));
+  expect(await screen.findByText('承認しました。')).toBeTruthy();
+  expect(mocks.confirm).toHaveBeenCalledExactlyOnceWith(items[1].confirm, { action: 'approve' }, expect.anything());
+  expect((await screen.findAllByRole('link', { name: '現在の状態を確認' }))[1].getAttribute('href')).toBe(INITIAL_REVIEW_PATH + '/' + cases[1].caseId + query);
 });

@@ -167,3 +167,35 @@ export async function confirmManualInitialReview(pin: Confirmation, input: unkno
     return result.data.decisionState === expected ? expected : 'unknown';
   } catch { return sent ? 'unknown' : 'denied'; }
 }
+
+// Opt-in preview only. Bind every read to the same session, including closed cases without a confirmation.
+export async function readDailyApprovalPreview(workDate: string, ports: ManualReviewReadPorts) {
+  if (!ports.permitted() || !isManualWorkDate(workDate)) return denied;
+  try {
+    const scope = workspace(await ports.readWorkspace());
+    if (!scope || !ports.permitted()) return denied;
+    const scoped: ManualReviewReadPorts = {
+      permitted: () => ports.permitted(),
+      listCases: input => ports.listCases(input),
+      readCase: input => ports.readCase(input),
+      async readWorkspace() {
+        const value = await ports.readWorkspace();
+        return workspace(value)?.fingerprint === scope.fingerprint ? value : null;
+      },
+    };
+    const queue = await readManualReviewQueue(workDate, scoped);
+    if (queue.state !== 'ready') return queue;
+    const items: { caseId: string; view: InitialReviewDisplay; confirm: Confirmation | null }[] = [];
+    for (const item of queue.cases) {
+      const detail = await readManualInitialReview(item.caseId, scoped);
+      if (detail.state !== 'ready') return detail;
+      if (detail.view.workDate !== workDate || detail.view.workerLabel !== item.workerLabel) return held;
+      items.push({ caseId: item.caseId, view: detail.view, confirm: detail.confirm });
+    }
+    const fresh = await readManualReviewQueue(workDate, scoped);
+    if (fresh.state !== 'ready') return fresh;
+    if (fresh.cases.length !== items.length || fresh.cases.some((row, index) =>
+      row.caseId !== items[index].caseId || row.workerLabel !== items[index].view.workerLabel)) return held;
+    return { state: 'ready', items } as const;
+  } catch { return denied; }
+}
