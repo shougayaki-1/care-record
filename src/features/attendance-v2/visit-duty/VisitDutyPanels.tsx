@@ -7,7 +7,7 @@ import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDut
  visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
-import { visitDutyConflictDetails } from './visitDutyDifferences';
+import { visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
 import { explainVisitDutyExceptions,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
@@ -62,6 +62,20 @@ const exceptionText:Readonly<Record<VisitDutyExceptionCode,string>>={
  'source-conflict':'現在の申告と提供記録の時間帯が一致しません。根拠を確認してください。',
  'confirmation-unavailable':'現在の独立確認条件を満たしていません。申告と根拠を見直してください。',
 };
+function DeclaredOutsideVisits({source,declaration}:Readonly<{source:VisitDutyVisibleSource;declaration:VisitDutyDeclaration}>){
+ if(!source.intervals.length||declaration.kind!=='work'||!visitDutySourceCovered(source,declaration))return null;
+ const outside=workOutsideVisitSpans(declaration.intervals,source.intervals);
+ if(!outside.length)return null;
+ return <Stack spacing={0.5}>
+  <Typography component="h3" variant="subtitle1">提供時間帯以外の申告勤務（独立確認前）</Typography>
+  <Typography variant="body2" color="text.secondary">申告した勤務から提供記録の時間帯を除いた区間です。休憩は含みません。</Typography>
+  <Box component="ul" sx={{m:0,pl:2.5}}>
+   {outside.map(row=><Typography component="li" key={row.startSecond}>
+    {formatVisitDutyClock(row.startSecond)}〜{formatVisitDutyClock(row.endSecond)}（日本時間） {visitDutyCategoryLabels[row.category]}
+   </Typography>)}
+  </Box>
+ </Stack>;
+}
 function ConflictDetails({source,declaration}:Readonly<{source:VisitDutyVisibleSource;declaration:VisitDutyDeclaration}>){
  const details=visitDutyConflictDetails(source,declaration);
  if(!details)return null;
@@ -281,6 +295,7 @@ function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVi
     {declaration?.intervals.map((r,i)=><Typography key={i}>{visitDutyCategoryLabels[r.category]}：{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
+    {referenceCovered&&declaration&&<DeclaredOutsideVisits source={source} declaration={declaration}/>}
     {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration}/>}
     <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label="表示内容を確認し、未確認の申告として提出します"/>
    </Stack>
@@ -300,6 +315,9 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
  const stale=view.current.status==='stale';
+ const declaredOutside=!result&&review&&view.canConfirm&&view.current.status==='pending'
+  &&view.current.eligibleForConfirmation&&view.current.reviewReason===null
+  ?<DeclaredOutsideVisits source={view.source} declaration={view.current}/>:null;
  function open(outcome:'confirmed'|'returned'){setDoing(outcome);setReason(stale?'source-changed':null);}
  async function send(){
   if(!review||!doing||sent.current||(doing==='confirmed'&&!view.canConfirm)||(doing==='returned'&&(!view.canReturn||!reason)))return;
@@ -314,6 +332,7 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
   <Typography component="h2" variant="h6">{view.workerLabel}</Typography>
   <ExceptionSummary source={view.source} current={view.current} own={false} canAct={view.canReturn&&!!review}/>
   <SourceCard source={view.source}/><RecordCard record={view.current}/>
+  {declaredOutside}
   {!view.canConfirm&&<Alert severity="warning">勤務全体の確認条件を満たしていません。提供記録だけで実働を確定しません。</Alert>}
   {result?<Outcome value={result} path={adminPath+'?date='+workDate}/>:review&&<Stack spacing={1} direction={{xs:'column',sm:'row'}}>
    {view.canConfirm&&<AppButton onClick={()=>open('confirmed')}>この申告を独立確認</AppButton>}
@@ -326,6 +345,7 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
    <Stack spacing={1.5}>
     <Typography fontWeight="bold">勤務日：{workDate}（日本時間）</Typography>
     <Typography>{view.workerLabel}：版 {view.current.revision}</Typography>
+    {doing==='confirmed'&&declaredOutside}
     {doing==='confirmed'?<Typography>勤務・休憩と提供記録の根拠を人間が確認します。月締め・給与確定とは別です。</Typography>:
      <AppTextField select label="差し戻し理由" value={reason??''} disabled={stale} required onChange={e=>{
       const v=e.target.value;if(v==='incomplete'||v==='source-changed'||v==='classification-unclear')setReason(v);

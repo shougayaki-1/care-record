@@ -66,3 +66,27 @@ export const DirectionalMismatch: Story = {
     await userEvent.click(dialog.getByRole('button', { name: '確認に戻る' }));
   },
 };
+
+export const PendingOutsideVisits: Story = {
+  args: {
+    tasks: [{
+      key: 'pending-outside', review: fn(async () => 'confirmed' as const),
+      view: {
+        workerLabel: '確認用の合成職員', source, canConfirm: true, canReturn: true,
+        current: { ...current, intervals: [
+          ...current.intervals, { kind: 'work', category: 'internal', startSecond: 36000, endSecond: 36900 },
+        ] },
+      },
+    }],
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('heading', { name: '提供時間帯以外の申告勤務（独立確認前）' })).toBeVisible();
+    await expect(canvas.getByText('10:00:00〜10:15:00（日本時間） 内勤')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'この申告を独立確認' }));
+    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
+    await waitFor(() => expect(dialog.getByText('10:00:00〜10:15:00（日本時間） 内勤')).toBeVisible());
+    await userEvent.click(dialog.getByRole('button', { name: '確認に戻る' }));
+    await expect(args.tasks[0].review).not.toHaveBeenCalled();
+  },
+};

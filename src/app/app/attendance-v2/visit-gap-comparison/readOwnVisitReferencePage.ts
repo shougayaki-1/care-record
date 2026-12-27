@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { type VisitDutyInterval, ownVisitDutyReply, visitDutySourceCovered } from '@/features/attendance-v2/visit-duty/visitDutyContract';
-import { uncoveredVisitDutySpans } from '@/features/attendance-v2/visit-duty/visitDutyDifferences';
+import { workOutsideVisitSpans } from '@/features/attendance-v2/visit-duty/visitDutyDifferences';
 import { projectOwnVisitReference, type OwnVisitReference } from '@/features/attendance-v2/gap-review/ownVisitReference';
 import { resolveSelfAttendanceMonth, type SelfAttendanceMonth } from '../me/selfAttendanceMonth';
 import type { SelfVerifiedActualsPorts } from '../me/actuals/selfVerifiedActualsWeb';
@@ -60,10 +60,7 @@ async function compareDuty(
     if (current === null) return 'can-declare';
     const workSeconds = current.intervals.reduce((total, interval) =>
       interval.kind === 'work' ? total + interval.endSecond - interval.startSecond : total, 0);
-    // Subtract the union of sorted visits from each confirmed work interval.
-    // Keep category boundaries even when two work intervals touch.
-    const outside = current.intervals.flatMap(interval => interval.kind === 'work'
-      ? uncoveredVisitDutySpans(interval, spans).map(span => ({ ...interval, ...span })) : []);
+    const outside = workOutsideVisitSpans(current.intervals, spans);
     const outsideVisitSeconds = outside.reduce((sum, row) => sum + row.endSecond - row.startSecond, 0);
     if (outsideVisitSeconds !== workSeconds - view.documentedSeconds) return null;
     return { workSeconds, outside, outsideVisitSeconds, canSubmit: latest.data.submitGrant !== null };

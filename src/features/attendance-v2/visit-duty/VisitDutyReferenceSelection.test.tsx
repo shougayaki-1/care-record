@@ -48,6 +48,7 @@ describe('initial visit duty reference time selection, existing authorized view 
   const dialog=within(screen.getByRole('dialog'));
   expect(dialog.getByText('提供サービス：09:00:01〜10:00:02')).toBeTruthy();
   expect(dialog.getByText('部分申告・未確認あり')).toBeTruthy();
+  expect(dialog.queryByText(/提供時間帯以外の申告勤務/)).toBeNull();
   const button=dialog.getByRole('button',{name:'未確認として提出する'}) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
@@ -180,6 +181,7 @@ describe('manual gap classification in a visit duty draft',()=>{
   expect(dialog.getByText('業務としての移動：09:30:00〜09:50:00')).toBeTruthy();
   expect(dialog.getByText('業務上の待機：09:50:00〜11:00:00')).toBeTruthy();
   expect(dialog.getByText('部分申告・未確認あり')).toBeTruthy();
+  expect(dialog.queryByText(/提供時間帯以外の申告勤務/)).toBeNull();
   expect(submit).not.toHaveBeenCalled();
  });
  it('explains the last available interval and stops offering insertion at 32 even with a remaining gap',()=>{
@@ -233,6 +235,7 @@ it('compares the visible current version and the edited declaration separately w
  const dialog=within(screen.getByRole('dialog'));
  expect(dialog.queryByText(/申告した勤務に含まれない/)).toBeNull();
  expect(dialog.getByText('10:00:02〜10:10:00（日本時間）')).toBeTruthy();
+ expect(dialog.queryByText(/提供時間帯以外の申告勤務/)).toBeNull();
  expect(submit).not.toHaveBeenCalled();
 });
 
@@ -260,6 +263,8 @@ describe('manual insertion before the first declared interval',()=>{
   fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
   const dialog=within(screen.getByRole('dialog'));
   expect(dialog.getByText('準備：08:50:00〜09:00:01')).toBeTruthy();
+  expect(dialog.getByRole('heading',{name:'提供時間帯以外の申告勤務（独立確認前）'})).toBeTruthy();
+  expect(dialog.getByText('08:50:00〜09:00:01（日本時間） 準備')).toBeTruthy();
   expect(submit).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
   fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));

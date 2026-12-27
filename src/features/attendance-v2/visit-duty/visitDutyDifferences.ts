@@ -1,9 +1,9 @@
-import { contiguousDuty, type VisitDutyDeclaration, type VisitDutySpan } from './visitDutyContract';
+import { contiguousDuty, type VisitDutyDeclaration, type VisitDutyInterval, type VisitDutySpan } from './visitDutyContract';
 import type { VisitDutyVisibleRecord, VisitDutyVisibleSource } from './visitDutyWeb';
 
 /** Subtract sorted, possibly overlapping half-open spans. The caller chooses
  * whether adjacent target rows must keep their category boundaries. */
-export function uncoveredVisitDutySpans(target: VisitDutySpan, cover: readonly VisitDutySpan[]): VisitDutySpan[] {
+function uncoveredVisitDutySpans(target: VisitDutySpan, cover: readonly VisitDutySpan[]): VisitDutySpan[] {
   const result: VisitDutySpan[] = [];
   let cursor = target.startSecond;
   for (const { startSecond, endSecond } of cover) {
@@ -14,6 +14,13 @@ export function uncoveredVisitDutySpans(target: VisitDutySpan, cover: readonly V
   }
   if (cursor < target.endSecond) result.push({ startSecond: cursor, endSecond: target.endSecond });
   return result;
+}
+
+// Caller checks the applicable declaration or confirmed source before comparison.
+// Keep category boundaries even when two work intervals touch.
+export function workOutsideVisitSpans(intervals: readonly VisitDutyInterval[], visits: readonly VisitDutySpan[]) {
+  return intervals.flatMap(interval => interval.kind === 'work'
+    ? uncoveredVisitDutySpans(interval, visits).map(span => ({ ...interval, ...span })) : []);
 }
 
 // Both source and declaration contracts guarantee ascending starts.

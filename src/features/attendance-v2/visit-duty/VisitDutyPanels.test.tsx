@@ -64,3 +64,44 @@ describe('visit-duty distinct UI synthetic render',()=>{
   expect(html).not.toContain('下の勤務区間の申告で');expect(html).toContain('以前の確認済み版（履歴）');
  });
 });
+
+describe('work declared outside observed visits before independent confirmation',()=>{
+ const declaration:VisitDutyVisibleRecord={...current,intervals:[
+  {kind:'work',category:'preparation',startSecond:31800,endSecond:32400},
+  ...current.intervals,
+  {kind:'break',category:'break',startSecond:36000,endSecond:36300},
+  {kind:'work',category:'internal',startSecond:36300,endSecond:36901},
+  {kind:'work',category:'travel',startSecond:36901,endSecond:37800},
+ ]};
+ const view={workerLabel:'合成職員',source,current:declaration,canConfirm:true,canReturn:true};
+ function reviewHtml(task:typeof view){
+  return render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[
+   {key:'synthetic',view:task,review:async()=> 'confirmed'},
+  ]}/>);
+ }
+ const label='提供時間帯以外の申告勤務（独立確認前）';
+ it('keeps categories and seconds, omits breaks and introduces no new review exception',()=>{
+  const html=reviewHtml(view);
+  expect(html).toContain(label);
+  expect(html).toContain('08:50:00〜09:00:00（日本時間） 準備');
+  expect(html).toContain('10:05:00〜10:15:01（日本時間） 内勤');
+  expect(html).toContain('10:15:01〜10:30:00（日本時間） 業務としての移動');
+  expect(html).not.toContain('10:00:00〜10:05:00（日本時間）');
+  expect(html).not.toContain('確認事項のある申告');
+  expect(html).toContain('この申告を独立確認');
+ });
+ it('withholds the breakdown without a coherent confirmable pending observation or positive difference',()=>{
+  for(const task of [
+   {...view,current}, {...view,canConfirm:false},
+   {...view,source:{...source,intervals:[]}},
+   {...view,source:{...source,status:'partial' as const}},
+   {...view,current:{...declaration,status:'stale' as const}},
+   {...view,current:{...declaration,status:'returned' as const}},
+   {...view,current:{...declaration,status:'confirmed' as const}},
+   {...view,current:{...declaration,eligibleForConfirmation:false}},
+   {...view,current:{...declaration,reviewReason:'incomplete' as const}},
+   {...view,current:{...declaration,complete:false}},
+   {...view,current:{...declaration,intervals:declaration.intervals.slice(2)}},
+  ])expect(reviewHtml(task)).not.toContain(label);
+ });
+});
