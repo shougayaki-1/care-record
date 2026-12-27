@@ -27,7 +27,28 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
   const dates = selected.dates.map(d => ({
     ...d, changes: d.original ? confirmedPlanChanges(d.original.plan, d.latest.plan) : null,
   }));
-  const changed = dates.filter(d => d.changes?.changed);
+  const changed = dates.flatMap(({ day, changes, original, latest }) => {
+    if (!original || !changes?.changed) return [];
+    const label = original.plan.kind !== latest.plan.kind
+      ? planLabel[original.plan.kind] + ' → ' + planLabel[latest.plan.kind]
+      : changes.added.length && changes.removed.length ? '時間帯を変更'
+        : changes.added.length ? '時間帯を追加' : '時間帯を一部削除';
+    return [{ day, label }];
+  });
+  function adjacentChanges(day: string) {
+    const index = changed.findIndex(item => item.day === day);
+    if (index < 0 || changed.length < 2) return null;
+    return <Stack component="nav" aria-label={labelDay(day) + 'の前後の変更日'}
+      direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap flexWrap="wrap">
+      {[-1, 1].map(offset => {
+        const neighbor = changed[index + offset];
+        if (!neighbor) return null;
+        return <AppButton key={neighbor.day} variant="text" href={`#schedule-${neighbor.day}`} sx={{ minHeight: 44 }}>
+          {offset < 0 ? '前' : '次'}の変更日（{labelDay(neighbor.day)}・{neighbor.label}）
+        </AppButton>;
+      })}
+    </Stack>;
+  }
   return <PageLayout><InnerPageHeader title="自分の確定済み勤務予定" titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
       <Typography>独立確認を経て確定した勤務予定だけを表示します。現在のシフトと異なる場合があります。実働・勤怠承認・給与の記録ではありません。</Typography>
@@ -48,9 +69,9 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
       {changed.length > 0 && <Stack spacing={1} component="nav" aria-label="最初の確定版から変更のある日">
         <Typography component="p" variant="subtitle1">最初の確定版から変更のある日（{changed.length}日）</Typography>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          {changed.map(({ day }) => <AppButton key={day} variant="outlined" intent="secondary"
-            href={`#schedule-${day}`} aria-label={`${labelDay(day)}の変更を確認`} sx={{ minHeight: 44 }}>
-            {Number(day.slice(8))}日
+          {changed.map(({ day, label }) => <AppButton key={day} variant="outlined" intent="secondary"
+            href={`#schedule-${day}`} aria-label={`${labelDay(day)}の変更を確認（${label}）`} sx={{ minHeight: 44 }}>
+            {Number(day.slice(8))}日・{label}
           </AppButton>)}
         </Stack>
       </Stack>}
@@ -94,6 +115,7 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
             sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
             この日の実働の内訳を確認
           </AppButton>
+          {adjacentChanges(d.day)}
         </Stack>
       </SectionCard>)}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>

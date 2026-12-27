@@ -95,6 +95,16 @@ it('links only changed days and compares confirmed coverage across splits, exten
   expect(html).toContain('予定の状態と時間帯は同じです。');
   expect(html).toContain('予定なし → 取消');
   expect(html).not.toContain('href="#schedule-2026-06-22"');
+  expect(html).toContain('21日・時間帯を変更');
+  expect(html).toContain('23日・予定なし → 勤務予定あり');
+  expect(html).toContain('24日・予定なし → 取消');
+  const sections = html.split('id="schedule-2026-06-');
+  expect(sections[1]).toContain('次の変更日（2026年6月23日・予定なし → 勤務予定あり）');
+  expect(sections[1]).not.toContain('前の変更日');
+  expect(sections[2]).not.toContain('前後の変更日');
+  expect(sections[3]).toContain('前の変更日（2026年6月21日・時間帯を変更）');
+  expect(sections[3]).toContain('次の変更日（2026年6月24日・予定なし → 取消）');
+  expect(sections[4]).not.toContain('次の変更日');
   for (const day of ['21', '23', '24']) {
     expect(html).toContain(`href="#schedule-2026-06-${day}"`);
     expect(html).toContain(`id="schedule-2026-06-${day}"`);
