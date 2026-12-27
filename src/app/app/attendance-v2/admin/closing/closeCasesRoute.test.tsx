@@ -17,7 +17,7 @@ vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCand
 vi.mock('../../initial-reviews/workbench/pendingReviewPorts',()=>({pendingReviewPorts:{readWorkspace:mocks.workspace,permitted:mocks.enabled}}));
 vi.mock('../../initial-reviews/workbench/pendingReviewWeb',()=>({readPendingReviewPage:mocks.page}));
 vi.mock('../identity/additional/additionalIdentityWeb',()=>({pinWorkspace:(w:{scope:string})=>w.scope}));
-import { renderCloseCase } from './closeCasesRoute';
+import { readClosingReturn, renderCloseCase } from './closeCasesRoute';
 const caseId='00000000-0000-4000-8000-000000000001',month='2026-06',day='2026-06-03';
 const source={pin:{expectedWorkspace:'same',expectedTicket:'current'},view:{status:'finalized'}};
 const receipt={workspace:'same',deadline:Date.now()+100000,view:{periodStart:month+'-01',periodEndExclusive:'2026-07-01'}};
@@ -50,14 +50,30 @@ describe('closing page navigation admission',()=>{
     mocks.prepare.mockResolvedValue({...source,view:incomplete});
     mocks.workspace.mockResolvedValue({scope:'other'});
     mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toBeNull();return null;});
+    await expect(renderCloseCase('month',caseId,{checkDay:day})).rejects.toThrow('not found');
+    mocks.workspace.mockResolvedValue({scope:'same'});
+    mocks.page.mockResolvedValueOnce(null);
     const denied=await renderCloseCase('month',caseId,{checkDay:day});
     expect(mocks.page).toHaveBeenCalledWith(expect.anything(),{month,workDate:day});
     expect(denied.props.navigation.dayReview.href).toBeUndefined();
     mocks.workspace.mockResolvedValue({scope:'same'});
-    mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toEqual({scope:'same'});return {status:'ready',cases:[]};});
+    mocks.page.mockImplementation(async ports=>{expect(await ports.readWorkspace()).toEqual({scope:'same'});return {status:'ready',cases:[{kind:'initial',workerLabel:'合成職員A'},{kind:'correction',caseId:'private-id'}],nextCaseId:null};});
     const allowed=await renderCloseCase('month',caseId,{checkDay:day});
+    expect(allowed.props.navigation.dayReview.summary).toEqual({day,initial:1,correction:1,hasMore:false});
+    expect(JSON.stringify(allowed.props.navigation)).not.toMatch(/合成職員A|private-id/);
     expect(allowed.props.navigation.dayReview.href).toContain('workDate='+day);
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();
+  });
+  it('does not recover a closing screen after a transient mismatch during day discovery',async()=>{
+    mocks.prepare.mockResolvedValue({...source,view:incomplete});
+    mocks.workspace.mockResolvedValue({scope:'same'}).mockResolvedValueOnce({scope:'same'}).mockResolvedValueOnce({scope:'other'});
+    mocks.page.mockImplementation(async ports=>{
+      expect(await ports.readWorkspace()).toEqual({scope:'same'});
+      expect(await ports.readWorkspace()).toBeNull();
+      return null;
+    });
+    await expect(renderCloseCase('month',caseId,{month,checkDay:day})).rejects.toThrow('not found');
+    expect(mocks.confirm).not.toHaveBeenCalled();
   });
   it('uses only the admitted nonwork case for readback and omits monthly navigation', async () => {
     mocks.prepare.mockResolvedValue({
@@ -77,4 +93,31 @@ describe('closing page navigation admission',()=>{
     await expect(renderCloseCase('month',caseId)).rejects.toThrow('not found');
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();expect(mocks.page).not.toHaveBeenCalled();
   });
+});
+
+it('does not reuse the password form across fresh tickets for the same close case',async()=>{
+  const view={...incomplete,status:'ready',canReauthenticateWithPassword:true};
+  mocks.prepare.mockResolvedValue({...source,view});
+  const first=await renderCloseCase('month',caseId);
+  mocks.prepare.mockResolvedValue({view,pin:{...source.pin,expectedTicket:'replacement'}});
+  const second=await renderCloseCase('month',caseId);
+  expect(first.props.action).toBeTypeOf('function');
+  expect(second.props.action).toBeTypeOf('function');
+  expect(first.key).not.toBe(second.key);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+});
+
+it('admits only a day still missing from the exact month ticket for the review return',async()=>{
+  const after='00000000-0000-4000-8000-000000000002';
+  mocks.prepare.mockResolvedValue({...source,view:incomplete});
+  expect(await readClosingReturn(caseId,day,after)).toEqual({workspace:'same',
+    href:'/app/attendance-v2/admin/closing/approved-month/'+caseId+'?month='+month+'&after='+after+'&checkDay='+day+'#closing-day-review'});
+  expect(mocks.prepare).toHaveBeenCalledWith('month',caseId,expect.anything());
+  expect(await readClosingReturn(caseId,'2026-06-04')).toBeNull();
+  mocks.prepare.mockResolvedValue(source);
+  expect(await readClosingReturn(caseId,day)).toBeNull();
+  mocks.prepare.mockResolvedValue(null);
+  expect(await readClosingReturn(caseId,day)).toBeNull();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.page).not.toHaveBeenCalled();
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import type { CloseCaseView, CloseLane, CloseOutcome } from './closeCaseWeb';
@@ -27,7 +27,7 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, ac
       <PageBody maxWidth="sm">
         <SectionCard>
           <Stack spacing={2}>
-            {'workerLabel' in view && <>
+            {!pending && outcome === 'idle' && 'workerLabel' in view && <>
               <Box component="dl" sx={{ m: 0, overflowWrap: 'anywhere' }}>
                 <Typography component="dt" variant="body2" color="text.secondary">対象事業所</Typography>
                 <Typography component="dd" sx={{ m: 0, mb: 1 }}>{view.officeLabel}</Typography>
@@ -42,41 +42,27 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, ac
               {'days' in view && <>
                 <Typography>対象月（日本時間）：{view.periodStart.slice(0, 7)}</Typography>
                 <Typography>確認済み実働合計：{view.confirmedWorkedSeconds === null ? '未確定' : secondsLabel(view.confirmedWorkedSeconds)}</Typography>
-                <Box component="ul" aria-label="日ごとの確認状況" sx={{ pl: 2, m: 0 }}>
-                  {view.days.map(d => <li key={d.day}>
-                    <time dateTime={d.day}>{d.day}</time>{' '}
-                    {d.state === 'unconfirmed' ? '未確認' : d.state === 'confirmed-nonwork' ? '非勤務確認済み'
-                      : secondsLabel(d.confirmedWorkedSeconds!)}
-                    {navigation?.missingDayLinks?.[d.day]&&<AppButton variant="text" href={navigation.missingDayLinks[d.day]}
-                      aria-label={d.day+'の担当確認先を探す'} sx={{minHeight:44}}>担当確認先を探す</AppButton>}
-                  </li>)}
-                </Box>
+                <MonthlyChecks key={view.periodStart + view.status} view={view} navigation={navigation} />
                 <Typography variant="body2">勤怠のみを締めます。給与計算・出力は行いません。</Typography>
-                {view.status==='incomplete'&&<Typography variant="body2">未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務とせず、非勤務は別の保護資料・確認票が必要です。</Typography>}
-                {navigation?.dayReview&&<Stack spacing={1}>
-                  <Typography>{navigation.dayReview.day} の担当確認先</Typography>
-                  {navigation.dayReview.href?<><Typography variant="body2">同日の審査担当一覧です。対象職員の案件があるとは限りません。</Typography>
-                    <AppButton href={navigation.dayReview.href} variant="outlined" sx={{minHeight:44}}>この日の担当審査を開く</AppButton></>
-                    :<Alert severity="info">この日の担当審査を確認できません。保全担当にご確認ください。</Alert>}
-                </Stack>}
               </>}
             </>}
-            {outcome === 'confirmed' ? <Alert severity="success" role="status">{lane === 'nonwork' ? 'この日の非勤務確認を記録しました。' : '対象月の勤怠締めを記録しました。'}</Alert>
+            {pending ? <Alert severity="info" role="status">本人確認と記録の処理中です。再送せずお待ちください。</Alert>
+              : outcome === 'confirmed' ? <Alert severity="success" role="status">{lane === 'nonwork' ? 'この日の非勤務確認を記録しました。' : '対象月の勤怠締めを記録しました。'}</Alert>
               : view.status === 'finalized' ? <Alert severity="info" role="status">対象月は締め済みです。今回の操作による確定かは確認できません。</Alert>
               : view.status === 'confirmed' ? <Alert severity="info" role="status">この日の非勤務確認は記録済みです。今回の操作による記録かは確認できません。</Alert>
               : outcome === 'unknown' ? <Alert severity="warning">結果を確認できません。同じ操作を再送せず、ページを読み直して記録の状態を確認してください。</Alert>
               : outcome === 'unavailable' || view.status === 'held' ? <Alert severity="warning">現在この確認は行えません。内容と有効期限を保全担当に確認してください。</Alert>
-              : view.status === 'incomplete' ? <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
+              : view.status === 'incomplete' ? null
               : action ? <Box component="form" action={submit}>
                 <Stack spacing={1.5} sx={{ alignItems: { xs: 'stretch', sm: 'flex-start' } }}>
                   <input type="hidden" name="intent" value="confirm-fixed-close-case" />
                   <AppTextField type="password" name="password" label="現在のパスワード" required
-                    autoComplete="current-password" disabled={pending} slotProps={{ htmlInput: { maxLength: 1024 } }} />
-                  <AppButton type="submit" loading={pending}>{lane === 'nonwork' ? '本人確認して非勤務を記録' : '本人確認して勤怠を締める'}</AppButton>
+                    autoComplete="current-password" slotProps={{ htmlInput: { maxLength: 1024 } }} />
+                  <AppButton type="submit">{lane === 'nonwork' ? '本人確認して非勤務を記録' : '本人確認して勤怠を締める'}</AppButton>
                 </Stack>
               </Box> : <Alert severity="info">このアカウントではこの操作のパスワード再認証を利用できません。</Alert>}
-            {navigation&&(outcome==='confirmed'||outcome==='unknown')&&<AppButton href={navigation.readbackHref} variant="outlined">現在の締め状態を確認</AppButton>}
-            {lane === 'nonwork' && nonworkReadbackHref && (outcome === 'confirmed' || outcome === 'unknown') &&
+            {navigation && outcome !== 'idle' &&<AppButton href={navigation.readbackHref} variant="outlined">現在の締め状態を確認</AppButton>}
+            {lane === 'nonwork' && nonworkReadbackHref && outcome !== 'idle' &&
               <AppButton href={nonworkReadbackHref} variant="outlined">この日の非勤務確認を読み直す</AppButton>}
             {navigation&&view.status==='finalized'&&<>
               {navigation.timeHref&&<AppButton href={navigation.timeHref} variant="outlined">この締め版の時間候補を確認</AppButton>}
@@ -89,4 +75,76 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, ac
       </PageBody>
     </PageLayout>
   );
+}
+
+function MonthlyChecks({ view, navigation }: Readonly<{
+  view: Extract<CloseCaseView, { days: unknown }>;
+  navigation?: CloseNavigation;
+}>) {
+  type Filter = 'all' | typeof view.days[number]['state'];
+  const [filter, setFilter] = useState<Filter>('all');
+  const incomplete = view.status === 'incomplete';
+  const missing = view.days.filter(day => day.state === 'unconfirmed');
+  const selected = incomplete ? navigation?.dayReview : undefined;
+  const index = missing.findIndex(d => d.day === selected?.day);
+  const previous = index > 0 ? missing[index - 1] : undefined;
+  const previousHref = previous && navigation?.missingDayLinks?.[previous.day];
+  const next = index < 0 ? undefined : missing[index + 1];
+  const nextHref = next && navigation?.missingDayLinks?.[next.day];
+  const first = missing[0];
+  const firstHref = first && navigation?.missingDayLinks?.[first.day];
+  const groups = [
+    { value: 'all', label: 'すべて', days: view.days },
+    { value: 'unconfirmed', label: '未確認のみ', days: missing },
+    { value: 'work', label: '勤務確認済み', days: view.days.filter(d => d.state === 'work') },
+    { value: 'confirmed-nonwork', label: '非勤務確認済み', days: view.days.filter(d => d.state === 'confirmed-nonwork') },
+  ] as const;
+  const options = groups.filter(group => group.days.length > 0);
+  const active = (incomplete && options.find(group => group.value === filter)) || groups[0];
+  const visible = active.days;
+  return <>
+    {incomplete && <>
+      <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
+      <Typography variant="body2">未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務とせず、非勤務は別の保護資料・確認票が必要です。</Typography>
+      {!selected && firstHref && <AppButton href={firstHref} variant="outlined" sx={{ minHeight: 44 }}>
+        最初の未確認日（{first.day}）の担当確認先を探す
+      </AppButton>}
+      {selected && index >= 0 && <Stack spacing={1}>
+        <Typography component="h2" variant="subtitle1" id="closing-day-review" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
+          <time dateTime={selected.day}>{selected.day}</time> の担当確認先（未確認日の{index + 1}件目／{missing.length}件）
+        </Typography>
+        {selected.href ? <>
+          <Typography variant="body2">同日の審査担当一覧です。対象職員の案件があるとは限りません。</Typography>
+          {selected.summary && <Typography role="status" variant="body2">
+            担当一覧の先頭ページ：初回提出 {selected.summary.initial}件、訂正 {selected.summary.correction}件。
+            {selected.summary.hasMore && '担当一覧で続きを確認できます。'}
+            {!selected.summary.initial && !selected.summary.correction && '表示できる案件がなくても、非勤務や確認済みとはみなしません。'}
+          </Typography>}
+          <AppButton href={selected.href} variant="outlined" sx={{ minHeight: 44 }}>この日の担当審査を開く</AppButton>
+        </> : <Alert severity="info">この日の担当審査を確認できません。保全担当にご確認ください。</Alert>}
+        {previousHref && <AppButton href={previousHref} variant="text" sx={{ minHeight: 44 }}>
+          前の未確認日（{previous.day}）の担当確認先を探す
+        </AppButton>}
+        {nextHref && <AppButton href={nextHref} variant="text" sx={{ minHeight: 44 }}>
+          次の未確認日（{next.day}）の担当確認先を探す
+        </AppButton>}
+      </Stack>}
+      {options.length > 2 && <Stack role="group" aria-label="確認状況で日を絞り込む"
+        direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        {options.map(option => <AppButton key={option.value} type="button" aria-pressed={active.value === option.value}
+          variant={active.value === option.value ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
+          onClick={() => setFilter(option.value)}>{option.label} {option.days.length}日</AppButton>)}
+      </Stack>}
+    </>}
+    <Box component="ul" aria-label="日ごとの確認状況" sx={{ pl: 2, m: 0 }}>
+      {visible.map(d => <li key={d.day}>
+        <time dateTime={d.day}>{d.day}</time>{' '}
+        {d.state === 'unconfirmed' ? '未確認' : d.state === 'confirmed-nonwork' ? '非勤務確認済み'
+          : secondsLabel(d.confirmedWorkedSeconds!)}
+        {d.state === 'unconfirmed' && navigation?.missingDayLinks?.[d.day] &&
+          <AppButton variant="text" href={navigation.missingDayLinks[d.day]}
+            aria-label={d.day + 'の担当確認先を探す'} sx={{ minHeight: 44 }}>担当確認先を探す</AppButton>}
+      </li>)}
+    </Box>
+  </>;
 }

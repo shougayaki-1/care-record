@@ -23,7 +23,7 @@ describe('closing navigation is a hint, not authority',()=>{
     expect(Object.keys(nav.missingDayLinks!)).toEqual([day]);
     expect(nav.missingDayLinks![day]).toContain('after='+cursor+'&checkDay='+day);
     expect(nav.listHref).toContain('after='+cursor);
-    expect(closeNavigation(id,incomplete,{checkDay:day},workspace,null,null,day,now).dayReview?.href).toContain('month=2026-06&workDate='+day);
+    expect(closeNavigation(id,incomplete,{checkDay:day},workspace,null,null,{day,initial:1,correction:0,hasMore:false},now).dayReview?.href).toContain('month=2026-06&workDate='+day);
   });
   it('never offers candidates before current receipt of finalization, or from a different workspace or stale receipt',()=>{
     expect(closeNavigation(id,incomplete,{month},workspace,receipt,receipt,undefined,now).timeHref).toBeUndefined();
