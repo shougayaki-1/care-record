@@ -140,3 +140,21 @@ it('counts outside work once per reviewable declaration and retains the locked r
   expect(screen.queryByRole('button', { name: 'この申告を独立確認' })).toBeNull();
   expect(review).toHaveBeenCalledTimes(1);
 });
+
+it('continues after the chosen card, skipping read-only and sent cards before wrapping', async () => {
+  const review = vi.fn().mockResolvedValue('confirmed');
+  const tasks = ['先頭', '途中', '閲覧のみ', '末尾'].map(workerLabel => ({
+    key: workerLabel, view: { ...standard, workerLabel }, review: workerLabel === '閲覧のみ' ? undefined : review,
+  }));
+  render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={tasks}/>);
+  expect(screen.getByText(/表示中3件/)).toBeTruthy();
+  const jump = '一覧で次に確認できる申告へ移動';
+  for (const [index, target] of ['末尾', '先頭'].entries()) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'この申告を独立確認' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: '独立確認を記録' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: jump })).toHaveLength(index + 1));
+    fireEvent.click(screen.getAllByRole('button', { name: jump })[index]);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: target }));
+    expect(review).toHaveBeenCalledTimes(index + 1);
+  }
+});

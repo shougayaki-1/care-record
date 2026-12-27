@@ -115,9 +115,9 @@ export const ContinueAfterConfirmation: Story = {
     await userEvent.click(canvas.getByRole('combobox', { name: '確認事項で絞り込む' }));
     await userEvent.click(await popup.findByRole('option', { name: '読込時に独立確認可能（1件）' }));
     await expect(canvas.queryByRole('button', { name: label })).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('combobox', { name: '確認事項で絞り込む' }));
-    await userEvent.click(await popup.findByRole('option', { name: 'すべての表示済み申告（2件）' }));
-    await userEvent.click(canvas.getByRole('button', { name: label }));
+    await expect(canvas.getByText(/表示中0件（絞り込み外1件）/)).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: '絞り込みを解除して次の申告へ移動' }));
+    await expect(canvas.getByText(/2件中2件/)).toBeVisible();
     await expect(canvas.getByRole('heading', { name: '確認の合成職員' })).toHaveFocus();
     await expect(args.tasks[1].review).not.toHaveBeenCalled();
   },

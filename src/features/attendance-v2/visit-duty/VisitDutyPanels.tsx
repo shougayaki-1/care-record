@@ -165,13 +165,16 @@ function ReceiptHeading({children}:Readonly<{children:React.ReactNode}>){
  useEffect(()=>{heading.current?.focus();},[]);
  return <Typography ref={heading} tabIndex={-1} component="h2" variant="h6">{children}</Typography>;
 }
-function Outcome({value,workDate,admin=false,jump}:Readonly<{jump?:()=>void;value:VisitDutyOutcome|'sending';workDate:string;admin?:boolean}>){
+type ReviewJump={activate:()=>void;clearFilter:boolean};
+function Outcome({value,workDate,admin=false,jump}:Readonly<{jump?:ReviewJump;value:VisitDutyOutcome|'sending';workDate:string;admin?:boolean}>){
  if(value==='sending')return <Typography role="status">確認中です。</Typography>;
  const good=value==='submitted'||value==='confirmed'||value==='returned';
  return <Stack spacing={1.5}><Alert severity={good?'success':'warning'} role={good?'status':'alert'}>{resultText[value]}</Alert>
  <Typography variant="body2">勤務日：{workDate}（日本時間）</Typography>
   {(value==='confirmed'||value==='returned')&&jump&&
-   <AppButton type="button" onClick={jump}>一覧で次に確認できる申告へ移動</AppButton>}
+   <AppButton type="button" onClick={jump.activate}>
+    {jump.clearFilter?'絞り込みを解除して次の申告へ移動':'一覧で次に確認できる申告へ移動'}
+   </AppButton>}
  {admin&&<Typography variant="body2" color="text.secondary">
   再読み込みでは、その日に担当できる確認案件を表示します。一覧から消えたことだけでは、処理結果を判断できません。
  </Typography>}
@@ -564,7 +567,7 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
 }
 function ReviewCard({view,review,workDate,headingId,onStart,jump,outside}:Readonly<{
  outside:ReturnType<typeof declaredOutsideRows>;
- view:ReviewView;review?:Review;workDate:string;headingId:string;onStart:()=>void;jump?:()=>void;
+ view:ReviewView;review?:Review;workDate:string;headingId:string;onStart:()=>void;jump?:ReviewJump;
 }>){
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
@@ -646,13 +649,27 @@ function DailyReviewList({workDate,tasks}:DailyReview){
  };
  const visible=rows.filter(matches).length;
  // Follow the displayed groups, excluding locked cards even when the response was lost.
- const target=[...needsReview,...remaining].find(row=>matches(row)&&row.task.review
-  &&(row.task.view.canReturn||row.task.view.canConfirm)&&!started.has(row.task.key));
- function jump(){
-  if(!target)return;
-  const heading=document.getElementById(target.headingId);
+ const ordered=[...needsReview,...remaining];
+ const actionable=ordered.filter(row=>row.task.review&&(row.task.view.canReturn||row.task.view.canConfirm)
+  &&!started.has(row.task.key));
+ const inFilter=actionable.filter(matches);
+ const [pendingFocus,setPendingFocus]=useState<{headingId:string}|null>(null);
+ useEffect(()=>{
+  if(!pendingFocus)return;
+  const heading=document.getElementById(pendingFocus.headingId);
   heading?.focus({preventScroll:true});
-  heading?.scrollIntoView({block:'start'});
+  heading?.scrollIntoView?.({block:'start'});
+ },[pendingFocus]);
+ function nextJump(current:typeof rows[number]):ReviewJump|undefined{
+  if(!started.has(current.task.key)||!actionable.length)return;
+  const clearFilter=inFilter.length===0;
+  const candidates=clearFilter?actionable:inFilter;
+  return {clearFilter,activate:()=>{
+   const remainingRows=new Set(candidates);
+   const target=ordered.slice(ordered.indexOf(current)+1).find(row=>remainingRows.has(row))??candidates[0];
+   if(clearFilter)setFilter('all');
+   setPendingFocus({headingId:target.headingId});
+  }};
  }
  return <>
   <Stack spacing={1}>
@@ -667,6 +684,10 @@ function DailyReviewList({workDate,tasks}:DailyReview){
     {remaining.length>0&&remaining.length<rows.length&&!sameGroup&&<MenuItem value="other">その他の表示済み申告（{remaining.length}件）</MenuItem>}
    </AppTextField>}
    <Typography role="status" variant="body2">{tasks.length}件中{visible}件を表示しています。複数の確認事項がある申告は、それぞれの項目に含まれます。</Typography>
+   {actionable.length>0&&<Typography variant="body2">
+    この画面でまだ確認・差し戻しを送信していない操作可能な申告：表示中{inFilter.length}件
+    {actionable.length>inFilter.length&&`（絞り込み外${actionable.length-inFilter.length}件）`}
+   </Typography>}
   </Stack>
   {/* Keep review locks and outcomes mounted while switching filters. */}
   {[{title:'確認事項のある申告',group:needsReview},{title:'その他の表示済み申告',group:remaining}].map(({title,group})=>
@@ -675,7 +696,7 @@ function DailyReviewList({workDate,tasks}:DailyReview){
     {group.map(row=><div key={row.task.key} hidden={!matches(row)}>
      <ReviewCard outside={row.outside} view={row.task.view} review={row.task.review} workDate={workDate} headingId={row.headingId}
       onStart={()=>setStarted(previous=>new Set(previous).add(row.task.key))}
-      jump={target?jump:undefined}/>
+      jump={nextJump(row)}/>
     </div>)}
    </Stack>)}
  </>;
