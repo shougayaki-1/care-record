@@ -55,7 +55,14 @@ export const LongerDay: Story = {
     const screen = within(canvasElement);
     await expect(screen.getByText('直近承認版との差：1時間0分増加')).toBeVisible();
     await expect(screen.getByText('休憩：12:00:00 ～ 13:00:00')).toBeVisible();
-    await expect(screen.getByRole('button', { name: '取下げを確認' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
+    const field = screen.getByRole('textbox', { name: '取下げ理由' });
+    await expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: '終了時刻を\n見直すため' } });
+    await expect(field).toHaveAccessibleDescription(/1行で入力/);
+    await expect(screen.getByRole('button', { name: 'この訂正申請を取り下げる' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: '戻る' }));
+    await expect(screen.getByRole('button', { name: '取下げを確認' })).toHaveFocus();
     await expect(screen.queryByRole('button', { name: '承認を確認' })).not.toBeInTheDocument();
   },
 };

@@ -161,3 +161,37 @@ it('hides the own-day link while withdrawing and restores it after the reply', a
   expect(screen.getByRole('status').textContent).toContain('取り下げました');
   expect(link()?.getAttribute('href')).toBe(returnHref);
 });
+
+it.each([
+  ['差し戻し', 'この訂正版を差し戻す', 'remand'],
+  ['取下げ', 'この訂正申請を取り下げる', 'withdraw'],
+] as const)('explains invalid %s reasons and restores the trigger when canceled', async (label, submitLabel, operation) => {
+  const action = vi.fn<CorrectionAction>(async () => 'changed');
+  const target = operation === 'withdraw' ? { ...view, workerLabel: null, canReview: false, canWithdraw: true } : view;
+  render(<ManualCorrectionPanel view={target} action={action} href={href} back={back} />);
+  const open = () => screen.getByRole('button', { name: label + 'を確認' });
+  fireEvent.click(open());
+  const field = () => screen.getByRole('textbox', { name: label + '理由' }) as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(field());
+  const submit = () => screen.getByRole('button', { name: submitLabel }) as HTMLButtonElement;
+  const change = (value: string) => fireEvent.change(field(), { target: { value } });
+  for (const [value, message] of [['  ', '入力してください'], ['改行\nあり', '1行'], ['不可\u200b視', '使用できない文字'], ['𠮷'.repeat(501), '500文字以内']]) {
+    change(value);
+    expect(field().value).toBe(value);
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field().getAttribute('aria-describedby')!)?.textContent).toContain(message);
+    expect(submit().disabled).toBe(true);
+    fireEvent.submit(field().closest('form')!);
+    expect(action).not.toHaveBeenCalled();
+  }
+  fireEvent.click(screen.getByRole('button', { name: '戻る' }));
+  expect(document.activeElement).toBe(open());
+  fireEvent.click(open());
+  expect(field().value).toBe('');
+  const valid = '𠮷'.repeat(500);
+  change(' ' + valid + ' ');
+  expect(submit().disabled).toBe(false);
+  fireEvent.click(submit());
+  await screen.findByRole('alert');
+  expect(action).toHaveBeenCalledExactlyOnceWith({ action: operation, requestId: expect.any(String), reason: valid });
+});

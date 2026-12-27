@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ManualWorkIntervalForm, type ManualOwnEntryCommand } from './me/manual/ManualOwnEntryPanel';
 import { ManualCorrectionTotals } from './ManualCorrectionTotals';
-import { validManualReviewReason } from './initial-reviews/reviewPresentation';
+import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from './initial-reviews/reviewPresentation';
 import type { CorrectionAction, CorrectionOutcome, ManualCorrectionView } from './manualRevisionContract';
 
 type Status = CorrectionOutcome | 'sending';
@@ -27,6 +27,24 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
 }>) {
   const [selected, setSelected] = useState<ReviewAction | null>(null);
   const [reason, setReason] = useState('');
+  const controls = useId();
+  const restore = useRef<ReviewAction | null>(null);
+  const trimmedReason = reason.trim();
+  const validReason = validManualReviewReason(trimmedReason);
+  const reasonLabel = selected === 'remand' ? '差し戻し理由' : '取下げ理由';
+  const reasonError = !reason || validReason ? null
+    : !trimmedReason ? reasonLabel + 'を入力してください。'
+      : /[\p{Cc}\p{Cf}\p{Cs}]/u.test(trimmedReason)
+        ? '改行や使用できない文字が含まれています。1行で入力してください。'
+        : reasonLabel + 'は' + REVIEW_REASON_MAX_CODE_POINTS + '文字以内で入力してください。';
+  useEffect(() => {
+    if (selected) {
+      document.getElementById(controls + (selected === 'approve' ? '-notice' : '-reason'))?.focus();
+    } else if (restore.current) {
+      document.getElementById(controls + '-' + restore.current)?.focus();
+      restore.current = null;
+    }
+  }, [controls, selected]);
   const [outcome, setOutcome] = useState<Status | null>(null);
   // The amendment form owns its result and focus. Its source snapshot is stale once dispatched.
   const [amendmentStarted, setAmendmentStarted] = useState(false);
@@ -37,12 +55,12 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
   }, [outcome]);
   async function review(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || attempted.current || (selected !== 'approve' && !validManualReviewReason(reason.trim()))) return;
+    if (!selected || attempted.current || (selected !== 'approve' && !validReason)) return;
     attempted.current = true;
     setOutcome('sending');
     try {
       const requestId = crypto.randomUUID();
-      setOutcome(await action(selected === 'approve' ? { action: selected, requestId } : { action: selected, requestId, reason: reason.trim() }));
+      setOutcome(await action(selected === 'approve' ? { action: selected, requestId } : { action: selected, requestId, reason: trimmedReason }));
     } catch { setOutcome('unknown'); }
   }
   async function send(command: ManualOwnEntryCommand, reason: string) {
@@ -92,18 +110,20 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
           </Typography>
           <Box component="ol" sx={{ m: 0, pl: 3 }}>{view.rows.map((r, i) => <li key={i}>{r.kind === 'work' ? '勤務' : '休憩'}：{r.from} ～ {r.until}</li>)}</Box>
           {view.canReview && !selected && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <AppButton type="button" onClick={() => setSelected('approve')}>承認を確認</AppButton>
-            <AppButton type="button" onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
+            <AppButton type="button" id={controls + '-approve'} onClick={() => setSelected('approve')}>承認を確認</AppButton>
+            <AppButton type="button" id={controls + '-remand'} onClick={() => setSelected('remand')} variant="outlined">差し戻しを確認</AppButton>
           </Stack>}
         </Stack></SectionCard>}
-        {view.canWithdraw && !selected && <Box><AppButton type="button" variant="outlined" onClick={() => setSelected('withdraw')}>取下げを確認</AppButton></Box>}
+        {view.canWithdraw && !selected && <Box><AppButton type="button" variant="outlined" id={controls + '-withdraw'} onClick={() => setSelected('withdraw')}>取下げを確認</AppButton></Box>}
         {selected && <Box component="form" onSubmit={review}><Stack spacing={1.5}>
-          {selected !== 'approve' && <AppTextField label={selected === 'remand' ? '差し戻し理由' : '取下げ理由'} multiline minRows={2} required
-            value={reason} onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
-          <Typography variant="body2">いま表示している版だけが対象です。給与や請求の状態は変更しません。</Typography>
+          {selected !== 'approve' && <AppTextField id={controls + '-reason'} label={reasonLabel} multiline minRows={2} required
+            value={reason} onChange={event => setReason(event.target.value)} error={!!reasonError}
+            helperText={reasonError ?? (selected === 'remand' ? '本人に表示されます。第三者の個人情報を書かないでください。' : '')
+              + '1行で入力してください（' + Array.from(trimmedReason).length + '/' + REVIEW_REASON_MAX_CODE_POINTS + '文字）。'} />}
+          <Typography id={controls + '-notice'} tabIndex={-1} variant="body2">いま表示している版だけが対象です。給与や請求の状態は変更しません。</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <AppButton type="submit" disabled={selected !== 'approve' && !validManualReviewReason(reason.trim())}>{actionLabel[selected]}</AppButton>
-            <AppButton type="button" variant="outlined" onClick={() => { setSelected(null); setReason(''); }}>戻る</AppButton>
+            <AppButton type="submit" disabled={selected !== 'approve' && !validReason}>{actionLabel[selected]}</AppButton>
+            <AppButton type="button" variant="outlined" onClick={() => { restore.current = selected; setSelected(null); setReason(''); }}>戻る</AppButton>
           </Stack>
         </Stack></Box>}
       </>}
