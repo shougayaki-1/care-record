@@ -2,13 +2,15 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
-import { SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
+import { confirmedPlanChanges } from './confirmedPlanChanges';
+import { labelTime, SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
 import { OWN_CONFIRMED_SCHEDULE_PATH, readOwnConfirmedSchedule } from './ownConfirmedSchedule';
 import { ownConfirmedSchedulePorts } from './ownConfirmedSchedulePorts';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const dt = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' });
+const planLabel = { scheduled: '勤務予定あり', cancelled: '取消', 'no-schedule': '予定なし' };
 const labelDay = (s: string) => `${s.slice(0, 4)}年${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日`;
 
 export default async function OwnConfirmedSchedulePage({ searchParams }: Readonly<{
@@ -18,6 +20,10 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
   const month = (await searchParams)?.month;
   const selected = await readOwnConfirmedSchedule(ownConfirmedSchedulePorts, month);
   if (!selected || !ownConfirmedSchedulePorts.enabled()) notFound();
+  const dates = selected.dates.map(d => ({
+    ...d, changes: d.original ? confirmedPlanChanges(d.original.plan, d.latest.plan) : null,
+  }));
+  const changed = dates.filter(d => d.changes?.changed);
   return <PageLayout><InnerPageHeader title="自分の確定済み勤務予定" titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
       <Typography>独立確認を経て確定した勤務予定だけを表示します。現在のシフトと異なる場合があります。実働・勤怠承認・給与の記録ではありません。</Typography>
@@ -29,9 +35,32 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
         <AppButton type="submit">対象月を開く</AppButton>
       </Stack>
       {selected.dates.length === 0 && <Alert severity="info" role="status">この月の勤務予定に確定版は未登録です。「予定なし」の確定とは異なります。</Alert>}
-      {selected.dates.map(d => <SectionCard key={d.day}>
+      {changed.length > 0 && <Stack spacing={1} component="nav" aria-label="最初の確定版から変更のある日">
+        <Typography variant="subtitle1">最初の確定版から変更のある日（{changed.length}日）</Typography>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+          {changed.map(({ day }) => <AppButton key={day} variant="outlined" intent="secondary"
+            href={`#schedule-${day}`} aria-label={`${labelDay(day)}の変更を確認`} sx={{ minHeight: 44 }}>
+            {Number(day.slice(8))}日
+          </AppButton>)}
+        </Stack>
+      </Stack>}
+      {dates.map(d => <SectionCard key={d.day}>
         <Stack spacing={1}>
-          <Typography component="h2" variant="subtitle1"><time dateTime={d.day}>{labelDay(d.day)}</time></Typography>
+          <Typography component="h2" variant="subtitle1" id={`schedule-${d.day}`} tabIndex={-1}
+            sx={{ scrollMarginTop: 10 }}><time dateTime={d.day}>{labelDay(d.day)}</time></Typography>
+          {d.changes && <Stack spacing={0.5}>
+            <Typography component="h3" variant="subtitle2">最初の確定版からの変更（日本時間）</Typography>
+            {!d.changes.changed && <Typography variant="body2">予定の状態と時間帯は同じです。</Typography>}
+            {d.original && d.original.plan.kind !== d.latest.plan.kind && (
+              <Typography variant="body2">
+                {planLabel[d.original.plan.kind]} → {planLabel[d.latest.plan.kind]}
+              </Typography>
+            )}
+            {([['追加された時間帯', d.changes.added], ['予定から外れた時間帯', d.changes.removed]] as const).map(([label, spans]) =>
+              spans.length > 0 && <Typography key={label} variant="body2">
+                {label}：{spans.map(span => labelTime(span.startSecond) + '〜' + labelTime(span.endSecond)).join('、')}
+              </Typography>)}
+          </Stack>}
           <SchedulePlanSummary title={`最新の確定版（版 ${d.latest.version}・日本時間）`} plan={d.latest.plan} />
           <Typography variant="body2" color="text.secondary">
             提案 <time dateTime={d.latest.proposedAt}>{dt.format(new Date(d.latest.proposedAt))}</time> /
