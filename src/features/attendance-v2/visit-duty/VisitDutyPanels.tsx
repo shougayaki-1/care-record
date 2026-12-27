@@ -191,8 +191,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const intervals=kind==='no-work'?[]:parseRows(rows);
  const valid=intervals!==null?visitDutyDeclaration.safeParse({kind,intervals,complete}):null;
  const validComplete=kind==='no-work'||!complete||(intervals!==null&&contiguousDuty(intervals));
- const overlap=intervals?.some((r,i)=>i>0&&intervals[i-1].endSecond>r.startSecond);
- const ordered=!overlap&&intervals?.every(row=>row.startSecond<row.endSecond)?intervals:null;
+ const timed=intervals?.every(row=>row.startSecond<row.endSecond)?intervals:null;
+ const outOfOrder=timed?.some((r,i)=>i>0&&timed[i-1].startSecond>r.startSecond);
+ const overlap=!outOfOrder&&timed?.some((r,i)=>i>0&&timed[i-1].endSecond>r.startSecond);
+ const ordered=outOfOrder||overlap?null:timed;
  const firstStart=parseVisitDutyClock(rows[0].from,false);
  const canPrepend=firstStart!==null&&firstStart>0&&rows.length<maxVisitDutyIntervals;
  const gapGuidance=rows.length===maxVisitDutyIntervals-1
@@ -217,6 +219,17 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   }:row):previous);
   // The copied values are a candidate, never attestation of the whole day.
   setCopiedTarget({key});
+ }
+ function sortByStart(){
+  if(!timed||!outOfOrder||sent.current||kind!=='work')return;
+  // Keep row identity and equal-start order. Never trim, merge or infer time.
+  const sorted=rows.map((row,i)=>({row,start:timed[i].startSecond}))
+   .sort((a,b)=>a.start-b.start).map(item=>item.row);
+  const firstMoved=sorted.find((row,i)=>row.key!==rows[i].key);
+  if(!firstMoved)return;
+  editRows(()=>sorted);
+  setAttempt(false);
+  setCopiedTarget({key:firstMoved.key});
  }
  function insertAt(index:number,value:string){
   const category=visitDutyCategory.safeParse(value);
@@ -288,10 +301,14 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    label={kind==='no-work'?'この日は勤務がなかったことを本人が確認しました':'この日の勤務・休憩の全区間を本人が確認しました'}/>
   {kind==='work'&&<Typography variant="body2" color="text.secondary">時刻や分類を変更したり、区間を追加・削除したりすると、全区間の確認が解除されます。</Typography>}
   {!complete&&<Alert severity="info">未確認部分があるため部分申告として記録します。勤務全体の確認済み実働にはなりません。</Alert>}
+  {outOfOrder&&<Stack spacing={1}>
+   <Alert severity="warning">開始時刻が前後しています。時刻と分類を変えずに並べ替えてから、重複や空白を確認してください。</Alert>
+   <AppButton type="button" variant="outlined" onClick={sortByStart}>開始時刻順に並べ替える</AppButton>
+  </Stack>}
   {overlap&&<Alert severity="warning">重複する申告があります。この矛盾は部分申告のまま保存できますが、勤務時間として足したり独立確認済み化したりしません。</Alert>}
   {kind==='no-work'&&source.intervals.length>0&&<Alert severity="warning">提供記録があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
   {complete&&declaration&&!referenceCovered&&<Alert severity="warning">提供記録の根拠と申告の照合が完了していません。独立確認済み化できない状態です。</Alert>}
-  {attempt&&!declaration&&<Alert severity="warning">区間の開始・終了、時刻順、勤務区分を確認してください。全区間を確認した場合は最初と最後を勤務にし、途中の重複や空白を解消してください。部分申告の場合は矛盾や空白を残せます。</Alert>}
+  {attempt&&!declaration&&!outOfOrder&&<Alert severity="warning">区間の開始・終了、時刻順、勤務区分を確認してください。全区間を確認した場合は最初と最後を勤務にし、途中の重複や空白を解消してください。部分申告の場合は矛盾や空白を残せます。</Alert>}
   <AppButton type="button" onClick={()=>{setAttempt(true);if(!declaration)return;setAttested(false);setDialog(true);}}>申告内容を確認</AppButton>
   <AppDialog open={dialog} onClose={()=>setDialog(false)} aria-labelledby={id} title={<span id={id}>未確認の申告として提出しますか？</span>}
    actions={<><AppButton variant="outlined" onClick={()=>setDialog(false)}>入力に戻る</AppButton>

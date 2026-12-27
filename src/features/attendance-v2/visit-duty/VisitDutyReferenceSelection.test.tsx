@@ -370,3 +370,49 @@ it('does not offer reference selection on an emptied prior interval',()=>{
  fireEvent.change(time(1,'終了'),{target:{value:''}});
  expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
 });
+
+it('distinguishes unsorted visits from overlap and reorders only on explicit request',async()=>{
+ const submit=vi.fn().mockResolvedValue('submitted');
+ render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+ choose(1,4);
+ add();
+ fireEvent.change(time(2,'開始'),{target:{value:'09:00:01'}});
+ fireEvent.change(time(2,'終了'),{target:{value:'10:00:02'}});
+ expect(screen.queryByText(/重複する申告があります/)).toBeNull();
+ const complete=screen.getByRole('checkbox',{name:/全区間を本人が確認/}) as HTMLInputElement;
+ fireEvent.click(complete);
+ fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+ expect(screen.queryByRole('dialog')).toBeNull();
+ expect(time(1,'開始').value).toBe('11:00:00');
+ fireEvent.click(screen.getByRole('button',{name:'開始時刻順に並べ替える'}));
+ expect(complete.checked).toBe(false);
+ expect(time(1,'開始').value).toBe('09:00:01');
+ expect(time(2,'開始').value).toBe('11:00:00');
+ expect(document.activeElement).toBe(time(1,'開始'));
+ expect(submit).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+ const dialog=within(screen.getByRole('dialog'));
+ fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+ fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
+ await screen.findByText(/未確認の申告を記録しました/);
+ expect(submit).toHaveBeenCalledExactlyOnceWith({requestId:expect.any(String),kind:'work',complete:false,
+  intervals:[{kind:'work',category:'service',startSecond:32401,endSecond:36002},
+   {kind:'work',category:'service',startSecond:39600,endSecond:43200}]});
+});
+
+it('retains real overlap and each classification after sorting a revision',()=>{
+ const submit=vi.fn();
+ render(<OwnVisitDutyPanel view={{...view,current}} submit={submit}/>);
+ add();
+ fireEvent.change(time(2,'開始'),{target:{value:'08:59'}});
+ expect(screen.queryByRole('button',{name:'開始時刻順に並べ替える'})).toBeNull();
+ fireEvent.change(time(2,'終了'),{target:{value:'09:00:02'}});
+ fireEvent.mouseDown(screen.getByRole('combobox',{name:'区間 2 の分類'}));
+ fireEvent.click(screen.getByRole('option',{name:'準備'}));
+ fireEvent.click(screen.getByRole('button',{name:'開始時刻順に並べ替える'}));
+ expect(screen.getByRole('combobox',{name:'区間 1 の分類'}).textContent).toBe('準備');
+ expect(screen.getByText(/重複する申告があります/)).toBeTruthy();
+ expect(time(1,'終了').value).toBe('09:00:02');
+ expect(time(2,'開始').value).toBe('09:00:01');
+ expect(submit).not.toHaveBeenCalled();
+});

@@ -1,5 +1,5 @@
 import type {Meta,StoryObj} from '@storybook/nextjs-vite';
-import {expect,fn,userEvent,within} from 'storybook/test';
+import {expect,fireEvent,fn,userEvent,within} from 'storybook/test';
 import {OwnVisitDutyPanel} from './VisitDutyPanels';
 
 const meta={
@@ -82,6 +82,23 @@ export const ReturnedDeclaration:Story={
   await userEvent.click(canvas.getByRole('combobox',{name:/区間 2 の参考時刻を転記/}));
   await expect(popup.getByRole('option',{name:/^参考 1：/})).toHaveAttribute('aria-disabled','true');
   await userEvent.click(popup.getByRole('option',{name:/^参考 3：/}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('09:00:01');
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};
+
+export const EarlierVisitAddedLast:Story={
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),popup=within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole('combobox',{name:/区間 1 の参考時刻を転記/}));
+  await userEvent.click(popup.getByRole('option',{name:/^参考 3：/}));
+  await userEvent.click(canvas.getByRole('button',{name:'区間を追加（最大32区間）'}));
+  await fireEvent.change(canvas.getByLabelText(/^区間 2 開始/),{target:{value:'09:00:01'}});
+  await fireEvent.change(canvas.getByLabelText(/^区間 2 終了/),{target:{value:'10:00:02'}});
+  await expect(canvas.queryByText(/重複する申告があります/)).toBeNull();
+  await userEvent.click(canvas.getByRole('button',{name:'開始時刻順に並べ替える'}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveFocus();
   await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('09:00:01');
   await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
   await expect(args.submit).not.toHaveBeenCalled();
