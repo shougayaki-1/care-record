@@ -11,8 +11,10 @@ import {
 vi.mock('@/features/attendance-v2/external-work/externalWorkPorts', () => ({
   externalWorkPorts: { permitted: () => true },
 }));
+const api=vi.hoisted(()=>({read:vi.fn(),review:vi.fn()}));
 vi.mock('@/features/attendance-v2/external-work/externalWorkWeb', () => ({
-  readReviewExternalWork: async () => ({ date, context: {}, tasks: [{ declaration: pending, workerLabel: '合成担当' }] }),
+  reviewExternalWork:api.review,
+  readReviewExternalWork: async () => api.read() ?? ({ date, context: {}, tasks: [{ declaration: pending, workerLabel: '合成担当' }] }),
 }));
 afterEach(cleanup);
 const date = '2026-06-30';
@@ -170,4 +172,44 @@ it('shows every nested overlap to the reviewer without enabling confirmation',as
   fireEvent.click(button('訂正を依頼する'));
   await screen.findByText(/申告を差し戻しました/);
   expect(action).toHaveBeenCalledExactlyOnceWith({requestId:expect.any(String),action:'returned',reason:'overlap'});
+});
+
+it('filters the authorized read in place and never restores an attempted review after switching groups',async()=>{
+  const task=(workerLabel:string,id:string,change:Partial<ExternalWorkProjection>)=>({
+    workerLabel,declaration:{...pending,...change,id:pending.id.slice(0,-1)+id},
+  });
+  api.read.mockReturnValueOnce({date,context:{},tasks:[
+    task('担当甲','1',{}),
+    task('担当乙','2',{intervals:[...pending.intervals,...pending.intervals]}),
+    task('担当丙','3',{status:'returned',reason:'overlap'}),
+    task('担当丁','4',{status:'confirmed',kind:'no-external-work',intervals:[]}),
+    task('担当戊','5',{intervals:[{...pending.intervals[0],contractOrder:'unknown'}]}),
+  ]});
+  api.review.mockResolvedValueOnce('unknown');
+  render(await ReviewExternalWorkPage({searchParams:Promise.resolve({date})}));
+  const select=(name:string)=>{
+    fireEvent.mouseDown(screen.getByRole('combobox',{name:'読込時の申告状況で絞り込む'}));
+    fireEvent.click(screen.getByRole('option',{name}));
+  };
+  select('確認待ち（重複・不明あり）（2件）');
+  expect(screen.getAllByRole('button',{name:confirm}).every(b=>(b as HTMLButtonElement).disabled)).toBe(true);
+  expect(screen.getAllByRole('button',{name:'訂正を依頼する'})).toHaveLength(2);
+  expect(screen.queryByRole('heading',{name:'担当甲'})).toBeNull();
+  select('使用者確認済み（1件）');
+  expect(screen.getByRole('heading',{name:'担当丁'})).toBeTruthy();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  select('差し戻し（1件）');
+  expect(screen.getByRole('heading',{name:'担当丙'})).toBeTruthy();
+  expect(api.review).not.toHaveBeenCalled();
+  const ready='確認待ち（重複・不明なし）（1件）';
+  select(ready);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button(confirm));
+  await screen.findByText(/同じ入力を再送せず/);
+  select('すべて（5件）');
+  select(ready);
+  expect(screen.queryByRole('button',{name:confirm})).toBeNull();
+  expect(readback().getAttribute('href')).toBe(href(admin));
+  expect(api.review).toHaveBeenCalledOnce();
+  expect(api.review.mock.calls[0][0].task.workerLabel).toBe('担当甲');
 });

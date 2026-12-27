@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fireEvent, userEvent, within } from 'storybook/test';
-import { ExternalWorkDateSelector, ExternalWorkReviewerForm } from './ExternalWorkPanels';
+import { ExternalWorkDateSelector, ExternalWorkReviewerForm, ExternalWorkReviewList } from './ExternalWorkPanels';
 
 const date = '2026-06-30';
 const path = '/app/attendance-v2/admin/external-work';
@@ -45,6 +45,22 @@ export const ConflictingIntervals: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('区間1は区間2と重複しています。')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'この申告を確認済みにする' })).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: '訂正を依頼する' })).toBeEnabled();
+  },
+};
+
+export const FilterReview: Story = {
+  args: {
+    children: <ExternalWorkReviewList rows={[
+      { rowKey: 'first', group: 'ready', content: meta.args.children },
+      { rowKey: 'second', group: 'incomplete', content: ConflictingIntervals.args?.children },
+    ]}/>,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('combobox', { name: '読込時の申告状況で絞り込む' }));
+    await userEvent.click(within(canvasElement.ownerDocument.body).getByRole('option', { name: '確認待ち（重複・不明あり）（1件）' }));
     await expect(canvas.getByRole('button', { name: 'この申告を確認済みにする' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: '訂正を依頼する' })).toBeEnabled();
   },

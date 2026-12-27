@@ -146,6 +146,32 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
     </Stack>
   </PageSection></>;
 }
+const groupLabels={
+  ready:'確認待ち（重複・不明なし）',
+  incomplete:'確認待ち（重複・不明あり）',
+  returned:'差し戻し',
+  confirmed:'使用者確認済み',
+};
+type ReviewRow=Readonly<{rowKey:string;group:keyof typeof groupLabels;content:ReactNode}>;
+
+// One immutable, authorized read. The date selector remounts the entire list on refresh.
+export function ExternalWorkReviewList({rows}:Readonly<{rows:readonly ReviewRow[]}>){
+  const [filter,setFilter]=useState('all');
+  const groups=Object.entries(groupLabels).map(([key,label])=>({
+    key,label,count:rows.filter(row=>row.group===key).length,
+  })).filter(group=>group.count>0);
+  return <>
+    {groups.length>1&&<AppTextField select label="読込時の申告状況で絞り込む" value={filter}
+      onChange={event=>setFilter(event.target.value)}
+      helperText="表示できる担当申告だけが対象です。操作後は申告状況を再取得して確認してください。">
+      <MenuItem value="all">すべて（{rows.length}件）</MenuItem>
+      {groups.map(group=><MenuItem key={group.key} value={group.key}>{group.label}（{group.count}件）</MenuItem>)}
+    </AppTextField>}
+    {/* Filtering must never remount an attempted action or move it to a different worker. */}
+    {rows.map(row=><div key={row.rowKey} hidden={filter!=='all'&&row.group!==filter}>{row.content}</div>)}
+  </>;
+}
+
 export function ExternalWorkReviewerForm({data,date,workerLabel,href,action}:Readonly<{data:ExternalWorkProjection;date:string;workerLabel:string;href:string;action:Action}>){
   const [reason,setReason]=useState<keyof typeof returnReasons>('details-incomplete');
   const [checked,setChecked]=useState(false),[result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
