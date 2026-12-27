@@ -1,3 +1,4 @@
+import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
 import { ownConfirmedSchedulePorts } from '../me/confirmed-schedule/ownConfirmedSchedulePorts';
 import { z } from 'zod';
@@ -16,13 +17,14 @@ type Params = Record<string, string | string[] | undefined>;
 
 export default async function OwnCurrentSchedulePage({ searchParams }: { searchParams: Promise<Params> }) {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const { date, ...search } = await searchParams;
+  const { date, compare, ...search } = await searchParams;
+  if (compare !== undefined && (compare !== 'actuals' || !date)) notFound();
   if (date !== undefined && (typeof date !== 'string' || !z.iso.date().safeParse(date).success ||
       date.slice(0, 7) !== search.month)) notFound();
   const result = await readOwnCurrentSchedulePage(search, new Date(), ownCurrentSchedulePorts,
-    date ? { day: date, ports: ownConfirmedSchedulePorts } : undefined);
+    date ? { day: date, ports: ownConfirmedSchedulePorts, showActuals: compare === 'actuals' } : undefined);
   if (!result || !isAttendanceV2RuntimePermitted()) notFound();
-  const { publication } = result;
+  const { publication, actual } = result;
   const { month, previousMonth, nextMonth, label } = result.month;
   const confirmed = `${OWN_CONFIRMED_SCHEDULE_PATH}?month=${month}`;
   const actuals = `/app/attendance-v2/me/actuals?month=${month}`;
@@ -43,6 +45,29 @@ export default async function OwnCurrentSchedulePage({ searchParams }: { searchP
             </AppButton>}
           </Stack>
           <OwnScheduleMonthNavigation month={month} previousMonth={previousMonth} nextMonth={nextMonth} />
+          {date && result.view.status === 'visible-current-plan' && <Stack component="form" method="get"
+            action={compare ? '/app/attendance-v2/current-schedule' : '/app/attendance-v2/current-schedule#schedule-actuals'} alignItems="flex-start">
+            <input type="hidden" name="month" value={month} />
+            <input type="hidden" name="date" value={date} />
+            {!compare && <input type="hidden" name="compare" value="actuals" />}
+            <AppButton type="submit" variant="outlined" sx={{ minHeight: 44 }}>
+              {compare ? '予定のみ表示' : 'この日の実働も表示'}
+            </AppButton>
+          </Stack>}
+          {compare && date && result.view.status === 'visible-current-plan' &&
+            <SectionCard component="section" aria-labelledby="schedule-actuals">
+              <Typography component="h2" id="schedule-actuals" tabIndex={-1} variant="h6" sx={{ scrollMarginTop: 12 }}>
+                {date} の実働（日本時間）
+              </Typography>
+              <Typography role="status">{actual?.state === 'verified-work'
+                ? '承認済み実働：' + formatVerifiedSeconds(actual.seconds)
+                : actual?.state === 'confirmed-nonwork' ? '非勤務確認済み：0時間'
+                : actual?.state === 'pending' ? '承認待ちです。'
+                : actual?.state === 'remanded' ? '差戻しです。実働の内訳を確認してください。'
+                : actual?.state === 'future' ? 'これからの日付です。'
+                : 'この日の実働を確認できません。0時間とは限りません。'}</Typography>
+              <Typography variant="body2" color="text.secondary">勤務日単位の確認状況です。個々の予定との対応や残業時間は判定していません。</Typography>
+            </SectionCard>}
           <OwnCurrentScheduleCard view={result.view} date={date} />
           {date && result.view.status === 'visible-current-plan' && <SectionCard component="section" aria-labelledby="published-day">
             <Stack spacing={1.5}>

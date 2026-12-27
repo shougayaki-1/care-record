@@ -1,6 +1,7 @@
+import { parseSelfVerifiedActuals } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { readOwnConfirmedSchedule, type OwnConfirmedSchedulePorts } from '../me/confirmed-schedule/ownConfirmedSchedule';
 import { parseOwnCurrentSchedule, parseOwnScheduleAdmission, type ScheduleAdmission } from '@/features/attendance-v2/schedule/ownCurrentSchedule';
-import { resolveSelfAttendanceMonth } from '../me/selfAttendanceMonth';
+import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay } from '../me/selfAttendanceMonth';
 
 type Workspace = Readonly<{ actorId: string; organizationId: string; sessionId: string }>;
 type Request = Readonly<{
@@ -11,6 +12,7 @@ export type OwnCurrentSchedulePorts = Readonly<{
   permitted: () => boolean;
   readWorkspace: () => Promise<Workspace | null>;
   readAdmission: (organizationId: string, periodStart?: string) => Promise<unknown>;
+  readActuals?: (selection: Request & { p_work_date: string }) => Promise<unknown>;
   readCurrentPlan: (selection: Request) => Promise<unknown>;
 }>;
 
@@ -21,7 +23,7 @@ const sameAdmission = (left: ScheduleAdmission, right: ScheduleAdmission | null)
 
 export async function readOwnCurrentSchedulePage(
   search: Readonly<Record<string, string | string[] | undefined>>, now: Date, ports: OwnCurrentSchedulePorts,
-  comparison?: Readonly<{ day: string; ports: OwnConfirmedSchedulePorts }>,
+  comparison?: Readonly<{ day: string; ports: OwnConfirmedSchedulePorts; showActuals?: boolean }>,
 ) {
   if (!ports.permitted() || Object.keys(search).some(key => key !== 'month')) return null;
   const requested = search.month === undefined ? undefined : resolveSelfAttendanceMonth(search.month, now);
@@ -59,15 +61,33 @@ export async function readOwnCurrentSchedulePage(
       view.status === 'visible-current-plan' && ports.permitted()
       ? await readOwnConfirmedSchedule(comparison.ports, month.month, { workspace, admission: admitted })
       : undefined;
-    if (confirmed) {
+    // The schedule and actuals ports use the same exact-month admission RPC.
+    // A date link alone never triggers the read. Project no visits or pending amounts.
+    const selectedDate = comparison?.showActuals && requested && view.status === 'visible-current-plan'
+      ? resolveSelfAttendanceSourceDay(comparison.day, month.period) : null;
+    const readDay = async () => {
+      if (!selectedDate || !ports.readActuals || !ports.permitted()) return null;
+      const raw = await ports.readActuals({ ...selection, p_work_date: selectedDate }).catch(() => null);
+      const parsed = parseSelfVerifiedActuals(raw, { month: month.month, ...month.period, selectedDate });
+      const day = parsed?.days.find(row => row.date === selectedDate);
+      if (!day) return null;
+      return day.state === 'verified-work' || day.state === 'confirmed-nonwork'
+        ? { state: day.state, seconds: day.seconds } : { state: day.state };
+    };
+    if (selectedDate && (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) ||
+        !ports.permitted())) return null;
+    const firstDay = await readDay();
+    if (confirmed || selectedDate) {
       if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
       const current = parseOwnCurrentSchedule(await ports.readCurrentPlan(selection), month.month);
       if (!current || JSON.stringify(current) !== JSON.stringify(view)) return null;
     }
+    const lastDay = firstDay ? await readDay() : null;
     if (!ports.permitted() || !sameAdmission(admitted, parseOwnScheduleAdmission(
       await ports.readAdmission(workspace.organizationId, month.period.startDate)))
       || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
     return { month: { ...month, previousMonth, nextMonth }, view,
+      actual: firstDay && JSON.stringify(firstDay) === JSON.stringify(lastDay) ? firstDay : null,
       publication: confirmed ? confirmed.dates.find(row => row.day === comparison?.day) ?? null : undefined };
   } catch {
     return null;
