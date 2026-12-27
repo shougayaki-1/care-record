@@ -1,0 +1,130 @@
+import 'server-only';
+import { z } from 'zod';
+import { calculateOrdinaryCandidate } from '../ordinary-calculation/calculateOrdinaryCandidate';
+import { formatCanonicalPayrollCsvPreview } from '../payroll-export/csvTemplatePreview';
+import { calculateOrdinaryPayrollCandidate, type ExactYen } from './calculateOrdinaryPayrollCandidate';
+import { readyPayrollCandidateSchema } from './ordinaryPayrollCandidateReader';
+
+const pin = z.string().length(64).regex(/^[a-f0-9]{64}$/u);
+const nonnegative = z.number().int().nonnegative();
+const positive = z.number().int().positive();
+const units = z.string().max(20).regex(/^(?:0|[1-9][0-9]*)$/u);
+const breakdown = z.strictObject({
+  version: z.literal('ordinary-second-bps-v1'),
+  workedSeconds: positive, dailySeconds: nonnegative, additionalWeeklySeconds: nonnegative, over60Seconds: nonnegative,
+  holidaySeconds: nonnegative, nightSeconds: nonnegative, overtimeNightSeconds: nonnegative, holidayNightSeconds: nonnegative,
+  baseUnits: units,
+  statutory: z.array(z.strictObject({ requiredUnits: units, proposedUnits: units, creditedUnits: units })).length(4),
+  selected: z.array(z.boolean()).max(99), allowanceYen: nonnegative, expenseYen: nonnegative, grossYen: positive,
+});
+export const verificationCard = z.strictObject({
+  status: z.literal('ready'), stage: z.enum(['review','finalize','release','issue','retrieve']),
+  progress: z.enum(['waiting','pending','completed']), kind: z.enum(['initial','replacement','adjustment']),
+  previous: z.strictObject({ workedSeconds: positive, grossYen: positive, changedDay: z.iso.date() }).nullable(),
+  deadline: z.iso.datetime({ offset: true }), pin, proofActionId: z.uuid().nullable(), reviewId: z.uuid().nullable(),
+  canReauthenticateWithPassword: z.boolean(), candidate: readyPayrollCandidateSchema, amount: breakdown,
+}).refine(card => {
+  const decision = card.stage !== 'issue' && card.stage !== 'retrieve';
+  const proof = decision && card.progress === 'pending';
+  if (proof !== !!card.proofActionId || proof !== !!card.reviewId || (!proof && card.canReauthenticateWithPassword)
+    || (proof && card.proofActionId === card.reviewId) || (card.stage === 'retrieve' && card.progress === 'completed')
+    || (card.stage === 'review' && card.progress === 'waiting')) return false;
+  if ((decision && card.kind !== 'initial') !== !!card.previous) return false;
+  const { periodStart, periodEndExclusive } = card.candidate.frame;
+  return (!card.previous || (card.previous.changedDay >= periodStart && card.previous.changedDay < periodEndExclusive))
+    && Date.parse(card.deadline) <= Date.parse(card.candidate.expiresAt);
+});
+export type VerificationCard = z.infer<typeof verificationCard>;
+export type PayrollVerificationView = Readonly<Pick<VerificationCard,
+  'stage' | 'progress' | 'kind' | 'canReauthenticateWithPassword'> & {
+  sealVersion: number;
+  correction: { changedDay: string; secondsDifference: number; yenDifference: number } | null;
+}>;
+
+// Convert the existing exact ratios back to the native integer units. Never
+// compare rounded currency or floating-point durations. A fraction is allowed
+// in a component, but no implicit final rounding rule is available.
+function rawUnits(value: ExactYen) {
+  const n = BigInt(value.numeratorYen) * BigInt(36_000_000);
+  const d = BigInt(value.denominator);
+  return n % d === BigInt(0) ? (n / d).toString() : null;
+}
+function wholeYen(value: ExactYen) {
+  if (value.denominator !== '1') return null;
+  const yen = Number(value.numeratorYen);
+  return Number.isSafeInteger(yen) ? yen : null;
+}
+
+/** Independent agreement with both existing kernels is mandatory before
+ * presenting a stage. Neither web result is submitted to the native writer. */
+export function verifiedCalculation(card: VerificationCard) {
+  const { frame, money } = card.candidate;
+  const time = calculateOrdinaryCandidate(frame);
+  const view = calculateOrdinaryPayrollCandidate(frame, money);
+  if (time.status !== 'candidate' || view.status !== 'candidate'
+    || view.reviewState !== 'no-shortfall-in-supported-scope') return null;
+  const comparison = breakdown.safeParse({
+    version: 'ordinary-second-bps-v1', workedSeconds: view.workedSeconds, dailySeconds: time.daily.seconds,
+    additionalWeeklySeconds: time.additionalWeekly.seconds, over60Seconds: time.monthlyOver60.seconds,
+    holidaySeconds: time.statutoryHoliday.seconds, nightSeconds: time.night.seconds,
+    overtimeNightSeconds: view.overtimeNightSeconds, holidayNightSeconds: view.holidayNightSeconds,
+    baseUnits: rawUnits(view.base), statutory: view.statutory.map(s => ({
+      requiredUnits: rawUnits(s.required), proposedUnits: rawUnits(s.proposed), creditedUnits: rawUnits(s.creditApplied),
+    })),
+    selected: view.discretionary.map(item => item.selected),
+    allowanceYen: wholeYen(view.selectedAllowanceTotal), expenseYen: wholeYen(view.expenseTotal),
+    grossYen: wholeYen(view.proposedGross),
+  });
+  if (!comparison.success || JSON.stringify(card.amount) !== JSON.stringify(comparison.data)) return null;
+  const previous = card.previous;
+  const action: PayrollVerificationView = {
+    stage: card.stage, progress: card.progress, kind: card.kind, sealVersion: frame.sealVersion,
+    canReauthenticateWithPassword: card.canReauthenticateWithPassword,
+    correction: previous && {
+      changedDay: previous.changedDay, secondsDifference: view.workedSeconds - previous.workedSeconds,
+      yenDifference: card.amount.grossYen - previous.grossYen,
+    },
+  };
+  return { view, action };
+}
+
+const output = z.strictObject({
+  status: z.literal('retrieved'), caseId: z.uuid(), actionPin: pin,
+  document: z.discriminatedUnion('documentKind', [
+    z.strictObject({
+      documentKind: z.literal('ordinary-calculation-nonpayment-v1'),
+      recordId: z.uuid(), workedSeconds: positive, grossYen: positive,
+    }),
+    z.strictObject({
+      documentKind: z.literal('ordinary-adjustment-nonpayment-v1'),
+      priorRecordId: z.uuid(), revisedRecordId: z.uuid(),
+      workedSecondsDifference: z.number().int().min(-31 * 86400).max(31 * 86400), grossYenDifference: z.number().int(),
+    }),
+  ]),
+});
+
+// Only fixed ASCII markers, UUIDs, and checked decimal integers enter the file.
+// Never export names, item labels, internal approvals, or a second gross row.
+export function verificationCsv(card: VerificationCard, raw: unknown) {
+  const checked = output.safeParse(raw);
+  if (!checked.success || card.stage !== 'retrieve' || card.progress !== 'pending'
+    || checked.data.actionPin !== card.pin || checked.data.caseId !== card.candidate.frame.caseId) return null;
+  const item = checked.data.document;
+  if (item.documentKind === 'ordinary-adjustment-nonpayment-v1') {
+    if (card.kind !== 'adjustment' || item.priorRecordId === item.revisedRecordId) return null;
+    return 'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'
+      + [item.documentKind,item.priorRecordId,item.revisedRecordId,item.workedSecondsDifference,item.grossYenDifference].join(',') + '\r\n';
+  }
+  if (card.kind === 'adjustment' || item.workedSeconds !== card.amount.workedSeconds
+    || item.grossYen !== card.amount.grossYen) return null;
+  const row = formatCanonicalPayrollCsvPreview({
+    schemaVersion: 1, templateId: 'ordinary-calculation', revision: item.documentKind, format: 'csv', encoding: 'utf-8',
+    columns: [
+      { heading: 'record_id', source: 'record_id' },
+      { heading: 'worked_seconds', source: 'worked_time', unit: 'seconds', decimalPlaces: 0 },
+      { heading: 'gross_yen', source: 'gross_yen' },
+    ],
+  }, { id: item.recordId, workedSeconds: item.workedSeconds, grossYen: item.grossYen });
+  if (row.status !== 'preview_only') return null;
+  return ['document_kind', ...row.headings].join(',') + '\r\n' + [item.documentKind, ...row.cells].join(',') + '\r\n';
+}

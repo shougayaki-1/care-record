@@ -7,6 +7,10 @@ import CasePage from './[caseId]/page';
 
 const f=vi.hoisted(()=>({enabled:true,variableEnabled:false,variable:vi.fn(),list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
 vi.mock('next/navigation',()=>({notFound:f.notFound}));
+const verification=vi.hoisted(()=>({enabled:false,read:vi.fn()}));
+vi.mock('./payrollVerificationPorts',()=>({
+  payrollSourceVerificationEnabled:()=>verification.enabled,payrollSourceVerification:{read:verification.read},
+}));
 vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({
   ordinaryPayrollCandidateEnabled:()=>f.enabled,listOrdinaryPayrollCandidateCases:f.list,readOrdinaryPayrollCandidateReceipt:f.read,
 }));
@@ -20,12 +24,16 @@ const render=(element:React.ReactNode)=>renderToStaticMarkup(<ThemeProvider them
 const href='/app/attendance-v2/admin/ordinary-payroll-candidate/'+caseId;
 
 describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=>{
-  beforeEach(()=>{f.enabled=true;f.variableEnabled=false;f.variable.mockReset();f.list.mockReset();f.read.mockReset();});
+  beforeEach(()=>{
+    f.enabled=true;f.variableEnabled=false;f.variable.mockReset();f.list.mockReset();f.read.mockReset();
+    verification.enabled=false;verification.read.mockReset();
+  });
   it('stops before parameters or read when the switch is OFF',async()=>{
     f.enabled=false;
     await expect(ListPage()).rejects.toThrow('synthetic notFound');
     await expect(CasePage({params:Promise.resolve({get caseId():never{throw Error('parameter read');}})})).rejects.toThrow('synthetic notFound');
     expect(f.list).not.toHaveBeenCalled();expect(f.read).not.toHaveBeenCalled();
+    expect(verification.read).not.toHaveBeenCalled();
   });
   it('rejects a noncanonical URL parameter and denies unadmitted listings and direct case requests',async()=>{
     for(const invalidId of ['invalid',caseId.toUpperCase(),caseId+'/download']){
@@ -52,6 +60,40 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(html).toContain('確認済み支給項目マスターが確定していません');
     expect(html).not.toContain('0 円');
     expect(html).not.toContain('<form');
+    expect(verification.read).not.toHaveBeenCalled();
+  });
+  it('offers only the assigned step, keeping the native pin server-side and separately gating every read',async()=>{
+    const zero={numeratorYen:'0',denominator:'1'};
+    const gross={numeratorYen:'12800',denominator:'1'};
+    const current={
+      ...receipt(),pin:{digest:'synthetic-internal-pin'},view:{
+        status:'candidate',periodStart,periodEndExclusive,sourceKind:'internal',sourceFamily:'legacy-manual',
+        hourlyYen:'1600',workedSeconds:28800,base:gross,statutory:[],overtimeNightSeconds:0,holidayNightSeconds:0,
+        discretionary:[],expenses:[],totalStatutoryRequired:zero,totalShortfall:zero,totalProposedStatutory:zero,
+        selectedAllowanceTotal:zero,proposedGross:gross,expenseTotal:zero,formalPayroll:false,
+        reviewState:'no-shortfall-in-supported-scope',
+      },
+      action:{stage:'review',kind:'adjustment',progress:'pending',sealVersion:2,canReauthenticateWithPassword:true,
+        correction:{changedDay:periodStart,secondsDifference:-3600,yenDifference:-1600}},
+    };
+    verification.enabled=true;verification.read.mockResolvedValue(current);
+    const html=render(await CasePage({params:Promise.resolve({caseId})}));
+    expect(html).toContain('算定根拠を確認する');
+    expect(html).toContain('訂正前後の差額だけを出力');
+    expect(html).toContain('-1,600');
+    expect(html).toContain('type="password"');
+    for(const hidden of ['synthetic-internal-pin',current.workspace,'検証用CSVを発行する','発行済みの検証用CSVを取得する'])
+      expect(html).not.toContain(hidden);
+    expect(f.read).not.toHaveBeenCalled();
+    verification.read.mockResolvedValueOnce({...current,action:{...current.action,stage:'retrieve',
+      canReauthenticateWithPassword:false,correction:null}});
+    const download=render(await CasePage({params:Promise.resolve({caseId})}));
+    expect(download).toContain('発行済みの検証用CSVを取得する');
+    expect(download).not.toContain('type="password"');
+    verification.read.mockResolvedValueOnce(null);f.read.mockResolvedValue(receipt());
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain('<form');
+    verification.read.mockImplementationOnce(async()=>{verification.enabled=false;return current;});
+    await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
   });
   it('adds only the separately authorized variable-line route, even on a fixed-value HOLD',async()=>{
     f.read.mockResolvedValue(receipt());

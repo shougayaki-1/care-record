@@ -20,9 +20,10 @@ const heldReply = z.strictObject({
   status: z.literal('held'), caseId, periodStart: date, periodEndExclusive: date, expiresAt: expiry, valuePin,
   reason: z.enum(['source', 'master', 'value', 'actual', 'rule', 'scope', 'boundary', 'rounding', 'basis', 'credit', 'eligibility', 'overlap', 'versions']),
 }).refine(v => v.periodStart < v.periodEndExclusive);
-const readReply = z.union([heldReply, z.strictObject({
+export const readyPayrollCandidateSchema = z.strictObject({
   status: z.literal('ready'), expiresAt: expiry, valuePin, frame: ordinaryCalculationFrameSchema, money: ordinaryPayrollMoneySchema,
-})]);
+});
+const readReply = z.union([heldReply, readyPayrollCandidateSchema]);
 
 type Workspace = z.infer<typeof workspaceSchema>;
 export type OrdinaryPayrollCandidateCase = Readonly<Omit<z.infer<typeof card>, 'expiresAt'>>;

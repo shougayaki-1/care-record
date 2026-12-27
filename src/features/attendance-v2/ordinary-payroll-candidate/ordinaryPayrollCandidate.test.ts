@@ -5,6 +5,8 @@ import {
   type OrdinaryPayrollMoney,
 } from './calculateOrdinaryPayrollCandidate';
 import { ordinaryPayrollCandidateReader } from './ordinaryPayrollCandidateReader';
+import { payrollVerificationHandler } from './payrollVerificationWeb';
+import { verificationCsv, type VerificationCard } from './payrollVerification';
 
 vi.mock('server-only', () => ({}));
 
@@ -223,5 +225,130 @@ describe('salary candidate reader observation boundaries',()=>{
     const secretCard={...b.cases[0],hourlyYen:'1600'};
     z.list.mockResolvedValueOnce({...b,cases:[secretCard]});
     expect(await ordinaryPayrollCandidateReader(z).list()).toBeNull();
+  });
+});
+
+describe('independent payroll source verification, synthetic server boundary', () => {
+  const actionId = 'a0000000-0000-4000-8000-000000000005';
+  const reviewId = 'a0000000-0000-4000-8000-000000000006';
+  const requestId = 'a0000000-0000-4000-8000-000000000007';
+  const token = 'x'.repeat(43);
+  function card(stage: VerificationCard['stage'] = 'review'): VerificationCard {
+    const f = frame();
+    put(f,periodStart,13,10*3600);
+    const proof = stage !== 'issue' && stage !== 'retrieve';
+    const line = (required: number, proposed = required, credit = 0) => ({
+      requiredUnits: String(required*36_000_000), proposedUnits: String(proposed*36_000_000),
+      creditedUnits: String(credit*36_000_000),
+    });
+    return {
+      status:'ready', stage, progress:'pending', kind:'initial', previous:null, pin, deadline:expiresAt,
+      proofActionId:proof?actionId:null, reviewId:proof?reviewId:null, canReauthenticateWithPassword:proof,
+      candidate:{ ...ready(f),status:'ready' },
+      amount:{ version:'ordinary-second-bps-v1', workedSeconds:36000, dailySeconds:7200, additionalWeeklySeconds:0,
+        over60Seconds:0, holidaySeconds:0, nightSeconds:3600, overtimeNightSeconds:3600, holidayNightSeconds:0,
+        baseUnits:'576000000000', statutory:[line(800,640,160), line(0), line(0), line(400)],
+        selected:[false,true,true], allowanceYen:500, expenseYen:150, grossYen:17540 },
+    };
+  }
+  const handler = (native: VerificationCard, result: unknown = {status:'reviewed'}) => {
+    const ports = {
+      permitted:vi.fn(()=>true), workspace:vi.fn(async()=>workspace), read:vi.fn(async():Promise<unknown>=>native),
+      proof:vi.fn(async()=>({token})), apply:vi.fn(async():Promise<unknown>=>result),
+    };
+    return { ...ports, web:payrollVerificationHandler(ports) };
+  };
+  function passwordForm() {
+    const form = new FormData();
+    form.set('password','synthetic');
+    return form;
+  }
+
+  it('matches each source component exactly and sends only the pinned decision and proof', async () => {
+    const p = handler(card());
+    const result = (await p.web.read(caseId))!;
+    expect(result.view.proposedGross).toEqual(amount('17540'));
+    expect(result.action).toEqual({stage:'review',progress:'pending',kind:'initial',sealVersion:1,
+      canReauthenticateWithPassword:true,correction:null});
+    expect(JSON.stringify(result.action)).not.toContain(reviewId);
+    expect(await p.web.dispatch(result.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
+    expect(p.proof).toHaveBeenCalledWith('synthetic',{organizationId,decisionId:actionId,reviewId});
+    expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
+  });
+  it('disagrees on a single interval, selected item, premium unit, credit, expense or fraction even if gross is unchanged',async()=>{
+    const base=card().amount;
+    for(const delta of [{dailySeconds:7199},{selected:[true,false,true]},{expenseYen:151},
+      {statutory:[{...base.statutory[0],creditedUnits:'5759999999'},...base.statutory.slice(1)]},
+      {baseUnits:'576000000001'},{grossYen:17540.1}]) {
+      expect(await handler({...card(),amount:{...base,...delta}}).web.read(caseId)).toBeNull();
+    }
+    const external=card();
+    external.candidate.money.sourceKind='external-confirmed';
+    expect(await handler(external).web.read(caseId)).toBeNull();
+    const short=card();
+    short.candidate.money.statutory[0].proposedBps=0;
+    expect(await handler(short).web.read(caseId)).toBeNull();
+  });
+  it('blocks caller-selected fields, stale materials and changed sessions including during reauthentication',async()=>{
+    const p=handler(card());
+    const receipt=(await p.web.read(caseId))!;
+    for(const field of ['password','stage','grossYen','caseId']) {
+      const form=passwordForm();form.append(field,'synthetic');
+      expect(await p.web.dispatch(receipt.pin,requestId,form)).toEqual({status:'held'});
+    }
+    expect(p.proof).not.toHaveBeenCalled();
+    p.read.mockResolvedValueOnce(card()).mockResolvedValueOnce({...card(),pin:'b'.repeat(64)});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    p.workspace.mockResolvedValueOnce({...workspace,sessionId:reviewId});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    p.permitted.mockReturnValue(false);
+    expect(await p.web.read(caseId)).toBeNull();
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+  });
+  it('exposes the signed correction to the authorized reviewer and blocks a waiting stage',async()=>{
+    const revised={...card('release'),kind:'adjustment' as const,previous:{workedSeconds:39600,grossYen:19940,changedDay:periodStart}};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({secondsDifference:-3600,yenDifference:-2400,changedDay:periodStart});
+    const p=handler({...card('issue'),progress:'waiting'});
+    const receipt=(await p.web.read(caseId))!;
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+  });
+  it('records issuance without file disclosure or implicit retry on an interrupted transport',async()=>{
+    const p=handler(card('issue'),{status:'issued'});
+    const receipt=(await p.web.read(caseId))!;
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'issued'});
+    expect(p.proof).not.toHaveBeenCalled();
+    p.apply.mockRejectedValueOnce(new Error('private detail'));
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    expect(p.apply).toHaveBeenCalledTimes(2);
+  });
+  const gross={status:'retrieved',caseId,actionPin:pin,document:{documentKind:'ordinary-calculation-nonpayment-v1',
+    recordId:reviewId,workedSeconds:36000,grossYen:17540}};
+  it('requires live retrieval permission after dispatch and matches the exact case, action, template and amount',async()=>{
+    const p=handler(card('retrieve'),gross);
+    const receipt=(await p.web.read(caseId))!;
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'download',
+      csv:'document_kind,record_id,worked_seconds,gross_yen\r\nordinary-calculation-nonpayment-v1,'+reviewId+',36000,17540\r\n'});
+    p.read.mockResolvedValueOnce(card('retrieve')).mockResolvedValueOnce({status:'denied'});
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    for(const invalid of [{...gross,caseId:actionId},{...gross,actionPin:'b'.repeat(64)},
+      {...gross,document:{...gross.document,grossYen:17541}},{...gross,document:{...gross.document,label:'=x'}}]) {
+      expect(verificationCsv(card('retrieve'),invalid)).toBeNull();
+    }
+  });
+  it('an issued predecessor permits only signed adjustment rows, including proved zero',()=>{
+    const revised={...card('retrieve'),kind:'adjustment' as const};
+    expect(verificationCsv(revised,gross)).toBeNull();
+    for(const delta of [-1,0,1]){
+      const document={documentKind:'ordinary-adjustment-nonpayment-v1', priorRecordId:reviewId, revisedRecordId:requestId,
+        workedSecondsDifference:delta*3600,grossYenDifference:delta*2000};
+      expect(verificationCsv(revised,{...gross,document})).toBe(
+        'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'
+        +[document.documentKind,reviewId,requestId,delta*3600,delta*2000].join(',')+'\r\n');
+      expect(verificationCsv(card('retrieve'),{...gross,document})).toBeNull();
+      expect(verificationCsv(revised,{...gross,document:{...document,revisedRecordId:reviewId}})).toBeNull();
+    }
   });
 });

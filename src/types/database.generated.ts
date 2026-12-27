@@ -2966,6 +2966,17 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_attendance_v2_payroll_verification: {
+        Args: {
+          p_case_id: string
+          p_expected_pin: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_request_id: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       apply_attendance_v2_privilege_office_decision: {
         Args: {
           p_decision_id: string
@@ -4408,6 +4419,10 @@ export type Database = {
         Returns: Json
       }
       read_attendance_v2_payroll_source_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_payroll_verification: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }

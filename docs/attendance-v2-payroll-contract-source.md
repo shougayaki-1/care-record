@@ -1,6 +1,8 @@
 # #573 — 給与契約別・期間付き単一算定元
 #281 第11節 Q42/R25/N21–23。新しい source-selection のみで、給与や支給額の計算・決済・正式出力は行いません。既存 #230–268 / 320–323 の ordinary-only 検証業務を変更しない。正式利用は別承認。既定 OFF の独立スイッチ CARE_RECORD_ATTENDANCE_V2_PAYROLL_SOURCE_ENABLED と既存runtime switchを使用。
 
+後続の 510〜512 で追加した内部算定の確認・出力・訂正経路は[内部算定から検証用出力まで](attendance-v2-payroll-source-verification.md)を参照。独立した確認・確定が必要で、正式給与の利用は引き続き対象外。
+
 ## 依存・真正業務
 - ① #332 の専用 payroll-source-propose / payroll-source-confirm / payroll-source-read（other、同一給与契約の正規 worker binding、payroll_version 必須、専用保護発行の provenance）と既存 #201 の現在認可。一般フラグ・office configure / 旧給与計算・出力 / 本人権限から導出しない。
 - #200 の給与契約 entity ID と current revision、同一使用者・職員・配属と雇用契約、対象有効期間を独立確認。保護資料を正規管理者が精査（本人、別人担当者の実証は別工程）。private admit は owner/custodian 側の入力に限り、公開/サービスロール/MCP の実行権なし・自動seedなし。

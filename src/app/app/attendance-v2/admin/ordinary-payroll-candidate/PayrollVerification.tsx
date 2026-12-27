@@ -1,0 +1,72 @@
+'use client';
+
+import { useActionState } from 'react';
+import type { ActionResult } from '@/types/actionResult';
+import { readActionResult } from '@/utils/actionResult';
+import { AppButton, AppTextField, PageSection } from '@/components/ui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
+import type { PayrollVerificationView } from '@/features/attendance-v2/ordinary-payroll-candidate/payrollVerification';
+import type { PayrollVerificationResult } from '@/features/attendance-v2/ordinary-payroll-candidate/payrollVerificationWeb';
+
+const actions = {
+  review: '算定根拠を確認する', finalize: '検証用の算定結果を確定する',
+  release: '検証用CSVの発行を承認する', issue: '検証用CSVを発行する', retrieve: '発行済みの検証用CSVを取得する',
+};
+const names = { review: '根拠の確認', finalize: '算定結果の確定', release: '発行の承認', issue: 'CSVの発行', retrieve: 'CSVの取得' };
+const messages = {
+  reviewed: '確認を記録しました。別の担当者が算定結果を確定します。',
+  finalized: '検証用の算定結果を確定しました。出力には別の担当者の承認が必要です。',
+  released: '検証用CSVの発行を承認しました。発行担当者が引き継ぎます。',
+  issued: '検証用CSVを発行しました。取得担当者がダウンロードできます。',
+  downloaded: '検証用CSVのダウンロードを開始しました。',
+  held: '処理を保留しました。権限、本人確認、期限と最新の算定根拠を確認してください。',
+  unknown: '操作結果を確認できません。再送せず、現在の記録を担当者と確認してください。',
+};
+const signed = new Intl.NumberFormat('ja-JP', { signDisplay: 'exceptZero' });
+
+function download(csv: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'care-record-nonpayment-verification.csv';
+    link.click();
+  } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
+export function PayrollVerification({ view, submitAction }: Readonly<{
+  view: PayrollVerificationView; submitAction: (form: FormData) => Promise<ActionResult<PayrollVerificationResult>>;
+}>) {
+  const [state, submit, pending] = useActionState<keyof typeof messages | 'idle', FormData>(async (prior, form) => {
+    if (prior !== 'idle') return prior;
+    try {
+      const result = await readActionResult(submitAction(form));
+      if (result.status !== 'download') return result.status;
+      download(result.csv);
+      return 'downloaded';
+    } catch { return 'unknown'; }
+  }, 'idle');
+  const { stage, progress, correction } = view;
+  const password = stage !== 'issue' && stage !== 'retrieve';
+  const warning = state === 'held' || state === 'unknown';
+  return <PageSection component="section"><Stack spacing={1.5}>
+    <Typography component="h2" variant="h6">内部算定の検証手続き</Typography>
+    <Alert severity="info">合成データでの検証専用です。正式な給与や支払には使えません。勤怠締め版 {view.sealVersion} の根拠を各段階で照合します。</Alert>
+    {view.kind === 'adjustment' && <Alert severity="warning">前回分は発行済みです。今回は訂正前後の差額だけを出力します。支払や相殺は行いません。</Alert>}
+    {view.kind === 'replacement' && <Alert severity="info">前回分は未発行です。再締め後の算定結果だけを出力します。</Alert>}
+    {correction && <Typography>訂正対象日 {correction.changedDay}。前回から実働 {signed.format(correction.secondsDifference)} 秒、
+      支給額 {signed.format(correction.yenDifference)} 円の差があります。</Typography>}
+    {state !== 'idle' ? <>
+      <Alert severity={warning ? 'warning' : 'success'} role={warning ? 'alert' : 'status'}>{messages[state]}</Alert>
+      <AppButton variant="outlined" onClick={() => window.location.reload()}>現在の状態を読み直す</AppButton>
+    </> : progress !== 'pending' ? <Typography role="status">
+      担当の{names[stage]}は{progress === 'waiting' ? '前の手続きの完了待ちです。' : '完了しています。'}
+    </Typography> : password && !view.canReauthenticateWithPassword ?
+      <Alert severity="warning">この手続きにはパスワードによる本人確認が必要です。</Alert> :
+      <Box component="form" action={submit} aria-busy={pending}><Stack spacing={1.5}>
+        {password && <AppTextField type="password" name="password" label="現在のパスワード" autoComplete="current-password"
+          required disabled={pending} slotProps={{ htmlInput: { maxLength: 1024 } }} />}
+        <AppButton type="submit" loading={pending}>{actions[stage]}</AppButton>
+      </Stack></Box>}
+  </Stack></PageSection>;
+}

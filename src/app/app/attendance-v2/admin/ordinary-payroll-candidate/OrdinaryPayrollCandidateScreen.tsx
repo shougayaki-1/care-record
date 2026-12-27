@@ -72,7 +72,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
  const external=view.status==='internal-comparison';
  return <>
   {external?<Alert severity="warning" role="status">正式な算定元は外部確認済みです。この画面の金額は内部候補との比較用であり、外部結果の金額や正式な採用・支払を示しません。</Alert>:
-   <Alert severity="info">正式な算定元に内部算定を選択した給与契約の候補です。給与結果の独立確定・支払は行っていません。</Alert>}
+   <Alert severity="info">正式な算定元に内部算定を選択した給与契約の候補です。この候補を直接、給与の確定や支払には使用できません。</Alert>}
   <Typography color="text.secondary" variant="body2">締めの実働出典：{view.sourceFamily==='visit-included'?'訪問日の確定を含む締め':'確認済み手入力の締め'}</Typography>
   {view.reviewState==='shortfall-held'&&<Alert severity="warning" role="status">対応範囲に法定必要額に対する不足候補があり、給与確定に進めません。候補金額を給与額として採用しません。</Alert>}
   {view.reviewState==='no-shortfall-in-supported-scope'&&!external&&<Alert severity="info" role="status">現在の対応範囲では不足候補がありません。すべての法的要件や給与の確定を保証する表示ではありません。</Alert>}
@@ -136,9 +136,13 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref}:Readonly<{view:OrdinaryPayrollCandidateView;allocationValuesHref?:string}>){
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification}:Readonly<{
+ view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;
+}>){
  return <PageLayout><PageBody maxWidth={860}>
-  <PageHeader title="通常勤務の支給額候補の根拠" description="単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。"/>
+  <PageHeader title="通常勤務の支給額候補の根拠" description={verification
+   ? '単一時給、確認済みの契約・支給項目と実働を照合し、ページ下部で担当の検証手続きを確認できます。'
+   : '単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。'}/>
   <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
    {view.status==='held'?<PageSection component="section"><Stack spacing={1}>
     <Typography component="h2" variant="h6">支給額算定を保留しています</Typography>
@@ -146,6 +150,7 @@ export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref}:Reado
     <Typography color="text.secondary" variant="body2">担当の根拠を確認してから、現在の候補を読み直してください。</Typography>
    </Stack></PageSection>:<Calculated view={view}/>}
    {allocationValuesHref&&<AppButton href={allocationValuesHref} variant="outlined">確認済み変動項目の個別候補（総額に合算しない）</AppButton>}
+   {view.status==='candidate'&&view.reviewState==='no-shortfall-in-supported-scope'&&verification}
    <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined">担当一覧へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
