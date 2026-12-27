@@ -24,7 +24,10 @@ export type OwnVisitReferencePorts = Pick<SelfVerifiedActualsPorts, 'permitted' 
   }>;
 
 type DeclarationAction = 'can-declare' | 'can-revise' | 'inspect-pending' | 'pending-readonly';
-type DutyComparison = Readonly<{ outside: readonly VisitDutyInterval[]; workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
+type ConfirmedGap = Readonly<{
+  start: number; end: number; rows: readonly VisitDutyInterval[]; worked: number; rest: number;
+}>;
+type DutyComparison = Readonly<{ gaps: readonly ConfirmedGap[]; edges: readonly VisitDutyInterval[]; workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
 export type OwnVisitReferencePage = Readonly<{
   month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null; declarationAction: DeclarationAction | null;
 }>;
@@ -75,7 +78,25 @@ async function compareDuty(
     const outside = workOutsideVisitSpans(current.intervals, spans);
     const outsideVisitSeconds = outside.reduce((sum, row) => sum + row.endSecond - row.startSecond, 0);
     if (outsideVisitSeconds !== workSeconds - view.documentedSeconds) return null;
-    return { workSeconds, outside, outsideVisitSeconds, canSubmit: latest.data.submitGrant !== null };
+    // The confirmed declaration covers each visit and is contiguous. Split only
+    // its explicit classifications, never deduce a break from a missing visit.
+    const gaps = view.gaps.map(([start, end]) => {
+      const rows = current.intervals.flatMap(row => {
+        const startSecond = Math.max(start, row.startSecond);
+        const endSecond = Math.min(end, row.endSecond);
+        return startSecond < endSecond ? [{ ...row, startSecond, endSecond }] : [];
+      });
+      const seconds = (kind: VisitDutyInterval['kind']) => rows.reduce((sum, row) =>
+        row.kind === kind ? sum + row.endSecond - row.startSecond : sum, 0);
+      return { start, end, rows, worked: seconds('work'), rest: seconds('break') };
+    });
+    const firstStart = spans[0].startSecond;
+    const lastEnd = Math.max(...spans.map(span => span.endSecond));
+    const edges = outside.filter(row => row.endSecond <= firstStart || row.startSecond >= lastEnd);
+    const edgeSeconds = edges.reduce((sum, row) => sum + row.endSecond - row.startSecond, 0);
+    if (gaps.some(gap => gap.worked + gap.rest !== gap.end - gap.start)
+      || gaps.reduce((sum, gap) => sum + gap.worked, edgeSeconds) !== outsideVisitSeconds) return null;
+    return { workSeconds, gaps, edges, outsideVisitSeconds, canSubmit: latest.data.submitGrant !== null };
   } catch {
     // A failed optional comparison is never evidence of zero work.
     return null;

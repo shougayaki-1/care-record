@@ -212,6 +212,52 @@ describe('#290 same-day work comparison', () => {
     expect(screen.getByText('提供記録の時間帯以外の勤務：0時間35分')).toBeTruthy();
   });
 
+  it('shows the confirmed classifications between visits, splitting a work interval and keeping breaks separate', async () => {
+    const visits = [[32400, 36000], [34200, 35100], [37800, 39600], [40200, 41400]];
+    doubles.readDay.mockResolvedValue({ ...reference, intervals: visits });
+    doubles.readConfirmedDuty.mockResolvedValue({
+      ...duty, source: { ...source, intervals: visits.map(([startSecond, endSecond]) => ({ startSecond, endSecond })) },
+      current: { ...current, intervals: [
+        { kind: 'work', category: 'internal', startSecond: 31800, endSecond: 36301 },
+        { kind: 'break', category: 'break', startSecond: 36301, endSecond: 36901 },
+        { kind: 'work', category: 'travel', startSecond: 36901, endSecond: 37800 },
+        { kind: 'work', category: 'service', startSecond: 37800, endSecond: 39600 },
+        { kind: 'break', category: 'break', startSecond: 39600, endSecond: 40200 },
+        { kind: 'work', category: 'service', startSecond: 40200, endSecond: 41400 },
+      ] },
+    });
+    render(await route(params));
+    expect(screen.getByText('勤務 0時間20分 ／ 休憩 0時間10分')).toBeTruthy();
+    expect(screen.getByText('勤務 0時間0分 ／ 休憩 0時間10分')).toBeTruthy();
+    expect(screen.getByText('08:50〜09:00（10分） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:00〜10:05:01（5分1秒） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:05:01〜10:15:01（10分） 休憩（業務から解放された時間）')).toBeTruthy();
+    expect(screen.getByText('10:15:01〜10:30（14分59秒） 業務としての移動')).toBeTruthy();
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間30分')).toBeTruthy();
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a break-only gap without inventing extra work or carrying over an old approval', async () => {
+    const intervals = [[32400, 36000], [36600, 37800]];
+    const observed = { ...source, intervals: intervals.map(([startSecond, endSecond]) => ({ startSecond, endSecond })) };
+    const confirmed = { ...current, intervals: [
+      { ...current.intervals[0], endSecond: 36000 },
+      { ...current.intervals[1], startSecond: 36000, endSecond: 36600 },
+      { ...current.intervals[0], startSecond: 36600, endSecond: 37800 },
+    ] };
+    doubles.readDay.mockResolvedValue({ ...reference, intervals });
+    doubles.readConfirmedDuty.mockResolvedValue({ ...duty, source: observed, current: confirmed, submitGrant: 7 });
+    render(await route(params));
+    expect(screen.getByText('勤務 0時間0分 ／ 休憩 0時間10分')).toBeTruthy();
+    expect(screen.queryByText('差の理由を確認')).toBeNull();
+    cleanup();
+    doubles.readConfirmedDuty.mockResolvedValue({ ...pending, source: observed, previousConfirmed: confirmed,
+      current: { ...pending.current, intervals: confirmed.intervals } });
+    render(await route(params));
+    expect(screen.getByText(/独立確認待ち/)).toBeTruthy();
+    expect(screen.queryByText(/訪問間の確認済み勤務|業務から解放された時間/)).toBeNull();
+  });
+
   it('X02 shows an explicitly confirmed extra 15 minutes without deciding the reason', async () => {
     doubles.readDay.mockResolvedValue({ ...reference, intervals: [[32400, 36000]] });
     doubles.readConfirmedDuty.mockResolvedValue({

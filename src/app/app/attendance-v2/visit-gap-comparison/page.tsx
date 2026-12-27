@@ -4,7 +4,7 @@ import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, SectionCard 
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
-import { visitDutyCategoryLabels } from '@/features/attendance-v2/visit-duty/visitDutyContract';
+import { visitDutyCategoryLabels, type VisitDutyInterval } from '@/features/attendance-v2/visit-duty/visitDutyContract';
 import { formatVisitSpan, OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
 import { ownVisitReferencePorts } from './ownVisitReferencePorts';
 import { ownVisitReferencePath, readOwnVisitReferencePage } from './readOwnVisitReferencePage';
@@ -12,6 +12,18 @@ import { ownVisitReferencePath, readOwnVisitReferencePage } from './readOwnVisit
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: '提供記録の時間帯を照合', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 type Params = Record<string, string | string[] | undefined>;
+
+function ConfirmedIntervals({ rows }: { rows: readonly VisitDutyInterval[] }) {
+  return (
+    <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
+      {rows.map(({ startSecond, endSecond, category }) => (
+        <Typography component="li" key={startSecond}>
+          {formatVisitSpan(startSecond, endSecond)} {visitDutyCategoryLabels[category]}
+        </Typography>
+      ))}
+    </Stack>
+  );
+}
 
 export default async function OwnVisitGapComparisonPage(props: { searchParams: Promise<Params> }) {
   if (!isAttendanceV2RuntimePermitted()) notFound();
@@ -88,16 +100,31 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
                 <Typography color="text.secondary">
                   提供記録が重なる時間は一度だけ数えています。この差だけでは勤務の内容や請求の対象、事業所の負担は判断できません。
                 </Typography>
+                {page.comparison.gaps.length > 0 && (
+                  <Stack spacing={1.5}>
+                    <Typography component="h3" variant="subtitle1">訪問間の確認済み勤務・休憩（日本時間）</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      独立確認済みの勤務申告を、上の提供記録の間隔に合わせて表示しています。休憩は勤務時間に含めません。
+                    </Typography>
+                    {page.comparison.gaps.map(gap => (
+                      <Stack key={gap.start} spacing={0.5}>
+                        <Typography component="h4" variant="subtitle2">{formatVisitSpan(gap.start, gap.end)}</Typography>
+                        <Typography variant="body2">
+                          勤務 {formatVerifiedSeconds(gap.worked)} ／ 休憩 {formatVerifiedSeconds(gap.rest)}
+                        </Typography>
+                        <ConfirmedIntervals rows={gap.rows} />
+                      </Stack>
+                    ))}
+                  </Stack>
+                )}
+                {page.comparison.edges.length > 0 && (
+                  <Stack spacing={1}>
+                    <Typography component="h3" variant="subtitle1">最初の訪問前・最後の訪問後の確認済み勤務（日本時間）</Typography>
+                    <ConfirmedIntervals rows={page.comparison.edges} />
+                  </Stack>
+                )}
                 {page.comparison.outsideVisitSeconds > 0 && (
                   <Stack spacing={1}>
-                    <Typography component="h3" variant="subtitle1">提供時間帯以外の確認済み勤務（日本時間）</Typography>
-                    <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
-                      {page.comparison.outside.map(({ startSecond, endSecond, category }) => (
-                        <Typography component="li" key={startSecond}>
-                          {formatVisitSpan(startSecond, endSecond)} {visitDutyCategoryLabels[category]}
-                        </Typography>
-                      ))}
-                    </Stack>
                     <Typography component="h3" variant="subtitle1">差の理由を確認</Typography>
                     <Typography variant="body2">
                       記録作成・移動・内勤などの勤務は、実際の区分と区間を確認してください。サービス延長や記録誤りは、元の提供記録の訂正が必要か確認してください。その他の理由は確認が終わるまで判断を保留してください。
