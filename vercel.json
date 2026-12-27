@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-305-preflight-header-consolidated-20261227": false,
       "dots/ci-625-current-main-candidate-20261226": false,
       "dots/issue-306-same-day-fresh-read-current-main-20261226": false,
       "dots/issue-324-generated-tracking-guard": false,

@@ -21,6 +21,11 @@ function canonicalMap(rows: readonly PayrollOutputRow[]): Map<string, ComparedRo
   return result;
 }
 
+/** Check the independently obtained Web rows before requesting any output candidate. */
+export function hasCanonicalFinalPayrollRows(rows: readonly PayrollOutputRow[]): boolean {
+  return canonicalMap(rows) !== null;
+}
+
 /** Compare complete Web and output sets by canonical ID, before any formatting. */
 export function compareFinalPayrollRows(
   webRows: readonly PayrollOutputRow[],
