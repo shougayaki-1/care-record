@@ -45,3 +45,12 @@ export function SelfApplicationList({ rows }: { rows: readonly Row[] }) {
     </Stack>
   </>;
 }
+
+export function ApplicationJump({ target, count }: { target: string; count: number }) {
+  return (
+    <AppButton type="button" variant="outlined" aria-controls={target} sx={{ minHeight: 44 }}
+      onClick={() => document.getElementById(target)?.focus()}>
+      差戻し{count}件の申請状況を確認
+    </AppButton>
+  );
+}

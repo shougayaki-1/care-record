@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { SelfApplicationList } from './SelfApplicationList';
+import { ApplicationJump, SelfApplicationList } from './SelfApplicationList';
 
 import { Alert, Box, Card, CardContent, Stack, Typography } from '@/components/ui/mui';
 
@@ -82,6 +82,29 @@ function applicationSync(application: StaffApplication, attendance: Attendance):
   return '表示中の勤怠に反映済み';
 }
 
+const applicationHeading = 'self-attendance-applications';
+
+export function ReturnedApplicationSummary({ view }: { view: SelfAttendanceView }) {
+  if (view.state !== 'ready') return null;
+  const returned = view.applications.filter(application => application.status === 'returned');
+  if (!returned.length) return null;
+  const deadlines = returned.map(application => application.responseDueAt)
+    .filter((value): value is string => value !== null)
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  const unset = returned.length - deadlines.length;
+  return (
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+      <ApplicationJump target={applicationHeading} count={returned.length} />
+      <Box>
+        {deadlines.length > 0 && <Typography variant="body2">
+          最も早い対応期限（日本時間）：<Timestamp iso={deadlines[0]} />
+        </Typography>}
+        {unset > 0 && <Typography variant="body2">期限未設定の差戻しが{unset}件あります。</Typography>}
+      </Box>
+    </Stack>
+  );
+}
+
 export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) {
   const id = useId();
   return (
@@ -130,9 +153,9 @@ export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) 
               </CardContent>
             </Card>
           </Box>
-          <Card component="section" aria-labelledby={`${id}-applications`} variant="outlined">
+          <Card component="section" aria-labelledby={applicationHeading} variant="outlined">
             <CardContent>
-              <Typography component="h3" variant="h6" id={`${id}-applications`}>申請状況・対応期限</Typography>
+              <Typography component="h3" variant="h6" id={applicationHeading} tabIndex={-1} sx={{ scrollMarginTop: 12 }}>申請状況・対応期限</Typography>
               {view.applications.length ? (
                 <SelfApplicationList key={view.period.startDate + '/' + view.snapshotAt}
                   rows={view.applications.map(application => {

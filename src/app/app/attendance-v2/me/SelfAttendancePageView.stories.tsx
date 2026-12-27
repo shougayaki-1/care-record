@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { SelfAttendancePageView } from './SelfAttendancePageView';
 
 const meta = {
@@ -139,6 +139,11 @@ export const ReturnedApplications: Story = {
   } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByText(/最も早い対応期限/)).toHaveTextContent('2026/12/23 17:00');
+    await expect(canvas.getByText('期限未設定の差戻しが1件あります。')).toBeVisible();
+    canvas.getByRole('button', { name: '差戻し3件の申請状況を確認' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(canvas.getByRole('heading', { name: '申請状況・対応期限' })).toHaveFocus());
     await userEvent.click(canvas.getByRole('button', { name: 'すべての差戻し（3件）' }));
     const rows = canvas.getAllByText(/差戻し・要対応/);
     await expect(rows[0]).toHaveTextContent('経費');

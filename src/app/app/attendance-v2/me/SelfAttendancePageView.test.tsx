@@ -66,6 +66,9 @@ describe('self-attendance monthly server read and page view (#306)', () => {
     expect(screen.getByText('表示中の勤怠への反映は未確認')).toBeTruthy();
     expect(screen.queryByText('表示中の勤怠に反映済み')).toBeNull();
     expect(screen.getByText(/^対応期限：/)).toBeTruthy();
+    const jump = screen.getByRole('button', { name: '差戻し1件の申請状況を確認' });
+    expect(jump.getAttribute('aria-controls')).toBe(screen.getByRole('heading', { name: '申請状況・対応期限' }).id);
+    expect(screen.getByText(/最も早い対応期限/).textContent).toContain('2027/01/09 10:00');
   });
 
   it('does not confuse a source being recalculated with a current amount lacking all approvals', async () => {

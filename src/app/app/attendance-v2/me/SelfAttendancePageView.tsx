@@ -2,7 +2,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { AppTextField } from '@/components/ui/Fields';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Box, Stack, Typography } from '@/components/ui/mui';
-import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
+import { ReturnedApplicationSummary, SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
 import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
@@ -30,6 +30,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
             <SelfAttendanceFreshReadForm page="dashboard" month={page.month}
               selectedDate={page.sourceDay && page.sourceDay.state !== 'choose' ? page.sourceDay.workDate : refreshSourceDate} />
           </Stack>
+          <ReturnedApplicationSummary view={page.view} />
           {page.verifiedMonthEntry === true && (
             <SectionCard component="section" aria-labelledby="my-attendance-month-entries">
               <Stack spacing={1.5}>
