@@ -71,6 +71,10 @@ const TopAppBar = React.memo(function TopAppBar({
   userId: string | null,
 }) {
   const router = useRouter();
+  const recordGuard = React.useContext(RecordMenuGuardContext);
+  const openMenuPage = (path: string) => {
+    if (!recordGuard?.shouldBlock(path)) router.push(path);
+  };
   const [userName, setUserName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(undefined);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -250,7 +254,7 @@ const TopAppBar = React.memo(function TopAppBar({
             </MenuItem>
           ))}
           <Divider />
-          <MenuItem onClick={() => { setOrgAnchor(null); router.push('/setup'); }}>
+          <MenuItem onClick={() => { setOrgAnchor(null); openMenuPage('/setup'); }}>
             <ListItemIcon><AddIcon fontSize="small" color="success" /></ListItemIcon>
             <ListItemText primary="事業所を追加 / 参加" />
           </MenuItem>
@@ -310,11 +314,11 @@ const TopAppBar = React.memo(function TopAppBar({
             </Box>
           </Box>
           <Divider />
-          <MenuItem onClick={() => { setAccountAnchor(null); router.push('/app/profile'); }}>
+          <MenuItem onClick={() => { setAccountAnchor(null); openMenuPage('/app/profile'); }}>
             <ListItemIcon><SettingsIcon fontSize="small" /></ListItemIcon>
             <ListItemText primary="設定" />
           </MenuItem>
-          <MenuItem onClick={() => { setAccountAnchor(null); router.push('/app/ai-connections'); }}>
+          <MenuItem onClick={() => { setAccountAnchor(null); openMenuPage('/app/ai-connections'); }}>
             <ListItemIcon><KeyIcon fontSize="small" /></ListItemIcon>
             <ListItemText primary="AIアプリとの接続" />
           </MenuItem>

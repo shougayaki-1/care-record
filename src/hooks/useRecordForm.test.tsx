@@ -677,6 +677,8 @@ describe('useRecordForm', () => {
       await waitFor(() => expect(result.current.isSpanningMonth).toBe(true));
       expect(menu.shouldBlock('/app/history')).toBe(false);
       act(() => result.current.handleAnswerChange('note', '未保存の合成入力'));
+      expect(menu.hasPendingRecord()).toBe(true);
+      expect(result.current.openCloseDialog).toBe(false);
       act(() => { expect(menu.shouldBlock('/app/history')).toBe(true); });
       expect(result.current.openCloseDialog).toBe(true);
       expect(saveReportAutosave).not.toHaveBeenCalled();
@@ -730,6 +732,7 @@ describe('useRecordForm', () => {
         act(() => result.current.handleAnswerChange('note', '保存対象'));
         await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
         expect(result.current.autosaveState).toBe('saved');
+        expect(menu.hasPendingRecord()).toBe(false);
         expect(menu.shouldBlock('/app/history')).toBe(false);
         act(() => result.current.handleAnswerChange('note', '次の入力'));
         act(() => { expect(menu.shouldBlock('/app/history')).toBe(true); });

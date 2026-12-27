@@ -299,14 +299,15 @@ export function useRecordActions({
 
   useLayoutEffect(() => {
     if (!menuGuard || !formVisible) return;
+    const busy = () => openCloseDialog || isRunning() || imageSubmitting || externalPending.current;
     const guard: RecordMenuGuard = path => {
-      if (openCloseDialog || isRunning() || imageSubmitting || externalPending.current) return true;
+      if (busy()) return true;
       if (!isDirty || autosaveAcknowledged || transitionBlocked) return false;
       menuTarget.current = path;
       applyUi({ openCloseDialog: true });
       return true;
     };
-    return menuGuard.register(guard);
+    return menuGuard.register(guard, () => busy() || (isDirty && !autosaveAcknowledged));
   }, [menuGuard, formVisible, openCloseDialog, isRunning, imageSubmitting, externalPending, isDirty, autosaveAcknowledged, transitionBlocked, applyUi]);
 
   const leaveForm = useCallback(() => {
