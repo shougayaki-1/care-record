@@ -13,9 +13,9 @@ export type VisitDutyException = Readonly<{
   spans?: readonly VisitDutySpan[];
 }>;
 
-/** Find holes and multiply covered ranges inside the *submitted* timeline.
+/** Find holes and multiply covered ranges inside the supplied timeline.
  * No inference before/after it, no use of inferred visit gaps. */
-function submittedDiscontinuities(rows: readonly VisitDutySpan[]) {
+export function visitDutyDiscontinuities(rows: readonly VisitDutySpan[]) {
   const edges = [...new Set(rows.flatMap(r => [r.startSecond, r.endSecond]))].sort((a, b) => a - b);
   const gap: VisitDutySpan[] = [], overlap: VisitDutySpan[] = [];
   for (let i = 1; i < edges.length; i++) {
@@ -39,7 +39,7 @@ export function explainVisitDutyExceptions(source: VisitDutyVisibleSource, curre
   if (!current.complete) issues.push({ code: 'attestation-incomplete' });
 
   if (current.kind === 'work') {
-    const { gap, overlap } = submittedDiscontinuities(current.intervals);
+    const { gap, overlap } = visitDutyDiscontinuities(current.intervals);
     if (gap.length) issues.push({ code: 'gap', spans: gap });
     if (overlap.length) issues.push({ code: 'overlap', spans: overlap });
     const first = current.intervals[0], last = current.intervals.at(-1);

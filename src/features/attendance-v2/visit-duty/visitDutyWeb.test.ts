@@ -122,3 +122,25 @@ describe('visit duty explicit classification and current native admission',()=>{
   expect(await x.web.submit(v.pin,cmd)).toBe('unknown');expect(x.p.submit).toHaveBeenCalledTimes(1);
  });
 });
+
+it('revalidates each daily review pin independently after prior success and a concurrent change',async()=>{
+ const x=create();
+ const second={...task,workerLabel:'合成職員二',current:{...curr,id:id(5)}};
+ const third={...task,workerLabel:'合成職員三',current:{...curr,id:id(6)}};
+ x.p.readAdmin.mockResolvedValue({...admin,tasks:[task,second,third]});
+ const admitted=await x.web.readAdmin(date);
+ if(!admitted)throw Error('fixture');
+ const confirm=(index:number)=>{
+  const pin=admitted.tasks[index].pin;
+  if(!pin)throw Error('fixture');
+  return x.web.review(pin,{requestId:id(10+index),outcome:'confirmed',reason:null});
+ };
+ expect(await confirm(0)).toBe('confirmed');
+ x.p.readAdmin.mockResolvedValue({...admin,tasks:[{...second,grantVersion:5},third]});
+ expect(await confirm(1)).toBe('changed');
+ expect(x.p.review).toHaveBeenCalledTimes(1);
+ x.p.review.mockResolvedValue({status:'confirmed',workDate:date,id:id(6)});
+ expect(await confirm(2)).toBe('confirmed');
+ expect(x.p.review).toHaveBeenCalledTimes(2);
+ expect(x.p.review).toHaveBeenLastCalledWith(expect.objectContaining({declarationId:id(6),expectedSourcePin:sourcePin}));
+});

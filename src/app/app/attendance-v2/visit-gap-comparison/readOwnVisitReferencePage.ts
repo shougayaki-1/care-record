@@ -1,7 +1,8 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { ownVisitDutyReply, visitDutySourceCovered } from '@/features/attendance-v2/visit-duty/visitDutyContract';
+import { type VisitDutyInterval, ownVisitDutyReply, visitDutySourceCovered } from '@/features/attendance-v2/visit-duty/visitDutyContract';
+import { workOutsideVisitSpans } from '@/features/attendance-v2/visit-duty/visitDutyDifferences';
 import { projectOwnVisitReference, type OwnVisitReference } from '@/features/attendance-v2/gap-review/ownVisitReference';
 import { resolveSelfAttendanceMonth, type SelfAttendanceMonth } from '../me/selfAttendanceMonth';
 import type { SelfVerifiedActualsPorts } from '../me/actuals/selfVerifiedActualsWeb';
@@ -22,9 +23,13 @@ export type OwnVisitReferencePorts = Pick<SelfVerifiedActualsPorts, 'permitted' 
     }>) => Promise<unknown>;
   }>;
 
-type DutyComparison = Readonly<{ workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
+type DeclarationAction = 'can-declare' | 'can-revise' | 'inspect-pending' | 'pending-readonly';
+type ConfirmedGap = Readonly<{
+  start: number; end: number; rows: readonly VisitDutyInterval[]; worked: number; rest: number;
+}>;
+type DutyComparison = Readonly<{ gaps: readonly ConfirmedGap[]; edges: readonly VisitDutyInterval[]; workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
 export type OwnVisitReferencePage = Readonly<{
-  month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null;
+  month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null; declarationAction: DeclarationAction | null;
 }>;
 export const ownVisitReferencePath = '/app/attendance-v2/visit-gap-comparison';
 
@@ -37,14 +42,25 @@ const sameWorkspace = (before: Workspace, after: Workspace | null) => !!after
 async function compareDuty(
   view: Extract<OwnVisitReference, { state: 'observed' }>, workspace: Workspace,
   modeVersion: number, ports: OwnVisitReferencePorts,
-): Promise<DutyComparison | 'scope-changed' | null> {
+): Promise<DutyComparison | DeclarationAction | 'scope-changed' | null> {
   const request = { p_organization_id: workspace.organizationId, p_work_date: view.workDate };
   try {
     if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return 'scope-changed';
     const first = ownVisitDutyReply.safeParse(await ports.readConfirmedDuty(request));
     if (!first.success || first.data.workDate !== view.workDate || first.data.modeVersion !== modeVersion) return null;
     const { current, source } = first.data;
-    if (!current || current.status !== 'confirmed' || current.kind !== 'work' || current.reviewReason !== null
+    if (current === null) {
+      // An initial declaration requires its own day-specific submission grant.
+      // A missing/failed read or a historical approval cannot establish absence.
+      if (first.data.submitGrant === null || first.data.previousConfirmed !== null || source.status !== 'observed') return null;
+    } else if (current.status === 'returned') {
+      // A return can survive a source change. Never present an old declaration
+      // as a correction of the visits observed here, or use it for totals.
+      if (first.data.submitGrant === null || source.status !== 'observed' || current.sourcePin !== source.revisionPin
+        || current.reviewReason === null || current.reviewReason === 'source-changed') return null;
+    } else if ((current.status !== 'confirmed' && current.status !== 'pending')
+      || (current.status === 'pending' && !current.eligibleForConfirmation)
+      || current.kind !== 'work' || current.reviewReason !== null
       || current.sourcePin !== source.revisionPin || !visitDutySourceCovered(source, current)) return null;
     const spans = [...source.intervals].sort((a, b) => a.startSecond - b.startSecond || a.endSecond - b.endSecond);
     if (spans.length !== view.visits.length || spans.some(({ startSecond, endSecond }, i) =>
@@ -52,9 +68,35 @@ async function compareDuty(
     if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return 'scope-changed';
     const latest = ownVisitDutyReply.safeParse(await ports.readConfirmedDuty(request));
     if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !ports.permitted()) return null;
+    if (current === null) return 'can-declare';
+    if (current.status === 'returned') return 'can-revise';
+    // A pending revision supersedes any previous approval for this display.
+    // Project its status only, never its intervals or a provisional difference.
+    if (current.status === 'pending') return latest.data.submitGrant === null ? 'pending-readonly' : 'inspect-pending';
     const workSeconds = current.intervals.reduce((total, interval) =>
       interval.kind === 'work' ? total + interval.endSecond - interval.startSecond : total, 0);
-    return { workSeconds, outsideVisitSeconds: workSeconds - view.documentedSeconds, canSubmit: latest.data.submitGrant !== null };
+    const outside = workOutsideVisitSpans(current.intervals, spans);
+    const outsideVisitSeconds = outside.reduce((sum, row) => sum + row.endSecond - row.startSecond, 0);
+    if (outsideVisitSeconds !== workSeconds - view.documentedSeconds) return null;
+    // The confirmed declaration covers each visit and is contiguous. Split only
+    // its explicit classifications, never deduce a break from a missing visit.
+    const gaps = view.gaps.map(([start, end]) => {
+      const rows = current.intervals.flatMap(row => {
+        const startSecond = Math.max(start, row.startSecond);
+        const endSecond = Math.min(end, row.endSecond);
+        return startSecond < endSecond ? [{ ...row, startSecond, endSecond }] : [];
+      });
+      const seconds = (kind: VisitDutyInterval['kind']) => rows.reduce((sum, row) =>
+        row.kind === kind ? sum + row.endSecond - row.startSecond : sum, 0);
+      return { start, end, rows, worked: seconds('work'), rest: seconds('break') };
+    });
+    const firstStart = spans[0].startSecond;
+    const lastEnd = Math.max(...spans.map(span => span.endSecond));
+    const edges = outside.filter(row => row.endSecond <= firstStart || row.startSecond >= lastEnd);
+    const edgeSeconds = edges.reduce((sum, row) => sum + row.endSecond - row.startSecond, 0);
+    if (gaps.some(gap => gap.worked + gap.rest !== gap.end - gap.start)
+      || gaps.reduce((sum, gap) => sum + gap.worked, edgeSeconds) !== outsideVisitSeconds) return null;
+    return { workSeconds, gaps, edges, outsideVisitSeconds, canSubmit: latest.data.submitGrant !== null };
   } catch {
     // A failed optional comparison is never evidence of zero work.
     return null;
@@ -105,7 +147,11 @@ export async function readOwnVisitReferencePage(
     if (!latest.success || latest.data.month !== admitted.data.month
       || latest.data.modeVersion !== admitted.data.modeVersion || latest.data.grantVersion !== admitted.data.grantVersion
       || !ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month, view, comparison };
+    return {
+      month, view,
+      comparison: typeof comparison === 'string' ? null : comparison,
+      declarationAction: typeof comparison === 'string' ? comparison : null,
+    };
   } catch {
     return null;
   }
