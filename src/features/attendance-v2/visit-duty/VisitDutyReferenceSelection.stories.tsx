@@ -205,3 +205,18 @@ export const BreakConflict:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+
+export const CopyAllVisitTimes:Story={
+ args:{view:{...meta.args.view,source:{status:'observed',intervals:[
+  {startSecond:32401,endSecond:36002},{startSecond:39600,endSecond:43200},
+ ]}}},
+ play:async({canvasElement})=>{
+  const canvas=within(canvasElement);
+  await userEvent.click(canvas.getByRole('button',{name:'参考時刻を全2件転記'}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveFocus();
+  await expect(canvas.getByLabelText(/^区間 1 終了/)).toHaveValue('10:00:02');
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
+  await userEvent.click(canvas.getByRole('button',{name:'直前の一括転記を取り消す'}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('');
+ },
+};

@@ -307,7 +307,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
  const [undo,setUndo]=useState<{
-  operation:'削除'|'分割'|'並べ替え';before:Row[];after:Row[];index:number;anchor:number;
+  operation:'削除'|'分割'|'並べ替え'|'一括転記';before:Row[];after:Row[];index:number;anchor:number;
  }|null>(null);
  const [splitRow,setSplitRow]=useState<Row|null>(null);
  const splitIndex=splitRow?rows.indexOf(splitRow):-1;
@@ -363,7 +363,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   setComplete(false);
  }
  // Only offer undo against the exact local result. Never restore attestation.
- function replaceIntervals(operation:'削除'|'分割'|'並べ替え',index:number,after:Row[],anchor:number){
+ function replaceIntervals(operation:'削除'|'分割'|'並べ替え'|'一括転記',index:number,after:Row[],anchor:number){
   if(sent.current||kind!=='work')return;
   editRows(previous=>previous===rows?after:previous);
   setUndo({operation,index,before:rows,after,anchor});
@@ -392,6 +392,21 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   }:row):previous);
   // The copied values are a candidate, never attestation of the whole day.
   setFocusTarget({key});
+ }
+ const references=source.intervals;
+ const canCopyAll=!current&&!view.previousConfirmed&&source.status==='observed'
+  &&rows.length===1&&rows[0].category==='service'&&!rows[0].from&&!rows[0].until
+  &&references.length>1&&references.length<=maxVisitDutyIntervals
+  &&references.every((span,i)=>visitDutySpan.safeParse(span).success
+   &&(i===0||references[i-1].endSecond<=span.startSecond));
+ function copyAll(){
+  if(!canCopyAll||sent.current||kind!=='work')return;
+  const copied=references.map((span,i)=>({
+   ...blank,key:i===0?rows[0].key:next.current++,
+   from:formatVisitDutyClock(span.startSecond),until:formatVisitDutyClock(span.endSecond),
+  }));
+  replaceIntervals('一括転記',0,copied,copied[0].key);
+  setAttempt(false);
  }
  function sortByStart(){
   if(!timed||!outOfOrder||sent.current||kind!=='work')return;
@@ -444,6 +459,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   </AppTextField>
   {kind==='work'&&<>
    {source.intervals.length>0&&rows.some(row=>acceptsReference(row.key))&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
+   {canCopyAll&&<Stack spacing={0.5}>
+    <Typography variant="body2">参考区間ごとに提供サービスの行を作ります。訪問の間は空白のままです。</Typography>
+    <AppButton type="button" variant="outlined" onClick={copyAll}>参考時刻を全{references.length}件転記</AppButton>
+   </Stack>}
    {rows.map((r,i)=>{
     const gap=draftGap(ordered,i);
     const canSplitGap=gap&&ordered&&ordered[i+1].startSecond-ordered[i].endSecond>1;
@@ -472,7 +491,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
      {undo?.anchor===r.key&&undo.after===rows&&<Stack spacing={0.5}>
-      <Typography role="status" variant="body2">{undo.operation==='並べ替え'?'区間を開始時刻順に並べ替えました。':`区間 ${undo.index+1} を${undo.operation}しました。`}次の区間編集まで取り消せます。</Typography>
+      <Typography role="status" variant="body2">{undo.operation==='一括転記'?'参考時刻を提供サービスの各行に転記しました。':undo.operation==='並べ替え'?'区間を開始時刻順に並べ替えました。':`区間 ${undo.index+1} を${undo.operation}しました。`}次の区間編集まで取り消せます。</Typography>
       <AppButton type="button" variant="outlined" onClick={restoreIntervals}>直前の{undo.operation}を取り消す</AppButton>
      </Stack>}
      {ordered&&rows.length<maxVisitDutyIntervals&&ordered[i].endSecond-ordered[i].startSecond>1&&

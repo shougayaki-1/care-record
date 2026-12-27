@@ -667,3 +667,37 @@ it('returns from partial preview to the correct draft row across nested overlaps
  expect(time(4,'開始').value).toBe('10:00:01');
  expect(submit).not.toHaveBeenCalled();
 });
+
+describe('explicit multi-visit time copy',()=>{
+ const intervals=[source.intervals[0],source.intervals[3],source.intervals[4]];
+ const initial={...view,source:{status:'observed' as const,intervals}};
+ const button=()=>screen.queryByRole('button',{name:/参考時刻を全/});
+ it('copies exact times, leaves gaps, clears confirmation and restores the blank draft',()=>{
+  const submit=vi.fn();
+  render(<OwnVisitDutyPanel view={initial} submit={submit}/>);
+  const complete=screen.getByRole('checkbox',{name:/全区間を本人/}) as HTMLInputElement;
+  fireEvent.click(complete);
+  fireEvent.click(screen.getByRole('button',{name:'参考時刻を全3件転記'}));
+  expect(complete.checked).toBe(false);
+  expect(time(1,'開始').value).toBe('09:00:01');
+  expect(time(1,'終了').value).toBe('10:00:02');
+  expect(time(2,'開始').value).toMatch(/^11:00/);
+  expect(time(3,'終了').disabled).toBe(true);
+  expect((screen.getAllByRole('checkbox',{name:/終了は24:00/})[2] as HTMLInputElement).checked).toBe(true);
+  expect(button()).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'直前の一括転記を取り消す'}));
+  expect(time(1,'開始').value).toBe('');
+  expect(screen.queryByLabelText(/^区間 2 開始/)).toBeNull();
+  fireEvent.change(time(1,'終了'),{target:{value:'10:00'}});
+  expect(button()).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+ });
+ it('never selects a subset from conflicting, partial, oversized or previously declared evidence',()=>{
+  for(const candidate of [view,{...initial,current},{...initial,source:{status:'partial' as const,intervals}},
+   {...initial,source:{status:'observed' as const,intervals:Array.from({length:33},(_,i)=>({startSecond:i*60,endSecond:i*60+60}))}}]){
+   const {unmount}=render(<OwnVisitDutyPanel view={candidate} submit={vi.fn()}/>);
+   expect(button()).toBeNull();
+   unmount();
+  }
+ });
+});
