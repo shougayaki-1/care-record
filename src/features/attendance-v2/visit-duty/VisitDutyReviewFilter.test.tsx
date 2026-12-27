@@ -61,7 +61,7 @@ it('keeps a submitted review locked across filtering and never re-enables the ac
   ]}/>);
   fireEvent.change(screen.getByLabelText(/勤務日（日本時間）/), { target: { value: '2026-06-11' } });
   expect(screen.getByText(/表示と操作の対象は2026-06-10のまま/)).toBeTruthy();
-  filter('その他の表示済み申告（1件）');
+  filter('読込時に独立確認可能（1件）');
   fireEvent.click(screen.getByRole('button', { name: 'この申告を独立確認' }));
   expect(screen.getByRole('dialog').textContent).toContain('勤務日：2026-06-10（日本時間）');
   fireEvent.click(screen.getByRole('button', { name: '独立確認を記録' }));
@@ -73,10 +73,33 @@ it('keeps a submitted review locked across filtering and never re-enables the ac
   expect(screen.queryByRole('button', { name: 'この申告を独立確認' })).toBeNull();
   await act(async () => { finish('unknown'); });
   filter('申告区間の空白（1件）');
-  filter('その他の表示済み申告（1件）');
-  expect(screen.getByRole('link', { name: '現在の状態を確認する' }).getAttribute('href'))
+  filter('読込時に独立確認可能（1件）');
+  expect(screen.getByRole('link', { name: 'この日の確認案件を再読み込み' }).getAttribute('href'))
     .toBe('/app/attendance-v2/admin/visit-duty?date=2026-06-10');
   expect(screen.queryByRole('button', { name: 'この申告を独立確認' })).toBeNull();
+  expect(screen.getByText(/一覧から消えたことだけでは/)).toBeTruthy();
   expect(ordinary).toHaveBeenCalledTimes(1);
   expect(exception).not.toHaveBeenCalled();
+});
+
+it('requires both permission and an action even without exceptions and replaces the pending snapshot after confirmation', async () => {
+  const review = vi.fn().mockResolvedValue('confirmed');
+  const page = render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[
+    { key: 'action', view: standard, review },
+    { key: 'return-only', view: { ...standard, workerLabel: '差戻しのみ', canConfirm: false }, review },
+    { key: 'no-handler', view: { ...standard, workerLabel: '操作なし' } },
+  ]}/>);
+  filter('読込時に独立確認可能（1件）');
+  expect(screen.getByText(/3件中1件/)).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: /差戻しのみ|操作なし/ })).toBeNull();
+  expect(review).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'この申告を独立確認' }));
+  fireEvent.click(screen.getByRole('button', { name: '独立確認を記録' }));
+  expect(await screen.findByText(/申告を独立確認しました/)).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '通常案件：版 1' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: /現在の申告/ })).toBeNull();
+  page.rerender(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[]}/>);
+  expect(screen.getByText(/勤怠の確定を意味しません/)).toBeTruthy();
+  expect(screen.queryByText(/申告を独立確認しました/)).toBeNull();
+  expect(review).toHaveBeenCalledTimes(1);
 });

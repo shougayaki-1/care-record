@@ -39,6 +39,9 @@ export const CurrentDay: Story = {
     await expect(canvas.getByText(/2件中1件/)).toBeVisible();
     await expect(canvas.getByText('通常の合成職員')).not.toBeVisible();
     await expect(canvas.getByRole('button', { name: '差し戻す' })).toBeEnabled();
+    await choose('読込時に独立確認可能（1件）');
+    await expect(canvas.getByText('確認の合成職員')).not.toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'この申告を独立確認' })).toBeEnabled();
     await choose('すべての表示済み申告（2件）');
     await expect(canvas.getByRole('button', { name: 'この申告を独立確認' })).toBeEnabled();
   },

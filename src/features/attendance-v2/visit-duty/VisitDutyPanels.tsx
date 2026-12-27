@@ -121,11 +121,17 @@ function RecordCard({record,historical=false}:Readonly<{record:VisitDutyVisibleR
   {record.reviewReason&&<Typography color="text.secondary" variant="body2">確認結果の理由：{visitDutyReasonLabels[record.reviewReason]}</Typography>}
  </Stack></PageSection>;
 }
-function Outcome({value,path}:Readonly<{value:VisitDutyOutcome|'sending';path:string}>){
+function Outcome({value,workDate,admin=false}:Readonly<{value:VisitDutyOutcome|'sending';workDate:string;admin?:boolean}>){
  if(value==='sending')return <Typography role="status">確認中です。</Typography>;
  const good=value==='submitted'||value==='confirmed'||value==='returned';
  return <Stack spacing={1.5}><Alert severity={good?'success':'warning'} role={good?'status':'alert'}>{resultText[value]}</Alert>
- <AppButton href={path} variant="outlined">現在の状態を確認する</AppButton></Stack>;
+ <Typography variant="body2">勤務日：{workDate}（日本時間）</Typography>
+ {admin&&<Typography variant="body2" color="text.secondary">
+  再読み込みでは、その日に担当できる確認案件を表示します。一覧から消えたことだけでは、処理結果を判断できません。
+ </Typography>}
+ <AppButton href={(admin?adminPath:ownPath)+'?date='+workDate} variant="outlined">
+  {admin?'この日の確認案件を再読み込み':'現在の状態を確認する'}
+ </AppButton></Stack>;
 }
 type Row=Readonly<{key:number;category:VisitDutyCategory;from:string;until:string}>;
 const blank:Row={key:0,category:'service',from:'',until:''};
@@ -159,7 +165,8 @@ function draftGap(parsed:readonly VisitDutyInterval[]|null,index:number){
  const start=parsed[index].endSecond,end=parsed[index+1].startSecond;
  return start<end?{from:formatVisitDutyClock(start),until:formatVisitDutyClock(end)}:null;
 }
-function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVisibleRecord|null;source:VisitDutyVisibleSource;submit:Submit;workDate:string}>){
+function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;children:React.ReactNode}>){
+ const {current,source,workDate}=view;
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
@@ -229,8 +236,8 @@ function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVi
   try{setResult(safeOutcome(await submit({...declaration,requestId:globalThis.crypto.randomUUID()}),['submitted','held','changed','denied','unknown']));}
   catch{setResult('unknown');}
  }
- if(result)return <Outcome value={result} path={ownPath+'?date='+workDate}/>;
- return <PageSection component="section"><Stack spacing={2}>
+ if(result)return <Outcome value={result} workDate={workDate}/>;
+ return <>{children}<PageSection component="section"><Stack spacing={2}>
   <Typography component="h2" variant="h6">{current?'新しい申告版を作成':'勤務区間を申告'}</Typography>
   <Typography variant="body2" color="text.secondary">移動や待機も業務だったと本人が確認できる時間だけを勤務にします。私用外出が休憩か不明な場合は空白のまま部分申告とし、推測で埋めません。既存の提供記録を変更する操作ではありません。</Typography>
   <AppTextField select label="申告の種類" value={kind} onChange={e=>{setKind(e.target.value==='no-work'?'no-work':'work');setComplete(false);}}>
@@ -300,14 +307,19 @@ function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVi
     <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label="表示内容を確認し、未確認の申告として提出します"/>
    </Stack>
   </AppDialog>
- </Stack></PageSection>;
+ </Stack></PageSection></>;
 }
 export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:Submit}>){
- return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>
- <Stack spacing={2}><DaySelector key={view.workDate} day={view.workDate} path={ownPath}/><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
+ // A completed write invalidates the displayed daily snapshot. Only a new
+ // authorized GET can supply the next current record or exception state.
+ const snapshot=<><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
   {view.current?<RecordCard record={view.current}/>:<Alert severity="info">この日の勤務全体はまだ申告されていません。勤務なしとはみなしません。</Alert>}
   {view.previousConfirmed&&<RecordCard historical record={view.previousConfirmed}/>}
-  {view.canSubmit&&submit?<DutyForm key={'duty-'+view.workDate} current={view.current} source={view.source} submit={submit} workDate={view.workDate}/>:<Alert severity="info">現在は閲覧のみ可能です。</Alert>}
+ </>;
+ return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>
+ <Stack spacing={2}><DaySelector key={view.workDate} day={view.workDate} path={ownPath}/>
+  {view.canSubmit&&submit?<DutyForm key={'duty-'+view.workDate} view={view} submit={submit}>{snapshot}</DutyForm>:
+   <>{snapshot}<Alert severity="info">現在は閲覧のみ可能です。</Alert></>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
@@ -315,7 +327,7 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
  const stale=view.current.status==='stale';
- const declaredOutside=!result&&review&&view.canConfirm&&view.current.status==='pending'
+ const declaredOutside=review&&view.canConfirm&&view.current.status==='pending'
   &&view.current.eligibleForConfirmation&&view.current.reviewReason===null
   ?<DeclaredOutsideVisits source={view.source} declaration={view.current}/>:null;
  function open(outcome:'confirmed'|'returned'){setDoing(outcome);setReason(stale?'source-changed':null);}
@@ -328,13 +340,17 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
    setResult(safeOutcome(await review(cmd),[doing,'held','changed','denied','unknown']));
   }catch{setResult('unknown');}
  }
+ if(result)return <SectionCard><Stack spacing={1.5}>
+  <Typography component="h2" variant="h6">{view.workerLabel}：版 {view.current.revision}</Typography>
+  <Outcome value={result} workDate={workDate} admin/>
+ </Stack></SectionCard>;
  return <SectionCard><Stack spacing={2}>
   <Typography component="h2" variant="h6">{view.workerLabel}</Typography>
   <ExceptionSummary source={view.source} current={view.current} own={false} canAct={view.canReturn&&!!review}/>
   <SourceCard source={view.source}/><RecordCard record={view.current}/>
   {declaredOutside}
   {!view.canConfirm&&<Alert severity="warning">勤務全体の確認条件を満たしていません。提供記録だけで実働を確定しません。</Alert>}
-  {result?<Outcome value={result} path={adminPath+'?date='+workDate}/>:review&&<Stack spacing={1} direction={{xs:'column',sm:'row'}}>
+  {review&&<Stack spacing={1} direction={{xs:'column',sm:'row'}}>
    {view.canConfirm&&<AppButton onClick={()=>open('confirmed')}>この申告を独立確認</AppButton>}
    {view.canReturn&&<AppButton variant="outlined" onClick={()=>open('returned')}>差し戻す</AppButton>}
   </Stack>}
@@ -365,33 +381,42 @@ const filterLabels:Readonly<Record<VisitDutyExceptionCode,string>>={
 function DailyReviewList({workDate,tasks}:DailyReview){
  const [filter,setFilter]=useState('all');
  const rows=tasks.map(task=>({
-  task,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
+  task,confirmable:task.view.canConfirm&&!!task.review,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
  }));
  const needsReview=rows.filter(row=>row.codes.length>0);
  const remaining=rows.filter(row=>row.codes.length===0);
  const options=Array.from(new Set(rows.flatMap(row=>row.codes))).map(code=>({
   code,label:filterLabels[code],count:rows.filter(row=>row.codes.includes(code)).length,
  }));
- const matches=(codes:VisitDutyExceptionCode[])=>filter==='all'||(filter==='other'?codes.length===0:codes.some(code=>code===filter));
- const visible=rows.filter(row=>matches(row.codes)).length;
+ // Keep the scope at read time so submitted cards retain their receipts and locks.
+ const confirmable=rows.filter(row=>row.confirmable);
+ const canNarrow=confirmable.length>0&&confirmable.length<rows.length;
+ const sameGroup=rows.every(row=>row.confirmable===(row.codes.length===0));
+ const matches=(row:typeof rows[number])=>{
+  if(filter==='all')return true;
+  if(filter==='confirmable')return row.confirmable;
+  return filter==='other'?row.codes.length===0:row.codes.some(code=>code===filter);
+ };
+ const visible=rows.filter(matches).length;
  return <>
   <Stack spacing={1}>
    <Typography variant="body2" color="text.secondary">
     勤務日 {workDate} の担当範囲で読み込んだ申告だけを対象にします。件数は読み込み時点のもので、組織全体の件数や解決状況を示しません。
    </Typography>
-   {options.length>0&&<AppTextField select label="確認事項で絞り込む" value={filter} onChange={event=>setFilter(event.target.value)}>
+   {(options.length>0||canNarrow)&&<AppTextField select label="確認事項で絞り込む" value={filter} onChange={event=>setFilter(event.target.value)}>
     <MenuItem value="all">すべての表示済み申告（{tasks.length}件）</MenuItem>
+    {canNarrow&&<MenuItem value="confirmable">読込時に独立確認可能（{confirmable.length}件）</MenuItem>}
     {options.map(option=><MenuItem key={option.code} value={option.code}>{option.label}（{option.count}件）</MenuItem>)}
-    {remaining.length>0&&<MenuItem value="other">その他の表示済み申告（{remaining.length}件）</MenuItem>}
+    {remaining.length>0&&remaining.length<rows.length&&!sameGroup&&<MenuItem value="other">その他の表示済み申告（{remaining.length}件）</MenuItem>}
    </AppTextField>}
    <Typography role="status" variant="body2">{tasks.length}件中{visible}件を表示しています。複数の確認事項がある申告は、それぞれの項目に含まれます。</Typography>
   </Stack>
   {/* Keep review locks and outcomes mounted while switching filters. */}
   {[{title:'確認事項のある申告',group:needsReview},{title:'その他の表示済み申告',group:remaining}].map(({title,group})=>
-   group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(row=>matches(row.codes))?'flex':'none'}}>
+   group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(matches)?'flex':'none'}}>
     <Typography component="h2" variant="h6">{title}</Typography>
-    {group.map(({task,codes})=><div key={task.key} hidden={!matches(codes)}>
-     <ReviewCard view={task.view} review={task.review} workDate={workDate}/>
+    {group.map(row=><div key={row.task.key} hidden={!matches(row)}>
+     <ReviewCard view={row.task.view} review={row.task.review} workDate={workDate}/>
     </div>)}
    </Stack>)}
  </>;

@@ -54,6 +54,7 @@ describe('initial visit duty reference time selection, existing authorized view 
   fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
   fireEvent.click(button);
   expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
+  expect(screen.queryByText(/まだ申告されていません|本人の勤務全体の申告がありません/)).toBeNull();
   expect(submit).toHaveBeenCalledTimes(1);
   expect(submit.mock.calls[0][0]).toEqual({requestId:expect.any(String),kind:'work',complete:false,
    intervals:[{kind:'work',category:'service',startSecond:32401,endSecond:36002}]});
