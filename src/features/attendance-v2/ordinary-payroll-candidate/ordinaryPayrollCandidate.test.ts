@@ -127,6 +127,14 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
     expect(r).not.toHaveProperty('externalAmount');
     expect(r).not.toHaveProperty('resultId');
   });
+  it('reduces a fractional base and night premium at full precision before checking whole yen',()=>{
+    const m={...money(),allowances:[],expenses:[],hourlyYen:'1440'};
+    const f=frame();
+    put(f,periodStart,22,2);
+    expect(calculateOrdinaryPayrollCandidate(f,m)).toMatchObject({
+      status:'candidate',base:amount('4','5'),totalProposedStatutory:amount('1','5'),proposedGross:amount('1'),
+    });
+  });
   it('does not invent data or recover from unconfirmed rules, unsupported rounding or competing credit',()=>{
     const f=workedFrame(),m=money();
     expect(calculateOrdinaryPayrollCandidate(f,{...m,roundingMode:'documented-final-held'})).toMatchObject({status:'held',reason:'rounding'});

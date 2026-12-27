@@ -147,8 +147,14 @@ function Calculated({view}:Readonly<{view:Candidate}>){
 export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification,reference}:Readonly<{
  view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;reference?:string;
 }>){
+ // Check only the supplied gross. An individual line may be fractional
+ // even when the exact sum is whole. No conversion to floating point.
+ const fractionalGross=view.status==='candidate'&&view.proposedGross.denominator!=='1'
+   &&BigInt(view.proposedGross.numeratorYen)%BigInt(view.proposedGross.denominator)!==BigInt(0);
+ const procedure=view.status==='candidate'&&view.reviewState==='no-shortfall-in-supported-scope'&&!fractionalGross
+   ? verification : null;
  return <PageLayout><PageBody maxWidth={860}>
-  <PageHeader title="通常勤務の支給額候補の根拠" description={verification
+  <PageHeader title="通常勤務の支給額候補の根拠" description={procedure
    ? '単一時給、確認済みの契約・支給項目と実働を照合し、ページ下部で担当の検証手続きを確認できます。'
    : '単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。'}/>
   <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
@@ -158,8 +164,11 @@ export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verifi
     <Alert severity="warning" role="status">{heldReasons[view.reason]}未算定の金額を0円として表示しません。</Alert>
     <Typography color="text.secondary" variant="body2">担当の根拠を確認してから、現在の候補を読み直してください。</Typography>
    </Stack></PageSection>:<Calculated view={view}/>}
+   {fractionalGross&&<Alert severity="warning" role="status">
+    総支給候補に1円未満の端数が残っています。原値を丸めずに表示し、整数円が必要な検証用の確定とCSV出力を保留します。
+   </Alert>}
    {allocationValuesHref&&<AppButton href={allocationValuesHref} variant="outlined">確認済み変動項目の個別候補（総額に合算しない）</AppButton>}
-   {view.status==='candidate'&&view.reviewState==='no-shortfall-in-supported-scope'&&verification}
+   {procedure}
    <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined">担当一覧へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
