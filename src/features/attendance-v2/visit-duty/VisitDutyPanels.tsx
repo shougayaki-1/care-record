@@ -212,6 +212,33 @@ function draftGap(parsed:readonly VisitDutyInterval[]|null,index:number){
  const start=parsed[index].endSecond,end=parsed[index+1].startSecond;
  return start<end?{from:formatVisitDutyClock(start),until:formatVisitDutyClock(end)}:null;
 }
+function intervalLabel(r:VisitDutyInterval){
+ return visitDutyCategoryLabels[r.category]+'：'+formatVisitDutyClock(r.startSecond)+'〜'+formatVisitDutyClock(r.endSecond);
+}
+function ReturnedPreview({current,rows,draft}:Readonly<{current:VisitDutyVisibleRecord;rows:readonly Row[];draft:VisitDutyDeclaration}>){
+ // Original keys survive insertion, removal and sorting. A no-work submission
+ // deliberately omits the draft rows still held in case the user switches back.
+ const retained=new Set(draft.intervals.map((_,i)=>rows[i].key));
+ return <Stack spacing={1}>
+  <Typography component="h3" variant="subtitle1">差し戻された版 {current.revision} からの変更</Typography>
+  {current.reviewReason&&<Typography variant="body2">差し戻し理由：{visitDutyReasonLabels[current.reviewReason]}</Typography>}
+  {current.kind!==draft.kind&&<Typography>{draft.kind==='work'?'勤務なしから区間申告に変更':'区間申告から勤務なしに変更'}</Typography>}
+  {draft.intervals.map((interval,i)=>{
+   const key=rows[i].key,prior=current.intervals[key];
+   const changed=prior&&(interval.startSecond!==prior.startSecond||interval.endSecond!==prior.endSecond||interval.category!==prior.category);
+   return <Box key={key}>
+    <Typography fontWeight="bold">区間 {i+1}（{!prior?'追加':changed?'変更':'変更なし'}）</Typography>
+    {changed&&<Typography variant="body2" color="text.secondary">変更前：{intervalLabel(prior)}</Typography>}
+    <Typography>{intervalLabel(interval)}</Typography>
+   </Box>;
+  })}
+  {current.intervals.map((prior,key)=>!retained.has(key)&&
+   <Typography key={key}>今回の申告から除外：{intervalLabel(prior)}</Typography>)}
+  {current.complete!==draft.complete&&<Typography variant="body2">
+   {draft.complete?'部分申告から全区間確認ありに変更':'全区間確認ありから部分申告に変更'}
+  </Typography>}
+ </Stack>;
+}
 function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;children:React.ReactNode}>){
  const {current,source,workDate}=view;
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
@@ -386,7 +413,8 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    <Stack spacing={1.5}>
     <Typography fontWeight="bold">勤務日：{workDate}（日本時間）</Typography>
     <Typography>{kind==='no-work'?'勤務なし（本人の明示申告）':'勤務・休憩の区間'}</Typography>
-    {declaration?.intervals.map((r,i)=><Typography key={i}>{visitDutyCategoryLabels[r.category]}：{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}</Typography>)}
+    {current?.status==='returned'&&declaration?<ReturnedPreview current={current} rows={rows} draft={declaration}/>:
+     declaration?.intervals.map((r,i)=><Typography key={i}>{intervalLabel(r)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
     {referenceCovered&&declaration&&<DeclaredOutsideVisits source={source} declaration={declaration}/>}

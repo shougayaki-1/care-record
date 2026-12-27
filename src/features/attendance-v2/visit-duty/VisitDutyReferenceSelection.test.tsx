@@ -358,6 +358,8 @@ it('uses a newly added row to revise a returned declaration without overwriting 
  expect(time(2,'終了').value).toBe('12:00:00');
  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
  const dialog=within(screen.getByRole('dialog'));
+ expect(dialog.getByText('区間 1（変更なし）')).toBeTruthy();
+ expect(dialog.getByText('区間 2（追加）')).toBeTruthy();
  expect(submit).not.toHaveBeenCalled();
  fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
  fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
@@ -480,4 +482,47 @@ it('keeps keyboard editing on the appended row or a surviving neighbor after del
  remove(2);
  expect(document.activeElement).toBe(time(1,'開始'));
  expect(submit).not.toHaveBeenCalled();
+});
+
+describe('returned declaration preview',()=>{
+ const returned={...current,revision:2,complete:true,status:'returned',reviewReason:'classification-unclear',intervals:[
+  ...current.intervals,{kind:'work',category:'internal',startSecond:36002,endSecond:39600},
+ ]} satisfies VisitDutyVisibleRecord;
+ const previousConfirmed={...current,status:'confirmed',complete:true,intervals:[
+  {kind:'work',category:'training',startSecond:7200,endSecond:10800},
+ ]} satisfies VisitDutyVisibleRecord;
+ function preview(){
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  return within(screen.getByRole('dialog'));
+ }
+ it('pairs edits with the returned row after insertion and excludes the removed interval and old approval from the draft',()=>{
+  const submit=vi.fn();
+  render(<OwnVisitDutyPanel view={{...view,current:returned,previousConfirmed}} submit={submit}/>);
+  fireEvent.click(screen.getByRole('button',{name:'区間 2 を削除'}));
+  fireEvent.mouseDown(screen.getByRole('combobox',{name:'先頭に区間を追加（任意）'}));
+  fireEvent.click(screen.getByRole('option',{name:'準備'}));
+  fireEvent.change(time(1,'開始'),{target:{value:'08:59:00'}});
+  fireEvent.change(time(1,'終了'),{target:{value:'09:00:02'}});
+  fireEvent.change(time(2,'開始'),{target:{value:'09:00:02'}});
+  fireEvent.change(time(2,'終了'),{target:{value:'10:00:03'}});
+  fireEvent.mouseDown(screen.getByRole('combobox',{name:'区間 2 の分類'}));
+  fireEvent.click(screen.getByRole('option',{name:'業務としての移動'}));
+  const dialog=preview();
+  expect(dialog.getByText('区間 1（追加）')).toBeTruthy();
+  expect(dialog.getByText('区間 2（変更）')).toBeTruthy();
+  expect(dialog.getByText('変更前：提供サービス：09:00:01〜10:00:02')).toBeTruthy();
+  expect(dialog.getByText('業務としての移動：09:00:02〜10:00:03')).toBeTruthy();
+  expect(dialog.getByText('今回の申告から除外：内勤：10:00:02〜11:00:00')).toBeTruthy();
+  expect(dialog.getByText('全区間確認ありから部分申告に変更')).toBeTruthy();
+  expect(dialog.queryByText(/02:00:00/)).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+ });
+ it('compares no-work against the submitted intervals even when draft rows remain in memory',()=>{
+  render(<OwnVisitDutyPanel view={{...view,current:returned}} submit={vi.fn()}/>);
+  selectKind('勤務なしと明示して申告');
+  const dialog=preview();
+  expect(dialog.getByText('区間申告から勤務なしに変更')).toBeTruthy();
+  expect(dialog.getAllByText(/今回の申告から除外/)).toHaveLength(2);
+  expect(dialog.queryByText(/変更なし/)).toBeNull();
+ });
 });

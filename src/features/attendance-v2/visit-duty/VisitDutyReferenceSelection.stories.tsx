@@ -1,5 +1,5 @@
 import type {Meta,StoryObj} from '@storybook/nextjs-vite';
-import {expect,fireEvent,fn,userEvent,within} from 'storybook/test';
+import {expect,fireEvent,fn,userEvent,waitFor,within} from 'storybook/test';
 import {OwnVisitDutyPanel} from './VisitDutyPanels';
 
 const meta={
@@ -131,8 +131,11 @@ export const LongDeclarationReceipt:Story={
  },
  play:async({canvasElement})=>{
   const canvas=within(canvasElement);
+  fireEvent.change(canvas.getByLabelText(/^区間 1 開始/),{target:{value:'08:59:59'}});
   await userEvent.click(canvas.getByRole('button',{name:'申告内容を確認'}));
   const dialog=within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
+  await waitFor(()=>expect(dialog.getByText('変更前：内勤：09:00:00〜09:10:00')).toBeVisible());
+  await expect(dialog.getByText('内勤：08:59:59〜09:10:00')).toBeVisible();
   await userEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
   await userEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
   await expect(await canvas.findByText(/未確認の申告を記録しました/)).toBeVisible();
