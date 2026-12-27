@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
   orgId: 'org', actor: 'user', ready: true,
-  isExportView: false,
+  isExportView: false, push: vi.fn(),
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
   currentOrg: { id: state.orgId, effectivePermissions: FULL_PERMISSIONS }, userId: state.actor, loading: false,
 }) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
 vi.mock('@/app/actions/reports', () => ({ auditReportExport: vi.fn(), softDeleteReports: vi.fn(), transitionReports: state.transition }));
@@ -112,6 +112,15 @@ describe('report pagination integration', () => {
       expect(screen.queryByRole('alert')).toBeNull();
       expect(console.error).toHaveBeenCalled();
     }
+  });
+
+  it('opens only the fixed Drive settings route without transferring selections or filters', async () => {
+    state.isExportView = true;
+    await start();
+    click('report-1');
+    click('出力先の設定');
+    expect(state.push).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=google&from=report-export');
+    expect(state.loadAll).not.toHaveBeenCalled();
   });
 
   it('keeps export filters available with a failed result, but never enables export before recovery', async () => {

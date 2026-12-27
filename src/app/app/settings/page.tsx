@@ -77,13 +77,22 @@ function SettingsContent() {
         setTabIndex(Math.max(0, nextIndex));
     }, [searchParams]);
 
-    const shiftQuery = currentOrg?.effectivePermissions.shifts.view === 'all'
+    // A return marker is a navigation hint only. Never carry selected records,
+    // arbitrary destinations or multiple competing origins through settings.
+    const shiftQuery = !searchParams.has('from') && currentOrg?.effectivePermissions.shifts.view === 'all'
         && checkManagementPermission(currentOrg.effectivePermissions, 'organization')
         ? shiftReturnQuery(searchParams) : undefined;
 
+    const canReturnToExport = currentOrg && checkManagementPermission(currentOrg.effectivePermissions, 'reports')
+        && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
+        && searchParams.getAll('from').length === 1 && searchParams.get('from') === 'report-export'
+        && !searchParams.has('shiftTab') && searchParams.getAll('tab').length === 1
+        && SETTINGS_TABS.some(tab => tab === searchParams.get('tab'));
+    const returnQuery = canReturnToExport ? 'from=report-export' : shiftQuery;
+
     const handleTabChange = (_: React.SyntheticEvent, nextIndex: number) => {
         setTabIndex(nextIndex);
-        router.replace(`/app/settings?tab=${SETTINGS_TABS[nextIndex]}${shiftQuery ? `&${shiftQuery}` : ''}`, { scroll: false });
+        router.replace(`/app/settings?tab=${SETTINGS_TABS[nextIndex]}${returnQuery ? `&${returnQuery}` : ''}`, { scroll: false });
     };
     const [orgName, setOrgName] = useState('');
     const [googleFolderId, setGoogleFolderId] = useState<string | null>(null);
@@ -295,13 +304,16 @@ function SettingsContent() {
     const handleDisconnectDrive = async () => {
         if (!(await confirm({ message: '連携を解除しますか？\n（Googleドライブ上のフォルダは削除されません。アプリからの参照のみ解除されます。）', confirmText: '解除する', confirmColor: 'warning' }))) return;
         if (!currentOrg) return;
+        setConnecting(true);
         try {
             await readActionResult(updateOrganizationDriveFolder(currentOrg.id, null));
             setGoogleFolderId(null);
             showToast('連携を解除しました');
         } catch(e) { 
             console.error(e);
-            showToast('解除に失敗しました', 'error'); 
+            showToast('解除に失敗しました', 'error');
+        } finally {
+            setConnecting(false);
         }
     };
 
@@ -404,6 +416,13 @@ function SettingsContent() {
                 <Stack direction="row" alignItems="center" minHeight={64} spacing={2} flexWrap="wrap">
                     <SettingsIcon sx={{ color: 'action.active' }} />
                     <Typography variant="h6" fontWeight="bold" color="text.primary">事業所設定</Typography>
+                    {canReturnToExport && (
+                        <AppButton intent="secondary" variant="text"
+                            disabled={saving || connecting || connectingCal || repairingCal || resyncingCal}
+                            onClick={() => router.replace('/app/reports?view=export')}>
+                            帳票・出力に戻る
+                        </AppButton>
+                    )}
                     {shiftQuery && (
                         <AppButton intent="secondary" variant="text" onClick={() => router.replace(`/app/shifts/manage?${shiftQuery}`)}>
                             シフト管理に戻る

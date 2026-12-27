@@ -488,7 +488,14 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
 
   return (
     <PageLayout>
-        <InnerPageHeader icon={<TagIcon />} title={headerTitle} actions={isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'integrations') ? <Button size="small" startIcon={<SettingsIcon />} onClick={() => router.push('/app/settings?tab=google')}>出力先の設定</Button> : undefined} />
+        <InnerPageHeader icon={<TagIcon />} title={headerTitle} actions={
+          isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'reports')
+            && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
+            ? <AppButton size="small" variant="text" intent="secondary" startIcon={<SettingsIcon />}
+                disabled={exporting || selectingAll || processing}
+                onClick={() => router.push('/app/settings?tab=google&from=report-export')}>出力先の設定</AppButton>
+            : undefined
+        } />
 
        <PageBody maxWidth={false}>
            {!isExportView && <AppButton intent="secondary" variant="outlined" sx={{ mb: 2 }} onClick={() => router.push('/app/reports/deletion-requests')}>削除申請を確認</AppButton>}
