@@ -137,9 +137,9 @@ export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) 
                 <SelfApplicationList key={view.period.startDate + '/' + view.snapshotAt}
                   rows={view.applications.map(application => {
                     const sync = applicationSync(application, view.attendance);
-                    const leaveDueAt = application.kind === 'leave' && application.status === 'returned'
-                      ? application.responseDueAt : undefined;
-                    return { leaveDueAt, item: (
+                    const followUp = application.status === 'returned'
+                      ? { leave: application.kind === 'leave', dueAt: application.responseDueAt } : undefined;
+                    return { followUp, item: (
                       <Box component="li" key={application.key} sx={{ overflowWrap: 'anywhere' }}>
                         <Typography>{applicationName[application.kind]}：{applicationStatus[application.status]}</Typography>
                         <Typography variant="body2">申請日時：<Timestamp iso={application.submittedAt} /></Typography>

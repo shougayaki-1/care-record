@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { SelfAttendancePageView } from './SelfAttendancePageView';
 
 const meta = {
@@ -123,5 +123,28 @@ export const SnapshotHeldWithVerifiedNavigation: Story = {
     await expect(form?.querySelector('input[name="month"]')).toHaveValue(month.month);
     await expect(screen.queryByRole('link',{name:'この月を再読み込み'})).not.toBeInTheDocument();
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
+  },
+};
+
+export const ReturnedApplications: Story = {
+  name: '申請の種類をまたいで差戻しを期限順に確認',
+  args: { page: { state: 'visible', month, view: {
+    state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
+    attendance: { state: 'unavailable' }, upcoming: [],
+    applications: [
+      { key: 'leave', kind: 'leave', status: 'returned', submittedAt: '2026-12-18T01:00:00Z', responseDueAt: null },
+      { key: 'correction', kind: 'correction', status: 'returned', submittedAt: '2026-12-19T01:00:00Z', responseDueAt: '2026-12-24T08:00:00Z' },
+      { key: 'expense', kind: 'expense', status: 'returned', submittedAt: '2026-12-20T01:00:00Z', responseDueAt: '2026-12-23T08:00:00Z' },
+    ],
+  } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'すべての差戻し（3件）' }));
+    const rows = canvas.getAllByText(/差戻し・要対応/);
+    await expect(rows[0]).toHaveTextContent('経費');
+    await expect(rows[1]).toHaveTextContent('勤怠訂正');
+    await expect(rows[2]).toHaveTextContent('休暇');
+    await userEvent.click(canvas.getByRole('button', { name: '差戻しの休暇（1件）' }));
+    await expect(canvas.getByText(/差戻し・要対応/)).toHaveTextContent('休暇');
   },
 };
