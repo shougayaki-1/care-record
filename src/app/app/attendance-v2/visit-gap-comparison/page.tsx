@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
+import { AppButton, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { visitDutyCategoryLabels, type VisitDutyInterval } from '@/features/attendance-v2/visit-duty/visitDutyContract';
 import { formatVisitSpan, OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
+import { VisitComparisonDate } from './VisitComparisonDate';
 import { ownVisitReferencePorts } from './ownVisitReferencePorts';
 import { ownVisitReferencePath, readOwnVisitReferencePage } from './readOwnVisitReferencePage';
 
@@ -25,9 +26,24 @@ function ConfirmedIntervals({ rows }: { rows: readonly VisitDutyInterval[] }) {
   );
 }
 
+function OutsideTotals({ rows }: { rows: readonly VisitDutyInterval[] }) {
+  const totals = new Map<VisitDutyInterval['category'], number>();
+  for (const row of rows) {
+    if (row.kind === 'work') totals.set(row.category, (totals.get(row.category) ?? 0) + row.endSecond - row.startSecond);
+  }
+  if (!totals.size) return null;
+  return <Stack spacing={0.5}>
+    <Typography component="h3" variant="subtitle1">提供時間帯以外の勤務区分別合計</Typography>
+    {Array.from(totals, ([category, seconds]) => (
+      <Typography key={category}>{visitDutyCategoryLabels[category]}：{formatVerifiedSeconds(seconds)}</Typography>
+    ))}
+  </Stack>;
+}
+
 export default async function OwnVisitGapComparisonPage(props: { searchParams: Promise<Params> }) {
   if (!isAttendanceV2RuntimePermitted()) notFound();
-  const page = await readOwnVisitReferencePage(await props.searchParams, new Date(), ownVisitReferencePorts);
+  const now = new Date();
+  const page = await readOwnVisitReferencePage(await props.searchParams, now, ownVisitReferencePorts);
   if (!page || !isAttendanceV2RuntimePermitted()) notFound();
 
   const selectedDate = page.view.state === 'choose' ? undefined : page.view.workDate;
@@ -42,21 +58,8 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
           <Stack direction="row">
             <AppButton variant="text" intent="secondary" href={back}>自分の実働に戻る</AppButton>
           </Stack>
-          <SectionCard component="section" aria-labelledby="own-visit-reference-date">
-            <Stack spacing={1.5}>
-              <Typography component="h2" variant="h6" id="own-visit-reference-date">{page.month.label}の勤務日</Typography>
-              <Stack component="form" action={ownVisitReferencePath} method="get"
-                direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1}>
-                <input type="hidden" name="month" value={page.month.month} />
-                <AppTextField type="date" label="勤務日（日本時間）" name="date" size="small" required
-                  defaultValue={selectedDate ?? ''}
-                  slotProps={{ inputLabel: { shrink: true }, htmlInput: {
-                    min: page.month.period.startDate, max: page.month.period.endDate,
-                  } }} />
-                <AppButton type="submit">この日の記録を照合</AppButton>
-              </Stack>
-            </Stack>
-          </SectionCard>
+          <VisitComparisonDate key={selectedDate ?? page.month.month} month={page.month} selectedDate={selectedDate}
+            action={ownVisitReferencePath} today={new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(now)}>
           <OwnVisitReferencePanel view={page.view} />
           {page.view.state === 'observed' && !page.view.incomplete && page.view.visits.length > 0 && !page.comparison && (
             pending && selectedDate ? (
@@ -100,6 +103,7 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
                 <Typography color="text.secondary">
                   提供記録が重なる時間は一度だけ数えています。この差だけでは勤務の内容や請求の対象、事業所の負担は判断できません。
                 </Typography>
+                <OutsideTotals rows={[...page.comparison.edges, ...page.comparison.gaps.flatMap(gap => gap.rows)]} />
                 {page.comparison.gaps.length > 0 && (
                   <Stack spacing={1.5}>
                     <Typography component="h3" variant="subtitle1">訪問間の確認済み勤務・休憩（日本時間）</Typography>
@@ -144,6 +148,7 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
               </Stack>
             </SectionCard>
           )}
+          </VisitComparisonDate>
         </Stack>
       </PageBody>
     </PageLayout>

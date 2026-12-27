@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OwnVisitGapComparisonPage from './page';
 
@@ -233,6 +233,9 @@ describe('#290 same-day work comparison', () => {
     expect(screen.getByText('10:00〜10:05:01（5分1秒） 内勤')).toBeTruthy();
     expect(screen.getByText('10:05:01〜10:15:01（10分） 休憩（業務から解放された時間）')).toBeTruthy();
     expect(screen.getByText('10:15:01〜10:30（14分59秒） 業務としての移動')).toBeTruthy();
+    expect(screen.getByText('内勤：0時間15分1秒')).toBeTruthy();
+    expect(screen.getByText('業務としての移動：0時間14分59秒')).toBeTruthy();
+    expect(screen.queryByText(/^休憩.*：0時間/)).toBeNull();
     expect(screen.getByText('提供記録の時間帯以外の勤務：0時間30分')).toBeTruthy();
     expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
   });
@@ -301,6 +304,21 @@ describe('#290 same-day work comparison', () => {
   });
 
   const unsubmitted = { ...duty, current: null, submitGrant: 7 };
+  it('keeps adjacent navigation and declaration links bound to the displayed, authorized day', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
+    render(await route(params));
+    const previous = () => screen.queryByRole('link', { name: '前日の記録を照合' });
+    const declare = () => screen.queryByRole('link', { name: day + ' の訪問勤務を申告する' });
+    expect(previous()?.getAttribute('href')).toBe('/app/attendance-v2/visit-gap-comparison?month=2026-01&date=2026-01-19');
+    expect(screen.getByRole('link', { name: '翌日の記録を照合' }).getAttribute('href')).toContain('date=2026-01-21');
+    fireEvent.change(screen.getByLabelText(/^勤務日（日本時間）/), { target: { value: '2026-01-25' } });
+    expect(declare()).toBeNull();
+    expect(previous()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: day + ' の表示に戻す' }));
+    expect(declare()?.getAttribute('href')).toContain('date=' + day);
+    expect(doubles.readConfirmedDuty).toHaveBeenCalledTimes(2);
+  });
+
   it('opens the exact past day only after two consistent reads independently admit a first declaration', async () => {
     doubles.readConfirmedDuty.mockResolvedValue(unsubmitted);
     render(await route(params));
