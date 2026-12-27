@@ -29,6 +29,7 @@ export const NotificationsController = React.memo(function NotificationsControll
 }) {
   const [notificationList, setNotificationList] = useState<{ userId: string | null; rows: NotificationItem[] } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unverifiedRead, setUnverifiedRead] = useState<string | null>(null);
   const [listAttempt, setListAttempt] = useState(0);
   const [listError, setListError] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export const NotificationsController = React.memo(function NotificationsControll
     const fetchNotifications = async () => {
       setLoading(true);
       setListError(null);
+      setUnverifiedRead(null);
       try {
         const data = await fetchRecentNotifications(userId);
         if (!cancelled) setNotificationList({ userId, rows: data });
@@ -73,6 +75,7 @@ export const NotificationsController = React.memo(function NotificationsControll
     attempt.current = null;
     setPendingId(null);
     setReadError(null);
+    setUnverifiedRead(null);
     setOpenFailure(null);
     onClose();
   };
@@ -84,6 +87,7 @@ export const NotificationsController = React.memo(function NotificationsControll
     const active = () => attempt.current?.key === operation && receiver.current === userId;
     setPendingId(id);
     setReadError(null);
+    setUnverifiedRead(null);
     if (!retry) setOpenFailure(null);
     let readConfirmed = Boolean(retry || notification?.is_read);
     let destination = retry ?? (notification && getDestination(notification)) ?? null;
@@ -135,7 +139,7 @@ export const NotificationsController = React.memo(function NotificationsControll
     } catch {
       if (!active()) return;
       if (readConfirmed) setOpenFailure({ id, userId, retry: destination });
-      else setReadError('通知の既読状態を確認できませんでした。通知一覧を開き直して確認してください。');
+      else setUnverifiedRead(userId);
     } finally {
       if (attempt.current?.key === operation) {
         attempt.current = null;
@@ -144,8 +148,15 @@ export const NotificationsController = React.memo(function NotificationsControll
     }
   };
 
+  const recheck = userId && unverifiedRead === userId && !listError;
   return <NotificationsPopover anchorEl={anchorEl} onClose={handleClose} notifications={notifications}
-    loading={Boolean(userId) && loading} error={listError ?? readError}
+    loading={Boolean(userId) && loading} error={listError ?? readError ?? (recheck ? '通知の既読状態を確認できませんでした。表示は操作前の状態です。' : null)}
+    onRecheckRead={recheck ? () => {
+      // AppLayout refreshes the badge and list via refreshKey. Never replay the mutation or link.
+      if (attempt.current || receiver.current !== userId) return;
+      setUnverifiedRead(null);
+      onRead();
+    } : undefined}
     onRetryList={listError && userId ? () => setListAttempt(previous => previous + 1) : undefined} pendingId={pendingId} onSelect={notification => void runOpen(notification.id, notification)}
     openFailed={Boolean(failure)} onRetryOpen={failure && retryTarget
       ? () => { void runOpen(failure.id, undefined, retryTarget); } : undefined} />;

@@ -16,6 +16,7 @@ export type NotificationsPopoverProps = {
   error?: string | null;
   pendingId?: string | null;
   openFailed?: boolean;
+  onRecheckRead?: () => void;
   onRetryList?: () => void;
   onRetryOpen?: () => void;
   onClose: () => void;
@@ -23,7 +24,7 @@ export type NotificationsPopoverProps = {
 };
 
 export function NotificationsPopover({
-  anchorEl, notifications, loading, error, pendingId, openFailed, onRetryList, onRetryOpen, onClose, onSelect,
+  anchorEl, notifications, loading, error, pendingId, openFailed, onRecheckRead, onRetryList, onRetryOpen, onClose, onSelect,
 }: NotificationsPopoverProps) {
   const titleId = useId();
   return (
@@ -41,6 +42,10 @@ export function NotificationsPopover({
       </Box>
       <Box sx={{ minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
       {error && <Typography role="alert" sx={{ p: 2, overflowWrap: 'anywhere' }}>{error}</Typography>}
+      {onRecheckRead && !loading && <Box sx={{ px: 2, pb: 2 }}>
+        <AppButton variant="outlined" intent="secondary" disabled={Boolean(pendingId)}
+          onClick={onRecheckRead}>既読状態を再確認</AppButton>
+      </Box>}
       {onRetryList && !loading && <Box sx={{ px: 2, pb: 2 }}>
         <AppButton variant="outlined" intent="secondary" disabled={Boolean(pendingId)}
           onClick={onRetryList}>通知一覧を再取得</AppButton>

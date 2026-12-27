@@ -226,3 +226,23 @@ it('dismissal cancels navigation intent even while the provider owns a pending s
   expect(state.push).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'リンクを再試行' })).toBeNull();
 });
+
+it('refreshes the badge and list after an uncertain read without repeating the action or following its link', async () => {
+  const row = { ...notification, link_url: '/app/reports' };
+  state.fetch.mockResolvedValueOnce({ data: [row], error: null });
+  state.read.mockRejectedValueOnce(new Error('synthetic lost reply'));
+  const view = mount();
+  await selectNotification();
+  const retry = await screen.findByRole('button', { name: '既読状態を再確認' });
+  expect(screen.getByText('要対応 · 未読')).toBeTruthy();
+  fireEvent.click(retry);
+  expect(state.refresh).toHaveBeenCalledOnce();
+  state.fetch.mockResolvedValueOnce({ data: [{ ...row, is_read: true }], error: null });
+  view.rerender(<NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={1} />);
+  await screen.findByText('要対応 · 既読');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(state.read).toHaveBeenCalledOnce();
+  expect(state.close).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
+  expect(state.workspace).not.toHaveBeenCalled();
+});
