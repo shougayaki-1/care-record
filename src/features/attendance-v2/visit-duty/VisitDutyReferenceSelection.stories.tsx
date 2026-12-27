@@ -84,6 +84,12 @@ export const ReturnedDeclaration:Story={
   await userEvent.click(popup.getByRole('option',{name:/^参考 3：/}));
   await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('09:00:01');
   await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
+  await userEvent.click(canvas.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(await popup.findByRole('dialog'));
+  await expect(dialog.getByText('空白：10:00:02〜11:00:00（日本時間）')).toBeVisible();
+  await userEvent.click(dialog.getByRole('button',{name:'区間 2 の開始に戻る'}));
+  await waitFor(()=>expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveFocus());
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };

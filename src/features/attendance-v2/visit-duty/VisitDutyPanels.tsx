@@ -9,7 +9,7 @@ import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDut
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
 import { formatVerifiedSeconds } from '../self-actuals/selfVerifiedActuals';
 import { visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
-import { explainVisitDutyExceptions,type VisitDutyExceptionCode } from './visitDutyExceptions';
+import { explainVisitDutyExceptions,visitDutyDiscontinuities,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
 type Review=(input:VisitDutyReviewCommand)=>Promise<VisitDutyOutcome>;
@@ -216,6 +216,28 @@ function draftGap(parsed:readonly VisitDutyInterval[]|null,index:number){
 }
 function intervalLabel(r:VisitDutyInterval){
  return visitDutyCategoryLabels[r.category]+'：'+formatVisitDutyClock(r.startSecond)+'〜'+formatVisitDutyClock(r.endSecond);
+}
+function DraftDiscontinuities({intervals,onEdit}:Readonly<{
+ intervals:readonly VisitDutyInterval[];onEdit:(index:number)=>void;
+}>){
+ const {gap,overlap}=visitDutyDiscontinuities(intervals);
+ if(!gap.length&&!overlap.length)return null;
+ const issues=[
+  ...gap.map(span=>({...span,label:'空白',index:intervals.findIndex(row=>row.startSecond===span.endSecond)})),
+  // At the first second of an overlap, the second active row starts the conflict.
+  ...overlap.map(span=>({...span,label:'重複',index:intervals.findIndex((row,i)=>
+   row.startSecond===span.startSecond&&intervals.slice(0,i).some(prior=>prior.endSecond>span.startSecond))})),
+ ].sort((a,b)=>a.startSecond-b.startSecond);
+ return <Stack spacing={1}>
+  <Typography component="h3" variant="subtitle1">今回の申告区間の空白・重複</Typography>
+  <Typography variant="body2">空白を勤務や休憩とみなさず、重複を二重に数えません。不明な部分はそのまま部分申告できます。</Typography>
+  {issues.map(({startSecond,endSecond,index,label})=><Stack key={startSecond} spacing={0.5}>
+   <Typography>{label}：{formatVisitDutyClock(startSecond)}〜{formatVisitDutyClock(endSecond)}（日本時間）</Typography>
+   {index>=0&&<AppButton type="button" variant="outlined" onClick={()=>onEdit(index)}>
+    区間 {index+1} の開始に戻る
+   </AppButton>}
+  </Stack>)}
+ </Stack>;
 }
 function ReturnedPreview({current,rows,draft}:Readonly<{current:VisitDutyVisibleRecord;rows:readonly Row[];draft:VisitDutyDeclaration}>){
  // Original keys survive insertion, removal and sorting. A no-work submission
@@ -479,6 +501,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
     {current?.status==='returned'&&declaration?<ReturnedPreview current={current} rows={rows} draft={declaration}/>:
      declaration?.intervals.map((r,i)=><Typography key={i}>{intervalLabel(r)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
+    {declaration?.kind==='work'&&!complete&&<DraftDiscontinuities intervals={declaration.intervals}
+     onEdit={index=>{
+      setDialog(false);setAttested(false);setFocusTarget({key:rows[index].key});
+     }}/>}
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
     {referenceCovered&&declaration&&<DeclaredOutsideVisits source={source} declaration={declaration}/>}
     {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration}/>}

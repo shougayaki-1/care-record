@@ -629,3 +629,27 @@ describe('one-step local duty recovery',()=>{
   expect(time(1,'終了').value).toBe('10:05:00');
  });
 });
+
+it('returns from partial preview to the correct draft row across nested overlaps and a gap',async()=>{
+ const submit=vi.fn();
+ const intervals=[[32400,36000],[33000,34200],[33600,34500],[36001,38000]]
+  .map(([startSecond,endSecond])=>({...current.intervals[0],startSecond,endSecond}));
+ render(<OwnVisitDutyPanel view={{...view,current:{...current,intervals}}} submit={submit}/>);
+ const preview=()=>{
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  return within(screen.getByRole('dialog'));
+ };
+ const dialog=preview();
+ expect(dialog.getByText('重複：09:10:00〜09:35:00（日本時間）')).toBeTruthy();
+ expect(dialog.getByText('空白：10:00:00〜10:00:01（日本時間）')).toBeTruthy();
+ fireEvent.click(dialog.getByRole('checkbox'));
+ fireEvent.click(dialog.getByRole('button',{name:'区間 2 の開始に戻る'}));
+ expect(document.activeElement).toBe(time(2,'開始'));
+ await screen.findByRole("button",{name:"申告内容を確認"});
+ const again=preview();
+ expect((again.getByRole('button',{name:'未確認として提出する'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(again.getByRole('button',{name:'区間 4 の開始に戻る'}));
+ expect(document.activeElement).toBe(time(4,'開始'));
+ expect(time(4,'開始').value).toBe('10:00:01');
+ expect(submit).not.toHaveBeenCalled();
+});
