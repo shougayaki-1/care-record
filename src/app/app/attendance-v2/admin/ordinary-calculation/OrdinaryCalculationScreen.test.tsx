@@ -25,6 +25,7 @@ describe('formal ordinary calculation read-only synthetic presentation',()=>{
    expect(html).toContain('算定を保留しています');
    expect(html).toContain('0時間として表示しません');
    expect(html).not.toContain('data-measure=');
+   expect(html).not.toContain('時間外の内訳');
    expect(html).not.toContain('<form');
   }
  });
@@ -45,6 +46,18 @@ describe('formal ordinary calculation read-only synthetic presentation',()=>{
   expect(rendered).toContain('日次超過を除いた追加週次超過');
   expect(rendered).toContain('確認済みの範囲に該当する区間はありません');
   expect(rendered).not.toContain('<form');
+ });
+ it('shows adjacent weekly and daily spans in JST order without adding the union or night again',()=>{
+  const work=interval(at,3601);
+  const html=render(<OrdinaryCalculationScreen view={{
+   status:'candidate',periodStart,periodEndExclusive,worked:work,
+   daily:interval(at+1800,1801),additionalWeekly:interval(at,1800),ordinaryOvertime:work,
+   statutoryHoliday:empty,night:work,overtimeNight:work,holidayNight:empty,monthlyOver60:empty,formalPayroll:false,
+  }}/>);
+  const timeline=html.split('時間外の内訳を時刻順に確認')[1].split('</details>')[0];
+  expect(timeline).toContain('日本時間・2区間');
+  expect(timeline.match(/<li[ >]/g)).toHaveLength(2);
+  expect(timeline).toMatch(/追加週次超過（0時間30分0秒）.*22:00:00.*22:30:00.*日次超過（0時間30分1秒）.*22:30:00.*23:00:01/);
  });
  it('empty authorized list wording is not proof of explicit zero',()=>{
   const html=render(<OrdinaryCalculationList cases={[]}/>);
