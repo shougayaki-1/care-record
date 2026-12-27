@@ -27,6 +27,14 @@ const resultText:Record<VisitDutyOutcome,string>={
 function safeOutcome(v:unknown,allowed:readonly VisitDutyOutcome[]):VisitDutyOutcome{
  return typeof v==='string'&&allowed.includes(v as VisitDutyOutcome)?v as VisitDutyOutcome:'unknown';
 }
+function useWarnBeforeUnload(guardExit:boolean){
+ useEffect(()=>{
+  if(!guardExit)return;
+  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+  window.addEventListener('beforeunload',warn);
+  return ()=>window.removeEventListener('beforeunload',warn);
+ },[guardExit]);
+}
 function DaySelector({day,path}:Readonly<{day:string;path:string}>){
  const [selectionChanged,setSelectionChanged]=useState(false);
  return <Stack spacing={1}>
@@ -197,12 +205,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   return row.from!==initial.from||row.until!==initial.until||row.category!==initial.category;
  });
  const guardExit=result==='sending'||(result===null&&dirty);
- useEffect(()=>{
-  if(!guardExit)return;
-  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
-  window.addEventListener('beforeunload',warn);
-  return ()=>window.removeEventListener('beforeunload',warn);
- },[guardExit]);
+ useWarnBeforeUnload(guardExit);
  const [focusTarget,setFocusTarget]=useState<{key:number;field?:'from'|'until'|'category'}|null>(null);
  useEffect(()=>{
   if(focusTarget)document.getElementById(id+'-'+(focusTarget.field??'from')+'-'+focusTarget.key)?.focus();
@@ -387,6 +390,13 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
 function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Review;workDate:string}>){
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
+ useWarnBeforeUnload(result==='sending');
+ const showingReceipt=result!==null;
+ // Move focus once when the dialog and trigger disappear. A delayed result
+ // must not pull the reviewer away from another case or the filter.
+ useEffect(()=>{
+  if(showingReceipt)document.getElementById(id+'-receipt')?.focus();
+ },[showingReceipt,id]);
  const stale=view.current.status==='stale';
  const declaredOutside=review&&view.canConfirm&&view.current.status==='pending'
   &&view.current.eligibleForConfirmation&&view.current.reviewReason===null
@@ -402,7 +412,7 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
   }catch{setResult('unknown');}
  }
  if(result)return <SectionCard><Stack spacing={1.5}>
-  <Typography component="h2" variant="h6">{view.workerLabel}：版 {view.current.revision}</Typography>
+  <Typography id={id+'-receipt'} tabIndex={-1} component="h2" variant="h6">{view.workerLabel}：版 {view.current.revision}</Typography>
   <Outcome value={result} workDate={workDate} admin/>
  </Stack></SectionCard>;
  return <SectionCard><Stack spacing={2}>

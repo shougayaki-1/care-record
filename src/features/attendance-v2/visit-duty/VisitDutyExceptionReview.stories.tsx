@@ -66,7 +66,14 @@ export const DirectionalMismatch: Story = {
     await userEvent.click(canvas.getByRole('button', { name: '差し戻す' }));
     const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
     await waitFor(() => expect(dialog.getByText('勤務日：2026-06-10（日本時間）')).toBeVisible());
-    await userEvent.click(dialog.getByRole('button', { name: '確認に戻る' }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(dialog.getByRole('combobox', { name: /差し戻し理由/ }));
+    await userEvent.click(await body.findByRole('option', { name: '勤務区間をすべて確認できない' }));
+    await userEvent.click(dialog.getByRole('button', { name: '差し戻しを記録' }));
+    await expect(await canvas.findByText(/申告を差し戻しました/)).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: '照合用の合成職員：版 1' })).toHaveFocus();
+    await userEvent.tab();
+    await expect(canvas.getByRole('link', { name: 'この日の確認案件を再読み込み' })).toHaveFocus();
   },
 };
 

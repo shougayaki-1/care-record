@@ -67,11 +67,19 @@ it('keeps a submitted review locked across filtering and never re-enables the ac
   fireEvent.click(screen.getByRole('button', { name: '独立確認を記録' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(ordinary).toHaveBeenCalledExactlyOnceWith({ requestId: expect.any(String), outcome: 'confirmed', reason: null });
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: '通常案件：版 1' }));
+  const mayLeave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(mayLeave()).toBe(false);
   filter('申告区間の空白（1件）');
+  expect(mayLeave()).toBe(false);
   filter('すべての表示済み申告（2件）');
   expect(screen.getByText('確認中です。')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'この申告を独立確認' })).toBeNull();
+  const nextAction = screen.getByRole('button', { name: '差し戻す' });
+  nextAction.focus();
   await act(async () => { finish('unknown'); });
+  expect(document.activeElement).toBe(nextAction);
+  expect(mayLeave()).toBe(true);
   filter('申告区間の空白（1件）');
   filter('読込時に独立確認可能（1件）');
   expect(screen.getByRole('link', { name: 'この日の確認案件を再読み込み' }).getAttribute('href'))
