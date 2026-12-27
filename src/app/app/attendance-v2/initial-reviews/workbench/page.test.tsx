@@ -68,3 +68,17 @@ it('keeps day and month together, hides previous actions and resets pagination o
   expect(screen.getByText('続きの担当案件を確認')).toBeTruthy();
   expect(m.workbench).toHaveBeenCalledTimes(1);
 });
+
+it('offers monthly confirmation on the same continuation only for visible initial submissions', async () => {
+  const query = { month: '2026-06', after: b };
+  m.workbench.mockResolvedValue({ query, valid: true, found: { status: 'ready', cases: [
+    { caseId: a, workDate: '2026-06-28', workerLabel: '合成A', kind: 'initial' },
+  ], nextCaseId: null } });
+  const view = render(await Page({ searchParams: Promise.resolve({ ...query, kind: 'initial' }) }));
+  const label = 'このページの初回提出をまとめて確認';
+  expect(screen.getByRole('link', { name: label }).getAttribute('href'))
+    .toBe(real.pendingReviewPath + '/approval?month=2026-06&after=' + b + '&kind=initial');
+  view.rerender(await Page({ searchParams: Promise.resolve({ ...query, kind: 'correction' }) }));
+  expect(screen.queryByRole('link', { name: label })).toBeNull();
+  view.unmount();
+});

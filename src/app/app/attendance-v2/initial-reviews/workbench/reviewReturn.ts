@@ -7,12 +7,12 @@ export function isReviewKind(value: unknown): value is ReviewKind {
 }
 
 // `kind` is a display filter on the current page, never a new RPC selector.
-export function reviewListHref(query: Query, kind?: ReviewKind) {
+export function reviewListHref(query: Query, kind?: ReviewKind, destination: 'list' | 'approval' = 'list') {
   const list = new URLSearchParams({ month: query.month });
   if (query.workDate) list.set('workDate', query.workDate);
   if (query.after) list.set('after', query.after);
   if (kind) list.set('kind', kind);
-  return pendingReviewPath + '?' + list.toString();
+  return pendingReviewPath + (destination === 'approval' ? '/approval?' : '?') + list.toString();
 }
 
 export type ReviewReturnParams = Readonly<{

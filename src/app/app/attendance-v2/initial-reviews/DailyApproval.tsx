@@ -19,7 +19,13 @@ const messages = {
 };
 type Result = keyof typeof messages;
 
-export function DailyApproval({ workDate, rows }: { workDate: string; rows: readonly Row[] }) {
+type ApprovalScope = { workDate: string; monthPage?: never } | {
+  workDate?: never;
+  monthPage: { month: string; back: string; detailQuery: string; next?: string; corrections: number };
+};
+
+export function DailyApproval({ workDate, monthPage, rows }: ApprovalScope & { rows: readonly Row[] }) {
+  const period = monthPage ? monthPage.month + ' の表示ページ' : workDate;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<'choose' | 'confirm' | 'sending' | 'done'>('choose');
   const [results, setResults] = useState<ReadonlyMap<string, Result>>(new Map());
@@ -58,8 +64,11 @@ export function DailyApproval({ workDate, rows }: { workDate: string; rows: read
   }
 
   return <PageLayout><PageBody maxWidth="sm">
-    <PageHeader title="初回提出の一括承認" description={workDate + '（日本時間）の担当案件'} />
+    <PageHeader title="初回提出の一括承認" description={period + '（日本時間）の担当案件'} />
     <Stack spacing={2}>
+      {monthPage && <Typography>このページの初回提出{rows.length}件が対象です。別ページは含みません。
+        {monthPage.corrections > 0 && '訂正' + monthPage.corrections + '件は対象外です。個別に審査してください。'}
+      </Typography>}
       {editing ? <Typography>勤務と休憩を確認した初回提出を選んでください。差し戻しは個別の審査で行います。</Typography> :
         <Typography ref={summary} component="p" variant="h6" tabIndex={-1} role="status">
           {sending ? '承認を送信中' : '送信終了'}　承認成功{[...results.values()].filter(value => value === 'approved').length}件、未送信{chosen.length - results.size}件
@@ -73,13 +82,13 @@ export function DailyApproval({ workDate, rows }: { workDate: string; rows: read
         const result = results.get(caseId);
         const eligible = approve && view.decisionState === 'pending';
         return <SectionCard key={caseId}><Stack spacing={1}>
-          <Typography component="h2" variant="subtitle1">{view.workerLabel}</Typography>
+          <Typography component="h2" variant="subtitle1">{view.workerLabel}{monthPage && ' / ' + view.workDate}</Typography>
           {result ? <Alert severity={result === 'approved' ? 'success' : result === 'sending' ? 'info' : 'warning'}>
             {messages[result]}
           </Alert> : !eligible ? <Typography>対象外：{view.decisionState === 'approved' ? '承認済み' : view.decisionState === 'remanded' ? '差し戻し済み' : '承認不可'}</Typography>
             : editing ? <>
               <SubmittedIntervals record={view} />
-              <FormControlLabel label={view.workerLabel + ' の勤務・休憩を確認済み'}
+              <FormControlLabel label={view.workerLabel + (monthPage ? ' ' + view.workDate : '') + ' の勤務・休憩を確認済み'}
                 control={<Checkbox checked={selected.has(caseId)} onChange={(_, checked) => setSelected(previous => {
                   const next = new Set(previous);
                   if (checked) next.add(caseId);
@@ -87,14 +96,17 @@ export function DailyApproval({ workDate, rows }: { workDate: string; rows: read
                   return next;
                 })} />} />
             </> : <Typography>{!selected.has(caseId) ? '選択対象外' : sending && !stopped ? '送信待ち' : '未送信'}</Typography>}
-          {!sending && <AppButton variant="text" href={INITIAL_REVIEW_PATH + '/' + caseId + dailyReviewQuery(workDate)}>
+          {!sending && <AppButton variant="text" href={INITIAL_REVIEW_PATH + '/' + caseId + (monthPage ? monthPage.detailQuery : dailyReviewQuery(workDate))}>
             {editing ? '個別の審査を開く' : '現在の状態を確認'}
           </AppButton>}
         </Stack></SectionCard>;
       })}
       {!rows.length && <Typography>この日の担当範囲に表示できる提出はありません。</Typography>}
       {editing && <AppButton disabled={!chosen.length} onClick={() => setPhase('confirm')}>選択した{chosen.length}件を確認</AppButton>}
-      {!sending && <AppButton variant="outlined" href={dailyReviewHref(workDate)}>対象日の審査一覧へ</AppButton>}
+      {!sending && <AppButton variant="outlined" href={monthPage ? monthPage.back : dailyReviewHref(workDate)}>
+        {monthPage ? '対象月の担当案件へ' : '対象日の審査一覧へ'}
+      </AppButton>}
+      {!sending && monthPage?.next && <AppButton href={monthPage.next} variant="text">続きの担当案件を確認</AppButton>}
     </Stack>
     <AppDialog open={phase === 'confirm'} onClose={() => setPhase('choose')} title="初回提出を承認しますか？"
       actions={<>
@@ -102,9 +114,9 @@ export function DailyApproval({ workDate, rows }: { workDate: string; rows: read
         <AppButton onClick={() => void run()}>{chosen.length}件を承認</AppButton>
       </>}>
       <Stack spacing={2}>
-        <Typography>{workDate}（日本時間）。案件ごとに権限と版を再確認し、競合した案件は除外します。承認済みの結果は保持します。月締め・給与確定は行いません。</Typography>
+        <Typography>{period}（日本時間）。案件ごとに権限と版を再確認し、競合した案件は除外します。承認済みの結果は保持します。月締め・給与確定は行いません。</Typography>
         {chosen.map(row => <Stack key={row.caseId}>
-          <Typography component="h3" variant="subtitle1">{row.view.workerLabel}</Typography>
+          <Typography component="h3" variant="subtitle1">{row.view.workerLabel}{monthPage && ' / ' + row.view.workDate}</Typography>
           <SubmittedIntervals record={row.view} />
         </Stack>)}
       </Stack>

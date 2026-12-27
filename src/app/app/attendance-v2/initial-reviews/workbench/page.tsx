@@ -45,6 +45,11 @@ export default async function InitialPendingWorkbench({searchParams}:Readonly<{
             })}
           </Stack>
         </Stack>}
+        {cases?.some(item => item.kind === 'initial') && !query.workDate && (
+          <AppButton variant="outlined" href={reviewListHref(query, kind, 'approval')}>
+            このページの初回提出をまとめて確認
+          </AppButton>
+        )}
         {cases?.length ? <Stack component="ul" spacing={1.5} sx={{m:0,p:0,listStyle:'none'}}>
           {cases.map(item=><li key={item.caseId}><SectionCard><Stack spacing={1}>
             <Typography component="h2" variant="subtitle1">{item.kind==='initial'?'初回提出の審査待ち':'訂正の審査待ち'}</Typography>
