@@ -1,5 +1,5 @@
 'use client';
-import { useActionState,useState,useSyncExternalStore } from 'react';
+import { useActionState,useId,useState,useSyncExternalStore } from 'react';
 import { AppButton,AppTextField,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
 import { exactAllocationOperand } from './exactAllocationOperand';
@@ -45,15 +45,23 @@ function Summary({task}:Readonly<{task:AllocationClaimCard}>){
   {task.replacesPrior&&<Typography color="text.secondary" variant="body2">訂正の受付です。以前の確認記録は変更しません。</Typography>}
  </Stack>;
 }
-export function AllocationClaimList({tasks,nextCursor,after}:Readonly<{after?:string;tasks:readonly AllocationClaimCard[];nextCursor:string|null}>){
+type InboxProps=Readonly<{after?:string;tasks:readonly AllocationClaimCard[];nextCursor:string|null}>;
+export function AllocationClaimList(props:InboxProps){
+ return <ClaimInbox key={props.after??'first'} {...props}/>;
+}
+function ClaimInbox({tasks,nextCursor,after}:InboxProps){
+ const fieldId=useId();
+ const [receipt,setReceipt]=useState('');
  const phase=usePhase();
  const hash=phaseHash(phase);
- const visible=phase?tasks.filter(task=>task.stage===phase):tasks;
+ // Only server-admitted cards supply destinations. Never carry the typed receipt to another page.
+ const scoped=phase?tasks.filter(task=>task.stage===phase):tasks;
+ const visible=receipt?scoped.filter(task=>task.caseId===receipt):scoped;
  return <PageLayout><PageBody maxWidth={820}>
   <PageHeader title="訪問・距離・実費の根拠" description="現在の専用権限で開ける担当案件だけを表示します。"/>
   <Stack spacing={2}><Alert severity="info">{warning}</Alert>
    <Stack spacing={1}>
-    <Typography variant="subtitle1">このページの担当案件</Typography>
+    <Typography component="h2" variant="subtitle1">このページの担当案件</Typography>
     <Stack role="group" aria-label="このページの状態で絞り込む" direction="row" useFlexGap spacing={1} sx={{flexWrap:'wrap'}}>
      {([null,...phaseKeys]).map(key=>{
       const count=key?tasks.filter(task=>task.stage===key).length:tasks.length;
@@ -64,7 +72,15 @@ export function AllocationClaimList({tasks,nextCursor,after}:Readonly<{after?:st
       </AppButton>;
      })}
     </Stack>
-    <Typography role="status" variant="body2">{visible.length
+    <AppTextField id={fieldId} label="受付照合番号で絞り込む（任意）" value={receipt} autoComplete="off"
+     onChange={event=>setReceipt(event.target.value)}
+     slotProps={{htmlInput:{spellCheck:false,autoCapitalize:'none'}}}
+     helperText="このページで選択した状態の案件を完全一致で探します。原本との照合は案件を開いて行ってください。"/>
+    {receipt&&<AppButton type="button" variant="text" sx={{minHeight:44,alignSelf:'flex-start'}}
+     onClick={()=>{setReceipt('');document.getElementById(fieldId)?.focus();}}>番号の絞り込みを解除</AppButton>}
+    <Typography role="status" variant="body2">{receipt&&!visible.length
+     ? 'このページの選択した状態に一致する案件はありません。番号・状態・ページを確認してください。'
+     : visible.length
      ? 'このページの'+tasks.length+'件中'+visible.length+'件を表示しています。'
      : 'このページに該当する案件はありません。「すべて」でほかの状態を確認できます。'}</Typography>
    </Stack>

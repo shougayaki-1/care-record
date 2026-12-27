@@ -105,6 +105,27 @@ describe('page-local claim phases',()=>{
   expect(window.location.hash).toBe('');
   expect(window.location.search).toBe('?after='+after);
  });
+ it('matches only a full receipt within the selected phase and resets on paging',()=>{
+  const {rerender}=render(<AllocationClaimList tasks={tasks} nextCursor={after}/>);
+  const field=()=>screen.getByRole('textbox',{name:/受付照合番号で絞り込む/});
+  const enter=(value:string)=>fireEvent.change(field(),{target:{value}});
+  enter(id.slice(0,-1));
+  expect(screen.queryByRole('link',{name:'担当案件を確認'})).toBeNull();
+  enter('synthetic-unknown');
+  expect(screen.getAllByRole('link').every(a=>!a.getAttribute('href')?.includes('synthetic-unknown'))).toBe(true);
+  expect(window.location.href).not.toContain('synthetic-unknown');
+  enter(id);
+  expect(screen.getByRole('link',{name:'担当案件を確認'}).getAttribute('href')).toBe(root+'/'+id);
+  fireEvent.click(screen.getByRole('button',{name:'独立確認の対象 1件'}));
+  expect(screen.queryByRole('link',{name:'担当案件を確認'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'番号の絞り込みを解除'}));
+  expect(document.activeElement).toBe(field());
+  expect(screen.getByRole('link',{name:'担当案件を確認'}).getAttribute('href')).toBe(root+'/'+second+'#claims-confirm');
+  enter(id);
+  rerender(<AllocationClaimList tasks={[tasks[1]]} after={after} nextCursor={null}/>);
+  expect((field() as HTMLInputElement).value).toBe('');
+  expect(screen.getByText(second)).toBeTruthy();
+ });
  it('never forwards unrecognized fragment text',()=>{
   window.history.replaceState(null,'',root+'#claims-confirm&private-value');
   render(<AllocationClaimList tasks={tasks} nextCursor={null}/>);
