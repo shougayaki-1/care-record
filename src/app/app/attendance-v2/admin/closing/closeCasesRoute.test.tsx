@@ -78,3 +78,15 @@ describe('closing page navigation admission',()=>{
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();expect(mocks.page).not.toHaveBeenCalled();
   });
 });
+
+it('does not reuse the password form across fresh tickets for the same close case',async()=>{
+  const view={...incomplete,status:'ready',canReauthenticateWithPassword:true};
+  mocks.prepare.mockResolvedValue({...source,view});
+  const first=await renderCloseCase('month',caseId);
+  mocks.prepare.mockResolvedValue({view,pin:{...source.pin,expectedTicket:'replacement'}});
+  const second=await renderCloseCase('month',caseId);
+  expect(first.props.action).toBeTypeOf('function');
+  expect(second.props.action).toBeTypeOf('function');
+  expect(first.key).not.toBe(second.key);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+});

@@ -81,3 +81,17 @@ describe('attendance-only reopening', () => {
     expect(screen.queryByLabelText(/現在のパスワード/)).toBeNull();
   });
 });
+
+it('discards the reason and password when the same case is read with a new correction', async () => {
+  const { rerender } = render(await page());
+  change(/締めを解除する理由/, '旧版の合成理由');
+  change(/現在のパスワード/, 'synthetic');
+  api.prepareMonthReopen.mockResolvedValue({ ...ticket, view: { ...view, newSeconds: 7201 },
+    pin: { snapshot: 'new-synthetic-binding' } });
+  rerender(await page());
+  expect(screen.getByText('訂正日の実働の差：0時間0分1秒増加')).toBeTruthy();
+  expect((screen.getByLabelText(/現在のパスワード/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText(/締めを解除する理由/) as HTMLTextAreaElement).value).toBe('');
+  expect((button() as HTMLButtonElement).disabled).toBe(true);
+  expect(api.reopenAttendanceMonth).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
@@ -48,7 +49,7 @@ export default async function AttendanceReopen({ params, searchParams }: Readonl
     <Stack spacing={2}>
       {ticket ? <SectionCard><Stack spacing={1.5}>
         {ticket.view.canReauthenticateWithPassword
-          ? <ReopenAttendanceForm confirm={confirm} href={href}>{summary}</ReopenAttendanceForm>
+          ? <ReopenAttendanceForm key={randomUUID()} confirm={confirm} href={href}>{summary}</ReopenAttendanceForm>
           : <>{summary}<Alert severity="warning">このアカウントでは、解除に必要な本人確認を利用できません。</Alert></>}
       </Stack></SectionCard> : <Alert severity="info" role="status">{page.status === 'reopened'
         ? 'この月の勤怠は解除済みです。以前の締めの記録は保全されています。'

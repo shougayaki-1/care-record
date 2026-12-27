@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { createSessionClient } from '@/utils/supabase/auth';
@@ -72,8 +73,11 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
     'use server';
     return confirmCloseCase(pin, previous, form, ports);
   }
-  return <CloseCasePanel lane={lane} view={view} navigation={navigation}
-    nonworkReadbackHref={lane === 'nonwork' && view.status === 'ready' && view.canReauthenticateWithPassword
+  // A new read binds a different action. Never carry password input across tickets
+  // or use a server-side ticket identifier as the public React key.
+  const actionable = view.status === 'ready' && view.canReauthenticateWithPassword;
+  return <CloseCasePanel key={actionable ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+    nonworkReadbackHref={lane === 'nonwork' && actionable
       ? '/app/attendance-v2/admin/closing/nonwork/' + pin.caseId : undefined}
-    action={view.status === 'ready' && view.canReauthenticateWithPassword ? confirm : undefined} />;
+    action={actionable ? confirm : undefined} />;
 }
