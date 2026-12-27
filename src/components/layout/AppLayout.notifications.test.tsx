@@ -1,20 +1,21 @@
 // @vitest-environment jsdom
-import { StrictMode, useContext, useLayoutEffect } from 'react';
-import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
+import { useContext, useLayoutEffect } from 'react';
+import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
   pathname: '/app',
-  orgList: [] as Workspace[],
-  switchOrg: vi.fn(),
   workspace: null as Workspace | null,
   userId: 'notification-receiver' as string | null,
   unread: 2,
+  orgList: [] as Workspace[],
+  switchOrg: vi.fn(),
   pendingSelection: false,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
@@ -339,20 +340,6 @@ describe('notification bell count refresh', () => {
   });
 });
 
-it('withholds the protected page while workspace selection is unresolved but keeps the notification header mounted', async () => {
-  const view = render(application());
-  const header = await screen.findByRole('button', {name:'通知（未読2件）'});
-  const oldPage = screen.getByText('Application');
-  state.pendingSelection = true;
-  view.rerender(application());
-  expect(screen.queryByText('Application')).toBeNull();
-  expect(screen.getByRole('status', {name:'事業所の選択状態を確認中'})).toBeTruthy();
-  expect(screen.getByRole('button', {name:'通知（未読2件）'})).toBe(header);
-  state.pendingSelection = false;
-  view.rerender(application());
-  expect(screen.getByText('Application')).not.toBe(oldPage);
-});
-
 describe('workspace menu while editing', () => {
   const current = { id: 'org-a', name: '合成事業所A', role: 'member', effectivePermissions: EMPTY_PERMISSIONS } satisfies Workspace;
   const other = { ...current, id: 'org-b', name: '合成事業所B' };
@@ -399,4 +386,18 @@ describe('workspace menu while editing', () => {
     await select(org.name);
     expect(state.switchOrg).toHaveBeenCalledExactlyOnceWith(org.id);
   });
+});
+
+it('withholds the protected page while workspace selection is unresolved but keeps the notification header mounted', async () => {
+  const view = render(application());
+  const header = await screen.findByRole('button', {name:'通知（未読2件）'});
+  const oldPage = screen.getByText('Application');
+  state.pendingSelection = true;
+  view.rerender(application());
+  expect(screen.queryByText('Application')).toBeNull();
+  expect(screen.getByRole('status', {name:'事業所の選択状態を確認中'})).toBeTruthy();
+  expect(screen.getByRole('button', {name:'通知（未読2件）'})).toBe(header);
+  state.pendingSelection = false;
+  view.rerender(application());
+  expect(screen.getByText('Application')).not.toBe(oldPage);
 });
