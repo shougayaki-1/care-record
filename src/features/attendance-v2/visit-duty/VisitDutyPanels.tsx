@@ -153,6 +153,8 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  const validComplete=kind==='no-work'||!complete||(intervals!==null&&contiguousDuty(intervals));
  const overlap=intervals?.some((r,i)=>i>0&&intervals[i-1].endSecond>r.startSecond);
  const ordered=!overlap&&intervals?.every(row=>row.startSecond<row.endSecond)?intervals:null;
+ const firstStart=parseVisitDutyClock(rows[0].from,false);
+ const canPrepend=firstStart!==null&&firstStart>0&&rows.length<maxVisitDutyIntervals;
  const gapGuidance=rows.length===maxVisitDutyIntervals-1
   ?'追加できるのはあと1区間です。この空白を2つに分けるには、2区間分の空きが必要です。'
   :'分割する場合は追加後に終了時刻を短くし、残りを追加できます。';
@@ -174,14 +176,15 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
   // The copied values are a candidate, never attestation of the whole day.
   setCopiedTarget({key});
  }
- function insertGap(index:number,value:string){
+ function insertAt(index:number,value:string){
   const category=visitDutyCategory.safeParse(value);
-  const gap=draftGap(ordered,index);
-  if(!category.success||!gap||sent.current||kind!=='work')return;
+  // Before the first interval neither boundary is known, even for adjacent work.
+  const times=index===0&&canPrepend?{from:'',until:''}:draftGap(ordered,index-1);
+  if(!category.success||!times||sent.current||kind!=='work')return;
   const key=next.current++;
   editRows(previous=>{
    if(previous!==rows)return previous;
-   return [...previous.slice(0,index+1),{key,category:category.data,...gap},...previous.slice(index+1)];
+   return [...previous.slice(0,index),{key,category:category.data,...times},...previous.slice(index)];
   });
   setCopiedTarget({key});
  }
@@ -223,9 +226,14 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
      {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>editRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
+     {i===0&&canPrepend&&<AppTextField select value="" label="先頭に区間を追加（任意）"
+       helperText="区間 1 より前の準備や移動などを追加する場合は、実際の分類を選び、開始・終了を入力してください。"
+       onChange={e=>insertAt(0,e.target.value)}>
+       {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
+     </AppTextField>}
      {gap&&<AppTextField select value="" label={`区間 ${i+1} の後に追加（任意）`}
        helperText={`${gap.from}〜${gap.until} の実際の区分を選んでください。${gapGuidance}不明なら選ばずに残してください。`}
-       onChange={e=>insertGap(i,e.target.value)}>
+       onChange={e=>insertAt(i+1,e.target.value)}>
        {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
      </AppTextField>}
     </Stack></Box></SectionCard>;

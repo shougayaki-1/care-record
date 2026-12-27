@@ -201,6 +201,7 @@ describe('manual gap classification in a visit duty draft',()=>{
   expect(clock(3,'終了')).toBe('09:30:00');
   expect(clock(4,'開始')).toBe('09:40:00');
   expect(screen.queryByText(/の後に追加/, {selector:'label'})).toBeNull();
+  expect(screen.queryByText(/先頭に区間を追加/, {selector:'label'})).toBeNull();
   expect((screen.getByText('区間を追加（最大32区間）',{selector:'button'}) as HTMLButtonElement).disabled).toBe(true);
   expect(submit).not.toHaveBeenCalled();
  });
@@ -233,4 +234,51 @@ it('compares the visible current version and the edited declaration separately w
  expect(dialog.queryByText(/申告した勤務に含まれない/)).toBeNull();
  expect(dialog.getByText('10:00:02〜10:10:00（日本時間）')).toBeTruthy();
  expect(submit).not.toHaveBeenCalled();
+});
+
+describe('manual insertion before the first declared interval',()=>{
+ const label='先頭に区間を追加（任意）';
+ it('keeps the old interval and submits only the explicitly entered preparation after renewed confirmation',async()=>{
+  const submit=vi.fn<(command:VisitDutySubmitCommand)=>Promise<'submitted'>>().mockResolvedValue('submitted');
+  const original=structuredClone(current);
+  const revision={...view,source:{...source,intervals:[source.intervals[0]]},current};
+  render(<OwnVisitDutyPanel view={revision} submit={submit}/>);
+  const complete=screen.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'}) as HTMLInputElement;
+  fireEvent.click(complete);
+  fireEvent.mouseDown(screen.getByRole('combobox',{name:label}));
+  fireEvent.click(screen.getByRole('option',{name:'準備'}));
+  await waitFor(()=>expect(document.activeElement).toBe(time(1,'開始')));
+  expect(complete.checked).toBe(false);
+  expect(screen.queryByRole('combobox',{name:label})).toBeNull();
+  expect(time(1,'開始').value).toBe('');expect(time(1,'終了').value).toBe('');
+  expect(time(2,'開始').value).toBe('09:00:01');expect(time(2,'終了').value).toBe('10:00:02');
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.change(time(1,'開始'),{target:{value:'08:50:00'}});
+  fireEvent.change(time(1,'終了'),{target:{value:'09:00:01'}});
+  fireEvent.click(complete);
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText('準備：08:50:00〜09:00:01')).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+  fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
+  expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
+  expect(submit).toHaveBeenCalledExactlyOnceWith({requestId:expect.any(String),kind:'work',complete:true,
+   intervals:[{kind:'work',category:'preparation',startSecond:31800,endSecond:32401},...original.intervals]});
+  expect(current).toEqual(original);
+ });
+ it('does not offer insertion before midnight, for a missing first start, no-work or read-only access',()=>{
+  const {rerender}=render(<OwnVisitDutyPanel view={view} submit={vi.fn()}/>);
+  const prepend=()=>screen.queryByRole('combobox',{name:label});
+  expect(prepend()).toBeNull();
+  fireEvent.change(time(1,'開始'),{target:{value:'00:00:00'}});
+  expect(prepend()).toBeNull();
+  fireEvent.change(time(1,'開始'),{target:{value:'00:00:01'}});
+  expect(prepend()).toBeTruthy();
+  selectKind('勤務なしと明示して申告');
+  expect(prepend()).toBeNull();
+  rerender(<OwnVisitDutyPanel view={{...view,current,canSubmit:false}}/>);
+  expect(prepend()).toBeNull();
+ });
 });

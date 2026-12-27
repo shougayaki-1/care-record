@@ -56,3 +56,18 @@ export const ManualGap:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+export const BeforeFirstVisit:Story={
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),popup=within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole('combobox',{name:/区間 1 の参考時刻を転記/}));
+  await userEvent.click(popup.getByRole('option',{name:/^参考 1：/}));
+  await userEvent.click(canvas.getByRole('combobox',{name:'先頭に区間を追加（任意）'}));
+  await userEvent.click(popup.getByRole('option',{name:'準備'}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveFocus();
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('');
+  await expect(canvas.getByLabelText(/^区間 1 終了/)).toHaveValue('');
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('09:00:01');
+  await expect(canvas.getByLabelText(/^区間 2 終了/)).toHaveValue('10:00:02');
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};
