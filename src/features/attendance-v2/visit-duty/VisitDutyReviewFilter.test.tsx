@@ -158,3 +158,69 @@ it('continues after the chosen card, skipping read-only and sent cards before wr
     expect(review).toHaveBeenCalledTimes(index + 1);
   }
 });
+
+function batchTasks(actions: Array<(command: VisitDutyReviewCommand) => Promise<'confirmed' | 'changed' | 'denied' | 'unknown'>>) {
+  return actions.map((review, i) => ({ key: String(i), view: { ...standard, workerLabel: '合成' + i }, review }));
+}
+function selectBatch(count: number) {
+  fireEvent.click(screen.getByRole('button', { name: '一括確認の対象を選ぶ' }));
+  const send = () => screen.getByRole('button', { name: /選択した.*件の独立確認を記録/ }) as HTMLButtonElement;
+  expect(send().disabled).toBe(true);
+  for (let i = 0; i < count; i++) fireEvent.click(screen.getByRole('checkbox', { name: '合成' + i + ' の勤務・休憩と根拠を確認済み' }));
+  return send();
+}
+
+it('previews exclusions and sends only attested versions, keeping successful receipts across conflicts', async () => {
+  const actions = ['confirmed', 'changed', 'confirmed', 'confirmed'].map(status => vi.fn().mockResolvedValue(status));
+  const excluded = vi.fn();
+  render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[
+    ...batchTasks(actions), { key: 'gap', view: incomplete, review: excluded }, { key: 'readonly', view: standard },
+  ]}/>);
+  const send = selectBatch(3);
+  expect(screen.getByText(/対象外：.*申告区間の空白/)).toBeTruthy();
+  expect(screen.getByText('対象外：独立確認の操作対象外')).toBeTruthy();
+  expect(screen.getAllByRole('checkbox')).toHaveLength(4);
+  expect(actions[0]).not.toHaveBeenCalled();
+  fireEvent.click(send);
+  expect(await screen.findByText(/選択3件中、独立確認成功2件/)).toBeTruthy();
+  const commands = actions.slice(0,3).map(action => {
+    expect(action).toHaveBeenCalledOnce();
+    return action.mock.calls[0][0];
+  });
+  expect(new Set(commands.map(command => command.requestId)).size).toBe(3);
+  expect(commands.every(command => command.outcome === 'confirmed' && command.reason === null)).toBe(true);
+  expect(actions[3]).not.toHaveBeenCalled();
+  expect(excluded).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
+  expect(screen.getAllByRole('button', { name: 'この申告を独立確認' })).toHaveLength(1);
+  expect(screen.getAllByText(/申告を独立確認しました/)).toHaveLength(2);
+});
+
+it.each(['unknown','denied'] as const)('stops remaining dispatches on %s and keeps the current card locked', async status => {
+  let finish!: (value: typeof status) => void;
+  const first = vi.fn(() => new Promise<typeof status>(resolve => { finish = resolve; }));
+  const second = vi.fn();
+  render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={batchTasks([first, second])}/>);
+  const send = selectBatch(2);
+  fireEvent.click(send);
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  expect(second).not.toHaveBeenCalled();
+  await act(async () => finish(status));
+  expect(screen.getByText(/合成1：版 1.*未送信/)).toBeTruthy();
+  expect(second).not.toHaveBeenCalled();
+  expect(first).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
+  expect(screen.getAllByRole('button', { name: 'この申告を独立確認' })).toHaveLength(1);
+});
+
+it('does not submit the next selected version after leaving the admitted day', async () => {
+  let finish!: (value: 'confirmed') => void;
+  const first = vi.fn(() => new Promise<'confirmed'>(resolve => { finish = resolve; }));
+  const second = vi.fn();
+  const page = render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={batchTasks([first, second])}/>);
+  fireEvent.click(selectBatch(2));
+  page.unmount();
+  await act(async () => finish('confirmed'));
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).not.toHaveBeenCalled();
+});

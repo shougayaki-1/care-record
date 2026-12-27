@@ -565,12 +565,13 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
-function ReviewCard({view,review,workDate,headingId,onStart,jump,outside}:Readonly<{
- outside:ReturnType<typeof declaredOutsideRows>;
+function ReviewCard({view,review,workDate,headingId,onStart,jump,outside,batchResult}:Readonly<{
+ batchResult?:BatchResult;outside:ReturnType<typeof declaredOutsideRows>;
  view:ReviewView;review?:Review;workDate:string;headingId:string;onStart:()=>void;jump?:ReviewJump;
 }>){
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
- const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
+ const [individual,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
+ const result=batchResult??individual;
  useWarnBeforeUnload(result==='sending');
  const stale=view.current.status==='stale';
  const declaredOutside=<DeclaredOutsideVisits outside={outside}/>;
@@ -585,7 +586,8 @@ function ReviewCard({view,review,workDate,headingId,onStart,jump,outside}:Readon
   }catch{setResult('unknown');}
  }
  if(result)return <SectionCard><Stack spacing={1.5}>
-  <ReceiptHeading>{view.workerLabel}：版 {view.current.revision}</ReceiptHeading>
+  {batchResult?<Typography component="h2" variant="h6">{view.workerLabel}：版 {view.current.revision}</Typography>:
+   <ReceiptHeading>{view.workerLabel}：版 {view.current.revision}</ReceiptHeading>}
   <Outcome value={result} workDate={workDate} admin jump={jump}/>
  </Stack></SectionCard>;
  return <SectionCard><Stack spacing={2}>
@@ -622,6 +624,78 @@ const filterLabels:Readonly<Record<VisitDutyExceptionCode,string>>={
  returned:'差し戻し','attestation-incomplete':'全区間の確認不足',gap:'申告区間の空白',overlap:'申告区間の重複',
  boundary:'勤務や日付の境界','source-conflict':'提供記録との不一致','confirmation-unavailable':'独立確認の条件不足',
 };
+type BatchResult=VisitDutyOutcome|'sending';
+type BatchItem={task:DailyReview['tasks'][number];excluded:string|null};
+function BatchReview({items,workDate,record,close}:Readonly<{
+ items:BatchItem[];workDate:string;record:(key:string,result:BatchResult)=>void;close:()=>void;
+}>){
+ const title=useId();
+ const [chosen,setChosen]=useState<ReadonlySet<string>>(new Set());
+ const [phase,setPhase]=useState<'preview'|'sending'|'done'>('preview');
+ const [results,setResults]=useState<ReadonlyMap<string,BatchResult>>(new Map());
+ const locked=useRef(false),active=useRef(false);
+ useEffect(()=>{active.current=true;return ()=>{active.current=false;};},[]);
+ useWarnBeforeUnload(phase==='sending');
+ const selected=items.filter(({task,excluded})=>!excluded&&task.review&&chosen.has(task.key));
+ async function send(){
+  if(locked.current||!selected.length)return;
+  locked.current=true;
+  setPhase('sending');
+  function update(key:string,value:BatchResult){
+   setResults(previous=>new Map(previous).set(key,value));
+   record(key,value);
+  }
+  // Each closure binds one authorized version. Do not queue writes after losing the page or an uncertain response.
+  for(const {task} of selected){
+   if(!active.current||!task.review)break;
+   update(task.key,'sending');
+   let result:VisitDutyOutcome;
+   try{
+    result=safeOutcome(await task.review({requestId:globalThis.crypto.randomUUID(),outcome:'confirmed',reason:null}),
+     ['confirmed','changed','held','denied','unknown']);
+   }catch{result='unknown';}
+   if(!active.current)return;
+   update(task.key,result);
+   if(result==='unknown'||result==='denied')break;
+  }
+  if(active.current)setPhase('done');
+ }
+ const preview=phase==='preview';
+ return <AppDialog open onClose={()=>{if(phase!=='sending')close();}} aria-labelledby={title}
+  title={<span id={title}>勤務申告の一括確認</span>}
+  actions={<>
+   <AppButton variant="outlined" disabled={phase==='sending'} onClick={close}>一覧に戻る</AppButton>
+   {preview&&<AppButton disabled={!selected.length} onClick={()=>void send()}>選択した{selected.length}件の独立確認を記録</AppButton>}
+  </>}>
+  <Stack spacing={2}>
+   <Typography>勤務日：{workDate}（日本時間）</Typography>
+   {preview?<><Typography>勤務・休憩と提供記録の根拠を確認した申告だけを選んでください。月締め・給与確定は別の工程です。</Typography>
+    <Typography>送信時に権限・状態・版を個別に再確認します。競合した申告は除外し、成功した確認は保持します。</Typography>
+    {items.map(({task:{key,view},excluded})=><Box key={key}>
+     <Typography component="h3" variant="subtitle1">{view.workerLabel}：版 {view.current.revision}</Typography>
+     {excluded?<Typography>対象外：{excluded}</Typography>:<>
+      <SourceCard source={view.source}/><RecordCard record={view.current}/>
+      <DeclaredOutsideVisits outside={declaredOutsideRows(view.source,view.current)}/>
+      <FormControlLabel label={view.workerLabel+' の勤務・休憩と根拠を確認済み'} control={<Checkbox checked={chosen.has(key)}
+       onChange={(_,checked)=>setChosen(previous=>{
+        const next=new Set(previous);
+        if(checked)next.add(key);else next.delete(key);
+        return next;
+       })}/>}/>
+     </>}
+    </Box>)}
+   </>:<>
+    <Typography role="status">{phase==='sending'?'順に送信しています':'送信を終了しました'}。選択{selected.length}件中、独立確認成功{[...results.values()].filter(value=>value==='confirmed').length}件</Typography>
+    {selected.map(({task:{key,view}})=>{
+     const result=results.get(key);
+     return <Typography key={key}>{view.workerLabel}：版 {view.current.revision}　
+      {!result?(phase==='sending'?'送信待ち':'未送信'):result==='sending'?'送信中':resultText[result]}
+     </Typography>;
+    })}
+   </>}
+  </Stack>
+ </AppDialog>;
+}
 function DailyReviewList({workDate,tasks}:DailyReview){
  const [filter,setFilter]=useState('all');
  const prefix=useId();
@@ -630,6 +704,8 @@ function DailyReviewList({workDate,tasks}:DailyReview){
   headingId:prefix+'-review-'+index,
   task,outside:reviewOutsideRows(task),confirmable:task.view.canConfirm&&!!task.review,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
  }));
+ const [batch,setBatch]=useState<BatchItem[]|null>(null);
+ const [receipts,setReceipts]=useState<ReadonlyMap<string,BatchResult>>(new Map());
  const needsReview=rows.filter(row=>row.codes.length>0);
  const remaining=rows.filter(row=>row.codes.length===0);
  const options=Array.from(new Set(rows.flatMap(row=>row.codes))).map(code=>({
@@ -648,6 +724,15 @@ function DailyReviewList({workDate,tasks}:DailyReview){
   return filter==='other'?row.codes.length===0:row.codes.some(code=>code===filter);
  };
  const visible=rows.filter(matches).length;
+ const preview=rows.map(row=>{
+  const {task,codes,confirmable}=row;
+  const {current}=task.view;
+  const excluded=started.has(task.key)?'送信開始済み':!matches(row)?'絞り込み外':
+   codes.length?codes.map(code=>filterLabels[code]).join('、'):
+   !confirmable||current.status!=='pending'||!current.eligibleForConfirmation||current.reviewReason!==null
+    ?'独立確認の操作対象外':null;
+  return {task,excluded};
+ });
  // Follow the displayed groups, excluding locked cards even when the response was lost.
  const ordered=[...needsReview,...remaining];
  const actionable=ordered.filter(row=>row.task.review&&(row.task.view.canReturn||row.task.view.canConfirm)
@@ -676,6 +761,11 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    <Typography variant="body2" color="text.secondary">
     勤務日 {workDate} の担当範囲で読み込んだ申告だけを対象にします。件数は読み込み時点のもので、組織全体の件数や解決状況を示しません。
    </Typography>
+   {preview.filter(item=>!item.excluded).length>=2&&<AppButton variant="outlined" onClick={()=>setBatch(preview)}>一括確認の対象を選ぶ</AppButton>}
+   {batch&&<BatchReview items={batch} workDate={workDate} close={()=>setBatch(null)} record={(key,result)=>{
+    setStarted(previous=>new Set(previous).add(key));
+    setReceipts(previous=>new Map(previous).set(key,result));
+   }}/>}
    {(options.length>0||canNarrow||narrowOutside)&&<AppTextField select label="確認事項で絞り込む" value={filter} onChange={event=>setFilter(event.target.value)}>
     <MenuItem value="all">すべての表示済み申告（{tasks.length}件）</MenuItem>
     {canNarrow&&<MenuItem value="confirmable">読込時に独立確認可能（{confirmable.length}件）</MenuItem>}
@@ -694,7 +784,7 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(matches)?'flex':'none'}}>
     <Typography component="h2" variant="h6">{title}</Typography>
     {group.map(row=><div key={row.task.key} hidden={!matches(row)}>
-     <ReviewCard outside={row.outside} view={row.task.view} review={row.task.review} workDate={workDate} headingId={row.headingId}
+     <ReviewCard batchResult={receipts.get(row.task.key)} outside={row.outside} view={row.task.view} review={row.task.review} workDate={workDate} headingId={row.headingId}
       onStart={()=>setStarted(previous=>new Set(previous).add(row.task.key))}
       jump={nextJump(row)}/>
     </div>)}

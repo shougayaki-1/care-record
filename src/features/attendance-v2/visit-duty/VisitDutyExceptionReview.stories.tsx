@@ -137,3 +137,24 @@ export const OutsideFilter: Story = {
     await expect(args.tasks[2].review).not.toHaveBeenCalled();
   },
 };
+
+export const BatchConfirmation: Story = {
+  args: { tasks: [
+    ...meta.args.tasks,
+    { key: 'another', view: { ...meta.args.tasks[0].view, workerLabel: '追加の合成職員' },
+      review: fn(async () => 'confirmed' as const) },
+  ] },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: '一括確認の対象を選ぶ' }));
+    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
+    await waitFor(() => expect(dialog.getByText(/対象外：.*申告区間の空白/)).toBeVisible());
+    await expect(dialog.getByRole('button', { name: '選択した0件の独立確認を記録' })).toBeDisabled();
+    for (const box of dialog.getAllByRole('checkbox')) await userEvent.click(box);
+    await userEvent.click(dialog.getByRole('button', { name: '選択した2件の独立確認を記録' }));
+    await expect(await dialog.findByText(/独立確認成功2件/)).toBeVisible();
+    await expect(args.tasks[1].review).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole('button', { name: '一覧に戻る' }));
+    await waitFor(() => expect(canvas.getAllByText(/申告を独立確認しました/)).toHaveLength(2));
+  },
+};
