@@ -38,7 +38,7 @@ vi.mock('./me/manual/manualOwnEntryPorts',()=>({
 }));
 
 const noneChoice={propose:false,confirm:false,selected:false};
-const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const noneSection11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,assignedClose:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noneChoice,payrollItemMaster:noneChoice,payrollValueEvidence:noneChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const none={section11:noneSection11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases:{identity:[],setup:[],officeSource:[],officeGrant:[]},scheduleDay:null,pendingMonth:null,payrollMonth:null};
 
 async function renderEntry() {
@@ -82,6 +82,15 @@ describe('V2 navigation entry render',()=>{
       return { kind:'available',selfCurrent:true,selfComparison:true,settings:'unavailable' };
     });
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
+  });
+  it('offers the assigned ticket inbox with no revision, payroll or review permission implied', async()=>{
+    fake.entry.mockResolvedValue({kind:'hidden'});
+    fake.additional.mockResolvedValue({...none,section11:{...noneSection11,assignedClose:true}});
+    const html=await renderEntry();
+    expect(html).toContain('href="/app/attendance-v2/admin/closing/inbox"');
+    expect(html).not.toContain('/app/attendance-v2/admin/closing/revisions');
+    expect(html).not.toContain('/app/attendance-v2/initial-reviews');
+    expect(html).not.toContain('/app/attendance-v2/payroll/');
   });
   it('routes an independently admitted subject or reviewer to their own visit-day work, never inferring the counterpart grant',async()=>{
     fake.entry.mockResolvedValue({kind:'hidden'});

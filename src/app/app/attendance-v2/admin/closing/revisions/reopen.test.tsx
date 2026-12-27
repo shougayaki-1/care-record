@@ -22,6 +22,17 @@ beforeEach(() => { vi.resetAllMocks(); api.prepareMonthReopen.mockResolvedValue(
 afterEach(cleanup);
 
 describe('attendance-only reopening', () => {
+  it.each([
+    [3600, 0, '旧確定：1時間0分 → 訂正承認後：確認済みの非勤務（0時間0分）', '減少'],
+    [0, 3600, '旧確定：確認済みの非勤務（0時間0分） → 訂正承認後：1時間0分', '増加'],
+  ] as const)('distinguishes the confirmed non-work side of a %i → %i correction', async (oldSeconds, newSeconds, summary, sign) => {
+    api.prepareMonthReopen.mockResolvedValue({ ...ticket, view: { ...view, oldSeconds, newSeconds } });
+    render(await page());
+    expect(screen.getByText(summary)).toBeTruthy();
+    expect(screen.getByText('訂正日の実働の差：1時間0分' + sign)).toBeTruthy();
+    expect(button().hasAttribute('disabled')).toBe(true);
+    expect(api.reopenAttendanceMonth).not.toHaveBeenCalled();
+  });
   it.each([[3600, '訂正日の実働の差：1時間0分減少'], [7201, '訂正日の実働の差：0時間0分1秒増加'], [7200, '訂正日の実働に増減はありません。']] as const)(
     'shows the admitted difference for %i seconds and ignores an unrelated return cursor', async (newSeconds, label) => {
       api.prepareMonthReopen.mockResolvedValue({ ...ticket, view: { ...view, newSeconds } });

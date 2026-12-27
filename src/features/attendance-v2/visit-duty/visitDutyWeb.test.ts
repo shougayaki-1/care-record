@@ -1,6 +1,10 @@
 import {describe,expect,it,vi} from 'vitest';
 import {visitDutyWeb,type VisitDutyPorts} from './visitDutyWeb';
+import {readVisitReviewAdmission} from './visitDutyPorts';
+import {pinWorkspace} from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
 import {visitDutySourceCovered,visitDutySubmitCommand,parseVisitDutyClock,formatVisitDutyClock} from './visitDutyContract';
+const rpc=vi.hoisted(()=>vi.fn());
+vi.mock('@/utils/supabase/auth',()=>({createSessionClient:async()=>({rpc})}));
 const id=(n:number)=>`a0000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const w={organizationId:id(1),actorId:id(2),sessionId:id(3)};
 const date='2026-06-10',sourcePin='a'.repeat(64);
@@ -27,6 +31,25 @@ function create(){
 }
 const cmd={requestId:id(9),...declaration};
 describe('visit duty explicit classification and current native admission',()=>{
+ it('exposes only the date of a stable actionable independent review to a closing ticket',async()=>{
+  vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
+  try{
+   const expected=pinWorkspace(w),workspace=async()=>w;
+   rpc.mockResolvedValue({data:admin});
+   expect(await readVisitReviewAdmission(date,expected,workspace)).toBe(date);
+   expect(rpc.mock.calls).toEqual(Array(2).fill(['read_attendance_v2_visit_duty_review_day',{
+    p_organization_id:w.organizationId,p_work_date:date,
+   }]));
+   expect(await readVisitReviewAdmission(date,'another-session',workspace)).toBeUndefined();
+   rpc.mockResolvedValueOnce({data:admin}).mockResolvedValueOnce({data:{status:'denied'}});
+   expect(await readVisitReviewAdmission(date,expected,workspace)).toBeUndefined();
+   rpc.mockResolvedValue({data:{...admin,tasks:[{...task,current:{...curr,status:'confirmed',eligibleForConfirmation:false}}]}});
+   expect(await readVisitReviewAdmission(date,expected,workspace)).toBeUndefined();
+   rpc.mockClear();
+   expect(await readVisitReviewAdmission(date,expected,async()=>null)).toBeUndefined();
+   expect(rpc).not.toHaveBeenCalled();
+  }finally{vi.unstubAllEnvs();rpc.mockReset();}
+ });
  it('OFF avoids all scope/data reads; invalid dates not admitted',async()=>{
   const x=create();x.off();expect(await x.web.readOwn()).toBeNull();expect(await x.web.readAdmin()).toBeNull();expect(await x.web.readNavigation()).toBeNull();
   expect(x.p.workspace).not.toHaveBeenCalled();const y=create();expect(await y.web.readOwn('invalid')).toBeNull();expect(y.p.readOwn).not.toHaveBeenCalled();

@@ -29,3 +29,11 @@ const ports:VisitDutyPorts={
 };
 export const visitDutyReader=visitDutyWeb(ports);
 export const readVisitDutyNavigation=visitDutyReader.readNavigation;
+
+/** A closing ticket can request a single day, never a worker. Reuse the
+ * independent #392 checks, keeping all worker labels and command pins here. */
+export async function readVisitReviewAdmission(workDate:string, expectedWorkspace:string, workspace:VisitDutyPorts['workspace']){
+ const day=await visitDutyWeb({...ports,workspace}).readAdmin(workDate);
+ return day?.workDate===workDate&&day.tasks.some(({pin})=>
+  pin?.workspace===expectedWorkspace&&pin.workDate===workDate)?workDate:undefined;
+}

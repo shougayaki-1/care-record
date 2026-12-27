@@ -61,6 +61,8 @@ describe('own visit reference page', () => {
     expect(screen.getByText('2028年2月の勤務日')).toBeTruthy();
     expect(screen.getByLabelText(/^勤務日（日本時間）/).getAttribute('max')).toBe(date);
     expect(screen.getByRole('button', { name: 'この日の記録を照合' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '同じ月の訪問勤務を照合' }).getAttribute('href'))
+      .toBe('/app/attendance-v2/visit-gap-comparison/month?month=2028-02');
     expect(doubles.readDay).not.toHaveBeenCalled();
     expect(doubles.readAdmission.mock.calls).toEqual([[organizationId, undefined], [organizationId, '2028-02-01']]);
   });

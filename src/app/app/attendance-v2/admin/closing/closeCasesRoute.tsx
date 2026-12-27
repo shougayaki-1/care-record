@@ -13,6 +13,7 @@ import { ordinaryCalculationEnabled,readOrdinaryCalculationReceipt } from '@/fea
 import { ordinaryPayrollCandidateEnabled,readOrdinaryPayrollCandidateReceipt } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
 import { pendingReviewPorts } from '../../initial-reviews/workbench/pendingReviewPorts';
 import { readPendingReviewPage } from '../../initial-reviews/workbench/pendingReviewWeb';
+import { readVisitReviewAdmission } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
 import { pinWorkspace } from '../identity/additional/additionalIdentityWeb';
 
 const ports: CloseCasePorts = {
@@ -68,17 +69,19 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   // infer which worker's case is in a day-level queue. Bind both reads to
   // the source principal, and let the destination independently re-admit.
   let scopeLost=false;
-  const day=selectedDay?await readPendingReviewPage({
-    ...pendingReviewPorts,
-    readWorkspace:async()=>{
-      const w=await pendingReviewPorts.readWorkspace().catch(()=>null);
-      if(!w||pinWorkspace(w)!==pin.expectedWorkspace){
-        scopeLost=true;
-        return null;
-      }
-      return w;
-    },
-  },{month:selectedDay.slice(0,7),workDate:selectedDay}):null;
+  const readWorkspace=async()=>{
+    if(scopeLost||!isAttendanceV2RuntimePermitted())return null;
+    const w=await readSelfAttendanceActiveWorkspace().catch(()=>null);
+    if(!w||pinWorkspace(w)!==pin.expectedWorkspace){
+      scopeLost=true;
+      return null;
+    }
+    return w;
+  };
+  const day=selectedDay?await readPendingReviewPage({...pendingReviewPorts,readWorkspace},
+    {month:selectedDay.slice(0,7),workDate:selectedDay}):null;
+  const visitDay=selectedDay&&!scopeLost&&isAttendanceV2RuntimePermitted()
+    ?await readVisitReviewAdmission(selectedDay,pin.expectedWorkspace,readWorkspace):undefined;
   if(scopeLost)notFound();
   if(selectedDay||probeTime||probeAmount){
     const current=await prepareCloseCase(lane,caseId,ports);
@@ -94,7 +97,7 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
     hasMore:day.nextCaseId!==null,
   }:undefined;
   const navigation=lane==='month'?closeNavigation(caseId,view,query,pin.expectedWorkspace,
-    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,summary):undefined;
+    ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,summary,Date.now(),visitDay):undefined;
   async function confirm(previous: CloseOutcome, form: FormData) {
     'use server';
     return confirmCloseCase(pin, previous, form, ports);

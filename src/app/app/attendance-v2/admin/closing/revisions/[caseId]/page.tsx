@@ -10,6 +10,7 @@ import { recloseMonth, ref } from '../../../../manualRevisionContract';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const root = '/app/attendance-v2/admin/closing/revisions';
+const confirmedDuration = (seconds: number) => seconds === 0 ? '確認済みの非勤務（0時間0分）' : reviewWorkedDuration(seconds);
 export default async function AttendanceReopen({ params, searchParams }: Readonly<{
   params: Promise<{ caseId: string }>; searchParams?: Promise<{ month?: string | string[]; after?: string | string[] }>;
 }>) {
@@ -40,7 +41,7 @@ export default async function AttendanceReopen({ params, searchParams }: Readonl
     <Typography>対象職員：{ticket.view.workerLabel}</Typography>
     <Typography>対象月（日本時間）：{ticket.view.periodStart.slice(0, 7)}</Typography>
     <Typography>承認済みの訂正：<time dateTime={ticket.view.workDate}>{ticket.view.workDate}</time></Typography>
-    <Typography>旧確定：{reviewWorkedDuration(ticket.view.oldSeconds)} → 訂正承認後：{reviewWorkedDuration(ticket.view.newSeconds)}</Typography>
+    <Typography>旧確定：{confirmedDuration(ticket.view.oldSeconds)} → 訂正承認後：{confirmedDuration(ticket.view.newSeconds)}</Typography>
     <Typography variant="body1" fontWeight="bold">{delta === 0 ? '訂正日の実働に増減はありません。'
       : `訂正日の実働の差：${reviewWorkedDuration(Math.abs(delta))}${delta > 0 ? '増加' : '減少'}`}</Typography>
     <Alert severity="info">勤怠の締めだけを解除します。旧確定版、既に発行した給与の出力、請求の状態は変更しません。</Alert>

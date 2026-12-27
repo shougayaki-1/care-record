@@ -94,6 +94,13 @@ describe('ordinary close revision receipts', () => {
       oldSeconds: 21600, newSeconds: 25200, periodStart: '2026-06-01', officeLabel: '合成', workerLabel: '合成職員',
       reviewId: caseId, headVersion: 400, resultVersion: 401, canReauthenticateWithPassword: true, pin: 'a'.repeat(64) };
     expect(reopenTicket.safeParse(body).success).toBe(true);
+    for (const field of ['oldSeconds', 'newSeconds']) {
+      expect(reopenTicket.safeParse({ ...body, [field]: 0 }).success).toBe(true);
+      for (const value of [undefined, null, '0', -1, 86401, 0.5]) {
+        expect(reopenTicket.safeParse({ ...body, [field]: value }).success).toBe(false);
+      }
+    }
+    expect(parseCorrection({ ...work, previousApprovedSeconds: 0 }, { workDate })).toBeNull();
     expect(reopenTicket.safeParse({ ...body, workDate: '2026-07-01' }).success).toBe(false);
     expect(reopenTicket.safeParse({ ...body, approvalVersion: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false);
     expect(reopenTicket.safeParse({ ...body, pin: 'a'.repeat(63) }).success).toBe(false);

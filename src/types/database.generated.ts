@@ -3751,6 +3751,15 @@ export type Database = {
         Args: { p_after?: string; p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_assigned_close_cases: {
+        Args: {
+          p_after_case_id?: string
+          p_after_lane?: string
+          p_entry_only?: boolean
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       list_attendance_v2_identity_onboarding: {
         Args: { p_organization_id: string; p_purpose: string }
         Returns: Json
@@ -4370,6 +4379,15 @@ export type Database = {
       }
       read_attendance_v2_own_visit_duty_day: {
         Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_own_visit_month: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
         Returns: Json
       }
       read_attendance_v2_own_visit_reference_day: {

@@ -62,6 +62,8 @@ export const VisitSourceDays: Story = {
   },
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
+    await expect(screen.getByRole('link', { name: '訪問勤務を月別に照合する' }))
+      .toHaveAttribute('href', '/app/attendance-v2/visit-gap-comparison/month?month=2028-02');
     const summary = screen.getByText('提供記録が出典の日（29日）から照合日を選ぶ');
     const navigation = screen.getByRole('navigation', { name: '提供記録の照合日', hidden: true });
     await expect(navigation).not.toBeVisible();

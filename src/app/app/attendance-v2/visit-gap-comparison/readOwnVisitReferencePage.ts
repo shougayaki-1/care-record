@@ -7,11 +7,11 @@ import { projectOwnVisitReference, type OwnVisitReference } from '@/features/att
 import { resolveSelfAttendanceMonth, type SelfAttendanceMonth } from '../me/selfAttendanceMonth';
 import type { SelfVerifiedActualsPorts } from '../me/actuals/selfVerifiedActualsWeb';
 
-const monthSchema = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).length(7).refine(value => value <= '9999-11');
+export const monthSchema = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).length(7).refine(value => value <= '9999-11');
 const daySchema = z.iso.date();
 const version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const searchSchema = z.strictObject({ month: monthSchema.optional(), date: daySchema.optional() });
-const admissionSchema = z.strictObject({ month: monthSchema, modeVersion: version, grantVersion: version });
+export const admissionSchema = z.strictObject({ month: monthSchema, modeVersion: version, grantVersion: version });
 
 type Workspace = NonNullable<Awaited<ReturnType<SelfVerifiedActualsPorts['readWorkspace']>>>;
 
@@ -33,7 +33,7 @@ export type OwnVisitReferencePage = Readonly<{
 }>;
 export const ownVisitReferencePath = '/app/attendance-v2/visit-gap-comparison';
 
-const sameWorkspace = (before: Workspace, after: Workspace | null) => !!after
+export const sameWorkspace = (before: Workspace, after: Workspace | null) => !!after
   && before.actorId === after.actorId && before.organizationId === after.organizationId && before.sessionId === after.sessionId;
 
 // The month grant alone cannot authorize a duty read. The dedicated day RPC

@@ -55,3 +55,15 @@ export const StartMissing: Story = {
     await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
   },
 };
+
+export const VisitReview: Story = {
+  name: '手入力の審査権限とは別に訪問申告の確認へ',
+  args: { navigation: closeNavigation(id, view, { checkDay: selected }, 'synthetic', null, null, undefined, Date.now(), selected) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('link', { name: 'この日の訪問勤務の確認を開く' }))
+      .toHaveAttribute('href', '/app/attendance-v2/admin/visit-duty?date=2028-02-02');
+    await expect(canvas.queryByRole('link', { name: 'この日の担当審査を開く' })).toBeNull();
+    await expect(canvas.getByText(/対象職員の案件があるとは限りません/)).toBeVisible();
+  },
+};

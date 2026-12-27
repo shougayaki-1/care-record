@@ -6,6 +6,7 @@ import {
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
+import { visitMonthPath } from '../../visit-gap-comparison/month/visitMonth';
 import { SelfAttendanceFreshReadForm } from '../SelfAttendanceFreshReadForm';
 import { observeWorkRuns } from '@/features/attendance-v2/work-gap/observedWorkRuns';
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
@@ -156,7 +157,11 @@ export function SelfVerifiedActualsView({
                 sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
                 この月の締めの状態を確認する
               </AppButton>
-              {visitDays.length > 0 && (
+              {visitDays.length > 0 && <>
+                <AppButton variant="outlined" href={visitMonthPath + '?month=' + month.month}
+                  sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                  訪問勤務を月別に照合する
+                </AppButton>
                 <Box component="details" key={month.month}>
                   <Box component="summary" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44 }}>
                     提供記録が出典の日（{visitDays.length}日）から照合日を選ぶ
@@ -175,7 +180,7 @@ export function SelfVerifiedActualsView({
                     </Stack>
                   </Stack>
                 </Box>
-              )}
+              </>}
             </Stack>
           </SectionCard>
           <Stack spacing={1.5}>

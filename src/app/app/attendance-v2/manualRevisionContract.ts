@@ -65,8 +65,12 @@ export function parseCorrection(raw: unknown, target: CorrectionTarget) {
 const monthDay = day.refine(value => value.endsWith('-01') && value <= '9999-11-01');
 export const recloseMonth = z.string().regex(/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/u)
   .transform(value => `${value}-01`).pipe(monthDay);
+// #410/#411 admit an explicitly confirmed non-work day on either side
+// of a single visit correction. A missing value never stands for zero.
+// The manual correction contract above still requires positive work.
+const approvedDaySeconds = z.number().int().min(0).max(86400);
 export const reopenTicket = z.strictObject({ status: z.literal('ready'), workDate: day, approvalVersion: version, decisionId: uuid,
-  oldSeconds: seconds, newSeconds: seconds, periodStart: monthDay, officeLabel: label, workerLabel: label, reviewId: uuid,
+  oldSeconds: approvedDaySeconds, newSeconds: approvedDaySeconds, periodStart: monthDay, officeLabel: label, workerLabel: label, reviewId: uuid,
   headVersion: version, resultVersion: version, canReauthenticateWithPassword: z.boolean(), pin: z.string().regex(/^[a-f0-9]{64}$/u) })
   .refine(value => value.workDate.startsWith(value.periodStart.slice(0, 7)));
 export const recloseQueue = z.strictObject({ status: z.literal('ready'), cases: z.array(z.strictObject({

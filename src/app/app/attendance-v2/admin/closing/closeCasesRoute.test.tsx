@@ -2,7 +2,7 @@ import { beforeEach,describe,it,expect,vi } from 'vitest';
 import type { CloseCaseView } from './closeCaseWeb';
 const mocks=vi.hoisted(()=>({
   enabled:vi.fn(()=>true),prepare:vi.fn(),confirm:vi.fn(),timeEnabled:vi.fn(()=>true),amountEnabled:vi.fn(()=>true),
-  time:vi.fn(),amount:vi.fn(),page:vi.fn(),workspace:vi.fn(),notFound:vi.fn(()=>{throw new Error('not found');}),
+  time:vi.fn(),amount:vi.fn(),page:vi.fn(),visit:vi.fn(),workspace:vi.fn(),notFound:vi.fn(()=>{throw new Error('not found');}),
 }));
 vi.mock('server-only',()=>({}));
 vi.mock('next/navigation',()=>({notFound:mocks.notFound}));
@@ -16,6 +16,7 @@ vi.mock('@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb',(
 vi.mock('@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb',()=>({ordinaryPayrollCandidateEnabled:mocks.amountEnabled,readOrdinaryPayrollCandidateReceipt:mocks.amount}));
 vi.mock('../../initial-reviews/workbench/pendingReviewPorts',()=>({pendingReviewPorts:{readWorkspace:mocks.workspace,permitted:mocks.enabled}}));
 vi.mock('../../initial-reviews/workbench/pendingReviewWeb',()=>({readPendingReviewPage:mocks.page}));
+vi.mock('@/features/attendance-v2/visit-duty/visitDutyPorts',()=>({readVisitReviewAdmission:mocks.visit}));
 vi.mock('../identity/additional/additionalIdentityWeb',()=>({pinWorkspace:(w:{scope:string})=>w.scope}));
 import { readClosingReturn, renderCloseCase } from './closeCasesRoute';
 const caseId='00000000-0000-4000-8000-000000000001',month='2026-06',day='2026-06-03';
@@ -40,6 +41,7 @@ describe('closing page navigation admission',()=>{
     vi.clearAllMocks();mocks.prepare.mockResolvedValue({...source,view:incomplete});
     await renderCloseCase('month',caseId);
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();expect(mocks.page).not.toHaveBeenCalled();
+    expect(mocks.visit).not.toHaveBeenCalled();
   });
   it('rejects changed source scope even when the sibling receipt was denied',async()=>{
     mocks.time.mockResolvedValue(null);
@@ -64,6 +66,38 @@ describe('closing page navigation admission',()=>{
     expect(allowed.props.navigation.dayReview.href).toContain('workDate='+day);
     expect(mocks.time).not.toHaveBeenCalled();expect(mocks.amount).not.toHaveBeenCalled();
   });
+  it('offers a visit queue independently of a manual queue for exactly one missing day',async()=>{
+    mocks.prepare.mockResolvedValue({...source,view:incomplete});
+    mocks.page.mockResolvedValue(null);
+    mocks.workspace.mockResolvedValue({scope:'same'});
+    mocks.visit.mockImplementationOnce(async(date,scope,readWorkspace)=>{
+      expect(scope).toBe('same');
+      expect(await readWorkspace()).toEqual({scope:'same'});
+      return date;
+    });
+    const allowed=await renderCloseCase('month',caseId,{checkDay:day});
+    expect(allowed.props.navigation.dayReview.href).toBeUndefined();
+    expect(allowed.props.navigation.dayReview.visitHref).toBe('/app/attendance-v2/admin/visit-duty?date='+day);
+    expect(mocks.prepare).toHaveBeenCalledTimes(2);
+    mocks.visit.mockResolvedValueOnce('2026-06-04');
+    expect((await renderCloseCase('month',caseId,{checkDay:day})).props.navigation.dayReview.visitHref).toBeUndefined();
+    await renderCloseCase('month',caseId,{checkDay:'2026-06-04'});
+    expect(mocks.visit).toHaveBeenCalledTimes(2);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+  it('requires a stable workspace and current closing ticket even if a visit queue was available',async()=>{
+    mocks.prepare.mockResolvedValue({...source,view:incomplete});
+    mocks.workspace.mockResolvedValueOnce({scope:'other'}).mockResolvedValue({scope:'same'});
+    mocks.visit.mockImplementationOnce(async(date,_scope,readWorkspace)=>{
+      expect(await readWorkspace()).toBeNull();
+      return date;
+    });
+    await expect(renderCloseCase('month',caseId,{checkDay:day})).rejects.toThrow('not found');
+    mocks.visit.mockResolvedValueOnce(day);
+    mocks.prepare.mockResolvedValueOnce({...source,view:incomplete})
+      .mockResolvedValueOnce({...source,view:incomplete,pin:{...source.pin,expectedTicket:'changed'}});
+    await expect(renderCloseCase('month',caseId,{checkDay:day})).rejects.toThrow('not found');
+  });
   it('does not recover a closing screen after a transient mismatch during day discovery',async()=>{
     mocks.prepare.mockResolvedValue({...source,view:incomplete});
     mocks.workspace.mockResolvedValue({scope:'same'}).mockResolvedValueOnce({scope:'same'}).mockResolvedValueOnce({scope:'other'});
@@ -73,6 +107,7 @@ describe('closing page navigation admission',()=>{
       return null;
     });
     await expect(renderCloseCase('month',caseId,{month,checkDay:day})).rejects.toThrow('not found');
+    expect(mocks.visit).not.toHaveBeenCalled();
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
   it('uses only the admitted nonwork case for readback and omits monthly navigation', async () => {
@@ -86,6 +121,7 @@ describe('closing page navigation admission',()=>{
     expect(mocks.time).not.toHaveBeenCalled();
     expect(mocks.amount).not.toHaveBeenCalled();
     expect(mocks.page).not.toHaveBeenCalled();
+    expect(mocks.visit).not.toHaveBeenCalled();
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
   it('OFF rejects before secondary probes',async()=>{
