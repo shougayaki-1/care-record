@@ -132,6 +132,30 @@ afterEach(() => {
 });
 
 describe('statistics CSV UI snapshot', () => {
+    it('labels premium hours in totals and both detail layouts without changing the exported columns', async () => {
+        const reply = fixture('職員A', '利用者A');
+        if (!reply.ok) throw new Error('Invalid statistics fixture');
+        reply.data.premiumTypes = [{
+            id: 'overtime', name: '時間外', organization_id: 'org-a', display_order: 1,
+            calc_method: 'additive', rate: 0.25, builtin_type: 'overtime', is_enabled: true,
+            night_start_hour: null, night_end_hour: null, overtime_daily_threshold_hours: 1,
+            overtime_weekly_threshold_hours: 40, variable_working_hours_enabled: false,
+            variable_overtime_period: null, variable_overtime_threshold_hours: null,
+            created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
+        }];
+        mocks.getStatisticsData.mockResolvedValue(reply);
+        render(<StatisticsPage />);
+        await screen.findAllByText('職員A');
+        for (const text of ['予定 1.0h', '実績 0.0h', '差異 -1.0h']) {
+            expect(screen.getAllByText(text)).toHaveLength(3);
+        }
+        await waitFor(() => expect(exportButton().disabled).toBe(false));
+        clickExport();
+        expect(await bytes(files[0].blob)).toEqual(
+            '\uFEFF' + csvHeader + ',時間外予定(h),時間外実績(h),時間外差異(h)\n"職員A",2.00,0.00,0.00,0.00,0.00,-2.00,0,0,1.00,0.00,-1.00',
+        );
+    });
+
     it('releases each CSV URL after the click without refetching or changing the file', async () => {
         mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A'));
         render(<StatisticsPage />);

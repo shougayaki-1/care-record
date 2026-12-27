@@ -14,6 +14,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { formatDetailDateTime } from './formatDetailDateTime';
+import { PremiumHours, PremiumHoursChip } from './PremiumHours';
 import { OvertimeReferenceValues } from './OvertimeReferenceValues';
 
 type Props = {
@@ -62,7 +63,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                       <TableCell sx={{ fontWeight: 'bold' }}>状態</TableCell>
                       {tabIndex === 0 && premiumTypes.map(t => (
                           <TableCell key={t.id} align="right" sx={{ fontWeight: 'bold' }}>
-                              {t.name}<br />{overtimeReference?.totals.has(t.id) ? '従来集計 ' : ''}予定/実績/差異(h)
+                              {t.name}{overtimeReference?.totals.has(t.id) && '（従来集計）'}
                           </TableCell>
                       ))}
                   </TableRow>
@@ -111,7 +112,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
                                           return (
                                               <TableCell key={t.id} align="right" sx={{ color: Math.abs(diffHours) >= 0.1 ? 'error.main' : 'inherit' }}>
-                                                  {(premium.planned / 60).toFixed(1)} / {(premium.actual / 60).toFixed(1)} / {diffHours >= 0 ? '+' : ''}{diffHours.toFixed(1)}
+                                                  <PremiumHours premium={premium} />
                                                   {reference && <OvertimeReferenceValues values={reference} />}
                                               </TableCell>
                                           );
@@ -212,19 +213,13 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                 ? <Typography variant="caption" color="text.secondary">割増：未確定</Typography>
                                 : premiumTypes.map(t => {
                                   const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
-                                  const diffHours = premium.diff / 60;
                                   const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
                                   const chip = (
-                                      <Chip
-                                          key={t.id}
-                                          size="small"
-                                          variant="outlined"
-                                          color={Math.abs(diffHours) >= 0.1 ? 'error' : 'default'}
-                                          label={`${t.name}${reference ? '（従来集計）' : ''}: ${(premium.planned / 60).toFixed(1)} / ${(premium.actual / 60).toFixed(1)} / ${diffHours >= 0 ? '+' : ''}${diffHours.toFixed(1)}h`}
-                                      />
+                                      <PremiumHoursChip key={t.id} name={t.name} premium={premium}
+                                          reference={Boolean(reference)} alertColor="error" />
                                   );
                                   return reference ? (
-                                      <Box key={t.id}>
+                                      <Box key={t.id} sx={{ minWidth: 0, maxWidth: '100%' }}>
                                           {chip}
                                           <OvertimeReferenceValues values={reference} />
                                       </Box>

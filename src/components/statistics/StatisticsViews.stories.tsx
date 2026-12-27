@@ -77,7 +77,9 @@ export const SeparateOvertimeReferences: Story = {
     for (const reference of referenceTexts) await expect(canvas.getAllByText(reference)).toHaveLength(3);
     await expect(within(canvas.getByRole('region', { name: '時間外の参考集計' })).getByText(/足し合わせないでください/)).toBeVisible();
     await expect(canvas.getAllByText(/従来集計/)).toHaveLength(2);
-    await expect(canvas.getAllByText(/9.0 \/ 6.0 \/ -3.0/)).toHaveLength(2);
+    for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
+      await expect(canvas.getAllByText(value)).toHaveLength(2);
+    }
   },
 };
 
@@ -115,6 +117,14 @@ export const ResponsiveOvertimeReferences: Story = {
       const summary = frameCanvas.getByRole('region', { name: '時間外の参考集計' });
       const desktopTable = frameCanvas.getByRole('table', { hidden: true });
       await expect(within(summary).getByText(/足し合わせないでください/)).toBeVisible();
+      for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
+        const displayed = frameCanvas.getAllByText(value).filter(node => node.checkVisibility());
+        await expect(displayed).toHaveLength(1);
+        await expect(displayed[0]).toBeVisible();
+        if (width === 390) {
+          await expect(displayed[0].getBoundingClientRect().right).toBeLessThanOrEqual(width);
+        }
+      }
       for (const text of referenceTexts) {
         const overview = within(summary).getByText(text);
         const desktop = within(desktopTable).getByText(text);
