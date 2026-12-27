@@ -152,6 +152,41 @@ describe('#290 same-day work comparison', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  const pending = { ...duty, previousConfirmed: current,
+    current: { ...current, id: 'a0000000-0000-4000-8000-000000000002', revision: 4, status: 'pending', eligibleForConfirmation: true } };
+
+  it.each([null, 7])('shows a stable pending revision without comparing either version (submit grant %s)', async submitGrant => {
+    doubles.readConfirmedDuty.mockResolvedValue({ ...pending, submitGrant });
+    render(await route(params));
+    expect(screen.getByText(/独立確認待ち/)).toBeTruthy();
+    expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+    expect(screen.queryByText(/10:25〜10:40:01/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /訪問勤務を申告する/ })).toBeNull();
+    const link = screen.queryByRole('link', { name: day + ' の申告内容を確認する' });
+    if (submitGrant === null) expect(link).toBeNull();
+    else expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/visit-duty?date=' + day);
+    expect(document.body.innerHTML).not.toContain(pending.current.id);
+    expect(document.body.innerHTML).not.toContain(source.revisionPin);
+  });
+
+  it('withholds pending guidance on incompatible evidence or a changed second observation', async () => {
+    for (const snapshot of [
+      { ...pending, current: { ...pending.current, eligibleForConfirmation: false } },
+      { ...pending, current: { ...pending.current, sourcePin: 'b'.repeat(64) } },
+      { ...pending, source: { ...source, status: 'partial' } },
+      { ...pending, source: { ...source, intervals: source.intervals.slice(1) } },
+      pending,
+    ]) {
+      doubles.readConfirmedDuty.mockResolvedValueOnce({ ...snapshot, submitGrant: 7 })
+        .mockResolvedValue({ ...snapshot, submitGrant: snapshot === pending ? null : 7 });
+      render(await route(params));
+      expect(screen.queryByText(/独立確認待ち/)).toBeNull();
+      expect(screen.queryByRole('link', { name: /申告内容を確認する/ })).toBeNull();
+      expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('counts overlapping visits once and excludes actual breaks without exposing internal evidence', async () => {
     render(await route(params));
     expect(screen.getByText('休憩を除いた勤務時間：1時間30分1秒')).toBeTruthy();

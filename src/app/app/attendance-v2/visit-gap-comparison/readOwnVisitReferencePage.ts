@@ -23,7 +23,7 @@ export type OwnVisitReferencePorts = Pick<SelfVerifiedActualsPorts, 'permitted' 
     }>) => Promise<unknown>;
   }>;
 
-type DeclarationAction = 'can-declare' | 'can-revise';
+type DeclarationAction = 'can-declare' | 'can-revise' | 'inspect-pending' | 'pending-readonly';
 type DutyComparison = Readonly<{ outside: readonly VisitDutyInterval[]; workSeconds: number; outsideVisitSeconds: number; canSubmit: boolean }>;
 export type OwnVisitReferencePage = Readonly<{
   month: SelfAttendanceMonth; view: OwnVisitReference; comparison: DutyComparison | null; declarationAction: DeclarationAction | null;
@@ -55,7 +55,9 @@ async function compareDuty(
       // as a correction of the visits observed here, or use it for totals.
       if (first.data.submitGrant === null || source.status !== 'observed' || current.sourcePin !== source.revisionPin
         || current.reviewReason === null || current.reviewReason === 'source-changed') return null;
-    } else if (current.status !== 'confirmed' || current.kind !== 'work' || current.reviewReason !== null
+    } else if ((current.status !== 'confirmed' && current.status !== 'pending')
+      || (current.status === 'pending' && !current.eligibleForConfirmation)
+      || current.kind !== 'work' || current.reviewReason !== null
       || current.sourcePin !== source.revisionPin || !visitDutySourceCovered(source, current)) return null;
     const spans = [...source.intervals].sort((a, b) => a.startSecond - b.startSecond || a.endSecond - b.endSecond);
     if (spans.length !== view.visits.length || spans.some(({ startSecond, endSecond }, i) =>
@@ -65,6 +67,9 @@ async function compareDuty(
     if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !ports.permitted()) return null;
     if (current === null) return 'can-declare';
     if (current.status === 'returned') return 'can-revise';
+    // A pending revision supersedes any previous approval for this display.
+    // Project its status only, never its intervals or a provisional difference.
+    if (current.status === 'pending') return latest.data.submitGrant === null ? 'pending-readonly' : 'inspect-pending';
     const workSeconds = current.intervals.reduce((total, interval) =>
       interval.kind === 'work' ? total + interval.endSecond - interval.startSecond : total, 0);
     const outside = workOutsideVisitSpans(current.intervals, spans);

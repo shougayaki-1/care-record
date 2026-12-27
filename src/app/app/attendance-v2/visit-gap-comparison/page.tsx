@@ -19,6 +19,7 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
   if (!page || !isAttendanceV2RuntimePermitted()) notFound();
 
   const selectedDate = page.view.state === 'choose' ? undefined : page.view.workDate;
+  const pending = page.declarationAction === 'pending-readonly' || page.declarationAction === 'inspect-pending';
   const actualsPath = '/app/attendance-v2/me/actuals';
   const back = `${actualsPath}?month=${page.month.month}${selectedDate ? '&date=' + selectedDate : ''}`;
   return (
@@ -46,7 +47,20 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
           </SectionCard>
           <OwnVisitReferencePanel view={page.view} />
           {page.view.state === 'observed' && !page.view.incomplete && page.view.visits.length > 0 && !page.comparison && (
-            page.declarationAction && selectedDate ? (
+            pending && selectedDate ? (
+              <Stack spacing={1.5}>
+                <Typography role="status">
+                  この日の訪問勤務は申告済みで、独立確認待ちです。確認済み勤務との比較はできていません。
+                  確認後に「この日の記録を照合」で再確認できます。
+                </Typography>
+                {page.declarationAction === 'inspect-pending' && (
+                  <AppButton variant="outlined" href={'/app/attendance-v2/me/visit-duty?date=' + selectedDate}
+                    sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                    {selectedDate} の申告内容を確認する
+                  </AppButton>
+                )}
+              </Stack>
+            ) : page.declarationAction && selectedDate ? (
               <Stack spacing={1.5}>
                 <Typography role="status">
                   {page.declarationAction === 'can-revise'
