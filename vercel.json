@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-306-source-day-actuals": false,
       "dots/ci-625-current-main-candidate-20261226": false,
       "dots/issue-306-same-day-fresh-read-current-main-20261226": false,
       "dots/issue-324-generated-tracking-guard": false,
@@ -36,6 +35,7 @@
       "codex/issue-314-ambiguous-names": false,
       "codex/issue-309-card-evidence": false,
       "codex/issue-294-schedule-action-recovery": false,
+      "codex/issue-306-source-day-actuals": false,
       "dots/issue-294-schedule-actuals-guidance": false,
       "codex/issue-395-ai-import-story": false,
       "dots/integrate-ui-audit-wave5-20261226": false,
