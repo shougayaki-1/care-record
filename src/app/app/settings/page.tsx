@@ -4,6 +4,7 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { GOOGLE_CONNECTION_LABELS, googleConnectionMessage } from '@/utils/googleSync';
 
 import { useEffect, useState, useCallback, useRef, Suspense } from 'react';
+import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
 import { checkManagementPermission, checkShiftPermission } from '@/utils/permissions';
 import {
   Box, Typography, Alert, CircularProgress, Stack, Tabs, Tab
@@ -76,9 +77,13 @@ function SettingsContent() {
         setTabIndex(Math.max(0, nextIndex));
     }, [searchParams]);
 
+    const shiftQuery = currentOrg?.effectivePermissions.shifts.view === 'all'
+        && checkManagementPermission(currentOrg.effectivePermissions, 'organization')
+        ? shiftReturnQuery(searchParams) : undefined;
+
     const handleTabChange = (_: React.SyntheticEvent, nextIndex: number) => {
         setTabIndex(nextIndex);
-        router.replace(`/app/settings?tab=${SETTINGS_TABS[nextIndex]}`, { scroll: false });
+        router.replace(`/app/settings?tab=${SETTINGS_TABS[nextIndex]}${shiftQuery ? `&${shiftQuery}` : ''}`, { scroll: false });
     };
     const [orgName, setOrgName] = useState('');
     const [googleFolderId, setGoogleFolderId] = useState<string | null>(null);
@@ -396,9 +401,14 @@ function SettingsContent() {
     return (
         <PageLayout>
             <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 2, sm: 3 }, bgcolor: 'background.paper' }}>
-                <Stack direction="row" alignItems="center" height={64} spacing={2}>
+                <Stack direction="row" alignItems="center" minHeight={64} spacing={2} flexWrap="wrap">
                     <SettingsIcon sx={{ color: 'action.active' }} />
                     <Typography variant="h6" fontWeight="bold" color="text.primary">事業所設定</Typography>
+                    {shiftQuery && (
+                        <AppButton intent="secondary" variant="text" onClick={() => router.replace(`/app/shifts/manage?${shiftQuery}`)}>
+                            シフト管理に戻る
+                        </AppButton>
+                    )}
                 </Stack>
                 <Tabs value={tabIndex} onChange={handleTabChange} variant="scrollable" allowScrollButtonsMobile aria-label="事業所設定">
                     <Tab label="基本設定" />

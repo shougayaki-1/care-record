@@ -22,6 +22,7 @@ import type { DatesSetArg } from '@fullcalendar/core';
 import { checkManagementPermission, checkShiftPermission } from '@/utils/permissions';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { shiftMonth, shiftRulesPath, shiftTab } from '@/features/shifts/rulesNavigation';
 import type { ShiftManageTab as TabId } from '@/features/shifts/manageTypes';
 import { useShiftEditing } from '@/hooks/shifts/useShiftEditing';
 import { useShiftMonthOperations } from '@/hooks/shifts/useShiftMonthOperations';
@@ -62,15 +63,18 @@ export default function ShiftManagePage() {
     const calendarInitializedRef = useRef(false);
     const [isPending, startTransition] = useTransition();
 
-    const [activeTab, setActiveTab] = useState<TabId>('fullCalendar');
+    const [restoredCalendarMonth] = useState(() => searchParams.has('shiftId') ? undefined : shiftMonth(searchParams, 'calendarMonth'));
+    const [requestedTab, setActiveTab] = useState<TabId>(() =>
+        searchParams.has('shiftId') ? 'fullCalendar' : shiftTab(searchParams) ?? 'fullCalendar');
+    const activeTab = currentOrg?.effectivePermissions.shifts.view === 'all' ? requestedTab : 'fullCalendar';
     const [selectedStaffId, setSelectedStaffId] = useState('all');
     const [selectedClientId, setSelectedClientId] = useState('all');
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
-        const monthParam = searchParams.get('month');
-        if (monthParam && /^\d{4}-\d{2}$/.test(monthParam)) return monthParam;
+        const monthParam = shiftMonth(searchParams, 'month');
+        if (monthParam) return monthParam;
         const d = new Date();
-        d.setMonth(d.getMonth() + 1);
+        d.setMonth(d.getMonth() + 1, 1);
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     });
 
@@ -144,14 +148,15 @@ export default function ShiftManagePage() {
     }, [wsLoading, currentOrg, activeTab, selectedStaffId, selectedClientId, currentStaffId, masterDataStatus, fetchData, initialLoading]);
 
     const handleCalendarDatesSet = useCallback((info: DatesSetArg) => {
-        if (activeTab === 'patterns') return;
+        if (activeTab === 'patterns' || currentOrg?.effectivePermissions.shifts.view !== 'all') return;
         if (!calendarInitializedRef.current) {
             calendarInitializedRef.current = true;
-            return; // Initial calendar render triggers this — let useEffect handle it
+            // The lazy calendar can mount after the first fetch used today's range.
+            if (!restoredCalendarMonth) return;
         }
         const range: ShiftDateRange = { start: info.start, end: info.end };
         fetchData(true, range);
-    }, [activeTab, fetchData]);
+    }, [activeTab, currentOrg, fetchData, restoredCalendarMonth]);
 
     const { handleSaveShift, handleToggleCancel, handleDeleteShift, handleEventChange, handleSavePattern, handleDeletePattern } = useShiftEditing({
         mastersReady, showToast, confirm, setSyncProgress, onRefresh: () => fetchData(true),
@@ -192,7 +197,7 @@ export default function ShiftManagePage() {
             <Box sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', px: { xs: 2, sm: 3 }, pt: 2, flexShrink: 0 }}>
                 <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} flexDirection={{ xs: 'column', sm: 'row' }} gap={1} mb={1}>
                     <Typography variant="h6" fontWeight="bold">全体シフト管理</Typography>
-                    {checkManagementPermission(currentOrg.effectivePermissions, 'organization') && <Button size="small" variant="text" startIcon={<SettingsIcon />} onClick={() => router.push('/app/settings?tab=rules')}>勤務・記録ルール</Button>}
+                    {checkManagementPermission(currentOrg.effectivePermissions, 'organization') && <Button size="small" variant="text" startIcon={<SettingsIcon />} onClick={() => router.push(shiftRulesPath(activeTab, targetMonth, calendarRef.current?.getApi().getDate()))}>勤務・記録ルール</Button>}
                     {canCreateShift && activeTab === 'fullCalendar' && (
                         <Button disabled={!mastersReady} variant="contained" startIcon={<AddIcon />} onClick={() => { setSelectedShift(null); setShiftModalOpen(true); }} sx={{ boxShadow: 'none', alignSelf: { xs: 'stretch', sm: 'center' } }}>単発シフトを追加</Button>
                     )}
@@ -294,6 +299,7 @@ export default function ShiftManagePage() {
                                 <ShiftCalendarViewer
                                     calendarRef={calendarRef}
                                     events={events}
+                                    initialDate={restoredCalendarMonth ? `${restoredCalendarMonth}-01` : undefined}
                                     initialView={activeTab === 'myShift' ? 'listMonth' : 'dayGridMonth'}
                                     headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' }}
                                     buttonText={{ listMonth: 'リスト', dayGridMonth: '月間', timeGridWeek: '週間' }}
