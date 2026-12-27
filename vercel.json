@@ -20,7 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-289-outside-intervals": false,
       "dots/ci-625-current-main-candidate-20261226": false,
       "dots/issue-306-same-day-fresh-read-current-main-20261226": false,
       "dots/issue-324-generated-tracking-guard": false,
@@ -46,6 +45,7 @@
       "codex/issue-282-record-input-matrix": false,
       "codex/issue-303-claim-input": false,
       "codex/issue-509-stage-receipt": false,
+      "codex/issue-289-outside-intervals": false,
       "codex/issue-293-initial-review-intervals": false,
       "codex/issue-284-history-return": false,
       "codex/issue-288-intervals-readback": false,
