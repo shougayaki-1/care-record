@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 // Only protect a live draft or request. Never persist inputs or retry a write on exit.
 export function useManualExitWarning(active: boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
