@@ -12,8 +12,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Approved: Story = {
+  args: { canCorrect: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByRole('link', { name: 'この日の勤務を訂正する' })).toHaveAttribute('href',
+      '/app/attendance-v2/me/manual/2026-06-11/revision');
     await expect(canvas.getByText('休憩：12:00〜13:00')).toBeVisible();
     await expect(canvas.getByRole('link', { name: '同じ日の実働に戻る' })).toHaveAttribute('href',
       '/app/attendance-v2/me/actuals?month=2026-06&date=2026-06-11');

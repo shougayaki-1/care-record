@@ -12,8 +12,8 @@ const otherText: Record<Exclude<OwnApprovedIntervals['state'], 'approved'>, stri
   unavailable: '現在、承認済み区間を確認できません。勤務がなかったという意味ではありません。',
 };
 
-export function OwnApprovedIntervalsView({ month, date, view }: {
-  month: string; date: string; view: OwnApprovedIntervals;
+export function OwnApprovedIntervalsView({ month, date, view, canCorrect }: {
+  month: string; date: string; view: OwnApprovedIntervals; canCorrect?: boolean;
 }) {
   const actuals = `/app/attendance-v2/me/actuals?month=${month}&date=${date}`;
   return <PageLayout>
@@ -47,6 +47,11 @@ export function OwnApprovedIntervalsView({ month, date, view }: {
               この日の勤務・休憩を読み直す
             </AppButton>
           </>}
+          {view.state === 'approved' && canCorrect && <AppButton
+            href={`/app/attendance-v2/me/manual/${date}/revision`}
+            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
+            この日の勤務を訂正する
+          </AppButton>}
           <AppButton href={actuals} variant="outlined" sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
             同じ日の実働に戻る
           </AppButton>
