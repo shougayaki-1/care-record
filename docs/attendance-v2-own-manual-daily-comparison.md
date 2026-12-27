@@ -31,4 +31,4 @@
 
 ## 検証
 
-`attendance_v2_own_manual_daily_comparison.test.sql` は関数権限と区間境界を、`manualDailyFlow.test.tsx` は合成の応答で表示・旧版分離・小計・再照合・失効時の動作を確認する。実際の本人・審査者による受入には、別途隔離DB上での認証、権限の発行、規則と暦の承認が必要。
+`attendance_v2_own_manual_daily_comparison.test.sql` は関数権限と区間境界を、`manualDailyFlow.test.tsx` は合成の応答で表示・旧版分離・小計・再照合・失効時の動作を確認する。[隔離DBの実測](attendance-v2-authenticated-workflow-evidence.md)では、本人と審査者を別々に認証し、規則・暦・専用権限を確認した7月1日について、初回と再承認の120分・60分を別々に照合した。
