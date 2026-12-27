@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { rangeDays } from '@/features/attendance-v2/holidays/holidayCalendarContract';
+import OwnHolidayCalendarPage from './page';
+
+const ports = vi.hoisted(() => ({
+  permitted: vi.fn(), workspace: vi.fn(), admission: vi.fn(), read: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not-found'); } }));
+vi.mock('./ownHolidayCalendarPorts', () => ({ ownHolidayCalendarPorts: ports }));
+
+const month = '2027-02';
+const admission = { month, modeVersion: 1, grantVersion: 2 };
+const dates = rangeDays({ from: '2027-02-01', until: '2027-03-01' });
+const timestamp = '2027-01-31T15:30:00Z';
+const days = dates.map((day, index) => index >= 4
+  ? { day, row: null, version: null, recordedAt: null, confirmedAt: null, adjustment: null }
+  : {
+    day, version: 7, recordedAt: timestamp, confirmedAt: timestamp,
+    row: { day, basis: 'rule_designation', statutoryHoliday: index % 2 === 0,
+      scheduledHoliday: false, publicHoliday: false, officeHoliday: false, specialPremiumDay: false },
+    adjustment: { kind: index < 2 ? 'predesignated_substitute' : 'retroactive_rest',
+      role: index % 2 === 0 ? 'original' : 'replacement', decidedAt: timestamp },
+  });
+const reply = { month, calendarStatus: 'held', days };
+const page = () => OwnHolidayCalendarPage({ searchParams: Promise.resolve({ month }) });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  ports.permitted.mockReturnValue(true);
+  ports.workspace.mockResolvedValue({
+    organizationId: '35010000-0000-4000-8000-000000000001', actorId: '35010000-0000-4000-8000-000000000002',
+    sessionId: '35010000-0000-4000-8000-000000000003',
+  });
+  ports.admission.mockResolvedValue(admission);
+  ports.read.mockResolvedValue(reply);
+});
+afterEach(cleanup);
+
+it('filters the admitted month by masked role and missing days without re-reading or pairing dates', async () => {
+  render(await page());
+  expect(screen.getByRole('button', { name: '全日（28日）' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '振替・代休（4日）' }));
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(4);
+  expect(screen.getAllByText(/版 7 ／ 確定 .*0:30/)).toHaveLength(4);
+  for (const [role, flag] of [
+    ['事前振替（原日）', 'すべて非該当'], ['事前振替（変更先）', '法定休日'],
+    ['事後代休（原日）', '法定休日'], ['事後代休（変更先）', 'すべて非該当'],
+  ]) expect(screen.getByText(role).parentElement?.textContent).toContain(flag);
+  fireEvent.click(screen.getByRole('button', { name: '未確定（24日）' }));
+  expect(screen.getAllByText('未確定')).toHaveLength(24);
+  expect(screen.queryByText(/版 7/)).toBeNull();
+  expect(screen.getByText(/現在の法定判定や給与は確定できません/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '全日（28日）' }));
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(28);
+  expect(ports.read).toHaveBeenCalledTimes(2);
+  expect(document.body.innerHTML).not.toContain('35010000-');
+});
+
+it('does not expose a calendar when disabled or the second admission changes', async () => {
+  ports.permitted.mockReturnValueOnce(false);
+  await expect(page()).rejects.toThrow('not-found');
+  expect(ports.read).not.toHaveBeenCalled();
+  ports.admission.mockResolvedValueOnce(admission).mockResolvedValueOnce({ ...admission, grantVersion: 3 });
+  await expect(page()).rejects.toThrow('not-found');
+});
+
+it('keeps a held month visible when no adjustment is available', async () => {
+  ports.read.mockResolvedValue({ ...reply, days: days.map(day => ({ ...day, adjustment: null })) });
+  render(await page());
+  fireEvent.click(screen.getByRole('button', { name: '振替・代休（0日）' }));
+  expect(screen.getByRole('status').textContent).toContain('表示中の休日暦に該当する日はありません');
+  expect(screen.getByText(/現在の法定判定や給与は確定できません/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '未確定（24日）' })).toBeTruthy();
+});

@@ -5,6 +5,10 @@ import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { confirmedStatutory } from '@/features/attendance-v2/holidays/holidayCalendarContract';
 import { OWN_HOLIDAY_CALENDAR, readOwnHolidayCalendar } from './ownHolidayCalendar';
 import { ownHolidayCalendarPorts } from './ownHolidayCalendarPorts';
+import { OwnHolidayDays } from './OwnHolidayDays';
+
+const jst = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' });
+
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 
@@ -26,13 +30,22 @@ export default async function OwnHolidayCalendarPage({ searchParams }: Readonly<
       ? <Alert severity="info">最新の人間確定履歴を表示しています。全日・規則・調整の現行版が揃わないため、現在の法定判定や給与は確定できません。</Alert>
       : <Typography variant="body2">対象月の休日暦と適用規則の現行版照合済み。勤怠・給与の確定とは別です。</Typography>}
     <SectionCard><Stack spacing={1}>
-      {result.days.map(h => <Typography key={h.day} variant="body2">{h.day}：{h.row ? [
-        confirmedStatutory(h.row,h.adjustment) && '法定休日', h.row.scheduledHoliday && '所定休日',
-        h.row.publicHoliday && '祝日', h.row.officeHoliday && '事業所休日', h.row.specialPremiumDay && '特別割増日',
-      ].filter(Boolean).join(' / ') || 'すべて非該当' : '未確定'}
-        {h.version !== null && <> ／版 {h.version}</>}
-        {h.adjustment && <> ／{h.adjustment.kind === 'predesignated_substitute' ? '事前振替' : '事後代休'}</>}
-      </Typography>)}
+      <Typography component="h2" variant="h6">{result.selected.month} の休日区分（日本時間）</Typography>
+      <Typography variant="body2" color="text.secondary">
+        振替・代休は表示できる履歴の日数です。原日と変更先をそれぞれ1日として数えます。
+      </Typography>
+      <OwnHolidayDays key={result.selected.month} days={result.days.map(h => ({
+        day: h.day,
+        classification: h.row ? [
+          confirmedStatutory(h.row, h.adjustment) && '法定休日', h.row.scheduledHoliday && '所定休日',
+          h.row.publicHoliday && '祝日', h.row.officeHoliday && '事業所休日', h.row.specialPremiumDay && '特別割増日',
+        ].filter(Boolean).join(' / ') || 'すべて非該当' : '未確定',
+        adjustment: h.adjustment
+          ? (h.adjustment.kind === 'predesignated_substitute' ? '事前振替' : '事後代休')
+            + (h.adjustment.role === 'original' ? '（原日）' : '（変更先）')
+          : null,
+        confirmation: h.confirmedAt ? `版 ${h.version} ／ 確定 ${jst.format(new Date(h.confirmedAt))}` : null,
+      }))} />
     </Stack></SectionCard>
     <AppButton href={'/app/attendance-v2/me/actuals?month='+result.selected.month} variant="text">本人勤怠へ戻る</AppButton>
   </Stack></PageBody></PageLayout>;
