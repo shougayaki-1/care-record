@@ -163,6 +163,20 @@ function RevisionChanges({ current, kind, rows, spans }: Readonly<{
   </Stack>;
 }
 
+// The date picker hides, but does not unmount, forms. Keep guarding native
+// navigation while the original day's draft or action is still in memory.
+function useExternalWorkExitWarning(enabled:boolean){
+  useEffect(()=>{
+    if(!enabled)return;
+    const warn=(event:BeforeUnloadEvent)=>{
+      event.preventDefault();
+      event.returnValue=true;
+    };
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[enabled]);
+}
+
 export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly<{
   current:ExternalWorkProjection|null;date:string;href:string;action?:Action;children:ReactNode;
 }>){
@@ -170,11 +184,19 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
   const [kind,setKind]=useState<ExternalWorkKind>(current?.kind??'intervals');
   const initial=current?.intervals.map((r,key)=>({key,from:formatExternalWorkClock(r.startSecond),until:formatExternalWorkClock(r.endSecond),
     contractOrder:r.contractOrder,scheduledStatus:r.scheduledStatus}))??[];
-  const [rows,setRows]=useState<Row[]>(initial.length?initial:[{key:0,...blank}]);
+  const baseline=initial.length?initial:[{key:0,...blank}];
+  const [rows,setRows]=useState<Row[]>(baseline);
   const nextKey=useRef(Math.max(initial.length,1)),attempted=useRef(false);
   const [reason,setReason]=useState<keyof typeof reasons>(current?'time':'initial');
   const [attest,setAttest]=useState(false),[invalid,setInvalid]=useState(false);
   const [result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
+  const dirty=attest||kind!==(current?.kind??'intervals')||reason!==(current?'time':'initial')
+    ||rows.length!==baseline.length||rows.some((row,index)=>{
+      const previous=baseline[index];
+      return row.from!==previous.from||row.until!==previous.until
+        ||row.contractOrder!==previous.contractOrder||row.scheduledStatus!==previous.scheduledStatus;
+    });
+  useExternalWorkExitWarning(result==='sending'||(result===null&&editing&&!!action&&dirty));
   const prefix=useId();
   const times=rows.map(row=>{
     const startSecond=clockSecond(row.from,false),endSecond=clockSecond(row.until,true);
@@ -230,6 +252,7 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
       <FormControlLabel control={<Checkbox checked={attest} onChange={(_,value)=>setAttest(value)}/>}
         label={date+'（日本時間）の外部勤務について、自分が把握している内容として申告します'}/>
       {invalid&&firstInvalid>=0&&<Alert severity="warning">開始・終了・区間数と申告内容を確認してください。</Alert>}
+      {dirty&&<Typography variant="body2" color="text.secondary">未提出の入力は、この日を読み直すか画面を離れると失われます。</Typography>}
       <AppButton disabled={!attest} onClick={async()=>{
         if(attempted.current)return;
         const input={requestId:crypto.randomUUID(),kind,reason,attest:true,
@@ -278,6 +301,7 @@ export function ExternalWorkReviewerForm({data,date,workerLabel,href,action}:Rea
   const [reason,setReason]=useState<keyof typeof returnReasons>('details-incomplete');
   const [checked,setChecked]=useState(false),[result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
   const attempted=useRef(false);
+  useExternalWorkExitWarning(result==='sending'||(result===null&&(checked||reason!=='details-incomplete')));
   const valid=checkExternalWorkIntervals(data.kind,data.intervals);
   async function send(outcome:'confirmed'|'returned'){
     if(attempted.current||(!checked&&outcome==='confirmed')||(!valid?.complete&&outcome==='confirmed'))return;

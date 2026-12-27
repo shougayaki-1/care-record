@@ -121,6 +121,7 @@ export const EditOverlaps: Story = {
       await fireEvent.change(canvas.getByLabelText(`区間${index + 1} 開始`), { target: { value: from } });
       await fireEvent.change(canvas.getByLabelText(`区間${index + 1} 終了`), { target: { value: until } });
     }
+    await expect(canvas.getByText(/未提出の入力は/)).toBeVisible();
     await expect(canvas.getByText('10:00〜10:30（区間1・2）')).toBeVisible();
     await expect(canvas.getByText('10:30〜11:00（区間1・2・3）')).toBeVisible();
     await expect(canvas.getByText('11:00〜11:30（区間1・3）')).toBeVisible();

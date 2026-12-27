@@ -30,6 +30,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 const changeDay = () => fireEvent.change(screen.getByLabelText(/勤務日（日本時間）/), { target: { value: '2026-06-29' } });
 const submit = '未確認の申告として提出する';
 const confirm = 'この申告を確認済みにする';
+const canUnload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 const resume = () => fireEvent.click(button(date + ' の操作に戻る'));
 const readback = () => screen.getByRole('link', { name: '現在の申告状況を確認する' });
 
@@ -46,8 +47,15 @@ describe('external work day and outcome', () => {
     expect(screen.getByDisplayValue('22:00:01')).toBeTruthy();
     expect(screen.getByText(/所定区分に変更はありません/)).toBeTruthy();
     expect(screen.getByDisplayValue('24:00')).toBeTruthy();
+    expect(canUnload()).toBe(true);
+    const start = screen.getByLabelText('区間1 開始');
+    fireEvent.change(start, { target: { value: '21:00' } });
+    expect(canUnload()).toBe(false);
+    fireEvent.change(start, { target: { value: '22:00:01' } });
+    expect(canUnload()).toBe(true);
     fireEvent.change(screen.getByLabelText('区間1 開始'), { target: { value: '22:15:03' } });
     changeDay();
+    expect(canUnload()).toBe(false);
     expect(screen.queryByRole('button', { name: submit })).toBeNull();
     expect(action).not.toHaveBeenCalled();
     resume();
@@ -64,6 +72,7 @@ describe('external work day and outcome', () => {
     });
     expect(screen.queryByText('使用者確認済み')).toBeNull();
     expect(readback().getAttribute('href')).toBe(href(own));
+    expect(canUnload()).toBe(true);
   });
 
   it('retains the lock and the original day across a date edit and a lost review reply', async () => {
@@ -82,6 +91,7 @@ describe('external work day and outcome', () => {
     fireEvent.click(button(confirm));
     expect(screen.queryByText('使用者確認待ち')).toBeNull();
     changeDay();
+    expect(canUnload()).toBe(false);
     resume();
     expect(screen.queryByRole('button', { name: confirm })).toBeNull();
     await act(async () => reject(new Error('synthetic lost reply')));
@@ -89,6 +99,7 @@ describe('external work day and outcome', () => {
     await waitFor(() => expect(document.activeElement).toBe(result.closest('[role="status"]')));
     expect(screen.queryByText('合成担当')).toBeNull();
     expect(readback().getAttribute('href')).toBe(href(admin));
+    expect(canUnload()).toBe(true);
     expect(action).toHaveBeenCalledOnce();
   });
 
