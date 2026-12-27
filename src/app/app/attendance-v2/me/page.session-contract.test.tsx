@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SelfAttendancePage from './page';
@@ -307,6 +307,30 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(JSON.stringify(fakes.rpc.mock.calls)).not.toContain(unrelated);
   });
 
+  it('filters admitted leave rows in place, retaining deadline order without another read or mutation', async () => {
+    fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
+      .mockResolvedValueOnce({ data: { facts, snapshot: leaveSnapshot }, error: null })
+      .mockResolvedValueOnce({ data: facts, error: null });
+    render(await SelfAttendancePage(leaveProps()));
+    const select = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const rows = () => within(screen.getByRole('list', { name: '表示中の休暇申請' })).getAllByRole('listitem');
+    expect(rows()).toHaveLength(6);
+    select('差戻し・要対応 3件');
+    expect(rows().map(row => row.querySelectorAll('time')[1]?.dateTime)).toEqual([
+      '2028-02-26T23:01:00Z', '2028-02-27T23:01:00Z', undefined,
+    ]);
+    select('承認済みのうち勤怠反映待ち 1件');
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain('勤怠への反映待ち');
+    expect(screen.queryByText(/申請対応期限：/)).toBeNull();
+    select('不承認 1件');
+    expect(rows()[0].textContent).toContain('不承認');
+    select('すべて 6件');
+    expect(rows()).toHaveLength(6);
+    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(fakes.rpc).toHaveBeenCalledTimes(3);
+  });
+
   it('shows zero leave request counts only from a complete authorized snapshot', async () => {
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
@@ -341,6 +365,7 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(screen.getByText('承認済み 1件')).toBeTruthy();
     const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
     const data = Object.fromEntries(new FormData(refresh)) as Record<string, string>;
+    fireEvent.click(screen.getByRole('button', { name: '確認待ち 1件' }));
     const revision = 'f0000001-0000-4000-8000-000000000099';
     const updated = { ...facts, headVersion: 68, snapshotVersion: 50,
       currentRevisions: { ...currentRevisions, applications: revision } };
@@ -354,6 +379,9 @@ describe('own leave view through the existing native month read boundary (#299)'
     rerender(await SelfAttendancePage({ searchParams: Promise.resolve(data) }));
     expect(screen.getByText('確認待ち 0件')).toBeTruthy();
     expect(screen.getByText('承認済み 2件')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'すべて 6件' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '承認済みのうち勤怠反映待ち 1件' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByText('確認待ち 1件')).toBeNull();
     expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
     expect(fakes.rpc).toHaveBeenCalledTimes(6);

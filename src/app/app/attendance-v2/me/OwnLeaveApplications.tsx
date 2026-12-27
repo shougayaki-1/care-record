@@ -1,0 +1,69 @@
+'use client';
+
+import { useState } from 'react';
+import { AppButton } from '@/components/ui/AppButton';
+import { Box, Stack, Typography } from '@/components/ui/mui';
+import type { OwnLeaveView } from './OwnLeavePageView';
+
+const labels = { pending: '確認待ち', returned: '差戻し・要対応', approved: '承認済み', rejected: '不承認' } as const;
+const formatter = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'medium', timeStyle: 'short' });
+function Timestamp({ value }: { value: string }) {
+  return <time dateTime={value}>{formatter.format(new Date(value))}</time>;
+}
+
+type Filter = keyof typeof labels | 'all' | 'awaitingEffect';
+const filters = { all: 'すべて', ...labels, awaitingEffect: '承認済みのうち勤怠反映待ち' };
+
+export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { state: 'ready' }> }) {
+  const [filter, setFilter] = useState<Filter>('all');
+  const { rows } = view;
+  const returned = rows.filter(row => row.status === 'returned');
+  const ordered = [
+    ...returned.sort((a, b) => {
+      if (!a.responseDueAt) return b.responseDueAt ? 1 : 0;
+      if (!b.responseDueAt) return -1;
+      return Date.parse(a.responseDueAt) - Date.parse(b.responseDueAt);
+    }),
+    ...rows.filter(row => row.status !== 'returned'),
+  ];
+  const groups = {
+    all: ordered, returned,
+    pending: rows.filter(row => row.status === 'pending'),
+    approved: rows.filter(row => row.status === 'approved'),
+    rejected: rows.filter(row => row.status === 'rejected'),
+    awaitingEffect: rows.filter(row => row.status === 'approved' && row.attendanceEffect === 'pending'),
+  };
+  const active = groups[filter].length ? filter : 'all';
+  const visible = groups[active];
+  return <>
+    <Typography variant="body2" color="text.secondary">取得日時：<Timestamp value={view.snapshotAt} />（日本時間）</Typography>
+    <Stack role="group" aria-label="対象月の休暇申請件数" direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      {(Object.keys(filters) as Filter[]).map(key => {
+        const count = groups[key].length;
+        if (key === 'awaitingEffect' && count === 0) return null;
+        return <AppButton key={key} type="button" intent="secondary" variant={active === key ? 'outlined' : 'text'}
+          disabled={!count} aria-pressed={active === key} onClick={() => setFilter(key)}
+          sx={{ minHeight: 44, whiteSpace: 'normal' }}>
+          {filters[key]} {count}件
+        </AppButton>;
+      })}
+    </Stack>
+    {rows.length === 0 ? <Typography role="status">対象月の確認済み一覧に休暇申請はありません。</Typography> : <>
+      <Typography role="status" variant="body2">{filters[active]}の申請を{visible.length}件表示中</Typography>
+      {(active === 'all' || active === 'returned') && returned.length > 0 && <Typography variant="body2" color="text.secondary">
+        差戻しは対応期限の早い順です。対応期限は申請手続きの期限であり、休暇を取得できる最終日ではありません。
+        {returned.some(row => row.responseDueAt === null) && '未設定の期限は担当者に確認してください。'}
+      </Typography>}
+      <Stack component="ul" aria-label="表示中の休暇申請" spacing={2} sx={{ pl: 3, my: 0 }}>
+        {visible.map(row => <Box component="li" key={row.key} sx={{ overflowWrap: 'anywhere' }}>
+          <Typography>{labels[row.status]}</Typography>
+          <Typography variant="body2">申請日時：<Timestamp value={row.submittedAt} /></Typography>
+          {row.status === 'returned' && <Typography variant="body2">申請対応期限：{row.responseDueAt ? <Timestamp value={row.responseDueAt} /> : '未設定'}</Typography>}
+          {row.attendanceEffect && <Typography variant="body2">
+            {row.attendanceEffect === 'pending' ? '勤怠への反映待ち' : '表示中の勤怠への反映は未確認'}
+          </Typography>}
+        </Box>)}
+      </Stack>
+    </>}
+  </>;
+}

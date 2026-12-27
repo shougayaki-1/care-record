@@ -71,6 +71,7 @@
       "codex/issue-285-entry-scope": false,
       "codex/issue-297-punch-recovery": false,
       "codex/issue-315-alert-review": false,
+      "codex/issue-299-own-leave-status": false,
       "codex/issue-316-release-review": false,
       "codex/issue-313-shift-evidence": false,
       "codex/issue-312-client-evidence": false,
