@@ -34,7 +34,7 @@ export const CheckMissing: Story = {
     await userEvent.click(canvas.getByRole('button', { name: '未確認のみ 2日' }));
     await expect(list.getAllByRole('listitem')).toHaveLength(2);
     await expect(canvas.getByRole('link', { name: 'この日の担当審査を開く' })).toHaveAttribute('href',
-      '/app/attendance-v2/initial-reviews/workbench?month=2028-02&workDate=2028-02-02');
+      '/app/attendance-v2/initial-reviews/workbench?month=2028-02&workDate=2028-02-02&closing=' + id);
     await expect(canvas.getByRole('link', { name: /次の未確認日/ })).toHaveAttribute('href',
       '/app/attendance-v2/admin/closing/approved-month/' + id + '?month=2028-02&checkDay=2028-02-29#closing-day-review');
     await expect(canvas.getByText(/初回提出 12件、訂正 8件/)).toHaveTextContent('担当一覧で続きを確認できます');
