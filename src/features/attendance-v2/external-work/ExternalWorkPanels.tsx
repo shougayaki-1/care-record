@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AppButton, AppTextField, DateTimeField, PageSection } from '@/components/ui';
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Stack, Typography } from '@/components/ui/mui';
 import {
-  checkExternalWorkIntervals, formatExternalWorkClock, prepareExternalWorkInput,
+  checkExternalWorkIntervals, clockSecond, formatExternalWorkClock, prepareExternalWorkInput,
   type ExternalWorkKind, type ExternalWorkProjection,
 } from './externalWorkModel';
 
@@ -26,13 +26,24 @@ const reasons={initial:'初回',time:'時刻・区間の訂正','contract-order'
 const returnReasons={'details-incomplete':'必要情報が不足','overlap':'申告区間が重複','source-unclear':'確認根拠が不明'} as const;
 const statusLabels={pending:'使用者確認待ち',confirmed:'使用者確認済み',returned:'差し戻し'} as const;
 
+type Span = { startSecond: number; endSecond: number };
+
+// Keep the displayed row order. Sorting by start would point a worker at the wrong input.
+function overlapMessage(spans:readonly (Span|null)[], index:number){
+  const row=spans[index];
+  if(!row)return null;
+  const matches=spans.flatMap((other,i)=>other&&i!==index&&row.startSecond<other.endSecond&&other.startSecond<row.endSecond?[i+1]:[]);
+  return matches.length ? `区間${index+1}は区間${matches.join('・')}と重複しています。` : null;
+}
+
 export function ExternalWorkEvidence({data,previous=false}:Readonly<{data:ExternalWorkProjection;previous?:boolean}>){
   return <Stack spacing={1}>
     <Typography role="status" color="text.secondary">{previous?'以前の確認済み版（現在の申告ではありません）':statusLabels[data.status]}</Typography>
     {data.kind==='no-external-work'?<Typography>この日の外部勤務なしと明示した申告</Typography>:
       <Box component="ul" sx={{m:0,pl:3}}>
         {data.intervals.map((r,i)=><Typography component="li" key={i}>
-          {formatExternalWorkClock(r.startSecond)}〜{formatExternalWorkClock(r.endSecond)} ／ {orders[r.contractOrder]} ／ {kinds[r.scheduledStatus]}
+          区間{i+1}：{formatExternalWorkClock(r.startSecond)}〜{formatExternalWorkClock(r.endSecond)} ／ {orders[r.contractOrder]} ／ {kinds[r.scheduledStatus]}
+          <Typography component="span" color="warning.main">{overlapMessage(data.intervals,i)}</Typography>
         </Typography>)}
       </Box>}
     {data.reason&&<Typography color="text.secondary">差し戻し理由：{returnReasons[data.reason]}</Typography>}
@@ -64,6 +75,19 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
   const [reason,setReason]=useState<keyof typeof reasons>(current?'time':'initial');
   const [attest,setAttest]=useState(false),[invalid,setInvalid]=useState(false);
   const [result,setResult]=useState<ExternalWorkActionResult|'sending'|null>(null);
+  const prefix=useId();
+  const times=rows.map(row=>{
+    const startSecond=clockSecond(row.from,false),endSecond=clockSecond(row.until,true);
+    const span=startSecond!==null&&endSecond!==null&&startSecond<endSecond?{startSecond,endSecond}:null;
+    return {span,startError:startSecond===null,endError:endSecond===null||startSecond!==null&&startSecond>=endSecond};
+  });
+  const spans=times.map(time=>time.span);
+  const notes=rows.map((row,i)=>spans[i]?[
+    overlapMessage(spans,i),
+    row.contractOrder==='unknown'?'契約順が不明です。':'',
+    row.scheduledStatus==='unknown'?'所定区分が不明です。':'',
+  ].join(''):'');
+  const firstInvalid=kind==='intervals'?spans.indexOf(null):-1;
   function patch(key:number,value:Partial<Row>){setRows(old=>old.map(row=>row.key===key?{...row,...value}:row));setAttest(false);}
   if(result)return <Outcome state={result} href={href}/>;
   if(!action)return <>{children}<Alert severity="info">現在は申告内容の閲覧のみ可能です。</Alert></>;
@@ -80,10 +104,10 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
           <Stack spacing={1}>
             <Typography variant="subtitle2">勤務区間 {i+1}</Typography>
             <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
-              <AppTextField label={`区間${i+1} 開始`} placeholder="09:00" value={row.from} onChange={e=>patch(row.key,{from:e.target.value})}
+              <AppTextField id={prefix+'-from-'+row.key} error={invalid&&times[i].startError} label={`区間${i+1} 開始`} placeholder="09:00" value={row.from} onChange={e=>patch(row.key,{from:e.target.value})}
                 slotProps={{htmlInput:{maxLength:8}}} helperText="HH:mm または HH:mm:ss"/>
-              <AppTextField label={`区間${i+1} 終了`} placeholder="17:00" value={row.until} onChange={e=>patch(row.key,{until:e.target.value})}
-                slotProps={{htmlInput:{maxLength:8}}} helperText="終了のみ24:00可"/>
+              <AppTextField id={prefix+'-until-'+row.key} error={invalid&&times[i].endError} label={`区間${i+1} 終了`} placeholder="17:00" value={row.until} onChange={e=>patch(row.key,{until:e.target.value})}
+                slotProps={{htmlInput:{maxLength:8}}} helperText={invalid&&times[i].endError?'開始より後の終了時刻を入力してください（24:00まで）':'終了のみ24:00可'}/>
             </Stack>
             <AppTextField select label={`区間${i+1} 契約順`} value={row.contractOrder} onChange={e=>patch(row.key,{contractOrder:e.target.value as Row['contractOrder']})}>
               {Object.entries(orders).map(([value,text])=><MenuItem key={value} value={value}>{text}</MenuItem>)}
@@ -91,6 +115,7 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
             <AppTextField select label={`区間${i+1} 所定区分`} value={row.scheduledStatus} onChange={e=>patch(row.key,{scheduledStatus:e.target.value as Row['scheduledStatus']})}>
               {Object.entries(kinds).map(([value,text])=><MenuItem key={value} value={value}>{text}</MenuItem>)}
             </AppTextField>
+            {notes[i]&&<Typography variant="body2" color="text.secondary">{notes[i]}</Typography>}
             {rows.length>1&&<AppButton variant="text" onClick={()=>{setRows(old=>old.filter(x=>x.key!==row.key));setAttest(false);}}>区間{i+1}を削除</AppButton>}
           </Stack>
         </PageSection>)}
@@ -102,12 +127,19 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
       <Typography color="text.secondary">不明や重複があっても本人申告として残せますが、使用者の確認済みにはできません。勤務日ごとに入力し、日をまたぐ区間の法定通算はこの申告だけで確定しません。</Typography>
       <FormControlLabel control={<Checkbox checked={attest} onChange={(_,value)=>setAttest(value)}/>}
         label={date+'（日本時間）の外部勤務について、自分が把握している内容として申告します'}/>
-      {invalid&&<Alert severity="warning">開始・終了・区間数と申告内容を確認してください。</Alert>}
+      {invalid&&firstInvalid>=0&&<Alert severity="warning">開始・終了・区間数と申告内容を確認してください。</Alert>}
       <AppButton disabled={!attest} onClick={async()=>{
         if(attempted.current)return;
         const input={requestId:crypto.randomUUID(),kind,reason,attest:true,
           intervals:kind==='intervals'?rows.map(({from,until,contractOrder,scheduledStatus})=>({from,until,contractOrder,scheduledStatus})):[]};
-        if(!prepareExternalWorkInput(input)){setInvalid(true);return;}
+        if(!prepareExternalWorkInput(input)){
+          setInvalid(true);
+          if(firstInvalid>=0){
+            const field=times[firstInvalid].startError?'-from-':'-until-';
+            document.getElementById(prefix+field+rows[firstInvalid].key)?.focus();
+          }
+          return;
+        }
         attempted.current=true;setResult('sending');
         try{setResult(await action(input));}catch{setResult('unknown');}
       }}>未確認の申告として提出する</AppButton>

@@ -129,3 +129,45 @@ describe('external work day and outcome', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
+
+it('keeps exact conflicting intervals and unknowns submitable, with the original row numbers', async()=>{
+  const action=vi.fn().mockResolvedValue('submitted');
+  render(<ExternalWorkOwnForm current={null} date={date} href={href(own)} action={action}>{null}</ExternalWorkOwnForm>);
+  const fill=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  fill('区間1 開始','11:00');
+  fill('区間1 終了','10:00');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button(submit));
+  expect(action).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByLabelText('区間1 終了'));
+  fill('区間1 終了','12:00');
+  expect(screen.queryByText(/開始・終了・区間数/)).toBeNull();
+  fireEvent.click(button('勤務区間を追加'));
+  fill('区間2 開始','09:00');
+  fill('区間2 終了','11:00');
+  expect(screen.queryByText(/重複しています/)).toBeNull();
+  fill('区間2 終了','11:00:01');
+  expect(screen.getByText(/区間2は区間1と重複しています。契約順が不明です。所定区分が不明です。/)).toBeTruthy();
+  expect((button(submit) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button(submit));
+  await screen.findByText(/本人の申告を未確認として/);
+  expect(action).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({intervals:[
+    {from:'11:00',until:'12:00',contractOrder:'unknown',scheduledStatus:'unknown'},
+    {from:'09:00',until:'11:00:01',contractOrder:'unknown',scheduledStatus:'unknown'},
+  ]}));
+});
+
+it('shows every nested overlap to the reviewer without enabling confirmation',async()=>{
+  const action=vi.fn().mockResolvedValue('returned');
+  const intervals=[[1,100],[10,20],[80,90],[100,101]].map(([startSecond,endSecond])=>({...pending.intervals[0],startSecond,endSecond}));
+  render(<ExternalWorkReviewerForm data={{...pending,intervals}} date={date} href={href(admin)} workerLabel="合成人物" action={action}/>);
+  expect(screen.getByText('区間1は区間2・3と重複しています。')).toBeTruthy();
+  expect(screen.queryByText(/区間4は/)).toBeNull();
+  expect((button(confirm) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.mouseDown(screen.getByRole('combobox'));
+  fireEvent.click(screen.getByRole('option',{name:'申告区間が重複'}));
+  fireEvent.click(button('訂正を依頼する'));
+  await screen.findByText(/申告を差し戻しました/);
+  expect(action).toHaveBeenCalledExactlyOnceWith({requestId:expect.any(String),action:'returned',reason:'overlap'});
+});

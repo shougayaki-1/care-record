@@ -23,7 +23,7 @@ export type ExternalWorkInterval = z.infer<typeof externalWorkInterval>;
 export type ExternalWorkKind = z.infer<typeof externalWorkKind>;
 
 const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/u;
-function clockSecond(value: string, terminal: boolean): number | null {
+export function clockSecond(value: string, terminal: boolean): number | null {
   if (terminal && (value === '24:00' || value === '24:00:00')) return 86400;
   if (!clockPattern.test(value)) return null;
   const [hh, mm, ss = 0] = value.split(':').map(Number);

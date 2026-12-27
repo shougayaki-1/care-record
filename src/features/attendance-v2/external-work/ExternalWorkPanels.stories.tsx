@@ -32,3 +32,20 @@ export const ChangeDayBeforeReview: Story = {
     await expect(canvas.queryByRole('button', active)).toBeNull();
   },
 };
+
+export const ConflictingIntervals: Story = {
+  args: {
+    children: <ExternalWorkReviewerForm workerLabel="合成担当" date={date} href={path + '?date=' + date} action={async () => 'returned'}
+      data={{ id: '57200000-0000-4000-8000-000000000001', kind: 'intervals', status: 'pending', reason: null,
+        intervals: [
+          { startSecond: 32400, endSecond: 36001, contractOrder: 'earlier', scheduledStatus: 'unscheduled' },
+          { startSecond: 36000, endSecond: 39600, contractOrder: 'unknown', scheduledStatus: 'scheduled' },
+        ] }}/>,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('区間1は区間2と重複しています。')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'この申告を確認済みにする' })).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: '訂正を依頼する' })).toBeEnabled();
+  },
+};
