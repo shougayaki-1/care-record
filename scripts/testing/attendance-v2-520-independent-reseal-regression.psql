@@ -1,5 +1,6 @@
 -- Local isolated, populated synthetic fixture only. Supply the original
--- close_case of a month with one directly approved manual correction.
+-- close_case of a month with one approved manual change (direct or after
+-- withdrawal/remand). #620 checks the complete intervening ledger too.
 -- Read the existing sealed and current manifests, not a fabricated grant.
 -- Never write decisions, print identifiers, amounts, or access credentials.
 \set ON_ERROR_STOP on
@@ -13,6 +14,8 @@ declare
   changed jsonb;
   altered jsonb;
   cutoff timestamptz;
+  approval private.attendance_v2_manual_revision_events%rowtype;
+  intermediate private.attendance_v2_manual_revision_events%rowtype;
   side text;
   field_name text;
 begin
@@ -30,6 +33,25 @@ begin
     or private.attendance_v2_manual_independent_reseal_matches(changed,c.binding_version,c.recorded_at)
     or private.attendance_v2_manual_independent_reseal_matches(changed,c.binding_version,'infinity')
   then raise exception 'an unavailable binding or invalid cutoff admitted the correction'; end if;
+  select * into strict approval from private.attendance_v2_manual_revision_events
+    where version=(changed->'current'->>'approvedRevision')::bigint;
+  select e.* into intermediate from private.attendance_v2_manual_revision_events d
+    join private.attendance_v2_manual_revision_events e on e.version=d.previous_version
+    where d.version=approval.previous_version and e.action in ('withdraw','remand');
+  if found then
+    if private.attendance_v2_manual_resubmission_matches(changed,c.binding_version,cutoff) is not true
+      or private.attendance_v2_manual_resubmission_matches(changed,c.binding_version,approval.recorded_at-interval '1 microsecond')
+      or private.attendance_v2_manual_resubmission_matches(changed,0,cutoff)
+      or private.attendance_v2_manual_resubmission_matches(
+        jsonb_set(changed,'{current,approvedRevision}',to_jsonb(intermediate.version)),c.binding_version,cutoff)
+      or private.attendance_v2_manual_resubmission_matches(
+        jsonb_set(changed,'{current,sourceRevision}',to_jsonb(intermediate.previous_version)),c.binding_version,cutoff)
+      or private.attendance_v2_manual_resubmission_matches(
+        jsonb_set(changed,'{previous,approvedRevision}',to_jsonb(intermediate.version)),c.binding_version,cutoff)
+    then raise exception 'the interrupted chain did not require the exact pair of approvals'; end if;
+  elsif private.attendance_v2_manual_resubmission_matches(changed,c.binding_version,cutoff) then
+    raise exception 'a direct approval was mistaken for a resubmission';
+  end if;
   foreach side in array array['previous','current'] loop
     foreach field_name in array array['day','state','approvedRevision','sourceRevision','assignmentVersion',
       'employmentVersion','settingRevision','settingHeadVersion','confirmedWorkedSeconds'] loop

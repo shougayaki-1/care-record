@@ -18,8 +18,8 @@ next submitted and independently approved revision of the sealed day, with
 the same subject, employment, assignment and setting versions. Each event
 must match the recorded actor and the authority in effect at that instant.
 The current manifest, actor, close head, scope, mode, reauthentication and
-write-time checks still apply. A rejected or missing intermediate approval,
-a skipped revision or multiple changed days cannot take this path.
+write-time checks still apply. A missing decision, a skipped approval or
+multiple changed days cannot take this path.
 
 Use `scripts/testing/attendance-v2-520-independent-reseal-regression.psql`
 with `-v close_case=...` after reapproval and before another change. It checks
@@ -33,6 +33,21 @@ alone does not revoke a completed decision or confer any new authority.
 After resealing, use `scripts/testing/attendance-v2-570-reseal-expiry-regression.psql`
 with the original `close_case` on a synthetic month where the submission
 binding ends before its independent worker binding.
+
+Migration 620 also handles a new submission after withdrawals or remands.
+The original seal and the next approval must describe the same day. Walk
+the recorded links from that approval to the first earlier approval or the
+initial decision. Every intervening draft needs its own withdrawal by the
+worker or remand by an independent reviewer. Check the original intervals,
+order, policy and dedicated protected grants at each operation. A withdrawn
+or returned value never contributes seconds. Keep a pending draft, missing
+link, changed binding, intervening approval or newer event on hold.
+
+Repeat the 520 regression on both a direct correction and the sequence
+submit, withdraw, submit, remand, submit, approve. On the second sequence
+the script also checks the cutoff just before approval, a different binding,
+the returned draft, and attempts to substitute the intermediate decision for
+either actual approval. Run before the next correction on that day.
 
 ## Protected native prior/current regression
 

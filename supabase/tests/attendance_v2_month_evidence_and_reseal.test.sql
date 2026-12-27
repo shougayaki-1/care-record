@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(28);
+select plan(32);
 
 with checks(name,volatility) as (values
   ('attendance_v2_identity_live_revisions','s'),
@@ -27,6 +27,7 @@ with checks(name,volatility) as (values
   ('attendance_v2_privilege_bootstrap_assignment','v'),
   ('attendance_v2_manual_initial_session_at','v'),
   ('attendance_v2_manual_independent_reseal_matches','v'),
+  ('attendance_v2_manual_resubmission_matches','v'),
   ('attendance_v2_month_reopen_state','v')
 )
 select ok(coalesce(p.provolatile::text=c.volatility and not p.prosecdef
@@ -53,6 +54,12 @@ select is(private.attendance_v2_manual_independent_reseal_matches(null,null,now(
 select is(private.attendance_v2_manual_independent_reseal_matches(
   '{"previous":{"state":"work","confirmedWorkedSeconds":3600},"current":{"state":"work","approvedRevision":1,"sourceRevision":2,"confirmedWorkedSeconds":7200}}',
   -1,now()),false,'asserted revisions and a changed total cannot replace the approved chain');
+select is(private.attendance_v2_manual_resubmission_matches(null,1,now()),false,
+  'a resubmission needs an actual initial decision');
+select is(private.attendance_v2_manual_resubmission_matches(
+  '{"current":{"approvedRevision":"bad"}}',1,now()),false,'invalid decision reference fails closed');
+select is(private.attendance_v2_manual_resubmission_matches(
+  '{"current":{"approvedRevision":1}}',1,'infinity'),false,'no timeless approval evidence');
 select ok(private.attendance_v2_month_reopen_state(gen_random_uuid(),gen_random_uuid(),false) is null
   and private.attendance_v2_month_reopen_state(gen_random_uuid(),gen_random_uuid(),true) is null,
   'neither read nor write may resolve a foreign case without authority');
