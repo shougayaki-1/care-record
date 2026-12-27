@@ -1,5 +1,6 @@
 'use client';
 
+import { useManualExitWarning } from '../../useManualExitWarning';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, DateTimeField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Checkbox, FormControlLabel, Stack, Typography } from '@/components/ui/mui';
@@ -87,6 +88,13 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
   const [verify, setVerify] = useState(false);
   const [complete, setComplete] = useState(false);
   const [outcome, setOutcome] = useState<EntryResult | null>(null);
+  const original = amendment?.initialRows ?? [unentered];
+  const edited = reason !== '' || complete || verify || splitKey !== null || rows.length !== original.length
+    || rows.some((row, index) => {
+      const initial = original[index];
+      return row.kind !== initial.kind || row.from !== initial.from || row.until !== initial.until;
+    });
+  useManualExitWarning(outcome === 'sending' || (outcome === null && edited));
   const nextKey = useRef(amendment?.initialRows.length ?? 1);
   const attempted = useRef(false);
   const dialogTitle = useId();

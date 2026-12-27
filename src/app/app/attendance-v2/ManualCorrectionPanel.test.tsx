@@ -28,16 +28,20 @@ it.each(['changed', 'held', 'unknown'] as const)('hides the previous submission 
   const readback = '/app/attendance-v2/me/manual/' + workDate + '/revision';
   render(<ManualCorrectionPanel view={{ ...view, state: 'remanded', canReview: false, canSubmit: true, workerLabel: null }}
     action={action} href={readback} back={'/app/attendance-v2/me/corrections?workDate=' + workDate} />);
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
   expect(screen.getByText(/合成理由/)).toBeTruthy();
   fireEvent.change(screen.getByRole('textbox', { name: '訂正理由' }), { target: { value: '訂正内容を確認しました' } });
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
   fireEvent.click(screen.getByRole('checkbox', { name: /休憩はなく/ }));
   fireEvent.click(screen.getByRole('button', { name: '未承認として提出' }));
   expect(screen.getByText('提出中です。')).toBeTruthy();
   expectNoSnapshot();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   await act(async () => finish(outcome));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expectNoSnapshot();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
   expect(screen.getByRole('link', { name: '現在の提出状況を確認' }).getAttribute('href')).toBe(readback);
   expect(action).toHaveBeenCalledTimes(1);
 });
@@ -154,6 +158,7 @@ it('hides the own-day link while withdrawing and restores it after the reply', a
   expect(screen.getByText('勤務：09:00:00 ～ 10:00:00')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /承認を確認|差し戻しを確認/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '取下げを確認' }));
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
   fireEvent.change(screen.getByRole('textbox', { name: '取下げ理由' }), { target: { value: '入力を見直します' } });
   fireEvent.click(screen.getByRole('button', { name: 'この訂正申請を取り下げる' }));
   expect(link()).toBeNull();
@@ -184,7 +189,9 @@ it.each([
     fireEvent.submit(field().closest('form')!);
     expect(action).not.toHaveBeenCalled();
   }
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: '戻る' }));
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
   expect(document.activeElement).toBe(open());
   fireEvent.click(open());
   expect(field().value).toBe('');

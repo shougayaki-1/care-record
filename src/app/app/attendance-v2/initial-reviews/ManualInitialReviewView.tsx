@@ -1,5 +1,6 @@
 'use client';
 
+import { useManualExitWarning } from '../useManualExitWarning';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
@@ -30,6 +31,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
   const [decision, setDecision] = useState<ReviewDecision | null>(null);
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<'sending' | ReviewOutcome | null>(null);
+  useManualExitWarning(result === 'sending' || (result === null && reason !== ''));
   const resultAlert = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (result && result !== 'sending') resultAlert.current?.focus();

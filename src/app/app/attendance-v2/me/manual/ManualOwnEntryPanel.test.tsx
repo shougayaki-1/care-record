@@ -218,3 +218,16 @@ describe('manual form error navigation', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 });
+
+it('warns on document exit only while manual time edits are outstanding', () => {
+  const { unmount } = render(<ManualWorkIntervalForm {...screenProps} submitAction={vi.fn()} />);
+  const canLeave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(canLeave()).toBe(true);
+  time('1：勤務の開始', '09:00:01');
+  expect(canLeave()).toBe(false);
+  time('1：勤務の開始', '');
+  expect(canLeave()).toBe(true);
+  aWorkInterval();
+  unmount();
+  expect(canLeave()).toBe(true);
+});

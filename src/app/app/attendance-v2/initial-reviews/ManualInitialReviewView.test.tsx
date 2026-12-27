@@ -17,6 +17,7 @@ describe('manual initial review completion', () => {
       if (outcome === 'remanded') {
         fireEvent.click(screen.getByRole('button', { name: '差し戻す' }));
         fireEvent.change(screen.getByRole('textbox', { name: '差し戻し理由' }), { target: { value: '合成理由' } });
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
         fireEvent.click(screen.getByRole('button', { name: '差し戻しを確定' }));
       } else {
         fireEvent.click(screen.getByRole('button', { name: 'この勤務を承認' }));
@@ -25,6 +26,7 @@ describe('manual initial review completion', () => {
       await waitFor(() => expect(screen.getByRole('link', { name: '現在の状態を確認' }).getAttribute('href')).toBe(readback));
       expect(screen.getByRole('link', { name: '対象日の審査一覧へ' }).getAttribute('href')).toBe(daily);
       expect(screen.queryByRole('button', { name: 'この勤務を承認' })).toBeNull();
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
       expect(submit).toHaveBeenCalledOnce();
       if (outcome === 'changed') expect(screen.getByRole('alert').textContent).toContain('勤務日・勤務と休憩の区間・承認状態');
       const alert = screen.getByRole(outcome === 'approved' || outcome === 'remanded' ? 'status' : 'alert');

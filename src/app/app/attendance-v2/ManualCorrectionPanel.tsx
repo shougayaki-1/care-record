@@ -1,5 +1,6 @@
 'use client';
 
+import { useManualExitWarning } from './useManualExitWarning';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
@@ -41,6 +42,7 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ba
     }
   }, [controls, selected]);
   const [outcome, setOutcome] = useState<Status | null>(null);
+  useManualExitWarning(outcome === 'sending' || (outcome === null && reason !== ''));
   // The amendment form owns its result and focus. Its source snapshot is stale once dispatched.
   const [amendmentStarted, setAmendmentStarted] = useState(false);
   const attempted = useRef(false);
