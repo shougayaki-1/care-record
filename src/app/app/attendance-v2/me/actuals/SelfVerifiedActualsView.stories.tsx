@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { SelfVerifiedActualsView } from './SelfVerifiedActualsView';
 import { resolveSelfAttendanceMonth } from '../selfAttendanceMonth';
 import { parseSelfVerifiedActuals } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
@@ -44,5 +44,31 @@ export const WithoutCorrectionAccess: Story = {
     const screen = within(canvasElement);
     await expect(screen.getByRole('heading', { name: /2028-02-29 の内訳/ })).toBeVisible();
     await expect(screen.queryByRole('link', { name: /訂正/ })).not.toBeInTheDocument();
+  },
+};
+
+export const VisitSourceDays: Story = {
+  name: '提供記録が出典の日から日別の照合へ',
+  args: {
+    month,
+    result: parseSelfVerifiedActuals({
+      status: 'available', month: month.month, asOf: selectedDate, selectedDate: null,
+      days: Array.from({ length: 29 }, (_, i) => ({
+        date: '2028-02-' + String(i + 1).padStart(2, '0'), state: 'unknown', reason: 'visit-only',
+      })),
+    }, { month: month.month, ...month.period, selectedDate: null })!,
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    const summary = screen.getByText('提供記録が出典の日（29日）から照合日を選ぶ');
+    const navigation = screen.getByRole('navigation', { name: '提供記録の照合日', hidden: true });
+    await expect(navigation).not.toBeVisible();
+    await userEvent.click(summary);
+    await expect(navigation).toBeVisible();
+    const dates = within(navigation);
+    await expect(dates.getAllByRole('link')).toHaveLength(29);
+    await expect(dates.getByRole('link', { name: '2028-02-29の提供記録を照合' }))
+      .toHaveAttribute('href', '/app/attendance-v2/visit-gap-comparison?month=2028-02&date=2028-02-29');
+    await expect(screen.queryByRole('link', { name: /訪問勤務申告/ })).not.toBeInTheDocument();
   },
 };

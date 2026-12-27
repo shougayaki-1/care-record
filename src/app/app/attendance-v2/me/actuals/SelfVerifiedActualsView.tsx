@@ -1,6 +1,6 @@
 import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
-import { Stack, Typography } from '@/components/ui/mui';
+import { Box, Stack, Typography } from '@/components/ui/mui';
 import {
   formatVerifiedSeconds, formatVisitClock,
   type SelfVerifiedActuals, type SelfVerifiedDay,
@@ -37,6 +37,9 @@ export function SelfVerifiedActualsView({
   month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string; correctionDate?: string;
 }) {
   const selected = result.days.find(day => day.date === result.selectedDate);
+  // The monthly read identifies the configured source, not visits or missing declarations.
+  const visitDays = result.days.filter(day => day.state === 'unknown' && day.reason === 'visit-only');
+  const comparisonPath = (date: string) => `/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${date}`;
   const reviewGroups = [
     { label: '差戻し', days: result.days.filter(day => day.state === 'remanded') },
     { label: '承認待ち', days: result.days.filter(day => day.state === 'pending') },
@@ -91,6 +94,26 @@ export function SelfVerifiedActualsView({
                 sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
                 この月の締めの状態を確認する
               </AppButton>
+              {visitDays.length > 0 && (
+                <Box component="details" key={month.month}>
+                  <Box component="summary" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44 }}>
+                    提供記録が出典の日（{visitDays.length}日）から照合日を選ぶ
+                  </Box>
+                  <Stack component="nav" aria-label="提供記録の照合日" spacing={1}>
+                    <Typography variant="body2" color="text.secondary">
+                      提供記録が勤務の出典に設定された日です。訪問の有無や未申告・未解決の日数は分かりません。日付を選ぶと、その日の提供時間帯を照合できます。
+                    </Typography>
+                    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                      {visitDays.map(({ date }) => (
+                        <AppButton key={date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+                          href={comparisonPath(date)} aria-label={`${date}の提供記録を照合`}>
+                          {Number(date.slice(8))}日
+                        </AppButton>
+                      ))}
+                    </Stack>
+                  </Stack>
+                </Box>
+              )}
             </Stack>
           </SectionCard>
           <ObservedWorkRunsPanel result={result} />
@@ -130,7 +153,7 @@ export function SelfVerifiedActualsView({
                       </Stack>
                     ) : <Typography>この日に表示できる提供時間帯は確認できませんでした。</Typography>}
                     <AppButton variant="outlined"
-                      href={`/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${selected.date}`}
+                      href={comparisonPath(selected.date)}
                       sx={{ alignSelf: 'flex-start' }}>提供記録の時間帯を照合</AppButton>
                     {visitDutyDate === selected.date && <>
                       <Typography variant="body2" color="text.secondary">

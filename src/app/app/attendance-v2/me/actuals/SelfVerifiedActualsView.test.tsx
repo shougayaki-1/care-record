@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SelfVerifiedActualsView } from './SelfVerifiedActualsView';
 import { resolveSelfAttendanceMonth } from '../selfAttendanceMonth';
@@ -161,4 +161,30 @@ it('re-reads the exact displayed month and selected day through a native GET wit
     { month: month.month, ...month.period, selectedDate: null })!;
   rerender(<SelfVerifiedActualsView month={month} result={unselected} />);
   expect(Object.fromEntries(new FormData(refresh()))).toEqual({ month: '2026-12' });
+});
+
+it('links only configured visit-source dates without inferring visits or declaration access from the month', () => {
+  const monthly = (configured: number[]) => parseSelfVerifiedActuals({
+    status: 'available', month: month.month, asOf: dateAt(15), selectedDate: null,
+    days: days.map((day, index) => configured.includes(index + 1)
+      ? { date: day.date, state: 'unknown', reason: 'visit-only' }
+      : day.state === 'unknown' && day.reason === 'visit-only'
+        ? { date: day.date, state: 'unknown', reason: 'source-unconfirmed' } : day),
+  }, { month: month.month, ...month.period, selectedDate: null })!;
+  const { rerender } = render(<SelfVerifiedActualsView month={month} result={monthly([5, 15])} />);
+  const summary = screen.getByText('提供記録が出典の日（2日）から照合日を選ぶ');
+  expect(summary.closest('details')?.open).toBe(false);
+  fireEvent.click(summary);
+  const nav = within(screen.getByRole('navigation', { name: '提供記録の照合日' }));
+  expect(nav.getByText(/訪問の有無や未申告・未解決の日数は分かりません/)).toBeTruthy();
+  expect(nav.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+    '/app/attendance-v2/visit-gap-comparison?month=2026-12&date=2026-12-05',
+    '/app/attendance-v2/visit-gap-comparison?month=2026-12&date=2026-12-15',
+  ]);
+  expect(screen.queryByRole('link', { name: 'この日の訪問勤務申告を開く' })).toBeNull();
+  expect(screen.getByText(/確認できた日だけの小計：8時間0分/)).toBeTruthy();
+  expect(dayList().getAllByRole('link')).toHaveLength(31);
+  rerender(<SelfVerifiedActualsView month={month} result={monthly([])} />);
+  expect(screen.queryByText(/から照合日を選ぶ/)).toBeNull();
+  expect(screen.queryByRole('navigation', { name: '提供記録の照合日' })).toBeNull();
 });
