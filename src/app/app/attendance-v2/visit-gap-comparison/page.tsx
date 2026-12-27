@@ -4,7 +4,8 @@ import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, SectionCard 
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
-import { OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
+import { visitDutyCategoryLabels } from '@/features/attendance-v2/visit-duty/visitDutyContract';
+import { formatVisitSpan, OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
 import { ownVisitReferencePorts } from './ownVisitReferencePorts';
 import { ownVisitReferencePath, readOwnVisitReferencePage } from './readOwnVisitReferencePage';
 
@@ -44,6 +45,11 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
             </Stack>
           </SectionCard>
           <OwnVisitReferencePanel view={page.view} />
+          {page.view.state === 'observed' && !page.view.incomplete && page.view.visits.length > 0 && !page.comparison && (
+            <Typography role="status" color="text.secondary">
+              確認済み勤務との比較はできていません。差がないという意味ではありません。対象日が終わってから、勤務の確認状況を「自分の実働」でご確認ください。
+            </Typography>
+          )}
           {page.comparison && (
             <SectionCard component="section" aria-labelledby="visit-duty-comparison">
               <Stack spacing={1}>
@@ -55,6 +61,14 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
                 </Typography>
                 {page.comparison.outsideVisitSeconds > 0 && (
                   <Stack spacing={1}>
+                    <Typography component="h3" variant="subtitle1">提供時間帯以外の確認済み勤務（日本時間）</Typography>
+                    <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
+                      {page.comparison.outside.map(({ startSecond, endSecond, category }) => (
+                        <Typography component="li" key={startSecond}>
+                          {formatVisitSpan(startSecond, endSecond)} {visitDutyCategoryLabels[category]}
+                        </Typography>
+                      ))}
+                    </Stack>
                     <Typography component="h3" variant="subtitle1">差の理由を確認</Typography>
                     <Typography variant="body2">
                       記録作成・移動・内勤などの勤務は、実際の区分と区間を確認してください。サービス延長や記録誤りは、元の提供記録の訂正が必要か確認してください。その他の理由は確認が終わるまで判断を保留してください。

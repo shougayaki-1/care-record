@@ -156,10 +156,25 @@ describe('#290 same-day work comparison', () => {
     render(await route(params));
     expect(screen.getByText('休憩を除いた勤務時間：1時間30分1秒')).toBeTruthy();
     expect(screen.getByText('提供記録の時間帯以外の勤務：0時間15分1秒')).toBeTruthy();
+    expect(screen.getByText('10:25〜10:40:01（15分1秒） 内勤')).toBeTruthy();
     expect(doubles.readConfirmedDuty.mock.calls).toEqual(Array(2).fill([{ p_organization_id: organizationId, p_work_date: day }]));
     for (const token of [current.id, current.sourcePin, organizationId, actorId, sessionId]) {
       expect(document.body.innerHTML).not.toContain(token);
     }
+  });
+
+  it('splits confirmed work around overlapping visits without inventing a category', async () => {
+    doubles.readConfirmedDuty.mockResolvedValue({
+      ...duty, current: { ...current, intervals: [
+        { ...current.intervals[2], startSecond: 31800, endSecond: 37800 },
+        { ...current.intervals[2], category: 'travel', startSecond: 37800, endSecond: 38400 },
+      ] },
+    });
+    render(await route(params));
+    expect(screen.getByText('08:50〜09:00（10分） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:15〜10:30（15分） 内勤')).toBeTruthy();
+    expect(screen.getByText('10:30〜10:40（10分） 業務としての移動')).toBeTruthy();
+    expect(screen.getByText('提供記録の時間帯以外の勤務：0時間35分')).toBeTruthy();
   });
 
   it('X02 shows an explicitly confirmed extra 15 minutes without deciding the reason', async () => {
@@ -226,6 +241,8 @@ describe('#290 same-day work comparison', () => {
       doubles.readConfirmedDuty.mockResolvedValueOnce(invalid);
       render(await route(params));
       expect(screen.queryByText('同日の確認済み勤務との比較')).toBeNull();
+      expect(screen.getByText(/確認済み勤務との比較はできていません/)).toBeTruthy();
+      expect(screen.queryByText(/10:25〜10:40:01/)).toBeNull();
       cleanup();
     }
     doubles.readConfirmedDuty.mockResolvedValueOnce(duty).mockResolvedValueOnce({ ...duty, viewGrant: 6 });
