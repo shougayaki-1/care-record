@@ -191,14 +191,17 @@ describe('manual gap classification in a visit duty draft',()=>{
   render(<OwnVisitDutyPanel view={{...view,current:{...current,intervals}}} submit={submit}/>);
   expect(screen.getAllByText(/追加できるのはあと1区間です。.*2区間分の空きが必要です/)).toHaveLength(2);
   expect(screen.queryByText(/残りを追加できます/)).toBeNull();
-  fireEvent.mouseDown(screen.getByRole('combobox',{name:'区間 1 の後に追加（任意）'}));
+  // Keep accessible-name and label resolution local to the requested row.
+  const row=(n:number)=>within(screen.getByText('区間 '+n,{selector:'legend'}).closest('fieldset')!);
+  const clock=(n:number,side:string)=>(row(n).getByLabelText(new RegExp('^区間 '+n+' '+side)) as HTMLInputElement).value;
+  fireEvent.mouseDown(row(1).getByRole('combobox',{name:'区間 1 の後に追加（任意）'}));
   fireEvent.click(screen.getByRole('option',{name:'業務としての移動'}));
-  expect(time(2,'開始').value).toBe('09:10:00');
-  expect(time(2,'終了').value).toBe('09:20:00');
-  expect(time(3,'終了').value).toBe('09:30:00');
-  expect(time(4,'開始').value).toBe('09:40:00');
-  expect(screen.queryByRole('combobox',{name:/の後に追加/})).toBeNull();
-  expect((screen.getByRole('button',{name:'区間を追加（最大32区間）'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(clock(2,'開始')).toBe('09:10:00');
+  expect(clock(2,'終了')).toBe('09:20:00');
+  expect(clock(3,'終了')).toBe('09:30:00');
+  expect(clock(4,'開始')).toBe('09:40:00');
+  expect(screen.queryByText(/の後に追加/, {selector:'label'})).toBeNull();
+  expect((screen.getByText('区間を追加（最大32区間）',{selector:'button'}) as HTMLButtonElement).disabled).toBe(true);
   expect(submit).not.toHaveBeenCalled();
  });
  it('does not offer an insertion for missing, reversed, overlapping or adjacent times',()=>{
