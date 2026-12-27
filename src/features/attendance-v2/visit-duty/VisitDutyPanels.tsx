@@ -241,10 +241,35 @@ function ReturnedPreview({current,rows,draft}:Readonly<{current:VisitDutyVisible
   </Typography>}
  </Stack>;
 }
+function SplitIntervalDialog({index,interval,onClose,onSplit}:Readonly<{
+ index:number;interval:VisitDutyInterval;onClose:()=>void;onSplit:(second:number,category:VisitDutyCategory)=>void;
+}>){
+ const id=useId();
+ const [time,setTime]=useState(''),[category,setCategory]=useState('');
+ const second=parseVisitDutyClock(time,false);
+ const inside=second!==null&&interval.startSecond<second&&second<interval.endSecond;
+ const choice=visitDutyCategory.safeParse(category);
+ return <AppDialog open onClose={onClose} aria-labelledby={id}
+  title={<span id={id}>区間 {index+1} を分割</span>}
+  actions={<><AppButton variant="outlined" onClick={onClose}>キャンセル</AppButton>
+   <AppButton disabled={!inside||!choice.success} onClick={()=>{if(inside&&choice.success)onSplit(second,choice.data);}}>分割を適用</AppButton></>}>
+  <Stack spacing={2}>
+   <Typography>{intervalLabel(interval)}（日本時間）</Typography>
+   <Typography variant="body2">前半は元の分類を保ちます。実際に切り替わった時刻と後半の分類を指定してください。分割すると全区間の確認が解除されます。</Typography>
+   <DateTimeField kind="time" label="分割時刻" required value={time} slotProps={{htmlInput:{step:1}}}
+    onChange={e=>setTime(e.target.value)} error={!!time&&!inside} helperText="開始より後、終了より前の時刻を入力してください。"/>
+   <AppTextField select label="後半の分類" required value={category} onChange={e=>setCategory(e.target.value)}>
+    {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
+   </AppTextField>
+  </Stack>
+ </AppDialog>;
+}
 function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;children:React.ReactNode}>){
  const {current,source,workDate}=view;
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
+ const [splitRow,setSplitRow]=useState<Row|null>(null);
+ const splitIndex=splitRow?rows.indexOf(splitRow):-1;
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
  const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null);
@@ -253,7 +278,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   const initial=initialRows[index];
   return row.from!==initial.from||row.until!==initial.until||row.category!==initial.category;
  });
- const guardExit=result==='sending'||(result===null&&dirty);
+ const guardExit=result==='sending'||(result===null&&(dirty||!!splitRow));
  useWarnBeforeUnload(guardExit);
  const [focusTarget,setFocusTarget]=useState<{key:number;field?:'from'|'until'|'category'}|null>(null);
  useEffect(()=>{
@@ -270,7 +295,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const canPrepend=firstStart!==null&&firstStart>0&&rows.length<maxVisitDutyIntervals;
  const gapGuidance=rows.length===maxVisitDutyIntervals-1
   ?'追加できるのはあと1区間です。この空白を2つに分けるには、2区間分の空きが必要です。'
-  :'分割する場合は追加後に終了時刻を短くし、残りを追加できます。';
+  :'追加した区間は「この区間を分割」で分けられます。';
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
  const errors=!declaration&&kind==='work'?explainDraftRows(rows,complete,timed):[];
  function preview(){
@@ -288,6 +313,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const referenceCovered=declaration&&visitDutySourceCovered(source,declaration);
  // Attestation only covers the exact intervals the worker reviewed.
  function editRows(edit:(previous:Row[])=>Row[]){
+  setSplitRow(null);
   setRows(edit);
   setComplete(false);
  }
@@ -322,6 +348,18 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   setAttempt(false);
   setFocusTarget({key:firstMoved.key});
  }
+ function splitInterval(second:number,category:VisitDutyCategory){
+  const interval=ordered?.[splitIndex];
+  if(!splitRow||!interval||sent.current||rows.length>=maxVisitDutyIntervals
+    ||second<=interval.startSecond||second>=interval.endSecond)return;
+  const key=next.current++,boundary=formatVisitDutyClock(second);
+  // Only the exact draft that opened the dialog may receive its split.
+  editRows(previous=>previous===rows?[
+   ...previous.slice(0,splitIndex),{...splitRow,until:boundary},
+   {key,category,from:boundary,until:splitRow.until},...previous.slice(splitIndex+1),
+  ]:previous);
+  setFocusTarget({key});
+ }
  function insertAt(index:number,value:string){
   const category=visitDutyCategory.safeParse(value);
   // Before the first interval neither boundary is known, even for adjacent work.
@@ -347,13 +385,14 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  return <>{children}<PageSection component="section"><Stack spacing={2}>
   <Typography component="h2" variant="h6">{current?'新しい申告版を作成':'勤務区間を申告'}</Typography>
   <Typography variant="body2" color="text.secondary">移動や待機も業務だったと本人が確認できる時間だけを勤務にします。私用外出が休憩か不明な場合は空白のまま部分申告とし、推測で埋めません。既存の提供記録を変更する操作ではありません。</Typography>
-  <AppTextField select label="申告の種類" value={kind} onChange={e=>{setKind(e.target.value==='no-work'?'no-work':'work');setComplete(false);}}>
+  <AppTextField select label="申告の種類" value={kind} onChange={e=>{setSplitRow(null);setKind(e.target.value==='no-work'?'no-work':'work');setComplete(false);}}>
    <MenuItem value="work">勤務・休憩の区間を申告</MenuItem><MenuItem value="no-work">勤務なしと明示して申告</MenuItem>
   </AppTextField>
   {kind==='work'&&<>
    {source.intervals.length>0&&rows.some(row=>acceptsReference(row.key))&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
    {rows.map((r,i)=>{
     const gap=draftGap(ordered,i);
+    const canSplitGap=gap&&ordered&&ordered[i+1].startSecond-ordered[i].endSecond>1;
     const error=attempt?errors[i]:undefined;
     return <SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
     <Typography component="legend" variant="subtitle1">区間 {i+1}</Typography>
@@ -378,6 +417,8 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
        kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
+     {ordered&&rows.length<maxVisitDutyIntervals&&ordered[i].endSecond-ordered[i].startSecond>1&&
+      <AppButton type="button" variant="text" aria-label={`区間 ${i+1} を分割`} onClick={()=>setSplitRow(r)}>この区間を分割</AppButton>}
      {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>removeRow(i)}>この区間を削除</AppButton>}
      {i===0&&canPrepend&&<AppTextField select value="" label="先頭に区間を追加（任意）"
        helperText="区間 1 より前の準備や移動などを追加する場合は、実際の分類を選び、開始・終了を入力してください。"
@@ -385,12 +426,14 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
        {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
      </AppTextField>}
      {gap&&<AppTextField select value="" label={`区間 ${i+1} の後に追加（任意）`}
-       helperText={`${gap.from}〜${gap.until} の実際の区分を選んでください。${gapGuidance}不明なら選ばずに残してください。`}
+       helperText={`${gap.from}〜${gap.until} の実際の区分を選んでください。${canSplitGap?gapGuidance:''}不明なら選ばずに残してください。`}
        onChange={e=>insertAt(i+1,e.target.value)}>
        {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
      </AppTextField>}
     </Stack></Box></SectionCard>;
    })}
+   {ordered?.[splitIndex]&&<SplitIntervalDialog index={splitIndex} interval={ordered[splitIndex]}
+    onClose={()=>setSplitRow(null)} onSplit={splitInterval}/>}
    <AppButton type="button" variant="outlined" disabled={rows.length>=maxVisitDutyIntervals} onClick={()=>{
     const key=next.current++;editRows(r=>r.length<maxVisitDutyIntervals?[...r,{...blank,key}]:r);
     setFocusTarget({key});

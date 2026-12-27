@@ -47,7 +47,7 @@ export const ManualGap:Story={
    await userEvent.click(canvas.getByRole('combobox',{name:`区間 ${row} の参考時刻を転記（任意）`}));
    await userEvent.click(popup.getByRole('option',{name:new RegExp('^参考 '+reference+'：')}));
   }
-  await expect(canvas.getByText(/残りを追加できます/)).toBeVisible();
+  await expect(canvas.getByText(/追加した区間は「この区間を分割」で分けられます/)).toBeVisible();
   await userEvent.click(canvas.getByRole('combobox',{name:'区間 1 の後に追加（任意）'}));
   await userEvent.click(popup.getByRole('option',{name:'業務としての移動'}));
   await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('10:00:02');
@@ -143,5 +143,27 @@ export const LongDeclarationReceipt:Story={
   const link=canvas.getByRole('link',{name:'現在の状態を確認する'});
   await expect(link).toHaveFocus();
   await expect(link).toHaveAttribute('href','/app/attendance-v2/me/visit-duty?date=2026-06-10');
+ },
+};
+
+export const SplitInterval:Story={
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),body=within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole('combobox',{name:/区間 1 の参考時刻を転記/}));
+  await userEvent.click(body.getByRole('option',{name:/^参考 1：/}));
+  const complete=canvas.getByRole('checkbox',{name:/全区間を本人が確認/});
+  await userEvent.click(complete);
+  await userEvent.click(canvas.getByRole('button',{name:'区間 1 を分割'}));
+  const dialog=within(await body.findByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText(/^分割時刻/),{target:{value:'09:20:01'}});
+  await expect(dialog.getByRole('button',{name:'分割を適用'})).toBeDisabled();
+  await userEvent.click(dialog.getByRole('combobox',{name:/後半の分類/}));
+  await userEvent.click(await body.findByRole('option',{name:'業務上の待機'}));
+  await userEvent.click(dialog.getByRole('button',{name:'分割を適用'}));
+  await expect(canvas.getByLabelText(/^区間 1 終了/)).toHaveValue('09:20:01');
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveFocus();
+  await expect(canvas.getByLabelText(/^区間 2 終了/)).toHaveValue('10:00:02');
+  await expect(complete).not.toBeChecked();
+  await expect(args.submit).not.toHaveBeenCalled();
  },
 };

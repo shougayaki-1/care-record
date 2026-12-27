@@ -194,7 +194,7 @@ describe('manual gap classification in a visit duty draft',()=>{
   });
   render(<OwnVisitDutyPanel view={{...view,current:{...current,intervals}}} submit={submit}/>);
   expect(screen.getAllByText(/追加できるのはあと1区間です。.*2区間分の空きが必要です/)).toHaveLength(2);
-  expect(screen.queryByText(/残りを追加できます/)).toBeNull();
+  expect(screen.queryByText(/追加した区間は「この区間を分割」で分けられます/)).toBeNull();
   // Keep accessible-name and label resolution local to the requested row.
   const row=(n:number)=>within(screen.getByText('区間 '+n,{selector:'legend'}).closest('fieldset')!);
   const clock=(n:number,side:string)=>(row(n).getByLabelText(new RegExp('^区間 '+n+' '+side)) as HTMLInputElement).value;
@@ -524,5 +524,73 @@ describe('returned declaration preview',()=>{
   expect(dialog.getByText('区間申告から勤務なしに変更')).toBeTruthy();
   expect(dialog.getAllByText(/今回の申告から除外/)).toHaveLength(2);
   expect(dialog.queryByText(/変更なし/)).toBeNull();
+ });
+});
+
+describe('explicit interval split',()=>{
+ function openSplit(){
+  fireEvent.click(screen.getByRole('button',{name:'区間 1 を分割'}));
+  return within(screen.getByRole('dialog'));
+ }
+ it('requires an interior second and an explicit category, keeps the old edges and submits the exact revision',async()=>{
+  const submit=vi.fn().mockResolvedValue('submitted');
+  render(<OwnVisitDutyPanel view={{...view,current:{...current,status:'returned',reviewReason:'classification-unclear'}}} submit={submit}/>);
+  const complete=screen.getByRole('checkbox',{name:/全区間を本人が確認/}) as HTMLInputElement;
+  fireEvent.click(complete);
+  const dialog=openSplit();
+  const apply=dialog.getByRole('button',{name:'分割を適用'}) as HTMLButtonElement;
+  const change=(value:string)=>fireEvent.change(dialog.getByLabelText(/^分割時刻/),{target:{value}});
+  change('09:00:02');
+  expect(apply.disabled).toBe(true);
+  fireEvent.mouseDown(dialog.getByRole('combobox',{name:/後半の分類/}));
+  fireEvent.click(screen.getByRole('option',{name:'業務上の待機'}));
+  for(const invalid of ['','08:59:59','09:00:01','10:00:02','10:01:00']){
+   change(invalid);
+   expect(apply.disabled).toBe(true);
+  }
+  change('09:00:02');
+  fireEvent.click(apply);
+  expect(complete.checked).toBe(false);
+  expect(document.activeElement).toBe(time(2,'開始'));
+  expect(screen.queryByRole('button',{name:'区間 1 を分割'})).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  const check=within(screen.getByRole('dialog'));
+  expect(check.getByText('変更前：提供サービス：09:00:01〜10:00:02')).toBeTruthy();
+  expect(check.getByText('業務上の待機：09:00:02〜10:00:02')).toBeTruthy();
+  fireEvent.click(check.getByRole('checkbox',{name:/表示内容を確認/}));
+  fireEvent.click(check.getByRole('button',{name:'未確認として提出する'}));
+  expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
+  expect(submit).toHaveBeenCalledExactlyOnceWith({requestId:expect.any(String),kind:'work',complete:false,intervals:[
+   {...current.intervals[0],endSecond:32402},{kind:'work',category:'waiting',startSecond:32402,endSecond:36002},
+  ]});
+ });
+ it('discards the pending split if the underlying draft changes, and cancel never changes a row',()=>{
+  render(<OwnVisitDutyPanel view={{...view,current}} submit={vi.fn()}/>);
+  const end=time(1,'終了');
+  const dialog=openSplit();
+  fireEvent.change(dialog.getByLabelText(/^分割時刻/),{target:{value:'09:30:00'}});
+  fireEvent.change(end,{target:{value:'09:15:00'}});
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const fresh=openSplit();
+  expect((fresh.getByLabelText(/^分割時刻/) as HTMLInputElement).value).toBe('');
+  fireEvent.click(fresh.getByRole('button',{name:'キャンセル'}));
+  expect(end.value).toBe('09:15:00');
+  expect(screen.queryByLabelText(/^区間 2 開始/)).toBeNull();
+ });
+ it('allows the last split up to 32, preserving an explicit midnight and a selected break',()=>{
+  const intervals=Array.from({length:31},(_,i)=>({...current.intervals[0],startSecond:86400-310+i*10,endSecond:86400-300+i*10}));
+  render(<OwnVisitDutyPanel view={{...view,current:{...current,intervals}}} submit={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'区間 31 を分割'}));
+  const dialog=within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText(/^分割時刻/),{target:{value:'23:59:59'}});
+  fireEvent.mouseDown(dialog.getByRole('combobox',{name:/後半の分類/}));
+  fireEvent.click(screen.getByRole('option',{name:/^休憩/}));
+  fireEvent.click(dialog.getByRole('button',{name:'分割を適用'}));
+  const row=within(screen.getByText('区間 32',{selector:'legend'}).closest('fieldset')!);
+  expect((row.getByLabelText(/^区間 32 開始/) as HTMLInputElement).value).toBe('23:59:59');
+  expect(row.getByRole('combobox',{name:'区間 32 の分類'}).textContent).toContain('休憩');
+  expect((row.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByText('この区間を分割',{selector:'button'})).toBeNull();
  });
 });
