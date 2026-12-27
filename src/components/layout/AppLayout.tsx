@@ -202,10 +202,17 @@ const TopAppBar = React.memo(function TopAppBar({
     if (!recordGuard?.shouldBlock(resume)) resume();
   };
 
-  const handleLogout = useCallback(async () => {
+  // Preview the risk in the menu, without delaying logout or touching
+  // timeout, session revocation or recovery. Recheck if work began after open.
+  const [logoutWarning, setLogoutWarning] = useState(false);
+  const handleLogout = () => {
+    if (!logoutWarning && recordGuard?.hasPendingRecord()) {
+      setLogoutWarning(true);
+      return;
+    }
     setAccountAnchor(null);
-    await logoutAndRedirect();
-  }, []);
+    void logoutAndRedirect();
+  };
 
   const handleNotificationsClose = useCallback(() => setNotifAnchor(null), []);
 
@@ -305,7 +312,10 @@ const TopAppBar = React.memo(function TopAppBar({
 
         {/* アカウントメニュー */}
         <Tooltip title="アカウント">
-          <IconButton onClick={(e) => setAccountAnchor(e.currentTarget)} sx={{ ml: 0.5 }}>
+          <IconButton onClick={(e) => {
+            setLogoutWarning(recordGuard?.hasPendingRecord() ?? false);
+            setAccountAnchor(e.currentTarget);
+          }} sx={{ ml: 0.5 }}>
             <Avatar src={avatarUrl} sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: '0.85rem' }}>
               {userName ? userName.slice(0, 1) : 'U'}
             </Avatar>
@@ -336,9 +346,17 @@ const TopAppBar = React.memo(function TopAppBar({
             <ListItemIcon><KeyIcon fontSize="small" /></ListItemIcon>
             <ListItemText primary="AIアプリとの接続" />
           </MenuItem>
-          <MenuItem onClick={handleLogout}>
+          {logoutWarning && <MenuItem onClick={() => setAccountAnchor(null)}>
+            <ListItemText primary="入力画面に戻る" />
+          </MenuItem>}
+          <MenuItem onClick={handleLogout} aria-label={logoutWarning ? 'このままログアウト' : undefined}
+            aria-describedby={logoutWarning ? 'manual-logout-warning' : undefined}
+            sx={logoutWarning ? { maxWidth: 320, whiteSpace: 'normal' } : undefined}>
             <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
-            <ListItemText primary="ログアウト" />
+            <ListItemText primary={logoutWarning ? 'このままログアウト' : 'ログアウト'}
+              secondary={logoutWarning && <span role="status" id="manual-logout-warning">
+                未保存の入力や処理中の作業があります。ログアウトすると入力内容が失われることがあります。
+              </span>} />
           </MenuItem>
         </Menu>
       </Toolbar>

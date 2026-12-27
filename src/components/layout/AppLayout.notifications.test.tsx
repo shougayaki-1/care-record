@@ -64,6 +64,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 import AppLayout from './AppLayout';
+import { logoutAndRedirect } from '@/utils/clientLogout';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -359,6 +360,47 @@ describe('workspace menu while editing', () => {
     fireEvent.click(screen.getByRole('button', { name: current.name }));
     fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(name + '$') }));
   }
+  async function openAccount() {
+    fireEvent.click(screen.getByRole('button', { name: 'アカウント' }));
+    return screen.findByRole('menu');
+  }
+  it('keeps manual logout immediate without a pending edit', async () => {
+    render(application());
+    await openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ログアウト' }));
+    expect(logoutAndRedirect).toHaveBeenCalledTimes(1);
+  });
+  it('warns in the menu and allows returning to input without terminating the session', async () => {
+    render(view());
+    await openAccount();
+    expect(screen.getByText(/未保存の入力や処理中の作業/)).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'ログアウト' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: '入力画面に戻る' }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(logoutAndRedirect).not.toHaveBeenCalled();
+    expect(guard).not.toHaveBeenCalled();
+  });
+  it('still allows explicit logout in one selection without invoking a record action', async () => {
+    render(view());
+    await openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'このままログアウト' }));
+    expect(logoutAndRedirect).toHaveBeenCalledTimes(1);
+    expect(guard).not.toHaveBeenCalled();
+  });
+  it('rechecks work started after the menu opened before allowing logout', async () => {
+    let pending = false;
+    function Editor() {
+      const menu = useContext(RecordMenuGuardContext);
+      useLayoutEffect(() => menu?.register(guard, () => pending), [menu]);
+      return null;
+    }
+    render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><Editor /></AppLayout></ThemeProvider>);
+    await openAccount();
+    pending = true;
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ログアウト' }));
+    expect(logoutAndRedirect).not.toHaveBeenCalled();
+    expect(screen.getByRole('menuitem', { name: 'このままログアウト' })).toBeTruthy();
+  });
   it('keeps an unfinished record mounted on same-workspace selection', async () => {
     render(view());
     await select(current.name);
