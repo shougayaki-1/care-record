@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { ShiftCalendarViewer } from '@/components/shifts/ShiftCalendarViewer';
 import type { ShiftFormModal } from '@/components/shifts/ShiftFormModal';
+import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
 import type { ShiftListItem } from '@/features/shifts/types';
 import type { useShiftData } from '@/hooks/useShiftData';
 
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
   countStatus: 'success' as 'loading' | 'success' | 'error',
   count: 0 as number | null,
   fetchCount: vi.fn(),
+  shiftRead: 'ready' as 'loading' | 'failed' | 'ready',
   params: new URLSearchParams(), gotoDate: vi.fn(), push: vi.fn(), replace: vi.fn(),
   rows: [] as ShiftListItem[],
   view: 'all', create: 'all', edit: 'all', delete: 'all',
@@ -27,7 +29,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/dynamic', () => ({
   default: (loader: () => unknown) => {
     if (String(loader).includes('ShiftCalendarViewer')) return (props: ComponentProps<typeof ShiftCalendarViewer>) => { state.calendar = props;
-      if (props.calendarRef) Object.assign(props.calendarRef, { current: { getApi: () => ({ gotoDate: state.gotoDate }) } });
+      if (props.calendarRef) Object.assign(props.calendarRef, { current: { getApi: () => ({ gotoDate: state.gotoDate, getDate: () => new Date(2026, 9, 1) }) } });
       return null; };
     if (String(loader).includes('ShiftFormModal')) return (props: ComponentProps<typeof ShiftFormModal>) => { state.form = props; return null; };
     return () => null;
@@ -38,7 +40,7 @@ vi.mock('next/navigation', () => {
   return { useRouter: () => router, useSearchParams: () => state.params };
 });
 vi.mock('@/context/WorkspaceContext', () => {
-  const currentOrg = { id: 'org-1', effectivePermissions: { shifts: { get view() { return state.view; }, get edit() { return state.edit; }, get create() { return state.create; }, get delete() { return state.delete; } }, management: {} } };
+  const currentOrg = { id: 'org-1', effectivePermissions: { shifts: { get view() { return state.view; }, get edit() { return state.edit; }, get create() { return state.create; }, get delete() { return state.delete; } }, management: { organization: true } } };
   return { useWorkspace: () => ({ currentOrg, userId: 'user-1', loading: false }) };
 });
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
@@ -54,7 +56,9 @@ vi.mock('@/app/actions/shift', () => ({
 vi.mock('@/hooks/useShiftData', () => ({
   useShiftData: (options: Parameters<typeof useShiftData>[0]) => { state.dataOptions = options; return ({
     rawShifts: state.rows, patterns: [], events: [], clients: [], staffs: [], currentStaffId: null,
-    initialLoading: false, isFetching: false, unsyncedCount: state.count, masterDataStatus: state.masterStatus, unsyncedCountStatus: state.countStatus, fetchUnsyncedCount: state.fetchCount, setUnsyncedCount: vi.fn(),
+    initialLoading: false, isFetching: state.shiftRead === 'loading',
+    shiftListFailure: state.shiftRead === 'failed' ? { cause: new Error('read failed') } : null,
+    unsyncedCount: state.count, masterDataStatus: state.masterStatus, unsyncedCountStatus: state.countStatus, fetchUnsyncedCount: state.fetchCount, setUnsyncedCount: vi.fn(),
     fetchData: state.fetch, fetchMasterData: state.fetchMaster,
   }); },
 }));
@@ -71,6 +75,7 @@ import ShiftManagePage from './page';
 beforeEach(async () => {
   vi.clearAllMocks();
   state.params = new URLSearchParams(); state.rows = [];
+  state.shiftRead = 'ready';
   state.view = 'all'; state.create = 'all'; state.edit = 'all'; state.delete = 'all';
   state.masterStatus = 'success'; state.countStatus = 'success'; state.count = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -171,8 +176,9 @@ const shift: ShiftListItem = { id: 'shift-deep', organization_id: 'org-1', clien
   cancel_reason: null, clients: { id: 'client-1', name: '利用者' }, shift_staffs: [], report_statuses: [] };
 
 it('navigates the start deep link, opens shiftId when fetched and handles it only once', async () => {
-  cleanup(); state.params = new URLSearchParams('shiftId=shift-deep&start=2026-12-05&month=2026-12');
+  cleanup(); state.params = new URLSearchParams('shiftId=shift-deep&start=2026-12-05&month=2026-12&shiftTab=patterns&calendarMonth=2026-09');
   const view = render(<ShiftManagePage />); await act(async () => {});
+  expect(state.calendar!.initialDate).toBeUndefined();
   expect(state.gotoDate).toHaveBeenCalledWith(new Date('2026-12-05'));
   expect(state.form!.open).toBe(false);
   state.rows = [shift];
@@ -209,10 +215,40 @@ it('connects staff and client filter selections to fetching and preserves PDF ac
   fireEvent.click(screen.getByRole('button', { name: '表示中の形式でPDF出力' })); await act(async () => {});
   expect(state.pdf).toHaveBeenCalledWith(expect.objectContaining({ activeTab: 'byClient', selectedClientId: 'all' }));
 });
+it('blocks both PDFs until the restored staff calendar finishes a successful read', async () => {
+  cleanup();
+  state.params = new URLSearchParams('shiftTab=byStaff&calendarMonth=2026-10');
+  state.rows = [shift];
+  state.shiftRead = 'loading';
+  const { rerender } = render(<ShiftManagePage />);
+  const buttons = () => ['全体マトリックスPDF', '表示中の形式でPDF出力']
+    .map(name => screen.getByRole('button', { name }));
+  for (const status of ['loading', 'failed'] as const) {
+    state.shiftRead = status;
+    rerender(<ShiftManagePage />);
+    for (const button of buttons()) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(state.matrix).not.toHaveBeenCalled();
+    expect(state.pdf).not.toHaveBeenCalled();
+  }
+  state.shiftRead = 'ready';
+  state.rows = [];
+  rerender(<ShiftManagePage />);
+  for (const button of buttons()) {
+    expect(button.hasAttribute('disabled')).toBe(false);
+    await act(async () => { fireEvent.click(button); });
+  }
+  expect(state.matrix).toHaveBeenCalledWith(expect.objectContaining({ rawShifts: [] }));
+  expect(state.pdf).toHaveBeenCalledOnce();
+});
 it('maintains permission-based edit and delete routes while redirecting restricted viewers', async () => {
+  state.params = new URLSearchParams('shiftTab=byStaff&month=2026-03');
   state.view = 'assigned'; state.create = 'none'; state.edit = 'none'; state.delete = 'none';
   cleanup(); render(<ShiftManagePage />); await act(async () => {});
   expect(state.replace).toHaveBeenCalledWith('/app/shifts/my');
+  expect(state.fetch).not.toHaveBeenCalled();
   expect(screen.queryByRole('tab', { name: '全体カレンダー' })).toBeNull();
   expect(screen.queryByRole('button', { name: '単発シフトを追加' })).toBeNull();
   expect(state.calendar!.editable).toBe(false); expect(state.calendar!.selectable).toBe(false);
@@ -230,4 +266,59 @@ it('keeps the open modal after save and delete rejection', async () => {
   expect(state.form!.open).toBe(true); expect(state.form!.initialData?.id).toBe(shift.id);
   await act(async () => { await expect(state.form!.onDelete!(shift.id)).rejects.toThrow(); });
   expect(state.form!.open).toBe(true); expect(state.form!.initialData?.id).toBe(shift.id);
+});
+
+
+it('keeps the shift and segment for entry and only attaches the allowed display context', async () => {
+  cleanup();
+  state.params = new URLSearchParams('month=2027-02&shiftTab=byClient&staffId=staff-secret&returnTo=https://example.invalid');
+  await act(async () => { render(<ShiftManagePage />); });
+  act(() => state.form!.onCreateRecord!({ id: 'shift-a', client_id: 'client-a' } as ShiftListItem, 'segment-a'));
+  const entry = new URL(state.push.mock.calls[0][0], 'https://example.test');
+  expect(entry.pathname).toBe('/app/record/client-a');
+  expect(Object.fromEntries(entry.searchParams)).toEqual({
+    shiftId: 'shift-a', segmentId: 'segment-a', draftKey: expect.any(String),
+    shiftTab: 'byClient', month: '2027-02', calendarMonth: '2026-10',
+  });
+});
+
+it('returns from the rules page to the staff calendar without copying person identifiers', async () => {
+  cleanup();
+  state.params = new URLSearchParams('month=2027-02&clientId=client-secret&staffId=staff-secret');
+  await act(async () => { render(<ShiftManagePage />); });
+  fireEvent.click(screen.getByRole('tab', { name: 'スタッフ別' }));
+  await act(async () => {});
+  fireEvent.click(screen.getByRole('button', { name: '勤務・記録ルール' }));
+  expect(state.push).toHaveBeenCalledWith('/app/settings?tab=rules&shiftTab=byStaff&month=2027-02&calendarMonth=2026-10');
+  const settings = new URL(state.push.mock.calls[0][0], 'https://example.test');
+  cleanup();
+  state.params = new URLSearchParams(shiftReturnQuery(settings.searchParams));
+  await act(async () => { render(<ShiftManagePage />); });
+  expect(state.dataOptions!.activeTab).toBe('byStaff');
+  expect(state.dataOptions!.selectedStaffId).toBe('all');
+  expect(state.calendar!.initialDate).toBe('2026-10-01');
+  const range = { start: new Date(2026, 8, 27), end: new Date(2026, 10, 8) };
+  await act(async () => { state.calendar!.onDatesSet!(range as never); });
+  expect(state.fetch).toHaveBeenLastCalledWith(true, range);
+  fireEvent.click(screen.getByRole('tab', { name: '基本パターン(ひな形)' }));
+  await act(async () => {});
+  expect(screen.getByDisplayValue('2027-02')).toBeDefined();
+});
+
+it('opens the pattern tab at the validated generation month', async () => {
+  cleanup();
+  state.params = new URLSearchParams('shiftTab=patterns&month=2027-01');
+  await act(async () => { render(<ShiftManagePage />); });
+  expect(state.dataOptions!.activeTab).toBe('patterns');
+  expect(screen.getByDisplayValue('2027-01')).toBeDefined();
+  expect(state.form!.open).toBe(false);
+});
+
+it('rejects ambiguous or unknown origins and strips untrusted return parameters', () => {
+  for (const value of ['shiftTab=//example.test', 'shiftTab=myShift', 'shiftTab=patterns&shiftTab=byClient', 'tab=rules']) {
+    expect(shiftReturnQuery(new URLSearchParams(value))).toBeUndefined();
+  }
+  expect(shiftReturnQuery(new URLSearchParams(
+    'shiftTab=byClient&month=2026-13&calendarMonth=2026-12&calendarMonth=2027-01&returnTo=https://example.test&clientId=secret',
+  ))).toBe('shiftTab=byClient');
 });

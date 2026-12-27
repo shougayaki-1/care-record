@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
+import { useContext, useLayoutEffect } from 'react';
+import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
@@ -14,6 +16,8 @@ const state = vi.hoisted(() => ({
   workspace: null as Workspace | null,
   userId: 'notification-receiver' as string | null,
   unread: 2,
+  orgList: [] as Workspace[],
+  switchOrg: vi.fn(),
   pendingSelection: false,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
@@ -29,7 +33,7 @@ const state = vi.hoisted(() => ({
   removeChannel: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ orgList: [], currentOrg: state.workspace, switchOrg: vi.fn(), userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
+  useWorkspace: () => ({ orgList: state.orgList, currentOrg: state.workspace, switchOrg: state.switchOrg, userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -62,12 +66,14 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 import AppLayout from './AppLayout';
+import { logoutAndRedirect } from '@/utils/clientLogout';
 
 beforeEach(() => {
   vi.resetAllMocks();
   state.pathname = '/app';
   state.query = '';
   state.workspace = null;
+  state.orgList = [];
   state.userId = 'notification-receiver';
   state.unread = 2;
   state.pendingSelection = false;
@@ -335,6 +341,95 @@ describe('notification bell count refresh', () => {
     expect(state.removeChannel).toHaveBeenCalledOnce();
     act(() => state.listener?.());
     expect(state.from.mock.calls).toHaveLength(calls);
+  });
+});
+
+describe('workspace menu while editing', () => {
+  const current = { id: 'org-a', name: '合成事業所A', role: 'member', effectivePermissions: EMPTY_PERMISSIONS } satisfies Workspace;
+  const other = { ...current, id: 'org-b', name: '合成事業所B' };
+  const guard = vi.fn();
+  function PendingRecord() {
+    const menu = useContext(RecordMenuGuardContext);
+    useLayoutEffect(() => menu?.register(guard, () => true), [menu]);
+    return null;
+  }
+  beforeEach(() => {
+    state.workspace = current;
+    state.orgList = [current, other];
+    guard.mockReturnValue(true);
+  });
+  const view = () => <ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><PendingRecord /></AppLayout></ThemeProvider>;
+  async function select(name: string) {
+    fireEvent.click(screen.getByRole('button', { name: current.name }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(name + '$') }));
+  }
+  async function openAccount() {
+    fireEvent.click(screen.getByRole('button', { name: 'アカウント' }));
+    return screen.findByRole('menu');
+  }
+  it('keeps manual logout immediate without a pending edit', async () => {
+    render(application());
+    await openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ログアウト' }));
+    expect(logoutAndRedirect).toHaveBeenCalledTimes(1);
+  });
+  it('warns in the menu and allows returning to input without terminating the session', async () => {
+    render(view());
+    await openAccount();
+    expect(screen.getByText(/未保存の入力や処理中の作業/)).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'ログアウト' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: '入力画面に戻る' }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(logoutAndRedirect).not.toHaveBeenCalled();
+    expect(guard).not.toHaveBeenCalled();
+  });
+  it('still allows explicit logout in one selection without invoking a record action', async () => {
+    render(view());
+    await openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'このままログアウト' }));
+    expect(logoutAndRedirect).toHaveBeenCalledTimes(1);
+    expect(guard).not.toHaveBeenCalled();
+  });
+  it('rechecks work started after the menu opened before allowing logout', async () => {
+    let pending = false;
+    function Editor() {
+      const menu = useContext(RecordMenuGuardContext);
+      useLayoutEffect(() => menu?.register(guard, () => pending), [menu]);
+      return null;
+    }
+    render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><Editor /></AppLayout></ThemeProvider>);
+    await openAccount();
+    pending = true;
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ログアウト' }));
+    expect(logoutAndRedirect).not.toHaveBeenCalled();
+    expect(screen.getByRole('menuitem', { name: 'このままログアウト' })).toBeTruthy();
+  });
+  it('keeps an unfinished record mounted on same-workspace selection', async () => {
+    render(view());
+    await select(current.name);
+    expect(guard).not.toHaveBeenCalled();
+    expect(state.switchOrg).not.toHaveBeenCalled();
+  });
+  it('runs the selected switch only on explicit continuation', async () => {
+    render(view());
+    await select(other.name);
+    expect(state.switchOrg).not.toHaveBeenCalled();
+    expect(guard).toHaveBeenCalledOnce();
+    act(() => guard.mock.calls[0][0]());
+    expect(state.switchOrg).toHaveBeenCalledExactlyOnceWith(other.id);
+  });
+  it('does not resume a switch after the target leaves the authorized list', async () => {
+    const { rerender } = render(view());
+    await select(other.name);
+    state.orgList = [current];
+    rerender(view());
+    act(() => guard.mock.calls[0][0]());
+    expect(state.switchOrg).not.toHaveBeenCalled();
+  });
+  it.each([current, other])('allows unguarded selection and revalidation of $name', async org => {
+    render(application());
+    await select(org.name);
+    expect(state.switchOrg).toHaveBeenCalledExactlyOnceWith(org.id);
   });
 });
 

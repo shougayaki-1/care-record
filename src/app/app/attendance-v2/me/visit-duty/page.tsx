@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { visitDutyEnabled,visitDutyReader } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
+import { AttendanceMenuBoundary } from '@/features/attendance-v2/AttendanceMenuBoundary';
 import { OwnVisitDutyPanel } from '@/features/attendance-v2/visit-duty/VisitDutyPanels';
 import type { VisitDutySubmitCommand } from '@/features/attendance-v2/visit-duty/visitDutyContract';
 export const dynamic='force-dynamic';
@@ -18,5 +19,7 @@ export default async function OwnVisitDutyPage({searchParams}:Readonly<{searchPa
   return visitDutyReader.submit(pin,command);
  }
  // Never reuse a locally edited old scope during a fresh authenticated read.
- return <OwnVisitDutyPanel key={randomUUID()} view={admitted.view} submit={pin?submit:undefined}/>;
+ return <AttendanceMenuBoundary key={randomUUID()} subject="訪問勤務">
+  <OwnVisitDutyPanel view={admitted.view} submit={pin?submit:undefined}/>
+ </AttendanceMenuBoundary>;
 }

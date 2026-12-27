@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AppButton, AppTextField, DateTimeField, PageSection } from '@/components/ui';
+import { AttendanceMenuBoundary, useAttendanceMenu } from '../AttendanceMenuBoundary';
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Stack, Typography } from '@/components/ui/mui';
 import {
   checkExternalWorkIntervals, clockSecond, formatExternalWorkClock, prepareExternalWorkInput,
@@ -223,6 +224,14 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
   ].join(''):'');
   const firstInvalid=kind==='intervals'?spans.indexOf(null):-1;
   function patch(key:number,value:Partial<Row>){setRows(old=>old.map(row=>row.key===key?{...row,...value}:row));setAttest(false);}
+  const menuBaseline=initial.length?initial:[blank];
+  useAttendanceMenu(!!action&&editing&&!result&&(
+    attest||kind!==(current?.kind??'intervals')||reason!==(current?'time':'initial')||
+    rows.length!==menuBaseline.length||rows.some((row,index)=>{
+      const prior=menuBaseline[index];
+      return row.from!==prior.from||row.until!==prior.until||row.contractOrder!==prior.contractOrder||row.scheduledStatus!==prior.scheduledStatus;
+    })
+  ),result==='sending');
   if(result)return <Outcome state={result} href={href}/>;
   if(!action)return <>{children}<Alert severity="info">現在は申告内容の閲覧のみ可能です。</Alert></>;
   if(!editing)return <>{children}<AppButton variant="outlined" onClick={()=>setEditing(true)}>訂正版を作成する</AppButton></>;
@@ -316,6 +325,7 @@ export function ExternalWorkReviewerForm({data,date,workerLabel,href,action}:Rea
   useDaySubmission(result==='sending');
   useExternalWorkExitWarning(result==='sending'||(result===null&&(checked||reason!=='details-incomplete')));
   const valid=checkExternalWorkIntervals(data.kind,data.intervals);
+  useAttendanceMenu(!result&&(checked||reason!=='details-incomplete'),result==='sending');
   async function send(outcome:'confirmed'|'returned'){
     if(attempted.current||(!checked&&outcome==='confirmed')||(!valid?.complete&&outcome==='confirmed'))return;
     attempted.current=true;setResult('sending');
@@ -354,11 +364,11 @@ export function ExternalWorkDateSelector({date,path,children}:Readonly<{date:str
       <AppButton variant="outlined" intent="secondary" onClick={()=>setRequested(date)}>{date} の操作に戻る</AppButton>
     </Stack>}
     {/* Keep a pending attempt mounted and locked while a different day is being selected. */}
-    <div hidden={changing}>
+    <AttendanceMenuBoundary subject="外部勤務"><div hidden={changing}>
       <Stack spacing={2}>
         <Typography>表示中の勤務日（日本時間）：<time dateTime={date}>{date}</time></Typography>
         <DaySubmissions.Provider value={setSubmissions}>{children}</DaySubmissions.Provider>
       </Stack>
-    </div>
+    </div></AttendanceMenuBoundary>
   </>;
 }

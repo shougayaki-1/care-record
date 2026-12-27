@@ -61,7 +61,7 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                                 <AppButton variant="outlined" intent="secondary" href={driveUrl} target="_blank" rel="noreferrer" startIcon={<LinkIcon />}>
                                     フォルダを開く
                                 </AppButton>
-                                <AppButton variant="text" intent="danger" startIcon={<LinkOffIcon />} onClick={handleDisconnectDrive}>
+                                <AppButton variant="text" intent="danger" startIcon={<LinkOffIcon />} onClick={handleDisconnectDrive} disabled={connecting}>
                                     連携を解除
                                 </AppButton>
                                 <AppButton variant="text" intent="warning" onClick={handleConnectDrive} disabled={connecting}>

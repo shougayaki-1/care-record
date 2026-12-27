@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useMemo, useState, type RefObject } from 'react';
+import { useContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { RecordMenuGuardContext, type RecordMenuGuard, type RecordMenuTarget } from '@/context/RecordMenuGuard';
 import { useRouter } from 'next/navigation';
 import { saveReport as saveReportAction, softDeleteReports, transitionReports } from '@/app/actions/reports';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -12,11 +13,17 @@ import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { readTransitionReceipt, transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { hasRecordListPredecessor } from './recordSwitchHistory';
 import { monthPartPath, reportMonthPart } from './recordMonthPart';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
 import type { RecordFormState, RecordUiState, ReportStatus, TravelExpense } from './types';
 
 type RecordActionsOptions = {
+  recordScopeKey: string;
+  autosaveAcknowledged: boolean;
+  formVisible: boolean;
+  shiftReturnPath?: string;
+  onNewDraftSaved?: (reportId: string) => void;
   currentOrg: Workspace | null;
   userId?: string | null;
   clientId: string;
@@ -42,11 +49,25 @@ type RecordActionsOptions = {
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
+  recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved,
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
   const router = useRouter();
+  const menuTarget = useRef<RecordMenuTarget | null>(null);
   const confirm = useConfirm();
+  // A permission refresh can remove the return path during a confirmation or write.
+  const currentShiftPath = useRef(shiftReturnPath);
+  const reportsAllowed = currentOrg?.effectivePermissions?.management?.reports === true;
+  const currentReportsAllowed = useRef(reportsAllowed);
+  useLayoutEffect(() => {
+    currentReportsAllowed.current = reportsAllowed;
+    return () => { currentReportsAllowed.current = false; };
+  }, [reportsAllowed]);
+  useLayoutEffect(() => {
+    currentShiftPath.current = shiftReturnPath;
+    return () => { currentShiftPath.current = undefined; };
+  }, [shiftReturnPath]);
   const { showToast } = useToast();
   const [invalidSubmission, setInvalidSubmission] = useState(0);
   const { run, isRunning, attemptKey, finishAttempt } = actions;
@@ -55,6 +76,17 @@ export function useRecordActions({
     answers, unresolvedHelperNames, actualStaffs, actualServiceTypeId, startDateTime, endDateTime,
     serviceTime, travelTime, travelExpenses, hasAiDraftSource, selectableStaffs, template, isSpanningMonth, selectedPart, originalShiftTimes,
   } = form;
+
+  const returnToRecords = useCallback(() => {
+    const reports = currentReportsAllowed.current;
+    if (reports && currentOrg && currentReportId && userId) {
+      const scope = { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey };
+      const origin = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope);
+      if (origin) { router.replace(origin); return; }
+    }
+    if (hasRecordListPredecessor(clientId, draftKey, reports)) { router.back(); return; }
+    router.replace(!currentReportId ? '/app/record' : reports ? '/app/reports' : '/app/history');
+  }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
 
   const handleDeleteReport = useCallback(async () => {
     if (externalPending.current) return;
@@ -66,8 +98,8 @@ export function useRecordActions({
       confirm: () => confirm({ title: '記録の削除', message: '本当に削除しますか？', confirmText: '削除する', confirmColor: 'error' }),
       successMessage: '削除しました', errorMessage: '削除に失敗しました。もう一度操作してください。',
     });
-    if (outcome.ok) router.back();
-  }, [confirm, currentOrg, currentReportId, currentStatus, router, run, showToast, externalPending]);
+    if (outcome.ok) returnToRecords();
+  }, [confirm, currentOrg, currentReportId, currentStatus, returnToRecords, run, showToast, externalPending]);
 
   const getTravelExpense = useCallback((staffId: string): TravelExpense => {
     const configured = travelExpenses[staffId];
@@ -113,6 +145,7 @@ export function useRecordActions({
   const saveReport = useCallback(async (status: ReportStatus, skipValidation: boolean, feedback: { message: string; confirm?: () => Promise<boolean>; leaving?: boolean }) => {
     if (externalPending.current) return false;
     let savedUrl: string | null = null;
+    let createdDraftId: string | null = null;
     const outcome = await run(async (isCurrent) => {
       const finalData = {
         ...answers,
@@ -154,7 +187,7 @@ export function useRecordActions({
       // On exit the caller owns the only navigation. Reopening the saved
       // portion here would race the close dialog's back or the list push.
       const monthShift = isSpanningMonth && originalShiftTimes && !segmentId && !selectedSegmentId ? shiftId : null;
-      if (monthShift && feedback.leaving) return true;
+      if (feedback.leaving) return true;
 
       if (currentReportId && targetReportId === currentReportId && monthShift && originalShiftTimes) {
           const part = reportMonthPart(originalShiftTimes, payload.startAt);
@@ -168,6 +201,7 @@ export function useRecordActions({
             ? monthPartPath({ clientId, shiftId: monthShift, reportId: targetReportId, draftKey })
             : `/app/record/${clientId}?reportId=${targetReportId}&draftKey=${encodeURIComponent(draftKey)}`;
           savedUrl = newUrl;
+          if (status === 'draft' && !feedback.leaving) createdDraftId = targetReportId;
       }
 
       return true;
@@ -196,18 +230,35 @@ export function useRecordActions({
         ? '他の利用者がこの記録を更新しました。入力内容は保持しています。再読み込みして差分を確認してください。'
         : '保存に失敗しました。入力内容は保持しています。もう一度操作してください。',
     });
-    if (outcome.ok && outcome.value && savedUrl) router.replace(savedUrl);
+    if (outcome.ok && outcome.value && savedUrl) {
+      if (createdDraftId && shiftReturnPath && currentShiftPath.current === shiftReturnPath) onNewDraftSaved?.(createdDraftId);
+      router.replace(savedUrl);
+    }
     return outcome.ok && outcome.value;
-  }, [isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
+  }, [shiftReturnPath, onNewDraftSaved, isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
 
   const handleDraftSave = useCallback(() => saveReport('draft', true, { message: '下書きを保存しました' }), [saveReport]);
   const handleSubmit = useCallback(async () => {
     if (await saveReport('pending', false, {
       message: '記録を送信しました', leaving: true,
       confirm: () => confirm({ title: '送信の確認', message: '記録を送信しますか？', confirmText: '送信する' }),
-    })) router.push('/app/record');
-  }, [confirm, router, saveReport]);
+    })) {
+      if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
+      else router.push('/app/record');
+    }
+  }, [confirm, router, saveReport, shiftReturnPath]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
+  const returnAfterTransition = useCallback(() => {
+    if (!currentReportsAllowed.current) {
+      router.push('/app/history');
+      return;
+    }
+    const scope = userId && currentOrg && currentReportId
+      ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
+    const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
+    router.push(returnPath ?? '/app/reports');
+  }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
+
   const handleApprove = useCallback(async () => {
     if (externalPending.current || transitionBlocked || isDirty) return;
     if (!currentOrg || !currentReportId) return;
@@ -235,12 +286,8 @@ export function useRecordActions({
         ? '未確認の下書きがあるため承認しませんでした。入力内容を保全し、記録を開き直して確認してください。'
         : '操作を完了できませんでした。現在の記録を確認してください。',
     });
-    if (outcome.ok) {
-      const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
-      const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
-      router.push(returnPath ?? '/app/reports');
-    }
-  }, [hasHeldDraft, isDirty, confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
+    if (outcome.ok) returnAfterTransition();
+  }, [hasHeldDraft, isDirty, confirm, currentOrg, currentReportId, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
   const handleRemand = useCallback(async () => {
     if (externalPending.current || transitionBlocked) return;
     if (!currentOrg || !currentReportId) return;
@@ -262,21 +309,47 @@ export function useRecordActions({
       confirm: () => confirm({ title: '承認取消の確認', message: '承認を取り消し、差し戻しますか？', confirmText: '差し戻す', confirmColor: 'warning' }),
       successMessage: '記録を差し戻しました', successSeverity: 'info', errorMessage: '操作を完了できませんでした。現在の記録を確認してください。',
     });
-    if (outcome.ok) {
-      const scope = userId ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
-      const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
-      router.push(returnPath ?? '/app/reports');
-    }
-  }, [confirm, currentOrg, currentReportId, router, run, externalPending, userId, clientId, draftKey, transitionBlocked, onTransitionBegin, onTransitionSettled]);
+    if (outcome.ok) returnAfterTransition();
+  }, [confirm, currentOrg, currentReportId, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
 
-  const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else router.back(); }, [imageSubmitting, isDirty, isRunning, router, applyUi, externalPending]);
-  const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); router.back(); }, [isRunning, router, applyUi]);
+  const menuGuard = useContext(RecordMenuGuardContext);
+  useLayoutEffect(() => {
+    if (!openCloseDialog) menuTarget.current = null;
+  }, [openCloseDialog]);
+  useLayoutEffect(() => () => { menuTarget.current = null; }, [recordScopeKey]);
+
+  useLayoutEffect(() => {
+    if (!menuGuard) return;
+    // A workspace refresh can hide the form before its write and exit finish.
+    // Keep the operation lock without consulting stale edits or destinations.
+    if (!formVisible) return menuGuard.register(isRunning, isRunning);
+    const busy = () => openCloseDialog || isRunning() || imageSubmitting || externalPending.current;
+    const guard: RecordMenuGuard = target => {
+      if (busy()) return true;
+      if (!isDirty || autosaveAcknowledged || transitionBlocked) return false;
+      menuTarget.current = target;
+      applyUi({ openCloseDialog: true });
+      return true;
+    };
+    return menuGuard.register(guard, () => busy() || (isDirty && !autosaveAcknowledged));
+  }, [menuGuard, formVisible, openCloseDialog, isRunning, imageSubmitting, externalPending, isDirty, autosaveAcknowledged, transitionBlocked, applyUi]);
+
+  const leaveForm = useCallback(() => {
+    const target = menuTarget.current;
+    menuTarget.current = null;
+    if (typeof target === 'function') { target(); return; }
+    if (target) { router.push(target); return; }
+    if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
+    else returnToRecords();
+  }, [router, shiftReturnPath, returnToRecords]);
+  const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else leaveForm(); }, [imageSubmitting, isDirty, isRunning, leaveForm, applyUi, externalPending]);
+  const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); leaveForm(); }, [isRunning, leaveForm, applyUi]);
   const handleDialogSaveDraft = useCallback(async () => {
     if (await saveReport('draft', true, { message: '下書きを保存しました', leaving: true })) {
       applyUi({ openCloseDialog: false });
-      router.back();
+      leaveForm();
     }
-  }, [router, saveReport, applyUi]);
+  }, [leaveForm, saveReport, applyUi]);
 
   return {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,

@@ -6,6 +6,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ e
 vi.mock('@/app/actions/user', () => ({ markNotificationRead: state.read }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'current-org' }, userId: state.userId, selectWorkspaceForNotification: state.workspace }) }));
+import { createRecordMenuGuard, RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import { NotificationsController } from './NotificationsController';
 
 const notification = { user_id: 'receiver', id: 'notification', type: 'report.remanded', category: 'action_required', content: '内容を確認してください。', is_read: false, created_at: null, link_url: null as string | null };
@@ -76,6 +77,34 @@ describe('notification interaction', () => {
     state.fetch.mockRejectedValue(new Error('sensitive fixture text'));
     mount(); await screen.findByRole('alert'); expect(screen.queryByText('sensitive fixture text')).toBeNull();
   });
+});
+
+it.each([null, 'other-org'])('protects record edits before reading and before leaving for %s', async organization_id => {
+  const menu = createRecordMenuGuard();
+  let pending = true;
+  menu.register(vi.fn(), () => pending);
+  state.fetch.mockResolvedValue({ data: [{ ...notification, organization_id, link_url: '/app/reports' }], error: null });
+  render(<RecordMenuGuardContext.Provider value={menu}>
+    <NotificationsController anchorEl={anchor} onClose={state.close} onRead={state.refresh} refreshKey={0} />
+  </RecordMenuGuardContext.Provider>);
+  await selectNotification();
+  await screen.findByText(/入力中の記録があります/);
+  expect(state.read).not.toHaveBeenCalled();
+  pending = false;
+  state.read.mockImplementationOnce(async () => {
+    pending = true;
+    return { ok: true, data: { success: true, readAt: '2026-10-04T00:00:00Z' } };
+  });
+  await selectNotification();
+  await screen.findByText('要対応 · 既読');
+  expect(state.workspace).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
+  expect(state.close).not.toHaveBeenCalled();
+  pending = false;
+  await selectNotification();
+  await waitFor(() => expect(state.close).toHaveBeenCalledOnce());
+  expect(state.read).toHaveBeenCalledOnce();
+  expect(organization_id ? state.workspace : state.push).toHaveBeenCalledOnce();
 });
 
 it('selects and refreshes the authorized notification workspace before navigation', async () => {

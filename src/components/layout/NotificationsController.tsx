@@ -1,5 +1,6 @@
 'use client';
 
+import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import { readActionResult } from '@/utils/actionResult';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -38,6 +39,7 @@ export const NotificationsController = React.memo(function NotificationsControll
   const attempt = useRef<{ key: symbol; userId: string | null } | null>(null);
   const router = useRouter();
   const { currentOrg, userId, selectWorkspaceForNotification, workspaceSelectionPending } = useWorkspace();
+  const recordGuard = React.useContext(RecordMenuGuardContext);
   const receiver = useRef(userId);
   const failure = openFailure?.userId === userId ? openFailure : null;
   const retryTarget = failure?.retry;
@@ -91,7 +93,13 @@ export const NotificationsController = React.memo(function NotificationsControll
     if (!retry) setOpenFailure(null);
     let readConfirmed = Boolean(retry || notification?.is_read);
     let destination = retry ?? (notification && getDestination(notification)) ?? null;
+    const pauseForRecord = () => {
+      if (!destination || !recordGuard?.hasPendingRecord()) return false;
+      setReadError('入力中の記録があります。通知一覧を閉じて保存状態を確認してから、もう一度通知を選んでください。');
+      return true;
+    };
     try {
+      if (pauseForRecord()) return;
       if (retry) {
         const rows = await fetchRecentNotifications(userId);
         if (!active()) return;
@@ -120,11 +128,12 @@ export const NotificationsController = React.memo(function NotificationsControll
         if (notification?.link_url) setOpenFailure({ id, userId, retry: null });
         return;
       }
+      if (pauseForRecord()) return;
       const organizationId = destination.organizationId;
       const changeWorkspace = Boolean(organizationId && organizationId !== currentOrg?.id);
       if (organizationId && (changeWorkspace || retry || workspaceSelectionPending)) {
         if (!selectWorkspaceForNotification || !await selectWorkspaceForNotification({
-          organizationId, userId, link: destination.link, isActive: active,
+          organizationId, userId, link: destination.link, isActive: () => active() && !recordGuard?.hasPendingRecord(),
         })) throw new Error('notification_workspace_unavailable');
         // A verified cross-workspace operation uses a clean document, rather
         // than mounting the previous route with the new organization's state.

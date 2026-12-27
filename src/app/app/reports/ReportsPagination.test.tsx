@@ -12,10 +12,11 @@ const state = vi.hoisted(() => ({
   loadCount: vi.fn(),
   readTransition: vi.fn(),
   loadAll: vi.fn(), revalidate: vi.fn(),
+  renderActions: false,
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
   orgId: 'org', actor: 'user', ready: true,
-  isExportView: false,
+  isExportView: false, push: vi.fn(),
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
@@ -23,7 +24,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
   currentOrg: { id: state.orgId, effectivePermissions: FULL_PERMISSIONS }, userId: state.actor, loading: false,
 }) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
 vi.mock('@/app/actions/reports', () => ({ auditReportExport: vi.fn(), softDeleteReports: vi.fn(), transitionReports: state.transition }));
@@ -54,6 +55,7 @@ vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar:
 vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll }: {
   rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void;
 }) => (<>
+  {state.renderActions && rows.map(row => <div key={row.id} data-testid={row.id}>{row.actions}</div>)}
   <button onClick={() => onSelectAll(true)}>select all</button>
   {rows.map(({ id, dateWarning, actions }) => <div key={id}>
     <button aria-pressed={selectedIds.includes(id)} onClick={() => onToggle(id)}>{id}</button>
@@ -82,6 +84,7 @@ const start = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.renderActions = false;
   state.scope = 'all';
   state.orgId = 'org'; state.actor = 'user'; state.ready = true;
   state.isExportView = false;
@@ -127,6 +130,15 @@ describe('report pagination integration', () => {
     }
   });
 
+  it('opens only the fixed Drive settings route without transferring selections or filters', async () => {
+    state.isExportView = true;
+    await start();
+    click('report-1');
+    click('出力先の設定');
+    expect(state.push).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=google&from=report-export');
+    expect(state.loadAll).not.toHaveBeenCalled();
+  });
+
   it('keeps export filters available with a failed result, but never enables export before recovery', async () => {
     state.isExportView = true;
     state.loadPage.mockRejectedValueOnce(new Error('synthetic network details'));
@@ -156,6 +168,28 @@ describe('report pagination integration', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('再ログインが必要です');
     expect(screen.queryByRole('button', { name: '検索' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
+  });
+
+  it.each(['next', 'empty', 'elsewhere'])('restores focus after confirmed approval and refreshed rows: %s', async mode => {
+    state.renderActions = true;
+    state.loadPage.mockResolvedValueOnce({ reports: reports.slice(0, 3), total: 3 });
+    await start();
+    click('report-2');
+    const next = mode === 'empty' ? [] : [reports[0], reports[2]];
+    state.loadPage.mockResolvedValueOnce({ reports: next, total: next.length });
+    const search = screen.getByRole('button', { name: '検索' });
+    state.transition.mockImplementationOnce(async () => {
+      await Promise.all([...state.listeners].map(refresh => refresh()));
+      if (mode === 'elsewhere') search.focus();
+      return { ok: true, data: { success: true, updated: 1 } };
+    });
+    click('一括承認');
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith('一括承認しました'));
+    const target = mode === 'empty' ? screen.getByText('検索結果: 0 件') : mode === 'elsewhere'
+      ? search : screen.getByTestId('report-3').querySelector('button');
+    await waitFor(() => expect(document.activeElement === target).toBe(true));
+    expect(state.transition).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('report-2')).toBeNull();
   });
 
   it('reaches record 501 and sends earlier and later selections once in table order for the existing bulk action', async () => {

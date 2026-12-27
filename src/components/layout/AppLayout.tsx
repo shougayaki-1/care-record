@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from './RecordMenuLink';
+import { RecordMenuGuardContext, createRecordMenuGuard } from '@/context/RecordMenuGuard';
 import {
   Box, CircularProgress, Avatar, Tooltip, IconButton, Divider, List, ListItem, ListItemButton,
   ListItemIcon, ListItemText, Typography, Drawer, useMediaQuery, Collapse, Badge,
@@ -70,6 +71,10 @@ const TopAppBar = React.memo(function TopAppBar({
   userId: string | null,
 }) {
   const router = useRouter();
+  const recordGuard = React.useContext(RecordMenuGuardContext);
+  const openMenuPage = (path: string) => {
+    if (!recordGuard?.shouldBlock(path)) router.push(path);
+  };
   const [userName, setUserName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(undefined);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -178,15 +183,36 @@ const TopAppBar = React.memo(function TopAppBar({
     };
   }, [userId, invalidateNotifications]);
 
-  const handleSwitchOrg = useCallback((id: string) => {
-    switchOrg(id);
-    setOrgAnchor(null);
-  }, [switchOrg]);
+  // A save or confirmation may outlive the workspace list that opened the menu.
+  const selection = useRef<{ source?: string; list: Workspace[]; switchOrg: (id: string) => void } | null>(null);
+  React.useLayoutEffect(() => {
+    selection.current = { source: currentOrg?.id, list: orgList, switchOrg };
+    return () => { selection.current = null; };
+  }, [currentOrg?.id, orgList, switchOrg]);
 
-  const handleLogout = useCallback(async () => {
+  const handleSwitchOrg = (id: string) => {
+    setOrgAnchor(null);
+    if (id === currentOrg?.id && recordGuard?.hasPendingRecord()) return;
+    const resume = () => {
+      const latest = selection.current;
+      if (latest && latest.source === currentOrg?.id && latest.list.some(org => org.id === id)) {
+        latest.switchOrg(id);
+      }
+    };
+    if (!recordGuard?.shouldBlock(resume)) resume();
+  };
+
+  // Preview the risk in the menu, without delaying logout or touching
+  // timeout, session revocation or recovery. Recheck if work began after open.
+  const [logoutWarning, setLogoutWarning] = useState(false);
+  const handleLogout = () => {
+    if (!logoutWarning && recordGuard?.hasPendingRecord()) {
+      setLogoutWarning(true);
+      return;
+    }
     setAccountAnchor(null);
-    await logoutAndRedirect();
-  }, []);
+    void logoutAndRedirect();
+  };
 
   const handleNotificationsClose = useCallback(() => setNotifAnchor(null), []);
 
@@ -249,7 +275,7 @@ const TopAppBar = React.memo(function TopAppBar({
             </MenuItem>
           ))}
           <Divider />
-          <MenuItem onClick={() => { setOrgAnchor(null); router.push('/setup'); }}>
+          <MenuItem onClick={() => { setOrgAnchor(null); openMenuPage('/setup'); }}>
             <ListItemIcon><AddIcon fontSize="small" color="success" /></ListItemIcon>
             <ListItemText primary="事業所を追加 / 参加" />
           </MenuItem>
@@ -286,7 +312,10 @@ const TopAppBar = React.memo(function TopAppBar({
 
         {/* アカウントメニュー */}
         <Tooltip title="アカウント">
-          <IconButton onClick={(e) => setAccountAnchor(e.currentTarget)} sx={{ ml: 0.5 }}>
+          <IconButton onClick={(e) => {
+            setLogoutWarning(recordGuard?.hasPendingRecord() ?? false);
+            setAccountAnchor(e.currentTarget);
+          }} sx={{ ml: 0.5 }}>
             <Avatar src={avatarUrl} sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: '0.85rem' }}>
               {userName ? userName.slice(0, 1) : 'U'}
             </Avatar>
@@ -309,17 +338,25 @@ const TopAppBar = React.memo(function TopAppBar({
             </Box>
           </Box>
           <Divider />
-          <MenuItem onClick={() => { setAccountAnchor(null); router.push('/app/profile'); }}>
+          <MenuItem onClick={() => { setAccountAnchor(null); openMenuPage('/app/profile'); }}>
             <ListItemIcon><SettingsIcon fontSize="small" /></ListItemIcon>
             <ListItemText primary="設定" />
           </MenuItem>
-          <MenuItem onClick={() => { setAccountAnchor(null); router.push('/app/ai-connections'); }}>
+          <MenuItem onClick={() => { setAccountAnchor(null); openMenuPage('/app/ai-connections'); }}>
             <ListItemIcon><KeyIcon fontSize="small" /></ListItemIcon>
             <ListItemText primary="AIアプリとの接続" />
           </MenuItem>
-          <MenuItem onClick={handleLogout}>
+          {logoutWarning && <MenuItem onClick={() => setAccountAnchor(null)}>
+            <ListItemText primary="入力画面に戻る" />
+          </MenuItem>}
+          <MenuItem onClick={handleLogout} aria-label={logoutWarning ? 'このままログアウト' : undefined}
+            aria-describedby={logoutWarning ? 'manual-logout-warning' : undefined}
+            sx={logoutWarning ? { maxWidth: 320, whiteSpace: 'normal' } : undefined}>
             <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
-            <ListItemText primary="ログアウト" />
+            <ListItemText primary={logoutWarning ? 'このままログアウト' : 'ログアウト'}
+              secondary={logoutWarning && <span role="status" id="manual-logout-warning">
+                未保存の入力や処理中の作業があります。ログアウトすると入力内容が失われることがあります。
+              </span>} />
           </MenuItem>
         </Menu>
       </Toolbar>
@@ -549,6 +586,7 @@ export default function AppLayout({
   const router = useRouter();
   const pathname = usePathname();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [recordGuard] = useState(createRecordMenuGuard);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -586,6 +624,7 @@ export default function AppLayout({
   );
 
   return (
+    <RecordMenuGuardContext.Provider value={recordGuard}>
     <FeatureFlagsProvider flags={{ aiImportEnabled, reportImageRecoveryEnabled }}>
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <IdleTimeout />
@@ -650,5 +689,6 @@ export default function AppLayout({
       </Box>
     </Box>
     </FeatureFlagsProvider>
+    </RecordMenuGuardContext.Provider>
   );
 }

@@ -3,6 +3,7 @@
 import { useManualExitWarning } from '../useManualExitWarning';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppButton, AppDialog, AppTextField, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
+import { useAttendanceMenu } from '@/features/attendance-v2/AttendanceMenuBoundary';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import {
   manualReviewReasonField,
@@ -33,6 +34,7 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
   const [result, setResult] = useState<'sending' | ReviewOutcome | null>(null);
   useManualExitWarning(result === 'sending' || (result === null && reason !== ''));
   const resultAlert = useRef<HTMLDivElement>(null);
+  useAttendanceMenu(result === null && reason !== '', result === 'sending');
   useEffect(() => {
     if (result && result !== 'sending') resultAlert.current?.focus();
   }, [result]);

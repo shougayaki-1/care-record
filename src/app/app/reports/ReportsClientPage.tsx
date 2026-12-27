@@ -199,6 +199,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const recoveryAlert = useRef<HTMLDivElement>(null);
   const readbackAlert = useRef<HTMLDivElement>(null);
   const [selectingAll, setSelectingAll] = useState(false);
+  const resultCount = useRef<HTMLElement>(null);
+  const resultList = useRef<HTMLDivElement>(null);
+  const resumeReview = useRef<{ start: number; handled: Set<string> } | null>(null);
   const bulkBusy = useRef(false);
   const scopeLifetime = useRef<AbortController | null>(null);
   const resultLifetime = useRef<AbortController | null>(null);
@@ -235,12 +238,41 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     retainErrorUntilSuccess: retainAccessError,
   });
 
+  const pageCount = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
+  const invalidPage = !loading && !loadError && page >= pageCount;
   useEffect(() => {
-    const target = transitionReadback && readbackAlert.current
+    if (invalidPage) {
+      // An update can remove the last page (including a range error after a deletion).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPage(pageCount - 1);
+    }
+  }, [invalidPage, pageCount]);
+
+  useEffect(() => {
+    const alert = transitionReadback && readbackAlert.current
       ? readbackAlert.current : transitionRecovery?.error ? recoveryAlert.current : null;
-    if (!target) return;
+    if (alert || loadError != null) resumeReview.current = null;
+    const resume = resumeReview.current;
+    if (!alert && (!resume || processing || loading || invalidPage || transitionRecovery)) return;
+    resumeReview.current = null;
     const focusIfLost = () => {
-      if (target.isConnected && document.activeElement === document.body) target.focus();
+      if (document.activeElement !== document.body) return;
+      if (alert) {
+        if (alert.isConnected) alert.focus();
+        return;
+      }
+      if (!resume) return;
+      const pending = reports.findIndex((row, index) => index >= resume.start &&
+        row.status === 'pending' && !resume.handled.has(row.id));
+      const index = pending >= 0 ? pending : reports.findIndex(row =>
+        row.status === 'pending' && !resume.handled.has(row.id));
+      // Both responsive layouts render the action. Only the visible one accepts focus.
+      const actions = resultList.current?.querySelectorAll<HTMLElement>(`[data-review-index="${index}"] button`);
+      for (const action of Array.from(actions ?? [])) {
+        action.focus();
+        if (document.activeElement === action) return;
+      }
+      resultCount.current?.focus();
     };
     // A fast response can arrive while the confirmation dialog still owns
     // focus. Wait for its portal to leave without stealing another control's focus.
@@ -256,16 +288,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     });
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [transitionReadback, transitionRecovery, loadError]);
-  const pageCount = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
-  const invalidPage = !loading && !loadError && page >= pageCount;
-  useEffect(() => {
-    if (invalidPage) {
-      // An update can remove the last page (including a range error after a deletion).
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPage(pageCount - 1);
-    }
-  }, [invalidPage, pageCount]);
+  }, [transitionReadback, transitionRecovery, loadError, reports, processing, loading, invalidPage]);
 
   const selectedReports = useMemo(() => [...selectedRows].sort((a, b) => a.index - b.index).map(({ report }) => report), [selectedRows]);
   const selected = useMemo(() => selectedReports.map(({ id }) => id), [selectedReports]);
@@ -381,6 +404,11 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       // generation. Only a scope change should suppress that success message.
       if (transitionEntry) updateTransition(transitionEntry, null);
       if (!scope?.aborted) {
+        if (action !== 'delete') {
+          const handled = new Set(selected);
+          const start = reports.findIndex(row => handled.has(row.id));
+          resumeReview.current = { start: Math.max(0, start), handled };
+        }
         setSelectedRows([]);
         showToast({ approve: '一括承認しました', remand: '差し戻しました', delete: '削除しました' }[action]);
       }
@@ -462,7 +490,14 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
 
   return (
     <PageLayout>
-        <InnerPageHeader icon={<TagIcon />} title={headerTitle} actions={isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'integrations') ? <Button size="small" startIcon={<SettingsIcon />} onClick={() => router.push('/app/settings?tab=google')}>出力先の設定</Button> : undefined} />
+        <InnerPageHeader icon={<TagIcon />} title={headerTitle} actions={
+          isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'reports')
+            && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
+            ? <AppButton size="small" variant="text" intent="secondary" startIcon={<SettingsIcon />}
+                disabled={exporting || selectingAll || processing}
+                onClick={() => router.push('/app/settings?tab=google&from=report-export')}>出力先の設定</AppButton>
+            : undefined
+        } />
 
        <PageBody maxWidth={false}>
            {!isExportView && <AppButton intent="secondary" variant="outlined" sx={{ mb: 2 }} onClick={() => router.push('/app/reports/deletion-requests')}>削除申請を確認</AppButton>}
@@ -508,7 +543,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            
            <Box sx={{ p: 2, mb: 2, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
                <Box>
-                   <Typography variant="body1" fontWeight="bold">
+                   <Typography ref={resultCount} tabIndex={-1} variant="body1" fontWeight="bold">
                        {transitionRecovery ? '操作結果の確認待ち' : loadError != null ? '検索結果を表示できません' : selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
                </Box>
@@ -548,15 +583,19 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              </Alert>
            ) : loading || invalidPage ? <CircularProgress aria-label="記録を読み込んでいます" /> : (
              <>
-             <RecordListTable
-               rows={listRows}
-               selectedIds={selected}
-               onToggle={handleClick}
-               onSelectAll={handleSelectAllClick}
-               allSelected={total > 0 && selected.length === total && reports.every(({ id }) => selected.includes(id))}
-               selectionDisabled={controlsDisabled}
-               sort={{ order, active: orderBy === 'start_at', onChange: () => { setOrder(order === 'asc' ? 'desc' : 'asc'); setOrderBy('start_at'); } }}
-             />
+             <Box ref={resultList}>
+               <RecordListTable
+                 rows={listRows.map((row, index) => ({
+                   ...row, actions: <span data-review-index={index}>{row.actions}</span>,
+                 }))}
+                 selectedIds={selected}
+                 onToggle={handleClick}
+                 onSelectAll={handleSelectAllClick}
+                 allSelected={total > 0 && selected.length === total && reports.every(({ id }) => selected.includes(id))}
+                 selectionDisabled={controlsDisabled}
+                 sort={{ order, active: orderBy === 'start_at', onChange: () => { setOrder(order === 'asc' ? 'desc' : 'asc'); setOrderBy('start_at'); } }}
+               />
+             </Box>
              {pageCount > 1 && (
                <Stack direction="row" spacing={2} alignItems="center" justifyContent="center" sx={{ mt: 2 }}>
                  <Button variant="outlined" size="small" disabled={controlsDisabled || page === 0} onClick={() => setPage(page - 1)}>前へ</Button>

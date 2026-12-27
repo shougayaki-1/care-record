@@ -4,7 +4,7 @@ import { needsTransitionReadback, transitionReadAccessError, transitionRecoveryM
 import { getActionErrorMessage, needsActionRecovery } from '@/utils/actionResult';
 import { McpRemandReason } from '@/components/record/McpRemandReason';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { markRecordBodyVisible } from '@/utils/recordLoadTiming';
 
 import { Alert, Box, Button, IconButton, Stack, Typography } from '@/components/ui/mui';
@@ -25,6 +25,8 @@ import { ShiftSuggestions } from '@/components/record/ShiftSuggestions';
 import { useRecordForm } from '@/hooks/useRecordForm';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 export default function RecordPage() {
+  const saveStatus = useRef<HTMLDivElement>(null);
+  const returningToInput = useRef(false);
   const { aiImportEnabled, reportImageRecoveryEnabled } = useFeatureFlags();
   const {
     handleSegmentChange, showToast, currentOrg, shiftId, segmentId,
@@ -72,6 +74,11 @@ export default function RecordPage() {
 
   // Only the ambiguous transition itself is superseded by the fresh read.
   const visibleActionError = transitionReadComplete && actionErrorCause === transitionError ? null : actionError;
+  const resumeInput = () => {
+    if (submitting) return;
+    returningToInput.current = true;
+    setOpenCloseDialog(false);
+  };
   const uploadDisabled = !currentReportId || isReadOnly || submitting || imagesLoading || imageUploadBlocked;
 
   return (
@@ -118,10 +125,11 @@ export default function RecordPage() {
               </Alert>
             )}
             {visibleActionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{visibleActionError}</Alert>}
-            {currentStatus !== 'approved' && autosaveState !== 'idle' && (
-              <Alert severity={autosaveState === 'error' || autosaveState === 'stopped' ? 'warning' : 'info'}>
+            {currentStatus !== 'approved' && (autosaveState !== 'idle' || isDirty) && (
+              <Alert ref={saveStatus} tabIndex={-1} role="status" severity={autosaveState === 'error' || autosaveState === 'stopped' ? 'warning' : 'info'}>
+                {autosaveState === 'idle' && '最新の入力内容はまだ保存されていません。'}
                 {autosaveState === 'saving' && '入力内容を保存中です…'}
-                {autosaveState === 'saved' && '入力内容は自動保存されています'}
+                {autosaveState === 'saved' && '最新の入力内容は本人用に自動保存されています。記録の提出とは別です。'}
                 {autosaveState === 'error' && '自動保存の結果を確認できません。通信を確認してください。次の入力時に再試行します。'}
                 {autosaveState === 'stopped' && '下書きの状態を確認できないため、自動保存を停止しました。画面を閉じずに、保存先と入力内容を確認してください。'}
               </Alert>
@@ -292,13 +300,29 @@ export default function RecordPage() {
       <AppDialog
         open={openCloseDialog}
         loading={submitting}
-        onClose={() => { if (!submitting) setOpenCloseDialog(false); }}
-        title="保存されていない変更があります"
+        onClose={resumeInput}
+        onTransitionExited={() => {
+          if (!returningToInput.current) return;
+          returningToInput.current = false;
+          // Let the dialog portal finish its own focus restoration first.
+          const status = saveStatus.current;
+          requestAnimationFrame(() => {
+            if (status?.isConnected && (document.activeElement === document.body ||
+                document.activeElement?.closest('[aria-hidden="true"]'))) status.focus();
+          });
+        }}
+        title="入力中の記録を下書き保存しますか？"
         dividers={false}
-        actions={<><AppButton variant="text" intent="danger" onClick={handleDialogDiscard} disabled={submitting}>破棄して移動</AppButton><AppButton onClick={handleDialogSaveDraft} loading={submitting} autoFocus>下書き保存</AppButton></>}
+        actions={<Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ width: '100%', justifyContent: 'flex-end' }}>
+          <AppButton variant="text" onClick={resumeInput} disabled={submitting}>入力に戻る</AppButton>
+          <AppButton variant="text" intent="danger" onClick={handleDialogDiscard} disabled={submitting}>下書き保存せずに移動</AppButton>
+          <AppButton onClick={handleDialogSaveDraft} loading={submitting} autoFocus>下書き保存</AppButton>
+        </Stack>}
       >
         {visibleActionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{visibleActionError}</Alert>}
-        <Typography>入力内容が保存されていません。下書きとして保存しますか？</Typography>
+        <Typography role="status">{autosaveState === 'saved'
+          ? '最新の入力内容は本人用に自動保存されています。記録の下書き保存とは別です。'
+          : '最新の入力内容の保存を確認できていません。保存せず移動すると変更が失われる場合があります。'}</Typography>
       </AppDialog>
     </PageLayout>
   );
