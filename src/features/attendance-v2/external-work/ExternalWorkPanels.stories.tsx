@@ -45,6 +45,8 @@ export const ConflictingIntervals: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('区間1は区間2と重複しています。')).toBeVisible();
+    await expect(canvas.getByText('10:00〜10:00:01（区間1・2）')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /の開始に戻る/ })).toBeNull();
     await expect(canvas.getByRole('button', { name: 'この申告を確認済みにする' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: '訂正を依頼する' })).toBeEnabled();
   },
@@ -101,5 +103,30 @@ export const ReadOwnChanges: Story = {
     await expect(canvas.getByText('現在の申告のみ：')).toBeVisible();
     await expect(canvas.getByText('前の確認済み版のみ：')).toBeVisible();
     await expect(canvas.getByText('使用者確認待ち')).toBeVisible();
+  },
+};
+
+export const EditOverlaps: Story = {
+  name: '重複時間帯から本人の入力欄へ',
+  args: {
+    children: <ExternalWorkOwnForm current={null} date={date} href="/app/attendance-v2/me/external-work" action={async () => 'submitted'}>
+      {null}
+    </ExternalWorkOwnForm>,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const ranges = [['09:00', '12:00'], ['10:00', '11:00'], ['10:30', '11:30']];
+    for (const [index, [from, until]] of ranges.entries()) {
+      if (index) await userEvent.click(canvas.getByRole('button', { name: '勤務区間を追加' }));
+      await fireEvent.change(canvas.getByLabelText(`区間${index + 1} 開始`), { target: { value: from } });
+      await fireEvent.change(canvas.getByLabelText(`区間${index + 1} 終了`), { target: { value: until } });
+    }
+    await expect(canvas.getByText('10:00〜10:30（区間1・2）')).toBeVisible();
+    await expect(canvas.getByText('10:30〜11:00（区間1・2・3）')).toBeVisible();
+    await expect(canvas.getByText('11:00〜11:30（区間1・3）')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: '区間2を削除' }));
+    await userEvent.click(canvas.getByRole('button', { name: '区間2の開始に戻る' }));
+    await expect(canvas.getByLabelText('区間2 開始')).toHaveFocus();
+    await expect(canvas.getByLabelText('区間2 開始')).toHaveValue('10:30');
   },
 };

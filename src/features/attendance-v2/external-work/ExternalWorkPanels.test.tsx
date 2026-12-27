@@ -153,7 +153,12 @@ it('keeps exact conflicting intervals and unknowns submitable, with the original
   fill('区間2 開始','09:00');
   fill('区間2 終了','11:00');
   expect(screen.queryByText(/重複しています/)).toBeNull();
+  expect(screen.queryByText('重複する時間帯（日本時間）')).toBeNull();
   fill('区間2 終了','11:00:01');
+  expect(screen.getByText('11:00〜11:00:01（区間1・2）')).toBeTruthy();
+  fireEvent.click(button('区間2の開始に戻る'));
+  expect(document.activeElement).toBe(screen.getByLabelText('区間2 開始'));
+  expect(action).not.toHaveBeenCalled();
   expect(screen.getByText(/区間2は区間1と重複しています。契約順が不明です。所定区分が不明です。/)).toBeTruthy();
   expect((button(submit) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('checkbox'));

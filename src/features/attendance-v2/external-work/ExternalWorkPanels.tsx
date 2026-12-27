@@ -36,6 +36,31 @@ function overlapMessage(spans:readonly (Span|null)[], index:number){
   return matches.length ? `区間${index+1}は区間${matches.join('・')}と重複しています。` : null;
 }
 
+function OverlapSummary({spans,onEdit}:Readonly<{
+  spans:readonly (Span|null)[];onEdit?:(index:number)=>void;
+}>){
+  // Split at clock boundaries only. A nested or triple overlap is shown once
+  // for each distinct set of active rows, retaining their original numbers.
+  const boundaries=Array.from(new Set(spans.flatMap(row=>row?[row.startSecond,row.endSecond]:[]))).sort((a,b)=>a-b);
+  const windows=boundaries.slice(1).flatMap((end,index)=>{
+    const start=boundaries[index];
+    const active=spans.flatMap((row,i)=>row&&row.startSecond<=start&&row.endSecond>=end?[i]:[]);
+    return active.length>1?[{start,end,active}]:[];
+  });
+  if(!windows.length)return null;
+  const affected=Array.from(new Set(windows.flatMap(window=>window.active))).sort((a,b)=>a-b);
+  return <Stack spacing={0.5}>
+    <Typography component="p" variant="subtitle2">重複する時間帯（日本時間）</Typography>
+    {windows.map(({start,end,active})=><Typography key={start} variant="body2">
+      {formatExternalWorkClock(start)}〜{formatExternalWorkClock(end)}（区間{active.map(i=>i+1).join('・')}）
+    </Typography>)}
+    {onEdit&&<Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      {affected.map(index=><AppButton key={index} type="button" variant="outlined" sx={{minHeight:44}}
+        onClick={()=>onEdit(index)}>区間{index+1}の開始に戻る</AppButton>)}
+    </Stack>}
+  </Stack>;
+}
+
 // Input order is not an interval ID. Consume only one occurrence per match.
 function intervalChanges(before: readonly ExternalWorkInterval[], after: readonly ExternalWorkInterval[]) {
   const removed = new Set(before.keys());
@@ -85,6 +110,7 @@ export function ExternalWorkEvidence({data,previous=false,distinct}:Readonly<{
           <Typography component="span" color="warning.main">{overlapMessage(data.intervals,i)}</Typography>
         </Typography>)}
       </Box>}
+    {data.kind==='intervals'&&<OverlapSummary spans={data.intervals}/>}
     {data.reason&&<Typography color="text.secondary">差し戻し理由：{returnReasons[data.reason]}</Typography>}
   </Stack>;
 }
@@ -193,6 +219,7 @@ export function ExternalWorkOwnForm({current,date,href,action,children}:Readonly
             {rows.length>1&&<AppButton variant="text" onClick={()=>{setRows(old=>old.filter(x=>x.key!==row.key));setAttest(false);}}>区間{i+1}を削除</AppButton>}
           </Stack>
         </PageSection>)}
+        <OverlapSummary spans={spans} onEdit={index=>document.getElementById(prefix+'-from-'+rows[index].key)?.focus()}/>
         <AppButton variant="outlined" disabled={rows.length>=32} onClick={()=>{const key=nextKey.current++;setRows(old=>[...old,{key,...blank}]);setAttest(false);}}>勤務区間を追加</AppButton>
       </>}
       {current&&<RevisionChanges current={current} kind={kind} rows={rows} spans={spans}/>}
