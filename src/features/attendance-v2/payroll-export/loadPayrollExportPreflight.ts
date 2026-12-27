@@ -2,7 +2,8 @@ import 'server-only';
 
 import { evaluateAttendanceAccess, type ResolvedAttendanceAccess } from '../access/accessPolicy';
 import { checkPayrollCsvParity } from './checkPayrollCsvParity';
-import type { PayrollOutputRow } from './finalOutputRows';
+import { isSafePayrollCsvCell } from './csvTemplatePreview';
+import { hasCanonicalFinalPayrollRows, type PayrollOutputRow } from './finalOutputRows';
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
 
 type Scope = Readonly<{ workspaceId: string; officeId: string; periodKey: string }>;
@@ -38,8 +39,9 @@ type ApprovedOutputBatch = RowBatch<'approved-output'> & Readonly<{
 
 export type PayrollExportPreflightAdapters = Readonly<{
   resolveCurrentFormalAccess: (selection: PayrollExportSelection) => Promise<FormalAccess | null>;
-  // Each method independently applies source-specific RLS/provenance and never
-  // substitutes a browser proposal or caches the other method's rows.
+  // Each method must independently revalidate authority and the requested
+  // versions as part of its source-specific authorized read. The checks here
+  // are additional guards; they cannot make separate reads atomic.
   readFinalizedWebRows: (selection: PayrollExportSelection, pins: RevisionPins) => Promise<RowBatch<'published-web'> | null>;
   readApprovedOutputCandidate: (selection: PayrollExportSelection, pins: RevisionPins) => Promise<Readonly<{
     template: unknown;
@@ -108,21 +110,38 @@ export async function loadPayrollExportPreflight(
     const pins = Object.freeze({ finalized: access.pins.finalized, rules: access.pins.rules,
       template: access.pins.template, formalApproval: access.pins.formalApproval });
     const { modeVersion, resultVersion, grantVersion } = access;
-    const webFinal = await adapters.readFinalizedWebRows(requested, pins);
+    const stillAllowed = async (): Promise<boolean> => {
+      if (!isAttendanceV2RuntimePermitted()) return false;
+      const current = await adapters.resolveCurrentFormalAccess(requested);
+      if (!isAttendanceV2RuntimePermitted() || !current || !sameSelection(current.selection, requested) || current.grantVersion !== grantVersion ||
+          !validPins(current.pins) || !samePins(current.pins, pins)) return false;
+      const execution = evaluateAttendanceAccess({ ...current, capability: 'export-formal', channel: 'web',
+        stage: { phase: 'execute', expectedModeVersion: modeVersion, expectedResultVersion: resultVersion } });
+      return execution.sharedGate === 'passes' && execution.projection === 'existing-scope';
+    };
+
+    const fetchedWeb = await adapters.readFinalizedWebRows(requested, pins);
     if (!isAttendanceV2RuntimePermitted()) return unavailable;
-    const candidate = await adapters.readApprovedOutputCandidate(requested, pins);
+    const webRowsReference = fetchedWeb?.rows;
+    const webFinal = structuredClone(fetchedWeb);
+    // Check permission before distinguishing invalid evidence. Never request
+    // the other source after observed loss of authority or invalid Web proof.
+    if (!await stillAllowed() || !isAttendanceV2RuntimePermitted()) return unavailable;
+    if (!currentBatch(webFinal, 'published-web', requested.scope, pins)) return { state: 'held', reason: 'stale-or-incomplete' };
+    if (!hasCanonicalFinalPayrollRows(webFinal.rows)) return { state: 'held', reason: 'unmatched-rows' };
+    // Every supported CSV layout requires the original record ID unmodified.
+    // Precision and other layout-dependent checks still need the candidate.
+    if (!webFinal.rows.every(row => isSafePayrollCsvCell(row.id))) return { state: 'held', reason: 'formatting' };
+
+    const fetchedCandidate = await adapters.readApprovedOutputCandidate(requested, pins);
     if (!isAttendanceV2RuntimePermitted()) return unavailable;
-    const current = await adapters.resolveCurrentFormalAccess(requested);
-    if (!isAttendanceV2RuntimePermitted() || !current || !sameSelection(current.selection, requested) || current.grantVersion !== grantVersion ||
-        !validPins(current.pins) || !samePins(current.pins, pins)) return unavailable;
-    const execution = evaluateAttendanceAccess({ ...current, capability: 'export-formal', channel: 'web',
-      stage: { phase: 'execute', expectedModeVersion: modeVersion, expectedResultVersion: resultVersion } });
-    if (execution.sharedGate !== 'passes' || execution.projection !== 'existing-scope') return unavailable;
+    const candidateRowsReference = fetchedCandidate?.batch?.rows;
+    const candidate = structuredClone(fetchedCandidate);
+    if (!await stillAllowed() || !isAttendanceV2RuntimePermitted()) return unavailable;
 
     const output = candidate?.batch;
-    if (!currentBatch(webFinal, 'published-web', requested.scope, pins) ||
-        !currentBatch(output, 'approved-output', requested.scope, pins) ||
-        output.approvalRevision !== pins.formalApproval || webFinal.rows === output.rows) {
+    if (!currentBatch(output, 'approved-output', requested.scope, pins) ||
+        output.approvalRevision !== pins.formalApproval || webRowsReference === candidateRowsReference) {
       return { state: 'held', reason: 'stale-or-incomplete' };
     }
     return checkPayrollCsvParity(webFinal.rows, output.rows, candidate?.template, { id: templateId, revision: pins.template });

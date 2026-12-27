@@ -39,10 +39,11 @@ const proposedOutput = {
 } as const;
 const evidence = { template, webFinal, proposedOutput } satisfies Evidence;
 
-function fixture(start: Access | null = access, read: Evidence | null = evidence, end: Access | null = start) {
+function fixture(start: Access | null = access, read: Evidence | null = evidence,
+  middle: Access | null = start, end: Access | null = middle) {
   return {
     resolveCurrentFormalAccess: vi.fn<PayrollExportPreflightAdapters['resolveCurrentFormalAccess']>()
-      .mockResolvedValueOnce(start).mockResolvedValueOnce(end),
+      .mockResolvedValueOnce(start).mockResolvedValueOnce(middle).mockResolvedValue(end),
     readFinalizedWebRows: vi.fn<PayrollExportPreflightAdapters['readFinalizedWebRows']>().mockResolvedValue(read?.webFinal ?? null),
     readApprovedOutputCandidate: vi.fn<PayrollExportPreflightAdapters['readApprovedOutputCandidate']>()
       .mockResolvedValue(read ? { template: read.template, batch: read.proposedOutput } : null),
@@ -90,11 +91,72 @@ describe('Internal payroll output preflight (#305, synthetic sources only)', () 
     { pins: { ...pins, formalApproval: 'renewed-approval' } },
     { pins: { ...pins, template: 'new-template' } },
     { selection: { ...selection, scope: { ...scope, officeId: 'other-office' } } },
-  ] satisfies Partial<Access>[])('refuses already-read facts when current gate or evidence changes: %o', async (patch) => {
+    { actor: { ...access.actor, grants: ['simulate'] } }, { formalPayrollUseApproved: false },
+    { finalResultCurrent: false }, { separationPermits: false },
+  ] satisfies Partial<Access>[])('stops the candidate read when current gate or evidence changed during the Web read: %o', async (patch) => {
     const adapters = fixture(access, evidence, { ...access, ...patch });
     expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({ state: 'unavailable' });
     expect(adapters.readFinalizedWebRows).toHaveBeenCalledWith(selection, pins);
-    expect(adapters.readApprovedOutputCandidate).toHaveBeenCalledWith(selection, pins);
+    expect(adapters.readApprovedOutputCandidate).not.toHaveBeenCalled();
+  });
+
+  it('does not distinguish missing Web data if authority disappeared during the read', async () => {
+    const lost = fixture(access, null, null);
+    expect(await loadPayrollExportPreflight(selection, lost)).toEqual({ state: 'unavailable' });
+    expect(lost.readApprovedOutputCandidate).not.toHaveBeenCalled();
+  });
+
+  it.each([null, { ...webFinal, complete: false },
+    { ...webFinal, version: { ...version, finalized: 'old' } },
+    { ...webFinal, version: { ...version, scope: { ...scope, officeId: 'other-office' } } },
+  ])('does not read the candidate for an absent, incomplete, mis-scoped or stale Web batch', async (first) => {
+    const adapters = fixture();
+    adapters.readFinalizedWebRows.mockResolvedValue(first);
+    expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({ state: 'held', reason: 'stale-or-incomplete' });
+    expect(adapters.readApprovedOutputCandidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { first: [] }, { first: [rows[0], rows[0]] },
+    { first: [{ ...rows[0], source: 'planned' }] }, { first: [{ ...rows[0], workedSeconds: -1 }] },
+  ] satisfies { first: Web['rows'] }[])('does not read the candidate for nonfinal or invalid Web rows', async ({ first }) => {
+    const adapters = fixture();
+    adapters.readFinalizedWebRows.mockResolvedValue({ ...webFinal, rows: first });
+    expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({ state: 'held', reason: 'unmatched-rows' });
+    expect(adapters.readApprovedOutputCandidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { reason: 'over the 200-code-unit limit', id: '界'.repeat(201) },
+    { reason: 'unpaired surrogate', id: '識別\ud800' },
+    { reason: 'unsupported control code point', id: '識別\u200b子' },
+  ])('does not read the output candidate for an unrepresentable Web record ID: $reason', async ({ id }) => {
+    const first = { ...rows[0], id };
+    const adapters = fixture(access, {
+      ...evidence, webFinal: { ...webFinal, rows: [first, rows[1]] },
+      proposedOutput: { ...proposedOutput, rows: [{ ...first }, rows[1]] },
+    });
+    expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({ state: 'held', reason: 'formatting' });
+    expect(adapters.readApprovedOutputCandidate).not.toHaveBeenCalled();
+  });
+
+  it('preserves well-formed Unicode up to 200 code units and reads the independent candidate', async () => {
+    const first = { ...rows[0], id: '界'.repeat(198) + '🍎' };
+    const adapters = fixture(access, {
+      ...evidence, webFinal: { ...webFinal, rows: [first, rows[1]] },
+      proposedOutput: { ...proposedOutput, rows: [rows[1], { ...first }] },
+    });
+    expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({
+      state: 'checked', kind: 'canonical_csv_preflight', rowCount: 2, encoding: 'utf-8-bom',
+    });
+    expect(adapters.readApprovedOutputCandidate).toHaveBeenCalledExactlyOnceWith(selection, pins);
+  });
+
+  it('suppresses counts if approval is revoked while the candidate is being read', async () => {
+    const adapters = fixture(access, evidence, access, { ...access, formalPayrollUseApproved: false });
+    expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({ state: 'unavailable' });
+    expect(adapters.resolveCurrentFormalAccess).toHaveBeenCalledTimes(3);
+    expect(adapters.readApprovedOutputCandidate).toHaveBeenCalledExactlyOnceWith(selection, pins);
   });
 
   it.each([
@@ -142,7 +204,7 @@ describe('Internal payroll output preflight (#305, synthetic sources only)', () 
     const renewed = { ...access, pins: { ...pins, formalApproval: 'approval-next' } };
     const old = fixture(renewed);
     expect(await loadPayrollExportPreflight(selection, old)).toEqual({ state: 'held', reason: 'stale-or-incomplete' });
-    expect(old.resolveCurrentFormalAccess).toHaveBeenCalledTimes(2);
+    expect(old.resolveCurrentFormalAccess).toHaveBeenCalledTimes(3);
     expect(old.readApprovedOutputCandidate).toHaveBeenCalledExactlyOnceWith(selection, renewed.pins);
 
     const unbound = { source: proposedOutput.source, complete: true, version, rows: proposedOutput.rows };
@@ -180,7 +242,7 @@ describe('Internal payroll output preflight (#305, synthetic sources only)', () 
       return { template, batch: proposedOutput };
     });
     expect(await loadPayrollExportPreflight(selection, adapters)).toEqual({ state: 'unavailable' });
-    expect(adapters.resolveCurrentFormalAccess).toHaveBeenCalledTimes(1);
+    expect(adapters.resolveCurrentFormalAccess).toHaveBeenCalledTimes(2);
   });
 
   it('returns only minimal check metadata, not formal rows, amounts, IDs or a file', async () => {
