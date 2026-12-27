@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ManualCorrectionPanel } from './ManualCorrectionPanel';
 import type { CorrectionAction, ManualCorrectionView } from './manualRevisionContract';
 
@@ -73,7 +73,7 @@ export const ResubmitPreview: Story = {
     await userEvent.type(screen.getByRole('textbox', { name: '訂正理由' }), '終了時刻を確認しました');
     await userEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
     const dialog = within(await within(canvasElement.ownerDocument.body).findByRole('dialog'));
-    await expect(dialog.getByText('今回入力した実働（提出前）：1時間0分')).toBeVisible();
+    await waitFor(() => expect(dialog.getByText('今回入力した実働（提出前）：1時間0分')).toBeVisible());
     await expect(dialog.getByText('直近承認版との差：1時間0分減少')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '未承認として提出' })).toBeDisabled();
   },
