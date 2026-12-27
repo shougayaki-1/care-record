@@ -3,6 +3,7 @@ import { AppTextField } from '@/components/ui/Fields';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
+import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
 
@@ -13,6 +14,8 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
   refreshSourceDate?: string | null;
 }) {
   const { previousMonth, nextMonth, label, month } = page.month;
+  const actualsDate = page.verifiedMonthEntry === true && page.sourceDay && page.sourceDay.state !== 'choose'
+    ? resolveSelfAttendanceSourceDay(page.sourceDay.workDate, page.month.period) : null;
   return (
     <PageLayout>
       <PageBody>
@@ -86,6 +89,13 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
                       {page.sourceDay.state === 'manual-ready' ? 'この日の勤務を手入力' : 'この日の提出状況を確認'}
                     </AppButton>
                   </Box>
+                )}
+                {actualsDate && (
+                  <AppButton intent="secondary" variant="outlined"
+                    href={`${pathname}/actuals?month=${month}&date=${actualsDate}`}
+                    sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                    この日の実働の確認状況を開く
+                  </AppButton>
                 )}
               </Stack>
             </SectionCard>

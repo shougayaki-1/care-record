@@ -160,6 +160,19 @@ describe('same-month verified routes (#306)', () => {
     expect(JSON.stringify(page)).not.toContain(binding.actorId);
     expect(nav.queryByRole('link',{name:/給与|他の職員|設定/})).toBeNull();
   });
+  it('does not use a refresh hint, an unselected day or an out-of-month day for the actuals link', async () => {
+    const page = await readSelfAttendancePage('2027-01', now, reads({ readScopedVerifiedMonthEntry: async () => true }));
+    if (page.state !== 'visible') throw new Error('expected visible');
+    for (const sourceDay of [
+      { state: 'choose' }, { state: 'unconfirmed-source', workDate: '2027-02-01' },
+    ] as const) {
+      const view = render(<SelfAttendancePageView page={{ ...page, sourceDay }} refreshSourceDate="2027-01-10" />);
+      expect(screen.queryByRole('link', { name: 'この日の実働の確認状況を開く' })).toBeNull();
+      expect(screen.getByRole('link', { name: '確認済み実働を開く' }).getAttribute('href'))
+        .toBe('/app/attendance-v2/me/actuals?month=2027-01');
+      view.unmount();
+    }
+  });
   it('hides links on unavailable independent admission, without deleting ordinary monthly view',async()=>{
     for (const probe of [async()=>false, async()=>{throw Error('read unavailable');}]) {
       const page=await readSelfAttendancePage('2027-01',now,reads({readScopedVerifiedMonthEntry:probe}));

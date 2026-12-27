@@ -75,6 +75,7 @@ export const SelfSourceNotYetAttested: Story = {
   args: {
     page: {
       state: 'visible', month,
+      verifiedMonthEntry: true,
       sourceDay: { state: 'unconfirmed-approvals', workDate: '2026-12-22' },
       view: {
         state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
@@ -85,6 +86,8 @@ export const SelfSourceNotYetAttested: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
     await expect(screen.getByText(/すべての勤務について必要な承認を確認できない/)).toBeVisible();
+    await expect(screen.getByRole('link', { name: 'この日の実働の確認状況を開く' }))
+      .toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-22');
     await expect(screen.queryByRole('link', { name: /給与|他の職員|設定/ })).not.toBeInTheDocument();
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
   },
