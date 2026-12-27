@@ -331,3 +331,36 @@ describe('admitted day and unsent visit duty changes',()=>{
   expect(submit).not.toHaveBeenCalled();
  });
 });
+
+it('uses a newly added row to revise a returned declaration without overwriting the original or its attestation',async()=>{
+ const submit=vi.fn<(command:VisitDutySubmitCommand)=>Promise<'submitted'>>().mockResolvedValue('submitted');
+ const returned={...current,status:'returned',reviewReason:'source-changed'} as const;
+ const original=structuredClone(returned);
+ render(<OwnVisitDutyPanel view={{...view,current:returned}} submit={submit}/>);
+ add();
+ const complete=screen.getByRole('checkbox',{name:/全区間を本人が確認/}) as HTMLInputElement;
+ fireEvent.click(complete);
+ fireEvent.mouseDown(picker(2));
+ expect(option(1).getAttribute('aria-disabled')).toBe('true');
+ fireEvent.click(option(4));
+ expect(complete.checked).toBe(false);
+ expect(time(1,'開始').value).toBe('09:00:01');
+ expect(time(2,'開始').value).toBe('11:00:00');
+ expect(time(2,'終了').value).toBe('12:00:00');
+ fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+ const dialog=within(screen.getByRole('dialog'));
+ expect(submit).not.toHaveBeenCalled();
+ fireEvent.click(dialog.getByRole('checkbox',{name:'表示内容を確認し、未確認の申告として提出します'}));
+ fireEvent.click(dialog.getByRole('button',{name:'未確認として提出する'}));
+ expect(await screen.findByText(/未確認の申告を記録しました/)).toBeTruthy();
+ expect(submit).toHaveBeenCalledExactlyOnceWith({requestId:expect.any(String),kind:'work',complete:false,
+  intervals:[...original.intervals,{kind:'work',category:'service',startSecond:39600,endSecond:43200}]});
+ expect(returned).toEqual(original);
+});
+
+it('does not offer reference selection on an emptied prior interval',()=>{
+ render(<OwnVisitDutyPanel view={{...view,current}} submit={vi.fn()}/>);
+ fireEvent.change(time(1,'開始'),{target:{value:''}});
+ fireEvent.change(time(1,'終了'),{target:{value:''}});
+ expect(screen.queryByRole('combobox',{name:/参考時刻を転記/})).toBeNull();
+});

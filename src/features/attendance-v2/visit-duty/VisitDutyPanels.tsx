@@ -185,8 +185,10 @@ function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVi
   setComplete(false);
  }
  function update(key:number,change:Partial<Omit<Row,'key'>>){editRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
+ // Original row keys survive inserts and removals. Never refill a cleared prior declaration.
+ function acceptsReference(key:number){return key>=(current?.intervals.length??0);}
  function copyReference(key:number,selected:string){
-  if(current||kind!=='work'||sent.current||!/^\d+$/u.test(selected))return;
+  if(!acceptsReference(key)||kind!=='work'||sent.current||!/^\d+$/u.test(selected))return;
   const reference=source.intervals[Number(selected)];
   if(!reference||!canCopyReference(rows,key,reference))return;
   editRows(previous=>canCopyReference(previous,key,reference)?previous.map(row=>row.key===key?{
@@ -221,7 +223,7 @@ function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVi
    <MenuItem value="work">勤務・休憩の区間を申告</MenuItem><MenuItem value="no-work">勤務なしと明示して申告</MenuItem>
   </AppTextField>
   {kind==='work'&&<>
-   {!current&&source.intervals.length>0&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
+   {source.intervals.length>0&&rows.some(row=>acceptsReference(row.key))&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
    {rows.map((r,i)=>{
     const gap=draftGap(ordered,i);
     return <SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
@@ -230,7 +232,7 @@ function DutyForm({current,source,submit,workDate}:Readonly<{current:VisitDutyVi
      <AppTextField select label={`区間 ${i+1} の分類`} value={r.category} onChange={e=>{
        const category=visitDutyCategory.safeParse(e.target.value);if(category.success)update(r.key,{category:category.data});
      }}>{Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}</AppTextField>
-     {!current&&source.intervals.length>0&&r.category==='service'&&r.from===''&&r.until===''&&
+     {acceptsReference(r.key)&&source.intervals.length>0&&r.category==='service'&&r.from===''&&r.until===''&&
        <AppTextField select label={`区間 ${i+1} の参考時刻を転記（任意）`} value=""
          helperText="表示済みの提供時間帯だけが選べます。入力済みの区間との重複、時刻順の矛盾、または未入力側のある区間がある場合は転記できません。"
          onChange={e=>copyReference(r.key,e.target.value)}>

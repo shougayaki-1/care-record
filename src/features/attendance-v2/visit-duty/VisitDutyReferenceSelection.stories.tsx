@@ -71,3 +71,19 @@ export const BeforeFirstVisit:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+
+export const ReturnedDeclaration:Story={
+ args:{view:{...meta.args.view,current:{revision:1,status:'returned',reviewReason:'source-changed',
+  complete:false,eligibleForConfirmation:false,kind:'work',
+  intervals:[{kind:'work',category:'service',startSecond:32401,endSecond:36002}]}}},
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),popup=within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole('button',{name:'区間を追加（最大32区間）'}));
+  await userEvent.click(canvas.getByRole('combobox',{name:/区間 2 の参考時刻を転記/}));
+  await expect(popup.getByRole('option',{name:/^参考 1：/})).toHaveAttribute('aria-disabled','true');
+  await userEvent.click(popup.getByRole('option',{name:/^参考 3：/}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('09:00:01');
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};
