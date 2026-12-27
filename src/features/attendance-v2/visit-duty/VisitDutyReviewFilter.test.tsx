@@ -111,3 +111,32 @@ it('requires both permission and an action even without exceptions and replaces 
   expect(screen.queryByText(/申告を独立確認しました/)).toBeNull();
   expect(review).toHaveBeenCalledTimes(1);
 });
+
+it('counts outside work once per reviewable declaration and retains the locked receipt across filters', async () => {
+  const review = vi.fn().mockResolvedValue('confirmed');
+  const outside = { ...standard, workerLabel: '移動と内勤の申告', current: { ...current, intervals: [
+    ...current.intervals,
+    { kind: 'work', category: 'travel', startSecond: 36000, endSecond: 36300 },
+    { kind: 'work', category: 'internal', startSecond: 36300, endSecond: 36900 },
+  ] } } satisfies typeof standard;
+  render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[
+    { key: 'ordinary', view: standard, review },
+    { key: 'outside', view: outside, review },
+    { key: 'readonly', view: outside },
+    { key: 'return', view: { ...outside, canConfirm: false }, review },
+    { key: 'partial', view: { ...outside, source: { ...source, status: 'partial' } }, review },
+  ]}/>);
+  const label = '提供時間帯以外の申告勤務あり（1件）';
+  filter(label);
+  expect(screen.getByText(/5件中1件/)).toBeTruthy();
+  expect(screen.getByText('提供時間帯以外の申告合計：0時間15分')).toBeTruthy();
+  expect(review).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'この申告を独立確認' }));
+  fireEvent.click(screen.getByRole('button', { name: '独立確認を記録' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  filter('すべての表示済み申告（5件）');
+  filter(label);
+  expect(screen.getByRole('heading', { name: '移動と内勤の申告：版 1' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'この申告を独立確認' })).toBeNull();
+  expect(review).toHaveBeenCalledTimes(1);
+});

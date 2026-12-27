@@ -71,9 +71,16 @@ const exceptionText:Readonly<Record<VisitDutyExceptionCode,string>>={
  'source-conflict':'現在の申告と提供記録の時間帯が一致しません。根拠を確認してください。',
  'confirmation-unavailable':'現在の独立確認条件を満たしていません。申告と根拠を見直してください。',
 };
-function DeclaredOutsideVisits({source,declaration}:Readonly<{source:VisitDutyVisibleSource;declaration:VisitDutyDeclaration}>){
- if(!source.intervals.length||declaration.kind!=='work'||!visitDutySourceCovered(source,declaration))return null;
- const outside=workOutsideVisitSpans(declaration.intervals,source.intervals);
+function declaredOutsideRows(source:VisitDutyVisibleSource,declaration:VisitDutyDeclaration){
+ if(!source.intervals.length||declaration.kind!=='work'||!visitDutySourceCovered(source,declaration))return [];
+ return workOutsideVisitSpans(declaration.intervals,source.intervals);
+}
+function reviewOutsideRows({view,review}:DailyReview['tasks'][number]){
+ return review&&view.canConfirm&&view.current.status==='pending'
+  &&view.current.eligibleForConfirmation&&view.current.reviewReason===null
+  ?declaredOutsideRows(view.source,view.current):[];
+}
+function DeclaredOutsideVisits({outside}:Readonly<{outside:ReturnType<typeof declaredOutsideRows>}>){
  if(!outside.length)return null;
  const byCategory=new Map<VisitDutyCategory,number>();
  for(const row of outside){
@@ -515,7 +522,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
     {declaration?.kind==='work'&&!complete&&<DraftDiscontinuities intervals={declaration.intervals}
      onEdit={returnToRow}/>}
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
-    {referenceCovered&&declaration&&<DeclaredOutsideVisits source={source} declaration={declaration}/>}
+    {referenceCovered&&declaration&&<DeclaredOutsideVisits outside={declaredOutsideRows(source,declaration)}/>}
     {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration} onEdit={returnToRow}/>}
     <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label="表示内容を確認し、未確認の申告として提出します"/>
    </Stack>
@@ -536,16 +543,15 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
-function ReviewCard({view,review,workDate,headingId,onStart,jump}:Readonly<{
+function ReviewCard({view,review,workDate,headingId,onStart,jump,outside}:Readonly<{
+ outside:ReturnType<typeof declaredOutsideRows>;
  view:ReviewView;review?:Review;workDate:string;headingId:string;onStart:()=>void;jump?:()=>void;
 }>){
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
  useWarnBeforeUnload(result==='sending');
  const stale=view.current.status==='stale';
- const declaredOutside=review&&view.canConfirm&&view.current.status==='pending'
-  &&view.current.eligibleForConfirmation&&view.current.reviewReason===null
-  ?<DeclaredOutsideVisits source={view.source} declaration={view.current}/>:null;
+ const declaredOutside=<DeclaredOutsideVisits outside={outside}/>;
  function open(outcome:'confirmed'|'returned'){setDoing(outcome);setReason(stale?'source-changed':null);}
  async function send(){
   if(!review||!doing||sent.current||(doing==='confirmed'&&!view.canConfirm)||(doing==='returned'&&(!view.canReturn||!reason)))return;
@@ -600,7 +606,7 @@ function DailyReviewList({workDate,tasks}:DailyReview){
  const [started,setStarted]=useState<ReadonlySet<string>>(()=>new Set());
  const rows=tasks.map((task,index)=>({
   headingId:prefix+'-review-'+index,
-  task,confirmable:task.view.canConfirm&&!!task.review,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
+  task,outside:reviewOutsideRows(task),confirmable:task.view.canConfirm&&!!task.review,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
  }));
  const needsReview=rows.filter(row=>row.codes.length>0);
  const remaining=rows.filter(row=>row.codes.length===0);
@@ -610,9 +616,12 @@ function DailyReviewList({workDate,tasks}:DailyReview){
  // Keep the scope at read time so submitted cards retain their receipts and locks.
  const confirmable=rows.filter(row=>row.confirmable);
  const canNarrow=confirmable.length>0&&confirmable.length<rows.length;
+ const outsideCount=rows.filter(row=>row.outside.length>0).length;
+ const narrowOutside=outsideCount>0&&outsideCount<rows.length;
  const sameGroup=rows.every(row=>row.confirmable===(row.codes.length===0));
  const matches=(row:typeof rows[number])=>{
   if(filter==='all')return true;
+  if(filter==='outside')return row.outside.length>0;
   if(filter==='confirmable')return row.confirmable;
   return filter==='other'?row.codes.length===0:row.codes.some(code=>code===filter);
  };
@@ -631,9 +640,10 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    <Typography variant="body2" color="text.secondary">
     勤務日 {workDate} の担当範囲で読み込んだ申告だけを対象にします。件数は読み込み時点のもので、組織全体の件数や解決状況を示しません。
    </Typography>
-   {(options.length>0||canNarrow)&&<AppTextField select label="確認事項で絞り込む" value={filter} onChange={event=>setFilter(event.target.value)}>
+   {(options.length>0||canNarrow||narrowOutside)&&<AppTextField select label="確認事項で絞り込む" value={filter} onChange={event=>setFilter(event.target.value)}>
     <MenuItem value="all">すべての表示済み申告（{tasks.length}件）</MenuItem>
     {canNarrow&&<MenuItem value="confirmable">読込時に独立確認可能（{confirmable.length}件）</MenuItem>}
+    {narrowOutside&&<MenuItem value="outside">提供時間帯以外の申告勤務あり（{outsideCount}件）</MenuItem>}
     {options.map(option=><MenuItem key={option.code} value={option.code}>{option.label}（{option.count}件）</MenuItem>)}
     {remaining.length>0&&remaining.length<rows.length&&!sameGroup&&<MenuItem value="other">その他の表示済み申告（{remaining.length}件）</MenuItem>}
    </AppTextField>}
@@ -644,7 +654,7 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(matches)?'flex':'none'}}>
     <Typography component="h2" variant="h6">{title}</Typography>
     {group.map(row=><div key={row.task.key} hidden={!matches(row)}>
-     <ReviewCard view={row.task.view} review={row.task.review} workDate={workDate} headingId={row.headingId}
+     <ReviewCard outside={row.outside} view={row.task.view} review={row.task.review} workDate={workDate} headingId={row.headingId}
       onStart={()=>setStarted(previous=>new Set(previous).add(row.task.key))}
       jump={target?jump:undefined}/>
     </div>)}

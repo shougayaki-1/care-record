@@ -122,3 +122,18 @@ export const ContinueAfterConfirmation: Story = {
     await expect(args.tasks[1].review).not.toHaveBeenCalled();
   },
 };
+
+export const OutsideFilter: Story = {
+  args: { tasks: [...meta.args.tasks, ...PendingOutsideVisits.args!.tasks!] },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('combobox', { name: '確認事項で絞り込む' }));
+    await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('option', {
+      name: '提供時間帯以外の申告勤務あり（1件）',
+    }));
+    await expect(canvas.getByRole('heading', { name: '確認用の合成職員' })).toBeVisible();
+    await expect(canvas.queryByRole('heading', { name: '通常の合成職員' })).not.toBeInTheDocument();
+    await expect(canvas.getByText('提供時間帯以外の申告合計：0時間15分')).toBeVisible();
+    await expect(args.tasks[2].review).not.toHaveBeenCalled();
+  },
+};
