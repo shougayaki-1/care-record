@@ -268,6 +268,9 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const {current,source,workDate}=view;
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
+ const [undo,setUndo]=useState<{
+  operation:'削除'|'分割';before:Row[];after:Row[];index:number;anchor:number;
+ }|null>(null);
  const [splitRow,setSplitRow]=useState<Row|null>(null);
  const splitIndex=splitRow?rows.indexOf(splitRow):-1;
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
@@ -314,15 +317,27 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  // Attestation only covers the exact intervals the worker reviewed.
  function editRows(edit:(previous:Row[])=>Row[]){
   setSplitRow(null);
+  setUndo(null);
   setRows(edit);
   setComplete(false);
+ }
+ // Only offer undo against the exact local result. Never restore attestation.
+ function replaceIntervals(operation:'削除'|'分割',index:number,after:Row[],anchor:number){
+  if(sent.current||kind!=='work')return;
+  editRows(previous=>previous===rows?after:previous);
+  setUndo({operation,index,before:rows,after,anchor});
+  setFocusTarget({key:anchor});
+ }
+ function restoreIntervals(){
+  if(!undo||undo.after!==rows||sent.current||kind!=='work'||dialog||splitRow)return;
+  editRows(previous=>previous===undo.after?undo.before:previous);
+  setFocusTarget({key:undo.before[undo.index].key});
  }
  function removeRow(index:number){
   const neighbor=rows[index+1]??rows[index-1];
   if(!neighbor)return;
   const key=rows[index].key;
-  editRows(previous=>previous.filter(row=>row.key!==key));
-  setFocusTarget({key:neighbor.key});
+  replaceIntervals('削除',index,rows.filter(row=>row.key!==key),neighbor.key);
  }
  function update(key:number,change:Partial<Omit<Row,'key'>>){editRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
  // Original row keys survive inserts and removals. Never refill a cleared prior declaration.
@@ -354,11 +369,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
     ||second<=interval.startSecond||second>=interval.endSecond)return;
   const key=next.current++,boundary=formatVisitDutyClock(second);
   // Only the exact draft that opened the dialog may receive its split.
-  editRows(previous=>previous===rows?[
-   ...previous.slice(0,splitIndex),{...splitRow,until:boundary},
-   {key,category,from:boundary,until:splitRow.until},...previous.slice(splitIndex+1),
-  ]:previous);
-  setFocusTarget({key});
+  replaceIntervals('分割',splitIndex,[
+   ...rows.slice(0,splitIndex),{...splitRow,until:boundary},
+   {key,category,from:boundary,until:splitRow.until},...rows.slice(splitIndex+1),
+  ],key);
  }
  function insertAt(index:number,value:string){
   const category=visitDutyCategory.safeParse(value);
@@ -385,7 +399,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  return <>{children}<PageSection component="section"><Stack spacing={2}>
   <Typography component="h2" variant="h6">{current?'新しい申告版を作成':'勤務区間を申告'}</Typography>
   <Typography variant="body2" color="text.secondary">移動や待機も業務だったと本人が確認できる時間だけを勤務にします。私用外出が休憩か不明な場合は空白のまま部分申告とし、推測で埋めません。既存の提供記録を変更する操作ではありません。</Typography>
-  <AppTextField select label="申告の種類" value={kind} onChange={e=>{setSplitRow(null);setKind(e.target.value==='no-work'?'no-work':'work');setComplete(false);}}>
+  <AppTextField select label="申告の種類" value={kind} onChange={e=>{setSplitRow(null);setUndo(null);setKind(e.target.value==='no-work'?'no-work':'work');setComplete(false);}}>
    <MenuItem value="work">勤務・休憩の区間を申告</MenuItem><MenuItem value="no-work">勤務なしと明示して申告</MenuItem>
   </AppTextField>
   {kind==='work'&&<>
@@ -417,6 +431,10 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
        kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
+     {undo?.anchor===r.key&&undo.after===rows&&<Stack spacing={0.5}>
+      <Typography role="status" variant="body2">区間 {undo.index+1} を{undo.operation}しました。次の区間編集まで取り消せます。</Typography>
+      <AppButton type="button" variant="outlined" onClick={restoreIntervals}>直前の{undo.operation}を取り消す</AppButton>
+     </Stack>}
      {ordered&&rows.length<maxVisitDutyIntervals&&ordered[i].endSecond-ordered[i].startSecond>1&&
       <AppButton type="button" variant="text" aria-label={`区間 ${i+1} を分割`} onClick={()=>setSplitRow(r)}>この区間を分割</AppButton>}
      {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>removeRow(i)}>この区間を削除</AppButton>}

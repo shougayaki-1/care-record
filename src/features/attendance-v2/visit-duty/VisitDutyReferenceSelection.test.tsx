@@ -594,3 +594,38 @@ describe('explicit interval split',()=>{
   expect(screen.queryByText('この区間を分割',{selector:'button'})).toBeNull();
  });
 });
+
+describe('one-step local duty recovery',()=>{
+ it('restores a deleted original with its key and seconds, without attesting or submitting',()=>{
+  const submit=vi.fn();
+  render(<OwnVisitDutyPanel view={{...view,current:{...current,status:'returned',reviewReason:'classification-unclear'}}} submit={submit}/>);
+  add();
+  choose(2,4);
+  const complete=screen.getByRole('checkbox',{name:/全区間を本人が確認/}) as HTMLInputElement;
+  fireEvent.click(complete);
+  fireEvent.click(screen.getByRole('button',{name:'区間 1 を削除'}));
+  fireEvent.click(screen.getByRole('button',{name:'直前の削除を取り消す'}));
+  expect(document.activeElement).toBe(time(1,'開始'));
+  expect(time(1,'開始').value).toBe('09:00:01');
+  expect(time(1,'終了').value).toBe('10:00:02');
+  expect(complete.checked).toBe(false);
+  expect(screen.queryByText('直前の削除を取り消す')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  expect(within(screen.getByRole('dialog')).getByText('区間 1（変更なし）')).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+ });
+ it('drops the recovery when the remaining row changes or the declaration kind switches',()=>{
+  render(<OwnVisitDutyPanel view={{...view,current}} submit={vi.fn()}/>);
+  add();
+  const remove=()=>fireEvent.click(screen.getByRole('button',{name:'区間 2 を削除'}));
+  remove();
+  fireEvent.change(time(1,'終了'),{target:{value:'10:05:00'}});
+  expect(screen.queryByText('直前の削除を取り消す')).toBeNull();
+  add();
+  remove();
+  selectKind('勤務なしと明示して申告');
+  selectKind('勤務・休憩の区間を申告');
+  expect(screen.queryByText('直前の削除を取り消す')).toBeNull();
+  expect(time(1,'終了').value).toBe('10:05:00');
+ });
+});

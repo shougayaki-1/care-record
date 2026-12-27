@@ -164,6 +164,11 @@ export const SplitInterval:Story={
   await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveFocus();
   await expect(canvas.getByLabelText(/^区間 2 終了/)).toHaveValue('10:00:02');
   await expect(complete).not.toBeChecked();
+  await userEvent.click(canvas.getByRole('button',{name:'直前の分割を取り消す'}));
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveFocus();
+  await expect(canvas.getByLabelText(/^区間 1 終了/)).toHaveValue('10:00:02');
+  await expect(canvas.queryByLabelText(/^区間 2 開始/)).not.toBeInTheDocument();
+  await expect(complete).not.toBeChecked();
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
