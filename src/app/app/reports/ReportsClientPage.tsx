@@ -267,7 +267,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       const index = pending >= 0 ? pending : reports.findIndex(row =>
         row.status === 'pending' && !resume.handled.has(row.id));
       // Both responsive layouts render the action. Only the visible one accepts focus.
-      const actions = resultList.current?.querySelectorAll<HTMLElement>(`[data-review-index="${index}"]`);
+      const actions = resultList.current?.querySelectorAll<HTMLElement>(`[data-review-index="${index}"] button`);
       for (const action of Array.from(actions ?? [])) {
         action.focus();
         if (document.activeElement === action) return;
@@ -456,7 +456,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       reportId: report.id, draftKey }, requestFilters, isCurrentMonth, isExportView);
     router.push(path);
   };
-  const listRows: RecordListRow[] = reports.map((report, index) => {
+  const listRows: RecordListRow[] = reports.map((report) => {
     const abnormal = isAbnormalReport(report);
     return {
       id: report.id,
@@ -467,7 +467,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       client: report.clients.name,
       helper: getHelperNames(report),
       abnormal,
-      actions: <Button data-review-index={index} size="small" variant={abnormal ? 'contained' : 'outlined'} color={abnormal ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{abnormal ? '確認・修正' : '詳細'}</Button>,
+      actions: <Button size="small" variant={abnormal ? 'contained' : 'outlined'} color={abnormal ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{abnormal ? '確認・修正' : '詳細'}</Button>,
     };
   });
   let headerTitle = "全件表示";
@@ -576,7 +576,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              <>
              <Box ref={resultList}>
                <RecordListTable
-                 rows={listRows}
+                 rows={listRows.map((row, index) => ({
+                   ...row, actions: <span data-review-index={index}>{row.actions}</span>,
+                 }))}
                  selectedIds={selected}
                  onToggle={handleClick}
                  onSelectAll={handleSelectAllClick}
