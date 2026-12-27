@@ -107,6 +107,10 @@ export const EarlierVisitAddedLast:Story={
   await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveFocus();
   await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('09:00:01');
   await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('11:00:00');
+  await userEvent.click(canvas.getByRole('button',{name:'直前の並べ替えを取り消す'}));
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveFocus();
+  await expect(canvas.getByLabelText(/^区間 1 開始/)).toHaveValue('11:00:00');
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('09:00:01');
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };

@@ -291,7 +291,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
  const [undo,setUndo]=useState<{
-  operation:'削除'|'分割';before:Row[];after:Row[];index:number;anchor:number;
+  operation:'削除'|'分割'|'並べ替え';before:Row[];after:Row[];index:number;anchor:number;
  }|null>(null);
  const [splitRow,setSplitRow]=useState<Row|null>(null);
  const splitIndex=splitRow?rows.indexOf(splitRow):-1;
@@ -344,7 +344,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   setComplete(false);
  }
  // Only offer undo against the exact local result. Never restore attestation.
- function replaceIntervals(operation:'削除'|'分割',index:number,after:Row[],anchor:number){
+ function replaceIntervals(operation:'削除'|'分割'|'並べ替え',index:number,after:Row[],anchor:number){
   if(sent.current||kind!=='work')return;
   editRows(previous=>previous===rows?after:previous);
   setUndo({operation,index,before:rows,after,anchor});
@@ -381,9 +381,8 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
    .sort((a,b)=>a.start-b.start).map(item=>item.row);
   const firstMoved=sorted.find((row,i)=>row.key!==rows[i].key);
   if(!firstMoved)return;
-  editRows(()=>sorted);
+  replaceIntervals('並べ替え',rows.indexOf(firstMoved),sorted,firstMoved.key);
   setAttempt(false);
-  setFocusTarget({key:firstMoved.key});
  }
  function splitInterval(second:number,category:VisitDutyCategory){
   const interval=ordered?.[splitIndex];
@@ -454,7 +453,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
      {undo?.anchor===r.key&&undo.after===rows&&<Stack spacing={0.5}>
-      <Typography role="status" variant="body2">区間 {undo.index+1} を{undo.operation}しました。次の区間編集まで取り消せます。</Typography>
+      <Typography role="status" variant="body2">{undo.operation==='並べ替え'?'区間を開始時刻順に並べ替えました。':`区間 ${undo.index+1} を${undo.operation}しました。`}次の区間編集まで取り消せます。</Typography>
       <AppButton type="button" variant="outlined" onClick={restoreIntervals}>直前の{undo.operation}を取り消す</AppButton>
      </Stack>}
      {ordered&&rows.length<maxVisitDutyIntervals&&ordered[i].endSecond-ordered[i].startSecond>1&&

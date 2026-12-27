@@ -394,6 +394,14 @@ it('distinguishes unsorted visits from overlap and reorders only on explicit req
  expect(time(1,'開始').value).toBe('09:00:01');
  expect(time(2,'開始').value).toBe('11:00:00');
  expect(document.activeElement).toBe(time(1,'開始'));
+ fireEvent.click(complete);
+ fireEvent.click(screen.getByRole('button',{name:'直前の並べ替えを取り消す'}));
+ expect(complete.checked).toBe(false);
+ expect(time(1,'開始').value).toBe('11:00:00');
+ expect(time(2,'開始').value).toBe('09:00:01');
+ expect(document.activeElement).toBe(time(2,'開始'));
+ expect(screen.queryByRole('button',{name:'直前の並べ替えを取り消す'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'開始時刻順に並べ替える'}));
  expect(submit).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
  const dialog=within(screen.getByRole('dialog'));
