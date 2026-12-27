@@ -115,6 +115,12 @@ function canCopyReference(rows:readonly Row[],key:number,reference:VisitDutySpan
     &&(i<index?until<=reference.startSecond:reference.endSecond<=from);
  });
 }
+// Only draft boundaries are used. A gap carries no implied duty category.
+function draftGap(parsed:readonly VisitDutyInterval[]|null,index:number){
+ if(!parsed||parsed.length>=maxVisitDutyIntervals||index<0||index+1>=parsed.length)return null;
+ const start=parsed[index].endSecond,end=parsed[index+1].startSecond;
+ return start<end?{from:formatVisitDutyClock(start),until:formatVisitDutyClock(end)}:null;
+}
 function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibleRecord|null;source:VisitDutyVisibleSource;submit:Submit;path:string}>){
  const [rows,setRows]=useState<Row[]>(()=>current?.intervals.length?toRows(current.intervals):[blank]);
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
@@ -129,6 +135,7 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
  const valid=intervals!==null?visitDutyDeclaration.safeParse({kind,intervals,complete}):null;
  const validComplete=kind==='no-work'||!complete||(intervals!==null&&contiguousDuty(intervals));
  const overlap=intervals?.some((r,i)=>i>0&&intervals[i-1].endSecond>r.startSecond);
+ const ordered=!overlap&&intervals?.every(row=>row.startSecond<row.endSecond)?intervals:null;
  const declaration:VisitDutyDeclaration|null=valid?.success&&validComplete?valid.data:null;
  const referenceCovered=declaration&&visitDutySourceCovered(source,declaration);
  // Attestation only covers the exact intervals the worker reviewed.
@@ -147,6 +154,17 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
   // The copied values are a candidate, never attestation of the whole day.
   setCopiedTarget({key});
  }
+ function insertGap(index:number,value:string){
+  const category=visitDutyCategory.safeParse(value);
+  const gap=draftGap(ordered,index);
+  if(!category.success||!gap||sent.current||kind!=='work')return;
+  const key=next.current++;
+  editRows(previous=>{
+   if(previous!==rows)return previous;
+   return [...previous.slice(0,index+1),{key,category:category.data,...gap},...previous.slice(index+1)];
+  });
+  setCopiedTarget({key});
+ }
  async function send(){
   if(!dialog||!attested||!declaration||sent.current)return;
   sent.current=true;setDialog(false);setResult('sending');
@@ -162,7 +180,9 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
   </AppTextField>
   {kind==='work'&&<>
    {!current&&source.intervals.length>0&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
-   {rows.map((r,i)=><SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
+   {rows.map((r,i)=>{
+    const gap=draftGap(ordered,i);
+    return <SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
     <Typography component="legend" variant="subtitle1">区間 {i+1}</Typography>
     <Stack spacing={1.5}>
      <AppTextField select label={`区間 ${i+1} の分類`} value={r.category} onChange={e=>{
@@ -183,7 +203,13 @@ function DutyForm({current,source,submit,path}:Readonly<{current:VisitDutyVisibl
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
      {rows.length>1&&<AppButton type="button" variant="text" aria-label={`区間 ${i+1} を削除`} onClick={()=>editRows(v=>v.filter(x=>x.key!==r.key))}>この区間を削除</AppButton>}
-    </Stack></Box></SectionCard>)}
+     {gap&&<AppTextField select value="" label={`区間 ${i+1} の後に追加（任意）`}
+       helperText={`${gap.from}〜${gap.until} の実際の区分を選んでください。分割する場合は追加後に終了時刻を短くし、残りを追加できます。不明なら選ばずに残してください。`}
+       onChange={e=>insertGap(i,e.target.value)}>
+       {Object.entries(visitDutyCategoryLabels).map(([k,v])=><MenuItem key={k} value={k}>{v}</MenuItem>)}
+     </AppTextField>}
+    </Stack></Box></SectionCard>;
+   })}
    <AppButton type="button" variant="outlined" disabled={rows.length>=maxVisitDutyIntervals} onClick={()=>{
     const key=next.current++;editRows(r=>r.length<maxVisitDutyIntervals?[...r,{...blank,key}]:r);
    }}>区間を追加（最大32区間）</AppButton>

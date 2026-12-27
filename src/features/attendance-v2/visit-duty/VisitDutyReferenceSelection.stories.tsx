@@ -39,3 +39,19 @@ export const CandidateOnly:Story={
   await expect(args.submit).not.toHaveBeenCalled();
  },
 };
+export const ManualGap:Story={
+ play:async({canvasElement,args})=>{
+  const canvas=within(canvasElement),popup=within(canvasElement.ownerDocument.body);
+  for(const [row,reference] of [[1,1],[2,3]]){
+   if(row===2)await userEvent.click(canvas.getByRole('button',{name:'区間を追加（最大32区間）'}));
+   await userEvent.click(canvas.getByRole('combobox',{name:`区間 ${row} の参考時刻を転記（任意）`}));
+   await userEvent.click(popup.getByRole('option',{name:new RegExp('^参考 '+reference+'：')}));
+  }
+  await userEvent.click(canvas.getByRole('combobox',{name:'区間 1 の後に追加（任意）'}));
+  await userEvent.click(popup.getByRole('option',{name:'業務としての移動'}));
+  await expect(canvas.getByLabelText(/^区間 2 開始/)).toHaveValue('10:00:02');
+  await expect(canvas.getByLabelText(/^区間 2 終了/)).toHaveValue('11:00:00');
+  await expect(canvas.getByLabelText(/^区間 3 開始/)).toHaveValue('11:00:00');
+  await expect(args.submit).not.toHaveBeenCalled();
+ },
+};

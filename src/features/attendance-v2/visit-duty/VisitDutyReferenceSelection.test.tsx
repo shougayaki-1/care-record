@@ -152,3 +152,43 @@ describe('initial visit duty reference time selection, existing authorized view 
   expect(time(1,'開始').value).toBe('');
  });
 });
+
+describe('manual gap classification in a visit duty draft',()=>{
+ it('splits a 90 minute gap into explicitly chosen travel and waiting without altering adjacent visits',async()=>{
+  const submit=vi.fn();
+  render(<OwnVisitDutyPanel view={view} submit={submit}/>);
+  choose(1,1);add();choose(2,4);
+  fireEvent.change(time(1,'終了'),{target:{value:'09:30:00'}});
+  const complete=screen.getByRole('checkbox',{name:'この日の勤務・休憩の全区間を本人が確認しました'}) as HTMLInputElement;
+  fireEvent.click(complete);
+  const insert=(i:number,name:string)=>{
+   fireEvent.mouseDown(screen.getByRole('combobox',{name:`区間 ${i} の後に追加（任意）`}));
+   fireEvent.click(screen.getByRole('option',{name}));
+  };
+  insert(1,'業務としての移動');
+  await waitFor(()=>expect(document.activeElement).toBe(time(2,'開始')));
+  expect(complete.checked).toBe(false);
+  expect(time(2,'開始').value).toBe('09:30:00');
+  expect(time(2,'終了').value).toBe('11:00:00');
+  fireEvent.change(time(2,'終了'),{target:{value:'09:50:00'}});
+  insert(2,'業務上の待機');
+  expect(time(1,'開始').value).toBe('09:00:01');
+  expect(time(4,'開始').value).toBe('11:00:00');
+  expect(screen.queryByRole('combobox',{name:/の後に追加/})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'申告内容を確認'}));
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText('業務としての移動：09:30:00〜09:50:00')).toBeTruthy();
+  expect(dialog.getByText('業務上の待機：09:50:00〜11:00:00')).toBeTruthy();
+  expect(dialog.getByText('部分申告・未確認あり')).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+ });
+ it('does not offer an insertion for missing, reversed, overlapping or adjacent times',()=>{
+  render(<OwnVisitDutyPanel view={view} submit={vi.fn()}/>);
+  choose(1,1);add();
+  fireEvent.change(time(2,'終了'),{target:{value:'11:00:00'}});
+  for(const value of ['','11:30:00','09:59:59','10:00:02']){
+   fireEvent.change(time(2,'開始'),{target:{value}});
+   expect(screen.queryByRole('combobox',{name:/の後に追加/})).toBeNull();
+  }
+ });
+});
