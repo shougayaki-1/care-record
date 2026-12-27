@@ -7,6 +7,7 @@ import {
   checkManualClockIntervals, maxManualDayIntervals, type ManualClockInterval, type ManualIntervalIssue,
   type ManualIntervalKind,
 } from './manualIntervalInput';
+import { CorrectionBreakDialog } from './CorrectionBreakDialog';
 import { ManualCorrectionTotals } from '../../ManualCorrectionTotals';
 import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from '../../initial-reviews/reviewPresentation';
 
@@ -78,6 +79,8 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
     submit: (input: ManualOwnEntryCommand, reason: string) => Promise<ManualOwnEntryOutcome> };
 }>) {
   const [rows, setRows] = useState<Row[]>(() => amendment ? amendment.initialRows.map((row, key) => ({ ...row, key })) : [unentered]);
+  const [splitKey, setSplitKey] = useState<number | null>(null);
+  const splitRow = rows.find(row => row.key === splitKey);
   const [reason, setReason] = useState('');
   const [triedPreview, setTriedPreview] = useState(false);
   const [verify, setVerify] = useState(false);
@@ -110,6 +113,16 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
     const key = nextKey.current++;
     setRows(previous => previous.length < maxManualDayIntervals ? [...previous, { key, kind, from: '', until: '' }] : previous);
     focus(fieldId(key, 'from'));
+  }
+
+  function insertBreak(from: string, until: string) {
+    if (!amendment || !splitRow || attempted.current || rows.length + 2 > maxManualDayIntervals) return;
+    const rest: Row = { key: nextKey.current++, kind: 'break', from, until };
+    const resume: Row = { ...splitRow, key: nextKey.current++, from: until };
+    setRows(rows.flatMap(row => row.key === splitKey ? [{ ...row, until: from }, rest, resume] : [row]));
+    setComplete(false);
+    setSplitKey(null);
+    focus(fieldId(rest.key, 'from'));
   }
 
   function remove(index: number) {
@@ -191,6 +204,9 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
       <Typography variant="body2" color="text.secondary">
         休憩を取った場合は、勤務を前後に分けて休憩を間に入れてください。時刻の空白や重複から実働を推測することはありません。
       </Typography>
+      {amendment && rows.length + 2 > maxManualDayIntervals && <Typography variant="body2">
+        勤務を休憩で分けると区間が2つ増えるため、上限の{maxManualDayIntervals}区間を超えます。
+      </Typography>}
       {rows.map((row, index) => {
         const atMidnight = row.until === '24:00:00';
         return (
@@ -211,6 +227,10 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
                     slotProps={{ input: { 'aria-describedby': atMidnight && intervalError(index, 'until') ? formAlertId : undefined, 'aria-invalid': atMidnight && intervalError(index, 'until') ? true : undefined } }}
                     onChange={(_, checked) => setClock(row.key, 'until', checked ? '24:00:00' : '')} />}
                     label="終了は24:00（翌日の0:00）" />}
+                {amendment && row.kind === 'work' && 'intervals' in checkManualClockIntervals(workDate, [row]) &&
+                  <Box><AppButton type="button" variant="outlined" aria-label={`区間${index + 1}の途中に休憩を入れる`}
+                    disabled={rows.length + 2 > maxManualDayIntervals} sx={{ minHeight: { xs: 44, sm: 36 } }}
+                    onClick={() => setSplitKey(row.key)}>途中に休憩を入れる</AppButton></Box>}
                 {rows.length > 1 && <Box><AppButton id={fieldId(row.key, 'remove')} variant="text" type="button"
                   aria-label={`この区間を削除（${index + 1}：${captions[row.kind]}）`}
                   aria-describedby={triedPreview && issue?.issue === 'boundary-kind' && row.kind !== 'work' && (index === 0 || index === rows.length - 1) ? formAlertId : undefined}
@@ -225,6 +245,8 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
         <AppButton type="button" variant="outlined" sx={{ minHeight: { xs: 44, sm: 36 } }} disabled={rows.length >= maxManualDayIntervals} onClick={() => add('work')}>勤務区間を追加</AppButton>
         <AppButton type="button" variant="outlined" sx={{ minHeight: { xs: 44, sm: 36 } }} disabled={rows.length >= maxManualDayIntervals} onClick={() => add('break')}>休憩区間を追加</AppButton>
       </Stack>
+      {splitRow && <CorrectionBreakDialog day={workDate} row={splitRow}
+        cancel={() => setSplitKey(null)} apply={insertBreak} />}
       {alertIndex === undefined && intervalAlert}
       {amendment && <AppTextField id={reasonId} error={triedPreview && !validReason} label="訂正理由" multiline minRows={2} value={reason} required
         onChange={event => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }}
@@ -246,6 +268,15 @@ export function ManualWorkIntervalForm({ workDate, readbackHref, submitAction, a
             {amendment && 'intervals' in result && <ManualCorrectionTotals stage="preview"
               previous={amendment.previousApprovedSeconds}
               proposed={result.intervals.reduce((sum, row) => row.kind === 'work' ? sum + (row.endSecond - row.startSecond) : sum, 0)} />}
+            {amendment && <>
+              <Typography component="p" variant="subtitle2">訂正画面を開いた時の区間（承認版とは限りません）</Typography>
+              <Box component="ol" aria-label="入力前の区間" sx={{ m: 0, pl: 3 }}>
+                {amendment.initialRows.map((row, index) => <Typography component="li" key={index}>
+                  {captions[row.kind]}：{row.from} ～ {row.until}
+                </Typography>)}
+              </Box>
+              <Typography component="p" variant="subtitle2">今回提出する区間</Typography>
+            </>}
             <Box component="ol" sx={{ m: 0, pl: 3 }}>
               {rows.map(row => <Typography component="li" key={row.key}>
                 {captions[row.kind]}：{row.from} ～ {row.until}

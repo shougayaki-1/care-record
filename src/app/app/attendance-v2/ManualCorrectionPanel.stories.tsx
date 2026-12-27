@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ManualCorrectionPanel } from './ManualCorrectionPanel';
 import type { CorrectionAction, ManualCorrectionView } from './manualRevisionContract';
 
@@ -76,5 +76,32 @@ export const ResubmitPreview: Story = {
     await waitFor(() => expect(dialog.getByText('今回入力した実働（提出前）：1時間0分')).toBeVisible());
     await expect(dialog.getByText('直近承認版との差：1時間0分減少')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '未承認として提出' })).toBeDisabled();
+  },
+};
+
+export const InsertBreak: Story = {
+  name: '勤務の途中に休憩を追加して実働差を確認',
+  args: {
+    ...ResubmitPreview.args,
+    view: { ...review, state: 'approved', workerLabel: null, canReview: false, canSubmit: true,
+      proposedSeconds: null, reason: null, rows: [{ kind: 'work', from: '18:00:00', until: '20:00:00' }] },
+  },
+  play: async ({ canvasElement, args }) => {
+    const screen = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(screen.getByRole('button', { name: '区間1の途中に休憩を入れる' }));
+    const form = within(await body.findByRole('dialog'));
+    await fireEvent.change(form.getByLabelText(/休憩の開始/), { target: { value: '18:30:00' } });
+    await fireEvent.change(form.getByLabelText(/休憩の終了/), { target: { value: '19:30:00' } });
+    await userEvent.click(form.getByRole('button', { name: '勤務を前後に分ける' }));
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await userEvent.type(screen.getByRole('textbox', { name: '訂正理由' }), '休憩の記載漏れ');
+    await userEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
+    const preview = within(await body.findByRole('dialog'));
+    await waitFor(() => expect(preview.getByText('直近承認版との差：1時間0分減少')).toBeVisible());
+    await expect(preview.getByText('勤務：18:00:00 ～ 20:00:00')).toBeVisible();
+    await expect(preview.getByText('休憩：18:30:00 ～ 19:30:00')).toBeVisible();
+    await expect(preview.getByRole('button', { name: '未承認として提出' })).toBeDisabled();
+    await expect(args.action).not.toHaveBeenCalled();
   },
 };

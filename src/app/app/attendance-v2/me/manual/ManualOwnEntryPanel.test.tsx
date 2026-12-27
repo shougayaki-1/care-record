@@ -145,11 +145,51 @@ describe('manual form error navigation', () => {
       })), submit: vi.fn(),
     }} />);
     fireEvent.click(screen.getByRole('button', { name: '入力内容を確認' }));
+    expect(screen.getByText(/上限の32区間/)).toBeTruthy();
+    expect(screen.getByLabelText('区間1の途中に休憩を入れる').hasAttribute('disabled')).toBe(true);
     const lastEnd = screen.getByLabelText(/32：勤務の終了/);
     expect(document.activeElement).toBe(lastEnd);
     expect(lastEnd.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
     expect((screen.getByLabelText(/^1：勤務の開始/) as HTMLInputElement).value).toBe('09:00');
     expect(screen.getByRole('alert').textContent).toContain('区間32');
+  });
+
+  it('inserts only the specified break, retaining the reason, later rows and exact submission', async () => {
+    const submit = vi.fn().mockResolvedValue('submitted');
+    const initialRows = [
+      { kind: 'work', from: '09:00:01', until: '12:00:00' },
+      { kind: 'break', from: '12:00:00', until: '13:00:00' },
+      { kind: 'work', from: '13:00:00', until: '24:00:00' },
+    ] as const;
+    render(<ManualWorkIntervalForm {...screenProps} submitAction={vi.fn()} amendment={{
+      initialRows, previousApprovedSeconds: 50399, submit,
+    }} />);
+    fireEvent.change(screen.getByLabelText(/訂正理由/), { target: { value: '休憩の入力漏れ' } });
+    fireEvent.click(screen.getByRole('button', { name: '区間1の途中に休憩を入れる' }));
+    const split = within(screen.getByRole('dialog'));
+    const apply = split.getByRole('button', { name: '勤務を前後に分ける' });
+    expect(apply.hasAttribute('disabled')).toBe(true);
+    const change = (label: string, value: string) =>
+      fireEvent.change(split.getByLabelText(new RegExp(label)), { target: { value } });
+    change('休憩の開始', '09:00:01');
+    change('休憩の終了', '10:15:02');
+    expect(split.getByRole('alert')).toBeTruthy();
+    expect(apply.hasAttribute('disabled')).toBe(true);
+    change('休憩の開始', '10:00:01');
+    fireEvent.click(apply);
+    expect(document.activeElement).toBe(screen.getByLabelText(/2：休憩の開始/));
+    const preview = dialog();
+    expect(preview.getByText('直近承認版との差：0時間15分1秒減少')).toBeTruthy();
+    expect(preview.getByRole('list', { name: '入力前の区間' }).children).toHaveLength(3);
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(preview.getByRole('checkbox'));
+    fireEvent.click(preview.getByRole('button', { name: '未承認として提出' }));
+    expect(submit).toHaveBeenCalledExactlyOnceWith({
+      rows: [{ ...initialRows[0], until: '10:00:01' }, { kind: 'break', from: '10:00:01', until: '10:15:02' },
+        { ...initialRows[0], from: '10:15:02' }, ...initialRows.slice(1)],
+      requestId: expect.any(String), confirmComplete: true,
+    }, '休憩の入力漏れ');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('identifies an invalid correction reason without changing the submission contract', () => {
