@@ -22,12 +22,12 @@ function Summary({task}:Readonly<{task:AllocationClaimCard}>){
   {task.replacesPrior&&<Typography color="text.secondary" variant="body2">訂正の受付です。以前の確認記録は変更しません。</Typography>}
  </Stack>;
 }
-export function AllocationClaimList({tasks,nextCursor}:Readonly<{tasks:readonly AllocationClaimCard[];nextCursor:string|null}>){
+export function AllocationClaimList({tasks,nextCursor,after}:Readonly<{after?:string;tasks:readonly AllocationClaimCard[];nextCursor:string|null}>){
  return <PageLayout><PageBody maxWidth={820}>
   <PageHeader title="訪問・距離・実費の根拠" description="現在の専用権限で開ける担当案件だけを表示します。"/>
   <Stack spacing={2}><Alert severity="info">{warning}</Alert>
    {tasks.map(task=><PageSection component="section" key={task.caseId}><Stack spacing={1}>
-     <Summary task={task}/><AppButton href={path+'/'+task.caseId}>担当案件を確認</AppButton>
+     <Summary task={task}/><AppButton href={path+'/'+task.caseId+(after?'?after='+encodeURIComponent(after):'')}>担当案件を確認</AppButton>
    </Stack></PageSection>)}
    {nextCursor&&<AppButton href={path+'?after='+nextCursor} variant="outlined">次の担当案件</AppButton>}
    <AppButton href={path} variant="text">担当一覧の最初に戻る</AppButton>
@@ -36,7 +36,8 @@ export function AllocationClaimList({tasks,nextCursor}:Readonly<{tasks:readonly 
  </PageBody></PageLayout>;
 }
 type Action=(form:FormData)=>Promise<AllocationClaimReply>;
-export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationClaimView;action?:Action}>){
+export function AllocationClaimScreen({view,action,returnAfter}:Readonly<{returnAfter?:string;view:AllocationClaimView;action?:Action}>){
+ const query=returnAfter?'?after='+encodeURIComponent(returnAfter):'';
  const [operand,setOperand]=useState('');
  const [receipt,setReceipt]=useState('');
  const validOperand=exactAllocationOperand(view.unit,operand);
@@ -92,10 +93,11 @@ export function AllocationClaimScreen({view,action}:Readonly<{view:AllocationCla
       </Stack></Box>:<Typography variant="body2" color="text.secondary">{view.stage==='pending'?'独立確認前の値です。':view.stage==='confirmed'?'確認済み原本ですが、給与額や支払の確定ではありません。月締め後、別の専用権限と変動項目の確認済み単価・規程が揃う場合に給与候補画面から個別候補を確認できます。':view.stage==='returned'?'返戻された値は確認済み根拠ではありません。':'現在の権限では操作できません。'}</Typography>}
       {response&&<>
        <Typography color="text.secondary" variant="body2">操作前に表示していた状態は現在の状態とは限りません。現在の専用読取権限で読み直してください。確認者の権限で読めなくなった場合は担当一覧を確認してください。</Typography>
-       <AppButton href={path+'/'+view.caseId} variant="outlined">同じ受付の最新状態を読み戻す</AppButton>
+       <AppButton href={path+'/'+view.caseId+query} variant="outlined">同じ受付の最新状態を読み戻す</AppButton>
       </>}
     </Stack></PageSection>
-    <AppButton href={path} variant="outlined">担当一覧へ戻る</AppButton>
+    <AppButton href={path+query} variant="outlined">担当一覧へ戻る</AppButton>
+    {returnAfter&&<AppButton href={path} variant="text">担当一覧の最初に戻る</AppButton>}
    </Stack>
  </PageBody></PageLayout>;
 }

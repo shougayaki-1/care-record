@@ -9,7 +9,7 @@ vi.mock('./allocationClaimPorts', () => ({
   allocationClaimEnabled: () => true,
   allocationClaimReader: {
     load: async () => ({
-      pin: {},
+      pin: {}, returnAfter: '90000000-0000-4000-8000-000000000001',
       view: { caseId: id, stage: 'submit', workerLabel: '合成職員', workDate: '2026-06-20',
         periodFrom: '2026-06-01', periodUntil: '2026-07-01', itemLabel: '合成距離', kind: 'expense',
         unit: 'distance', replacesPrior: false, operand: null, canAct: true },
@@ -33,6 +33,11 @@ it('does not carry quantity, receipt, password or result across fresh reads of t
   fill();
   fireEvent.click(screen.getByRole('button', { name: '本人確認して提出' }));
   await screen.findByText(/同じ操作を再送せず/);
+  const root = '/app/attendance-v2/allocation-claims';
+  const query = '?after=90000000-0000-4000-8000-000000000001';
+  expect(screen.getByRole('link', { name: '担当一覧へ戻る' }).getAttribute('href')).toBe(root + query);
+  expect(screen.getByRole('link', { name: '同じ受付の最新状態を読み戻す' }).getAttribute('href')).toBe(root + '/' + id + query);
+  expect(screen.getByRole('link', { name: '担当一覧の最初に戻る' }).getAttribute('href')).toBe(root);
   rerender(await open());
   expect(screen.queryByText(/同じ操作を再送せず/)).toBeNull();
   expect(fields().map(input => input.value)).toEqual(['', '', '']);
