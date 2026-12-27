@@ -91,3 +91,21 @@ export const EvidenceReview: Story = {
     await expect(screen.queryByRole('link', { name: /訂正/ })).toBeNull();
   },
 };
+
+export const UnconfirmedBetweenRuns: Story = {
+  name: '確認済みの勤務期間に挟まれた未確認日の内訳へ',
+  args: { month, result: parseSelfVerifiedActuals({
+    status: 'available', month: month.month, asOf: selectedDate, selectedDate: '2028-02-27',
+    days: result.days.map((day, index) => index < 24 ? day : index === 26
+      ? { date: day.date, state: 'remanded' }
+      : { date: day.date, state: 'verified-work', seconds: 3600 }),
+  }, { month: month.month, ...month.period, selectedDate: '2028-02-27' })! },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    const nav = within(screen.getByRole('navigation', { name: '連続勤務の前後の未確認日' }));
+    await expect(nav.getByRole('link')).toHaveAttribute('href',
+      '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-27#verified-actuals-selected-title');
+    await expect(nav.getByRole('link')).toHaveAccessibleName(/差戻し/);
+    await expect(screen.queryByRole('link', { name: /訂正する/ })).toBeNull();
+  },
+};

@@ -7,6 +7,7 @@ import {
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
 import { SelfAttendanceFreshReadForm } from '../SelfAttendanceFreshReadForm';
+import { observeWorkRuns } from '@/features/attendance-v2/work-gap/observedWorkRuns';
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
 
 const currentPath = '/app/attendance-v2/me/actuals';
@@ -29,6 +30,29 @@ function status(day: SelfVerifiedDay): string {
         case 'recheck-required': return '実働の根拠が更新されたか、再確認が必要です。';
       }
   }
+}
+
+function RunBoundaryNavigation({ result, month }: { result: SelfVerifiedActuals; month: string }) {
+  // Use the same admitted, ordered JST month as the observation. A day between
+  // two runs is a single destination, never evidence of rest or of a violation.
+  const runs = observeWorkRuns(result.days).runs.filter(run => run.days > 1);
+  const boundaries = result.days.filter((_, index, days) => runs.some(run =>
+    (run.before === 'unconfirmed' && days[index + 1]?.date === run.startDate) ||
+    (run.after === 'unconfirmed' && days[index - 1]?.date === run.endDate)));
+  if (!boundaries.length) return null;
+  return <Stack component="nav" aria-label="連続勤務の前後の未確認日" spacing={1}>
+    <Typography component="h3" variant="subtitle2">連続して勤務を確認できた期間の前後にある未確認日</Typography>
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      {boundaries.map(day => (
+        <AppButton key={day.date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+          href={`${currentPath}?month=${month}&date=${day.date}#verified-actuals-selected-title`}
+          aria-current={day.date === result.selectedDate ? 'true' : undefined}
+          aria-label={`${day.date}の未確認日の内訳：${status(day)}`}>
+          {Number(day.date.slice(8))}日の内訳
+        </AppButton>
+      ))}
+    </Stack>
+  </Stack>;
 }
 
 export function SelfVerifiedActualsView({
@@ -120,11 +144,14 @@ export function SelfVerifiedActualsView({
               )}
             </Stack>
           </SectionCard>
-          <ObservedWorkRunsPanel result={result} />
+          <Stack spacing={1.5}>
+            <ObservedWorkRunsPanel result={result} />
+            <RunBoundaryNavigation result={result} month={month.month} />
+          </Stack>
           {selected && (
             <SectionCard component="section" aria-labelledby="verified-actuals-selected-title">
               <Stack spacing={1.5}>
-                <Typography component="h2" variant="h6" id="verified-actuals-selected-title">
+                <Typography component="h2" variant="h6" id="verified-actuals-selected-title" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
                   <time dateTime={selected.date}>{selected.date}</time> の内訳
                 </Typography>
                 <Typography>{status(selected)}</Typography>

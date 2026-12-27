@@ -196,3 +196,25 @@ it('links only configured visit-source dates without inferring visits or declara
   expect(screen.queryByText(/から照合日を選ぶ/)).toBeNull();
   expect(screen.queryByRole('navigation', { name: '提供記録の照合日' })).toBeNull();
 });
+
+it('opens only unconfirmed days immediately around multi-day runs, once each, in the same admitted month', () => {
+  const selectedDate = dateAt(6);
+  const observed = days.map((day, i): SelfVerifiedDay => {
+    if ([2, 3, 4, 5, 7, 8, 11, 14, 15].includes(i + 1)) return { date: day.date, state: 'verified-work', seconds: 3600 };
+    if (i === 0) return { date: day.date, state: 'pending', seconds: 3600 };
+    if (i === 8) return { date: day.date, state: 'confirmed-nonwork', seconds: 0 };
+    return day;
+  });
+  const admitted = parseSelfVerifiedActuals({ status: 'available', month: month.month, asOf: dateAt(15), selectedDate, days: observed },
+    { month: month.month, ...month.period, selectedDate })!;
+  const { rerender } = render(<SelfVerifiedActualsView month={month} result={admitted} />);
+  const nav = { name: '連続勤務の前後の未確認日' };
+  const links = within(screen.getByRole('navigation', nav)).getAllByRole('link');
+  expect(links.map(link => link.getAttribute('href'))).toEqual([1, 6, 13].map(n =>
+    '/app/attendance-v2/me/actuals?month=2026-12&date=' + dateAt(n) + '#verified-actuals-selected-title'));
+  expect(links[1].getAttribute('aria-current')).toBe('true');
+  expect(links[1].getAttribute('aria-label')).toContain('根拠が一致せず');
+  expect(document.getElementById('verified-actuals-selected-title')?.textContent).toContain(selectedDate);
+  rerender(<SelfVerifiedActualsView month={month} result={result} />);
+  expect(screen.queryByRole('navigation', nav)).toBeNull();
+});
