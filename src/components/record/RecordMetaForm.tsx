@@ -62,6 +62,9 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
   const startError = errors.startDateTime ? dateErrors.startDateTime : undefined;
   const endError = errors.endDateTime ? dateErrors.endDateTime : undefined;
   const selectedIds = actualStaffs.map(staff => staff.staff_id);
+  const needsConfirmation = !disabled && selectedIds.length > 0 && unresolvedHelperNames.length > 0;
+  const selectionError = errors.helpers && !needsConfirmation;
+  const confirmationError = errors.helpers && needsConfirmation;
   // Retain already linked, unavailable staff as display values. They are not
   // offered as new choices once removed. Only the authorized roster adds IDs.
   const optionIds = Array.from(new Set([...selectableStaffs.map(staff => staff.id), ...selectedIds]));
@@ -96,7 +99,7 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           </TextField>
         </Box>
 
-        <Box data-record-invalid={errors.helpers ? '' : undefined} tabIndex={errors.helpers ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
+        <Box data-record-invalid={selectionError ? '' : undefined} tabIndex={selectionError ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
           {aiFilledFields.has('_helpers') && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
           <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}>
             <PersonIcon fontSize="small" /> 担当スタッフ <Typography component="span" color="error">*</Typography>
@@ -104,10 +107,10 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
           <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffSearchLabel} getOptionDisplayLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
           {unresolvedHelperNames.length > 0 && (
             <Box mt={1}>
-              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+              <Typography data-record-invalid={confirmationError ? '' : undefined} tabIndex={confirmationError ? -1 : undefined} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                 未確認の氏名（職員ID未確定）：{unresolvedHelperNames.join('、')}
               </Typography>
-              {!disabled && selectedIds.length > 0 && (
+              {needsConfirmation && (
                 <>
                   <Typography variant="caption" display="block" color="text.secondary">
                     確定すると未確認の氏名は記録に使われません。
