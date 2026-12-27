@@ -2,7 +2,9 @@ import { AppButton } from '@/components/ui/AppButton';
 import { AppTextField } from '@/components/ui/Fields';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Box, Stack, Typography } from '@/components/ui/mui';
-import { SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
+import { ApplicationFilterProvider } from '@/features/attendance-v2/self-service/SelfApplicationList';
+import { ReturnedApplicationSummary, SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
+import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
 
@@ -13,7 +15,10 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
   refreshSourceDate?: string | null;
 }) {
   const { previousMonth, nextMonth, label, month } = page.month;
+  const actualsDate = page.verifiedMonthEntry === true && page.sourceDay && page.sourceDay.state !== 'choose'
+    ? resolveSelfAttendanceSourceDay(page.sourceDay.workDate, page.month.period) : null;
   return (
+    <ApplicationFilterProvider key={month + '/' + (page.view.state === 'ready' ? page.view.snapshotAt : page.view.state)}>
     <PageLayout>
       <PageBody>
         <PageHeader title="マイ勤怠" description="自分の勤務予定と申請状況を確認できます。" />
@@ -27,6 +32,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
             <SelfAttendanceFreshReadForm page="dashboard" month={page.month}
               selectedDate={page.sourceDay && page.sourceDay.state !== 'choose' ? page.sourceDay.workDate : refreshSourceDate} />
           </Stack>
+          <ReturnedApplicationSummary view={page.view} />
           {page.verifiedMonthEntry === true && (
             <SectionCard component="section" aria-labelledby="my-attendance-month-entries">
               <Stack spacing={1.5}>
@@ -87,6 +93,13 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
                     </AppButton>
                   </Box>
                 )}
+                {actualsDate && (
+                  <AppButton intent="secondary" variant="outlined"
+                    href={`${pathname}/actuals?month=${month}&date=${actualsDate}#verified-actuals-selected-title`}
+                    sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                    {actualsDate} の実働を確認
+                  </AppButton>
+                )}
               </Stack>
             </SectionCard>
           )}
@@ -96,5 +109,6 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
         </Stack>
       </PageBody>
     </PageLayout>
+    </ApplicationFilterProvider>
   );
 }

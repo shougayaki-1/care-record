@@ -1,15 +1,20 @@
 import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
-import { Stack, Typography } from '@/components/ui/mui';
+import { Box, Stack, Typography } from '@/components/ui/mui';
 import {
   formatVerifiedSeconds, formatVisitClock,
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
 import { SelfAttendanceFreshReadForm } from '../SelfAttendanceFreshReadForm';
+import { observeWorkRuns } from '@/features/attendance-v2/work-gap/observedWorkRuns';
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
 
 const currentPath = '/app/attendance-v2/me/actuals';
+
+function dayPath(month: string, date: string) {
+  return `${currentPath}?month=${month}&date=${date}#verified-actuals-selected-title`;
+}
 
 function status(day: SelfVerifiedDay): string {
   switch (day.state) {
@@ -31,12 +36,76 @@ function status(day: SelfVerifiedDay): string {
   }
 }
 
+function SameStatusNavigation({ days, selected }: { days: readonly SelfVerifiedDay[]; selected: SelfVerifiedDay }) {
+  if (selected.state !== 'pending' && selected.state !== 'remanded' && selected.state !== 'unknown') return null;
+  const matches = days.filter(day => selected.state === 'unknown'
+    ? day.state === 'unknown' && day.reason === selected.reason
+    : day.state === selected.state);
+  if (matches.length < 2) return null;
+  const index = matches.indexOf(selected);
+  const label = selected.state === 'pending' ? '承認待ち' : selected.state === 'remanded' ? '差戻し' : '同じ理由で未確認';
+  return (
+    <Stack component="nav" aria-label={`${label}の日の内訳`} spacing={0.5}>
+      <Typography component="h3" variant="subtitle2">{label}の日（対象月 {index + 1} / {matches.length} 件）</Typography>
+      <Stack direction="row" useFlexGap spacing={1} flexWrap="wrap">
+        {[-1, 1].map(offset => {
+          const day = matches[index + offset];
+          if (!day) return null;
+          const direction = offset < 0 ? '前' : '次';
+          return (
+            <AppButton key={day.date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+              href={dayPath(day.date.slice(0, 7), day.date)}
+              aria-label={`${direction}の${label}の日（${day.date}）の内訳`}>
+              {direction}の該当日（{Number(day.date.slice(8))}日）
+            </AppButton>
+          );
+        })}
+      </Stack>
+    </Stack>
+  );
+}
+
+function RunBoundaryNavigation({ result, month }: { result: SelfVerifiedActuals; month: string }) {
+  // Use the same admitted, ordered JST month as the observation. A day between
+  // two runs is a single destination, never evidence of rest or of a violation.
+  const runs = observeWorkRuns(result.days).runs.filter(run => run.days > 1);
+  const boundaries = result.days.filter((_, index, days) => runs.some(run =>
+    (run.before === 'unconfirmed' && days[index + 1]?.date === run.startDate) ||
+    (run.after === 'unconfirmed' && days[index - 1]?.date === run.endDate)));
+  if (!boundaries.length) return null;
+  return <Stack component="nav" aria-label="連続勤務の前後の未確認日" spacing={1}>
+    <Typography component="h3" variant="subtitle2">連続して勤務を確認できた期間の前後にある未確認日</Typography>
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      {boundaries.map(day => (
+        <AppButton key={day.date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+          href={dayPath(month, day.date)}
+          aria-current={day.date === result.selectedDate ? 'true' : undefined}
+          aria-label={`${day.date}の未確認日の内訳：${status(day)}`}>
+          {Number(day.date.slice(8))}日の内訳
+        </AppButton>
+      ))}
+    </Stack>
+  </Stack>;
+}
+
 export function SelfVerifiedActualsView({
-  month, result, visitDutyDate,
+  month, result, visitDutyDate, correctionDate,
 }: {
-  month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string;
+  month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string; correctionDate?: string;
 }) {
-  const selected = result.days.find(day => day.date === result.selectedDate);
+  const selectedIndex = result.days.findIndex(day => day.date === result.selectedDate);
+  const selected = result.days[selectedIndex];
+  // The monthly read identifies the configured source, not visits or missing declarations.
+  const visitDays = result.days.filter(day => day.state === 'unknown' && day.reason === 'visit-only');
+  const comparisonPath = (date: string) => `/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${date}`;
+  const reviewGroups = [
+    { label: '差戻し', group: '差戻しの勤務日', days: result.days.filter(day => day.state === 'remanded') },
+    { label: '承認待ち', group: '承認待ちの勤務日', days: result.days.filter(day => day.state === 'pending') },
+    { label: '勤務・非勤務の根拠が不一致', group: '勤務・非勤務の根拠が一致しない日',
+      days: result.days.filter(day => day.state === 'unknown' && day.reason === 'evidence-conflict') },
+    { label: '実働の根拠を再確認', group: '実働の根拠の再確認が必要な日',
+      days: result.days.filter(day => day.state === 'unknown' && day.reason === 'recheck-required') },
+  ];
   return (
     <PageLayout>
       <PageBody>
@@ -68,20 +137,78 @@ export function SelfVerifiedActualsView({
               <Typography color="text.secondary">
                 承認待ち、過去の承認版、提供記録だけの時間は足していません。この表示は月締めや給与の確定ではありません。
               </Typography>
+              {reviewGroups.map(({ label, group, days }) => days.length > 0 && (
+                <Stack component="nav" aria-label={group} key={label} spacing={0.5}>
+                  <Typography component="h3" variant="subtitle2">{label}（{days.length}日）</Typography>
+                  <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                    {days.map(({ date }) => (
+                      <AppButton key={date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+                        href={dayPath(month.month, date)}
+                        aria-current={date === selected?.date ? 'true' : undefined}
+                        aria-label={`${date}の${label}の内訳`}>
+                        {Number(date.slice(8))}日
+                      </AppButton>
+                    ))}
+                  </Stack>
+                </Stack>
+              ))}
               <AppButton variant="outlined" href={`/app/attendance-v2/me/month-closure?month=${month.month}`}
                 sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
                 この月の締めの状態を確認する
               </AppButton>
+              {visitDays.length > 0 && (
+                <Box component="details" key={month.month}>
+                  <Box component="summary" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44 }}>
+                    提供記録が出典の日（{visitDays.length}日）から照合日を選ぶ
+                  </Box>
+                  <Stack component="nav" aria-label="提供記録の照合日" spacing={1}>
+                    <Typography variant="body2" color="text.secondary">
+                      提供記録が勤務の出典に設定された日です。訪問の有無や未申告・未解決の日数は分かりません。日付を選ぶと、その日の提供時間帯を照合できます。
+                    </Typography>
+                    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                      {visitDays.map(({ date }) => (
+                        <AppButton key={date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
+                          href={comparisonPath(date)} aria-label={`${date}の提供記録を照合`}>
+                          {Number(date.slice(8))}日
+                        </AppButton>
+                      ))}
+                    </Stack>
+                  </Stack>
+                </Box>
+              )}
             </Stack>
           </SectionCard>
-          <ObservedWorkRunsPanel result={result} />
+          <Stack spacing={1.5}>
+            <ObservedWorkRunsPanel result={result} />
+            <RunBoundaryNavigation result={result} month={month.month} />
+          </Stack>
           {selected && (
             <SectionCard component="section" aria-labelledby="verified-actuals-selected-title">
               <Stack spacing={1.5}>
-                <Typography component="h2" variant="h6" id="verified-actuals-selected-title">
+                <Typography component="h2" variant="h6" id="verified-actuals-selected-title" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
                   <time dateTime={selected.date}>{selected.date}</time> の内訳
                 </Typography>
                 <Typography>{status(selected)}</Typography>
+                <Stack component="nav" aria-label="前後の日の内訳" direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+                  {[-1, 1].map(offset => {
+                    const neighbor = result.days[selectedIndex + offset];
+                    if (!neighbor) return null;
+                    const label = offset < 0 ? '前日' : '翌日';
+                    return (
+                      <AppButton key={neighbor.date} variant="text" href={dayPath(month.month, neighbor.date)}
+                        aria-label={`${label}（${neighbor.date}）の内訳`} sx={{ minHeight: 44 }}>
+                        {label}（{Number(neighbor.date.slice(8))}日）
+                      </AppButton>
+                    );
+                  })}
+                </Stack>
+                <SameStatusNavigation days={result.days} selected={selected} />
+                {correctionDate === selected.date && (selected.state === 'remanded' || selected.state === 'pending') && (
+                  <AppButton variant="outlined" href={`/app/attendance-v2/me/manual/${selected.date}/revision`}
+                    sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                    {selected.state === 'remanded' ? '差戻しを確認して訂正する' : 'この日の訂正申請を確認する'}
+                  </AppButton>
+                )}
                 {selected.state === 'verified-work' && <AppButton variant="outlined"
                   href={`/app/attendance-v2/me/approved-intervals?month=${month.month}&date=${selected.date}`}
                   sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
@@ -105,7 +232,7 @@ export function SelfVerifiedActualsView({
                       </Stack>
                     ) : <Typography>この日に表示できる提供時間帯は確認できませんでした。</Typography>}
                     <AppButton variant="outlined"
-                      href={`/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${selected.date}`}
+                      href={comparisonPath(selected.date)}
                       sx={{ alignSelf: 'flex-start' }}>提供記録の時間帯を照合</AppButton>
                     {visitDutyDate === selected.date && <>
                       <Typography variant="body2" color="text.secondary">
@@ -129,7 +256,7 @@ export function SelfVerifiedActualsView({
                   const dayStatus = status(day);
                   return (
                     <Stack component="li" key={day.date} sx={{ minWidth: 0 }}>
-                      <AppButton variant="text" href={`${currentPath}?month=${month.month}&date=${day.date}`}
+                      <AppButton variant="text" href={dayPath(month.month, day.date)}
                         aria-current={day.date === result.selectedDate ? 'true' : undefined}
                         aria-label={`${day.date}の内訳：${dayStatus}`}
                         sx={{ width: '100%', minHeight: 44, minWidth: 0, px: 1, py: 0.75,

@@ -158,7 +158,7 @@ describe('native MY attendance route through the application adapters; only sess
     ]);
   });
 
-  it('uses both actual day-adapter reads but shows no V1 evidence, hours or zero in the authenticated view', async () => {
+  it.each([true, false])('keeps day evidence private and links to that day only with independent admission (%s)', async admitted => {
     const date = '2028-02-29';
     const observation = {
       ...admission, workDate: date, status: 'held', reason: 'attendance-approvals-unattested',
@@ -175,11 +175,17 @@ describe('native MY attendance route through the application adapters; only sess
     fakes.rpc.mockResolvedValueOnce({ data: admission, error: null })
       .mockResolvedValueOnce({ data: { facts, snapshot }, error: null })
       .mockResolvedValueOnce({ data: day, error: null })
-      .mockResolvedValueOnce({ data: day, error: null })
-      .mockResolvedValueOnce({ data: null, error: null }) // independent verified-month navigation denied
-      .mockResolvedValueOnce({ data: facts, error: null });
+      .mockResolvedValueOnce({ data: day, error: null });
+    const nav = { month: '2028-02', modeVersion: admission.modeVersion, grantVersion: 19 };
+    fakes.rpc.mockResolvedValueOnce({ data: admitted ? nav : null, error: null });
+    if (admitted) fakes.rpc.mockResolvedValueOnce({ data: nav, error: null });
+    fakes.rpc.mockResolvedValueOnce({ data: facts, error: null });
     const result = await SelfAttendancePage({ searchParams: Promise.resolve({ month: '2028-02', sourceDate: date, staffId: unrelated }) });
     render(result);
+    const link = screen.queryByRole('link', { name: '2028-02-29 の実働を確認' });
+    if (admitted) expect(link?.getAttribute('href')).toBe('/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29#verified-actuals-selected-title');
+    else expect(link).toBeNull();
+    expect(fakes.rpc).toHaveBeenCalledTimes(admitted ? 7 : 6);
     const payload = { p_organization_id: organizationId, p_work_date: date,
       p_mode_version: admission.modeVersion, p_grant_version: admission.grantVersion };
     expect(fakes.rpc.mock.calls.filter(([name]) => name === 'read_attendance_v2_self_actual_source_day'))

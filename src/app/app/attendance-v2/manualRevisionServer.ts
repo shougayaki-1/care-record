@@ -72,6 +72,31 @@ export async function prepareManualCorrection(target: CorrectionTarget) {
   } catch { return null; }
 }
 
+// Navigation only. The month and the correction use separate grants, but must
+// agree on the active session, mode and the public facts of this selected day.
+export async function readOwnCorrectionNavigation(monthWorkspace: Workspace, modeVersion: number, day: Readonly<{
+  date: string; previousApprovedSeconds?: number;
+} & ({ state: 'remanded' } | { state: 'pending'; seconds: number })>) {
+  if (!isManualWorkDate(day.date)) return 'unavailable';
+  const subject = workspaceKey(monthWorkspace);
+  // An unavailable receipt hides only the link. A lost scope at any checkpoint
+  // invalidates the whole month, even if the original session later returns.
+  const inScope = () => workspace(subject).catch(() => null);
+  const current = await inScope();
+  if (!current) return 'scope-changed';
+  const target = { workDate: day.date };
+  const first = await readCorrection(current, target).catch(() => null);
+  if (!await inScope()) return 'scope-changed';
+  if (!first) return 'unavailable';
+  const value = await readCorrection(current, target).catch(() => null);
+  if (!await inScope()) return 'scope-changed';
+  if (!value || digest(value) !== digest(first)) return 'unavailable';
+  if (value.modeVersion !== modeVersion || value.state !== day.state
+      || value.previousApprovedSeconds !== (day.previousApprovedSeconds ?? null)) return 'unavailable';
+  const allowed = day.state === 'remanded' ? value.canSubmit : value.canWithdraw && value.proposedSeconds === day.seconds;
+  return allowed ? 'available' : 'unavailable';
+}
+
 const success = z.strictObject({ status: z.literal('confirmed'), action: z.enum(['submit', 'withdraw', 'approve', 'remand']),
   version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) });
 const notApplied = z.strictObject({ status: z.enum(['held', 'changed', 'denied']) });

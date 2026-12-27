@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { SelfAttendancePageView } from './SelfAttendancePageView';
 
 const meta = {
@@ -75,6 +75,7 @@ export const SelfSourceNotYetAttested: Story = {
   args: {
     page: {
       state: 'visible', month,
+      verifiedMonthEntry: true,
       sourceDay: { state: 'unconfirmed-approvals', workDate: '2026-12-22' },
       view: {
         state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
@@ -85,6 +86,8 @@ export const SelfSourceNotYetAttested: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
     await expect(screen.getByText(/すべての勤務について必要な承認を確認できない/)).toBeVisible();
+    await expect(screen.getByRole('link', { name: '2026-12-22 の実働を確認' }))
+      .toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-22#verified-actuals-selected-title');
     await expect(screen.queryByRole('link', { name: /給与|他の職員|設定/ })).not.toBeInTheDocument();
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
   },
@@ -120,5 +123,33 @@ export const SnapshotHeldWithVerifiedNavigation: Story = {
     await expect(form?.querySelector('input[name="month"]')).toHaveValue(month.month);
     await expect(screen.queryByRole('link',{name:'この月を再読み込み'})).not.toBeInTheDocument();
     await expect(screen.queryByText('0時間0分')).not.toBeInTheDocument();
+  },
+};
+
+export const ReturnedApplications: Story = {
+  name: '申請の種類をまたいで差戻しを期限順に確認',
+  args: { page: { state: 'visible', month, view: {
+    state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
+    attendance: { state: 'unavailable' }, upcoming: [],
+    applications: [
+      { key: 'leave', kind: 'leave', status: 'returned', submittedAt: '2026-12-18T01:00:00Z', responseDueAt: null },
+      { key: 'correction', kind: 'correction', status: 'returned', submittedAt: '2026-12-19T01:00:00Z', responseDueAt: '2026-12-24T08:00:00Z' },
+      { key: 'expense', kind: 'expense', status: 'returned', submittedAt: '2026-12-20T01:00:00Z', responseDueAt: '2026-12-23T08:00:00Z' },
+    ],
+  } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/最も早い対応期限/)).toHaveTextContent('2026/12/23 17:00');
+    await expect(canvas.getByText('期限未設定の差戻しが1件あります。')).toBeVisible();
+    canvas.getByRole('button', { name: '差戻し3件の申請状況を確認' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(canvas.getByRole('heading', { name: '申請状況・対応期限' })).toHaveFocus());
+    await expect(canvas.getByRole('button', { name: 'すべての差戻し（3件）' })).toHaveAttribute('aria-pressed', 'true');
+    const rows = canvas.getAllByText(/差戻し・要対応/);
+    await expect(rows[0]).toHaveTextContent('経費');
+    await expect(rows[1]).toHaveTextContent('勤怠訂正');
+    await expect(rows[2]).toHaveTextContent('休暇');
+    await userEvent.click(canvas.getByRole('button', { name: '差戻しの休暇（1件）' }));
+    await expect(canvas.getByText(/差戻し・要対応/)).toHaveTextContent('休暇');
   },
 };

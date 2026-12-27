@@ -1,4 +1,4 @@
-import { parseSelfVerifiedActuals } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+import { parseSelfVerifiedActuals, type SelfVerifiedDay } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay } from '../selfAttendanceMonth';
 
 type Workspace = Readonly<{ actorId: string; organizationId: string; sessionId: string }>;
@@ -12,6 +12,8 @@ export type SelfVerifiedActualsPorts = Readonly<{
   permitted: () => boolean;
   readWorkspace: () => Promise<Workspace | null>;
   readAdmission: (organizationId: string, periodStart?: string) => Promise<unknown>;
+  readCorrectionNavigation?: (workspace: Workspace, modeVersion: number, day: Extract<SelfVerifiedDay, { state: 'pending' | 'remanded' }>) =>
+    Promise<'available' | 'unavailable' | 'scope-changed'>;
   readVisitDutyNavigation?: () => Promise<Readonly<{ workspace: Workspace; ownDate: string | null }> | null>;
   readMonth: (request: Request) => Promise<unknown>;
 }>;
@@ -113,12 +115,20 @@ export async function readSelfVerifiedActualsPage(
       if (!ports.permitted() || (entry && !sameWorkspace(workspace, entry.workspace))) return null;
       if (entry?.ownDate === selected.date) visitDutyDate = selected.date;
     }
+    // The month can include an initial submission with no admitted correction.
+    // Check only the selected day, and never project the correction receipt here.
+    let correctionDate: string | undefined;
+    if ((selected?.state === 'remanded' || selected?.state === 'pending') && ports.readCorrectionNavigation) {
+      const entry = await ports.readCorrectionNavigation(workspace, admitted.modeVersion, selected).catch(() => null);
+      if (!ports.permitted() || entry === 'scope-changed') return null;
+      if (entry === 'available') correctionDate = selected.date;
+    }
     const [previousMonth, nextMonth] = await Promise.all([
       canNavigate(month.previousMonth), canNavigate(month.nextMonth),
     ]);
     if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
         !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month: { ...month, previousMonth, nextMonth }, result, visitDutyDate };
+    return { month: { ...month, previousMonth, nextMonth }, result, visitDutyDate, correctionDate };
   } catch {
     return null;
   }
