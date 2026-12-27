@@ -102,3 +102,23 @@ export const PendingOutsideVisits: Story = {
     await expect(args.tasks[0].review).not.toHaveBeenCalled();
   },
 };
+
+export const ContinueAfterConfirmation: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'この申告を独立確認' }));
+    const popup = within(canvasElement.ownerDocument.body);
+    const dialog = within(await popup.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: '独立確認を記録' }));
+    await expect(await canvas.findByText(/申告を独立確認しました/)).toBeVisible();
+    const label = '一覧で次に確認できる申告へ移動';
+    await userEvent.click(canvas.getByRole('combobox', { name: '確認事項で絞り込む' }));
+    await userEvent.click(await popup.findByRole('option', { name: '読込時に独立確認可能（1件）' }));
+    await expect(canvas.queryByRole('button', { name: label })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('combobox', { name: '確認事項で絞り込む' }));
+    await userEvent.click(await popup.findByRole('option', { name: 'すべての表示済み申告（2件）' }));
+    await userEvent.click(canvas.getByRole('button', { name: label }));
+    await expect(canvas.getByRole('heading', { name: '確認の合成職員' })).toHaveFocus();
+    await expect(args.tasks[1].review).not.toHaveBeenCalled();
+  },
+};

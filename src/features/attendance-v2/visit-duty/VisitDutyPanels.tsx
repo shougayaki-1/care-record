@@ -149,11 +149,13 @@ function ReceiptHeading({children}:Readonly<{children:React.ReactNode}>){
  useEffect(()=>{heading.current?.focus();},[]);
  return <Typography ref={heading} tabIndex={-1} component="h2" variant="h6">{children}</Typography>;
 }
-function Outcome({value,workDate,admin=false}:Readonly<{value:VisitDutyOutcome|'sending';workDate:string;admin?:boolean}>){
+function Outcome({value,workDate,admin=false,jump}:Readonly<{jump?:()=>void;value:VisitDutyOutcome|'sending';workDate:string;admin?:boolean}>){
  if(value==='sending')return <Typography role="status">確認中です。</Typography>;
  const good=value==='submitted'||value==='confirmed'||value==='returned';
  return <Stack spacing={1.5}><Alert severity={good?'success':'warning'} role={good?'status':'alert'}>{resultText[value]}</Alert>
  <Typography variant="body2">勤務日：{workDate}（日本時間）</Typography>
+  {(value==='confirmed'||value==='returned')&&jump&&
+   <AppButton type="button" onClick={jump}>一覧で次に確認できる申告へ移動</AppButton>}
  {admin&&<Typography variant="body2" color="text.secondary">
   再読み込みでは、その日に担当できる確認案件を表示します。一覧から消えたことだけでは、処理結果を判断できません。
  </Typography>}
@@ -438,7 +440,9 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
-function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Review;workDate:string}>){
+function ReviewCard({view,review,workDate,headingId,onStart,jump}:Readonly<{
+ view:ReviewView;review?:Review;workDate:string;headingId:string;onStart:()=>void;jump?:()=>void;
+}>){
  const [doing,setDoing]=useState<'confirmed'|'returned'|null>(null),[reason,setReason]=useState<VisitDutyReviewReason|null>(null);
  const [result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null),sent=useRef(false),id=useId();
  useWarnBeforeUnload(result==='sending');
@@ -449,7 +453,7 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
  function open(outcome:'confirmed'|'returned'){setDoing(outcome);setReason(stale?'source-changed':null);}
  async function send(){
   if(!review||!doing||sent.current||(doing==='confirmed'&&!view.canConfirm)||(doing==='returned'&&(!view.canReturn||!reason)))return;
-  sent.current=true;setDoing(null);setResult('sending');
+  sent.current=true;onStart();setDoing(null);setResult('sending');
   try{
    const cmd:VisitDutyReviewCommand=doing==='confirmed'?{requestId:globalThis.crypto.randomUUID(),outcome:'confirmed',reason:null}:
      {requestId:globalThis.crypto.randomUUID(),outcome:'returned',reason:reason!};
@@ -458,10 +462,10 @@ function ReviewCard({view,review,workDate}:Readonly<{view:ReviewView;review?:Rev
  }
  if(result)return <SectionCard><Stack spacing={1.5}>
   <ReceiptHeading>{view.workerLabel}：版 {view.current.revision}</ReceiptHeading>
-  <Outcome value={result} workDate={workDate} admin/>
+  <Outcome value={result} workDate={workDate} admin jump={jump}/>
  </Stack></SectionCard>;
  return <SectionCard><Stack spacing={2}>
-  <Typography component="h2" variant="h6">{view.workerLabel}</Typography>
+  <Typography component="h2" variant="h6" id={headingId} tabIndex={-1} sx={{scrollMarginTop:12}}>{view.workerLabel}</Typography>
   <ExceptionSummary source={view.source} current={view.current} own={false} canAct={view.canReturn&&!!review}/>
   <SourceCard source={view.source}/><RecordCard record={view.current}/>
   {declaredOutside}
@@ -496,7 +500,10 @@ const filterLabels:Readonly<Record<VisitDutyExceptionCode,string>>={
 };
 function DailyReviewList({workDate,tasks}:DailyReview){
  const [filter,setFilter]=useState('all');
- const rows=tasks.map(task=>({
+ const prefix=useId();
+ const [started,setStarted]=useState<ReadonlySet<string>>(()=>new Set());
+ const rows=tasks.map((task,index)=>({
+  headingId:prefix+'-review-'+index,
   task,confirmable:task.view.canConfirm&&!!task.review,codes:explainVisitDutyExceptions(task.view.source,task.view.current).map(issue=>issue.code),
  }));
  const needsReview=rows.filter(row=>row.codes.length>0);
@@ -514,6 +521,15 @@ function DailyReviewList({workDate,tasks}:DailyReview){
   return filter==='other'?row.codes.length===0:row.codes.some(code=>code===filter);
  };
  const visible=rows.filter(matches).length;
+ // Follow the displayed groups, excluding locked cards even when the response was lost.
+ const target=[...needsReview,...remaining].find(row=>matches(row)&&row.task.review
+  &&(row.task.view.canReturn||row.task.view.canConfirm)&&!started.has(row.task.key));
+ function jump(){
+  if(!target)return;
+  const heading=document.getElementById(target.headingId);
+  heading?.focus({preventScroll:true});
+  heading?.scrollIntoView({block:'start'});
+ }
  return <>
   <Stack spacing={1}>
    <Typography variant="body2" color="text.secondary">
@@ -532,7 +548,9 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    group.length>0&&<Stack key={title} component="section" spacing={1.5} sx={{display:group.some(matches)?'flex':'none'}}>
     <Typography component="h2" variant="h6">{title}</Typography>
     {group.map(row=><div key={row.task.key} hidden={!matches(row)}>
-     <ReviewCard view={row.task.view} review={row.task.review} workDate={workDate}/>
+     <ReviewCard view={row.task.view} review={row.task.review} workDate={workDate} headingId={row.headingId}
+      onStart={()=>setStarted(previous=>new Set(previous).add(row.task.key))}
+      jump={target?jump:undefined}/>
     </div>)}
    </Stack>)}
  </>;
