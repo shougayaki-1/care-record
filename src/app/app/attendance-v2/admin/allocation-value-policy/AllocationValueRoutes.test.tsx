@@ -40,9 +40,11 @@ describe('allocation policy and individual line real route entries (synthetic SS
   f.loadLineWithReturn.mockResolvedValue({view:{...line,status:'ready',method:'per-unit',operand:'10.2000',unitYen:'20.2500',
    basisTreatment:'not-applicable',amount:{numeratorYen:'4131',denominator:'20'}},returnAfter:null});
   const read=render(await ClaimDetail({params:Promise.resolve({caseId,claimId})}));
+  expect(read).toContain(claimId);
   expect(read).toContain('4,131 ÷ 20 円');expect(read).toContain('10.2000');expect(read).not.toContain('<form');
   f.loadLineWithReturn.mockResolvedValue({view:{...line,status:'held',reason:'policy'},returnAfter:null});
   const held=render(await ClaimDetail({params:Promise.resolve({caseId,claimId})}));
+  expect(held).toContain(claimId);
   expect(held).toContain('未算定を0円として扱いません');expect(held).not.toContain('4,131');expect(held).not.toContain('10.2000');
  });
  it('passes a validated page cursor to its detail and uses only the returned same-case hint',async()=>{
