@@ -3216,6 +3216,16 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_attendance_v2_multirate_stage: {
+        Args: {
+          p_action_id: string
+          p_offer_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       confirm_attendance_v2_nonwork_case: {
         Args: {
           p_case_id: string
@@ -3795,6 +3805,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_multirate_offers: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_office_grant_tasks: {
         Args: {
           p_after_id?: string
@@ -4211,6 +4225,10 @@ export type Database = {
         }
         Returns: Json
       }
+      probe_attendance_v2_multirate_candidate: {
+        Args: { p_close_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_additional_identity_case: {
         Args: { p_case_id: string; p_organization_id: string; p_stage: string }
         Returns: Json
@@ -4289,6 +4307,14 @@ export type Database = {
       }
       read_attendance_v2_month_revision_entry: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_multirate_candidate: {
+        Args: { p_close_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_multirate_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_nonwork_case: {
