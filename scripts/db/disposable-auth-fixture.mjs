@@ -1,5 +1,5 @@
 // Shared by #154/#155: fail closed before seeding a disposable Supabase.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -95,7 +95,21 @@ export function openDisposableSupabase(issue, workdirArgument) {
     };
     return { signIn };
   };
-  return { sql, loopbackFetch, setup, createFixtureAccount };
+  // Only the already-validated disposable DB can hold a lock for the real HTTP caller.
+  // No arbitrary shell, environment, connection string, or SQL is accepted externally.
+  function openSqlLockConnection() {
+    const child = spawn('docker', ['--host', dockerHost, 'exec', '-i', database, 'psql',
+      '-U', 'postgres', '-d', 'postgres', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1'],
+    { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stderr.resume(); // Never emit fixture SQL or credentials.
+    child.stdin.on('error', () => {});
+    const finished = new Promise(resolve => {
+      child.once('error', () => resolve(null));
+      child.once('close', resolve);
+    });
+    return { child, finished };
+  }
+  return { sql, loopbackFetch, setup, createFixtureAccount, openSqlLockConnection };
 }
 
 export function syntheticWebp() {
