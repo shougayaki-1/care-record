@@ -30,6 +30,8 @@ export const RemandedDay: Story = {
   args: { month, result, correctionDate: selectedDate },
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
+    await expect(screen.getByText('承認待ちの提出時間：1時間0分（1日）')).toBeVisible();
+    await expect(screen.getByText('時間の承認率：算出できません')).toBeVisible();
     const dates = within(screen.getByRole('navigation', { name: '差戻しの勤務日' }));
     await expect(dates.getByRole('link')).toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-29#verified-actuals-selected-title');
     const adjacent = within(screen.getByRole('navigation', { name: '前後の日の内訳' }));

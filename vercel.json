@@ -425,7 +425,9 @@
       "dots/section11-wave4-visit-payroll-420-422": false,
       "dots/integrate-section11-wave1-ready-20261225": false,
       "dots/integrate-section11-all-waves-ready-20261225": false,
-      "dots/issue-573-external-result-20261229": false
+      "dots/issue-573-external-result-20261229": false,
+      "dots/issue-291-292-approval-close-20261229": false,
+      "dots/integrate-attendance-dependency-20261229": false
     }
   }
 }

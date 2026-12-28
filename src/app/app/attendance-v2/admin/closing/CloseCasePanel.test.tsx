@@ -108,6 +108,7 @@ describe('monthly unresolved days', () => {
     fireEvent.click(screen.getByRole('button', { name: '非勤務確認済み 1日' }));
     expect(screen.getByRole('listitem').textContent).toContain('2026-06-03');
     expect(screen.getByText('確認済み実働合計：未確定')).toBeTruthy();
+    expect(screen.getByText(/締め・支払の期日は確認票の有効期限とは別/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'この日の担当審査を開く' })).toBeNull();
     rerender(<CloseCasePanel lane="month" view={incomplete} />);
     expect(screen.queryByRole('link', { name: /最初の未確認日/ })).toBeNull();

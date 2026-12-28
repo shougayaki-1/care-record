@@ -110,6 +110,9 @@ function MonthlyChecks({ view, navigation }: Readonly<{
   return <>
     {incomplete && <>
       <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
+      <Alert severity="warning">
+        締め・支払の期日は確認票の有効期限とは別です。解消できない場合は期日前に責任者へ代替確認を引き継ぎ、支払期限の延期や未確認時間のゼロ化を行わないでください。
+      </Alert>
       <Typography variant="body2">
         未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務と判断できません。手入力の非勤務は保護資料と確認票、訪問勤務の非勤務は本人の申告と別の担当者による確認が必要です。
       </Typography>
