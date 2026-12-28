@@ -4,13 +4,14 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(32);
-select ok((select count(*)=2 and bool_and(not p.prosecdef and p.provolatile='s'
+select plan(56);
+select ok((select count(*)=4 and bool_and(not p.prosecdef and p.provolatile='s'
   and (p.proconfig @> array['search_path=""'] or p.proconfig @> array['search_path='])
   and not exists(select 1 from (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(actor)
     where has_function_privilege(r.actor,p.oid,'EXECUTE')))
   from pg_proc p where p.pronamespace='private'::regnamespace and p.proname in
-    ('attendance_v2_visit_return_chain','attendance_v2_visit_returned_reseal_matches')),
+    ('attendance_v2_visit_return_chain','attendance_v2_visit_returned_reseal_matches',
+     'attendance_v2_visit_successor_path','attendance_v2_visit_successor_grants')),
   'intermediate receipts and grant replay have no public execution');
 
 create function pg_temp.k(i int) returns uuid language sql immutable as $$
@@ -82,6 +83,13 @@ from unnest(array[
 ]) with ordinality x(scenario,n);
 select is(private.attendance_v2_visit_return_chain(v[1],v[cardinality(v)],sealed,observed),
   case when scenario in ('returned','twice','zero') then v end,'return path: '||scenario)
+from paths order by scenario;
+-- #720. Before the first changed-source submission, a complete prefix
+-- may end on a return or on exactly one independent confirmation.
+-- It must not hide any missing or conflicting predecessor.
+select is(private.attendance_v2_visit_successor_path(v[1],v[cardinality(v)],sealed,observed,repeat('b',64)),
+  case when scenario in ('returned','twice','zero','direct','unconfirmed-final') then v end,
+  'prefix before observed change: '||scenario)
 from paths order by scenario;
 select is(private.attendance_v2_visit_returned_reseal_matches(v[1],v[3],sealed,observed),false,
   'a complete chain cannot substitute for actual protected grants') from paths where scenario='returned';
