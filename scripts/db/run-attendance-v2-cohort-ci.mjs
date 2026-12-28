@@ -74,16 +74,17 @@ function reportOwnedStates() {
   if(!networkId) return;
   try {
     const [network]=JSON.parse(run('docker',['network','inspect',networkId],{timeout:5000}));
-    if(network.Id!==networkId||network.Name!==project||network.Labels?.[ownerLabel]!==runOwner) throw new Error('network identity');
+    if(network.Id!==networkId||network.Name!==project||network.Internal!==true||network.Labels?.[ownerLabel]!==runOwner||network.Labels?.['care-record.cohort-project']!==project) throw new Error('network identity');
     const ids=Object.keys(network.Containers??{});
     if(!ids.length){console.error('Diagnostic stack: owned-containers=0');return;}
     if(ids.length>20||ids.some(id=>!/^[a-f0-9]{64}$/.test(id))) throw new Error('container identity');
-    const items=run('docker',['inspect','--type','container','--format','{{json .State}}',...ids],{timeout:5000}).split('\n').map(line=>JSON.parse(line));
+    const items=run('docker',['inspect','--type','container','--format','{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}',...ids],{timeout:5000}).split('\n').map(line=>line.split('|'));
+    if(items.length!==ids.length||items.some(item=>item.length!==2)) throw new Error('state shape');
     const states={created:0,running:0,exited:0,restarting:0,other:0,healthy:0,unhealthy:0,starting:0,noHealth:0};
-    for(const item of items){
-      const status=['created','running','exited','restarting'].includes(item.Status)?item.Status:'other';
+    for(const [nativeState,nativeHealth] of items){
+      const status=['created','running','exited','restarting'].includes(nativeState)?nativeState:'other';
       states[status]++;
-      const health=['healthy','unhealthy','starting'].includes(item.Health?.Status)?item.Health.Status:'noHealth';
+      const health=['healthy','unhealthy','starting'].includes(nativeHealth)?nativeHealth:'noHealth';
       states[health]++;
     }
     console.error(`Diagnostic stack: ${JSON.stringify(states)}`);
