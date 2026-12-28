@@ -128,4 +128,3 @@ begin
   return pg_catalog.jsonb_build_object('status','prepared','caseId',new_case);
 exception when data_exception or integrity_constraint_violation or serialization_failure or deadlock_detected then return held;
 end $$;
-
