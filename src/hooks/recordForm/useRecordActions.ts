@@ -267,6 +267,7 @@ export function useRecordActions({
     if (!currentOrg || !currentReportId) return;
     const held = new Error('Draft received during operation');
     const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
+      sessionLifetime.current.throwIfAborted();
       // The draft can arrive while the confirmation dialog is open.
       if (hasHeldDraft()) throw held;
       onTransitionBegin(currentReportId);
@@ -275,11 +276,11 @@ export function useRecordActions({
         const result = await readTransitionReceipt(transitionReports(currentOrg.id, ids, 'approve'), ids);
         // A canonical URL handoff may have invalidated the old action scope.
         // Do not release the form against an earlier read in that case.
-        onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
+        if (!sessionLifetime.current.aborted) onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
         return result;
       } catch (error) {
         const failure = transitionFailure(error, currentReportId);
-        onTransitionSettled(currentReportId, failure);
+        if (!sessionLifetime.current.aborted) onTransitionSettled(currentReportId, failure);
         throw failure;
       }
     }), {
@@ -295,17 +296,18 @@ export function useRecordActions({
     if (externalPending.current || transitionBlocked) return;
     if (!currentOrg || !currentReportId) return;
     const outcome = await run((isCurrent) => commitRecordChange(currentOrg.id, async () => {
+      sessionLifetime.current.throwIfAborted();
       onTransitionBegin(currentReportId);
       try {
         const ids = [currentReportId];
         const result = await readTransitionReceipt(transitionReports(currentOrg.id, ids, 'remand'), ids);
         // A canonical URL handoff may have invalidated the old action scope.
         // Do not release the form against an earlier read in that case.
-        onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
+        if (!sessionLifetime.current.aborted) onTransitionSettled(currentReportId, isCurrent() ? null : transitionFailure(null, currentReportId));
         return result;
       } catch (error) {
         const failure = transitionFailure(error, currentReportId);
-        onTransitionSettled(currentReportId, failure);
+        if (!sessionLifetime.current.aborted) onTransitionSettled(currentReportId, failure);
         throw failure;
       }
     }), {
