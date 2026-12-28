@@ -20,12 +20,12 @@ begin while b<>0 loop c:=mod(a,b);a:=b;b:=c;end loop;
 -- A missing selection predicate is UNKNOWN; no implicit wildcard or fallback.
 create function private.attendance_v2_resolve_multirate(p_packet jsonb,p_master jsonb,p_from date,p_until date)
 returns jsonb language plpgsql immutable security invoker set search_path='' as $$
-declare f jsonb;r jsonb;m jsonb;candidate jsonb;best jsonb;lines jsonb:='[]';output jsonb:='[]';
- k text;item text;kind text;unit text;qty bigint;day date;rank integer;priority integer;best_rank integer;best_priority integer;v numeric;best_v numeric;
- amount numeric;total numeric:=0;expenses numeric:=0;rounding text;mode text;line jsonb;other jsonb;matches jsonb;selected boolean;n integer;
+declare f jsonb;r jsonb;m jsonb;best jsonb;lines jsonb:='[]'::jsonb;output jsonb:='[]'::jsonb;
+ item text;kind text;unit text;qty bigint;day date;rank integer;priority integer;best_rank integer;best_priority integer;v numeric;best_v numeric;
+ amount numeric;total numeric:=0;expenses numeric:=0;rounding text;mode text;line jsonb;other jsonb;matches jsonb;selected boolean;
  denom constant numeric:=3600000000000000000000;pattern constant text:='^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$';
  dims constant text[]:=array['duty','office','client','qualification','role','employment','weekday','timeBand','experience','tenure'];
- from_sec bigint;until_sec bigint;ref text;ver text;
+ from_sec bigint;until_sec bigint;
 begin
  if p_from is null or p_until is null or p_from>=p_until or not isfinite(p_from) or not isfinite(p_until)
  or not private.attendance_v2_multirate_object_keys(p_packet,array['contractSchedule','facts','overlapMode','rules','version'])
@@ -68,7 +68,7 @@ begin
   item:=f->>'itemId';select x into strict m from jsonb_array_elements(p_master->'items') x where x->>'itemId'=item;
   kind:=m->>'kind';unit:=f->>'unit';if unit is distinct from m->>'valuationUnit' or not coalesce(kind in ('base-pay','allowance','statutory-premium','expense'),false)
    or m->>'creditTreatment' is distinct from 'none' or not coalesce(m->>'stackingMode' in ('not-applicable','coexist'),false) then return null;end if;
-  best:=null;best_v:=null;best_rank:=-1;best_priority:=-1;matches:='[]';from_sec:=null;until_sec:=null;qty:=null;
+  best:=null;best_v:=null;best_rank:=-1;best_priority:=-1;matches:='[]'::jsonb;from_sec:=null;until_sec:=null;qty:=null;
   if f->>'kind'='supplied' then
    -- Fixed externally supplied amount requires a confirmed master fixed item;
    -- this is evidence about a component, NOT a formal external payroll result.
@@ -186,7 +186,7 @@ end loop;end$$;
 create function private.attendance_v2_multirate_basis(o private.attendance_v2_multirate_offers,p_at timestamptz)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare b private.attendance_v2_privilege_bindings%rowtype;a private.attendance_v2_month_close_artifacts%rowtype;
- src jsonb;master jsonb;closed jsonb;gross jsonb;claim private.attendance_v2_allocation_claim_offers%rowtype;claim_basis jsonb;f jsonb;baselines jsonb:='[]';s jsonb;day date;orig record;d jsonb;scheduled bigint;worked bigint;
+ src jsonb;master jsonb;closed jsonb;gross jsonb;claim private.attendance_v2_allocation_claim_offers%rowtype;claim_basis jsonb;f jsonb;baselines jsonb:='[]'::jsonb;s jsonb;day date;orig record;d jsonb;scheduled bigint;worked bigint;
 begin
  if o.period_from is null or o.period_until is distinct from (o.period_from+interval '1 month')::date or extract(day from o.period_from)<>1
  or o.period_until>(p_at at time zone 'Asia/Tokyo')::date or not exists(select 1 from private.attendance_v2_office_controls c where (c.organization_id,c.state_version,c.mode)=(o.organization_id,o.mode_version,'formal')) then return null;end if;
@@ -342,7 +342,7 @@ exception when data_exception or no_data_found or too_many_rows or serialization
 end $$;
 create function public.list_attendance_v2_multirate_offers(p_organization_id uuid)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare o record;v jsonb;cards jsonb:='[]';seen integer:=0;
+declare o record;v jsonb;cards jsonb:='[]'::jsonb;seen integer:=0;
 begin
  if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null or private.attendance_v2_privilege_session_at(clock_timestamp()) is distinct from true then return '{"status":"denied"}'::jsonb;end if;
  for o in select x.offer_id from private.attendance_v2_multirate_offers x where x.organization_id=p_organization_id and auth.uid() in(x.proposer_actor,x.confirmer_actor) and x.expires_at>clock_timestamp() and not exists(select 1 from private.attendance_v2_multirate_confirmations c where c.offer_id=x.offer_id) order by x.recorded_at,x.offer_id limit 101 loop
@@ -398,7 +398,7 @@ end $$;
 -- that a supplied visit/shift quantity was independently derived from V1.
 create function private.attendance_v2_multirate_frame_lines(p_gross jsonb,p_frame jsonb,p_from date,p_until date)
 returns jsonb language plpgsql immutable security invoker set search_path='' as $$
-declare line jsonb;d jsonb;out_lines jsonb:='[]';lo bigint;hi bigint;hours bigint;native bigint;
+declare line jsonb;d jsonb;out_lines jsonb:='[]'::jsonb;lo bigint;hi bigint;hours bigint;native bigint;
 begin
  for line in select value from jsonb_array_elements(p_gross->'lines') loop
   select x into strict d from jsonb_array_elements(p_frame->'actualDays') x where x->>'workDate'=line->>'date';
@@ -430,7 +430,7 @@ end $$;
 -- stays authoritative; overnight/ambiguous duty cannot be classified here.
 create function private.attendance_v2_multirate_baseline_frame(p_baselines jsonb,p_frame jsonb)
 returns jsonb language plpgsql immutable security invoker set search_path='' as $$
-declare b jsonb;d jsonb;outcome jsonb:='[]';daily bigint;work_day date;
+declare b jsonb;d jsonb;outcome jsonb:='[]'::jsonb;daily bigint;work_day date;
 begin
  for b in select value from jsonb_array_elements(p_baselines) loop
   select x into strict d from jsonb_array_elements(p_frame->'actualDays') x where x->>'workDate'=b->>'date';
