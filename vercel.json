@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/issue-155-final-write-clock-20261229": false,
       "dots/integrate-703-704-20261228": false,
       "dots/issue-572-cross-tenant-20261228": false,
       "dots/issue-609-session-generation-20261228": false,

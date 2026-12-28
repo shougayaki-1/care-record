@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { checked, openDisposableSupabase, reportFixtureFailure, requireCheck, syntheticWebp } from './disposable-auth-fixture.mjs';
 
 async function main() {
-  const { sql, loopbackFetch, setup, createFixtureAccount } = openDisposableSupabase(155, process.argv[2]);
+  const { sql, loopbackFetch, setup, createFixtureAccount, openSqlLockConnection } = openDisposableSupabase(155, process.argv[2]);
   const ownerAccount = await createFixtureAccount('scope-owner');
   const memberAccount = await createFixtureAccount('scope-member');
   const owner = await ownerAccount.signIn();
@@ -378,6 +378,95 @@ async function main() {
     deny(await createShift(member,foreign,foreignOrg),'Foreign shift create',['P0001'],['shift create permission required']);
     deny(await member.api.rpc('save_internal_work_idempotent',workArgs(foreign,foreignOrg)),'Foreign internal create',['42501'],['permission_denied']);
   }
+  // Actual HTTP RPC waits on a PostgreSQL row lock while a separate SQL
+  // transaction holds it. Confirm the exact blocker before changing the clock
+  // boundary/revoking the session, then compare all transactional side effects.
+  async function reportRace(label, kind, rpc, expected) {
+    const actor = await ownerAccount.signIn();
+    const seeded = await seedReport(assigned, rpc==='transition_reports_authorized' ? 'pending':'draft');
+    const id=seeded.recordId;
+    if(rpc==='restore_reports_authorized') checked(await owner.api.rpc('soft_delete_reports_authorized',
+      {p_organization_id:org,p_report_ids:[id],p_reason:'Synthetic restore lock baseline'}),'Cannot seed retained report for restore race.');
+    sql(`insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+      values ('${actor.hash}','${actor.session}','${actor.user}',clock_timestamp(),clock_timestamp()+interval '1 hour')`);
+    const snapshot = () => sql(`select jsonb_build_object(
+      'row',(select to_jsonb(r) from public.reports r where id='${id}'),
+      'body',(select to_jsonb(rv) from public.report_values rv where report_id='${id}'),
+      'versions',(select jsonb_agg(to_jsonb(rv) order by rv.version_number) from public.record_versions rv where resource_type='report' and resource_id='${id}'),
+      'keys',(select count(*) from public.report_mutation_keys where organization_id='${org}'),
+      'audit',(select count(*) from public.audit_events where organization_id='${org}' and resource_id='${id}'))`);
+    const before=snapshot();
+    const {child,finished}=openSqlLockConnection();
+    let output='';
+    child.stdout.on('data',chunk=>{output+=chunk;});
+    const waitFor = async (predicate, description, budget=5000) => {
+      const deadline=Date.now()+budget;
+      while(!predicate()) { requireCheck(Date.now()<deadline, `${label}: ${description}`); await delay(25); }
+    };
+    let pending;
+    try {
+      child.stdin.write(`BEGIN; SELECT pg_backend_pid(); SELECT id FROM public.reports WHERE id='${id}' FOR UPDATE; SELECT '155_LOCK_HELD';\n`);
+      await waitFor(()=>output.includes('155_LOCK_HELD'), 'could not acquire row lock');
+      const blocker=Number(output.trim().split(/\r?\n/)[0]);
+      requireCheck(Number.isSafeInteger(blocker)&&blocker>0, 'Invalid disposable blocker PID.');
+      // The active deadline is set BEFORE the HTTP request, not changed after
+      // the request begins. The old transaction clock incorrectly accepts it.
+      if (kind==='absolute') sql(`update public.user_session_activity set absolute_expires_at=clock_timestamp()+interval '4 seconds' where auth_session_id='${actor.session}'`);
+      if (kind==='idle') sql(`update public.user_session_activity set last_activity=clock_timestamp()-interval '24 hours'+interval '4 seconds' where auth_session_id='${actor.session}'`);
+      const args=rpc==='save_report_versioned' ? reportArgs(actor,assigned.client,org,id,seeded.version)
+        : rpc==='save_report_atomic_v2' ? Object.fromEntries(Object.entries(reportArgs(actor,assigned.client,org,id)).filter(([name])=>!['p_expected_version','p_idempotency_key'].includes(name)))
+        : rpc==='transition_reports_authorized' ? {p_organization_id:org,p_report_ids:[id],p_transition:'approve'}
+        : rpc==='restore_reports_authorized' ? {p_organization_id:org,p_report_ids:[id]}
+        : {p_organization_id:org,p_report_ids:[id],p_reason:'Synthetic lock wait'};
+      pending=actor.api.rpc(rpc,args).then(result=>result);
+      await waitFor(()=>sql(`select count(*) from pg_stat_activity a where a.wait_event_type='Lock'
+        and ${blocker}=any(pg_blocking_pids(a.pid)) and a.usename='authenticator'`)==='1', 'authenticator did not wait on exact row lock');
+      if (kind==='absolute'||kind==='idle') {
+        // The actual transaction must begin while the stale transaction clock
+        // would still consider the session active.
+        const predicate=kind==='absolute'?'u.absolute_expires_at > a.xact_start':"u.last_activity >= a.xact_start-interval '24 hours'";
+        requireCheck(sql(`select count(*) from pg_stat_activity a cross join public.user_session_activity u
+          where u.auth_session_id='${actor.session}' and a.wait_event_type='Lock'
+          and ${blocker}=any(pg_blocking_pids(a.pid)) and a.usename='authenticator' and ${predicate}`) === '1',
+          `${label}: waiting transaction began after session deadline.`);
+      }
+      if (kind==='revoke') {
+        // Commit revocation while the HTTP call is still blocked.
+        sql(`update public.user_session_activity set revoked_at=clock_timestamp() where auth_session_id='${actor.session}'`);
+      } else if (kind==='absolute'||kind==='idle') {
+        const condition = kind==='absolute' ? 'absolute_expires_at <= clock_timestamp()' : "last_activity < clock_timestamp()-interval '24 hours'";
+        await waitFor(()=>sql(`select (${condition}) from public.user_session_activity where auth_session_id='${actor.session}'`)==='t','server clock did not cross deadline');
+      }
+      child.stdin.end('COMMIT;\n');
+      requireCheck(await finished===0,`${label}: lock transaction did not commit.`);
+      const result=await pending;
+      if(expected) {
+        deny(result,label,expected.codes,expected.messages);
+        requireCheck(snapshot()===before,`${label}: denied write changed report/version/receipt/audit.`);
+      } else {
+        const saved=rpcReceipt(checked(result,`${label}: active write failed.`),label);
+        const after=JSON.parse(snapshot()), previous=JSON.parse(before);
+        requireCheck(saved.recordId===id && saved.version===seeded.version+1
+          && after.row.current_version===saved.version && after.row.current_revision_id===saved.revisionId
+          && after.keys===previous.keys+1 && after.audit===previous.audit+1,
+          `${label}: active write must persist exactly one revision, receipt and audit event.`);
+      }
+      console.log(`PASS: ${label} (genuine Auth HTTP, exact committed blocker, transactional poststate)`);
+    } finally {
+      child.stdin.end(); child.kill();
+      await finished;
+      if(pending) await pending.catch(()=>{});
+    }
+  }
+  const saveDenial={codes:['P0001'],messages:['authentication_required']};
+  await reportRace('active session while waiting','active','save_report_versioned',null);
+  await reportRace('absolute expiry while waiting','absolute','save_report_versioned',saveDenial);
+  await reportRace('idle expiry while waiting','idle','save_report_atomic_v2',saveDenial);
+  await reportRace('committed revocation while waiting','revoke','save_report_versioned',saveDenial);
+  await reportRace('committed revocation during approval','revoke','transition_reports_authorized',{codes:['42501'],messages:['permission_denied_or_invalid']});
+  await reportRace('committed revocation during deletion','revoke','soft_delete_reports_authorized',{codes:['22023'],messages:['invalid_request']});
+  await reportRace('committed revocation during restore','revoke','restore_reports_authorized',{codes:['22023'],messages:['invalid_request']});
+
   // Membership deletion uses a single freshly seeded synthetic grant. The direct HTTP
   // endpoint verifies its purpose and session; the password ceremony remains the separate browser test.
   const proof=randomUUID();
