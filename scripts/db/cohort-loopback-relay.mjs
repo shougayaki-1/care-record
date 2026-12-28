@@ -3,6 +3,15 @@
 import { createServer, connect, isIPv4 } from 'node:net';
 
 export const cohortTargets=Object.freeze({db:5432,kong:8000});
+// Stream completion is shared by the relay and synthetic paired-socket tests.
+// It does not open a socket or select a destination.
+export function pipeCohortSockets(client,peer,stop,onClosed){
+  let normalPeerEnd=false;
+  peer.on('error',stop);
+  peer.once('end',()=>{normalPeerEnd=true;});
+  peer.on('close',hadError=>{onClosed();if(hadError||!normalPeerEnd)stop();else if(!client.destroyed&&!client.writableEnded)client.end();});
+  client.pipe(peer);peer.pipe(client);client.resume();
+}
 export async function reserveCohortRelay(kind, resolveOwnedEndpoint) {
   if(!Object.hasOwn(cohortTargets,kind)) throw new Error('Unknown relay target');
   const port=cohortTargets[kind];
@@ -18,9 +27,10 @@ export async function reserveCohortRelay(kind, resolveOwnedEndpoint) {
     client.on('close',()=>{active--;sockets.delete(client);peer?.destroy();});
     client.setTimeout(30_000,stop);
     const absolute=setTimeout(stop,120_000);
+    const connectDeadline=setTimeout(stop,1800);
     const quota=setInterval(()=>{if(client.bytesRead>64*1024*1024||client.bytesWritten>64*1024*1024)stop();},250);
-    timers.add(absolute);timers.add(quota);
-    client.once('close',()=>{clearTimeout(absolute);clearInterval(quota);timers.delete(absolute);timers.delete(quota);});
+    timers.add(absolute);timers.add(quota);timers.add(connectDeadline);
+    client.once('close',()=>{clearTimeout(absolute);clearTimeout(connectDeadline);clearInterval(quota);timers.delete(absolute);timers.delete(connectDeadline);timers.delete(quota);});
     try{
       // resolveOwnedEndpoint is a launcher-owned exact Docker discovery; no
       // request bytes or user-controlled destination can select an endpoint.
@@ -29,11 +39,13 @@ export async function reserveCohortRelay(kind, resolveOwnedEndpoint) {
       if(!isIPv4(ip)||ip.startsWith('127.')||ip==='0.0.0.0'||ip.startsWith('169.254.')) throw new Error('Invalid owned endpoint');
       peer=connect({host:ip,port});
       sockets.add(peer);
-      const timeout=setTimeout(stop,1500);
       peer.on('error',stop);
-      peer.on('close',()=>{clearTimeout(timeout);sockets.delete(peer);client.destroy();});
+      peer.once('close',()=>sockets.delete(peer));
       peer.setTimeout(30_000,stop);
-      peer.once('connect',()=>{clearTimeout(timeout);client.pipe(peer);peer.pipe(client);client.resume();});
+      peer.once('connect',()=>{
+        clearTimeout(connectDeadline);timers.delete(connectDeadline);
+        pipeCohortSockets(client,peer,stop,()=>sockets.delete(peer));
+      });
     }catch{stop();}
   });
   await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});

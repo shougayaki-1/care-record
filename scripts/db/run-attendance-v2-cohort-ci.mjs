@@ -125,13 +125,19 @@ async function resolveOwnedEndpoint(kind){
   const entries=Object.entries(n.Containers??{}).filter(([,v])=>v.Name===expected);
   if(entries.length!==1||!/^[a-f0-9]{64}$/.test(entries[0][0]))throw new Error('Endpoint not ready');
   const [id,entry]=entries[0];
-  const [c]=(await query('inspect','--type','container',id,'--format','{{json .Id}}|{{json .Name}}|{{json .Config.Labels}}|{{json .NetworkSettings.Networks}}|{{json .NetworkSettings.Ports}}|{{json .HostConfig.Privileged}}|{{json .State.Running}}')).split('\n').map(line=>line.split('|').map(JSON.parse));
-  const [actualId,name,labels,networks,ports,privileged,running]=c;
+  const [c]=(await query('inspect','--type','container',id,'--format','{{json .Id}}|{{json .Name}}|{{json .Config.Labels}}|{{json .NetworkSettings.Networks}}|{{json .NetworkSettings.Ports}}|{{json .HostConfig.Privileged}}|{{json .State.Running}}|{{json .HostConfig.NetworkMode}}|{{json .HostConfig.PidMode}}|{{json .Mounts}}')).split('\n').map(line=>line.split('|').map(JSON.parse));
+  const [actualId,name,labels,networks,ports,privileged,running,networkMode,pidMode,mounts]=c;
   const ip=networks?.[project]?.IPAddress;
   if(actualId!==id||name!==`/${expected}`||labels?.['com.supabase.cli.project']!==project||
     Object.keys(networks??{}).length!==1||networks[project].NetworkID!==networkId||!isIPv4(ip)||
-    entry.IPv4Address?.split('/')[0]!==ip||privileged!==false||running!==true||
+    entry.IPv4Address?.split('/')[0]!==ip||privileged!==false||running!==true||networkMode==='host'||pidMode==='host'||
     Object.values(ports??{}).flat().filter(Boolean).length!==0)throw new Error('Endpoint custody mismatch');
+  if(!Array.isArray(mounts)||mounts.some(m=>{
+    const scope=m.Type==='volume'&&typeof m.Name==='string'&&m.Name.endsWith(`_${project}`);
+    const bind=m.Type==='bind'&&typeof m.Source==='string'&&m.Source.startsWith(workdir+'/')&&
+      !m.Source.endsWith('.sock')&&!m.Destination?.endsWith('.sock');
+    return !(scope||bind);
+  }))throw new Error('Endpoint mount mismatch');
   const addr=x=>x.split('.').reduce((a,v)=>(a*256+Number(v))>>>0,0);
   const inside=(n.IPAM?.Config??[]).some(e=>{
     const [base,bits]=String(e.Subnet??'').split('/');const width=Number(bits);
