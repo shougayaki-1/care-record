@@ -44,7 +44,7 @@ export function openCohort(workdirArg) {
   const containers=Object.keys(network.Containers ?? {});
   requireCheck(containers.length>0,'Dedicated project containers required.');
   const inspected=JSON.parse(docker(['inspect','--type','container',...containers]));
-  requireCheck(inspected.every(c=>Object.values(c.NetworkSettings.Ports??{}).flat().filter(Boolean).every(p=>p.HostIp==='127.0.0.1')),'Nonlocal published port refused.');
+  requireCheck(inspected.every(c=>Object.values(c.NetworkSettings.Ports??{}).flat().filter(Boolean).length===0),'Docker port publication refused on internal bridge.');
   for(const c of inspected){
     const networks=c.NetworkSettings?.Networks??{};
     requireCheck(c.Config?.Labels?.['com.supabase.cli.project']===project&&c.Name.endsWith(`_${project}`)&&
@@ -62,11 +62,15 @@ export function openCohort(workdirArg) {
   }
   const gateway=inspected.find(c=>c.Name===`/supabase_kong_${project}`);
   const db=inspected.find(c=>c.Name===`/supabase_db_${project}`);
-  const listener=gateway?.NetworkSettings?.Ports?.['8000/tcp'];
-  requireCheck(db&&listener?.length===1&&listener[0].HostIp==='127.0.0.1'&&/^\d+$/.test(listener[0].HostPort),'Dedicated gateway and DB required.');
-  const origin=`http://127.0.0.1:${listener[0].HostPort}`;
+  const apiPort=Number(process.env.CARE_RECORD_COHORT_RELAY_API_PORT),dbPort=Number(process.env.CARE_RECORD_COHORT_RELAY_DB_PORT);
+  requireCheck(db&&gateway&&Number(process.env.CARE_RECORD_COHORT_RELAY_PID)===process.ppid&&
+    Number.isInteger(apiPort)&&apiPort>1023&&apiPort<65536&&Number.isInteger(dbPort)&&dbPort>1023&&dbPort<65536&&apiPort!==dbPort,
+    'Dedicated parent relay custody required.');
+  const port=(section,value)=>new RegExp(`^\\[${section}\\][^[]*\\bport = ${value}$`,'m').test(readFileSync(join(supabase,'config.toml'),'utf8'));
+  requireCheck(port('api',apiPort)&&port('db',dbPort),'Dedicated relay configuration mismatch.');
+  const origin=`http://127.0.0.1:${apiPort}`;
   const settings=JSON.parse(local('supabase',['status','--workdir',workdir,'-o','json']));
-  requireCheck(settings.API_URL===origin&&settings.ANON_KEY&&settings.SERVICE_ROLE_KEY,'Dedicated gateway credentials required.');
+  requireCheck(settings.API_URL===origin&&settings.ANON_KEY&&settings.SERVICE_ROLE_KEY&&typeof settings.DB_URL==='string'&&new URL(settings.DB_URL).hostname==='127.0.0.1'&&Number(new URL(settings.DB_URL).port)===dbPort,'Dedicated gateway credentials required.');
   // Fixed preflight query only. This is deliberately not an arbitrary SQL API.
   const empty=docker(['exec','-i',db.Id,'psql','-U','postgres','-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1'],
     'select not exists(select from auth.users) and not exists(select from public.organizations) and not exists(select from storage.objects);');
