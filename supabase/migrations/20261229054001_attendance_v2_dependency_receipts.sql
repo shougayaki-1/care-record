@@ -2,7 +2,7 @@
 -- No public endpoint, worker role, formal adoption, backfill or V1 trigger.
 create table private.attendance_v2_dependency_receipts (
   source_kind text not null check (source_kind in (
-    'actual','external-declaration','external-review','schedule','calendar',
+    'actual','external-declaration','external-review','schedule','calendar','office-source',
     'rule','rule-withdrawal','payroll-rate','payroll-source','payroll-source-withdrawal',
     'payroll-master','payroll-master-withdrawal','payroll-value','payroll-value-withdrawal',
     'identity-assignment','identity-employment','identity-payroll','mode')),
@@ -17,7 +17,9 @@ create table private.attendance_v2_dependency_receipts (
   captured_at timestamptz not null default pg_catalog.clock_timestamp(),
   primary key(source_kind,source_key),
   check ((effect='mode' and employer_id is null and office_id is null and worker_id is null)
-    or (effect<>'mode' and employer_id is not null and worker_id is not null)),
+    or (effect<>'mode' and employer_id is not null and (worker_id is not null
+      or (source_kind='office-source' and office_id is not null)))),
+  check (source_kind<>'office-source' or (worker_id is null and office_id is not null)),
   check (effect=case when source_kind='mode' then 'mode'
     when source_kind in ('payroll-rate','payroll-source','payroll-source-withdrawal',
       'payroll-master','payroll-master-withdrawal','payroll-value','payroll-value-withdrawal','identity-payroll') then 'payroll'
@@ -113,6 +115,24 @@ begin
 end$$;
 create trigger attendance_v2_capture_dependency after insert on private.attendance_v2_holiday_calendar_versions
  for each row execute function private.attendance_v2_capture_dependency_calendar();
+
+-- Office source selection is the one genuinely office-wide input. Its
+-- scope remains the exact employer/office (not every worker in the tenant).
+create function private.attendance_v2_capture_dependency_office_source()
+returns trigger language plpgsql volatile security invoker set search_path='' as $$
+declare p private.attendance_v2_office_source_revisions%rowtype;
+begin
+ perform private.attendance_v2_capture_dependency_change('office-source',new.revision::text,
+  new.organization_id,new.employer_id,new.office_id,null,new.effective_from,new.effective_until,'time');
+ if new.supersedes_revision is not null then
+  select * into strict p from private.attendance_v2_office_source_revisions where revision=new.supersedes_revision;
+  perform private.attendance_v2_capture_dependency_change('office-source',new.revision::text||':prior',
+   p.organization_id,p.employer_id,p.office_id,null,p.effective_from,p.effective_until,'time');
+ end if;
+ return new;
+end$$;
+create trigger attendance_v2_capture_dependency after insert on private.attendance_v2_office_source_revisions
+ for each row execute function private.attendance_v2_capture_dependency_office_source();
 
 create function private.attendance_v2_capture_dependency_rule()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
@@ -250,8 +270,7 @@ begin
     order by 1,2,3
   loop
    perform private.attendance_v2_capture_dependency_change('identity-'||p_revision.kind,
-    p_key||':'||a.organization_id::text||':'||(a.lo-date '2000-01-01')::text||':'||
-    case when a.hi='infinity'::date then 'infinity' else (a.hi-date '2000-01-01')::text end,
+    p_key||':'||private.attendance_v2_month_close_hash(jsonb_build_array(a.organization_id,a.lo,a.hi)),
     a.organization_id,p_revision.employer_id,null,p_revision.staff_id,a.lo,a.hi,effect_name);
   end loop;
  end if;
@@ -304,7 +323,7 @@ begin
  into n,keys from (
   select r.source_kind,r.source_key from private.attendance_v2_dependency_receipts r
    where r.organization_id=p_org and r.effective_from<p_until and p_from<r.effective_until
-     and (r.effect='mode' or (r.employer_id=p_employer and r.worker_id=p_worker and (r.office_id is null or r.office_id=p_office)))
+     and (r.effect='mode' or (r.employer_id=p_employer and (r.worker_id is null or r.worker_id=p_worker) and (r.office_id is null or r.office_id=p_office)))
      and (r.effect in ('mode','time') or p_effect='payroll')
    order by r.source_kind,r.source_key limit 10001
  ) q;
@@ -416,6 +435,7 @@ revoke all on function private.attendance_v2_dependency_lock(uuid),
  private.attendance_v2_capture_dependency_actual(),private.attendance_v2_capture_dependency_external(),
  private.attendance_v2_capture_dependency_schedule(),private.attendance_v2_capture_dependency_calendar(),
  private.attendance_v2_capture_dependency_rule(),private.attendance_v2_capture_dependency_rate(),
+ private.attendance_v2_capture_dependency_office_source(),
  private.attendance_v2_capture_dependency_payroll_source(),private.attendance_v2_capture_dependency_payroll_item_master(),
  private.attendance_v2_capture_dependency_payroll_ordinary_value(),
  private.attendance_v2_capture_identity_scope(private.attendance_v2_identity_revisions,text),
@@ -784,7 +804,8 @@ declare
   renewal private.attendance_v2_payroll_verification_renewals%rowtype;
   approval_expires timestamptz; output_record jsonb; export_summary jsonb;
   evidence jsonb; candidate jsonb; frame jsonb; amount jsonb; snapshot jsonb; evidence_pin text;
-  dep_time jsonb; dep_payroll jsonb; dep_from date; dep_until date;
+  dep_time jsonb; dep_payroll jsonb; dep_from date; dep_until date; dep_first date; dep_last date;
+  dep_week integer; dep_month integer; dep_rule jsonb; dep_binding private.attendance_v2_privilege_bindings%rowtype;
   step_id uuid; deadline timestamptz; requires_proof boolean; action_pin text; t timestamptz;
 begin
   if p_org is null or p_case is null or auth.uid() is null or auth.role() is distinct from 'authenticated'
@@ -865,6 +886,27 @@ begin
   if evidence is null or private.attendance_v2_month_close_hash(evidence) is distinct from f.basis_pin
     or evidence->'basis'->'source'->>'sourceKind' is distinct from 'internal'
     or private.attendance_v2_verification_lineage(v,f.previous_id) is distinct from f.lineage then return null; end if;
+  -- The exact approved basis fixes the #413 window before the native
+  -- candidate read. Recheck against that returned frame below; a receipt
+  -- committed during the calculation can never stamp an old raw frame
+  -- with a fresh pin. No duplicate expensive native calculation.
+  select * into strict dep_binding from private.attendance_v2_privilege_bindings
+   where version=v.binding_version and (organization_id,employer_id,office_id,staff_id)=(p_org,f.employer_id,f.office_id,f.staff_id);
+  dep_rule:=private.resolve_attendance_v2_ordinary_rule_version(p_org,f.employer_id,f.office_id,f.staff_id,
+   dep_binding.assignment_version,dep_binding.employment_version,f.period_start,f.period_end,v.mode_version,(evidence->>'ruleVersion')::bigint);
+  if dep_rule->>'status' is distinct from 'resolved' or dep_rule->>'regime' is distinct from 'ordinary' then return null;end if;
+  dep_week:=(dep_rule->>'weekStartsOn')::integer;dep_month:=(dep_rule#>>'{monthlyOvertimePeriod,startDay}')::integer;
+  if dep_week is null or dep_week not between 0 and 6 or dep_month is null or dep_month not between 1 and 28 then return null;end if;
+  dep_first:=case when dep_month=1 then f.period_start else (f.period_start-interval '1 month')::date+dep_month-1 end;
+  dep_last:=f.period_end+dep_month-1;
+  dep_from:=dep_first-((extract(dow from dep_first)::integer-dep_week+7)%7);
+  dep_until:=dep_last+((dep_week-extract(dow from dep_last)::integer+7)%7);
+  if dep_until-dep_from not between 1 and 80 then return null;end if;
+  dep_time:=private.attendance_v2_dependency_snapshot(p_org,f.employer_id,f.office_id,f.staff_id,dep_from,dep_until,'time');
+  dep_payroll:=private.attendance_v2_dependency_snapshot(p_org,f.employer_id,f.office_id,f.staff_id,f.period_start,f.period_end,'payroll');
+  if dep_time->>'status' is distinct from 'observed' or dep_payroll->>'status' is distinct from 'observed'
+   or dep_time->>'modeVersion' is distinct from v.mode_version::text
+   or dep_payroll->>'modeVersion' is distinct from v.mode_version::text then return null;end if;
   candidate:=public.read_attendance_v2_ordinary_payroll_candidate_case(p_org,p_case);
   frame:=candidate->'frame';
   if candidate->>'status' is distinct from 'ready' or candidate->>'valuePin' is null
@@ -890,13 +932,9 @@ begin
   -- actor-independent dependency pins in the private approval snapshot;
   -- old immutable reviewed/issued rows are not updated. A relevant
   -- post-migration event invalidates reuse even if numeric totals agree.
-  dep_from:=(pg_catalog.to_timestamp((frame#>>'{window,startSecond}')::bigint) at time zone 'Asia/Tokyo')::date;
-  dep_until:=(pg_catalog.to_timestamp((frame#>>'{window,endSecond}')::bigint) at time zone 'Asia/Tokyo')::date;
-  dep_time:=private.attendance_v2_dependency_snapshot(p_org,f.employer_id,f.office_id,f.staff_id,dep_from,dep_until,'time');
-  dep_payroll:=private.attendance_v2_dependency_snapshot(p_org,f.employer_id,f.office_id,f.staff_id,f.period_start,f.period_end,'payroll');
-  if dep_time->>'status' is distinct from 'observed' or dep_payroll->>'status' is distinct from 'observed'
-   or dep_time->>'modeVersion' is distinct from v.mode_version::text
-   or dep_payroll->>'modeVersion' is distinct from v.mode_version::text then return null;end if;
+  if (frame#>>'{window,startSecond}')::bigint is distinct from extract(epoch from dep_from::timestamp at time zone 'Asia/Tokyo')::bigint
+   or (frame#>>'{window,endSecond}')::bigint is distinct from extract(epoch from dep_until::timestamp at time zone 'Asia/Tokyo')::bigint
+  then return null;end if;
   if (dep_time->>'receiptCount')::bigint>0 or (dep_payroll->>'receiptCount')::bigint>0 then
    snapshot:=snapshot||pg_catalog.jsonb_build_object('dependencyPin',private.attendance_v2_month_close_hash(
     pg_catalog.jsonb_build_array(dep_time->'pin',dep_payroll->'pin')));

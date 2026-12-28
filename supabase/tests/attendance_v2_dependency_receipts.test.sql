@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(43);
+select plan(45);
 
 create function pg_temp.k(i int) returns uuid language sql immutable as $$
  select ('45510000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid
@@ -170,6 +170,24 @@ select is(pg_temp.pin(1,61,'2028-02-01','2028-03-01','time'),(select t from prio
 select ok(pg_temp.pin(1,61,'2028-02-01','2028-03-01','payroll')<>(select p from prior_contract),
  'native payroll contract resolves worker assignment range for pay only');
 
+-- A native confirmed office-wide source version invalidates all and only
+-- the selected employer/office, without inventing individual worker grants.
+create temp table prior_office as select pg_temp.pin(1,62,'2028-02-01','2028-03-01','time') this_office,
+ private.attendance_v2_dependency_snapshot(pg_temp.k(1),pg_temp.k(21),pg_temp.k(42),pg_temp.k(62),'2028-02-01','2028-03-01','time')->>'pin' other_office;
+insert into private.attendance_v2_office_source_decisions(
+ decision_id,review_id,organization_id,employer_id,office_id,binding_version,grant_version,mode_version,
+ action_actor_id,office_label,approver_version,approver_actor_id,approver_person_id,approval_basis_id,rule_revision_id,
+ source_selection,effective_from,effective_until,evidence_checked_at,recorded_at,expires_at)
+values(pg_temp.k(971),pg_temp.k(972),pg_temp.k(1),pg_temp.k(21),pg_temp.k(41),1,1,1,
+ pg_temp.k(93),'Synthetic #455 office',2,pg_temp.k(94),pg_temp.k(95),pg_temp.k(973),pg_temp.k(974),
+ 'manual','2028-02-01','2028-03-01',now(),now(),now()+interval '10 minutes');
+insert into private.attendance_v2_office_source_revisions(organization_id,employer_id,office_id,decision_id,
+ source_selection,effective_from,effective_until,recorded_at)
+values(pg_temp.k(1),pg_temp.k(21),pg_temp.k(41),pg_temp.k(971),'manual','2028-02-01','2028-03-01',now());
+select ok(pg_temp.pin(1,62,'2028-02-01','2028-03-01','time')<>(select this_office from prior_office),
+ 'native office source invalidates another dependent worker in the same office');
+select is(private.attendance_v2_dependency_snapshot(pg_temp.k(1),pg_temp.k(21),pg_temp.k(42),pg_temp.k(62),'2028-02-01','2028-03-01','time')->>'pin',
+ (select other_office from prior_office),'office source does not touch another office');
 update retry_pin set pin=pg_temp.pin(1,61,'2028-01-29','2028-03-05','time');
 update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=pg_temp.k(1);
 select is(pg_temp.snap(1,61,'2028-01-29','2028-03-05','time')->>'reason','stopped','emergency stop blocks observation');
@@ -179,7 +197,8 @@ select is(pg_temp.checkpoint(306,1,61,'time',(select pin from retry_pin))->>'sta
 select is(private.attendance_v2_dependency_native_time(pg_temp.k(1),pg_temp.k(999))->>'status','denied','no guessed native case admission');
 
 select is((select count(*)::int from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
- where t.tgname='attendance_v2_capture_dependency' and n.nspname='private' and not t.tgisinternal),16,
+ where t.tgname='attendance_v2_capture_dependency' and n.nspname='private' and not t.tgisinternal
+ and c.relname in ('attendance_v2_actual_change_receipts','attendance_v2_external_work_declarations','attendance_v2_external_work_reviews','attendance_v2_schedule_versions','attendance_v2_holiday_calendar_versions','attendance_v2_office_source_revisions','attendance_v2_ordinary_rule_revisions','attendance_v2_ordinary_rule_withdrawals','attendance_v2_ordinary_payroll_rates','attendance_v2_payroll_source_selections','attendance_v2_payroll_source_withdrawals','attendance_v2_payroll_item_master_selections','attendance_v2_payroll_item_master_withdrawals','attendance_v2_payroll_ordinary_value_selections','attendance_v2_payroll_ordinary_value_withdrawals','attendance_v2_identity_revisions','attendance_v2_office_controls')),17,
  'exact private source hooks installed');
 select ok(position('dependency_after is distinct from dependency_before' in pg_get_functiondef(
  'private.attendance_v2_ordinary_calculation_frame(uuid,uuid)'::regprocedure))>0,
