@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { ActionResultError } from '@/utils/actionResult';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 import type { Report } from '@/utils/reportExportData';
@@ -20,11 +21,18 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
+  realWorkspace: false,
+  authEvent: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
 }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
-  currentOrg: { id: state.orgId, effectivePermissions: FULL_PERMISSIONS }, userId: state.actor, loading: false,
-}) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
+vi.mock('@/context/WorkspaceContext', async (original) => {
+  const actual=await original<typeof import('@/context/WorkspaceContext')>();
+  return {...actual,useWorkspace:()=>state.realWorkspace ? actual.useWorkspace() : {
+    currentOrg: { id: state.orgId, effectivePermissions: FULL_PERMISSIONS }, userId: state.actor, loading:false,
+  }};
+});
+vi.mock('@/app/actions/user',()=>({setLastOrganization:vi.fn()}));
+vi.mock('@/components/auth/RecoveryLogoutButton',()=>({RecoveryLogoutButton:()=>null}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }),usePathname:()=>'/app/reports' }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
 vi.mock('@/app/actions/reports', () => ({ auditReportExport: vi.fn(), softDeleteReports: vi.fn(), transitionReports: state.transition }));
@@ -32,7 +40,9 @@ vi.mock('@/app/actions/gas', () => ({ callGasApi: vi.fn() }));
 vi.mock('@/app/actions/clients', () => ({ updateClientGoogleLink: vi.fn() }));
 vi.mock('@/lib/supabase', () => {
   const empty = { select: () => empty, eq: () => empty, is: async () => ({ data: [], error: null }) };
-  return { supabase: { from: () => empty } };
+  return { supabase: { from: (table:string) => table==='organization_members'?{select:()=>({eq:async()=>({data:[{role:'owner',organizations:{id:'org',name:'Synthetic org'},organization_member_roles:[]}],error:null})})}:table==='profiles'?{select:()=>({eq:()=>({maybeSingle:async()=>({data:null,error:null})})})}:empty,
+    auth:{onAuthStateChange:(callback:typeof state.authEvent)=>{state.authEvent=callback;return {data:{subscription:{unsubscribe:vi.fn()}}};}}
+  } };
 });
 vi.mock('@/utils/recordFeedUpdates', () => ({
   subscribeRecordFeed: (_org: string, refresh: () => Promise<unknown>) => {
@@ -65,6 +75,7 @@ vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows
 </>) }));
 
 import ReportsClientPage from './ReportsClientPage';
+import {WorkspaceProvider} from '@/context/WorkspaceContext';
 
 const reports = Array.from({ length: 501 }, (_, index) => ({
   id: `report-${index + 1}`,
@@ -85,6 +96,7 @@ const start = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.renderActions = false;
+  state.realWorkspace=false;state.authEvent=null;
   state.scope = 'all';
   state.orgId = 'org'; state.actor = 'user'; state.ready = true;
   state.isExportView = false;
@@ -272,6 +284,36 @@ describe('report pagination integration', () => {
     expect(state.readTransition).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org' }),
       ['report-1', 'report-2'], expect.anything());
     expect(state.transition).toHaveBeenCalledOnce();
+  });
+
+  it.each(['write','readback'] as const)('isolates actual bulk %s across same-user session replacement', async stage => {
+    state.realWorkspace=true;
+    const session=(id:string,version:number)=>({user:{id:'user'},access_token:'synthetic.'+Buffer.from(JSON.stringify({sub:'user',session_id:id,iat:version})).toString('base64url')+'.synthetic'} as Session);
+    const old='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',next='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    render(<WorkspaceProvider><ReportsClientPage/></WorkspaceProvider>);
+    await act(async()=>{state.authEvent!('INITIAL_SESSION',session(old,1));});
+    await screen.findByRole('button',{name:'report-1'});
+    let release!:()=>void;
+    if(stage==='write') state.transition.mockImplementationOnce(()=>new Promise(resolve=>{release=()=>resolve({ok:true,data:{success:true,updated:1}});}));
+    else state.transition.mockRejectedValueOnce(new Error('response lost'));
+    click('report-1');click('一括承認');
+    await waitFor(()=>expect(state.transition).toHaveBeenCalledOnce());
+    if(stage==='readback'){
+      await screen.findByText(/同じ操作を再送せず/);
+      state.readTransition.mockImplementationOnce(()=>new Promise(resolve=>{release=()=>resolve({pending:0,approved:1,remanded:0});}));
+      click('現在の状態を確認');
+      await waitFor(()=>expect(state.readTransition).toHaveBeenCalledOnce());
+    }
+    await act(async()=>{state.authEvent!('TOKEN_REFRESHED',session(old,2));});
+    expect(state.transition).toHaveBeenCalledOnce();
+    // Same turn as auth event; React cleanup may not yet have run.
+    await act(async()=>{state.authEvent!('SIGNED_IN',session(next,3));release();});
+    await screen.findByRole('button',{name:'report-1'});
+    expect(screen.getByRole('button',{name:'report-1'}).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(/同じ操作を再送せず|承認済み 1 件/)).toBeNull();
+    expect(state.transition).toHaveBeenCalledOnce();
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.toast).not.toHaveBeenCalledWith('一括承認しました');
   });
 
   it('does not replay an ambiguous bulk transition, reads exact selected IDs and refreshes the same list', async () => {

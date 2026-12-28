@@ -9,6 +9,10 @@ import { Alert, Box, Button, CircularProgress, Stack } from '@/components/ui/mui
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { setLastOrganization } from '@/app/actions/user';
 import { navigateWorkspace } from './workspaceNavigation';
+import { decodeJwtPayload } from '@/utils/jwt';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { clearStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { clearReportListRecordReturn } from '@/utils/reportListRecordReturn';
 import { getNotificationLink } from '@/lib/notifications/model';
 import { FULL_PERMISSIONS, mergePermissions, type RolePermissions } from '@/utils/permissions';
 
@@ -41,6 +45,16 @@ type WorkspaceContextType = {
   errorMessage: string | null;
 };
 
+// This is only a UI continuity key, never an authentication decision. The
+// protected route and RLS still independently verify the session.
+function sessionIdentity(session: Session | null | undefined): string | null {
+  const claims = session?.access_token ? decodeJwtPayload(session.access_token) : null;
+  const sessionId = claims?.session_id;
+  return session?.user?.id && claims?.sub === session.user.id && typeof sessionId === 'string'
+    && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(sessionId)
+    ? JSON.stringify([session.user.id, sessionId]) : null;
+}
+
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
 
 export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) => {
@@ -56,6 +70,17 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
   const [workspaceSelectionPending, setWorkspaceSelectionPending] = useState(false);
   const initialSessionHandled = useRef(false);
   const loadedWorkspaceUserId = useRef<string | null>(null);
+  const activeSessionIdentity = useRef<string | null>(null);
+  const [sessionGeneration, setSessionGeneration] = useState(0);
+
+  const invalidateSession = useCallback((identity: string | null) => {
+    invalidateWorkspaceSession();
+    activeSessionIdentity.current = identity;
+    loadedWorkspaceUserId.current = null;
+    clearStatisticsRecordReturn();
+    clearReportListRecordReturn();
+    setSessionGeneration(value => value + 1);
+  }, []);
   const [currentOrg, setCurrentOrg] = useState<Workspace | null>(null);
   const [orgList, setOrgList] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(shouldLoadWorkspace);
@@ -86,8 +111,11 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
         : { data: { session: knownSession }, error: null };
       const { data: { session }, error: sessionError } = sessionResult;
       if (sessionError) throw sessionError;
-      if (selection && (!isCurrent() || session?.user.id !== selection.userId)) return;
-      if (!session?.user) {
+      if (!isCurrent()) return;
+      const identity = sessionIdentity(session);
+      if (selection && (session?.user.id !== selection.userId || !identity || identity !== activeSessionIdentity.current)) return;
+      if (!selection && (!identity || identity !== activeSessionIdentity.current)) invalidateSession(identity);
+      if (!session?.user || !identity) {
         if (!isCurrent()) return;
         loadedWorkspaceUserId.current = null;
         setOrgList([]);
@@ -195,12 +223,16 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
     } finally {
       if (!selection && isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [invalidateSession]);
 
   useEffect(() => {
     if (!shouldLoadWorkspace) {
       fetchSeq.current += 1;
+      invalidateWorkspaceSession();
+      activeSessionIdentity.current = null;
       loadedWorkspaceUserId.current = null;
+      clearStatisticsRecordReturn();
+      clearReportListRecordReturn();
       queueMicrotask(() => {
         confirmedOrg.current = null;
         setCurrentOrg(null);
@@ -222,8 +254,16 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
         // A late initial event must not replace a timeout or a manual retry.
         if (event === 'INITIAL_SESSION' && initialSessionHandled.current) return;
         // A background tab can emit TOKEN_REFRESHED when it becomes active again.
-        // Keep the current page mounted when the loaded workspace belongs to that user.
-        if (event !== 'INITIAL_SESSION' && session?.user.id === loadedWorkspaceUserId.current) return;
+        // Keep the page mounted only for the same verified UI continuity tuple.
+        const identity = sessionIdentity(session);
+        if (event !== 'INITIAL_SESSION' && identity && identity === activeSessionIdentity.current
+          && session?.user.id === loadedWorkspaceUserId.current) return;
+        const changedSession = !identity || identity !== activeSessionIdentity.current;
+        if (changedSession) {
+          invalidateSession(identity);
+          setLoading(true);
+          setStatus('loading');
+        }
         const eventId = ++eventSequence;
         // All actual auth-transition lookups wait for the existing selection
         // tail. The sticky recovery bit survives superseded SIGNED_OUT events
@@ -257,7 +297,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
         const eventId = ++eventSequence;
         const seq = ++fetchSeq.current;
         initialSessionHandled.current = true;
-        loadedWorkspaceUserId.current = null;
+        invalidateSession(null);
         setLoadAttempt(seq);
         setLoading(true);
         setStatus('loading');
@@ -309,7 +349,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
       initialSessionHandled.current = false;
       subscription.unsubscribe();
     };
-  }, [fetchWorkspaces, shouldLoadWorkspace]);
+  }, [fetchWorkspaces, invalidateSession, shouldLoadWorkspace]);
 
   // Bound both the initial auth event wait and all workspace requests. A timed-out
   // request must not overwrite a later retry when it eventually resolves.
@@ -360,8 +400,10 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
   const enqueueSelection = useCallback((target: WorkspaceSelection, notification?: NotificationWorkspaceTarget) => {
     const intent = ++selectionIntent.current;
     const authGeneration = fetchSeq.current;
+    const capturedSession = activeSessionIdentity.current;
     const current = () => intent === selectionIntent.current
-      && authGeneration === fetchSeq.current && loadedWorkspaceUserId.current === target.userId;
+      && authGeneration === fetchSeq.current && capturedSession !== null
+      && capturedSession === activeSessionIdentity.current && loadedWorkspaceUserId.current === target.userId;
     outstandingSelections.current += 1;
     setWorkspaceSelectionPending(true);
     const work = selectionTail.current.then(async (): Promise<boolean> => {
@@ -371,7 +413,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
         if (!current()) return false;
-        if (error || session?.user.id !== target.userId) {
+        if (error || session?.user.id !== target.userId || sessionIdentity(session) !== capturedSession) {
           setStatus('error');
           setErrorMessage('事業所の選択主体を確認できませんでした。再試行してください。');
           return false;
@@ -482,7 +524,7 @@ export const WorkspaceProvider = ({ children }: { children: React.ReactNode }) =
   }
 
   return (
-    <WorkspaceContext.Provider value={contextValue}>
+    <WorkspaceContext.Provider key={sessionGeneration} value={contextValue}>
       {children}
     </WorkspaceContext.Provider>
   );

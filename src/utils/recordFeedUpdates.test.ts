@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { commitRecordChange, subscribeRecordFeed } from './recordFeedUpdates';
+import { invalidateWorkspaceSession } from './workspaceSessionBoundary';
+import { commitRecordChange, refreshRecordFeeds, subscribeRecordFeed } from './recordFeedUpdates';
 describe('committed record changes', () => {
   it('refreshes the same organization only after persistence succeeds', async () => {
     const refresh = vi.fn().mockResolvedValue(undefined); const other = vi.fn();
@@ -30,4 +31,32 @@ describe('committed record changes', () => {
       expect(write).toHaveBeenCalledOnce(); expect(refresh).toHaveBeenCalledOnce();
     } finally { stop(); }
   });
+});
+
+it('does not deliver an old committed operation to either old or new session listeners', async()=>{
+  const old=vi.fn().mockResolvedValue(undefined),fresh=vi.fn().mockResolvedValue(undefined);
+  const stopOld=subscribeRecordFeed('one',old);
+  let finish!:()=>void;
+  const pending=commitRecordChange('one',()=>new Promise<string>(resolve=>{finish=()=>resolve('committed');}));
+  invalidateWorkspaceSession();
+  const stopNew=subscribeRecordFeed('one',fresh);
+  try {
+    finish();
+    await expect(pending).resolves.toBe('committed');
+    expect(old).not.toHaveBeenCalled();
+    expect(fresh).not.toHaveBeenCalled();
+    await commitRecordChange('one',async()=> 'new');
+    expect(old).not.toHaveBeenCalled();
+    expect(fresh).toHaveBeenCalledOnce();
+  } finally {stopOld();stopNew();}
+});
+it('drops refresh microtasks queued before the auth event without losing current-session refresh',async()=>{
+  const refresh=vi.fn().mockResolvedValue(undefined);
+  const stop=subscribeRecordFeed('one',refresh);
+  try {
+    const pending=refreshRecordFeeds('one');
+    invalidateWorkspaceSession();
+    await pending;
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {stop();}
 });
