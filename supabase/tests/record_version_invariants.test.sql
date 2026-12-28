@@ -43,6 +43,20 @@ SET LOCAL ROLE authenticated;
 SELECT is((SELECT status FROM public.reports WHERE id=current_setting('ci.version.report')::uuid),'approved','fixture exercises an approved report');
 SELECT is(pg_temp.save_version(NULL,0,100)->>'recordId',current_setting('ci.version.report'),'same key replays the same approved record');
 SELECT throws_ok($q$ SELECT pg_temp.save_version(NULL,0,100,NULL,'different') $q$,'P0001','idempotency_key_reused','same key cannot change the saved payload');
+-- #155: the original key remains valid for a current actor, but it is not a
+-- bearer credential and cannot bypass the current session gate.
+RESET ROLE;
+SAVEPOINT before_inactive_receipt;
+UPDATE public.user_session_activity SET revoked_at=now() WHERE auth_session_id='ci-version-session';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($q$ SELECT pg_temp.save_version(NULL,0,100) $q$,'P0001','authentication_required','revoked session cannot replay receipt');
+SELECT throws_ok($q$ SELECT pg_temp.save_version(NULL,0,100,NULL,'different') $q$,'P0001','authentication_required','revoked session cannot probe mutation key conflict');
+SELECT throws_ok($q$ SELECT pg_temp.save_version(current_setting('ci.version.report')::uuid,0,101,'reason','changed') $q$,'P0001','authentication_required','revoked session cannot probe version conflict');
+RESET ROLE;
+ROLLBACK TO SAVEPOINT before_inactive_receipt;
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.save_version(NULL,0,100)->>'recordId',current_setting('ci.version.report'),'restored synthetic session retains original receipt');
+
 SELECT throws_ok($q$ SELECT pg_temp.save_version(current_setting('ci.version.report')::uuid,0,101,'reason','changed') $q$,'CR409',NULL,'stale version is rejected');
 SELECT throws_ok($q$ SELECT pg_temp.save_version(current_setting('ci.version.report')::uuid,(current_setting('ci.version.first')::jsonb->>'version')::bigint,102,NULL,'changed') $q$,'P0001','correction_reason_required','approved content requires a correction reason');
 SELECT set_config('ci.version.corrected',pg_temp.save_version(current_setting('ci.version.report')::uuid,
