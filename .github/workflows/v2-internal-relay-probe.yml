@@ -1,0 +1,21 @@
+name: V2 dedicated internal relay probe
+on:
+  push:
+    branches: [dots/v2-internal-relay-probe-20261229]
+permissions:
+  contents: read
+concurrency:
+  group: v2-internal-relay-probe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node scripts/db/probe-v2-internal-relay.mjs
