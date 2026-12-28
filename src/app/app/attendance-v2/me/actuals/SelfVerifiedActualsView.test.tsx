@@ -62,6 +62,8 @@ describe('verified actuals day links', () => {
     expect(list.queryByText(/7時間21分|00:55|01:40|過去の承認版/)).toBeNull();
     expect(screen.getByText(/確認できた日だけの小計：8時間0分/)).toBeTruthy();
     expect(screen.getByText(/承認待ち、過去の承認版/)).toBeTruthy();
+    expect(screen.getByText('承認待ちの提出時間：6時間0分（1日）')).toBeTruthy();
+    expect(screen.getByText('時間の承認率：算出できません')).toBeTruthy();
   });
 
   it('groups only observed review states and reclassifies dates on refresh', () => {

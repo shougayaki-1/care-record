@@ -54,6 +54,7 @@ export const StartMissing: Story = {
     await userEvent.click(canvas.getByRole('button', { name: '勤務確認済み 27日' }));
     await expect(canvas.getAllByRole('listitem')).toHaveLength(27);
     await expect(canvas.getByText('確認済み実働合計：未確定')).toBeVisible();
+    await expect(canvas.getByText(/締め・支払の期日は確認票の有効期限とは別/)).toBeVisible();
     await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
   },
 };
