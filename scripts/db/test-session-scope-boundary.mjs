@@ -1,6 +1,6 @@
 // #155: exercise documented authorization decisions with genuine local Auth
 // sessions and synthetic data only. Never run this against a shared stack.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checked, openDisposableSupabase, reportFixtureFailure, requireCheck, syntheticWebp } from './disposable-auth-fixture.mjs';
 
@@ -16,7 +16,10 @@ async function main() {
     ['idle expired', await ownerAccount.signIn(), "last_activity=now()-interval '25 hours'"],
     ['absolute expired', await ownerAccount.signIn(), "absolute_expires_at=now()-interval '1 second'"],
   ];
-  const actors = [owner, member, leaver, ...inactive.map(([, actor]) => actor)];
+  const freshOwnerSession = await ownerAccount.signIn();
+  const outsider = await (await createFixtureAccount('scope-other-organization')).signIn();
+  const deletionMember = await (await createFixtureAccount('scope-deletion-member')).signIn();
+  const actors = [owner, member, leaver, freshOwnerSession, outsider, deletionMember, ...inactive.map(([, actor]) => actor)];
   requireCheck(new Set(actors.map(actor => actor.session)).size === actors.length,
     'Each session-state control must have its own genuine Auth session.');
 
@@ -26,6 +29,8 @@ async function main() {
     const [client, report, image, shift, work] = Array.from({ length: 5 }, () => randomUUID());
     return { client, report, image, shift, work, staff, path: `${org}/${report}/${image}.webp` };
   });
+  const [foreignOrg, foreignClient, foreignReport, foreignShift, foreignStaff, foreignWork, foreignImage, allRole, assignedRole, noneRole, approveRole] = Array.from({ length: 11 }, randomUUID);
+  const matrixPermissions = scope => JSON.stringify({ records: Object.fromEntries(['view','create','edit','delete','approve'].map(action => [action, scope])), shifts: Object.fromEntries(['view','create','edit','delete'].map(action => [action, scope])), internalWork: { view: scope, create: scope }, management: { reports: false } });
   sql(`
     begin;
     insert into public.organizations(id,name) values ('${org}','Synthetic session scope');
@@ -56,12 +61,28 @@ async function main() {
         values ('${work}','${org}','${staff}','${staff === memberStaff ? member.user : owner.user}',
                 'Synthetic internal work',now(),now()+interval '1 hour',1);
     `).join('\n')}
+    insert into public.organizations(id,name) values ('${foreignOrg}','Synthetic separate tenant');
+    insert into public.profiles(id,name) values ('${outsider.user}','Synthetic outsider'),('${deletionMember.user}','Synthetic deletion member') on conflict(id) do nothing;
+    insert into public.organization_members(organization_id,user_id,role) values ('${foreignOrg}','${outsider.user}','owner'),('${org}','${deletionMember.user}','member');
+    insert into public.organization_roles(id,organization_id,name,permissions) values
+      ('${allRole}','${org}','Synthetic matrix all','${matrixPermissions('all')}'),
+      ('${assignedRole}','${org}','Synthetic matrix assigned','${matrixPermissions('assigned')}'),
+      ('${noneRole}','${org}','Synthetic matrix none','${matrixPermissions('none')}'),
+      ('${approveRole}','${org}','Synthetic approval management','{"management":{"reports":true}}');
+    insert into public.organization_member_roles(organization_id,user_id,role_id) values ('${org}','${deletionMember.user}','${allRole}');
+    insert into public.staffs(id,organization_id,user_id,name) values ('${foreignStaff}','${foreignOrg}','${outsider.user}','Synthetic foreign staff');
+    insert into public.clients(id,organization_id,name) values ('${foreignClient}','${foreignOrg}','Synthetic foreign client');
+    insert into public.reports(id,client_id,helper_id) values ('${foreignReport}','${foreignClient}','${outsider.user}');
+    insert into public.report_values(report_id,data) values ('${foreignReport}','{"note":"synthetic foreign"}');
+    insert into public.report_images(id,report_id,storage_path) values ('${foreignImage}','${foreignReport}','${foreignOrg}/${foreignReport}/${foreignImage}.webp');
+    insert into public.shifts(id,organization_id,client_id,start_at,end_at) values ('${foreignShift}','${foreignOrg}','${foreignClient}',now(),now()+interval '1 hour');
+    insert into public.internal_work_records(id,organization_id,staff_id,recorded_by,title,start_at,end_at,work_hours) values ('${foreignWork}','${foreignOrg}','${foreignStaff}','${outsider.user}','Synthetic foreign internal',now(),now()+interval '1 hour',1);
     commit;
   `);
 
   // Only the disposable setup client seeds Storage; upload is not under test.
   const webp = syntheticWebp();
-  for (const { path } of [assigned, unassigned]) {
+  for (const { path } of [assigned, unassigned, {path: `${foreignOrg}/${foreignReport}/${foreignImage}.webp`}]) {
     checked(await setup.storage.from('report-images').upload(path, webp, { contentType: 'image/webp' }),
       'Cannot seed the synthetic image.');
   }
@@ -221,10 +242,153 @@ async function main() {
   await expectMemberScope(true, true, 'Assignment restored');
   console.log('PASS: assignment removal denies client records, shift, draft and signature but not own internal work');
 
+  // Use the same authentic member JWT and fixture, changing only current role.
+  // Fresh objects per operation/scope avoid an approved/deleted state being used as a false authorization denial.
+  const startAt = '2026-10-04T01:00:00Z', endAt = '2026-10-04T02:00:00Z';
+  const foreign = { client: foreignClient, report: foreignReport, image: foreignImage, shift: foreignShift, work: foreignWork, staff: foreignStaff };
+  const reportArgs = (actor, client, organizationId = org, reportId = null, expected = 0, status = 'draft') => ({
+    p_organization_id: organizationId, p_report_id: reportId, p_client_id: client, p_shift_id: null, p_segment_id: null,
+    p_start_at: startAt, p_end_at: endAt, p_status: status, p_values: { note: 'synthetic matrix saved' },
+    p_expected_version: expected, p_idempotency_key: randomUUID(), p_session_id: actor.session,
+  });
+  const versioned = (actor, args) => actor.api.rpc('save_report_versioned', args);
+  function deny(result, label, codes, messages) {
+    requireCheck(result.data === null && codes.includes(result.error?.code)
+      && messages.includes(result.error?.message), `${label}: expected authorization denial, not a validation or transport failure.`);
+  }
+  const deniedSave = (result, label) => deny(result, label, ['P0001'], ['access_denied','authentication_required']);
+  const rpcReceipt = (data, label) => {
+    requireCheck(typeof data?.recordId === 'string' && Number.isSafeInteger(data.version) && data.version > 0
+      && typeof data.revisionId === 'string', `${label}: invalid versioned save receipt.`);
+    return data;
+  };
+  const seedReport = async (target, status = 'draft') => rpcReceipt(checked(await versioned(owner, reportArgs(owner,target.client,org,null,0,status)), 'Synthetic authorized record seed failed.'), 'Seed');
+  const readReport = async id => checked(await owner.api.from('reports').select('id,current_version,current_revision_id,status,deleted_at').eq('id',id).maybeSingle(), 'Cannot read synthetic report poststate.');
+  const unchanged = async (id, prior, label) => requireCheck(JSON.stringify(await readReport(id)) === JSON.stringify(prior), `${label}: denied operation modified record provenance.`);
+  const mutationCount = () => sql(`select count(*) from public.report_mutation_keys where organization_id in ('${org}','${foreignOrg}')`);
+  const newShiftArgs = (target, organizationId=org) => ({ p_org_id: organizationId, p_payload: { client_id: target.client,title:'Synthetic matrix shift',start_at:startAt,end_at:endAt,status:'published',segments:[{start_at:startAt,end_at:endAt,staffs:[{staff_id:target.staff}]}] } });
+  const createShift = (actor,target,organizationId=org) => actor.api.rpc('create_shift_with_segments_atomic',newShiftArgs(target,organizationId));
+  const editShift = (actor,shiftId,target,organizationId=org) => actor.api.rpc('update_shift_with_segments_atomic',{p_org_id:organizationId,p_shift_id:shiftId,p_update:{is_modified:true},p_segments:newShiftArgs(target).p_payload.segments});
+  const removeShift = (actor,ids,organizationId=org) => actor.api.rpc('soft_delete_shifts_atomic',{p_org_id:organizationId,p_shift_ids:ids,p_reason:'Synthetic matrix deletion',p_retention_until:'2033-10-04T00:00:00Z',p_sync_status:'pending_delete'});
+  const workArgs = (target,organizationId=org) => ({p_organization_id:organizationId,p_staff_id:target.staff,p_idempotency_key:randomUUID(),p_title:'Synthetic matrix work',p_work_type:'meeting',p_start_at:startAt,p_end_at:endAt,p_work_hours:1,p_note:''});
+  const countWork = () => sql(`select count(*) from public.internal_work_records where organization_id in ('${org}','${foreignOrg}')`);
+  const countShifts = () => sql(`select count(*) from public.shifts where organization_id in ('${org}','${foreignOrg}') and deleted_at is null`);
+  async function setMatrixRole(id) { checked(await changeRoles([id]), 'Cannot select synthetic operation scope.'); await expectSameAuth(member); }
+  const foreignOwnerRows=checked(await outsider.api.from('reports').select('id').in('id',[foreignReport,assigned.report]),'Foreign owner positive control failed.');
+  requireCheck(foreignOwnerRows.length===1 && foreignOwnerRows[0].id===foreignReport,'Distinct tenant owner must see only own record.');
+  await setMatrixRole(assignedRole);
+  const createReplayInput=reportArgs(member,assigned.client);
+  const created=rpcReceipt(checked(await versioned(member,createReplayInput),'Assigned create failed.'),'Assigned create');
+  const createReplay=checked(await versioned(member,createReplayInput),'Authorized replay failed.');
+  requireCheck(createReplay.recordId===created.recordId && createReplay.revisionId===created.revisionId && createReplay.version===created.version && createReplay.replayed===true,'Replay must return original receipt.');
+  const beforeReplay=await readReport(created.recordId), keysBeforeReplay=mutationCount();
+  deny(await versioned(member,{...createReplayInput,p_values:{note:'different synthetic body'}}),'Authorized key conflict',['P0001'],['idempotency_key_reused']);
+  checked(await assignClient([]),'Remove assignment before replay.');
+  deniedSave(await versioned(member,createReplayInput),'Removed assignment receipt replay');
+  checked(await assignClient([memberStaff]),'Restore assignment before replay.');
+  requireCheck(checked(await versioned(member,createReplayInput),'Restored assignment replay failed.').recordId===created.recordId,'Restored assignment receipt changed.');
+  await setMatrixRole(noneRole);
+  deniedSave(await versioned(member,createReplayInput),'Revoked role receipt replay');
+  deniedSave(await versioned(member,{...createReplayInput,p_values:{note:'different synthetic body'}}),'Revoked role receipt key conflict');
+  await unchanged(created.recordId,beforeReplay,'Revoked replay');
+  requireCheck(mutationCount()===keysBeforeReplay,'Denied replay may not create another receipt.');
+  await setMatrixRole(assignedRole);
+  const forbiddenForeign=reportArgs(member,assigned.client,org,foreignReport,999);
+  deniedSave(await versioned(member,forbiddenForeign),'Foreign record ID/version metadata');
+  deniedSave(await versioned(member,reportArgs(member,foreignClient,foreignOrg,foreignReport,999)),'Foreign organization/version metadata');
+  const inactiveOwner=inactive[0][1];
+  const ownerInput=reportArgs(owner,assigned.client);
+  const ownerSaved=rpcReceipt(checked(await versioned(owner,ownerInput),'Owner versioned save failed.'),'Owner versioned save');
+  const ownerBefore=await readReport(ownerSaved.recordId);
+  requireCheck(checked(await versioned(freshOwnerSession,{...ownerInput,p_session_id:freshOwnerSession.session}),'Fresh authorized session replay failed.').recordId===ownerSaved.recordId,'Fresh authorized replay changed receipt.');
+  deniedSave(await versioned(inactiveOwner,ownerInput),'Revoked session receipt replay');
+  deniedSave(await versioned(inactiveOwner,reportArgs(inactiveOwner,assigned.client)),'Revoked session versioned create');
+  const directArgs=reportArgs(inactiveOwner,assigned.client);
+  delete directArgs.p_expected_version; delete directArgs.p_idempotency_key;
+  for (const [,actor] of inactive) {
+    deniedSave(await versioned(actor,ownerInput),'Inactive session receipt replay');
+    deniedSave(await versioned(actor,reportArgs(actor,assigned.client)),'Inactive session versioned create');
+    for (const rpc of ['save_report_atomic','save_report_atomic_v2']) deniedSave(await actor.api.rpc(rpc,{...directArgs,p_session_id:actor.session}),`Inactive session ${rpc}`);
+    const pending=await seedReport(assigned,'pending');
+    const before=await readReport(pending.recordId);
+    deny(await actor.api.rpc('transition_reports_authorized',{p_organization_id:org,p_report_ids:[pending.recordId],p_transition:'approve'}),'Inactive direct approval',['42501'],['permission_denied_or_invalid']);
+    deny(await actor.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:[pending.recordId],p_reason:'Synthetic reason'}),'Inactive direct deletion',['22023'],['invalid_request']);
+    await unchanged(pending.recordId,before,'Inactive approval or deletion');
+  }
+  await unchanged(ownerSaved.recordId,ownerBefore,'Revoked owner replay');
+  for(const rpc of ['save_report_atomic','save_report_atomic_v2']) requireCheck(typeof checked(await owner.api.rpc(rpc,{...directArgs,p_session_id:owner.session}),`Active ${rpc} failed.`)==='string',`Active ${rpc} must return created ID.`);
+  checked(await owner.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:[ownerSaved.recordId],p_reason:'Synthetic replay deleted'}),'Owner soft delete failed.');
+  deniedSave(await versioned(owner,ownerInput),'Deleted report receipt replay');
+
+  for (const [scope,roleId] of [['all',allRole],['assigned',assignedRole],['none',noneRole]]) {
+    await setMatrixRole(roleId);
+    // Reads: actual three target IDs including distinct second tenant; do not treat absence of transport as denial.
+    for (const [table,key] of [['reports','report'],['shifts','shift'],['internal_work_records','work']]) {
+      const rows=checked(await member.api.from(table).select('id').in('id',[assigned[key],unassigned[key],foreign[key]]),`Matrix ${scope} ${table} REST failed.`);
+      const expected=scope==='all'?[assigned[key],unassigned[key]]:scope==='assigned'?[assigned[key]]:[];
+      requireCheck(rows.map(r=>r.id).sort().join(',')===expected.sort().join(','),`Matrix ${scope} ${table} REST scope mismatch.`);
+    }
+    await expectSign(member,scope!=='none',`Matrix ${scope}`);
+    const crossSign=await member.api.storage.from('report-images').createSignedUrl(`${foreignOrg}/${foreignReport}/${foreignImage}.webp`,300);
+    requireCheck(crossSign.data===null && crossSign.error,`Matrix ${scope}: foreign image signing must be denied.`);
+    for (const target of [assigned,unassigned]) {
+      const allowed=scope==='all'||(scope==='assigned'&&target===assigned);
+      const beforeKeys=mutationCount();
+      const result=await versioned(member,reportArgs(member,target.client));
+      if (allowed) rpcReceipt(checked(result,`Matrix ${scope} record create failed.`),'Matrix create');
+      else { deniedSave(result,`Matrix ${scope} record create`); requireCheck(mutationCount()===beforeKeys,'Denied create left receipt.'); }
+      const edit=await seedReport(target), oldEdit=await readReport(edit.recordId);
+      const revised=await versioned(member,reportArgs(member,target.client,org,edit.recordId,edit.version));
+      if(allowed) {const r=rpcReceipt(checked(revised,`Matrix ${scope} record edit failed.`),'Matrix edit');requireCheck(r.recordId===edit.recordId && r.version===edit.version+1,'Formal edit did not create next version.');}
+      else {deniedSave(revised,`Matrix ${scope} record edit`);await unchanged(edit.recordId,oldEdit,'Denied edit');}
+      const pending=await seedReport(target,'pending'), pendingOld=await readReport(pending.recordId);
+      checked(await changeRoles([roleId,approveRole]),'Select the separate reports management entitlement for approval.');
+      const approved=await member.api.rpc('transition_reports_authorized',{p_organization_id:org,p_report_ids:[pending.recordId],p_transition:'approve'});
+      if(allowed) {checked(approved,`Matrix ${scope} approval failed.`);requireCheck((await readReport(pending.recordId))?.status==='approved','Approval did not change target.');}
+      else {deny(approved,`Matrix ${scope} approval`,['42501','22023'],['permission_denied_or_invalid','invalid_or_inaccessible_reports']);await unchanged(pending.recordId,pendingOld,'Denied approval');}
+      await setMatrixRole(roleId);
+      const doomed=await seedReport(target), oldDoomed=await readReport(doomed.recordId);
+      const deleted=await member.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:[doomed.recordId],p_reason:'Synthetic matrix reason'});
+      if(allowed) {checked(deleted,`Matrix ${scope} record deletion failed.`);requireCheck((await readReport(doomed.recordId))===null && sql(`select (deleted_at is not null and retention_until is not null) from public.reports where id='${doomed.recordId}'`) === 't','Soft-deleted record must be retained and not remain readable.');}
+      else {deny(deleted,`Matrix ${scope} record delete`,['42501','22023'],['permission_denied_or_invalid','invalid_or_inaccessible_reports']);await unchanged(doomed.recordId,oldDoomed,'Denied deletion');}
+      // Existing shift mutation contract explicitly requires all, even for an assigned target.
+      const shiftCount=countShifts(), newShift=await createShift(member,target);
+      if(scope==='all') {requireCheck(typeof checked(newShift,'All shift create failed.')==='string','Invalid shift creation receipt.');}
+      else {deny(newShift,`Matrix ${scope} shift create`,['P0001'],['shift create permission required']);requireCheck(countShifts()===shiftCount,'Denied shift create changed row count.');}
+      const shiftId=checked(await createShift(owner,target),'Synthetic owner shift seed failed.');
+      const shiftEdit=await editShift(member,shiftId,target);
+      if(scope==='all') checked(shiftEdit,'All shift edit failed.');
+      else deny(shiftEdit,`Matrix ${scope} shift edit`,['P0001'],['shift edit permission required']);
+      const deleteCount=countShifts(), shiftDelete=await removeShift(member,[shiftId]);
+      if(scope==='all') requireCheck(checked(shiftDelete,'All shift delete failed.')===1,'All shift delete must affect one.');
+      else {deny(shiftDelete,`Matrix ${scope} shift delete`,['P0001'],['shift delete permission required']);requireCheck(countShifts()===deleteCount,'Denied shift delete changed count.');}
+      const works=countWork(), internal=await member.api.rpc('save_internal_work_idempotent',workArgs(target));
+      if(allowed) requireCheck(typeof checked(internal,'Internal work create failed.')?.id==='string','Invalid internal work receipt.');
+      else {deny(internal,`Matrix ${scope} internal work create`,['42501'],['permission_denied']);requireCheck(countWork()===works,'Denied internal create changed count.');}
+    }
+    deniedSave(await versioned(member,reportArgs(member,foreignClient,foreignOrg)),'Foreign versioned create');
+    deny(await createShift(member,foreign,foreignOrg),'Foreign shift create',['P0001'],['shift create permission required']);
+    deny(await member.api.rpc('save_internal_work_idempotent',workArgs(foreign,foreignOrg)),'Foreign internal create',['42501'],['permission_denied']);
+  }
+  // Membership deletion uses a single freshly seeded synthetic grant. The direct HTTP
+  // endpoint verifies its purpose and session; the password ceremony remains the separate browser test.
+  const proof=randomUUID();
+  const proofHash=createHash('sha256').update(proof).digest('hex');
+  sql(`insert into public.reauth_grants(token_hash,user_id,auth_session_id,purpose,expires_at) values ('${proofHash}','${deletionMember.user}','${deletionMember.session}','account_delete',now()+interval '10 minutes')`);
+  await expectRows(deletionMember,reportReads,[assigned,unassigned],'Before deletion');
+  checked(await deletionMember.api.rpc('request_own_account_deletion',{p_retention_basis:'Synthetic retention basis',p_reauth_token:proof}),'Synthetic deletion request failed.');
+  await expectRows(deletionMember,reportReads,[],'Old JWT after deletion request');
+  deniedSave(await versioned(deletionMember,reportArgs(deletionMember,assigned.client)),'Old JWT after deletion save');
+  await expectSign(deletionMember,false,'Old JWT after deletion request');
+  await setMatrixRole(assignedRole);
+  checked(await changeRoles([role]), 'Restore original role for subsequent existing membership test.');
+  console.log('PASS: role matrix, actual distinct tenant, versioned receipt and direct session guards, and deletion request through local Auth HTTP');
+
   checked(await owner.api.rpc('account_remove', {
     p_organization_id: org, p_target_id: member.user, p_status: 'active',
   }), 'Active owner could not remove the synthetic member.');
   await expectMemberScope(false, false, 'Membership removed');
+  deniedSave(await versioned(member,createReplayInput),'Removed membership receipt replay');
   await expectRows(owner, reportReads, [assigned, unassigned], 'Unaffected active owner');
   await expectInternal(owner, [assigned, unassigned], 'Unaffected active owner');
   await expectOwnerStaff();
