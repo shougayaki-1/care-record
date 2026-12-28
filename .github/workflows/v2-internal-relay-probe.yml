@@ -12,10 +12,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: node scripts/db/probe-v2-internal-relay.mjs
+      - name: Fetch exact reviewed public probe source without repository credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          probe="$(mktemp /tmp/cr-v2-relay-probe-XXXXXX.mjs)"
+          trap 'rm -f "$probe"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 15 --max-filesize 32768 \
+            'https://raw.githubusercontent.com/shougayaki-1/care-record/c69aa5850ed89bff89bc7f69d4fe39be1e06058e/scripts/db/probe-v2-internal-relay.mjs' \
+            --output "$probe"
+          printf '%s  %s\n' 'feeeec31910ea79d5518bb9f799596c10e1b39e9bc8d11d21c2ed28081a49d50' "$probe" | sha256sum --check --status
+          env -i PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" node "$probe"
