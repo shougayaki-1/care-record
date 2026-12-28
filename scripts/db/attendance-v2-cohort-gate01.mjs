@@ -101,7 +101,8 @@ export async function enrollGate01(localStack) {
   const people=new Map();
   async function person(role) {
     requireCheck(['owner','member','outsider','setupReg','setupRev'].includes(role)&&!people.has(role),'Unexpected or duplicate role.');
-    const email=`cohort-${role}-${randomUUID()}@example.invalid`;
+    // GoTrue canonicalizes email addresses; use the canonical form at creation.
+    const email=`cohort-${role.toLowerCase()}-${randomUUID()}@example.invalid`;
     const password=`Aa1!${randomBytes(24).toString('hex')}`;
     const name=`Synthetic cohort ${role}`;
     const {user}=checked(await setup.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{name}}),'Synthetic account creation failed.');
