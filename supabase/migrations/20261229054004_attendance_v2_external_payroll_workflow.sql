@@ -75,7 +75,7 @@ begin
  or private.attendance_v2_payroll_evidence_matches_time_frame(evidence->'basis'->'closed',candidate->'frame',evidence->>'sourceFamily',evidence->>'visitSealPin') is distinct from true
  or private.attendance_v2_external_payroll_comparison(candidate->'frame',candidate->'money',r.worked_seconds,r.gross_yen) is distinct from true
  then return null;end if;
- snapshot:=jsonb_build_object('sourceKind','external-confirmed','value',evidence,'frame',candidate->'frame'-'framePin',
+ snapshot:=jsonb_build_object('sourceKind','external-confirmed','value',evidence,'frame',(candidate->'frame')-'framePin',
   'comparisonMoney',candidate->'money','workedSeconds',r.worked_seconds,'grossYen',r.gross_yen,
   'resultReference',r.result_reference,'independentBasisId',r.independent_basis_id,'fingerprint',r.fingerprint);
  -- An event-only change must invalidate the prior independent review even
