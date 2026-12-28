@@ -1,5 +1,6 @@
 import 'server-only';
 import {z} from 'zod';
+import {payrollAmountModes} from '@/features/attendance-v2/payroll-policy/amountRounding';
 import {pinWorkspace,workspaceSchema} from '../identity/additional/additionalIdentityWeb';
 
 const id=z.uuid();
@@ -28,7 +29,7 @@ const item=z.strictObject({
   const ordered=i.stackingMode==='priority'||i.stackingMode==='ordered-multiply';
   return grouped===(i.stackingGroupOrdinal!==null)&&ordered===(i.stackingOrder!==null);
 });
-const detail={items:z.array(item).min(1).max(100),roundingMode:z.enum(['none','documented-final-held'])};
+const detail={items:z.array(item).min(1).max(100),roundingMode:z.enum(payrollAmountModes)};
 const caseReply=base.extend({...detail,status:z.literal('ready'),actionId:id.nullable(),canReauthenticateWithPassword:z.boolean()})
   .refine(v=>valid(v)&&(v.stage==='selected')===(v.actionId===null)&&!(v.stage==='selected'&&v.canReauthenticateWithPassword));
 const reply=z.strictObject({status:z.literal('ready'),tasks:z.array(card).min(1).max(20)})
@@ -38,7 +39,7 @@ const token=z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 type Case=z.infer<typeof caseReply>;
 type Workspace=z.infer<typeof workspaceSchema>;
 export type PayrollItemMasterCard=z.infer<typeof card>;
-export type PayrollItemMasterView=PayrollItemMasterCard & {items:readonly z.infer<typeof item>[];roundingMode:'none'|'documented-final-held';canConfirm:boolean};
+export type PayrollItemMasterView=PayrollItemMasterCard & {items:readonly z.infer<typeof item>[];roundingMode:Case['roundingMode'];canConfirm:boolean};
 export type PayrollItemMasterReply={status:'proposed'|'selected'|'held'|'unknown'};
 type Ref=Readonly<{organizationId:string;caseId:string}>;
 export type PayrollItemMasterPorts=Readonly<{

@@ -67,6 +67,21 @@ describe('#301 source case read/prepare/confirmation boundaries',()=>{
   expect(x.ports.submit).toHaveBeenCalledWith({organizationId:org,caseId,stage:'propose',actionId,token:'a'.repeat(43)});
   expect(x.ports.submit).toHaveBeenCalledTimes(1);
  });
+ it('requires the same explicit terminal mode throughout independent confirmation',async()=>{
+  const x=create();
+  const proposed={...ready,stage:'confirm',roundingMode:'confirmed-final-yen-ceiling'};
+  x.ports.read.mockResolvedValue(proposed);
+  const v=await x.web.load(caseId);if(!v)throw Error('fixture');
+  expect(v.view.roundingMode).toBe('confirmed-final-yen-ceiling');
+  x.ports.proof.mockImplementationOnce(async()=>{
+   x.ports.read.mockResolvedValue({...proposed,roundingMode:'documented-final-held'});
+   return {token:'a'.repeat(43)};
+  });
+  expect(await x.web.submit(v.pin,pw())).toEqual({status:'held'});
+  expect(x.ports.submit).not.toHaveBeenCalled();
+  x.ports.read.mockResolvedValue({...proposed,roundingPin:'a'.repeat(64)});
+  expect(await x.web.load(caseId)).toBeNull();
+ });
  it('master inventory changes during reauthentication: no native dispatch',async()=>{
   const x=create();const v=await x.web.load(caseId);if(!v)throw Error('fixture');
   x.ports.proof.mockImplementationOnce(async()=>{x.ports.read.mockResolvedValue({...ready,items:[{...item,label:'別項目'}]});return {token:'a'.repeat(43)};});

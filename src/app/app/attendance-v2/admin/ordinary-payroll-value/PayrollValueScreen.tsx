@@ -2,6 +2,7 @@
 import { useActionState } from 'react';
 import { AppButton,AppTextField,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
+import { confirmedFinalYenCeiling,finalYenCeilingDescription } from '@/features/attendance-v2/payroll-policy/amountRounding';
 import type { PayrollValueCard,PayrollValueReply,PayrollValueView } from './payrollValueWeb';
 
 const path='/app/attendance-v2/admin/ordinary-payroll-value';
@@ -51,7 +52,8 @@ export function PayrollValueScreen({view,action}:Readonly<{view:PayrollValueView
         {summary(view)}
         {view.sourceKind==='external-confirmed'&&<Alert severity="warning">この契約の内部金額は比較に使います。外部の正式な結果を採用・更新するものではありません。</Alert>}
         <Typography>確認済み時給：{yen.format(view.hourlyYen)} 円／時間</Typography>
-        <Typography>終端の金額処理：{view.roundingMode==='none'?'丸めなし':'確認済み規程への参照あり（丸めの適用は保留）'}</Typography>
+        {view.roundingMode===confirmedFinalYenCeiling?<Typography>{finalYenCeilingDescription}</Typography>:
+          <Typography>終端の金額処理：{view.roundingMode==='none'?'丸めなし':'確認済み規程への参照あり（丸めの適用は保留）'}</Typography>}
         <Typography component="h3" variant="subtitle1">法定区分ごとの設定根拠</Typography>
         <Box component="ul" sx={{m:0,pl:2}}>
           {view.statutoryRates.map(rate=><Typography component="li" key={rate.category} variant="body2">

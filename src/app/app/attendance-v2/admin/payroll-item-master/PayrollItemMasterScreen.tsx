@@ -2,6 +2,7 @@
 import {useActionState} from 'react';
 import {AppButton,AppTextField,InnerPageHeader,PageBody,PageLayout,SectionCard} from '@/components/ui';
 import {Alert,Box,Stack,Typography} from '@/components/ui/mui';
+import {confirmedFinalYenCeiling,finalYenCeilingDescription} from '@/features/attendance-v2/payroll-policy/amountRounding';
 import type {PayrollItemMasterCard,PayrollItemMasterReply,PayrollItemMasterView} from './payrollItemMasterWeb';
 
 const path='/app/attendance-v2/admin/payroll-item-master';
@@ -33,7 +34,8 @@ export function PayrollItemMasterScreen({view,action}:Readonly<{view:PayrollItem
  return <PageLayout><InnerPageHeader title="給与契約の支給項目マスター" titleComponent="h1"/><PageBody maxWidth="md"><Stack spacing={2}>
  <Alert severity="info">{warning}</Alert>
  <SectionCard><Stack spacing={2}>{details(view)}
-  <Typography>終端丸め：{view.roundingMode==='none'?'無丸め':'規程参照あり（適用保留）'}。日次・途中では丸めません。</Typography>
+  {view.roundingMode===confirmedFinalYenCeiling?<Typography>{finalYenCeilingDescription}</Typography>:
+    <Typography>終端丸め：{view.roundingMode==='none'?'無丸め':'規程参照あり（適用保留）'}。日次・途中では丸めません。</Typography>}
   <Box component="ul" sx={{m:0,pl:2}}>
    {view.items.map((i,index)=><Box component="li" key={index} sx={{mb:1.5}}>
     <Typography fontWeight={600}>{i.label}（{kind[i.kind]}・{units[i.valuationUnit]}）</Typography>

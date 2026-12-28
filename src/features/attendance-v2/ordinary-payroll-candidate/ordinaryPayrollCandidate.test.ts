@@ -73,6 +73,83 @@ function ports(){
     read:vi.fn(async():Promise<unknown>=>ready())};
 }
 
+const ceiling = { roundingMode: 'confirmed-final-yen-ceiling', roundingPin: 'b'.repeat(64) } as const;
+
+describe('one verified terminal ceiling on internal monthly gross',()=>{
+  it.each([
+    [0,amount('0'),0], [1,amount('1','3600'),1], [3599,amount('3599','3600'),1],
+    [3600,amount('1'),1], [3601,amount('3601','3600'),2],
+  ] as const)('keeps %i seconds exact before the single whole-yen step',(seconds,raw,finalGrossYen)=>{
+    const f=frame();
+    if(seconds)put(f,periodStart,9,seconds);
+    const m={...money(),hourlyYen:'1',allowances:[]};
+    const unrounded=calculateOrdinaryPayrollCandidate(f,m);
+    expect(unrounded).toMatchObject({status:'candidate',workedSeconds:seconds,proposedGross:raw,expenseTotal:amount('150')});
+    expect(unrounded).not.toHaveProperty('finalGrossYen');
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,...ceiling})).toStrictEqual({...unrounded,finalGrossYen});
+  });
+  it('sums selected allowances and exact premiums once and keeps expenses separate',()=>{
+    const m=money();m.statutory[0].proposedBps=2500;
+    const f=workedFrame();
+    const raw=calculateOrdinaryPayrollCandidate(f,m);
+    const priced=calculateOrdinaryPayrollCandidate(f,{...m,...ceiling});
+    expect(priced).toStrictEqual({...raw,finalGrossYen:89620});
+    expect(priced).toMatchObject({base:amount('83200'),totalProposedStatutory:amount('5920'),
+      selectedAllowanceTotal:amount('500'),expenseTotal:amount('150'),formalPayroll:false});
+  });
+  it('does not round each day, item, interval or premium, including reordered and split visit evidence',()=>{
+    const f=frame();
+    for(const date of [periodStart,'2026-06-02'])put(f,date,22,2);
+    f.actualDays[0].sourceKind='visit-duty';
+    const m={...money(),...ceiling,sourceFamily:'visit-included' as const,hourlyYen:'400'};
+    const expected={workedSeconds:4,base:amount('4','9'),totalProposedStatutory:amount('1','9'),
+      proposedGross:amount('4505','9'),finalGrossYen:501};
+    expect(calculateOrdinaryPayrollCandidate(f,m)).toMatchObject(expected);
+    const duty=f.actualDays[0].duties[0],{startSecond,endSecond}=duty.span;
+    duty.evidence=[{reference:'second',kind:'confirmed-attendance',startSecond:startSecond+1,endSecond},
+      {reference:'first',kind:'confirmed-attendance',startSecond,endSecond:startSecond+1}];
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,allowances:[...m.allowances].reverse()})).toMatchObject(expected);
+  });
+  it('preserves a single unit beyond floating-point precision until the ceiling is complete',()=>{
+    const f=frame();put(f,periodStart,22,1);
+    const m=money();m.statutory[3].proposedBps=4723;
+    m.allowances=['A','B','C'].map(label=>({label,amountYen:'100000000',creditCategory:null,stackingMode:'coexist',stackingGroup:null}));
+    // 31,787 * (10,000 + 4,723) = 13 yen and 1/36,000,000 yen.
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,...ceiling,hourlyYen:'31787'})).toMatchObject({
+      proposedGross:amount('10800000468000001','36000000'),finalGrossYen:300000014,
+    });
+  });
+  it('a sub-yen shortfall still holds even if the rounded total could cover it',()=>{
+    const f=frame();put(f,periodStart,22,1);
+    const m=money();m.statutory[3].proposedBps=0;
+    const r=calculateOrdinaryPayrollCandidate(f,{...m,...ceiling,hourlyYen:'1',allowances:[]});
+    expect(r).toMatchObject({status:'candidate',reviewState:'shortfall-held',totalShortfall:amount('1','14400'),
+      proposedGross:amount('1','3600')});
+    expect(r).not.toHaveProperty('finalGrossYen');
+  });
+  it('does not price external sources, documented-only policies or missing time evidence with the new rule',()=>{
+    const f=frame(),m=money();
+    for(const r of [
+      calculateOrdinaryPayrollCandidate(f,{...m,...ceiling,sourceKind:'external-confirmed'}),
+      calculateOrdinaryPayrollCandidate(f,{...m,roundingMode:'documented-final-held'}),
+    ])expect(r).toStrictEqual({periodStart,periodEndExclusive,status:'held',reason:'rounding'});
+    f.actualDays.pop();
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,...ceiling})).toStrictEqual({periodStart,periodEndExclusive,status:'held',reason:'actual'});
+  });
+  it('requires an exact lowercase policy pin only with the confirmed mode and never accepts an input total',()=>{
+    const m=money();
+    const invalid=[
+      {...m,roundingMode:ceiling.roundingMode},
+      ...[undefined,null,'B'.repeat(64),'b'.repeat(63),'b'.repeat(65),'b'.repeat(63)+'\n','g'.repeat(64)]
+        .map(roundingPin=>({...m,...ceiling,roundingPin})),
+      {...m,roundingPin:undefined}, {...m,roundingPin:ceiling.roundingPin},
+      {...m,roundingMode:'documented-final-held',roundingPin:ceiling.roundingPin},
+      {...m,...ceiling,finalGrossYen:1}, {...m,...ceiling,roundingMode:'ceiling'},
+    ];
+    for(const input of invalid)expect(ordinaryPayrollMoneySchema.safeParse(input).success).toBe(false);
+  });
+});
+
 describe('exact ordinary payroll from the existing proved time calculator',()=>{
   it('separates statutory scope, contractual premiums, chosen allowances, credit, insufficiency and expenses',()=>{
     const r=calculateOrdinaryPayrollCandidate(workedFrame(),money());
@@ -174,6 +251,20 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
 });
 
 describe('salary candidate reader observation boundaries',()=>{
+  it('rechecks the exact rule version and never exposes its pin',async()=>{
+    const f=frame();put(f,periodStart,9,1);
+    const current=ready(f,{...money(),...ceiling,allowances:[]});
+    const p=ports(),reader=ordinaryPayrollCandidateReader(p);
+    p.read.mockResolvedValue(current);
+    const view=await reader.read(caseId);
+    expect(view).toMatchObject({status:'candidate',proposedGross:amount('4','9'),finalGrossYen:1});
+    expect(JSON.stringify(view)).not.toContain(ceiling.roundingPin);
+    expect(view).not.toHaveProperty('roundingPin');
+    for(const next of [{...current.money,roundingPin:'f'.repeat(64)},money()]){
+      p.read.mockResolvedValueOnce(current).mockResolvedValueOnce({...current,money:next});
+      expect(await reader.read(caseId)).toBeNull();
+    }
+  });
   it('when disabled touches neither workspace nor native read/list',async()=>{
     const p=ports();p.permitted.mockReturnValue(false);
     const r=ordinaryPayrollCandidateReader(p);
