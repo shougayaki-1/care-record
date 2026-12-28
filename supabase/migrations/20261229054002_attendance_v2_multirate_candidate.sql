@@ -478,7 +478,7 @@ begin
  return jsonb_build_object('status','ready','caseId',p_close_case_id,'expiresAt',expires,'periodFrom',o.period_from,'periodUntil',o.period_until,
   'valuePin',private.attendance_v2_month_close_hash(jsonb_build_array(o.offer_id,o.basis_pin,frame->'framePin',ctx->'proof',case when (dependency_before->>'receiptCount')::bigint>0 then dependency_before->'pin' end)),
   'sourceKind','internal','formalPayroll',false,'closeVersion',o.close_version,'masterVersion',private.attendance_v2_month_close_hash(to_jsonb(o.master_selection_id)),'sourceSelectionVersion',private.attendance_v2_month_close_hash(to_jsonb(o.source_selection_id)),
-  'candidate',private.attendance_v2_multirate_public_gross((basis->'gross'-'lines')||jsonb_build_object('lines',lines)),'contractBaselines',baselines);
+  'candidate',private.attendance_v2_multirate_public_gross(((basis->'gross')-'lines')||jsonb_build_object('lines',lines)),'contractBaselines',baselines);
 exception when no_data_found then return '{"status":"held"}'::jsonb;
  when data_exception or too_many_rows or serialization_failure or deadlock_detected then return '{"status":"denied"}'::jsonb;
 end $$;

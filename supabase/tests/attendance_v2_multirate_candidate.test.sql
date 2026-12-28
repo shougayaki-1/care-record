@@ -36,7 +36,7 @@ select is(pg_temp.result(jsonb_set(pg_temp.packet(),'{rules}',pg_temp.packet()->
 select is(jsonb_array_length(pg_temp.result(jsonb_set(pg_temp.packet(),'{rules}',pg_temp.packet()->'rules'||jsonb_build_array(pg_temp.rule(4,3,'visit','200'))))->'lines'->2->'rules'),2,'equal rank equal explicit rates preserve both refs');
 select is(pg_temp.result(jsonb_set(pg_temp.packet(),'{rules}',pg_temp.packet()->'rules'||jsonb_build_array(pg_temp.rule(4,3,'visit','200',3,0,'{"qualification":"qualified"}')))),null::jsonb,'missing predicate held even with lower rate');
 select is(pg_temp.result(jsonb_set(jsonb_set(pg_temp.packet(),'{rules}',pg_temp.packet()->'rules'||jsonb_build_array(pg_temp.rule(4,3,'visit','300',3,0,'{"qualification":"qualified"}'))),'{facts,2,conditions}','{"qualification":"qualified"}'))->'exactGross','{"numerator":"314650","denominator":"1"}'::jsonb,'explicit matching higher layer');
-select is(pg_temp.result(jsonb_set(pg_temp.packet(),'{facts}',pg_temp.packet()->'facts'-3)),null::jsonb,'missing master fact not assumed zero');
+select is(pg_temp.result(jsonb_set(pg_temp.packet(),'{facts}',(pg_temp.packet()->'facts')-3)),null::jsonb,'missing master fact not assumed zero');
 select is(pg_temp.result(jsonb_set(pg_temp.packet(),'{facts}',pg_temp.packet()->'facts'||jsonb_build_array(pg_temp.fact(1,'month',1,null)))),null::jsonb,'duplicate fact held');
 select is(pg_temp.result(jsonb_set(pg_temp.packet(),'{rules,0,effectiveUntil}','"2027-01-15"')),null::jsonb,'monthly conversion not guessed on mid-period change');
 -- Expense changes classification only through the supplied approved master.
