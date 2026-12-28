@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(23);
 create temp table visit_value_frame_fixture as
 with days as (
  select jsonb_agg(jsonb_build_object('day',date '2026-06-01'+i,
@@ -132,7 +132,16 @@ begin
  -- Advancing the evidence source after the first resolution models a
  -- concurrent update becoming visible under read committed. The monetary
  -- seal and its confirmed basis have not changed and still resolve exactly.
- if p_expected_value is not null then perform pg_catalog.set_config('test.visit_payroll_money_resolved','1',true);end if;
+ if p_expected_value is not null then
+  perform pg_catalog.set_config('test.visit_payroll_money_resolved','1',true);
+  -- Controlled observation-order fixture: only the durable dependency
+  -- receipt changes, not the mocked numeric/source projections. Real
+  -- source trigger coverage is in attendance_v2_dependency_receipts.
+  if pg_catalog.current_setting('test.visit_payroll_variant',true)='dependency-only' then
+   perform private.attendance_v2_capture_dependency_change('payroll-rate','fixture-visit-value-dependency',
+    p_org,p_employer,p_office,p_worker,p_from,p_until,'payroll');
+  end if;
+ end if;
  select jsonb_build_object('valueVersion','a0000000-0000-4000-8000-000000000008',
  'closeCaseId',ctx->'caseId','closeResultVersion',ctx->'sealVersion','ruleVersion',9,
  'sourceSelectionId',src->'selectionId','masterSelectionId',master->'masterVersion',
@@ -155,6 +164,17 @@ begin
  return public.read_attendance_v2_ordinary_payroll_candidate_case(
   'a0000000-0000-4000-8000-000000000009'::uuid,'a0000000-0000-4000-8000-000000000001'::uuid);
 end $$;
+-- The test overrides the providers, not the newly installed dependency
+-- gate. No existing organization/mode was previously needed by this
+-- observation-order fixture. A missing real mode must still fail closed.
+select is(pg_temp.run_visit_payroll_freshness('same')->>'reason','versions',
+ 'mocked native context without persisted mode does not bypass dependency gate');
+select is(current_setting('test.visit_payroll_money_resolved',true),'0',
+ 'missing mode prevents the mocked monetary resolution');
+insert into public.organizations(id,name)
+ values('a0000000-0000-4000-8000-000000000009','Synthetic visit payroll observation');
+insert into private.attendance_v2_office_controls(organization_id,mode,state_version)
+ values('a0000000-0000-4000-8000-000000000009','formal',1);
 select is(pg_temp.run_visit_payroll_freshness('same')->>'status','ready','exact current frame still gives the existing read-only candidate');
 select is(current_setting('test.visit_payroll_frame_reread',true),'1','the complete observation happened after final monetary resolution');
 select is(pg_temp.run_visit_payroll_freshness('adjacent-source'),'{"status":"denied"}'::jsonb,
@@ -163,6 +183,10 @@ select is(pg_temp.run_visit_payroll_freshness('held'),'{"status":"denied"}'::jso
 select is(pg_temp.run_visit_payroll_freshness('missing'),'{"status":"denied"}'::jsonb,'missing second frame has no ready fallback');
 select is(pg_temp.run_visit_payroll_freshness('time-authority'),'{"status":"denied"}'::jsonb,'a different time authorization expiry invalidates the complete response');
 select is(pg_temp.run_visit_payroll_freshness('revoked'),'{"status":"denied"}'::jsonb,'independent monetary authority is checked again after the final time observation');
+
+select ok((with observed as (select pg_temp.run_visit_payroll_freshness('dependency-only') as reply)
+ select reply->>'status'='held' and reply->>'reason'='versions' and not (reply ?| array['money','frame'])
+ from observed),'receipt-only concurrent payroll change with unchanged mocked values cannot return stale money or frame');
 
 select * from finish();
 rollback;
