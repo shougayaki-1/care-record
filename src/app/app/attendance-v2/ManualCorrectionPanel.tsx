@@ -93,7 +93,7 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ac
           {view.reason !== null && <Typography sx={{ overflowWrap: 'anywhere' }}>{view.state === 'remanded' ? '差し戻し理由' : '理由'}：{view.reason}</Typography>}
           <Typography variant="body2">承認・締め・給与確定は別です。以前の承認・締めの記録は削除しません。</Typography>
         </Stack></SectionCard>
-        {view.heldForReseal && <Alert severity="info" role="status">この月は締め直し中です。完了するまで新しい訂正や再承認はできません。</Alert>}
+        {view.heldForReseal && <Alert severity="info" role="status">この月は先に提出した訂正の確認か再締めが必要です。差し戻された日があれば、その日の内容を確認してください。</Alert>}
       </>}
       {outcome ? <Alert ref={resultAlert} tabIndex={-1} severity={warning ? 'warning' : 'info'}
         role={warning ? 'alert' : 'status'}>{outcome === 'sending' ? '確認結果を記録中です。' : copy[outcome]}</Alert> : <>

@@ -16,6 +16,11 @@ describe('visit-duty distinct UI synthetic render',()=>{
   expect(html).toContain('勤務なしとはみなしません');expect(html).toContain('現在は閲覧のみ可能');
   expect(html).not.toContain('申告内容を確認');expect(html).not.toContain('参考時刻を転記');
  });
+ it('explains the outstanding correction and does not offer a second submission',()=>{
+  const html=render(<OwnVisitDutyPanel view={{workDate:'2026-06-10',source,current,previousConfirmed:null,canSubmit:false,heldForReseal:true}}/>);
+  expect(html).toContain('訂正の確認か再締めが必要');
+  expect(html).not.toContain('申告内容を確認');
+ });
  it('explicit editable timeline is a new V2 form and never fills gaps automatically',()=>{
   const html=render(<OwnVisitDutyPanel view={{workDate:'2026-06-10',source,current:null,previousConfirmed:null,canSubmit:true}} submit={async()=> 'submitted'}/>);
   for(const text of ['勤務区間を申告','申告の種類','区間 1 の分類','区間 1 開始','区間 1 終了','区間を追加','申告内容を確認','私用外出が休憩か不明な場合は空白'])expect(html).toContain(text);

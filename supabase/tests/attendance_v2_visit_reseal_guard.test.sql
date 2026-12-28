@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(20);
+select plan(41);
 select ok((select count(*)=3 and bool_and(not p.prosecdef and p.provolatile='v'
   and (p.proconfig @> array['search_path=""'] or p.proconfig @> array['search_path='])
   and not exists(select 1 from (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(actor)
@@ -28,17 +28,17 @@ create function pg_temp.epoch() returns bigint language sql stable as $$
   select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(1)
 $$;
 create function pg_temp.declare_visit(i int,d date,prior int default null,org int default 1,employer int default 2,
-  office int default 3,worker int default 4,mode_offset int default 0)
+  office int default 3,worker int default 4,mode_offset int default 0,observed boolean default true,pin text default repeat('1',64))
 returns void language sql as $$
   insert into private.attendance_v2_visit_duty_declarations
     (declaration_id,request_id,organization_id,employer_id,office_id,worker_id,subject_person_id,actor_id,work_date,mode_version,
      assignment_version,employment_version,binding_version,view_grant_version,submit_grant_version,evidence_pins,
      source_pin,source_observed,previous_id,duty_kind,intervals,complete,revision_reason,recorded_at)
   values(pg_temp.k(i),gen_random_uuid(),pg_temp.k(org),pg_temp.k(employer),pg_temp.k(office),pg_temp.k(worker),
-    pg_temp.k(5),pg_temp.k(6),d,pg_temp.epoch()+mode_offset,1,2,3,4,5,'{}',repeat((i%10)::text,64),true,pg_temp.k(prior),
-    case when i=102 then 'work' else 'no-work' end,
-    case when i=102 then '[{"kind":"work","category":"internal","startSecond":36000,"endSecond":39600}]'::jsonb else '[]'::jsonb end,
-    true,case when prior is null then 'initial' else 'correction' end,clock_timestamp())
+    pg_temp.k(5),pg_temp.k(6),d,pg_temp.epoch()+mode_offset,1,2,3,4,5,'{}',pin,observed,pg_temp.k(prior),
+    case when i in (102,115) then 'work' else 'no-work' end,
+    case when i in (102,115) then '[{"kind":"work","category":"internal","startSecond":36000,"endSecond":39600}]'::jsonb else '[]'::jsonb end,
+    i<>115,case when prior is null then 'initial' else 'correction' end,clock_timestamp())
 $$;
 create function pg_temp.review_visit(i int,decision text) returns void language sql as $$
   insert into private.attendance_v2_visit_duty_reviews(declaration_id,request_id,organization_id,actor_id,reviewer_person_id,
@@ -65,7 +65,11 @@ begin
   returning head_version into head_id;
   select jsonb_build_object('sourceKind','visit-duty','state',case when i=102 then 'work' else 'confirmed-nonwork' end,
     'day','2026-08-01','assignmentVersion',1,'employmentVersion',2,'settingRevision',3,'settingHeadVersion',4,
-    'approvedRevision',revision,'sourcePin',source_pin) into strict receipt from private.attendance_v2_visit_duty_reviews
+    'sourceRevision',(select revision from private.attendance_v2_visit_duty_declarations where declaration_id=pg_temp.k(i)),
+    -- The seal includes the approval version. The underlying V1 pin
+    -- remains identical through a return and resubmission.
+    'approvedRevision',revision,'sourcePin',private.attendance_v2_month_close_hash(jsonb_build_array(source_pin,revision)))
+    into strict receipt from private.attendance_v2_visit_duty_reviews
     where declaration_id=pg_temp.k(i);
   insert into private.attendance_v2_month_close_artifacts(result_version,case_id,organization_id,employer_id,office_id,worker_id,
     period_start,period_end_exclusive,mode_version,head_version,days,sealed_at)
@@ -76,19 +80,73 @@ end $$;
 
 select pg_temp.declare_visit(101,'2026-08-01');
 select pg_temp.review_visit(101,'confirmed');
-select pg_temp.seal(101);
-select lives_ok($$select pg_temp.declare_visit(102,'2026-08-01',101)$$,'a finalized month allows a genuine new correction');
-select lives_ok($$select pg_temp.review_visit(102,'confirmed')$$,'confirmation before reopen remains possible');
--- Synthetic pending row on a second day to exercise both review decisions
--- independently of the public reopen RPC's complete-month prerequisite.
+-- Stage the unrelated synthetic pending row before the fake seal. The
+-- real close cannot have an unresolved day. This is for the review
+-- trigger checks below, independently of the manifest validator.
 select pg_temp.declare_visit(103,'2026-08-31');
+select pg_temp.seal(101);
+select ok((select relrowsecurity and relforcerowsecurity from pg_class
+  where oid='private.attendance_v2_visit_source_changes'::regclass),'source observations require RLS');
+select ok(not exists(select from (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(actor)
+  where has_table_privilege(r.actor,'private.attendance_v2_visit_source_changes','select,insert,update,delete,truncate,references,trigger')
+    or has_function_privilege(r.actor,'private.attendance_v2_record_visit_source_change()','EXECUTE')
+    or has_function_privilege(r.actor,'private.attendance_v2_visit_change_settings_match(jsonb,jsonb)','EXECUTE')
+    or has_function_privilege(r.actor,'private.attendance_v2_visit_observed_change(bigint,timestamptz)','EXECUTE')),
+  'runtime roles cannot read, manufacture or rewrite a source observation');
+select ok(exists(select from pg_trigger where tgrelid='private.attendance_v2_visit_source_changes'::regclass
+  and tgfoid='private.attendance_v2_privilege_immutable()'::regprocedure and tgenabled='O' and tgtype=58),
+  'observations are append-only');
+select is(private.attendance_v2_visit_change_settings_match('{"settingRevision":3,"settingHeadVersion":4}',
+  '{"status":"configured","sourceSelection":"care_records","selectionRevision":3,"headVersion":4}'),
+  true,'a fully observed change requires the same office selection and head as the seal');
+select is(private.attendance_v2_visit_change_settings_match('{"settingRevision":3,"settingHeadVersion":4}',
+  '{"status":"configured","sourceSelection":"care_records","selectionRevision":3,"headVersion":5}'),
+  false,'a later setting for another period cannot be certified as a V1 change');
+select is(private.attendance_v2_visit_change_settings_match('{"settingRevision":3,"settingHeadVersion":4}',
+  '{"status":"configured","sourceSelection":"care_records","selectionRevision":4,"headVersion":4}'),
+  false,'a different applicable setting invalidates the transition');
+select is(private.attendance_v2_visit_change_settings_match('{}','{"status":"configured","sourceSelection":"care_records"}'),
+  false,'absent pins cannot match even if both are absent');
+select throws_ok($$select pg_temp.declare_visit(114,'2026-08-01',101,pin=>repeat('2',64))$$,
+  '23514',null,'a different pin without an authenticated full observation cannot record the change');
+select is((select count(*) from private.attendance_v2_visit_source_changes where organization_id=pg_temp.k(1)),
+  0::bigint,'the failed write did not mint evidence');
+select ok(not exists(select from (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(actor)
+  where has_function_privilege(r.actor,
+    'private.attendance_v2_correction_waits_for_month(uuid,uuid,uuid,uuid,date,bigint)','EXECUTE')),
+  'correction admission cannot be used as a worker status lookup');
+select ok(not exists(select from (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(actor)
+  where has_function_privilege(r.actor,
+    'private.attendance_v2_visit_correction_source_held(uuid,uuid,uuid,uuid,date,bigint,bigint,boolean,text)','EXECUTE')),
+  'the sealed source comparison stays private');
+select throws_ok($$select pg_temp.declare_visit(114,'2026-08-01',101,observed=>false)$$,'23514','attendance visit month awaiting reseal',
+  'an incomplete V1 observation cannot become a stranded correction');
+select is(private.attendance_v2_visit_correction_source_held(pg_temp.k(1),pg_temp.k(2),pg_temp.k(3),pg_temp.k(4),
+  '2026-08-01',pg_temp.epoch(),3,true,repeat('2',64)),false,'a changed but observed direct correction still has its original path');
+select lives_ok($$select pg_temp.declare_visit(115,'2026-08-01',101)$$,'a finalized month allows a genuine new correction');
+select throws_ok($$select pg_temp.declare_visit(116,'2026-08-01',115)$$,'23514','attendance visit month awaiting reseal',
+  'a pending correction stays the reviewable head');
+select throws_ok($$select pg_temp.declare_visit(117,'2026-08-02')$$,'23514','attendance visit month awaiting reseal',
+  'parallel days cannot invalidate the single-day reseal');
+select lives_ok($$select pg_temp.review_visit(115,'returned')$$,'pending visit is still reviewable');
+select throws_ok($$select pg_temp.declare_visit(116,'2026-08-01',115,pin=>repeat('2',64))$$,'23514','attendance visit month awaiting reseal',
+  'a different source after return is held before appending a successor');
+select throws_ok($$select pg_temp.declare_visit(117,'2026-08-02')$$,'23514','attendance visit month awaiting reseal',
+  'a return requires resolution on the same day');
+select lives_ok($$select pg_temp.declare_visit(102,'2026-08-01',115)$$,'the returned day can be resubmitted');
+select lives_ok($$select pg_temp.review_visit(102,'confirmed')$$,'confirmation before reopen remains possible');
+select throws_ok($$select pg_temp.declare_visit(104,'2026-08-01',102)$$,'23514','attendance visit month awaiting reseal',
+  'confirmation must be resealed before a successor on that day');
+select throws_ok($$select pg_temp.declare_visit(105,'2026-08-20')$$,'23514','attendance visit month awaiting reseal',
+  'confirmation must be resealed before a different day');
 update private.attendance_v2_close_heads set state='reopened',active_result_version=null
   where organization_id=pg_temp.k(1) and staff_id=pg_temp.k(4) and close_kind='attendance' and period_start='2026-08-01';
 insert into private.attendance_v2_month_reopen_events(organization_id,employer_id,office_id,worker_id,period_start,period_end_exclusive,
   prior_result_version,prior_head_version,reopened_head_version,visit_approval_version,visit_source_pin,corrected_work_date,
   mode_version,binding_version,actor_id,read_grant_version,reopen_grant_version,reason,reopened_at)
 select a.organization_id,a.employer_id,a.office_id,a.worker_id,a.period_start,a.period_end_exclusive,a.result_version,
-  a.head_version,h.head_version,r.revision,r.source_pin,'2026-08-01',a.mode_version,3,pg_temp.k(9),5,7,'Synthetic',now()
+  a.head_version,h.head_version,r.revision,private.attendance_v2_month_close_hash(jsonb_build_array(r.source_pin,r.revision)),
+  '2026-08-01',a.mode_version,3,pg_temp.k(9),5,7,'Synthetic',now()
 from private.attendance_v2_month_close_artifacts a
 join private.attendance_v2_close_heads h on h.last_sealed_result_version=a.result_version
 join private.attendance_v2_visit_duty_reviews r on r.declaration_id=pg_temp.k(102)
@@ -102,7 +160,7 @@ select throws_ok($$select pg_temp.review_visit(103,'confirmed')$$,'23514','atten
   'a review of the last day cannot confirm while reopened');
 select throws_ok($$select pg_temp.review_visit(103,'returned')$$,'23514','attendance visit month awaiting reseal',
   'a return would also change the pinned manifest');
-select is((select count(*) from private.attendance_v2_actual_change_receipts where organization_id=pg_temp.k(1)),5::bigint,
+select is((select count(*) from private.attendance_v2_actual_change_receipts where organization_id=pg_temp.k(1)),7::bigint,
   'rejected writes append no change receipts');
 select lives_ok($$select pg_temp.declare_visit(106,'2026-07-31')$$,'the previous month is unaffected');
 select lives_ok($$select pg_temp.declare_visit(107,'2026-09-01')$$,'the exclusive end is unaffected');

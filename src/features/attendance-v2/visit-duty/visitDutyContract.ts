@@ -41,7 +41,8 @@ export const visitDutySource=z.strictObject({status:z.enum(['observed','partial'
 export type VisitDutySource=z.infer<typeof visitDutySource>;
 const label=z.string().min(1).max(120).refine(s=>s===s.trim()&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s));
 export const ownVisitDutyReply=z.strictObject({status:z.literal('ready'),workDate:visitDutyDate,modeVersion:visitDutyVersion,viewGrant:visitDutyVersion,
- submitGrant:visitDutyVersion.nullable(),source:visitDutySource,current:visitDutyRecord.nullable(),previousConfirmed:visitDutyRecord.nullable()});
+ submitGrant:visitDutyVersion.nullable(),source:visitDutySource,current:visitDutyRecord.nullable(),previousConfirmed:visitDutyRecord.nullable(),
+ heldForReseal:z.literal(true).optional()}).refine(r=>!r.heldForReseal||r.submitGrant===null);
 export const adminVisitDutyTask=z.strictObject({workerLabel:label,grantVersion:visitDutyVersion,modeVersion:visitDutyVersion,source:visitDutySource,current:visitDutyRecord});
 export const adminVisitDutyReply=z.strictObject({status:z.literal('ready'),workDate:visitDutyDate,tasks:z.array(adminVisitDutyTask).max(maxVisitDutyTasks)})
  .refine(d=>new Set(d.tasks.map(r=>r.current.id)).size===d.tasks.length);

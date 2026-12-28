@@ -99,7 +99,8 @@ export function visitDutyWeb(p:VisitDutyPorts){
    const selected=await dateFor(w,raw,'ownDate');if(!selected)return null;
    const r=await own(w,selected);if(!r||!p.permitted())return null;
    return {view:{workDate:r.workDate,source:visibleSource(r.source),current:r.current?visibleRecord(r.current):null,
-     previousConfirmed:r.previousConfirmed?visibleRecord(r.previousConfirmed):null,canSubmit:r.submitGrant!==null},
+     previousConfirmed:r.previousConfirmed?visibleRecord(r.previousConfirmed):null,canSubmit:r.submitGrant!==null,
+     ...(r.heldForReseal?{heldForReseal:true}:{})},
     pin:r.submitGrant===null?null:{workspace:pinWorkspace(w),workDate:r.workDate,recordHash:digest(r)}};
   }catch{return null;}
  }

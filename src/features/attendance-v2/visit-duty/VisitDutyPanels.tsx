@@ -14,7 +14,7 @@ import { explainVisitDutyExceptions,visitDutyDiscontinuities,type VisitDutyExcep
 
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
 type Review=(input:VisitDutyReviewCommand)=>Promise<VisitDutyOutcome>;
-type OwnView=Readonly<{workDate:string;source:VisitDutyVisibleSource;current:VisitDutyVisibleRecord|null;previousConfirmed:VisitDutyVisibleRecord|null;canSubmit:boolean}>;
+type OwnView=Readonly<{workDate:string;source:VisitDutyVisibleSource;current:VisitDutyVisibleRecord|null;previousConfirmed:VisitDutyVisibleRecord|null;canSubmit:boolean;heldForReseal?:boolean}>;
 type ReviewView=Readonly<{workerLabel:string;source:VisitDutyVisibleSource;current:VisitDutyVisibleRecord;canConfirm:boolean;canReturn:boolean}>;
 const ownPath='/app/attendance-v2/me/visit-duty',adminPath='/app/attendance-v2/admin/visit-duty';
 const resultText:Record<VisitDutyOutcome,string>={
@@ -568,7 +568,9 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>
  <Stack spacing={2}><DaySelector key={view.workDate} day={view.workDate} path={ownPath}/>
   {view.canSubmit&&submit?<DutyForm key={'duty-'+view.workDate} view={view} submit={submit}>{snapshot}</DutyForm>:
-   <>{snapshot}<Alert severity="info">現在は閲覧のみ可能です。</Alert></>}
+   <>{snapshot}<Alert severity="info">{view.heldForReseal
+    ? 'この月は訂正の確認か再締めが必要です。提供記録の承認状況や出典設定、提出済みの訂正について担当者にご確認ください。'
+    : '現在は閲覧のみ可能です。'}</Alert></>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

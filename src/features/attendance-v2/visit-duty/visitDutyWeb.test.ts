@@ -134,6 +134,15 @@ describe('visit duty explicit classification and current native admission',()=>{
   const y=create();y.p.navigation.mockImplementationOnce(async()=>{y.p.workspace.mockResolvedValue({...w,actorId:id(8)});return {status:'ready',ownDate:date,adminDate:null};});
   expect(await y.web.readOwn()).toBeNull();expect(y.p.readOwn).not.toHaveBeenCalled();
  });
+ it('a sealed month can keep the pending visit visible while withholding a second submission',async()=>{
+  const x=create(),v=await x.web.readOwn(date);if(!v?.pin)throw Error('fixture');
+  x.p.readOwn.mockResolvedValue({...own,current:curr,heldForReseal:true,submitGrant:null});
+  expect(await x.web.readOwn(date)).toMatchObject({view:{heldForReseal:true,canSubmit:false,current:{status:'pending'}},pin:null});
+  expect(await x.web.submit(v.pin,cmd)).toBe('changed');
+  x.p.readOwn.mockResolvedValue({...own,heldForReseal:true});
+  expect(await x.web.readOwn(date)).toBeNull();
+  expect(x.p.submit).not.toHaveBeenCalled();
+ });
  it('initial submit pins native current reference, no raw source IDs in client input, once',async()=>{
   const x=create(),v=await x.web.readOwn(date);if(!v?.pin)throw Error('fixture');
   expect(await x.web.submit(v.pin,cmd)).toBe('submitted');

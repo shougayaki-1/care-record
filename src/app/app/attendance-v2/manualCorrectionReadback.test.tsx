@@ -80,7 +80,7 @@ it('requires fresh confirmation when a new review action replaces the same case 
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '再確認してください' } });
   mocks.rpc.mockResolvedValue({ data: { ...latest, heldForReseal: true, canReview: false }, error: null });
   rerender(await ReviewCorrection(props));
-  expect(screen.getByText(/この月は締め直し中/)).toBeTruthy();
+  expect(screen.getByText(/この月は先に提出した訂正の確認か再締めが必要/)).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button', { name: /承認|差し戻/ })).toBeNull();
   expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(Array(6).fill('read_attendance_v2_manual_revision'));
