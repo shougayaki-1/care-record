@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(32);
+select plan(33);
 
 with checks(name,volatility) as (values
   ('attendance_v2_identity_live_revisions','s'),
@@ -22,6 +22,7 @@ with checks(name,volatility) as (values
   ('attendance_v2_independent_worker_binding_current','v'),
   ('attendance_v2_visit_duty_native_meta','s'),
   ('attendance_v2_ordinary_grant_provenance','v'),
+  ('attendance_v2_office_grant_reviewer','s'),
   ('attendance_v2_privilege_current_event','s'),
   ('attendance_v2_privilege_session_at','v'),
   ('attendance_v2_privilege_bootstrap_assignment','v'),
