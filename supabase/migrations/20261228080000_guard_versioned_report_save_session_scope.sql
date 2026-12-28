@@ -373,10 +373,10 @@ DECLARE
 BEGIN
   IF actor IS NULL OR private.is_session_active() IS DISTINCT FROM true THEN RAISE EXCEPTION 'authentication_required'; END IF;
   required_action := CASE WHEN target IS NULL THEN 'create' WHEN p_status IN ('approved','remanded') THEN 'approve' ELSE 'edit' END;
-  IF private.can_save_report_target(p_organization_id,p_client_id,target,required_action) IS DISTINCT FROM true THEN RAISE EXCEPTION 'access_denied'; END IF;
   IF p_expected_version IS NULL OR p_expected_version < 0 OR p_idempotency_key IS NULL THEN
     RAISE EXCEPTION 'version_and_idempotency_required';
   END IF;
+  IF private.can_save_report_target(p_organization_id,p_client_id,target,required_action) IS DISTINCT FROM true THEN RAISE EXCEPTION 'access_denied'; END IF;
   IF target IS NULL THEN
     PERFORM private.enforce_database_capacity('new_report');
   END IF;
