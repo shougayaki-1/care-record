@@ -3,7 +3,7 @@
 import { createServer } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configureLocalE2E } from '../e2e/local-config.mjs';
@@ -11,6 +11,8 @@ import { configureLocalE2E } from '../e2e/local-config.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const project = `care-record-v2-cohort-${suffix}`;
+const runOwner = `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`;
+const ownerLabel = 'care-record.cohort-owner';
 const hostBinding = 'com.docker.network.bridge.host_binding_ipv4';
 const safeEnvironment = Object.fromEntries(
   ['PATH', 'HOME', 'TMPDIR', 'SYSTEMROOT', 'GITHUB_ACTIONS', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
@@ -26,7 +28,7 @@ let exitCode = 1;
 
 function run(command, args, { inherit = false, timeout = 30_000 } = {}) {
   const result = spawnSync(command, args, {
-    cwd: root, env, encoding: 'utf8',
+    cwd: workdir ?? '/tmp', env, encoding: 'utf8',
     stdio: ['ignore', inherit ? 'inherit' : 'pipe', inherit ? 'inherit' : 'pipe'],
     timeout, killSignal: 'SIGKILL',
   });
@@ -82,13 +84,19 @@ try {
   cpSync(join(source, 'migrations'), join(workSupabase, 'migrations'), { recursive: true });
   cpSync(join(source, 'templates'), join(workSupabase, 'templates'), { recursive: true });
 
+  if (existsSync(join(workdir, '.env')) || existsSync(join(workSupabase, '.env'))) throw new Error(stage);
   stage = 'create the dedicated local Docker network';
-  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--opt', `${hostBinding}=127.0.0.1`, project]);
+  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--label', `${ownerLabel}=${runOwner}`, '--label', `care-record.cohort-project=${project}`, '--opt', `${hostBinding}=127.0.0.1`, project]);
   if (!/^[a-f0-9]{64}$/.test(id)) throw new Error(stage);
   networkId = id;
   const [network] = JSON.parse(run('docker', ['network', 'inspect', networkId]));
-  if (network.Name !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
+  if (network.Id !== networkId || network.Name !== project || network.Labels?.[ownerLabel] !== runOwner || network.Labels?.['care-record.cohort-project'] !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
 
+  // Require no preexisting project resources before the CLI can start.
+  const inventoryArgs = ['--filter', `label=com.supabase.cli.project=${project}`];
+  const nameFilter = ['--filter', `name=${project}`];
+  if (run('docker',['ps','-aq',...inventoryArgs]) || run('docker',['ps','-aq',...nameFilter])
+    || run('docker',['volume','ls','-q',...inventoryArgs]) || run('docker',['volume','ls','-q',...nameFilter])) throw new Error(stage);
   stage = 'start disposable Supabase';
   startAttempted = true;
   const supabase = [
@@ -105,8 +113,10 @@ try {
     || inspections.some(container => Object.values(container.NetworkSettings.Ports ?? {}).flat()
       .some(binding => binding && binding.HostIp !== '127.0.0.1'))) throw new Error(stage);
 
+  // Bind child admission to this exact launcher-owned network, not a name match.
+  env = {...env, CARE_RECORD_COHORT_NETWORK_ID: networkId, CARE_RECORD_COHORT_PROJECT: project};
   stage = 'run the synthetic V1 enrollment gate';
-  run(process.execPath, ['scripts/db/attendance-v2-cohort-gate01.mjs', workdir],
+  run(process.execPath, [join(root,'scripts/db/attendance-v2-cohort-gate01.mjs'), workdir],
     { inherit: true, timeout: 2 * 60_000 });
   exitCode = 0;
 } catch {
@@ -124,6 +134,14 @@ try {
       if (live === networkId) run('docker', ['network', 'rm', networkId]);
       else if (live) throw new Error('Unexpected network listing');
     } catch { cleanupFailed = true; }
+  }
+  if (startAttempted) {
+    try {
+      const labels=['--filter', `label=com.supabase.cli.project=${project}`];
+      const names=['--filter', `name=${project}`];
+      if (run('docker',['ps','-aq',...labels]) || run('docker',['ps','-aq',...names])
+        || run('docker',['volume','ls','-q',...labels]) || run('docker',['volume','ls','-q',...names])) throw new Error('Scoped resources remain');
+    } catch { cleanupFailed=true; }
   }
   if (cleanupFailed) console.error(`FAIL: V2 cohort disposable cleanup incomplete for ${project}.`);
   else if (workdir) rmSync(workdir, { recursive: true, force: true });

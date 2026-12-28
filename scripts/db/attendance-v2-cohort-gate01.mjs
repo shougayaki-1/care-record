@@ -29,17 +29,37 @@ export function openCohort(workdirArg) {
   requireCheck(/^\/(?:private\/)?tmp\/care-record-v2-cohort-ci-[^/]+$/.test(workdir),'Dedicated temporary cohort required.');
   const supabase=join(workdir,'supabase');
   const project=readFileSync(join(supabase,'config.toml'),'utf8').match(/^project_id\s*=\s*"(care-record-v2-cohort-[a-f0-9]{12})"\s*$/m)?.[1];
-  requireCheck(project,'Dedicated project required.');
+  requireCheck(project&&project===process.env.CARE_RECORD_COHORT_PROJECT,'Launcher project required.');
+  const networkId=process.env.CARE_RECORD_COHORT_NETWORK_ID;
+  requireCheck(/^[a-f0-9]{64}$/.test(networkId??''),'Launcher network ID required.');
+  const owner=`${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`;
+  requireCheck(process.cwd()===workdir&&process.env.HOME===join(workdir,'home')&&
+    !existsSync(join(workdir,'.env'))&&!existsSync(join(supabase,'.env')),'Isolated CLI working directory required.');
   for(const name of ['project-ref','linked-project.json','pooler-url']) requireCheck(!existsSync(join(supabase,'.temp',name)),'Linked project refused.');
   const socket=process.env.DOCKER_HOST;
   requireCheck(/^unix:\/\/\/[^\s]+$/.test(socket ?? ''),'Local Docker Unix socket required.');
   const docker=(args,input)=>local('docker',['--host',socket,...args],input);
-  const [network]=JSON.parse(docker(['network','inspect',project]));
-  requireCheck(network.Name===project && network.Options?.['com.docker.network.bridge.host_binding_ipv4']==='127.0.0.1','Dedicated loopback network required.');
+  const [network]=JSON.parse(docker(['network','inspect',networkId]));
+  requireCheck(network.Id===networkId&&network.Name===project&&network.Driver==='bridge'&&network.Labels?.['care-record.cohort-owner']===owner&&network.Labels?.['care-record.cohort-project']===project && network.Options?.['com.docker.network.bridge.host_binding_ipv4']==='127.0.0.1','Dedicated loopback network required.');
   const containers=Object.keys(network.Containers ?? {});
   requireCheck(containers.length>0,'Dedicated project containers required.');
   const inspected=JSON.parse(docker(['inspect','--type','container',...containers]));
   requireCheck(inspected.every(c=>Object.values(c.NetworkSettings.Ports??{}).flat().filter(Boolean).every(p=>p.HostIp==='127.0.0.1')),'Nonlocal published port refused.');
+  for(const c of inspected){
+    const networks=c.NetworkSettings?.Networks??{};
+    requireCheck(c.Config?.Labels?.['com.supabase.cli.project']===project&&c.Name.endsWith(`_${project}`)&&
+      Object.keys(networks).length===1&&networks[project]?.NetworkID===networkId&&
+      !c.HostConfig?.Privileged&&c.HostConfig?.NetworkMode!=='host'&&(!c.HostConfig?.PidMode||c.HostConfig.PidMode!=='host'),
+      'Container custody mismatch.');
+    for(const mount of c.Mounts??[]){
+      // Supabase owns named project volumes. Generated host binds, if any,
+      // must reside within this dedicated temporary workspace only.
+      const scope=mount.Type==='volume'&&typeof mount.Name==='string'&&mount.Name.endsWith(`_${project}`);
+      const bind=mount.Type==='bind'&&typeof mount.Source==='string'&&mount.Source.startsWith(workdir+'/')&&
+        !mount.Source.endsWith('.sock')&&!mount.Destination?.endsWith('.sock');
+      requireCheck(scope||bind,'Unexpected native container mount.');
+    }
+  }
   const gateway=inspected.find(c=>c.Name===`/supabase_kong_${project}`);
   const db=inspected.find(c=>c.Name===`/supabase_db_${project}`);
   const listener=gateway?.NetworkSettings?.Ports?.['8000/tcp'];

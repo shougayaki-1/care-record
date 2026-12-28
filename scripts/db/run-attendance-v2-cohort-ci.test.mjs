@@ -22,3 +22,14 @@ test('cohort gate is separate and calls the checked native actor path',()=>{
     assert.ok(gate.includes(entry));
   assert.doesNotMatch(gate,/create.*attendance_v2|private\.attendance_v2|set_config\(/);
 });
+
+test('launcher custody and cleanup stay exact before seeding',()=>{
+  const source=readFileSync(runner,'utf8');
+  assert.match(source,/care-record\.cohort-owner/);
+  assert.match(source,/CARE_RECORD_COHORT_NETWORK_ID: networkId/);
+  assert.match(source,/cwd: workdir \?\? '\/tmp'/);
+  assert.match(source,/Scoped resources remain/);
+  const gate=readFileSync(new URL('./attendance-v2-cohort-gate01.mjs',import.meta.url),'utf8');
+  for(const guard of ['network.Id===networkId','com.supabase.cli.project','Object.keys(networks).length===1','Unexpected native container mount','process.cwd()===workdir'])
+    assert.ok(gate.includes(guard));
+});
