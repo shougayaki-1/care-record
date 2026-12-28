@@ -2912,6 +2912,17 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      apply_attendance_v2_external_payroll_result: {
+        Args: {
+          p_expected_pin: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_request_id: string
+          p_result_id: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       apply_attendance_v2_formal_mode_decision: {
         Args: {
           p_decision_id: string
@@ -4251,6 +4262,14 @@ export type Database = {
       }
       read_attendance_v2_correction: {
         Args: { p_kind: string; p_review_key: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_payroll_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_payroll_result: {
+        Args: { p_organization_id: string; p_result_id: string }
         Returns: Json
       }
       read_attendance_v2_external_work_navigation: {

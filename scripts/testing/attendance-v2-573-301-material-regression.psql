@@ -1,0 +1,56 @@
+\set ON_ERROR_STOP on
+-- Native cross-custody test inside approved disposable synthetic guest.
+-- Requires TWO actual protected and independently admitted result/offer IDs
+-- from enrolled external #573 and internal candidate #301 cohorts. Does not
+-- fabricate parent rows, authority, or approvals. All temporary writes
+-- rollback. Do not use a production/linked or shared database.
+\if :{?vm_lease}
+\else
+ \echo 'HOLD: missing disposable lease'
+ \quit
+\endif
+select (:'vm_lease'='care-record-573-301-material-only'
+ and current_database()=:'expected_database'
+ and (inet_server_addr() is null or inet_server_addr() in ('127.0.0.1'::inet,'::1'::inet))) isolated \gset
+\if :isolated
+\else
+ \echo 'HOLD: incorrect disposable target'
+ \quit
+\endif
+begin;
+select set_config('qa.ext',:'external_id',true),set_config('qa.multi',:'multirate_id',true) \gset
+do $$
+declare
+ a private.attendance_v2_external_payroll_results%rowtype;
+ b private.attendance_v2_multirate_offers%rowtype;
+ external_evidence uuid; multi_evidence uuid;
+begin
+ select x.* into strict a from private.attendance_v2_external_payroll_results x join public.organizations o on o.id=x.organization_id
+ where x.result_id=current_setting('qa.ext')::uuid and o.name like '合成勤怠-%';
+ select x.* into strict b from private.attendance_v2_multirate_offers x join public.organizations o on o.id=x.organization_id
+ where x.offer_id=current_setting('qa.multi')::uuid and o.name like '合成勤怠-%';
+ select evidence_id into strict external_evidence from private.attendance_v2_external_payroll_materials
+ where result_id=a.result_id and purpose='result';
+ select evidence_id into strict multi_evidence from private.attendance_v2_multirate_materials
+ where offer_id=b.offer_id and purpose='source';
+ -- Distinct actual original IDs must exist. Attempt both insertion orders
+ -- before any FK/unique error; check_violation is the trigger, not a missing
+ -- or duplicate parent. The withdrawal slot is not used by this fixture.
+ if external_evidence is null or multi_evidence is null or external_evidence=multi_evidence
+ or exists(select 1 from private.attendance_v2_external_payroll_materials where result_id=a.result_id and purpose='withdrawal')
+ or exists(select 1 from private.attendance_v2_multirate_materials where offer_id=b.offer_id and purpose='withdrawal')
+ then raise exception 'HOLD: need distinct non-withdrawn admitted custody';end if;
+ begin
+  insert into private.attendance_v2_multirate_materials values(external_evidence,b.offer_id,'withdrawal');
+  raise exception 'external material could be reused';
+ exception when check_violation then null;end;
+ begin
+  insert into private.attendance_v2_external_payroll_materials values(multi_evidence,a.result_id,'withdrawal');
+  raise exception 'multirate material could be reused';
+ exception when check_violation then null;end;
+ -- Positive control: fresh IDs are allowed by the native guard.
+ insert into private.attendance_v2_multirate_materials values(gen_random_uuid(),b.offer_id,'withdrawal');
+ insert into private.attendance_v2_external_payroll_materials values(gen_random_uuid(),a.result_id,'withdrawal');
+end $$;
+rollback;
+\echo 'PASS: actual native custody triggers deny cross-order original reuse and allow new independent materials; all writes rolled back'

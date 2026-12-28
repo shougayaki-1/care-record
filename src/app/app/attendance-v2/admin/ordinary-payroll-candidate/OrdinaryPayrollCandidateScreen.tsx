@@ -156,15 +156,15 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification,reference}:Readonly<{
- view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;reference?:string;
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification,externalVerification,reference}:Readonly<{
+ view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;externalVerification?:React.ReactNode;reference?:string;
 }>){
  // Check only the supplied gross. An individual line may be fractional
  // even when the exact sum is whole. No conversion to floating point.
  const fractionalGross=view.status==='candidate'&&view.finalGrossYen===undefined&&view.proposedGross.denominator!=='1'
    &&BigInt(view.proposedGross.numeratorYen)%BigInt(view.proposedGross.denominator)!==BigInt(0);
  const procedure=view.status==='candidate'&&view.reviewState==='no-shortfall-in-supported-scope'&&!fractionalGross
-   ? verification : null;
+   ? verification : view.status==='internal-comparison'&&view.reviewState==='internal-comparison-only'?externalVerification:null;
  return <PageLayout><PageBody maxWidth={860}>
   <PageHeader title="通常勤務の支給額候補の根拠" description={procedure
    ? '単一時給、確認済みの契約・支給項目と実働を照合し、ページ下部で担当の検証手続きを確認できます。'
