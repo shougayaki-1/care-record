@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 
 const mocks = vi.hoisted(() => ({
   callback: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
@@ -28,6 +28,7 @@ vi.mock('./workspaceNavigation', () => ({ navigateWorkspace: mocks.navigate }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => <button>ログアウト</button> }));
 
 import { WorkspaceProvider, useWorkspace } from './WorkspaceContext';
+import { ConfirmProvider, useConfirm } from '@/components/ui/ConfirmProvider';
 import { rememberStatisticsRecordReturn, prepareStatisticsReadbackReturn, takeStatisticsRecordReturn, completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { rememberReportListReturn, prepareReportListReadbackReturn, completeReportListReturn } from '@/utils/reportListRecordReturn';
 function Status() { return <div>{useWorkspace().status}</div>; }
@@ -462,4 +463,63 @@ it('invalidates both active and issued one-shot return receipts at session chang
   await act(async()=>{mocks.callback!('SIGNED_IN',session);await vi.advanceTimersByTimeAsync(0);});
   expect(completeStatisticsRecordReturn(origin)).toBeNull();
   expect(completeReportListReturn(origin)).toBeNull();
+});
+
+
+it('cancels the actual confirmation on changed session and retains it on same-session refresh', async () => {
+  const answered = vi.fn();
+  const write = vi.fn();
+  function ConfirmAction() {
+    const confirm = useConfirm();
+    return <button onClick={() => { void confirm({
+      title: '合成承認の確認', message: '合成対象', requireText: '確認', confirmText: '承認する',
+    }).then(result => { answered(result); if (result) write(); }); }}>確認を開始</button>;
+  }
+  mocks.query.mockImplementation((table:string)=>Promise.resolve({data:table==='profiles'?null:[sourceOrg],error:null}));
+  // Match the production layout: ConfirmProvider remains above workspace.
+  render(<ConfirmProvider><WorkspaceProvider><ConfirmAction/></WorkspaceProvider></ConfirmProvider>);
+  await act(async()=>{mocks.callback!('INITIAL_SESSION',session);await vi.advanceTimersByTimeAsync(0);});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'確認を開始'}));});
+  expect(screen.getByText('合成承認の確認')).toBeTruthy();
+  fireEvent.change(screen.getByPlaceholderText('確認'),{target:{value:'確認'}});
+  await act(async()=>{mocks.callback!('TOKEN_REFRESHED',syntheticSession('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',2));await vi.advanceTimersByTimeAsync(0);});
+  expect(screen.getByText('合成承認の確認')).toBeTruthy();
+  expect((screen.getByPlaceholderText('確認') as HTMLInputElement).value).toBe('確認');
+  expect(answered).not.toHaveBeenCalled();
+  const staleButton=screen.getByRole('button',{name:'承認する'});
+  await act(async()=>{
+    mocks.callback!('SIGNED_IN',syntheticSession('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',3));
+    // A response in the same event turn must not authorize the old operation.
+    fireEvent.click(staleButton);
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(answered).toHaveBeenCalledExactlyOnceWith(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(screen.queryByText('合成承認の確認')).toBeNull();
+  expect(screen.queryByPlaceholderText('確認')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'確認を開始'}));});
+  expect((screen.getByPlaceholderText('確認') as HTMLInputElement).value).toBe('');
+  fireEvent.change(screen.getByPlaceholderText('確認'),{target:{value:'確認'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'承認する'}));await vi.advanceTimersByTimeAsync(500);});
+  expect(answered.mock.calls).toEqual([[false],[true]]);
+  expect(write).toHaveBeenCalledOnce();
+});
+
+it('settles superseded and unmounted actual confirmation promises once', async()=>{
+  const answers = vi.fn();
+  let request!: ReturnType<typeof useConfirm>;
+  function Probe(){const confirm=useConfirm();useEffect(()=>{request=confirm;},[confirm]);return null;}
+  const view=render(<ConfirmProvider><Probe/></ConfirmProvider>);
+  await act(async()=>{void request({title:'旧確認',message:'旧内容'}).then(result=>answers('old',result));});
+  const oldButton=screen.getByRole('button',{name:'OK'});
+  await act(async()=>{
+    void request({title:'新確認',message:'新内容'}).then(result=>answers('new',result));
+    // The old render's handler must not settle the new pending request.
+    fireEvent.click(oldButton);
+  });
+  expect(answers.mock.calls).toEqual([['old',false]]);
+  expect(screen.getByText('新確認')).toBeTruthy();
+  await act(async()=>{view.unmount();});
+  expect(answers.mock.calls).toEqual([['old',false],['new',false]]);
 });
