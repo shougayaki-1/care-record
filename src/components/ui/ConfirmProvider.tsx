@@ -1,11 +1,12 @@
 // src/components/ui/ConfirmProvider.tsx
 'use client';
 
-import React, { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useRef, useEffect, ReactNode } from 'react';
 import { DialogContentText } from '@mui/material';
 import { AppButton } from './AppButton';
 import { AppDialog } from './AppDialog';
 import { AppTextField } from './Fields';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 export type ConfirmOptions = {
     title?: string;
@@ -21,38 +22,66 @@ type ConfirmContextType = {
     confirm: (options: ConfirmOptions) => Promise<boolean>;
 };
 
+type PendingConfirmation = {
+    options: ConfirmOptions;
+    session: AbortSignal;
+    resolve: (value: boolean) => void;
+    onAbort: () => void;
+};
+
 const ConfirmContext = createContext<ConfirmContextType | undefined>(undefined);
 
 export const ConfirmProvider = ({ children }: { children: ReactNode }) => {
-    const [open, setOpen] = useState(false);
-    const [options, setOptions] = useState<ConfirmOptions>({ message: '' });
+    const [pending, setPending] = useState<PendingConfirmation | null>(null);
     const [inputValue, setInputValue] = useState('');
-    // Promise を解決するためのリゾルバを保持する
-    const [resolver, setResolver] = useState<{ resolve: (value: boolean) => void } | null>(null);
+    const active = useRef<PendingConfirmation | null>(null);
 
-    const confirm = useCallback((opts: ConfirmOptions) => {
-        setOptions(opts);
+    // Resolve exactly the dialog that owned the response. A stale click or
+    // abort may not settle a later confirmation in the same document.
+    const settle = useCallback((entry: PendingConfirmation, result: boolean) => {
+        if (active.current !== entry) return;
+        active.current = null;
+        entry.session.removeEventListener('abort', entry.onAbort);
+        setPending(null);
         setInputValue('');
-        setOpen(true);
-        return new Promise<boolean>((resolve) => {
-            setResolver({ resolve });
-        });
+        entry.resolve(result && !entry.session.aborted);
     }, []);
 
-    const handleClose = (result: boolean) => {
-        setOpen(false);
-        resolver?.resolve(result);
-        setResolver(null);
-    };
+    const confirm = useCallback((opts: ConfirmOptions) => {
+        const session = captureWorkspaceSession();
+        if (session.aborted) return Promise.resolve(false);
+        if (active.current) settle(active.current, false);
+        return new Promise<boolean>((resolve) => {
+            const entry: PendingConfirmation = {
+                options: opts, session, resolve, onAbort: () => settle(entry, false),
+            };
+            active.current = entry;
+            session.addEventListener('abort', entry.onAbort, { once: true });
+            setInputValue('');
+            setPending(entry);
+        });
+    }, [settle]);
 
+    useEffect(() => () => {
+        const entry = active.current;
+        if (!entry) return;
+        active.current = null;
+        entry.session.removeEventListener('abort', entry.onAbort);
+        entry.resolve(false);
+    }, []);
+
+    const options = pending?.options ?? { message: '' };
+    const handleClose = (result: boolean) => {
+        if (pending) settle(pending, result);
+    };
     const requireMismatch = options.requireText != null && inputValue !== options.requireText;
     const contextValue = useMemo(() => ({ confirm }), [confirm]);
 
     return (
         <ConfirmContext.Provider value={contextValue}>
             {children}
-            <AppDialog
-                open={open}
+            {pending && <AppDialog
+                open
                 onClose={() => handleClose(false)}
                 maxWidth="xs"
                 title={options.title ?? '確認'}
@@ -83,11 +112,11 @@ export const ConfirmProvider = ({ children }: { children: ReactNode }) => {
                             margin="dense"
                             placeholder={options.requireText}
                             value={inputValue}
-                            onChange={(e) => setInputValue(e.target.value)}
+                            onChange={(e) => { if (active.current === pending && !pending.session.aborted) setInputValue(e.target.value); }}
                             sx={{ mt: 2 }}
                         />
                     )}
-            </AppDialog>
+            </AppDialog>}
         </ConfirmContext.Provider>
     );
 };

@@ -1,4 +1,6 @@
 'use client';
+
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { ActionResultError, getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { needsTransitionReadback, readTransitionReceipt, transitionFailure, transitionRecoveryMessage, transitionReadAccessError } from '@/utils/reportTransitionRecovery';
@@ -204,6 +206,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const resumeReview = useRef<{ start: number; handled: Set<string> } | null>(null);
   const bulkBusy = useRef(false);
   const scopeLifetime = useRef<AbortController | null>(null);
+  const sessionLifetime = useRef(captureWorkspaceSession());
   const resultLifetime = useRef<AbortController | null>(null);
   const lastRequestedPage = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -330,19 +333,21 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   };
 
   const readCurrentTransitionStates = async () => {
-    if (!transitionRecovery?.error || bulkBusy.current) return;
+    if (!transitionRecovery?.error || bulkBusy.current || sessionLifetime.current.aborted) return;
     setTransitionReadback(null);
     const signal = scopeLifetime.current?.signal;
     bulkBusy.current = true;
     setProcessing(true);
     try {
       const states = await readTransitionStates(transitionRecovery.originalFilters, transitionRecovery.ids, signal);
+      sessionLifetime.current.throwIfAborted();
       signal?.throwIfAborted();
       if (!states) {
         setTransitionReadback('対象の現在の状態をすべて確認できません。元の操作は再送せず、権限と対象を担当者に確認してください。');
         return;
       }
       const refreshed = await refreshWithResult();
+      sessionLifetime.current.throwIfAborted();
       signal?.throwIfAborted();
       if (refreshed.status === 'failed') throw refreshed.error;
       if (refreshed.status !== 'loaded') {
@@ -352,7 +357,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       setTransitionReadback(`現在の状態：承認待ち ${states.pending} 件、承認済み ${states.approved} 件、差し戻し ${states.remanded} 件。先ほどの操作結果を断定するものではありません。`);
       updateTransition(transitionRecovery, null);
     } catch (error) {
-      if (signal?.aborted) return;
+      if (signal?.aborted || sessionLifetime.current.aborted) return;
       const readError = transitionReadAccessError(error);
       if (readError) {
         updateTransition(transitionRecovery, readError);
@@ -366,7 +371,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   };
 
   const handleBulk = async (action: 'approve' | 'remand' | 'delete') => {
-    if (controlsDisabled || bulkBusy.current || selected.length === 0) return;
+    if (controlsDisabled || bulkBusy.current || selected.length === 0 || sessionLifetime.current.aborted) return;
     if (selected.length > REPORT_MUTATION_LIMIT) {
       showToast(`一括操作は${REPORT_MUTATION_LIMIT}件までです。件数を絞ってからやり直してください。`, 'warning');
       return;
@@ -386,12 +391,16 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     setProcessing(true);
     let transitionEntry: TransitionRecovery | null = null;
     try {
+      sessionLifetime.current.throwIfAborted();
       signal?.throwIfAborted();
       if (!(await confirm(confirmation[action]))) return;
+      sessionLifetime.current.throwIfAborted();
       signal?.throwIfAborted();
       await verifySelected(selectedReports, signal);
+      sessionLifetime.current.throwIfAborted();
       signal?.throwIfAborted();
       await commitRecordChange(organizationId, async () => {
+        sessionLifetime.current.throwIfAborted();
         signal?.throwIfAborted();
         if (action === 'delete') await readActionResult(softDeleteReports(organizationId, [...selected], '帳票一覧から削除'));
         else {
@@ -402,6 +411,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       });
       // Our successful action intentionally refreshes/invalidate the result
       // generation. Only a scope change should suppress that success message.
+      if (sessionLifetime.current.aborted) return;
       if (transitionEntry) updateTransition(transitionEntry, null);
       if (!scope?.aborted) {
         if (action !== 'delete') {
@@ -413,6 +423,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
         showToast({ approve: '一括承認しました', remand: '差し戻しました', delete: '削除しました' }[action]);
       }
     } catch (error) {
+      if (sessionLifetime.current.aborted) return;
       if (transitionEntry) {
         const failure = transitionFailure(error);
         const blocked = needsTransitionReadback(failure) || needsActionRecovery(failure) || failure.code === 'FORBIDDEN';
