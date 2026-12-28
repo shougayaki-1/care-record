@@ -260,9 +260,9 @@ begin
  or not exists(select 1 from private.attendance_v2_privilege_bindings b where b.version=i.binding_version and b.office_id=o.office_id)
  or not private.attendance_v2_privilege_actor_is_current(i.employer_id,i.holder_staff_id,i.holder_actor_id,i.holder_person_id,i.holder_account_version,i.holder_authority_version,i.holder_incident_version,p_at) then return null;end if;
  perform 1 from auth.users u where u.id in(g.holder_actor_id,i.holder_actor_id) and u.deleted_at is null and (u.banned_until is null or u.banned_until<=p_at) order by u.id for share;
- if (select count(*) from auth.users u where u.id in(g.holder_actor_id,i.holder_actor_id) and u.deleted_at is null and (u.banned_until is null or u.banned_until<=p_at))<>case when g.holder_actor_id=i.holder_actor_id then 1 else 2 end then return null;end if;
+ if (select count(*) from auth.users u where u.id in(g.holder_actor_id,i.holder_actor_id) and u.deleted_at is null and (u.banned_until is null or u.banned_until<=p_at))<>(case when g.holder_actor_id=i.holder_actor_id then 1 else 2 end) then return null;end if;
  perform 1 from public.organization_members m join public.organizations z on z.id=m.organization_id where m.organization_id=o.organization_id and m.user_id in(g.holder_actor_id,i.holder_actor_id) and z.deleted_at is null order by m.user_id for share of m,z;
- if (select count(*) from public.organization_members m join public.organizations z on z.id=m.organization_id where m.organization_id=o.organization_id and m.user_id in(g.holder_actor_id,i.holder_actor_id) and z.deleted_at is null)<>case when g.holder_actor_id=i.holder_actor_id then 1 else 2 end then return null;end if;
+ if (select count(*) from public.organization_members m join public.organizations z on z.id=m.organization_id where m.organization_id=o.organization_id and m.user_id in(g.holder_actor_id,i.holder_actor_id) and z.deleted_at is null)<>(case when g.holder_actor_id=i.holder_actor_id then 1 else 2 end) then return null;end if;
  return g;
 exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
 end $$;
