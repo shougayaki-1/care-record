@@ -34,7 +34,7 @@ select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_r
  'no direct runtime access');
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
  cross join (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
- where n.nspname='private' and (p.proname like 'attendance_v2_dependency_%' or p.proname like 'attendance_v2_capture_dependency_%')
+ where n.nspname='private' and (p.proname like 'attendance_v2_dependency_%' or p.proname like 'attendance_v2_capture_dependency_%' or p.proname='attendance_v2_capture_identity_scope')
  and has_function_privilege(r.role_name,p.oid,'EXECUTE')), 'private dependency API has no runtime execute grant');
 select ok(not exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
  where t.tgname='attendance_v2_capture_dependency' and n.nspname<>'private'), 'no V1 change hook');

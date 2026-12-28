@@ -71,18 +71,18 @@ create trigger attendance_v2_capture_dependency after insert
 
 create function private.attendance_v2_capture_dependency_external()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
-declare d private.attendance_v2_external_work_declarations%rowtype; k text; v text;
+declare d private.attendance_v2_external_work_declarations%rowtype; k text; v text; entry jsonb:=pg_catalog.to_jsonb(new);
 begin
+ select * into strict d from private.attendance_v2_external_work_declarations where declaration_id=(entry->>'declaration_id')::uuid;
  if tg_table_name='attendance_v2_external_work_declarations' then
-  d:=new;k:='external-declaration';v:=new.declaration_id::text;
+  k:='external-declaration';v:=d.declaration_id::text;
   if d.previous_id is not null and not exists(select 1 from private.attendance_v2_external_work_declarations p
    where p.declaration_id=d.previous_id and (p.organization_id,p.employer_id,p.office_id,p.worker_id,p.work_date)
    =(d.organization_id,d.employer_id,d.office_id,d.worker_id,d.work_date))
   then raise exception using errcode='23514',message='external predecessor scope mismatch';end if;
  elsif tg_table_name='attendance_v2_external_work_reviews' then
-  select * into strict d from private.attendance_v2_external_work_declarations where declaration_id=new.declaration_id;
-  if d.organization_id<>new.organization_id then raise exception using errcode='23514',message='external review scope mismatch';end if;
-  k:='external-review';v:=new.review_id::text;
+  if d.organization_id<>(entry->>'organization_id')::uuid then raise exception using errcode='23514',message='external review scope mismatch';end if;
+  k:='external-review';v:=entry->>'review_id';
  else raise exception using errcode='23514',message='unexpected external dependency source';end if;
  perform private.attendance_v2_capture_dependency_change(k,v,d.organization_id,d.employer_id,d.office_id,d.worker_id,d.work_date,d.work_date+1,'time');
  return new;
@@ -116,14 +116,14 @@ create trigger attendance_v2_capture_dependency after insert on private.attendan
 
 create function private.attendance_v2_capture_dependency_rule()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
-declare p private.attendance_v2_ordinary_rule_offers%rowtype; prior private.attendance_v2_ordinary_rule_offers%rowtype;
+declare p private.attendance_v2_ordinary_rule_offers%rowtype; prior private.attendance_v2_ordinary_rule_offers%rowtype; entry jsonb:=pg_catalog.to_jsonb(new);
 begin
  select * into strict p from private.attendance_v2_ordinary_rule_offers where offer_id=new.offer_id;
  if tg_table_name='attendance_v2_ordinary_rule_revisions' then
-  perform private.attendance_v2_capture_dependency_change('rule',new.version::text,p.organization_id,p.employer_id,p.office_id,p.worker_id,p.effective_from,p.effective_until,'time');
-  if new.previous_version is not null then
-   select o.* into strict prior from private.attendance_v2_ordinary_rule_revisions r join private.attendance_v2_ordinary_rule_offers o using(offer_id) where r.version=new.previous_version;
-   perform private.attendance_v2_capture_dependency_change('rule',new.version::text||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.worker_id,prior.effective_from,prior.effective_until,'time');
+  perform private.attendance_v2_capture_dependency_change('rule',(entry->>'version'),p.organization_id,p.employer_id,p.office_id,p.worker_id,p.effective_from,p.effective_until,'time');
+  if (entry->>'previous_version') is not null then
+   select o.* into strict prior from private.attendance_v2_ordinary_rule_revisions r join private.attendance_v2_ordinary_rule_offers o using(offer_id) where r.version=(entry->>'previous_version')::bigint;
+   perform private.attendance_v2_capture_dependency_change('rule',(entry->>'version')||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.worker_id,prior.effective_from,prior.effective_until,'time');
   end if;
  elsif tg_table_name='attendance_v2_ordinary_rule_withdrawals' then
   -- A withdrawn proposal that never became a current source is not a change.
@@ -154,19 +154,19 @@ create trigger attendance_v2_capture_dependency after insert on private.attendan
 
 create function private.attendance_v2_capture_dependency_payroll_source()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
-declare p private.attendance_v2_payroll_source_offers%rowtype; prior private.attendance_v2_payroll_source_offers%rowtype;
+declare p private.attendance_v2_payroll_source_offers%rowtype; prior private.attendance_v2_payroll_source_offers%rowtype; entry jsonb:=pg_catalog.to_jsonb(new);
 begin
  if tg_table_name='attendance_v2_payroll_source_selections' then
-  select * into strict p from private.attendance_v2_payroll_source_offers where offer_id=new.selection_id;
-  perform private.attendance_v2_capture_dependency_change('payroll-source',new.selection_id::text,p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
-  if new.replaces_selection_id is not null then
-   select * into strict prior from private.attendance_v2_payroll_source_offers where offer_id=new.replaces_selection_id;
-   perform private.attendance_v2_capture_dependency_change('payroll-source',new.selection_id::text||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.staff_id,prior.effective_from,prior.effective_until,'payroll');
+  select * into strict p from private.attendance_v2_payroll_source_offers where offer_id=(entry->>'selection_id')::uuid;
+  perform private.attendance_v2_capture_dependency_change('payroll-source',(entry->>'selection_id'),p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
+  if (entry->>'replaces_selection_id') is not null then
+   select * into strict prior from private.attendance_v2_payroll_source_offers where offer_id=(entry->>'replaces_selection_id')::uuid;
+   perform private.attendance_v2_capture_dependency_change('payroll-source',(entry->>'selection_id')||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.staff_id,prior.effective_from,prior.effective_until,'payroll');
   end if;
  elsif tg_table_name='attendance_v2_payroll_source_withdrawals' then
-  if exists(select 1 from private.attendance_v2_payroll_source_selections where selection_id=new.offer_id) then
-   select * into strict p from private.attendance_v2_payroll_source_offers where offer_id=new.offer_id;
-   perform private.attendance_v2_capture_dependency_change('payroll-source-withdrawal',new.offer_id::text,p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
+  if exists(select 1 from private.attendance_v2_payroll_source_selections where selection_id=(entry->>'offer_id')::uuid) then
+   select * into strict p from private.attendance_v2_payroll_source_offers where offer_id=(entry->>'offer_id')::uuid;
+   perform private.attendance_v2_capture_dependency_change('payroll-source-withdrawal',(entry->>'offer_id'),p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
   end if;
  else raise exception using errcode='23514',message='unexpected payroll source';end if;
  return new;
@@ -178,19 +178,19 @@ create trigger attendance_v2_capture_dependency after insert on private.attendan
 
 create function private.attendance_v2_capture_dependency_payroll_item_master()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
-declare p private.attendance_v2_payroll_item_master_offers%rowtype; prior private.attendance_v2_payroll_item_master_offers%rowtype;
+declare p private.attendance_v2_payroll_item_master_offers%rowtype; prior private.attendance_v2_payroll_item_master_offers%rowtype; entry jsonb:=pg_catalog.to_jsonb(new);
 begin
  if tg_table_name='attendance_v2_payroll_item_master_selections' then
-  select * into strict p from private.attendance_v2_payroll_item_master_offers where offer_id=new.selection_id;
-  perform private.attendance_v2_capture_dependency_change('payroll-master',new.selection_id::text,p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
-  if new.replaces_selection_id is not null then
-   select * into strict prior from private.attendance_v2_payroll_item_master_offers where offer_id=new.replaces_selection_id;
-   perform private.attendance_v2_capture_dependency_change('payroll-master',new.selection_id::text||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.staff_id,prior.effective_from,prior.effective_until,'payroll');
+  select * into strict p from private.attendance_v2_payroll_item_master_offers where offer_id=(entry->>'selection_id')::uuid;
+  perform private.attendance_v2_capture_dependency_change('payroll-master',(entry->>'selection_id'),p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
+  if (entry->>'replaces_selection_id') is not null then
+   select * into strict prior from private.attendance_v2_payroll_item_master_offers where offer_id=(entry->>'replaces_selection_id')::uuid;
+   perform private.attendance_v2_capture_dependency_change('payroll-master',(entry->>'selection_id')||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.staff_id,prior.effective_from,prior.effective_until,'payroll');
   end if;
  elsif tg_table_name='attendance_v2_payroll_item_master_withdrawals' then
-  if exists(select 1 from private.attendance_v2_payroll_item_master_selections where selection_id=new.offer_id) then
-   select * into strict p from private.attendance_v2_payroll_item_master_offers where offer_id=new.offer_id;
-   perform private.attendance_v2_capture_dependency_change('payroll-master-withdrawal',new.offer_id::text,p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
+  if exists(select 1 from private.attendance_v2_payroll_item_master_selections where selection_id=(entry->>'offer_id')::uuid) then
+   select * into strict p from private.attendance_v2_payroll_item_master_offers where offer_id=(entry->>'offer_id')::uuid;
+   perform private.attendance_v2_capture_dependency_change('payroll-master-withdrawal',(entry->>'offer_id'),p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
   end if;
  else raise exception using errcode='23514',message='unexpected payroll source';end if;
  return new;
@@ -202,19 +202,19 @@ create trigger attendance_v2_capture_dependency after insert on private.attendan
 
 create function private.attendance_v2_capture_dependency_payroll_ordinary_value()
 returns trigger language plpgsql volatile security invoker set search_path='' as $$
-declare p private.attendance_v2_payroll_ordinary_value_offers%rowtype; prior private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+declare p private.attendance_v2_payroll_ordinary_value_offers%rowtype; prior private.attendance_v2_payroll_ordinary_value_offers%rowtype; entry jsonb:=pg_catalog.to_jsonb(new);
 begin
  if tg_table_name='attendance_v2_payroll_ordinary_value_selections' then
-  select * into strict p from private.attendance_v2_payroll_ordinary_value_offers where offer_id=new.selection_id;
-  perform private.attendance_v2_capture_dependency_change('payroll-value',new.selection_id::text,p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
-  if new.replaces_selection_id is not null then
-   select * into strict prior from private.attendance_v2_payroll_ordinary_value_offers where offer_id=new.replaces_selection_id;
-   perform private.attendance_v2_capture_dependency_change('payroll-value',new.selection_id::text||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.staff_id,prior.effective_from,prior.effective_until,'payroll');
+  select * into strict p from private.attendance_v2_payroll_ordinary_value_offers where offer_id=(entry->>'selection_id')::uuid;
+  perform private.attendance_v2_capture_dependency_change('payroll-value',(entry->>'selection_id'),p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
+  if (entry->>'replaces_selection_id') is not null then
+   select * into strict prior from private.attendance_v2_payroll_ordinary_value_offers where offer_id=(entry->>'replaces_selection_id')::uuid;
+   perform private.attendance_v2_capture_dependency_change('payroll-value',(entry->>'selection_id')||':prior',prior.organization_id,prior.employer_id,prior.office_id,prior.staff_id,prior.effective_from,prior.effective_until,'payroll');
   end if;
  elsif tg_table_name='attendance_v2_payroll_ordinary_value_withdrawals' then
-  if exists(select 1 from private.attendance_v2_payroll_ordinary_value_selections where selection_id=new.offer_id) then
-   select * into strict p from private.attendance_v2_payroll_ordinary_value_offers where offer_id=new.offer_id;
-   perform private.attendance_v2_capture_dependency_change('payroll-value-withdrawal',new.offer_id::text,p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
+  if exists(select 1 from private.attendance_v2_payroll_ordinary_value_selections where selection_id=(entry->>'offer_id')::uuid) then
+   select * into strict p from private.attendance_v2_payroll_ordinary_value_offers where offer_id=(entry->>'offer_id')::uuid;
+   perform private.attendance_v2_capture_dependency_change('payroll-value-withdrawal',(entry->>'offer_id'),p.organization_id,p.employer_id,p.office_id,p.staff_id,p.effective_from,p.effective_until,'payroll');
   end if;
  else raise exception using errcode='23514',message='unexpected payroll source';end if;
  return new;
@@ -418,7 +418,7 @@ revoke all on function private.attendance_v2_dependency_lock(uuid),
  private.attendance_v2_capture_dependency_rule(),private.attendance_v2_capture_dependency_rate(),
  private.attendance_v2_capture_dependency_payroll_source(),private.attendance_v2_capture_dependency_payroll_item_master(),
  private.attendance_v2_capture_dependency_payroll_ordinary_value(),
- private.attendance_v2_capture_identity_scope(private.attendance_v2_identity_revisions),
+ private.attendance_v2_capture_identity_scope(private.attendance_v2_identity_revisions,text),
  private.attendance_v2_capture_dependency_identity(),private.attendance_v2_capture_dependency_mode(),
  private.attendance_v2_dependency_snapshot(uuid,uuid,uuid,uuid,date,date,text),
  private.attendance_v2_dependency_checkpoint(uuid,uuid,uuid,uuid,uuid,date,date,text,text,boolean),
