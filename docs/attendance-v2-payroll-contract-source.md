@@ -16,3 +16,28 @@
 2. custodianが真正の合成内部source資料をチェックして独立basisとともに protected admit。別のブラウザセッションで提案者本人確認; 未選択、提案監査1。本人/同一人物別アカウント・他者/失効は拒否。独立確認者が実画面から本人確認し、初めて単一選択・確認監査1、別read役の実画面とprivate readback（selection pin、source、formalResultReady:false）。競合や unknown dispatch は読み取り再照合のみ、無条件再送禁止。
 3. 別の真正確認済み外部元登録資料で exact old period/expected previous を指定する新提案。旧sourceは提案段階で維持。人間確認後、新source1件、旧証跡保持、旧期待pinを現在値に採用不可。外部登録時点では実際の外部給与 result は存在せず、正式利用は保留。別期間/部分重複・異契約・別tenant・無関係な grant・旧版・撤回・再利用 IDs・期限競合を否定。退会/権限失効時の各処理停止を実証。既存ordinary case/CSV等を再発行しない。
 4. native strict lint, pgTAP 境界、公式型（この変更の3公開RPCだけ）、独立review、対象Web unit と真正Web→RPC→nativereadback、通常CI。現source作成段階では native/type/business 未実施。#332の正規grantと実source custody発行が成立するまで本候補は公開/Ready不可。本番/実給与/外部通信なし。
+
+## 外部結果本体の限定接続（54003/54004）
+
+外部元の登録・選択と、実際の外部算定結果の独立確認は別手続きである。
+保護custodianは、現在の外部元を選定した #421 の金額根拠・対象月の
+締め版・契約・規則・項目マスターに、別の結果原本ID・SHA-256・独立根拠ID、
+外部結果の実働秒と総支給額を固定して保護受付する。
+既存の #231 専用権限を持つ5人が順に review / finalize / release /
+issue / retrieve。本人・同一人物の別アカウント・権限不足を許さない。
+前3段階の本人再認証は案件・段階・セッションに結び付け、1回だけ消費する。
+受付・全段階・出力直前に現行の外部元、#421 根拠、月締め、認可と依存を
+再検査し、支給額は既存の通常制の独立検算との完全一致だけを受理する。
+内部算定はあくまで比較であり、記録・出力する値は別取得した外部原本値である。
+この限定方式は外部算定一般の正当性を証明するものではない。
+
+公開RPCは担当者に限る `read_attendance_v2_external_payroll_result` と
+`apply_attendance_v2_external_payroll_result`。既存の内部算定RPC・CSVには変更なし。
+出力は `external-confirmed-nonpayment-v1` の合成検証専用JSONで、
+外部送信、正式給与、支払、CSV/製品別テンプレートとの連携は行わない。
+出力担当者にのみ結果を返し、失効・撤回・競合・旧版・異なる元・不一致は保留。
+同一使用者/給与契約/重複期間で、内部算定と外部結果を並行確定しない。
+最初の限定経路は30分以内の5段階、無丸め・通常制・同一期間の初回のみ。
+発行済みの訂正/差額、外部結果の再受付による版連鎖、Web担当一覧/確認画面、
+本物の別人による Web→RPC→DB→読戻しは未実証/後続。
+通常CIのACL/合成数値回帰と実画面受入を区別する。
