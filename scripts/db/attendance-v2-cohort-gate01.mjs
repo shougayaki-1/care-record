@@ -81,14 +81,26 @@ export function openCohort(workdirArg) {
     return fetch(input,{...options,redirect:'error',signal:AbortSignal.timeout(10_000)});
   };
   const client=key=>createClient(origin,key,{auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false},global:{fetch:localFetch}});
-  return {makeActorClient:()=>client(settings.ANON_KEY),setup:client(settings.SERVICE_ROLE_KEY)};
+  // Only the reviewed first-setup module can receive this exact owner closure;
+  // all SQL it authors uses validated generated UUIDs and fixed native statements.
+  function verifyLocalCustody(){
+    const [live]=JSON.parse(docker(['network','inspect',networkId]));
+    requireCheck(live.Id===networkId&&live.Name===project&&live.Internal===true&&live.Labels?.['care-record.cohort-owner']===owner&&
+      live.Labels?.['care-record.cohort-project']===project&&live.Containers?.[db.Id]?.Name===`supabase_db_${project}`,'Owner DB custody changed.');
+  }
+  function localOwnerSql(statement){
+    verifyLocalCustody();
+    return docker(['exec','-i',db.Id,'psql','-U','postgres','-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1'],statement);
+  }
+  return {makeActorClient:()=>client(settings.ANON_KEY),setup:client(settings.SERVICE_ROLE_KEY),
+    localOwnerSql,apiOrigin:origin,anonKey:settings.ANON_KEY,serviceRoleKey:settings.SERVICE_ROLE_KEY,networkId,workdir,verifyLocalCustody};
 }
 
 export async function enrollGate01(localStack) {
   const {makeActorClient,setup}=localStack;
   const people=new Map();
   async function person(role) {
-    requireCheck(['owner','member','outsider'].includes(role)&&!people.has(role),'Unexpected or duplicate role.');
+    requireCheck(['owner','member','outsider','setupReg','setupRev'].includes(role)&&!people.has(role),'Unexpected or duplicate role.');
     const email=`cohort-${role}-${randomUUID()}@example.invalid`;
     const password=`Aa1!${randomBytes(24).toString('hex')}`;
     const name=`Synthetic cohort ${role}`;
@@ -110,7 +122,7 @@ export async function enrollGate01(localStack) {
     requireCheck(profile?.id===id&&profile?.name===name,'Auth-triggered profile mismatch.');
     // Application accepts current terms through the authenticated self update.
     checked(await api.from('profiles').update({is_agreed:true,agreed_at:new Date(now).toISOString()}).eq('id',id),'Self terms update failed.');
-    const actor={api,id,sessionId,email,name};
+    const actor={api,id,sessionId,email,name,password};
     people.set(role,actor);
     return actor;
   }
@@ -147,12 +159,39 @@ export async function enrollGate01(localStack) {
   }
   const foreignStaff=checked(await outsider.api.from('staffs').select('id').eq('id',staff.id),'Foreign staff read failed.');
   requireCheck(foreignStaff.length===0,'Foreign tenant must not disclose staff.');
+  console.log('PASS gate0–1: genuine Auth sessions, native owner/member/staff enrollment, invitation replay and separate tenant denial.');
+  if(process.env.CARE_RECORD_COHORT_FIRST_SETUP==='true'){
+    const {openSetupBrowser}=await import('./cohort-gate2-browser.mjs');
+    const {runFirstSetupOnly}=await import('./cohort-gate2-first.mjs');
+    for(const role of ['setupReg','setupRev']){
+      const actor=await person(role);
+      const invite=randomUUID().replaceAll('-','');
+      checked(await owner.api.rpc('create_invitation_authorized',{p_organization_id:organizationId,p_code:invite,p_email:actor.email,p_target_name:actor.name,p_role_ids:[]}), 'Native setup actor invitation failed.');
+      requireCheck(checked(await actor.api.rpc('accept_invitation_atomic',{p_code:invite,p_session_id:actor.sessionId}),'Native setup actor enrollment failed.')===organizationId,'Setup actor org mismatch.');
+      const membership=checked(await actor.api.from('organization_members').select('organization_id,user_id,role').eq('organization_id',organizationId).eq('user_id',actor.id).single(),'Setup member row unavailable.');
+      requireCheck(membership.role==='member'&&membership.user_id===actor.id&&membership.organization_id===organizationId,'Setup actor must remain ordinary member.');
+      checked(await actor.api.from('profiles').update({last_organization_id:organizationId}).eq('id',actor.id),'Setup actor workspace selection failed.');
+    }
+    requireCheck(new Set([...people.values()].map(p=>p.id)).size===5,'Independent setup actors required.');
+    const browser=await openSetupBrowser({apiOrigin:localStack.apiOrigin,anonKey:localStack.anonKey,serviceRoleKey:localStack.serviceRoleKey,
+      root:realpathSync(fileURLToPath(new URL('../../',import.meta.url))),workdir:localStack.workdir,networkId:localStack.networkId,verifyLocalCustody:localStack.verifyLocalCustody,
+      getActor:role=>{requireCheck(['setupReg','setupRev'].includes(role),'Unexpected browser actor.');return people.get(role);}});
+    try{
+      const actorRef=role=>{const {id,sessionId}=people.get(role);return {id,sessionId};};
+      const result=await runFirstSetupOnly({organizationId,setupReg:actorRef('setupReg'),setupRev:actorRef('setupRev'),
+        localOwnerSql:localStack.localOwnerSql,refreshActor:browser.refreshActor,currentActor:browser.currentActor,
+        readSetupDecision:browser.readSetupDecision,confirmSetupDecision:browser.confirmSetupDecision,
+        journalDirectory:join(localStack.workdir,'gate2-first')});
+      requireCheck(result.stage==='setup-only'&&result.formal===false,'First setup-only result required.');
+      console.log('PASS gate2-first: independent bound setup decision, real app password proof and mode transition, reviewer denial; formal remains OFF.');
+    }finally{await browser.close();}
+  }
   // Return no token/password, admin or arbitrary query interface.
   return Object.freeze({organizationId,foreignId,actors:Object.freeze([...people.entries()].map(([role,p])=>Object.freeze({role,id:p.id,sessionId:p.sessionId,legacy:role==='member'?staff.id:null})))});
 }
 
 async function main(){
   await enrollGate01(openCohort(process.argv[2]));
-  console.log('PASS gate0–1: genuine Auth sessions, native owner/member/staff enrollment, invitation replay and separate tenant denial. Formal V2 admission remains HOLD.');
+  console.log('Formal V2 admission remains HOLD.');
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])) main().catch(reportFixtureFailure);
