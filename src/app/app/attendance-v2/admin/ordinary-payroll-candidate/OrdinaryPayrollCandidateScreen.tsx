@@ -156,8 +156,8 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification,externalVerification,reference}:Readonly<{
- view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;externalVerification?:React.ReactNode;reference?:string;
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,multirateHref,verification,externalVerification,reference}:Readonly<{
+ view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;multirateHref?:string;verification?:React.ReactNode;externalVerification?:React.ReactNode;reference?:string;
 }>){
  // Check only the supplied gross. An individual line may be fractional
  // even when the exact sum is whole. No conversion to floating point.
@@ -180,6 +180,7 @@ export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verifi
     総支給候補に1円未満の端数が残っています。原値を丸めずに表示し、整数円が必要な検証用の確定とCSV出力を保留します。
    </Alert>}
    {allocationValuesHref&&<AppButton href={allocationValuesHref} variant="outlined">確認済み変動項目の個別候補（総額に合算しない）</AppButton>}
+   {multirateHref&&<AppButton href={multirateHref} variant="outlined">確認済み複数単価の候補（正式給与ではありません）</AppButton>}
    {procedure}
    <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined">担当一覧へ戻る</AppButton>
   </Stack>
