@@ -94,8 +94,35 @@ describe('ordinary close revision receipts', () => {
       oldSeconds: 21600, newSeconds: 25200, periodStart: '2026-06-01', officeLabel: '合成', workerLabel: '合成職員',
       reviewId: caseId, headVersion: 400, resultVersion: 401, canReauthenticateWithPassword: true, pin: 'a'.repeat(64) };
     expect(reopenTicket.safeParse(body).success).toBe(true);
+    for (const field of ['oldSeconds', 'newSeconds']) {
+      expect(reopenTicket.safeParse({ ...body, [field]: 0 }).success).toBe(true);
+      for (const value of [undefined, null, '0', -1, 86401, 0.5]) {
+        expect(reopenTicket.safeParse({ ...body, [field]: value }).success).toBe(false);
+      }
+    }
+    expect(parseCorrection({ ...work, previousApprovedSeconds: 0 }, { workDate })).toBeNull();
     expect(reopenTicket.safeParse({ ...body, workDate: '2026-07-01' }).success).toBe(false);
     expect(reopenTicket.safeParse({ ...body, approvalVersion: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false);
     expect(reopenTicket.safeParse({ ...body, pin: 'a'.repeat(63) }).success).toBe(false);
+  });
+  it('requires 2–31 distinct approvals in calendar order within the sealed month, without a single-day fallback', () => {
+    const changes = Array.from({ length: 31 }, (_, i) => ({
+      workDate: '2026-07-' + String(i + 1).padStart(2, '0'), approvalVersion: 500 - i,
+      oldSeconds: i === 0 ? 0 : 3600, newSeconds: i === 1 ? 0 : 3600,
+    }));
+    const body = { status: 'ready', decisionId: caseId, reviewId: caseId, periodStart: '2026-07-01',
+      officeLabel: '合成', workerLabel: '合成職員', headVersion: 400, resultVersion: 401,
+      canReauthenticateWithPassword: true, pin: 'a'.repeat(64) };
+    const [first, second] = changes;
+    for (const valid of [[first, second], changes]) {
+      expect(reopenTicket.safeParse({ ...body, changes: valid }).success).toBe(true);
+    }
+    for (const invalid of [[], [first], [...changes, first], [second, first], [first, { ...second, workDate: first.workDate }],
+      [first, { ...second, workDate: '2026-08-01' }], [first, { ...second, workDate: '2026-07-32' }],
+      [first, { ...second, approvalVersion: first.approvalVersion }], [first, { ...second, approvalVersion: 0 }],
+      [first, { ...second, oldSeconds: null }], [first, { ...second, newSeconds: 86401 }], [first, { ...second, reason: '非公開' }]]) {
+      expect(reopenTicket.safeParse({ ...body, changes: invalid }).success).toBe(false);
+    }
+    expect(reopenTicket.safeParse({ ...body, ...first, changes }).success).toBe(false);
   });
 });

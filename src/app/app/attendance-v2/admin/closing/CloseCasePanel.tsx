@@ -5,22 +5,24 @@ import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, Section
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import type { CloseCaseView, CloseLane, CloseOutcome } from './closeCaseWeb';
 import type { CloseNavigation } from './closeNavigation';
+import { secondsLabel } from './closePresentation';
 
-function secondsLabel(seconds: number) {
-  return `${Math.floor(seconds / 3600)}時間${Math.floor(seconds / 60) % 60}分${seconds % 60}秒`;
-}
+type Result = Readonly<{ outcome: CloseOutcome; inboxHref?: string }>;
 type Props = {
   lane: CloseLane;
   view: CloseCaseView;
   navigation?:CloseNavigation;
   nonworkReadbackHref?: string;
-  action?: (previous: CloseOutcome, form: FormData) => Promise<CloseOutcome>;
+  inboxHref?: string;
+  action?: (previous: CloseOutcome, form: FormData) => Promise<Result>;
 };
-export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, action }: Readonly<Props>) {
-  const [outcome, submit, pending] = useActionState<CloseOutcome, FormData>(async (previous, form) => {
-    if (previous !== 'idle' || !action) return previous;
-    try { return await action(previous, form); } catch { return 'unknown'; }
-  }, 'idle');
+export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, inboxHref, action }: Readonly<Props>) {
+  const [result, submit, pending] = useActionState<Result, FormData>(async (previous, form) => {
+    if (previous.outcome !== 'idle' || !action) return previous;
+    try { return await action(previous.outcome, form); } catch { return { outcome: 'unknown' }; }
+  }, { outcome: 'idle' });
+  const { outcome } = result;
+  const returnHref = outcome === 'idle' ? inboxHref : result.inboxHref;
   return (
     <PageLayout>
       <InnerPageHeader title={lane === 'nonwork' ? '勤怠V2：非勤務の確認' : '勤怠V2：月次集計・締め'} titleComponent="h1" />
@@ -69,6 +71,9 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, ac
               {navigation.amountHref&&<AppButton href={navigation.amountHref} variant="outlined">この締め版の支給額候補を確認</AppButton>}
               <Typography variant="body2">算定候補の確認と正式給与・支払・出力は別です。</Typography>
             </>}
+            {!pending && returnHref && <AppButton href={returnHref} variant="outlined" sx={{ minHeight: 44 }}>
+              担当の確認票一覧に戻る
+            </AppButton>}
             {navigation&&<AppButton href={navigation.listHref} variant="text">締め解除・締め直し一覧へ</AppButton>}
           </Stack>
         </SectionCard>
@@ -105,7 +110,9 @@ function MonthlyChecks({ view, navigation }: Readonly<{
   return <>
     {incomplete && <>
       <Alert severity="info">未確認の日が{view.missingDays}日あります。未確認はゼロにせず、全日がそろうまで締めません。</Alert>
-      <Typography variant="body2">未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務とせず、非勤務は別の保護資料・確認票が必要です。</Typography>
+      <Typography variant="body2">
+        未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務と判断できません。手入力の非勤務は保護資料と確認票、訪問勤務の非勤務は本人の申告と別の担当者による確認が必要です。
+      </Typography>
       {!selected && firstHref && <AppButton href={firstHref} variant="outlined" sx={{ minHeight: 44 }}>
         最初の未確認日（{first.day}）の担当確認先を探す
       </AppButton>}
@@ -113,14 +120,17 @@ function MonthlyChecks({ view, navigation }: Readonly<{
         <Typography component="h2" variant="subtitle1" id="closing-day-review" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
           <time dateTime={selected.day}>{selected.day}</time> の担当確認先（未確認日の{index + 1}件目／{missing.length}件）
         </Typography>
-        {selected.href ? <>
+        {selected.href || selected.visitHref ? <>
           <Typography variant="body2">同日の審査担当一覧です。対象職員の案件があるとは限りません。</Typography>
           {selected.summary && <Typography role="status" variant="body2">
             担当一覧の先頭ページ：初回提出 {selected.summary.initial}件、訂正 {selected.summary.correction}件。
             {selected.summary.hasMore && '担当一覧で続きを確認できます。'}
             {!selected.summary.initial && !selected.summary.correction && '表示できる案件がなくても、非勤務や確認済みとはみなしません。'}
           </Typography>}
-          <AppButton href={selected.href} variant="outlined" sx={{ minHeight: 44 }}>この日の担当審査を開く</AppButton>
+          {selected.href && <AppButton href={selected.href} variant="outlined" sx={{ minHeight: 44 }}>この日の担当審査を開く</AppButton>}
+          {selected.visitHref && <AppButton href={selected.visitHref} variant="outlined" sx={{ minHeight: 44 }}>
+            この日の訪問勤務の確認を開く
+          </AppButton>}
         </> : <Alert severity="info">この日の担当審査を確認できません。保全担当にご確認ください。</Alert>}
         {previousHref && <AppButton href={previousHref} variant="text" sx={{ minHeight: 44 }}>
           前の未確認日（{previous.day}）の担当確認先を探す

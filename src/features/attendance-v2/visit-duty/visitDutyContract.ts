@@ -41,10 +41,18 @@ export const visitDutySource=z.strictObject({status:z.enum(['observed','partial'
 export type VisitDutySource=z.infer<typeof visitDutySource>;
 const label=z.string().min(1).max(120).refine(s=>s===s.trim()&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s));
 export const ownVisitDutyReply=z.strictObject({status:z.literal('ready'),workDate:visitDutyDate,modeVersion:visitDutyVersion,viewGrant:visitDutyVersion,
- submitGrant:visitDutyVersion.nullable(),source:visitDutySource,current:visitDutyRecord.nullable(),previousConfirmed:visitDutyRecord.nullable()});
+ submitGrant:visitDutyVersion.nullable(),source:visitDutySource,current:visitDutyRecord.nullable(),previousConfirmed:visitDutyRecord.nullable(),
+ heldForReseal:z.literal(true).optional()}).refine(r=>!r.heldForReseal||r.submitGrant===null);
 export const adminVisitDutyTask=z.strictObject({workerLabel:label,grantVersion:visitDutyVersion,modeVersion:visitDutyVersion,source:visitDutySource,current:visitDutyRecord});
 export const adminVisitDutyReply=z.strictObject({status:z.literal('ready'),workDate:visitDutyDate,tasks:z.array(adminVisitDutyTask).max(maxVisitDutyTasks)})
  .refine(d=>new Set(d.tasks.map(r=>r.current.id)).size===d.tasks.length);
+// #680 has its own contract. A legacy reply cannot imply the end of a page.
+export const visitReviewCursor=visitDutyPin.length(64);
+export const adminVisitDutyPage=adminVisitDutyReply.safeExtend({
+ tasks:z.array(adminVisitDutyTask).max(20),next:visitReviewCursor.nullable(),
+}).refine(d=>(d.next===null||d.tasks.length===20)&&
+ new Set(d.tasks.map(r=>r.grantVersion)).size===d.tasks.length&&
+ d.tasks.every(r=>r.current.status==='pending'||r.current.status==='stale'));
 export const visitDutyNavigation=z.strictObject({status:z.literal('ready'),ownDate:visitDutyDate.nullable(),adminDate:visitDutyDate.nullable()});
 
 export const visitDutySubmitCommand=z.strictObject({requestId:visitDutyId,...declarationShape})

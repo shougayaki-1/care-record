@@ -23,6 +23,7 @@ type ScopedPayrollChoice=Readonly<{workspace:string;proposalUntil:number|null;co
 type ChoicePhases=Readonly<{propose:boolean;confirm:boolean;selected:boolean}>;
 const noChoice=():ChoicePhases=>({propose:false,confirm:false,selected:false});
 const section11Empty=()=>({
+  assignedClose:false,
   externalOwnDay:null as string|null,externalAdminDay:null as string|null,
   visitDutyOwnDay:null as string|null,visitDutyAdminDay:null as string|null,
   calendarRange:null as Readonly<{from:string;until:string}>|null,calendarOwnMonth:null as string|null,
@@ -41,6 +42,7 @@ export type AdditionalEntryPorts=Readonly<{
   officeGrant:()=>Promise<ScopedOfficeGrantTasks|null>;
   schedule:()=>Promise<ScopedDay|null>;
   pendingReview:(otherRootReads:Promise<unknown>)=>Promise<ScopedMonth|null>;
+  assignedClose:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedCalculation|null>;
   payroll:()=>Promise<ScopedMonth|null>;
   externalWork:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedExternal|null>;
   visitDuty:(beforeFinal:()=>Promise<unknown>)=>Promise<ScopedExternal|null>;
@@ -101,12 +103,13 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       payrollValueEvidenceOn?safe(()=>p.payrollValueEvidence(legacyOnly)):null,
       allocationClaimsOn?safe(()=>p.allocationClaims(legacyOnly)):null,
       allocationValuePoliciesOn?safe(()=>p.allocationValuePolicies(legacyOnly)):null,
+      safe(()=>p.assignedClose(legacyOnly)),
     ]);
     // Pending month performs its second native admission only after all
     // siblings settle (not a scope-only check). Start its first read in
     // parallel; avoid a third native probe and never wait on itself.
     const barrier=Promise.all([others,otherRootReads]).then(()=>undefined);
-    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation,visitDuty,ordinaryRuleHistory,payrollCandidate,payrollValueEvidence,allocationClaims,allocationValuePolicies],pending]=await Promise.all([
+    const [[identity,setup,officeSource,officePrepare,officeGrant,schedule,payroll,workerBinding,ordinaryRule,external,calendar,ownCalendar,payrollSource,payrollItemMaster,calculation,visitDuty,ordinaryRuleHistory,payrollCandidate,payrollValueEvidence,allocationClaims,allocationValuePolicies,assignedClose],pending]=await Promise.all([
       others,safe(()=>p.pendingReview(barrier)),
     ]);
     await barrier;
@@ -146,6 +149,7 @@ export async function readAdditionalRootEntries(p:AdditionalEntryPorts,otherRoot
       return {propose:liveDeadline(v.proposalUntil),confirm:liveDeadline(v.confirmationUntil),selected:v.selected};
     };
     const section11={
+      assignedClose:assignedClose?.workspace===pin&&assignedClose.available===true&&liveDeadline(assignedClose.deadline),
       calculationCandidate:calculate&&p.calculationPermitted()&&calculation?.workspace===pin&&calculation.available===true&&liveDeadline(calculation.deadline),
       ordinaryRuleHistory:ordinaryRuleHistory?.workspace===pin&&liveDeadline(ordinaryRuleHistory.expiresAt),
       payrollCandidate:payrollCandidateOn&&p.payrollCandidatePermitted()&&payrollCandidate?.workspace===pin&&payrollCandidate.available===true&&liveDeadline(payrollCandidate.deadline),

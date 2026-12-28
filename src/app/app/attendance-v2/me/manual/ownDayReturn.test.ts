@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ownManualWorkspacePin, readOwnManualDayReturn } from './ownDayReturn';
+import { ownManualWorkspacePin, readOwnActualsDayReturn, readOwnManualDayReturn } from './ownDayReturn';
 import type { AttendanceV2SelfContextResult } from '@/features/attendance-v2/access/selfReadContext';
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: vi.fn(), createSessionClient: vi.fn() }));
 const id = (n: number) => '31100000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -15,6 +15,15 @@ function ports() {
     context: vi.fn(async (): Promise<AttendanceV2SelfContextResult> => context) };
 }
 describe('same-day self navigation after independently authorized manual entry', () => {
+  it('rechecks the source session and current grant on the independent verified-month path', async () => {
+    const admission = { month: '2028-02', modeVersion: 2, grantVersion: 3 };
+    const p = { permitted: () => true, readWorkspace: vi.fn(async () => workspace), readAdmission: vi.fn(async () => admission) };
+    p.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce({ ...workspace, sessionId: id(9) });
+    expect(await readOwnActualsDayReturn(day, pin!, p)).toEqual({ state: 'scope-changed' });
+    expect(p.readAdmission).toHaveBeenCalledExactlyOnceWith(workspace.organizationId, '2028-02-01');
+    p.readAdmission.mockResolvedValueOnce(admission).mockResolvedValueOnce({ ...admission, grantVersion: 4 });
+    expect(await readOwnActualsDayReturn(day, pin!, p)).toEqual({ state: 'unavailable' });
+  });
   it('requires identical independent current context and pinned actor/org/session; produces only month/date', async () => {
     const p = ports();
     expect(await readOwnManualDayReturn(day, pin, p)).toEqual({

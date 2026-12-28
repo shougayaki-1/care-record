@@ -20,7 +20,7 @@ const navigation = closeNavigation(id, view, { month: '2028-02', checkDay: selec
 const meta = {
   title: 'Attendance V2/月締め前の未確認日',
   component: CloseCasePanel,
-  args: { lane: 'month', view, navigation },
+  args: { lane: 'month', view, navigation, inboxHref: '/app/attendance-v2/admin/closing/inbox' },
 } satisfies Meta<typeof CloseCasePanel>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -35,6 +35,8 @@ export const CheckMissing: Story = {
     await expect(list.getAllByRole('listitem')).toHaveLength(2);
     await expect(canvas.getByRole('link', { name: 'この日の担当審査を開く' })).toHaveAttribute('href',
       '/app/attendance-v2/initial-reviews/workbench?month=2028-02&workDate=2028-02-02&closing=' + id);
+    await expect(canvas.getByRole('link', { name: '担当の確認票一覧に戻る' }))
+      .toHaveAttribute('href', '/app/attendance-v2/admin/closing/inbox');
     await expect(canvas.getByRole('link', { name: /次の未確認日/ })).toHaveAttribute('href',
       '/app/attendance-v2/admin/closing/approved-month/' + id + '?month=2028-02&checkDay=2028-02-29#closing-day-review');
     await expect(canvas.getByText(/初回提出 12件、訂正 8件/)).toHaveTextContent('担当一覧で続きを確認できます');
@@ -53,5 +55,17 @@ export const StartMissing: Story = {
     await expect(canvas.getAllByRole('listitem')).toHaveLength(27);
     await expect(canvas.getByText('確認済み実働合計：未確定')).toBeVisible();
     await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
+  },
+};
+
+export const VisitReview: Story = {
+  name: '手入力の審査権限とは別に訪問申告の確認へ',
+  args: { navigation: closeNavigation(id, view, { checkDay: selected }, 'synthetic', null, null, undefined, Date.now(), selected) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('link', { name: 'この日の訪問勤務の確認を開く' }))
+      .toHaveAttribute('href', '/app/attendance-v2/admin/visit-duty?date=2028-02-02');
+    await expect(canvas.queryByRole('link', { name: 'この日の担当審査を開く' })).toBeNull();
+    await expect(canvas.getByText(/対象職員の案件があるとは限りません/)).toBeVisible();
   },
 };

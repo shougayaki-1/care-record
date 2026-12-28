@@ -2,6 +2,8 @@ import 'server-only';
 
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { readSelfAttendanceActiveWorkspace } from './me/readSelfAttendanceWorkspace';
+import { readCloseInboxEntry } from './admin/closing/inbox/closeInbox';
+import { closeInboxPorts } from './admin/closing/inbox/closeInboxPorts';
 import { readIdentityTaskPage } from './admin/identity/additional/tasks/identityTaskInbox';
 import { identityPagePorts } from './admin/identity/additional/tasks/identityTaskInboxPorts';
 import { readSetupTaskInbox } from './admin/setup-tasks/setupTaskInbox';
@@ -50,6 +52,7 @@ export const additionalRootEntryPorts:AdditionalEntryPorts={
   officeGrant:()=>readOfficeGrantTasks(officeGrantTaskInboxPorts),
   schedule:()=>readScheduleEntry(scheduleWorkbenchPorts),
   pendingReview:(barrier)=>readPendingReviewRootEntry(pendingReviewPorts,undefined,barrier),
+  assignedClose:beforeFinal=>readCloseInboxEntry(closeInboxPorts,beforeFinal),
   payroll:readOrdinaryPayrollEntry,
   workerBinding:beforeFinal=>readWorkerBindingTasks(workerBindingPorts,null,beforeFinal),
   ordinaryRule:beforeFinal=>readOrdinaryRuleEntry(ordinaryRulePorts,beforeFinal),

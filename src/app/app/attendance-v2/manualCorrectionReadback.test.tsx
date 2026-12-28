@@ -12,7 +12,10 @@ vi.mock('@/utils/supabase/reauth', () => ({ issueAttendanceV2PrivilegeDecisionRe
 vi.mock('./me/readSelfAttendanceWorkspace', () => ({
   readSelfAttendanceActiveWorkspace: async () => ({ organizationId: 'org', actorId: 'actor', sessionId: 'session' }),
 }));
-vi.mock('./me/manual/ownDayReturn', () => ({ readOwnManualDayReturn: async () => ({ state: 'unavailable' }) }));
+vi.mock('./me/manual/ownDayReturn', () => ({
+  readOwnManualDayReturn: async () => ({ state: 'unavailable' }),
+  readOwnActualsDayReturn: async () => ({ state: 'unavailable' }),
+}));
 
 const workDate = '2028-02-29';
 const caseId = '31100000-0000-4000-8000-000000000001';
@@ -77,7 +80,7 @@ it('requires fresh confirmation when a new review action replaces the same case 
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '再確認してください' } });
   mocks.rpc.mockResolvedValue({ data: { ...latest, heldForReseal: true, canReview: false }, error: null });
   rerender(await ReviewCorrection(props));
-  expect(screen.getByText(/この月は締め直し中/)).toBeTruthy();
+  expect(screen.getByText(/この月は先に提出した訂正の確認か再締めが必要/)).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button', { name: /承認|差し戻/ })).toBeNull();
   expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(Array(6).fill('read_attendance_v2_manual_revision'));

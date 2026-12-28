@@ -47,6 +47,35 @@ describe('the exact visible closing cases', () => {
     expect(await prepareCloseCase('nonwork', caseId, p)).toBeNull();
     expect(p.read).toHaveBeenCalledTimes(2);
   });
+  it('checks a ticket around the independent inbox probe without a third month manifest', async () => {
+    const p = make(month);
+    const check = vi.fn(async () => {
+      expect(p.read).toHaveBeenCalledTimes(1);
+      p.read.mockResolvedValue(incomplete);
+    });
+    expect(await prepareCloseCase('month', caseId, p, check)).toBeNull();
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(p.read).toHaveBeenCalledTimes(2);
+    expect(await prepareCloseCase('month', caseId, make(null), check)).toBeNull();
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(p.confirm).not.toHaveBeenCalled();
+    const off = make(month);
+    expect(await prepareCloseCase('month', caseId, off, async () => {
+      off.permitted.mockReturnValue(false);
+    })).toBeNull();
+    expect(off.workspace).toHaveBeenCalledTimes(1);
+    expect(off.read).toHaveBeenCalledTimes(1);
+  });
+  it('requires every zero in a zero-second month to be an independently confirmed non-work day', async () => {
+    const zero = { ...month, confirmedWorkedSeconds: 0,
+      days: month.days.map(d => ({ ...d, state: 'confirmed-nonwork', confirmedWorkedSeconds: 0 })) };
+    const a = await pinned('month', make(zero));
+    expect(a.view).toMatchObject({ status: 'ready', confirmedWorkedSeconds: 0 });
+    for (const state of ['work', 'unconfirmed']) {
+      const invalid = { ...zero, days: [{ ...zero.days[0], state }, ...zero.days.slice(1)] };
+      expect(await prepareCloseCase('month', caseId, make(invalid))).toBeNull();
+    }
+  });
   it('validates a complete month and never treats a missing day as zero or a partial total', async () => {
     const complete = await pinned('month', make(month));
     expect(complete.view).toMatchObject({ status: 'ready', confirmedWorkedSeconds: 633600, missingDays: 0 });

@@ -11,13 +11,19 @@ const success='対象月の勤怠締めを記録しました。';
 const readback='対象月は締め済みです。今回の操作による確定かは確認できません。';
 afterEach(cleanup);
 function mountAttempt(outcome:CloseOutcome){
-  const action=vi.fn(async()=>outcome);
+  const action=vi.fn(async()=>({outcome}));
   const view=render(<CloseCasePanel lane="month" view={ready} action={action}/>);
   fireEvent.change(screen.getByLabelText(/現在のパスワード/),{target:{value:'合成'}});
   fireEvent.click(screen.getByRole('button',{name:'本人確認して勤怠を締める'}));
   return {action,...view};
 }
 describe('the closing state is not proof of this action succeeding',()=>{
+  it('renders an independently confirmed zero distinctly from an unresolved total', () => {
+    const days = [{ day: '2026-06-03', state: 'confirmed-nonwork' as const, confirmedWorkedSeconds: 0 }];
+    render(<CloseCasePanel lane="month" view={{ ...ready, confirmedWorkedSeconds: 0, days }} />);
+    expect(screen.getByText('確認済み実働合計：0時間0分0秒')).toBeTruthy();
+    expect(screen.queryByText('確認済み実働合計：未確定')).toBeNull();
+  });
   it('uses neutral status for an existing finalized case without a new action',()=>{
     render(<CloseCasePanel lane="month" view={{status:'finalized'}}/>);
     expect(screen.getByText(readback)).toBeTruthy();
@@ -48,7 +54,7 @@ describe('nonwork case readback', () => {
     workDate: '2026-06-03', kind: 'confirmed-no-work', canReauthenticateWithPassword: true,
   };
   it.each(['confirmed', 'unknown'] as const)('offers a GET for the same ticket after %s', async result => {
-    const action = vi.fn(async () => result);
+    const action = vi.fn(async () => ({ outcome: result }));
     render(<CloseCasePanel lane="nonwork" view={nonwork} action={action} nonworkReadbackHref={href} />);
     expect(screen.queryByRole('link')).toBeNull();
     fireEvent.change(screen.getByLabelText(/現在のパスワード/), { target: { value: '合成' } });
@@ -59,6 +65,20 @@ describe('nonwork case readback', () => {
     expect(screen.queryByRole('button', { name: '本人確認して非勤務を記録' })).toBeNull();
     expect(Boolean(screen.queryByText('この日の非勤務確認を記録しました。'))).toBe(result === 'confirmed');
     expect(action).toHaveBeenCalledTimes(1);
+  });
+  it.each([true, false])('uses the fresh inbox decision after confirmation (another ticket %s)', async another => {
+    const inboxHref = '/app/attendance-v2/admin/closing/inbox';
+    const name = '担当の確認票一覧に戻る';
+    const action = vi.fn(async () => ({ outcome: 'confirmed' as const, inboxHref: another ? inboxHref : undefined }));
+    render(<CloseCasePanel lane="nonwork" view={nonwork} action={action} inboxHref={inboxHref} nonworkReadbackHref={href} />);
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(inboxHref);
+    fireEvent.change(screen.getByLabelText(/現在のパスワード/), { target: { value: '合成' } });
+    fireEvent.click(screen.getByRole('button', { name: '本人確認して非勤務を記録' }));
+    await screen.findByText('この日の非勤務確認を記録しました。');
+    expect(screen.queryByRole('link', { name })?.getAttribute('href')).toBe(another ? inboxHref : undefined);
+    expect(screen.getByRole('link', { name: 'この日の非勤務確認を読み直す' }).getAttribute('href')).toBe(href);
+    expect(screen.queryByLabelText(/現在のパスワード/)).toBeNull();
+    expect(action).toHaveBeenCalledExactlyOnceWith('idle', expect.any(FormData));
   });
 });
 
@@ -123,7 +143,7 @@ describe('monthly unresolved days', () => {
 
   it('discards the old personal facts and allows only a fresh read after a stale confirmation', async () => {
     const nav = closeNavigation(caseId, ready, { month, after }, 'workspace', null, null, undefined);
-    render(<CloseCasePanel lane="month" view={ready} navigation={nav} action={async () => 'unavailable'} />);
+    render(<CloseCasePanel lane="month" view={ready} navigation={nav} action={async () => ({ outcome: 'unavailable' })} />);
     fireEvent.change(screen.getByLabelText(/現在のパスワード/), { target: { value: '合成' } });
     fireEvent.click(screen.getByRole('button', { name: '本人確認して勤怠を締める' }));
     const read = await screen.findByRole('link', { name: '現在の締め状態を確認' });

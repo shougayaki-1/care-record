@@ -12,6 +12,10 @@ select pg_catalog.gen_random_uuid() org,pg_catalog.gen_random_uuid() employer,
   pg_catalog.gen_random_uuid() legacy_staff,pg_catalog.gen_random_uuid() other_org,
   pg_catalog.gen_random_uuid() other_worker,pg_catalog.gen_random_uuid() nonwork_case,
   pg_catalog.gen_random_uuid() visit_id,pg_catalog.gen_random_uuid() next_visit_id;
+-- #600 visit writes serialize on the same employer as month reopen/reseal.
+insert into private.attendance_v2_identity_employers(employer_id,registered_at,approved_at,approved_by,approval_basis_id)
+select employer,now()-interval '2 days',now()-interval '1 day',other_actor,pg_catalog.gen_random_uuid()
+  from capture_test_ids;
 create temporary table capture_expected (
   source_kind text not null, source_key text not null,
   organization_id uuid not null,employer_id uuid not null,office_id uuid not null,

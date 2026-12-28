@@ -16,6 +16,11 @@ describe('visit-duty distinct UI synthetic render',()=>{
   expect(html).toContain('勤務なしとはみなしません');expect(html).toContain('現在は閲覧のみ可能');
   expect(html).not.toContain('申告内容を確認');expect(html).not.toContain('参考時刻を転記');
  });
+ it('explains the outstanding correction and does not offer a second submission',()=>{
+  const html=render(<OwnVisitDutyPanel view={{workDate:'2026-06-10',source,current,previousConfirmed:null,canSubmit:false,heldForReseal:true}}/>);
+  expect(html).toContain('訂正の確認か再締めが必要');
+  expect(html).not.toContain('申告内容を確認');
+ });
  it('explicit editable timeline is a new V2 form and never fills gaps automatically',()=>{
   const html=render(<OwnVisitDutyPanel view={{workDate:'2026-06-10',source,current:null,previousConfirmed:null,canSubmit:true}} submit={async()=> 'submitted'}/>);
   for(const text of ['勤務区間を申告','申告の種類','区間 1 の分類','区間 1 開始','区間 1 終了','区間を追加','申告内容を確認','私用外出が休憩か不明な場合は空白'])expect(html).toContain(text);
@@ -41,6 +46,21 @@ describe('visit-duty distinct UI synthetic render',()=>{
   expect(html).not.toContain('この申告を独立確認');expect(html).toContain('差し戻す');
   const empty=render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[]}/>);
   expect(empty).toContain('勤怠の確定を意味しません');expect(empty).not.toContain('この申告を独立確認');
+ });
+ it('limits batch scope to the page and offers a clean restart even after the last pending review has gone',()=>{
+  const next='b'.repeat(64),first='/app/attendance-v2/admin/visit-duty?date=2026-06-10';
+  const page=render(<AdminVisitDutyPanel workDate="2026-06-10" continued next={next}
+   tasks={[{key:'synthetic-c',view:{workerLabel:'合成職員',source,current,canConfirm:true,canReturn:true}}]}/>);
+  expect(page).toContain('絞り込みと一括確認は、このページに表示した申告だけが対象です');
+  expect(page).toContain(first+'&amp;after='+next);
+  expect(page).toContain('href="'+first+'"');
+  const empty=render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[]} continued/>);
+  expect(empty).toContain('このページに表示できる確認案件はありません');
+  expect(empty).not.toContain('after=');
+  const stale=render(<AdminVisitDutyPanel workDate="2026-06-10" tasks={[]} restartOnly/>);
+  expect(stale).toContain('続きの申告を確認できません');
+  expect(stale).toContain('href="'+first+'"');
+  expect(stale).not.toContain('確認案件はありません');
  });
  it('groups only the currently admitted reviewer cards with reasons, keeps existing actions separated',()=>{
   const partial:VisitDutyVisibleRecord={...current,complete:false,eligibleForConfirmation:false,intervals:[

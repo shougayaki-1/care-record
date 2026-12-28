@@ -63,6 +63,24 @@ describe('payroll evidence protected native Web boundary',()=>{
       expect(await web.load(caseId)).toBeNull();
     }
   });
+  it('presents the selected terminal rule for either source but rejects policy drift and private details',async()=>{
+    const {p,web}=make();
+    const evidence={...ready,roundingMode:'confirmed-final-yen-ceiling'};
+    for(const sourceKind of ['internal','external-confirmed']){
+      p.read.mockResolvedValue({...evidence,sourceKind});
+      expect((await web.load(caseId))?.view).toMatchObject({sourceKind,roundingMode:evidence.roundingMode});
+    }
+    p.read.mockResolvedValue({...evidence,roundingPin:'a'.repeat(64)});
+    expect(await web.load(caseId)).toBeNull();
+    p.read.mockResolvedValue(evidence);
+    const result=await web.load(caseId);if(!result?.pin)throw Error('missing pin');
+    p.proof.mockImplementationOnce(async()=>{
+      p.read.mockResolvedValue({...evidence,roundingMode:'documented-final-held'});
+      return {token:'z'.repeat(43)};
+    });
+    expect(await web.submit(result.pin,pw())).toEqual({status:'held'});
+    expect(p.submit).not.toHaveBeenCalled();
+  });
   it('only sends a pinned verified stage; another stage status from the transport is not reported as success',async()=>{
     const {p,web}=make();const v=await web.load(caseId);if(!v?.pin)throw Error('missing pin');
     const form=pw();form.append('caseId',id(8));form.append('stage','confirm');

@@ -1,4 +1,5 @@
 import { parseSelfVerifiedActuals, type SelfVerifiedDay } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+import { compareManualDay, type ManualDailyComparison } from '@/features/attendance-v2/self-actuals/manualDailyComparison';
 import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay } from '../selfAttendanceMonth';
 
 type Workspace = Readonly<{ actorId: string; organizationId: string; sessionId: string }>;
@@ -16,6 +17,7 @@ export type SelfVerifiedActualsPorts = Readonly<{
     Promise<'available' | 'unavailable' | 'scope-changed'>;
   readVisitDutyNavigation?: () => Promise<Readonly<{ workspace: Workspace; ownDate: string | null }> | null>;
   readMonth: (request: Request) => Promise<unknown>;
+  readManualDaily?: (request: Omit<Required<Request>, 'p_period_start'>) => Promise<unknown>;
 }>;
 
 const sameWorkspace = (left: Workspace, right: Workspace | null) =>
@@ -109,6 +111,18 @@ export async function readSelfVerifiedActualsPage(
     // Never fetch a declaration here. The dedicated navigation reader independently
     // admits one exact day, which may differ from the day selected in this month.
     const selected = result.days.find(day => day.date === selectedDate);
+    // Only a selected manual submission. Do not turn month navigation
+    // into one calculation per day, or an approval into a second total.
+    const manual = selected?.state === 'pending' || selected?.state === 'verified-work' ? selected : undefined;
+    const dailyRequest = manual && {
+      p_organization_id: workspace.organizationId, p_work_date: manual.date,
+      p_mode_version: admitted.modeVersion, p_grant_version: admitted.grantVersion,
+    };
+    const readDaily = async () => dailyRequest && ports.readManualDaily && ports.permitted()
+      ? ports.readManualDaily(dailyRequest).catch(() => null) : null;
+    const firstDay = await readDaily();
+    if (manual && ports.readManualDaily &&
+        (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted())) return null;
     let visitDutyDate: string | undefined;
     if (selected?.state === 'unknown' && selected.reason === 'visit-only' && ports.readVisitDutyNavigation) {
       const entry = await ports.readVisitDutyNavigation().catch(() => null);
@@ -126,9 +140,14 @@ export async function readSelfVerifiedActualsPage(
     const [previousMonth, nextMonth] = await Promise.all([
       canNavigate(month.previousMonth), canNavigate(month.nextMonth),
     ]);
+    let dailyComparison: ManualDailyComparison | null | undefined;
+    if (manual && ports.readManualDaily) {
+      if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
+      dailyComparison = firstDay ? compareManualDay(manual, firstDay, await readDaily()) : null;
+    }
     if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
         !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month: { ...month, previousMonth, nextMonth }, result, visitDutyDate, correctionDate };
+    return { month: { ...month, previousMonth, nextMonth }, result, visitDutyDate, correctionDate, dailyComparison };
   } catch {
     return null;
   }

@@ -1,0 +1,85 @@
+-- Isolated synthetic QA only. Supply the last issued verification_id,
+-- after at least two consecutive signed adjustments. No credentials,
+-- IDs, amounts or historical files are printed. No source rows change.
+\set ON_ERROR_STOP on
+begin read only;
+select pg_catalog.set_config('qa.issued_tip',:'verification_id',true) as issued_tip \gset
+do $$
+declare
+  tip uuid:=current_setting('qa.issued_tip')::uuid;
+  ids uuid[]:=private.attendance_v2_verification_ancestors(tip);
+  f private.attendance_v2_payroll_verifications%rowtype;
+  wrong_actor private.attendance_v2_payroll_verifications%rowtype;
+  offer private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  altered private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  final_id uuid; prior_id uuid; snap jsonb; doc jsonb; patch jsonb;
+  cumulative_seconds bigint; cumulative_yen bigint; checked_at timestamptz:=clock_timestamp();
+begin
+  if ids is null or cardinality(ids)<3 then raise exception 'need G0 and at least two issued corrections'; end if;
+  for i in reverse cardinality(ids)..1 loop
+    select x.* into strict f from private.attendance_v2_payroll_verifications x where x.verification_id=ids[i];
+    select x.* into strict offer from private.attendance_v2_payroll_ordinary_value_offers x where x.offer_id=f.value_version;
+    select r.snapshot,d.event_id into strict snap,final_id
+      from private.attendance_v2_payroll_verification_events r
+      join private.attendance_v2_payroll_verification_events d on r.verification_id=d.verification_id
+      where r.verification_id=f.verification_id and r.stage='review' and d.stage='finalize';
+    if private.attendance_v2_verification_issued_step(f,offer,snap,final_id,checked_at) is not true
+      or private.attendance_v2_verification_lineage(offer,f.previous_id) is distinct from f.lineage
+      or private.attendance_v2_verification_material_pins(f.verification_id,f.previous_id) is null
+      or private.attendance_v2_verification_archived_money(snap->'value') is distinct from snap->'money'
+    then raise exception 'incomplete chain'; end if;
+    doc:=private.attendance_v2_verification_output(snap,final_id)->'document';
+    if prior_id is null then
+      if doc->'recordId' is distinct from to_jsonb(final_id) then raise exception 'wrong initial document'; end if;
+      cumulative_seconds:=(doc->>'workedSeconds')::bigint;
+      cumulative_yen:=(doc->>'grossYen')::bigint;
+    else
+      if (doc->>'documentKind',doc->'priorRecordId',doc->'revisedRecordId') is distinct from
+        ('ordinary-adjustment-nonpayment-v1'::text,to_jsonb(prior_id),to_jsonb(final_id))
+        or doc ?| array['grossYen','workedSeconds','overtimeSeconds','recordId']
+      then raise exception 'not a direct signed adjustment'; end if;
+      cumulative_seconds:=cumulative_seconds+(doc->>'workedSecondsDifference')::bigint;
+      cumulative_yen:=cumulative_yen+(doc->>'grossYenDifference')::bigint;
+    end if;
+    if (to_jsonb(cumulative_seconds),to_jsonb(cumulative_yen)) is distinct from
+       (snap->'amount'->'workedSeconds',snap->'amount'->'grossYen')
+    then raise exception 'the previous delta was treated as a gross amount'; end if;
+    prior_id:=final_id;
+
+    -- Mutate local copies only, never the ledger or a protected source.
+    wrong_actor:=f;
+    wrong_actor.actors[2]:=gen_random_uuid();
+    if private.attendance_v2_verification_issued_step(wrong_actor,offer,snap,final_id,checked_at) is not false
+      or private.attendance_v2_verification_issued_step(f,offer,snap,gen_random_uuid(),checked_at) is not false
+      or private.attendance_v2_verification_issued_step(f,offer,snap,final_id,f.recorded_at-interval '1 second') is not false
+      or private.attendance_v2_verification_issued_step(f,offer,snap-'money',final_id,checked_at) is not false
+      or private.attendance_v2_verification_issued_step(f,offer,snap-'amount',final_id,checked_at) is not false
+      or private.attendance_v2_verification_issued_step(f,offer,snap#-'{frame,rule,weekStartsOn}',final_id,checked_at) is not false
+      or private.attendance_v2_verification_archived_money((snap->'value')#-'{packet,legalRates}') is not null
+    then raise exception 'invalid prior proof accepted'; end if;
+  end loop;
+  if f.verification_id is distinct from tip
+    or private.attendance_v2_verification_reserved(f.employer_id,f.contract_id,f.period_start,f.period_end,
+         checked_at,tip,f.previous_id) is not false
+    or private.attendance_v2_verification_reserved(f.employer_id,f.contract_id,f.period_start,f.period_end,
+         checked_at,null,f.previous_id) is not true
+    or private.attendance_v2_verification_reserved(f.employer_id,f.contract_id,f.period_start,f.period_end,
+         checked_at,tip,ids[3]) is not true
+    or private.attendance_v2_verification_material_pins(tip,ids[3]) is not null
+    or private.attendance_v2_verification_lineage(offer,ids[3]) is not null
+  then raise exception 'duplicate or skipped link did not hold'; end if;
+  for patch in select x.p from (values
+    (jsonb_build_object('organization_id',gen_random_uuid())),(jsonb_build_object('contract_id',gen_random_uuid())),
+    (jsonb_build_object('staff_id',gen_random_uuid())),(jsonb_build_object('close_case_id',gen_random_uuid())),
+    (jsonb_build_object('rule_version',-1)),(jsonb_build_object('rate_version',-1)),
+    (jsonb_build_object('binding_version',-1)),(jsonb_build_object('payroll_version',-1)),
+    (jsonb_build_object('source_selection_id',gen_random_uuid())),(jsonb_build_object('master_selection_id',gen_random_uuid())),
+    (jsonb_build_object('expected_previous',gen_random_uuid())),(jsonb_build_object('close_result_version',-1))
+  ) x(p) loop
+    altered:=jsonb_populate_record(offer,patch);
+    if private.attendance_v2_verification_lineage(altered,f.previous_id) is not null then
+      raise exception 'inconsistent successor accepted';
+    end if;
+  end loop;
+end $$;
+rollback;

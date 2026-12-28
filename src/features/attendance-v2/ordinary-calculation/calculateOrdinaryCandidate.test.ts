@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calculateOrdinaryCandidate, ordinaryCalculationFrameSchema, requiredOrdinaryWindow,
   type OrdinaryCalculationFrame } from './calculateOrdinaryCandidate';
+import { calculateOrdinaryPayrollCandidate } from '../ordinary-payroll-candidate/calculateOrdinaryPayrollCandidate';
 
 const hash='a'.repeat(64);
 const day=86400;
@@ -10,14 +11,14 @@ const midnight=(s:string)=>Date.parse(s+'T00:00:00+09:00')/1000;
 
 // Pure source-shape fixture only: does not create a grant, approved shift,
 // payroll entry, calendar, or sealed result in any environment.
-function fixture(monthlyStartDay=1):OrdinaryCalculationFrame {
-  const periodStart='2026-06-01',periodEndExclusive='2026-07-01';
-  const {window}=requiredOrdinaryWindow(periodStart,periodEndExclusive,1,monthlyStartDay)!;
+function fixture(monthlyStartDay=1, periodStart='2026-06-01', periodEndExclusive='2026-07-01',
+  weekStartsOn:0|1=1):OrdinaryCalculationFrame {
+  const {window}=requiredOrdinaryWindow(periodStart,periodEndExclusive,weekStartsOn,monthlyStartDay)!;
   const days=Array.from({length:(window.endSecond-window.startSecond)/day},(_,i)=>jstDate(window.startSecond+i*day));
   return {
     caseId:'a0000000-0000-4000-8000-000000000001',framePin:hash,sealVersion:1,
     periodStart,periodEndExclusive,sealedWorkedSeconds:0,window,
-    rule:{regime:'ordinary',ruleVersion:2,contextVersion:3,weekStartsOn:1,dailyLimitSeconds:28800,weeklyLimitSeconds:144000,
+    rule:{regime:'ordinary',ruleVersion:2,contextVersion:3,weekStartsOn,dailyLimitSeconds:28800,weeklyLimitSeconds:144000,
       nightWindow:{startSecond:79200,endSecond:18000},monthlyOvertimePeriod:{startDay:monthlyStartDay},
       crossWeekAllocation:'unresolved',payrollBoundaryAllocation:'unresolved'},
     calendar:{scope:{employerId:'employer',workerId:'worker',calendarRevision:hash,ruleRevision:'2',scheduleRevision:hash},
@@ -28,13 +29,18 @@ function fixture(monthlyStartDay=1):OrdinaryCalculationFrame {
     externalDays:days.map(workDate=>({workDate,sourcePin:hash,kind:'no-external-work'})),
   };
 }
-function work(f:OrdinaryCalculationFrame,workDate:string,startHour:number,duration:number) {
+function work(f:OrdinaryCalculationFrame,workDate:string,startHour:number,duration:number,breakStartHour?:number) {
   const d=f.actualDays.find(x=>x.workDate===workDate)!;
   const startSecond=midnight(workDate)+startHour*hour,endSecond=startSecond+duration*hour;
   d.sourceKind='manual';d.explicitNonwork=false;d.workedSeconds=duration*hour;
   d.duties=[{dutyId:'duty:'+workDate,dutyVersion:'1:1',span:{startSecond,endSecond},
     evidence:[{reference:'ev:'+workDate,kind:'confirmed-attendance',startSecond,endSecond}]}];
-  if(workDate>=f.periodStart&&workDate<f.periodEndExclusive)f.sealedWorkedSeconds+=duration*hour;
+  if(breakStartHour!==undefined){
+    const startSecond=midnight(workDate)+breakStartHour*hour;
+    d.duties[0].evidence.push({reference:'break:'+workDate,kind:'confirmed-break',startSecond,endSecond:startSecond+hour});
+    d.workedSeconds-=hour;
+  }
+  if(workDate>=f.periodStart&&workDate<f.periodEndExclusive)f.sealedWorkedSeconds+=d.workedSeconds;
 }
 describe('ordinary candidate from complete approved sources',()=>{
   it('uses whole accrual months and whole crossing weeks, not a calendar-month shortcut',()=>{
@@ -133,5 +139,104 @@ describe('ordinary candidate from complete approved sources',()=>{
     const f=fixture();
     expect(ordinaryCalculationFrameSchema.safeParse({...f,rule:{...f.rule,regime:'variable'}}).success).toBe(false);
     expect(ordinaryCalculationFrameSchema.safeParse({...f,calendar:{...f.calendar,scope:{...f.calendar.scope,scheduleRevision:''}}}).success).toBe(false);
+  });
+});
+
+// #281 §5. The 35-day window is synthetic. It tests the hand-off from
+// approved-source arithmetic to the money candidate, never a real approval.
+describe('December 2026 ordinary time and payroll candidates', () => {
+  function december() {
+    const f = fixture(1, '2026-12-01', '2027-01-01', 0);
+    for (const item of f.calendar.days) {
+      item.statutoryHoliday = new Date(item.dateJst + 'T00:00:00Z').getUTCDay() === 0;
+    }
+    return f;
+  }
+  const span = (date: string, from: number, until: number) => ({
+    startSecond: midnight(date) + from * hour, endSecond: midnight(date) + until * hour,
+  });
+  function price(frame: OrdinaryCalculationFrame, grossYen: number) {
+    const parsed = ordinaryCalculationFrameSchema.parse(frame);
+    expect(parsed.actualDays).toHaveLength(35);
+    const time = calculateOrdinaryCandidate(parsed);
+    expect(time).toMatchObject({ status: 'candidate', formalPayroll: false });
+    const pay = calculateOrdinaryPayrollCandidate(parsed, {
+      sourceKind: 'internal', sourceFamily: 'legacy-manual', hourlyYen: '1600', roundingMode: 'none',
+      statutory: [
+        { category: 'ordinary-overtime', requiredBps: 2500, proposedBps: 2500 },
+        { category: 'over60', requiredBps: 5000, proposedBps: 5000 },
+        { category: 'holiday', requiredBps: 3500, proposedBps: 3500 },
+        { category: 'night', requiredBps: 2500, proposedBps: 2500 },
+      ],
+      allowances: [], expenses: [],
+    });
+    expect(pay).toMatchObject({
+      status: 'candidate', formalPayroll: false, reviewState: 'no-shortfall-in-supported-scope',
+      proposedGross: { numeratorYen: String(grossYen), denominator: '1' },
+    });
+    return { time, pay };
+  }
+
+  it.each([
+    { id: 'T08', date: '2026-12-14', start: 9, end: 18, rest: 12, worked: 8, daily: 0, holiday: 0, night: 0, gross: 12800 },
+    { id: 'T29', date: '2026-12-14', start: 13, end: 24, rest: 17, worked: 10, daily: 2, holiday: 0, night: 2, gross: 17600 },
+    { id: 'T30', date: '2026-12-13', start: 9, end: 19, rest: 12, worked: 9, daily: 0, holiday: 9, night: 0, gross: 19440 },
+    { id: 'T31', date: '2026-12-13', start: 20, end: 24, rest: undefined, worked: 4, daily: 0, holiday: 4, night: 2, gross: 9440 },
+  ])('$id keeps night overlap and never charges daily excess on statutory holidays', c => {
+    const f = december();
+    work(f, c.date, c.start, c.end - c.start, c.rest);
+    const { time } = price(f, c.gross);
+    const night = { seconds: c.night * hour, intervals: c.night ? [span(c.date, 22, 24)] : [] };
+    expect(time).toMatchObject({
+      worked: { seconds: c.worked * hour },
+      daily: { seconds: c.daily * hour }, ordinaryOvertime: { seconds: c.daily * hour },
+      statutoryHoliday: { seconds: c.holiday * hour }, night,
+      overtimeNight: c.daily ? night : { seconds: 0 }, holidayNight: c.holiday ? night : { seconds: 0 },
+    });
+  });
+
+  it.each([
+    { id: 'T32', statutory: true, gross: 81280 },
+    { id: 'T33', statutory: false, gross: 80000 },
+  ])('$id counts only the non-statutory day toward the additional week', c => {
+    const f = december();
+    for (const day of [14, 15, 16, 17, 18]) work(f, '2026-12-' + day, 9, 9, 12);
+    if (c.statutory) work(f, '2026-12-13', 9, 9, 12);
+    else {
+      f.calendar.days.find(d => d.dateJst === '2026-12-19')!.scheduledHoliday = true;
+      work(f, '2026-12-19', 9, 8);
+    }
+    const { time } = price(f, c.gross);
+    expect(time).toMatchObject({
+      worked: { seconds: 48 * hour }, daily: { seconds: 0 },
+      statutoryHoliday: { seconds: c.statutory ? 8 * hour : 0 },
+      additionalWeekly: { seconds: c.statutory ? 0 : 8 * hour,
+        intervals: c.statutory ? [] : [span('2026-12-19', 9, 17)] },
+    });
+  });
+
+  it.each([
+    { id: 'T54', prior: 60, holiday: 0, from: 17, gross: 265600 },
+    { id: 'R07', prior: 59.5, holiday: 8, from: 17.5, gross: 281680 },
+  ])('$id splits the 60-hour threshold inside the final daily interval, excluding holidays', c => {
+    const f = december();
+    // Five days in each preceding week. After daily excess each week has exactly 40h.
+    for (const d of ['01', '02', '03', '04', '05', '07', '08', '09', '10', '11']) {
+      work(f, '2026-12-' + d, 7, d === '11' ? 14 - (60 - c.prior) : 14);
+    }
+    if (c.holiday) work(f, '2026-12-06', 9, 9, 12);
+    work(f, '2026-12-14', 9, 10);
+    const { time, pay } = price(f, c.gross);
+    const excess = (19 - c.from) * hour;
+    expect(time).toMatchObject({
+      daily: { seconds: (c.prior + 2) * hour }, additionalWeekly: { seconds: 0 },
+      statutoryHoliday: { seconds: c.holiday * hour },
+      monthlyOver60: { seconds: excess, intervals: [span('2026-12-14', c.from, 19)] },
+    });
+    if (pay.status !== 'candidate') throw new Error('expected internal candidate');
+    expect(pay.statutory.map(line => [line.category, line.seconds, line.requiredBps])).toEqual([
+      ['ordinary-overtime', 60 * hour, 2500], ['over60', excess, 5000],
+      ['holiday', c.holiday * hour, 3500], ['night', 0, 2500],
+    ]);
   });
 });

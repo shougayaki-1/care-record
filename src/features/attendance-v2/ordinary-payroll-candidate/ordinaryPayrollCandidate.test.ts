@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { requiredOrdinaryWindow, type OrdinaryCalculationFrame } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import {
@@ -5,6 +6,8 @@ import {
   type OrdinaryPayrollMoney,
 } from './calculateOrdinaryPayrollCandidate';
 import { ordinaryPayrollCandidateReader } from './ordinaryPayrollCandidateReader';
+import { payrollVerificationHandler } from './payrollVerificationWeb';
+import { verificationCsv, type VerificationCard } from './payrollVerification';
 
 vi.mock('server-only', () => ({}));
 
@@ -65,9 +68,87 @@ function ready(f=workedFrame(),m=money()){
 }
 function ports(){
   return {permitted:vi.fn(()=>true),readWorkspace:vi.fn(async()=>workspace),
-    list:vi.fn(async()=>({status:'ready',cases:[{caseId,periodStart,periodEndExclusive,expiresAt,workerLabel:'合成職員'}]})),
+    list:vi.fn(async()=>({status:'ready',previousCaseId:null as string|null,nextCaseId:null as string|null,
+      cases:[{caseId,periodStart,periodEndExclusive,expiresAt,workerLabel:'合成職員'}]})),
     read:vi.fn(async():Promise<unknown>=>ready())};
 }
+
+const ceiling = { roundingMode: 'confirmed-final-yen-ceiling', roundingPin: 'b'.repeat(64) } as const;
+
+describe('one verified terminal ceiling on internal monthly gross',()=>{
+  it.each([
+    [0,amount('0'),0], [1,amount('1','3600'),1], [3599,amount('3599','3600'),1],
+    [3600,amount('1'),1], [3601,amount('3601','3600'),2],
+  ] as const)('keeps %i seconds exact before the single whole-yen step',(seconds,raw,finalGrossYen)=>{
+    const f=frame();
+    if(seconds)put(f,periodStart,9,seconds);
+    const m={...money(),hourlyYen:'1',allowances:[]};
+    const unrounded=calculateOrdinaryPayrollCandidate(f,m);
+    expect(unrounded).toMatchObject({status:'candidate',workedSeconds:seconds,proposedGross:raw,expenseTotal:amount('150')});
+    expect(unrounded).not.toHaveProperty('finalGrossYen');
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,...ceiling})).toStrictEqual({...unrounded,finalGrossYen});
+  });
+  it('sums selected allowances and exact premiums once and keeps expenses separate',()=>{
+    const m=money();m.statutory[0].proposedBps=2500;
+    const f=workedFrame();
+    const raw=calculateOrdinaryPayrollCandidate(f,m);
+    const priced=calculateOrdinaryPayrollCandidate(f,{...m,...ceiling});
+    expect(priced).toStrictEqual({...raw,finalGrossYen:89620});
+    expect(priced).toMatchObject({base:amount('83200'),totalProposedStatutory:amount('5920'),
+      selectedAllowanceTotal:amount('500'),expenseTotal:amount('150'),formalPayroll:false});
+  });
+  it('does not round each day, item, interval or premium, including reordered and split visit evidence',()=>{
+    const f=frame();
+    for(const date of [periodStart,'2026-06-02'])put(f,date,22,2);
+    f.actualDays[0].sourceKind='visit-duty';
+    const m={...money(),...ceiling,sourceFamily:'visit-included' as const,hourlyYen:'400'};
+    const expected={workedSeconds:4,base:amount('4','9'),totalProposedStatutory:amount('1','9'),
+      proposedGross:amount('4505','9'),finalGrossYen:501};
+    expect(calculateOrdinaryPayrollCandidate(f,m)).toMatchObject(expected);
+    const duty=f.actualDays[0].duties[0],{startSecond,endSecond}=duty.span;
+    duty.evidence=[{reference:'second',kind:'confirmed-attendance',startSecond:startSecond+1,endSecond},
+      {reference:'first',kind:'confirmed-attendance',startSecond,endSecond:startSecond+1}];
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,allowances:[...m.allowances].reverse()})).toMatchObject(expected);
+  });
+  it('preserves a single unit beyond floating-point precision until the ceiling is complete',()=>{
+    const f=frame();put(f,periodStart,22,1);
+    const m=money();m.statutory[3].proposedBps=4723;
+    m.allowances=['A','B','C'].map(label=>({label,amountYen:'100000000',creditCategory:null,stackingMode:'coexist',stackingGroup:null}));
+    // 31,787 * (10,000 + 4,723) = 13 yen and 1/36,000,000 yen.
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,...ceiling,hourlyYen:'31787'})).toMatchObject({
+      proposedGross:amount('10800000468000001','36000000'),finalGrossYen:300000014,
+    });
+  });
+  it('a sub-yen shortfall still holds even if the rounded total could cover it',()=>{
+    const f=frame();put(f,periodStart,22,1);
+    const m=money();m.statutory[3].proposedBps=0;
+    const r=calculateOrdinaryPayrollCandidate(f,{...m,...ceiling,hourlyYen:'1',allowances:[]});
+    expect(r).toMatchObject({status:'candidate',reviewState:'shortfall-held',totalShortfall:amount('1','14400'),
+      proposedGross:amount('1','3600')});
+    expect(r).not.toHaveProperty('finalGrossYen');
+  });
+  it('does not price external sources, documented-only policies or missing time evidence with the new rule',()=>{
+    const f=frame(),m=money();
+    for(const r of [
+      calculateOrdinaryPayrollCandidate(f,{...m,...ceiling,sourceKind:'external-confirmed'}),
+      calculateOrdinaryPayrollCandidate(f,{...m,roundingMode:'documented-final-held'}),
+    ])expect(r).toStrictEqual({periodStart,periodEndExclusive,status:'held',reason:'rounding'});
+    f.actualDays.pop();
+    expect(calculateOrdinaryPayrollCandidate(f,{...m,...ceiling})).toStrictEqual({periodStart,periodEndExclusive,status:'held',reason:'actual'});
+  });
+  it('requires an exact lowercase policy pin only with the confirmed mode and never accepts an input total',()=>{
+    const m=money();
+    const invalid=[
+      {...m,roundingMode:ceiling.roundingMode},
+      ...[undefined,null,'B'.repeat(64),'b'.repeat(63),'b'.repeat(65),'b'.repeat(63)+'\n','g'.repeat(64)]
+        .map(roundingPin=>({...m,...ceiling,roundingPin})),
+      {...m,roundingPin:undefined}, {...m,roundingPin:ceiling.roundingPin},
+      {...m,roundingMode:'documented-final-held',roundingPin:ceiling.roundingPin},
+      {...m,...ceiling,finalGrossYen:1}, {...m,...ceiling,roundingMode:'ceiling'},
+    ];
+    for(const input of invalid)expect(ordinaryPayrollMoneySchema.safeParse(input).success).toBe(false);
+  });
+});
 
 describe('exact ordinary payroll from the existing proved time calculator',()=>{
   it('separates statutory scope, contractual premiums, chosen allowances, credit, insufficiency and expenses',()=>{
@@ -124,6 +205,14 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
     expect(r).not.toHaveProperty('externalAmount');
     expect(r).not.toHaveProperty('resultId');
   });
+  it('reduces a fractional base and night premium at full precision before checking whole yen',()=>{
+    const m={...money(),allowances:[],expenses:[],hourlyYen:'1440'};
+    const f=frame();
+    put(f,periodStart,22,2);
+    expect(calculateOrdinaryPayrollCandidate(f,m)).toMatchObject({
+      status:'candidate',base:amount('4','5'),totalProposedStatutory:amount('1','5'),proposedGross:amount('1'),
+    });
+  });
   it('does not invent data or recover from unconfirmed rules, unsupported rounding or competing credit',()=>{
     const f=workedFrame(),m=money();
     expect(calculateOrdinaryPayrollCandidate(f,{...m,roundingMode:'documented-final-held'})).toMatchObject({status:'held',reason:'rounding'});
@@ -162,6 +251,20 @@ describe('exact ordinary payroll from the existing proved time calculator',()=>{
 });
 
 describe('salary candidate reader observation boundaries',()=>{
+  it('rechecks the exact rule version and never exposes its pin',async()=>{
+    const f=frame();put(f,periodStart,9,1);
+    const current=ready(f,{...money(),...ceiling,allowances:[]});
+    const p=ports(),reader=ordinaryPayrollCandidateReader(p);
+    p.read.mockResolvedValue(current);
+    const view=await reader.read(caseId);
+    expect(view).toMatchObject({status:'candidate',proposedGross:amount('4','9'),finalGrossYen:1});
+    expect(JSON.stringify(view)).not.toContain(ceiling.roundingPin);
+    expect(view).not.toHaveProperty('roundingPin');
+    for(const next of [{...current.money,roundingPin:'f'.repeat(64)},money()]){
+      p.read.mockResolvedValueOnce(current).mockResolvedValueOnce({...current,money:next});
+      expect(await reader.read(caseId)).toBeNull();
+    }
+  });
   it('when disabled touches neither workspace nor native read/list',async()=>{
     const p=ports();p.permitted.mockReturnValue(false);
     const r=ordinaryPayrollCandidateReader(p);
@@ -223,5 +326,406 @@ describe('salary candidate reader observation boundaries',()=>{
     const secretCard={...b.cases[0],hourlyYen:'1600'};
     z.list.mockResolvedValueOnce({...b,cases:[secretCard]});
     expect(await ordinaryPayrollCandidateReader(z).list()).toBeNull();
+  });
+  it('rechecks a full adjacent page and carries only its authorized first and last cards',async()=>{
+    const p=ports(),r=ordinaryPayrollCandidateReader(p);
+    const seed=await p.list();
+    const cases=Array.from({length:20},(_,i)=>({...seed.cases[0],
+      caseId:'a0000000-0000-4000-8000-'+String(i+10).padStart(12,'0'),
+      ...(i<5?{}:{periodStart:'2026-05-01',periodEndExclusive:'2026-06-01'})}));
+    const nextCaseId=cases[19].caseId,previousCaseId=cases[0].caseId;
+    const adjacent={...seed,cases,previousCaseId,nextCaseId};
+    const after={direction:'after' as const,anchorCaseId:caseId};
+    p.list.mockClear().mockResolvedValue(adjacent);
+    expect(await r.list(after)).toMatchObject({previousCaseId,nextCaseId,cases:cases.map(v=>({caseId:v.caseId}))});
+    expect(p.list.mock.calls).toEqual([[organizationId,after],[organizationId,after]]);
+    expect(p.read).not.toHaveBeenCalled();
+    for(const reply of [{...adjacent,previousCaseId:null},{...adjacent,nextCaseId:caseId},
+      {...adjacent,previousCaseId:nextCaseId},{...adjacent,cases:cases.slice(1)},
+      {...adjacent,cases:[cases[0],...cases.slice(2),cases[19]]},{...adjacent,cases:[...cases,seed.cases[0]]}]){
+      p.list.mockResolvedValue(reply);
+      expect(await r.list(after)).toBeNull();
+    }
+    p.list.mockResolvedValue(adjacent);
+    expect(await r.list({direction:'after',anchorCaseId:previousCaseId})).toBeNull();
+    expect(await r.list()).toBeNull();
+    expect(await r.list({direction:'entry'})).toBeNull();
+    p.list.mockResolvedValueOnce(adjacent).mockResolvedValueOnce({...adjacent,nextCaseId:null});
+    expect(await r.list(after)).toBeNull();
+    p.list.mockResolvedValueOnce(adjacent).mockResolvedValueOnce({...adjacent,cases:[...cases].reverse()});
+    expect(await r.list(after)).toBeNull();
+  });
+  it('keeps the one-card entry and short first or last pages scoped to the current session',async()=>{
+    const p=ports(),r=ordinaryPayrollCandidateReader(p),seed=await p.list();
+    p.list.mockClear();
+    expect((await r.list({direction:'entry'}))?.cases).toHaveLength(1);
+    expect(p.list.mock.calls).toEqual([[organizationId,{direction:'entry'}],[organizationId,{direction:'entry'}]]);
+    const before={direction:'before' as const,anchorCaseId:workspace.sessionId};
+    p.list.mockResolvedValue({...seed,nextCaseId:caseId});
+    expect(await r.list(before)).toMatchObject({previousCaseId:null,nextCaseId:caseId});
+    const after={direction:'after' as const,anchorCaseId:workspace.sessionId};
+    p.list.mockResolvedValue({...seed,previousCaseId:caseId});
+    expect(await r.list(after)).toMatchObject({previousCaseId:caseId,nextCaseId:null});
+    p.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(workspace)
+      .mockResolvedValueOnce({...workspace,sessionId:caseId});
+    expect(await r.list(after)).toBeNull();
+    p.list.mockClear();
+    expect(await r.list({...after,anchorCaseId:'untrusted'})).toBeNull();
+    expect(p.list).not.toHaveBeenCalled();
+  });
+});
+
+describe('independent payroll source verification, synthetic server boundary', () => {
+  const actionId = 'a0000000-0000-4000-8000-000000000005';
+  const reviewId = 'a0000000-0000-4000-8000-000000000006';
+  const requestId = 'a0000000-0000-4000-8000-000000000007';
+  const token = 'x'.repeat(43);
+  function card(stage: VerificationCard['stage'] = 'review'): VerificationCard {
+    const f = frame();
+    put(f,periodStart,13,10*3600);
+    const proof = stage !== 'issue' && stage !== 'retrieve';
+    const line = (required: number, proposed = required, credit = 0) => ({
+      requiredUnits: String(required*36_000_000), proposedUnits: String(proposed*36_000_000),
+      creditedUnits: String(credit*36_000_000),
+    });
+    return {
+      status:'ready', stage, progress:'pending', kind:'initial', previous:null, pin, deadline:expiresAt,
+      // Cross-checked against the same issued row in the SQL fixture.
+      outputPin:stage==='retrieve'?'da553745a31bebc1dba9c58854c1dda4ed4ea37d43663b70a9139dffd4eb25ba':null,
+      proofActionId:proof?actionId:null, reviewId:proof?reviewId:null, canReauthenticateWithPassword:proof,
+      candidate:{ ...ready(f),status:'ready' },
+      amount:{ version:'ordinary-second-bps-v1', workedSeconds:36000, dailySeconds:7200, additionalWeeklySeconds:0,
+        over60Seconds:0, holidaySeconds:0, nightSeconds:3600, overtimeNightSeconds:3600, holidayNightSeconds:0,
+        baseUnits:'576000000000', statutory:[line(800,640,160), line(0), line(0), line(400)],
+        selected:[false,true,true], allowanceYen:500, expenseYen:150, grossYen:17540 },
+    };
+  }
+  const handler = (native: VerificationCard, result: unknown = {status:'reviewed'}) => {
+    const ports = {
+      permitted:vi.fn(()=>true), workspace:vi.fn(async()=>workspace), read:vi.fn(async():Promise<unknown>=>native),
+      proof:vi.fn(async()=>({token})), apply:vi.fn(async():Promise<unknown>=>result),
+    };
+    return { ...ports, web:payrollVerificationHandler(ports) };
+  };
+  function passwordForm() {
+    const form = new FormData();
+    form.set('password','synthetic');
+    return form;
+  }
+
+  it('matches each source component exactly and sends only the pinned decision and proof', async () => {
+    const p = handler(card());
+    const result = (await p.web.read(caseId))!;
+    expect(result.view.proposedGross).toEqual(amount('17540'));
+    expect(result.action).toEqual({stage:'review',progress:'pending',kind:'initial',sealVersion:1,
+      canReauthenticateWithPassword:true,correction:null});
+    expect(JSON.stringify(result.action)).not.toContain(reviewId);
+    expect(await p.web.dispatch(result.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
+    expect(p.proof).toHaveBeenCalledWith('synthetic',{organizationId,decisionId:actionId,reviewId});
+    expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
+  });
+  it('disagrees on a single interval, selected item, premium unit, credit, expense or fraction even if gross is unchanged',async()=>{
+    const base=card().amount;
+    for(const delta of [{dailySeconds:7199},{selected:[true,false,true]},{expenseYen:151},
+      {statutory:[{...base.statutory[0],creditedUnits:'5759999999'},...base.statutory.slice(1)]},
+      {baseUnits:'576000000001'},{grossYen:17540.1}]) {
+      expect(await handler({...card(),amount:{...base,...delta}}).web.read(caseId)).toBeNull();
+    }
+    const external=card();
+    external.candidate.money.sourceKind='external-confirmed';
+    expect(await handler(external).web.read(caseId)).toBeNull();
+    const short=card();
+    short.candidate.money.statutory[0].proposedBps=0;
+    expect(await handler(short).web.read(caseId)).toBeNull();
+  });
+  it('blocks caller-selected fields, stale materials and changed sessions including during reauthentication',async()=>{
+    const p=handler(card());
+    const receipt=(await p.web.read(caseId))!;
+    for(const field of ['password','stage','grossYen','caseId']) {
+      const form=passwordForm();form.append(field,'synthetic');
+      expect(await p.web.dispatch(receipt.pin,requestId,form)).toEqual({status:'held'});
+    }
+    expect(p.proof).not.toHaveBeenCalled();
+    p.read.mockResolvedValueOnce(card()).mockResolvedValueOnce({...card(),pin:'b'.repeat(64)});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    p.workspace.mockResolvedValueOnce({...workspace,sessionId:reviewId});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    p.permitted.mockReturnValue(false);
+    expect(await p.web.read(caseId)).toBeNull();
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+  });
+  it('exposes the signed correction to the authorized reviewer and blocks a waiting stage',async()=>{
+    const revised={...card('release'),kind:'adjustment' as const,previous:{workedSeconds:39600,grossYen:19940,changedDay:periodStart}};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({secondsDifference:-3600,yenDifference:-2400,changedDay:periodStart});
+    const p=handler({...card('issue'),progress:'waiting'});
+    const receipt=(await p.web.read(caseId))!;
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+  });
+  it('binds all corrected dates to one monthly difference, including a change during the proof',async()=>{
+    const changedDays=[periodStart,'2026-06-28','2026-06-30'];
+    const previous={workedSeconds:39600,grossYen:19940,changedDays};
+    const revised={...card(),kind:'adjustment' as const,previous};
+    const p=handler(revised);
+    const receipt=(await p.web.read(caseId))!;
+    expect(receipt.action.correction).toEqual({changedDays,secondsDifference:-3600,yenDifference:-2400});
+    expect(JSON.stringify(receipt.action)).not.toMatch(/19940|39600|reviewId|proofActionId/);
+    const single={workedSeconds:39600,grossYen:19940,changedDay:periodStart};
+    p.read.mockResolvedValueOnce({...revised,previous:single});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.proof).not.toHaveBeenCalled();
+    p.read.mockResolvedValueOnce(revised).mockResolvedValueOnce({...revised,
+      previous:{...previous,changedDays:[periodStart,'2026-06-29','2026-06-30']}});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.proof).toHaveBeenCalledOnce();
+    expect(p.apply).not.toHaveBeenCalled();
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
+    expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
+  });
+  it('keeps all multi-day dates in the same month and off the issuance and retrieval stages',async()=>{
+    const last='2026-06-30';
+    const previous={workedSeconds:36000,grossYen:17140,changedDays:[periodStart,last]};
+    const revised={...card('release'),kind:'replacement' as const,previous};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({changedDays:previous.changedDays,secondsDifference:0,yenDifference:400});
+    for(const bad of [[],[last],[last,periodStart],[last,last],[periodStart,'2026-06-31'],
+      ['2026-05-31',last],[periodStart,periodEndExclusive]]) {
+      expect(await handler({...revised,previous:{...previous,changedDays:bad}}).web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...revised,previous:{...previous,changedDay:last}}).web.read(caseId)).toBeNull();
+    for(const stage of ['issue','retrieve'] as const) {
+      expect(await handler({...card(stage),kind:'adjustment',previous}).web.read(caseId)).toBeNull();
+    }
+  });
+  it('records issuance without file disclosure or implicit retry on an interrupted transport',async()=>{
+    const p=handler(card('issue'),{status:'issued'});
+    const receipt=(await p.web.read(caseId))!;
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'issued'});
+    expect(p.proof).not.toHaveBeenCalled();
+    p.apply.mockRejectedValueOnce(new Error('private detail'));
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    expect(p.apply).toHaveBeenCalledTimes(2);
+  });
+  it('accepts a fully confirmed nonwork month after a correction and keeps independent fixed items',async()=>{
+    for(const fixed of [false,true]){
+      const current = card('release');
+      const m = money();
+      if (!fixed) m.allowances=[];
+      current.candidate={...ready(frame(),m),status:'ready'};
+      current.kind='adjustment';
+      current.previous={workedSeconds:36000,grossYen:17540,changedDay:periodStart};
+      current.amount={...current.amount,workedSeconds:0,dailySeconds:0,nightSeconds:0,overtimeNightSeconds:0,
+        baseUnits:'0',statutory:current.amount.statutory.map(()=>({requiredUnits:'0',proposedUnits:'0',creditedUnits:'0'})),
+        allowanceYen:fixed?500:0,grossYen:fixed?500:0,selected:fixed?[false,true,true]:[]};
+      expect((await handler(current).web.read(caseId))?.action.correction).toEqual({
+        changedDay:periodStart,secondsDifference:-36000,yenDifference:fixed?-17040:-17540,
+      });
+      current.candidate.frame.actualDays[0].explicitNonwork=false;
+      expect(await handler(current).web.read(caseId)).toBeNull();
+    }
+  });
+  const gross={status:'retrieved',caseId,actionPin:pin,document:{documentKind:'ordinary-calculation-nonpayment-v1',
+    recordId:reviewId,workedSeconds:36000,grossYen:17540}};
+  const summary={documentKind:'ordinary-calculation-nonpayment-v2' as const,sealVersion:1,overtimeSeconds:7200};
+  const retrieved={...gross,document:{...summary,recordId:reviewId,workedSeconds:36000,grossYen:17800}};
+  function t03():VerificationCard {
+    const base=card('retrieve');
+    const f=frame();
+    put(f,periodStart,9,36000);
+    const duty=f.actualDays[0].duties[0];
+    const start=duty.span.startSecond;
+    duty.span.endSecond=start+11*3600;
+    duty.evidence=[
+      {reference:'am',kind:'confirmed-attendance',startSecond:start,endSecond:start+5*3600},
+      {reference:'break',kind:'confirmed-break',startSecond:start+5*3600,endSecond:start+6*3600},
+      {reference:'pm',kind:'confirmed-attendance',startSecond:start+6*3600,endSecond:start+11*3600},
+    ];
+    const m=money();
+    m.statutory[0].proposedBps=2500;
+    m.allowances=[{...m.allowances[2],amountYen:'1000',creditCategory:null}];
+    m.expenses=[];
+    const statutory=[800,0,0,0].map(yen=>({
+      requiredUnits:String(yen*36_000_000),proposedUnits:String(yen*36_000_000),creditedUnits:'0',
+    }));
+    return {...base,outputSummary:summary,candidate:{...ready(f,m),status:'ready'},
+      outputPin:'a04bf6f6163ac9351b9fba9acc3b69b29f48da48bedb6255b307dc6e720b6987',
+      amount:{...base.amount,nightSeconds:0,overtimeNightSeconds:0,statutory,
+        selected:[true],allowanceYen:1000,expenseYen:0,grossYen:17800}};
+  }
+  function terminalCard(seconds: 30|60|90): VerificationCard {
+    const f=frame();
+    put(f,periodStart,9,28800+seconds);
+    const prior=t03();
+    const roundingPin='b'.repeat(64);
+    const m={...prior.candidate.money,roundingMode:'confirmed-final-yen-ceiling' as const,roundingPin};
+    const premium=String(seconds*1600*2500);
+    const {grossUnits,grossYen}={
+      30:{grossUnits:'497400000000',grossYen:13817},
+      60:{grossUnits:'498000000000',grossYen:13834},
+      90:{grossUnits:'498600000000',grossYen:13850},
+    }[seconds];
+    const statutory=[{requiredUnits:premium,proposedUnits:premium,creditedUnits:'0'},...prior.amount.statutory.slice(1)];
+    return {...card(),outputSummary:{...summary,overtimeSeconds:seconds},candidate:{...ready(f,m),status:'ready'},
+      amount:{...prior.amount,version:'ordinary-final-ceiling-v1',workedSeconds:28800+seconds,dailySeconds:seconds,
+        baseUnits:String((28800+seconds)*1600*10000),statutory,grossUnits,grossYen,roundingPin}};
+  }
+  it('binds a terminal amount to its raw units, policy, template and independent calculation',async()=>{
+    const native=terminalCard(30);
+    const p=handler(native);
+    const before=(await p.web.read(caseId))!;
+    expect(before.view).toMatchObject({proposedGross:amount('41450','3'),finalGrossYen:13817});
+    expect(JSON.stringify(before)).not.toContain('b'.repeat(64));
+    const old=native.amount;
+    if(old.version!=='ordinary-final-ceiling-v1')throw new Error('Missing policy');
+    for(const patch of [{grossUnits:'497400000001'},{grossYen:13816},{grossYen:13818},
+      {roundingPin:'a'.repeat(64)},{version:'ordinary-second-bps-v1'}] as const) {
+      p.read.mockResolvedValue({...native,amount:{...old,...patch}});
+      expect(await p.web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...native,outputSummary:undefined}).web.read(caseId)).toBeNull();
+    p.read.mockResolvedValue({...native,amount:{...old,roundingPin:pin},
+      candidate:{...native.candidate,money:{...native.candidate.money,roundingPin:pin}}});
+    expect(await p.web.dispatch(before.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+  });
+  it('issues only the checked whole yen and subtracts the previous final amount without rounding the delta',async()=>{
+    const current=terminalCard(30);
+    const row=['ordinary-calculation-nonpayment-v2',reviewId,1,28830,30,13817].join(',');
+    const issued={...current,stage:'retrieve' as const,proofActionId:null,reviewId:null,canReauthenticateWithPassword:false,
+      outputPin:createHash('sha256').update(row).digest('hex')};
+    const doc={...retrieved,document:{...retrieved.document,workedSeconds:28830,overtimeSeconds:30,grossYen:13817}};
+    const p=handler(issued,doc);
+    const before=(await p.web.read(caseId))!;
+    const result=await p.web.dispatch(before.pin,requestId,new FormData());
+    expect(result).toMatchObject({status:'download',csv:expect.stringContaining(row)});
+    expect(verificationCsv(issued,{...doc,document:{...doc.document,grossYen:13818}})).toBeNull();
+    const prev=terminalCard(60);
+    const adjusted={...terminalCard(90),kind:'adjustment' as const,outputSummary:undefined,
+      previous:{workedSeconds:prev.amount.workedSeconds,grossYen:prev.amount.grossYen,changedDay:periodStart}};
+    expect((await handler(adjusted).web.read(caseId))?.action.correction)
+      .toEqual({changedDay:periodStart,secondsDifference:30,yenDifference:16});
+  });
+  it('T48 reconciles T03 against the protected v2 RPC, web receipt and exact CSV without releasing an ID on read',async()=>{
+    for(const kind of ['initial','replacement'] as const) {
+      const p=handler({...t03(),kind},retrieved);
+      const before=(await p.web.read(caseId))!;
+      expect(before.action.outputSummary).toEqual(summary);
+      expect(before.view.proposedGross).toEqual(amount('17800'));
+      expect(JSON.stringify(before.action)).not.toContain(reviewId);
+      expect(await p.web.dispatch(before.pin,requestId,new FormData())).toEqual({
+        status:'download',receipt:{...summary,recordId:reviewId},
+        csv:'document_kind,record_id,seal_version,worked_seconds,overtime_seconds,gross_yen\r\n'
+          +'ordinary-calculation-nonpayment-v2,'+reviewId+',1,36000,7200,17800\r\n',
+      });
+    }
+  });
+  it('exports the daily and additional weekly total once even when both contribute to a month above 60 hours',async()=>{
+    const current=t03();
+    const f=frame();
+    for(const i of [1,2,3,4,5,8,9,10,11,12])put(f,'2026-06-'+String(i).padStart(2,'0'),7,14*3600);
+    put(f,'2026-06-06',9,8*3600);
+    put(f,'2026-06-15',9,10*3600);
+    current.candidate.frame=f;
+    const statutory=[24000,8000,0,0].map(yen=>({
+      requiredUnits:String(yen*36_000_000),proposedUnits:String(yen*36_000_000),creditedUnits:'0',
+    }));
+    // 62 daily + 8 additional weekly = 70 h. The 10 h over 60 h are already counted.
+    current.amount={...current.amount,statutory,workedSeconds:568800,dailySeconds:223200,
+      additionalWeeklySeconds:28800,over60Seconds:36000,baseUnits:'9100800000000',grossYen:285800};
+    current.outputSummary={...summary,overtimeSeconds:252000};
+    const row=[summary.documentKind,reviewId,1,568800,252000,285800].join(',');
+    current.outputPin=createHash('sha256').update(row).digest('hex');
+    const p=handler(current,{...retrieved,document:{...retrieved.document,
+      workedSeconds:568800,overtimeSeconds:252000,grossYen:285800}});
+    const before=(await p.web.read(caseId))!;
+    expect(before.action.outputSummary?.overtimeSeconds).toBe(252000);
+    expect(await p.web.dispatch(before.pin,requestId,new FormData())).toMatchObject({
+      status:'download',receipt:{overtimeSeconds:252000},csv:expect.stringContaining(row+'\r\n'),
+    });
+  });
+  it('rejects another template, seal, final record, duration or amount and rechecks the v2 card after acquisition',async()=>{
+    const issued=t03();
+    for(const change of [{sealVersion:2},{overtimeSeconds:14400},{documentKind:'ordinary-calculation-nonpayment-v1'},
+      {recordId:reviewId},{label:'=x'}]) {
+      const bad=handler(issued);
+      bad.read.mockResolvedValue({...issued,outputSummary:{...summary,...change}});
+      expect(await bad.web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...issued,kind:'adjustment'}).web.read(caseId)).toBeNull();
+    for(const change of [{recordId:requestId},{sealVersion:2},{workedSeconds:35999},{overtimeSeconds:14400},
+      {grossYen:17799},{documentKind:'ordinary-calculation-nonpayment-v1'},{label:'=x'}]) {
+      expect(verificationCsv(issued,{...retrieved,document:{...retrieved.document,...change}})).toBeNull();
+    }
+    expect(verificationCsv({...issued,outputSummary:undefined},retrieved)).toBeNull();
+    expect(verificationCsv({...card('retrieve'),outputSummary:summary},gross)).toBeNull();
+    const p=handler(issued,retrieved);
+    const before=(await p.web.read(caseId))!;
+    const form=new FormData();form.set('template',summary.documentKind);
+    expect(await p.web.dispatch(before.pin,requestId,form)).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+    p.read.mockResolvedValueOnce(issued).mockResolvedValueOnce({...issued,outputSummary:undefined});
+    expect(await p.web.dispatch(before.pin,requestId,new FormData())).toEqual({status:'unknown'});
+  });
+  it('requires live retrieval permission after dispatch and matches the exact case, action, template and amount',async()=>{
+    const p=handler(card('retrieve'),gross);
+    const receipt=(await p.web.read(caseId))!;
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'download',
+      csv:'document_kind,record_id,worked_seconds,gross_yen\r\nordinary-calculation-nonpayment-v1,'+reviewId+',36000,17540\r\n'});
+    p.read.mockResolvedValueOnce(card('retrieve')).mockResolvedValueOnce({status:'denied'});
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    p.read.mockResolvedValueOnce(card('retrieve')).mockResolvedValueOnce({...card('retrieve'),outputPin:pin});
+    expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'unknown'});
+    expect(await handler({...card('retrieve'),outputPin:null}).web.read(caseId)).toBeNull();
+    expect(await handler({...card('issue'),outputPin:pin}).web.read(caseId)).toBeNull();
+    for(const invalid of [{...gross,caseId:actionId},{...gross,actionPin:'b'.repeat(64)},
+      {...gross,document:{...gross.document,recordId:requestId}},
+      {...gross,document:{...gross.document,grossYen:17541}},{...gross,document:{...gross.document,label:'=x'}}]) {
+      expect(verificationCsv(card('retrieve'),invalid)).toBeNull();
+    }
+  });
+  it('keeps the second adjustment relative to the immediately preceding final record on review and download',async()=>{
+    // Synthetic gross records G0=13,540, G1=19,540, G2=17,540.
+    // The first adjustment was +6,000. Only G2-G1 belongs in the new output.
+    const pending=handler({...card(),kind:'adjustment',
+      previous:{workedSeconds:39600,grossYen:19540,changedDay:periodStart}});
+    expect((await pending.web.read(caseId))?.action.correction).toEqual({
+      changedDay:periodStart,secondsDifference:-3600,yenDifference:-2000,
+    });
+    const document={documentKind:'ordinary-adjustment-nonpayment-v1',priorRecordId:reviewId,revisedRecordId:requestId,
+      workedSecondsDifference:-3600,grossYenDifference:-2000};
+    const row=[document.documentKind,reviewId,requestId,-3600,-2000].join(',');
+    const current={...card('retrieve'),kind:'adjustment' as const,outputPin:createHash('sha256').update(row).digest('hex')};
+    const p=handler(current,{...gross,document});
+    const before=(await p.web.read(caseId))!;
+    expect(before.action.correction).toBeNull();
+    expect(await p.web.dispatch(before.pin,requestId,new FormData())).toEqual({status:'download',
+      csv:'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'+row+'\r\n'});
+    for(const change of [{priorRecordId:actionId},{workedSecondsDifference:7200,grossYenDifference:4000},
+      {grossYenDifference:11540},{grossYen:17540}]) {
+      expect(verificationCsv(current,{...gross,document:{...document,...change}})).toBeNull();
+    }
+  });
+  it('an issued predecessor permits only signed adjustment rows, including proved zero',()=>{
+    const revised={...card('retrieve'),kind:'adjustment' as const};
+    expect(verificationCsv(revised,gross)).toBeNull();
+    for(const delta of [-1,0,1]){
+      const document={documentKind:'ordinary-adjustment-nonpayment-v1', priorRecordId:reviewId, revisedRecordId:requestId,
+        workedSecondsDifference:delta*3600,grossYenDifference:delta*2000};
+      const row=[document.documentKind,reviewId,requestId,delta*3600,delta*2000].join(',');
+      const outputPin=createHash('sha256').update(row).digest('hex');
+      const bound={...revised,outputPin};
+      if(delta===-1)expect(outputPin).toBe('a1f0f4dfac5919589bff6c08bb362bb0544b44411b4ed0d587f70c075af651c4');
+      expect(verificationCsv(bound,{...gross,document})).toBe(
+        'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'
+        +row+'\r\n');
+      expect(verificationCsv(card('retrieve'),{...gross,document})).toBeNull();
+      expect(verificationCsv(revised,{...gross,document})).toBeNull();
+      for(const change of [{revisedRecordId:reviewId},{priorRecordId:actionId},{revisedRecordId:actionId},
+        {workedSecondsDifference:delta*3600+1},{grossYenDifference:delta*2000+1}]) {
+        expect(verificationCsv(bound,{...gross,document:{...document,...change}})).toBeNull();
+      }
+    }
   });
 });

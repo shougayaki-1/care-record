@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ user: vi.fn(), permission: vi.fn(), org: vi.fn
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: mocks.user, assertRecordPermission: mocks.permission, assertOrgPermission: mocks.org, assertOrgRole: mocks.org, createSessionClient: async () => ({ rpc: mocks.rpc, from: mocks.from }) }));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: mocks.audit }));
 vi.mock('@/utils/log', () => ({ logError: vi.fn(), serializeError: (error: unknown) => error }));
-import { discardReportAutosave, getMyReportHistory, saveReport, softDeleteReports, transitionReports, uploadReportImage } from './reports';
+import { discardReportAutosave, getMyReportHistory, loadReportAutosave, saveReport, saveReportAutosave, softDeleteReports, transitionReports, uploadReportImage } from './reports';
 const receipt = {
   recordId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   revisionId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -107,6 +107,17 @@ describe('versioned report result boundary', () => {
     await expect(saveReport(input)).resolves.toMatchObject({ ok: false, error: { code: 'SESSION_EXPIRED' } });
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.from).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['save', () => saveReportAutosave({ organizationId: 'org', clientId: 'client', draftKey: input.idempotencyKey, autosaveRevision: 2, payload: {} })],
+    ['load', () => loadReportAutosave('org', input.idempotencyKey)],
+    ['discard', () => discardReportAutosave('org', input.idempotencyKey)],
+  ] as const)('returns a safe refusal if the session expires before the draft %s RPC', async (_, act) => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'permission_denied', details: 'private detail' } });
+    const result = await act();
+    expect(result).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    expect(JSON.stringify(result)).not.toContain('private detail');
+    expect(mocks.rpc).toHaveBeenCalledOnce();
   });
   it.each(['transition', 'deletion'])('does not report success or a success audit after a %s RPC failure', async mode => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: '42P01', message: 'private_table 権限 column' } });

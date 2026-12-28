@@ -51,4 +51,17 @@ describe('monetary evidence Web entry points (synthetic SSR)',()=>{
     await expect(Detail({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
     expect(fake.submit).not.toHaveBeenCalled();
   });
+  it('the reference policy remains visible on external contracts without applying it to external amounts',async()=>{
+    fake.load.mockResolvedValue({view:{...view,roundingMode:'confirmed-final-yen-ceiling'},pin:{privateRef:'hidden'}});
+    const html=render(await Detail({params:Promise.resolve({caseId})}));
+    expect(html).toContain('内部算定の検証で不足額がない場合');
+    expect(html).toContain('月の総支給額（経費を除く）の1円未満の端数を最後に1回だけ切り上げます');
+    expect(html).toContain('外部算定額や実際の支払いには適用しません');
+    expect(html).not.toContain('confirmed-final-yen-ceiling');
+    expect(html).not.toContain('適用は保留');
+    fake.load.mockResolvedValue({view:{...view,roundingMode:'documented-final-held'},pin:null});
+    const held=render(await Detail({params:Promise.resolve({caseId})}));
+    expect(held).toContain('丸めの適用は保留');
+    expect(held).not.toContain('切り上げます');
+  });
 });

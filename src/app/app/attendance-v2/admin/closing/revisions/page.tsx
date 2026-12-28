@@ -34,7 +34,7 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
   const returnQuery = '?month=' + selected + (cursor?.success ? '&after=' + encodeURIComponent(cursor.data) : '');
   return <PageLayout><InnerPageHeader title="勤怠の締め解除・締め直し" titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
-      <Typography>締めた月の勤務1日分が訂正承認された場合に使います。複数日の訂正や未確認の日がある月はここから締め直せません。給与・請求の締めは変更しません。</Typography>
+      <Typography>締めた月の訂正が承認されたら、職員ごとにすべての訂正日を確認して勤怠の締めを解除します。未確認の日がある月は締め直せません。給与・請求の締めは変更しません。</Typography>
       <AppButton href={discoveryPath} variant="outlined">担当がある月を探す</AppButton>
       <RevisionQueue key={randomUUID()} selected={selected} latest={fallback}
         items={queue?.cases.map(c => {

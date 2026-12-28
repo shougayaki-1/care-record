@@ -1,6 +1,10 @@
 import {describe,expect,it,vi} from 'vitest';
 import {visitDutyWeb,type VisitDutyPorts} from './visitDutyWeb';
+import {readVisitReviewAdmission} from './visitDutyPorts';
+import {pinWorkspace} from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
 import {visitDutySourceCovered,visitDutySubmitCommand,parseVisitDutyClock,formatVisitDutyClock} from './visitDutyContract';
+const rpc=vi.hoisted(()=>vi.fn());
+vi.mock('@/utils/supabase/auth',()=>({createSessionClient:async()=>({rpc})}));
 const id=(n:number)=>`a0000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const w={organizationId:id(1),actorId:id(2),sessionId:id(3)};
 const date='2026-06-10',sourcePin='a'.repeat(64);
@@ -13,7 +17,7 @@ const declaration={kind:'work',intervals,complete:true} as const;
 const curr={id:id(4),revision:1,...declaration,status:'pending',sourcePin,eligibleForConfirmation:true,reviewReason:null};
 const own={status:'ready',workDate:date,modeVersion:1,viewGrant:2,submitGrant:3,source:src,current:null,previousConfirmed:null};
 const task={workerLabel:'合成職員',grantVersion:4,modeVersion:1,source:src,current:curr};
-const admin={status:'ready',workDate:date,tasks:[task]};
+const admin={status:'ready',workDate:date,tasks:[task],next:null};
 function create(){
  let enabled=true;
  const p={
@@ -27,6 +31,59 @@ function create(){
 }
 const cmd={requestId:id(9),...declaration};
 describe('visit duty explicit classification and current native admission',()=>{
+ it('exposes only the date of a stable actionable independent review to a closing ticket',async()=>{
+  vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','true');
+  try{
+   const expected=pinWorkspace(w),workspace=async()=>w;
+   // A single remaining declaration is discoverable directly by day even
+   // if it is the reviewer's 41st assignment. Never expose its label here.
+   rpc.mockResolvedValue({data:{...admin,tasks:[{...task,grantVersion:41,current:{...curr,id:id(41)}}]}});
+   expect(await readVisitReviewAdmission(date,expected,workspace)).toBe(date);
+   expect(rpc.mock.calls).toEqual(Array(2).fill(['read_attendance_v2_visit_duty_review_page',{
+    p_organization_id:w.organizationId,p_work_date:date,
+   }]));
+   expect(await readVisitReviewAdmission(date,'another-session',workspace)).toBeUndefined();
+   rpc.mockResolvedValueOnce({data:admin}).mockResolvedValueOnce({data:{status:'denied'}});
+   expect(await readVisitReviewAdmission(date,expected,workspace)).toBeUndefined();
+   rpc.mockResolvedValue({data:{...admin,tasks:[{...task,current:{...curr,status:'confirmed',eligibleForConfirmation:false}}]}});
+   expect(await readVisitReviewAdmission(date,expected,workspace)).toBeUndefined();
+   rpc.mockClear();
+   expect(await readVisitReviewAdmission(date,expected,async()=>null)).toBeUndefined();
+   expect(rpc).not.toHaveBeenCalled();
+  }finally{vi.unstubAllEnvs();rpc.mockReset();}
+ });
+ it('rejects malformed, legacy, repeated or incomplete pages instead of implying completion',async()=>{
+  const {p,web}=create(),after='b'.repeat(64);
+  for(const invalid of [null,'',after.toUpperCase(),[after],after+'0']){
+   expect(await web.readAdmin(date,invalid)).toBeNull();
+  }
+  expect(await web.readAdmin(undefined,after)).toBeNull();
+  expect(p.readAdmin).not.toHaveBeenCalled();expect(p.navigation).not.toHaveBeenCalled();
+  const tasks=Array.from({length:20},(_,i)=>({...task,grantVersion:i+10,current:{...curr,id:id(10+i)}}));
+  for(const invalid of [
+   {...admin,next:undefined},{...admin,next:after},{...admin,tasks,next:after},{...admin,tasks,next:'short'},
+   {...admin,tasks:[...tasks,task]}, {...admin,tasks:[task,{...task,grantVersion:6}]},
+   {...admin,tasks:[task,{...task,current:{...curr,id:id(8)}}]}, {...admin,total:41},
+   {status:'held'},
+  ]){
+   p.readAdmin.mockResolvedValue(invalid);expect(await web.readAdmin(date,after)).toBeNull();
+  }
+  p.readAdmin.mockResolvedValueOnce({...admin,tasks,next:'c'.repeat(64)}).mockResolvedValueOnce({...admin,tasks});
+  expect(await web.readAdmin(date,after)).toBeNull();
+ });
+ it('stops a continued review on grant or source drift, expired position or revocation during readback',async()=>{
+  const {p,web}=create(),after='b'.repeat(64);
+  const pin=(await web.readAdmin(date,after))?.tasks[0].pin;if(!pin)throw Error('fixture');
+  const confirm={requestId:id(9),outcome:'confirmed',reason:null};
+  for(const changed of [{...task,grantVersion:8},{...task,source:{...src,revisionPin:'d'.repeat(64)}}]){
+   p.readAdmin.mockResolvedValue({...admin,tasks:[changed]});expect(await web.review(pin,confirm)).toBe('changed');
+  }
+  p.readAdmin.mockResolvedValueOnce(admin).mockResolvedValue({status:'denied'});
+  expect(await web.review(pin,confirm)).toBe('denied');
+  expect(await web.review(pin,confirm)).toBe('denied');
+  expect(p.review).not.toHaveBeenCalled();
+  expect(p.readAdmin).toHaveBeenLastCalledWith({organizationId:w.organizationId,workDate:date,after});
+ });
  it('OFF avoids all scope/data reads; invalid dates not admitted',async()=>{
   const x=create();x.off();expect(await x.web.readOwn()).toBeNull();expect(await x.web.readAdmin()).toBeNull();expect(await x.web.readNavigation()).toBeNull();
   expect(x.p.workspace).not.toHaveBeenCalled();const y=create();expect(await y.web.readOwn('invalid')).toBeNull();expect(y.p.readOwn).not.toHaveBeenCalled();
@@ -76,6 +133,15 @@ describe('visit duty explicit classification and current native admission',()=>{
   expect(JSON.stringify(v?.view)).not.toContain(sourcePin);expect(x.p.readOwn).toHaveBeenCalledTimes(2);
   const y=create();y.p.navigation.mockImplementationOnce(async()=>{y.p.workspace.mockResolvedValue({...w,actorId:id(8)});return {status:'ready',ownDate:date,adminDate:null};});
   expect(await y.web.readOwn()).toBeNull();expect(y.p.readOwn).not.toHaveBeenCalled();
+ });
+ it('a sealed month can keep the pending visit visible while withholding a second submission',async()=>{
+  const x=create(),v=await x.web.readOwn(date);if(!v?.pin)throw Error('fixture');
+  x.p.readOwn.mockResolvedValue({...own,current:curr,heldForReseal:true,submitGrant:null});
+  expect(await x.web.readOwn(date)).toMatchObject({view:{heldForReseal:true,canSubmit:false,current:{status:'pending'}},pin:null});
+  expect(await x.web.submit(v.pin,cmd)).toBe('changed');
+  x.p.readOwn.mockResolvedValue({...own,heldForReseal:true});
+  expect(await x.web.readOwn(date)).toBeNull();
+  expect(x.p.submit).not.toHaveBeenCalled();
  });
  it('initial submit pins native current reference, no raw source IDs in client input, once',async()=>{
   const x=create(),v=await x.web.readOwn(date);if(!v?.pin)throw Error('fixture');
@@ -132,8 +198,8 @@ describe('visit duty explicit classification and current native admission',()=>{
 
 it('revalidates each daily review pin independently after prior success and a concurrent change',async()=>{
  const x=create();
- const second={...task,workerLabel:'合成職員二',current:{...curr,id:id(5)}};
- const third={...task,workerLabel:'合成職員三',current:{...curr,id:id(6)}};
+ const second={...task,grantVersion:5,workerLabel:'合成職員二',current:{...curr,id:id(5)}};
+ const third={...task,grantVersion:6,workerLabel:'合成職員三',current:{...curr,id:id(6)}};
  x.p.readAdmin.mockResolvedValue({...admin,tasks:[task,second,third]});
  const admitted=await x.web.readAdmin(date);
  if(!admitted)throw Error('fixture');
@@ -143,7 +209,7 @@ it('revalidates each daily review pin independently after prior success and a co
   return x.web.review(pin,{requestId:id(10+index),outcome:'confirmed',reason:null});
  };
  expect(await confirm(0)).toBe('confirmed');
- x.p.readAdmin.mockResolvedValue({...admin,tasks:[{...second,grantVersion:5},third]});
+ x.p.readAdmin.mockResolvedValue({...admin,tasks:[{...second,grantVersion:7},third]});
  expect(await confirm(1)).toBe('changed');
  expect(x.p.review).toHaveBeenCalledTimes(1);
  x.p.review.mockResolvedValue({status:'confirmed',workDate:date,id:id(6)});

@@ -1,8 +1,16 @@
+import { createHash } from 'node:crypto';
 import { AppButton,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
+import { finalYenCeilingDescription } from '@/features/attendance-v2/payroll-policy/amountRounding';
 import type { OrdinaryPayrollCandidateView } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
 
 export const ORDINARY_PAYROLL_CANDIDATE_PATH='/app/attendance-v2/admin/ordinary-payroll-candidate';
+// A visual reference for matching a case across the authorized list and
+// the confirmation form. It is never a selector or authorization proof.
+export function payrollCaseReference(caseId:string) {
+ const hash=createHash('sha256').update('attendance-v2/payroll-case/'+caseId).digest('hex').toUpperCase();
+ return [hash.slice(0,4),hash.slice(4,8),hash.slice(8,12)].join('-');
+}
 type Card=Readonly<{caseId:string;workerLabel:string;periodStart:string;periodEndExclusive:string}>;
 type Candidate=Exclude<OrdinaryPayrollCandidateView,{status:'held'}>;
 type Held=Extract<OrdinaryPayrollCandidateView,{status:'held'}>;
@@ -53,7 +61,9 @@ function Pair({label,amount}:Readonly<{label:string;amount:ExactYen}>){
  return <><Typography component="dt" color="text.secondary" variant="body2">{label}</Typography><Typography component="dd" sx={{m:0,overflowWrap:'anywhere'}}><Money amount={amount}/></Typography></>;
 }
 const definitionGrid={m:0,display:'grid',gridTemplateColumns:{xs:'1fr',sm:'auto minmax(0,1fr)'},columnGap:2,rowGap:0.75};
-export function OrdinaryPayrollCandidateList({cases}:Readonly<{cases:readonly Card[]}>){
+export function OrdinaryPayrollCandidateList({cases,previousCaseId,nextCaseId}:Readonly<{
+ cases:readonly Card[];previousCaseId?:string|null;nextCaseId?:string|null;
+}>){
  return <PageLayout><PageBody maxWidth={860}>
   <PageHeader title="通常勤務の支給額候補" description="現在の専用閲覧権限で確認できる給与契約の支給額候補を開きます。"/>
   <Stack spacing={2}>
@@ -61,9 +71,15 @@ export function OrdinaryPayrollCandidateList({cases}:Readonly<{cases:readonly Ca
    {!cases.length?<Alert severity="info">表示できる対象はありません。未算定を0円とはみなしません。</Alert>:cases.map(c=>
     <PageSection component="section" key={c.caseId}><Stack spacing={1}>
      <Typography component="h2" variant="subtitle1">{c.workerLabel}</Typography>
+     <Typography variant="body2">対象の照合番号 {payrollCaseReference(c.caseId)}</Typography>
      <Period from={c.periodStart} until={c.periodEndExclusive}/>
      <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+c.caseId}>支給額候補と根拠を確認する</AppButton>
     </Stack></PageSection>)}
+   {(previousCaseId||nextCaseId)&&<Stack component="nav" aria-label="担当一覧のページ移動" spacing={1}>
+    {previousCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'?before='+previousCaseId} variant="outlined">前の担当案件</AppButton>}
+    {nextCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'?after='+nextCaseId} variant="outlined">次の担当案件</AppButton>}
+    {previousCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="text">担当一覧の先頭へ戻る</AppButton>}
+   </Stack>}
    <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
@@ -72,7 +88,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
  const external=view.status==='internal-comparison';
  return <>
   {external?<Alert severity="warning" role="status">正式な算定元は外部確認済みです。この画面の金額は内部候補との比較用であり、外部結果の金額や正式な採用・支払を示しません。</Alert>:
-   <Alert severity="info">正式な算定元に内部算定を選択した給与契約の候補です。給与結果の独立確定・支払は行っていません。</Alert>}
+   <Alert severity="info">正式な算定元に内部算定を選択した給与契約の候補です。この候補を直接、給与の確定や支払には使用できません。</Alert>}
   <Typography color="text.secondary" variant="body2">締めの実働出典：{view.sourceFamily==='visit-included'?'訪問日の確定を含む締め':'確認済み手入力の締め'}</Typography>
   {view.reviewState==='shortfall-held'&&<Alert severity="warning" role="status">対応範囲に法定必要額に対する不足候補があり、給与確定に進めません。候補金額を給与額として採用しません。</Alert>}
   {view.reviewState==='no-shortfall-in-supported-scope'&&!external&&<Alert severity="info" role="status">現在の対応範囲では不足候補がありません。すべての法的要件や給与の確定を保証する表示ではありません。</Alert>}
@@ -128,24 +144,43 @@ function Calculated({view}:Readonly<{view:Candidate}>){
     <Pair label="設定に基づく割増候補の合計" amount={view.totalProposedStatutory}/>
     <Pair label="採用候補の独自手当合計" amount={view.selectedAllowanceTotal}/>
     <Pair label="賃金の控除前総支給候補（経費を除く）" amount={view.proposedGross}/>
+    {view.status==='candidate'&&view.finalGrossYen!==undefined&&
+     <TextPair label="確認済み規程を適用した検証額" value={`${groupInteger(String(view.finalGrossYen))} 円`}/>}
    </Box>
    {view.expenses.length?view.expenses.map((line,i)=><Box component="dl" key={i} sx={definitionGrid}><Pair label={line.label} amount={line.amount}/></Box>):
     <Typography variant="body2">この対応範囲に別扱いの経費候補はありません。</Typography>}
    <Box component="dl" sx={definitionGrid}><Pair label="別扱いの経費候補合計" amount={view.expenseTotal}/></Box>
-   <Alert severity="info">端数を丸めず、供給された原精度で表示しています。賃金候補に経費を混ぜず、税・社会保険・控除・支払状況を推測しません。</Alert>
+   <Alert severity="info">{view.status==='candidate'&&view.finalGrossYen!==undefined
+    ? finalYenCeilingDescription
+    : '端数を丸めず、供給された原精度で表示しています。賃金候補に経費を混ぜず、税・社会保険・控除・支払状況を推測しません。'}</Alert>
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref}:Readonly<{view:OrdinaryPayrollCandidateView;allocationValuesHref?:string}>){
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verification,reference}:Readonly<{
+ view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;verification?:React.ReactNode;reference?:string;
+}>){
+ // Check only the supplied gross. An individual line may be fractional
+ // even when the exact sum is whole. No conversion to floating point.
+ const fractionalGross=view.status==='candidate'&&view.finalGrossYen===undefined&&view.proposedGross.denominator!=='1'
+   &&BigInt(view.proposedGross.numeratorYen)%BigInt(view.proposedGross.denominator)!==BigInt(0);
+ const procedure=view.status==='candidate'&&view.reviewState==='no-shortfall-in-supported-scope'&&!fractionalGross
+   ? verification : null;
  return <PageLayout><PageBody maxWidth={860}>
-  <PageHeader title="通常勤務の支給額候補の根拠" description="単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。"/>
+  <PageHeader title="通常勤務の支給額候補の根拠" description={procedure
+   ? '単一時給、確認済みの契約・支給項目と実働を照合し、ページ下部で担当の検証手続きを確認できます。'
+   : '単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。'}/>
   <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
+   {reference&&<Typography variant="body2">対象の照合番号 {reference}</Typography>}
    {view.status==='held'?<PageSection component="section"><Stack spacing={1}>
     <Typography component="h2" variant="h6">支給額算定を保留しています</Typography>
     <Alert severity="warning" role="status">{heldReasons[view.reason]}未算定の金額を0円として表示しません。</Alert>
     <Typography color="text.secondary" variant="body2">担当の根拠を確認してから、現在の候補を読み直してください。</Typography>
    </Stack></PageSection>:<Calculated view={view}/>}
+   {fractionalGross&&<Alert severity="warning" role="status">
+    総支給候補に1円未満の端数が残っています。原値を丸めずに表示し、整数円が必要な検証用の確定とCSV出力を保留します。
+   </Alert>}
    {allocationValuesHref&&<AppButton href={allocationValuesHref} variant="outlined">確認済み変動項目の個別候補（総額に合算しない）</AppButton>}
+   {procedure}
    <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined">担当一覧へ戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;

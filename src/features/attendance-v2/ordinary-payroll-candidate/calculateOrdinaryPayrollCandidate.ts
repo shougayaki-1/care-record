@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   calculateOrdinaryCandidate, type OrdinaryCalculationFrame,
 } from '../ordinary-calculation/calculateOrdinaryCandidate';
+import { confirmedFinalYenCeiling, priorAmountModes } from '../payroll-policy/amountRounding';
 
 export const payrollCategories = ['ordinary-overtime', 'over60', 'holiday', 'night'] as const;
 type Category = typeof payrollCategories[number];
@@ -18,11 +19,10 @@ const wholeYen = z.string().regex(/^(?:0|[1-9][0-9]{0,7}|100000000)$/u).refine(s
 const hourlyYen = z.string().regex(/^(?:[1-9][0-9]{0,5}|1000000)$/u).refine(s => !/\s/u.test(s));
 const label = z.string().min(1).max(120).refine(s => s === s.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s));
 const limitBps = z.number().int().min(0).max(100000);
-export const ordinaryPayrollMoneySchema = z.strictObject({
+const moneyFields = {
   sourceKind: z.enum(['internal', 'external-confirmed']),
   sourceFamily: z.enum(['legacy-manual', 'visit-included']),
   hourlyYen,
-  roundingMode: z.enum(['none', 'documented-final-held']),
   statutory: z.array(z.strictObject({
     category, requiredBps: limitBps, proposedBps: limitBps,
   })).length(4),
@@ -32,7 +32,14 @@ export const ordinaryPayrollMoneySchema = z.strictObject({
     stackingGroup: z.string().regex(/^[a-f0-9]{64}$/u).length(64).nullable(),
   })).max(99),
   expenses: z.array(z.strictObject({ label, amountYen: wholeYen })).max(99),
-}).refine(m => m.statutory.every((line, i) => line.category === payrollCategories[i])
+};
+export const ordinaryPayrollMoneySchema = z.discriminatedUnion('roundingMode', [
+  z.strictObject({ ...moneyFields, roundingMode: z.enum(priorAmountModes) }),
+  z.strictObject({
+    ...moneyFields, roundingMode: z.literal(confirmedFinalYenCeiling),
+    roundingPin: z.string().length(64).regex(/^[a-f0-9]{64}$/u),
+  }),
+]).refine(m => m.statutory.every((line, i) => line.category === payrollCategories[i])
   && m.allowances.length + m.expenses.length <= 99);
 export type OrdinaryPayrollMoney = z.infer<typeof ordinaryPayrollMoneySchema>;
 export type OrdinaryPayrollCandidateHeldReason =
@@ -60,7 +67,7 @@ type MonetaryView = Readonly<{
 export type OrdinaryPayrollCandidateView = Period & (
   | Readonly<{ status: 'held'; reason: OrdinaryPayrollCandidateHeldReason }>
   | (MonetaryView & (
-    | Readonly<{ status: 'candidate'; sourceKind: 'internal';
+    | Readonly<{ status: 'candidate'; sourceKind: 'internal'; finalGrossYen?: number;
       reviewState: 'shortfall-held' | 'no-shortfall-in-supported-scope' }>
     | Readonly<{ status: 'internal-comparison'; sourceKind: 'external-confirmed';
       reviewState: 'internal-comparison-only' | 'shortfall-held' }>
@@ -94,7 +101,8 @@ export function calculateOrdinaryPayrollCandidate(
   const input = ordinaryPayrollMoneySchema.safeParse(provided);
   if (!input.success) return hold('value');
   const m = input.data;
-  if (m.roundingMode !== 'none') return hold('rounding');
+  if (m.roundingMode === 'documented-final-held'
+    || (m.roundingMode === confirmedFinalYenCeiling && m.sourceKind !== 'internal')) return hold('rounding');
   const time = calculateOrdinaryCandidate(frame);
   if (time.status === 'held') {
     if (time.reason === 'boundary' || time.reason === 'period') return hold('boundary');
@@ -170,6 +178,7 @@ export function calculateOrdinaryPayrollCandidate(
   }
 
   const allowanceSum = m.allowances.reduce((sum, v, i) => selected[i] ? sum + amount(v.amountYen) : sum, ZERO);
+  const grossUnits = baseUnits + proposedSum + allowanceSum;
   const funds: MonetaryView = {
     formalPayroll: false, sourceFamily: m.sourceFamily, hourlyYen: m.hourlyYen, workedSeconds: worked,
     base: exact(baseUnits), statutory, overtimeNightSeconds: time.overtimeNight.seconds,
@@ -181,13 +190,19 @@ export function calculateOrdinaryPayrollCandidate(
     expenses: m.expenses.map(v => ({ label: v.label, amount: exact(amount(v.amountYen)) })),
     totalStatutoryRequired: exact(requiredSum), totalShortfall: exact(shortfallSum),
     totalProposedStatutory: exact(proposedSum), selectedAllowanceTotal: exact(allowanceSum),
-    proposedGross: exact(baseUnits + proposedSum + allowanceSum),
+    proposedGross: exact(grossUnits),
     expenseTotal: exact(m.expenses.reduce((sum, v) => sum + amount(v.amountYen), ZERO)),
   };
   if (m.sourceKind === 'external-confirmed') return {
     ...period, ...funds, sourceKind: m.sourceKind, status: 'internal-comparison',
     reviewState: shortfallSum > ZERO ? 'shortfall-held' : 'internal-comparison-only',
   };
-  return { ...period, ...funds, sourceKind: m.sourceKind, status: 'candidate',
-    reviewState: shortfallSum > ZERO ? 'shortfall-held' : 'no-shortfall-in-supported-scope' };
+  const candidate = { ...period, ...funds, sourceKind: m.sourceKind, status: 'candidate',
+    reviewState: shortfallSum > ZERO ? 'shortfall-held' : 'no-shortfall-in-supported-scope' } as const;
+  if (shortfallSum > ZERO || m.roundingMode !== confirmedFinalYenCeiling) return candidate;
+  // All inputs are nonnegative. Never round individual days, components,
+  // expenses or the shortfall. Keep the exact proposal alongside the result.
+  const finalYen = (grossUnits + UNITS_PER_YEN - BigInt(1)) / UNITS_PER_YEN;
+  if (finalYen > BigInt(Number.MAX_SAFE_INTEGER)) return hold('rounding');
+  return { ...candidate, finalGrossYen: Number(finalYen) };
 }

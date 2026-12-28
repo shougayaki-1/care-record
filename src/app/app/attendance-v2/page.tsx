@@ -5,6 +5,7 @@ import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { MONTH_REVISION_ENTRY_PATH, readMonthRevisionEntry } from './admin/closing/monthRevisionEntryWeb';
 import { monthRevisionEntryPorts } from './admin/closing/monthRevisionEntryPorts';
+import { closeInboxPath } from './admin/closing/inbox/closeInbox';
 import { ordinaryApprovalInboxHandler } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts';
 import { ORDINARY_APPROVAL_INBOX_PATH } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxWeb';
 import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewPorts';
@@ -76,7 +77,7 @@ export default async function AttendanceV2EntryPage() {
   const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
   const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory||hasDecision(section11.payrollValueEvidence));
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
-  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate);
+  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
   const canOpenInitialReview = manualReview.state !== 'denied';
   if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
 
@@ -84,7 +85,7 @@ export default async function AttendanceV2EntryPage() {
   // not proof of incomplete setup or permission to reveal a held result.
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
   const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
-  const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay);
+  const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
   const calculationStage=Boolean(section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
   const comparisonStage=entry.kind==='available'&&entry.settings!=='unavailable';
   return (
@@ -151,6 +152,13 @@ export default async function AttendanceV2EntryPage() {
           )}
           </> } : null,
           reviewStage ? { title: '審査・締め', description: '審査担当の方は、対象の日付と案件を確認してから操作してください。審査と確定は別の処理です。', content: <>
+          {section11.assignedClose && (
+            <PageSection component="section">
+              <Typography component="h3" variant="subtitle1">非勤務・初回月締めの担当確認票</Typography>
+              <Typography color="text.secondary" variant="body2" mb={1.5}>発行済みの確認票を期限内に開き、根拠と対象を確認します。</Typography>
+              <AppButton href={closeInboxPath} sx={{ minHeight:{ xs:44,sm:40 } }}>担当の確認票を開く</AppButton>
+            </PageSection>
+          )}
           {revisionMonth && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">勤怠の締め解除・締め直し</Typography>

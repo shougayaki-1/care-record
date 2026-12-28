@@ -180,6 +180,8 @@ it('links only configured visit-source dates without inferring visits or declara
         ? { date: day.date, state: 'unknown', reason: 'source-unconfirmed' } : day),
   }, { month: month.month, ...month.period, selectedDate: null })!;
   const { rerender } = render(<SelfVerifiedActualsView month={month} result={monthly([5, 15])} />);
+  expect(screen.getByRole('link', { name: '訪問勤務を月別に照合する' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/visit-gap-comparison/month?month=2026-12');
   const summary = screen.getByText('提供記録が出典の日（2日）から照合日を選ぶ');
   expect(summary.closest('details')?.open).toBe(false);
   fireEvent.click(summary);
@@ -193,6 +195,7 @@ it('links only configured visit-source dates without inferring visits or declara
   expect(screen.getByText(/確認できた日だけの小計：8時間0分/)).toBeTruthy();
   expect(dayList().getAllByRole('link')).toHaveLength(31);
   rerender(<SelfVerifiedActualsView month={month} result={monthly([])} />);
+  expect(screen.queryByRole('link', { name: '訪問勤務を月別に照合する' })).toBeNull();
   expect(screen.queryByText(/から照合日を選ぶ/)).toBeNull();
   expect(screen.queryByRole('navigation', { name: '提供記録の照合日' })).toBeNull();
 });

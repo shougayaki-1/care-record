@@ -6,6 +6,8 @@ import {
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
+import type { ManualDailyComparison } from '@/features/attendance-v2/self-actuals/manualDailyComparison';
+import { visitMonthPath } from '../../visit-gap-comparison/month/visitMonth';
 import { SelfAttendanceFreshReadForm } from '../SelfAttendanceFreshReadForm';
 import { observeWorkRuns } from '@/features/attendance-v2/work-gap/observedWorkRuns';
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
@@ -88,10 +90,31 @@ function RunBoundaryNavigation({ result, month }: { result: SelfVerifiedActuals;
   </Stack>;
 }
 
+function excessDuration(seconds: number) {
+  return Math.floor(seconds / 60) + '分' + (seconds % 60 ? seconds % 60 + '秒' : '');
+}
+
+function DailyComparison({ value }: Readonly<{ value: ManualDailyComparison }>) {
+  const pending = value.state === 'pending';
+  return <Stack spacing={0.5}>
+    <Typography component="h3" variant="subtitle1">
+      {pending ? '承認待ちの日超過（暫定）' : '承認済み実働の日超過候補'}　{excessDuration(value.excessSeconds)}
+    </Typography>
+    {value.previousExcessSeconds !== null &&
+      <Typography>過去の承認版の日超過候補　{excessDuration(value.previousExcessSeconds)}（加算しません）</Typography>}
+    {pending && <Typography>この日は承認が終わるまで締めに使えません。</Typography>}
+    <Typography variant="body2" color="text.secondary">
+      通常勤務の規則と承認済みの暦に基づき、1日{formatVerifiedSeconds(value.limitSeconds)}を超えた実働を比較しています。
+      週の超過は含みません。法定時間外労働や割増賃金は未確定です。
+    </Typography>
+  </Stack>;
+}
+
 export function SelfVerifiedActualsView({
-  month, result, visitDutyDate, correctionDate,
+  month, result, visitDutyDate, correctionDate, dailyComparison,
 }: {
   month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string; correctionDate?: string;
+  dailyComparison?: ManualDailyComparison | null;
 }) {
   const selectedIndex = result.days.findIndex(day => day.date === result.selectedDate);
   const selected = result.days[selectedIndex];
@@ -156,7 +179,11 @@ export function SelfVerifiedActualsView({
                 sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
                 この月の締めの状態を確認する
               </AppButton>
-              {visitDays.length > 0 && (
+              {visitDays.length > 0 && <>
+                <AppButton variant="outlined" href={visitMonthPath + '?month=' + month.month}
+                  sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
+                  訪問勤務を月別に照合する
+                </AppButton>
                 <Box component="details" key={month.month}>
                   <Box component="summary" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44 }}>
                     提供記録が出典の日（{visitDays.length}日）から照合日を選ぶ
@@ -175,7 +202,7 @@ export function SelfVerifiedActualsView({
                     </Stack>
                   </Stack>
                 </Box>
-              )}
+              </>}
             </Stack>
           </SectionCard>
           <Stack spacing={1.5}>
@@ -189,6 +216,10 @@ export function SelfVerifiedActualsView({
                   <time dateTime={selected.date}>{selected.date}</time> の内訳
                 </Typography>
                 <Typography>{status(selected)}</Typography>
+                {dailyComparison?.date === selected.date && dailyComparison.state === selected.state &&
+                  <DailyComparison value={dailyComparison} />}
+                {dailyComparison === null && (selected.state === 'pending' || selected.state === 'verified-work') &&
+                  <Typography variant="body2">この日の勤務、規則、暦を照合できるまで日超過の表示を保留しています。</Typography>}
                 <Stack component="nav" aria-label="前後の日の内訳" direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                   {[-1, 1].map(offset => {
                     const neighbor = result.days[selectedIndex + offset];

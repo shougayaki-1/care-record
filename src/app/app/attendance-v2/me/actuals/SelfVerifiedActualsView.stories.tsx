@@ -39,6 +39,28 @@ export const RemandedDay: Story = {
   },
 };
 
+export const ApprovedShorterDay: Story = {
+  name: '訂正承認後は新旧の日超過候補を分けて表示',
+  args: {
+    month,
+    result: parseSelfVerifiedActuals({
+      status: 'available', month: month.month, asOf: '2028-03-01', selectedDate, days: [
+        ...result.days.slice(0, -1),
+        { date: selectedDate, state: 'verified-work', seconds: 32400, previousApprovedSeconds: 36000 },
+      ],
+    }, { month: month.month, ...month.period, selectedDate })!,
+    dailyComparison: {
+      date: selectedDate, state: 'verified-work', limitSeconds: 28800, excessSeconds: 3600, previousExcessSeconds: 7200,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    await expect(screen.getByRole('heading', { name: /承認済み実働の日超過候補\s+60分/ })).toBeVisible();
+    await expect(screen.getByText(/過去の承認版の日超過候補\s+120分（加算しません）/)).toBeVisible();
+    await expect(screen.getByText(/法定時間外労働や割増賃金は未確定/)).toBeVisible();
+  },
+};
+
 export const WithoutCorrectionAccess: Story = {
   name: '訂正の許可を確認できない場合も実働を表示',
   args: { month, result },
@@ -62,6 +84,8 @@ export const VisitSourceDays: Story = {
   },
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement);
+    await expect(screen.getByRole('link', { name: '訪問勤務を月別に照合する' }))
+      .toHaveAttribute('href', '/app/attendance-v2/visit-gap-comparison/month?month=2028-02');
     const summary = screen.getByText('提供記録が出典の日（29日）から照合日を選ぶ');
     const navigation = screen.getByRole('navigation', { name: '提供記録の照合日', hidden: true });
     await expect(navigation).not.toBeVisible();

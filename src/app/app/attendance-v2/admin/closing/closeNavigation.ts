@@ -26,7 +26,7 @@ export function candidateMonth(receipt:CandidateReceipt|null,workspace:string,no
     ?receipt.view.periodStart.slice(0,7):undefined;
 }
 export function closeNavigation(caseId:string,view:CloseCaseView,query:CloseNavigationQuery,workspace:string,
-  time:CandidateReceipt|null,amount:CandidateReceipt|null,review:ReviewSummary|undefined,now=Date.now()){
+  time:CandidateReceipt|null,amount:CandidateReceipt|null,review:ReviewSummary|undefined,now=Date.now(),visitDay?:string){
   const timeMonth=view.status==='finalized'?candidateMonth(time,workspace,now):undefined;
   const amountMonth=view.status==='finalized'?candidateMonth(amount,workspace,now):undefined;
   const conflicting=timeMonth&&amountMonth&&(timeMonth!==amountMonth||time?.view.periodEndExclusive!==amount?.view.periodEndExclusive);
@@ -41,7 +41,12 @@ export function closeNavigation(caseId:string,view:CloseCaseView,query:CloseNavi
   return {
     readbackHref:detail+context,
     listHref:revisionPath+(context||(knownMonth?'?month='+knownMonth:'')),
-    dayReview: missingDay?{day:missingDay,summary:reviewDay===missingDay?review:undefined,href:reviewDay===missingDay&&reviewQuery?'/app/attendance-v2/initial-reviews/workbench?'+reviewQuery:undefined}:undefined,
+    dayReview: missingDay?{
+      day:missingDay,
+      summary:reviewDay===missingDay?review:undefined,
+      href:reviewDay===missingDay&&reviewQuery?'/app/attendance-v2/initial-reviews/workbench?'+reviewQuery:undefined,
+      visitHref:visitDay===missingDay?'/app/attendance-v2/admin/visit-duty?date='+missingDay:undefined,
+    }:undefined,
     missingDayLinks: view.status==='incomplete'?Object.fromEntries(view.days.filter(d=>d.state==='unconfirmed').map(d=>{
       const params=new URLSearchParams(context.slice(1));params.set('checkDay',d.day);
       return [d.day,detail+'?'+params.toString()+'#closing-day-review'];

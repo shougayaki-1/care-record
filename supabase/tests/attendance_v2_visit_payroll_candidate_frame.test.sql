@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(20);
 create temp table visit_value_frame_fixture as
 with days as (
  select jsonb_agg(jsonb_build_object('day',date '2026-06-01'+i,
@@ -76,8 +76,15 @@ select jsonb_build_object(
  'framePin',repeat('a',64))) time_evidence,
  jsonb_build_object('sourceKind','internal','selectionId','a0000000-0000-4000-8000-000000000006') src,
  jsonb_build_object('masterVersion','a0000000-0000-4000-8000-000000000007',
- 'rounding',jsonb_build_object('amountMode','none'),'items','[]'::jsonb) master,
+ -- Supply the complete, confirmed no-rounding policy. A partial policy
+ -- must stop before any of the concurrent frame checks below.
+ 'rounding',jsonb_build_object('timeMode','none','stage','final-total','amountMode','none',
+   'amountRuleRef',null,'amountBasisId',null),'items','[]'::jsonb) master,
  closed,pin from visit_value_frame_fixture;
+
+select is(private.attendance_v2_ordinary_rounding_projection(
+ '{"rounding":{"amountMode":"none"}}'::jsonb,'internal'), null::jsonb,
+ 'a partial master cannot silently opt out of rounding checks');
 
 create or replace function private.attendance_v2_ordinary_payroll_candidate_context(p_org uuid,p_case uuid)
 returns jsonb language sql volatile security invoker set search_path='' as $$

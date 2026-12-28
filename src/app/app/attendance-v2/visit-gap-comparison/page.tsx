@@ -7,6 +7,7 @@ import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/sel
 import { visitDutyCategoryLabels, type VisitDutyInterval } from '@/features/attendance-v2/visit-duty/visitDutyContract';
 import { formatVisitSpan, OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
 import { VisitComparisonDate } from './VisitComparisonDate';
+import { visitMonthPath } from './month/visitMonth';
 import { ownVisitReferencePorts } from './ownVisitReferencePorts';
 import { ownVisitReferencePath, readOwnVisitReferencePage } from './readOwnVisitReferencePage';
 
@@ -55,8 +56,9 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
       <PageBody maxWidth={760}>
         <PageHeader title="提供記録の時間帯を照合" description="本人の提供記録を、勤務全体とは分けて確認します。" />
         <Stack spacing={3}>
-          <Stack direction="row">
+          <Stack direction="row" useFlexGap flexWrap="wrap">
             <AppButton variant="text" intent="secondary" href={back}>自分の実働に戻る</AppButton>
+            <AppButton variant="text" intent="secondary" href={visitMonthPath + '?month=' + page.month.month}>同じ月の訪問勤務を照合</AppButton>
           </Stack>
           <VisitComparisonDate key={selectedDate ?? page.month.month} month={page.month} selectedDate={selectedDate}
             action={ownVisitReferencePath} today={new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(now)}>

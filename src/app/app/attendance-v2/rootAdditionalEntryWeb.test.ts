@@ -7,7 +7,7 @@ const w={organizationId:uuid(1),actorId:uuid(2),sessionId:uuid(3)}, secret=uuid(
 const taskPhases={identity:[],setup:[],officeSource:[],officeGrant:[]};
 const expiry=()=>new Date(Date.now()+60000).toISOString();
 const noChoice={propose:false,confirm:false,selected:false};
-const section11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,payrollValueEvidence:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
+const section11={calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,assignedClose:false,externalOwnDay:null,externalAdminDay:null,visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:null,calendarOwnMonth:null,payrollSource:noChoice,payrollItemMaster:noChoice,payrollValueEvidence:noChoice,workerBinding:[],ordinaryRule:{propose:false,confirm:false}};
 const empty={section11,identity:false,setup:false,officeSource:false,officePrepare:false,officeGrant:false,taskPhases,scheduleDay:null,pendingMonth:null,payrollMonth:null};
 function make(){
   return {
@@ -19,6 +19,7 @@ function make(){
     officeGrant:vi.fn<AdditionalEntryPorts['officeGrant']>().mockResolvedValue(null),
     schedule:vi.fn<AdditionalEntryPorts['schedule']>().mockResolvedValue({workspace:w,day:'2026-07-01'}),
     pendingReview:vi.fn<AdditionalEntryPorts['pendingReview']>().mockResolvedValue({workspace:w,month:'2026-06'}),
+    assignedClose:vi.fn<AdditionalEntryPorts['assignedClose']>().mockResolvedValue(null),
     payroll:vi.fn<AdditionalEntryPorts['payroll']>().mockResolvedValue({workspace:w,month:'2026-05'}),
     workerBinding:vi.fn<AdditionalEntryPorts['workerBinding']>().mockResolvedValue(null),
     ordinaryRule:vi.fn<AdditionalEntryPorts['ordinaryRule']>().mockResolvedValue(null),
@@ -39,6 +40,20 @@ function make(){
   } satisfies AdditionalEntryPorts;
 }
 describe('shared root additional scoped projection',()=>{
+  it('projects the active closing ticket admission only in the original session before its deadline', async () => {
+    const p=make();
+    const receipt={workspace:pinWorkspace(w),available:true as const,deadline:Date.now()+60_000};
+    p.assignedClose.mockResolvedValue(receipt);
+    expect((await readAdditionalRootEntries(p)).section11.assignedClose).toBe(true);
+    p.assignedClose.mockResolvedValue({...receipt,workspace:pinWorkspace({...w,sessionId:uuid(10)})});
+    expect((await readAdditionalRootEntries(p)).section11.assignedClose).toBe(false);
+    p.assignedClose.mockResolvedValue({...receipt,deadline:Date.now()});
+    expect((await readAdditionalRootEntries(p)).section11.assignedClose).toBe(false);
+    p.assignedClose.mockClear();
+    p.permitted.mockReturnValue(false);
+    await readAdditionalRootEntries(p);
+    expect(p.assignedClose).not.toHaveBeenCalled();
+  });
   it('admits an allocation inbox only from its current dedicated workspace/expiry receipt',async()=>{
     const p=make();
     p.allocationClaims.mockResolvedValue({workspace:pinWorkspace(w),available:true,deadline:Date.now()+60000});
@@ -161,7 +176,7 @@ describe('§11 actual adapter root projection',()=>{
     p.payrollSource.mockResolvedValue({...{caseId:secret},workspace:pinWorkspace(w),proposalUntil:d,confirmationUntil:null,selected:true});
     p.payrollItemMaster.mockResolvedValue({workspace:pinWorkspace(w),proposalUntil:null,confirmationUntil:d,selected:false});
     const r=await readAdditionalRootEntries(p);
-    expect(r.section11).toEqual({calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
+    expect(r.section11).toEqual({calculationCandidate:false,ordinaryRuleHistory:false,payrollCandidate:false,allocationClaims:false,allocationValuePolicies:false,assignedClose:false,externalOwnDay:'2026-06-01',externalAdminDay:'2026-06-02',visitDutyOwnDay:null,visitDutyAdminDay:null,calendarRange:{from:'2026-06-01',until:'2026-07-01'},calendarOwnMonth:'2026-06',
       payrollSource:{propose:true,confirm:false,selected:true},payrollItemMaster:{propose:false,confirm:true,selected:false},payrollValueEvidence:noChoice,workerBinding:['review'],ordinaryRule:{propose:true,confirm:false}});
     expect(JSON.stringify(r)).not.toContain(secret);expect(JSON.stringify(r)).not.toContain(pinWorkspace(w));
   });

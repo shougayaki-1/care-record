@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { payrollAmountModes } from '@/features/attendance-v2/payroll-policy/amountRounding';
 import { pinWorkspace,workspaceSchema } from '../identity/additional/additionalIdentityWeb';
 
 export const PAYROLL_VALUE_PATH='/app/attendance-v2/admin/ordinary-payroll-value';
@@ -40,7 +41,7 @@ const detail=base.extend({
   status:z.literal('ready'),actionId:id.nullable(),canReauthenticateWithPassword:z.boolean(),
   items:z.array(item).min(1).max(100).refine(xs=>xs.filter(x=>x.kind==='base-pay').length===1),
   statutoryRates:z.array(statutoryRate).length(4),
-  roundingMode:z.enum(['none','documented-final-held']),hourlyYen:z.number().int().min(1).max(1_000_000),
+  roundingMode:z.enum(payrollAmountModes),hourlyYen:z.number().int().min(1).max(1_000_000),
 }).refine(v=>{
   if(!validCard(v)||(v.stage==='selected')!==(v.actionId===null)||
     (v.stage==='selected'&&v.canReauthenticateWithPassword)||

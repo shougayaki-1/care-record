@@ -142,40 +142,58 @@ async function main() {
   requireCheck([400, 403, 404].includes(afterExpiry.status), 'The fixture link must expire normally.');
   console.log('PASS: active owner can use a short-lived image link before expiration, not after');
 
+  const draftArgs = (key) => ({ p_organization_id: org, p_draft_key: key });
+  const draftNote = 'synthetic member draft';
+  const saveDraft = (actor, key, revision, note) => actor.api.rpc('save_report_autosave_authorized', {
+    ...draftArgs(key), p_client_id: assigned.client, p_report_id: assigned.report,
+    p_base_content_revision: 0, p_autosave_revision: revision, p_payload: { note },
+  });
+  const discardDraft = (actor, key) => actor.api.rpc('discard_report_autosave_authorized', draftArgs(key));
+  function expectDraftDenied(result, label) {
+    requireCheck(result.data === null && result.error?.code === '42501' && result.error.message === 'permission_denied',
+      `${label}: the draft RPC must return an authorization denial.`);
+  }
+  const ownerDraft = randomUUID();
+  await prepareDraft(owner, ownerDraft);
   for (const [state, actor, change] of inactive) {
     await expectRows(actor, [reportReads[1]], [assigned, unassigned], 'Owner before the isolated session-state change');
+    await expectInternal(actor, [assigned, unassigned], 'Owner before the isolated session-state change');
+    await expectDraft(actor, ownerDraft, true, 'Same owner before the isolated session-state change');
     // Change only this session's server-side fixture state, not its Auth token.
     requireCheck(sql(`update public.user_session_activity set ${change}
       where user_id='${actor.user}' and auth_session_id='${actor.session}' returning 1`) === '1',
     'The intended synthetic session must be the only row updated.');
     await expectSameAuth(actor);
     await expectRows(actor, reportReads, [], state);
+    await expectInternal(actor, [], state);
+    await expectDraft(actor, ownerDraft, false, state);
+    expectDraftDenied(await saveDraft(actor, ownerDraft, 2, 'denied change'), `${state} save`);
+    expectDraftDenied(await discardDraft(actor, ownerDraft), `${state} discard`);
+    await expectDraft(owner, ownerDraft, true, 'Unchanged draft via the unaffected session');
     const denied = await replaceStaffs(actor, []);
     requireCheck(denied.data === null && denied.error?.code === 'P0001' && denied.error?.message === 'access denied',
       `${state}: the guarded staffing RPC must reject the state change.`);
     await expectOwnerStaff();
     await expectSign(actor, false, state);
-    console.log(`PASS: ${state} ordinary session loses REST, guarded staffing RPC and new Storage signature`);
+    console.log(`PASS: ${state} denies REST including internal work, draft read/save/discard, staffing and signing, preserving the draft`);
   }
+  checked(await discardDraft(owner, ownerDraft), 'Active owner could not discard the synthetic draft.');
+  requireCheck(checked(await owner.api.rpc('load_report_autosave_authorized', draftArgs(ownerDraft)),
+    'Active owner could not check the discarded draft.') === null, 'The discarded draft must be absent.');
 
-  const draftArgs = (key) => ({ p_organization_id: org, p_draft_key: key });
-  const draftNote = 'synthetic member draft';
   async function prepareDraft(actor, key) {
-    const saved = checked(await actor.api.rpc('save_report_autosave_authorized', {
-      ...draftArgs(key), p_client_id: assigned.client, p_report_id: assigned.report,
-      p_base_content_revision: 0, p_autosave_revision: 1, p_payload: { note: draftNote },
-    }), 'Assigned member could not save their fixture draft.');
+    const saved = checked(await saveDraft(actor, key, 1, draftNote), 'Could not save the fixture draft.');
     requireCheck(saved?.saved === true, 'The draft used by the permission comparisons must exist.');
   }
   async function expectDraft(actor, key, allowed, label) {
     const result = await actor.api.rpc('load_report_autosave_authorized', draftArgs(key));
     if (allowed) {
-      const draft = checked(result, `${label}: member fixture draft read failed.`);
-      requireCheck(draft?.report_id === assigned.report && draft?.payload?.note === draftNote,
-        `${label}: member fixture draft content must match.`);
+      const draft = checked(result, `${label}: fixture draft read failed.`);
+      requireCheck(draft?.report_id === assigned.report && draft?.payload?.note === draftNote
+        && draft.base_content_revision === 0 && draft.autosave_revision === 1,
+      `${label}: fixture draft content and revisions must match.`);
     } else {
-      requireCheck(result.data === null && result.error?.code === '42501',
-        `${label}: the draft read must return an authorization denial.`);
+      expectDraftDenied(result, `${label} read`);
     }
   }
   async function expectMemberScope(canReadReport, canReadOwnWork, label) {

@@ -2,11 +2,11 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pinWorkspace,workspaceSchema } from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
-import { adminVisitDutyReply,ownVisitDutyReply,visitDutyNavigation,visitDutyDate,visitDutyId,visitDutySubmitCommand,visitDutyReviewCommand,
+import { adminVisitDutyPage,visitReviewCursor,ownVisitDutyReply,visitDutyNavigation,visitDutyDate,visitDutyId,visitDutySubmitCommand,visitDutyReviewCommand,
  visitDutySourceCovered,type VisitDutyRecord,type VisitDutySource,type VisitDutySubmitCommand,type VisitDutyReviewCommand } from './visitDutyContract';
 
 type Workspace=z.infer<typeof workspaceSchema>;
-type Admin=z.infer<typeof adminVisitDutyReply>;
+type Admin=z.infer<typeof adminVisitDutyPage>;
 type Task=Admin['tasks'][number];
 export type VisitDutyOutcome='submitted'|'confirmed'|'returned'|'held'|'denied'|'changed'|'unknown';
 type ReadScope=Readonly<{organizationId:string;workDate:string}>;
@@ -17,7 +17,7 @@ export type VisitDutyPorts=Readonly<{
  permitted:()=>boolean;workspace:()=>Promise<unknown>;
  navigation:(organizationId:string)=>Promise<unknown>;
  readOwn:(scope:ReadScope)=>Promise<unknown>;
- readAdmin:(scope:ReadScope)=>Promise<unknown>;
+ readAdmin:(scope:ReadScope&Readonly<{after?:string}>)=>Promise<unknown>;
  submit:(input:OwnWrite)=>Promise<unknown>;
  review:(input:ReviewWrite)=>Promise<unknown>;
 }>;
@@ -32,7 +32,7 @@ const denied=z.strictObject({status:z.enum(['held','denied','changed'])});
 const response=z.union([success,denied]);
 type ReadPin=Readonly<{workspace:string;workDate:string;recordHash:string}>;
 export type VisitDutyOwnPin=ReadPin;
-export type VisitDutyReviewPin=ReadPin&Readonly<{declarationId:string}>;
+export type VisitDutyReviewPin=ReadPin&Readonly<{declarationId:string;after:string|null}>;
 export type VisitDutyVisibleSource=Pick<VisitDutySource,'status'|'intervals'>;
 export type VisitDutyVisibleRecord=Omit<VisitDutyRecord,'id'|'sourcePin'>;
 function visibleSource(s:VisitDutySource):VisitDutyVisibleSource{return {status:s.status,intervals:s.intervals};}
@@ -83,12 +83,12 @@ export function visitDutyWeb(p:VisitDutyPorts){
   if(!b.success||!equal(a.data,b.data)||!await same(w)||!p.permitted())return null;
   return b.data;
  }
- async function admin(w:Workspace,workDate:string){
+ async function admin(w:Workspace,workDate:string,after:string|null){
   if(!p.permitted())return null;
-  const scope={organizationId:w.organizationId,workDate};
-  const a=adminVisitDutyReply.safeParse(await p.readAdmin(scope));
-  if(!a.success||a.data.workDate!==workDate||!await same(w))return null;
-  const b=adminVisitDutyReply.safeParse(await p.readAdmin(scope));
+  const scope={organizationId:w.organizationId,workDate,...(after?{after}:{})};
+  const a=adminVisitDutyPage.safeParse(await p.readAdmin(scope));
+  if(!a.success||a.data.workDate!==workDate||(after&&a.data.next===after)||!await same(w))return null;
+  const b=adminVisitDutyPage.safeParse(await p.readAdmin(scope));
   if(!b.success||!equal(a.data,b.data)||!await same(w)||!p.permitted())return null;
   return b.data;
  }
@@ -99,19 +99,22 @@ export function visitDutyWeb(p:VisitDutyPorts){
    const selected=await dateFor(w,raw,'ownDate');if(!selected)return null;
    const r=await own(w,selected);if(!r||!p.permitted())return null;
    return {view:{workDate:r.workDate,source:visibleSource(r.source),current:r.current?visibleRecord(r.current):null,
-     previousConfirmed:r.previousConfirmed?visibleRecord(r.previousConfirmed):null,canSubmit:r.submitGrant!==null},
+     previousConfirmed:r.previousConfirmed?visibleRecord(r.previousConfirmed):null,canSubmit:r.submitGrant!==null,
+     ...(r.heldForReseal?{heldForReseal:true}:{})},
     pin:r.submitGrant===null?null:{workspace:pinWorkspace(w),workDate:r.workDate,recordHash:digest(r)}};
   }catch{return null;}
  }
- async function readAdmin(raw?:unknown){
+ async function readAdmin(raw?:unknown,rawAfter?:unknown){
   if(!p.permitted())return null;
   try{
+   const after=rawAfter===undefined?null:visitReviewCursor.safeParse(rawAfter).data;
+   if(after===undefined||(after&&raw===undefined))return null;
    const w=await workspace();if(!w)return null;
    const selected=await dateFor(w,raw,'adminDate');if(!selected)return null;
-   const r=await admin(w,selected);if(!r||!p.permitted())return null;
-   return {workDate:r.workDate,tasks:r.tasks.map(t=>({
+   const r=await admin(w,selected,after);if(!r||!p.permitted())return null;
+   return {workDate:r.workDate,next:r.next,tasks:r.tasks.map(t=>({
     view:{workerLabel:t.workerLabel,source:visibleSource(t.source),current:visibleRecord(t.current),canConfirm:canConfirm(t),canReturn:canReturn(t)},
-    pin:canConfirm(t)||canReturn(t)?{workspace:pinWorkspace(w),workDate:r.workDate,recordHash:digest(t),declarationId:t.current.id}:null,
+    pin:canConfirm(t)||canReturn(t)?{workspace:pinWorkspace(w),workDate:r.workDate,recordHash:digest(t),declarationId:t.current.id,after}:null,
    }))};
   }catch{return null;}
  }
@@ -145,7 +148,7 @@ export function visitDutyWeb(p:VisitDutyPorts){
   let dispatched=false;
   try{
    const w=await workspace();if(!w||pinWorkspace(w)!==pin.workspace)return 'denied';
-   const value=await admin(w,pin.workDate);
+   const value=await admin(w,pin.workDate,pin.after);
    if(!value||!p.permitted())return 'denied';
    const task=value.tasks.find(t=>t.current.id===pin.declarationId&&digest(t)===pin.recordHash);
    if(!task)return 'changed';

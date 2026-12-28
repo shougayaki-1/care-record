@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(62);
+select plan(70);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
@@ -105,12 +105,44 @@ with b as (
 create temp table old_pin509 as
 select pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()) as receipt;
 
+-- #292: the plans can be reused, the evidence must not be. Exercise
+-- the same 35-day path on both sides of a stop and an account change.
+create function pg_temp.source490(actor integer, day_offset integer, at_time timestamptz)
+returns jsonb language sql stable as $$
+  select s.version_pins from private.attendance_v2_actual_source_person_day(
+    pg_temp.i509(1),pg_temp.i509(11),pg_temp.i509(actor),pg_temp.today509()-day_offset,at_time) s
+  where s.employer_id=pg_temp.i509(31) and s.worker_id=pg_temp.i509(51)
+$$;
+select ok((select bool_and(pg_temp.source490(21,i,now()) is not distinct from jsonb_build_object(
+    'employer',receipt->'employer'->'version','staff',receipt->'staff'->'version',
+    'employment',receipt->'employment'->'version','assignment',receipt->'assignment'->'version',
+    'account',receipt->'account'->'version','authority',receipt->'actorAuthorityVersion',
+    'authorizationDate',receipt->'authorizationDate','incident',null,'dayIncident',null))
+  from old_pin509 cross join generate_series(1,35) i),
+  'each day retains all independent worker, office, authority and incident versions');
+select ok(pg_temp.source490(22,1,now()) is null and pg_temp.source490(21,-1,now()) is null,
+  'a warm plan cannot authorize a different account or a future work date');
+select ok(not exists(select from private.attendance_v2_actual_source_person_day(
+  pg_temp.i509(2),pg_temp.i509(11),pg_temp.i509(21),pg_temp.today509()-1,now())),
+  'a second workplace of the same person does not admit the first workplace staff mapping');
+select ok((select private.attendance_v2_privilege_actor_is_current(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),pg_temp.i509(41),
+  (receipt->'account'->>'version')::bigint,(receipt->>'actorAuthorityVersion')::bigint,null,now())
+  from old_pin509), 'current account and generation satisfy a single actor comparison');
+
 insert into private.attendance_v2_identity_incidents (
  incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id)
 values (pg_temp.i509(121),pg_temp.i509(31),pg_temp.i509(51),pg_temp.today509()-30,pg_temp.today509()+1,
   'blocked',now()-interval '8 days',now()-interval '8 days',pg_temp.i509(23),pg_temp.i509(145));
 select ok(pg_temp.read509(1,31,51,81,61,71,21,pg_temp.today509()) is null,
   'A35 exact incident scope is suspended');
+select ok(pg_temp.source490(21,14,now()-interval '8 days 1 microsecond') is not null
+      and pg_temp.source490(21,14,now()-interval '8 days') is null,
+  'the day source re-resolves the stop at its exact cutoff, even with the same cached plan');
+select ok((select not private.attendance_v2_privilege_actor_is_current(
+  pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),pg_temp.i509(41),
+  (receipt->'account'->>'version')::bigint,(receipt->>'actorAuthorityVersion')::bigint,null,now())
+  from old_pin509), 'a new incident invalidates the same actor comparison in the next statement');
 select ok(private.resolve_attendance_v2_identity_person_at(
   pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21),now()-interval '8 days 1 microsecond') is not null
   and private.resolve_attendance_v2_identity_person_at(
@@ -141,6 +173,15 @@ select isnt(pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509())->'account'->
   (select receipt->'account'->>'version' from old_pin509), 'A11 new link cannot reuse old identity version');
 select ok((pg_temp.read509(1,31,51,81,61,71,22,pg_temp.today509())->>'incidentVersion')::bigint > 0,
   'cleared incident still changes stale receipt pin');
+select ok((select bool_and(pg_temp.source490(21,i,now()) is null) from generate_series(1,35) i),
+  'all dates reject the original account after revocation despite earlier successful reads');
+select ok((select bool_and(p is not null and (p->>'incident')::bigint=i.version
+    and (p->>'dayIncident')::bigint is not distinct from (case when d<=30 then i.version end))
+  from generate_series(1,35) d
+  cross join lateral (select pg_temp.source490(22,d,now()) p) s
+  cross join private.attendance_v2_identity_incidents i
+  where i.incident_id=pg_temp.i509(121) and i.state='cleared'),
+  'the replacement preserves the current clearance and the separate incident range by work date');
 select ok(private.resolve_attendance_v2_identity_person(pg_temp.i509(31),pg_temp.i509(51),pg_temp.i509(21)) is null,
   'private anti-self proof cannot consume a revoked actor');
 select is(
