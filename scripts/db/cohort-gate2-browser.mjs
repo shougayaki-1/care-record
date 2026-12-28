@@ -1,0 +1,132 @@
+// Source-only first setup transport. Existing application form/server action,
+// not a test-only endpoint or direct reauth grant insertion. No cookies/tokens
+// are printed, persisted, traced, or returned. Requires dedicated Gate01.
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { createServerClient } from '@supabase/ssr';
+import { chromium } from '@playwright/test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { checked, requireCheck } from './disposable-auth-fixture.mjs';
+
+const app='http://127.0.0.1:3000';
+const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+function localApi(value){
+  const u=new URL(value);
+  requireCheck(u.protocol==='http:'&&u.hostname==='127.0.0.1'&&Number(u.port)>1023&&Number(u.port)<65536&&u.port!=='3000'&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash,'Exact local relay URL required.');
+  return u.origin;
+}
+export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,workdir,networkId,getActor,readNativeMode}){
+  const target=localApi(apiOrigin);
+  requireCheck(process.env.GITHUB_ACTIONS==='true'&&process.env.CARE_RECORD_COHORT_NETWORK_ID===networkId&&/^[a-f0-9]{64}$/.test(networkId)&&
+    process.cwd()===workdir&&process.env.HOME===workdir+'/home','Dedicated isolated launcher required.');
+  requireCheck(typeof anonKey==='string'&&anonKey.length>20&&typeof serviceRoleKey==='string'&&serviceRoleKey.length>20&&anonKey!==serviceRoleKey,'Dedicated local credentials required.');
+  const env=Object.fromEntries(['PATH','HOME','TMPDIR','GITHUB_ACTIONS','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+  Object.assign(env,{APP_ENV:'test',AI_IMPORT_ENABLED:'false',E2E_TEST_ENV:'true',NODE_ENV:'production',
+    NEXT_PUBLIC_SUPABASE_URL:app+'/api/e2e-supabase',E2E_SUPABASE_TARGET_URL:target,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,SUPABASE_SERVICE_ROLE_KEY:serviceRoleKey,
+    CARE_RECORD_ATTENDANCE_V2_SETUP_ENABLED:'true',CARE_RECORD_ATTENDANCE_V2_ENABLED:'false',
+    NEXT_TELEMETRY_DISABLED:'1',DO_NOT_TRACK:'1'});
+  const reserve=createServer();
+  await new Promise((ok,no)=>{reserve.once('error',no);reserve.listen(3000,'127.0.0.1',ok);});
+  await new Promise(ok=>reserve.close(ok));
+  // Explicit build/start in the dedicated CI checkout only. No credentials in
+  // argv, stdout/stderr discarded; no separate Supabase startup.
+  const build=spawn(process.execPath,['node_modules/next/dist/bin/next','build','--webpack'],{cwd:root,env,stdio:'ignore'});
+  const built=await new Promise(resolve=>{
+    const t=setTimeout(()=>build.kill('SIGKILL'),180_000);
+    build.once('error',()=>{clearTimeout(t);resolve(null);});
+    build.once('close',status=>{clearTimeout(t);resolve(status);});
+  });
+  requireCheck(built===0,'Dedicated application build failed.');
+  const child=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3000'],{cwd:root,env,stdio:'ignore'});
+  let childDone=false;
+  const done=new Promise(resolve=>{child.once('error',()=>{childDone=true;resolve(null);});child.once('close',s=>{childDone=true;resolve(s);});});
+  let browser;
+  const contexts=new Map();
+  async function close(){
+    for(const {context} of contexts.values())await context.close().catch(()=>{});
+    await browser?.close().catch(()=>{});
+    if(!childDone){child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),5000);await done;clearTimeout(timer);}
+  }
+  try{
+    let ready=false;
+    const deadline=performance.now()+45_000;
+    while(!childDone&&performance.now()<deadline){
+      try{const r=await fetch(app,{redirect:'error',signal:AbortSignal.timeout(2000)});if(r.ok){ready=true;break;}}catch{}
+      await delay(250);
+    }
+    requireCheck(ready,'Dedicated app readiness failed.');
+    browser=await chromium.launch({headless:true});
+    async function contextActor(role){
+      requireCheck(['setupReg','setupRev'].includes(role),'Unexpected setup actor.');
+      return getActor(role); // sealed closure, caller obtains only safe actor metadata
+    }
+    async function signIn(role){
+      const actor=await contextActor(role);
+      requireCheck(uuid.test(actor.id)&&typeof actor.email==='string'&&actor.email.endsWith('@example.invalid')&&typeof actor.password==='string','Synthetic actor credentials required.');
+      const old=contexts.get(role);
+      if(old)await old.context.close();
+      const context=await browser.newContext({serviceWorkers:'block'});
+      await context.route('**/*',route=>{
+        const u=new URL(route.request().url());
+        return u.origin===app?route.continue():route.abort();
+      });
+      const page=await context.newPage();
+      await page.goto(app,{waitUntil:'domcontentloaded',timeout:15_000});
+      await page.getByLabel('メールアドレス').fill(actor.email);
+      await page.getByLabel('パスワード').fill(actor.password);
+      await page.getByRole('button',{name:'ログイン',exact:true}).click();
+      // Native app login registered the real cookie session; verify through
+      // SSR cookie decoder and genuine GoTrue. No forged JWT or grant.
+      const limit=performance.now()+20_000;
+      let current;
+      while(performance.now()<limit){
+        try{
+          const cookies=await context.cookies(app);
+          const client=createServerClient(app+'/api/e2e-supabase',anonKey,{cookies:{
+            getAll:()=>cookies.map(({name,value})=>({name,value})),setAll:()=>{},
+          },global:{fetch:(input,options)=>{
+            const u=new URL(input instanceof Request?input.url:input);
+            requireCheck(u.origin===app&&u.pathname.startsWith('/api/e2e-supabase/'),'Nonlocal SSR request refused.');
+            return fetch(input,{...options,redirect:'error',signal:AbortSignal.timeout(4000)});
+          }}});
+          const verified=checked(await client.auth.getUser(),'Browser auth verification failed.');
+          const {session}=checked(await client.auth.getSession(),'Browser session read failed.');
+          const jwt=JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url'));
+          if(verified.user?.id===actor.id&&jwt.sub===actor.id&&jwt.role==='authenticated'&&uuid.test(jwt.session_id)){
+            current={id:actor.id,sessionId:jwt.session_id,client};break;
+          }
+        }catch{}
+        await delay(250);
+      }
+      requireCheck(current,'Actual browser session unavailable.');
+      contexts.set(role,{context,page,current});
+      return {id:current.id,sessionId:current.sessionId};
+    }
+    async function readSetupDecision(role,{org,decision}){
+      requireCheck(uuid.test(org)&&uuid.test(decision),'Invalid setup scope.');
+      const current=contexts.get(role);
+      requireCheck(current,'Actual browser session required.');
+      // Real authenticated RPC returns only existing decision readiness and
+      // review pin. The actual web form independently repeats its own read.
+      return checked(await current.current.client.rpc('review_attendance_v2_setup_mode_decision',{p_org_id:org,p_decision_id:decision}),'Setup decision read failed.');
+    }
+    async function confirmSetupDecision(role,{org,decision,review}){
+      requireCheck(role==='setupReg'&&uuid.test(org)&&uuid.test(decision)&&uuid.test(review),'Invalid setup action scope.');
+      const actor=await contextActor(role),current=contexts.get(role);
+      requireCheck(current,'Actual browser session required.');
+      const before=await readSetupDecision(role,{org,decision});
+      requireCheck(before?.status==='ready'&&before.review?.reviewId===review&&before.review?.action==='start','Exact current native review required.');
+      const p=current.page;
+      await p.goto(app+'/attendance-v2/setup/control/'+decision,{waitUntil:'domcontentloaded',timeout:15_000});
+      await p.getByRole('heading',{name:'初期設定だけを開始'}).waitFor({timeout:15_000});
+      await p.getByLabel('現在のパスワード').fill(actor.password);
+      await p.getByRole('button',{name:'本人確認して初期設定だけを開始'}).click();
+      await p.getByText('初期設定専用の状態に変更しました。通常運用は開始していません。',{exact:true}).waitFor({timeout:20_000});
+      const actual=await readNativeMode(org);
+      requireCheck(actual?.mode==='setup-only'&&Number.isSafeInteger(actual.version),'Native setup effect missing.');
+      return {status:'applied',modeVersion:actual.version};
+    }
+    return Object.freeze({refreshActor:signIn,readSetupDecision,confirmSetupDecision,close});
+  }catch(error){await close();throw error;}
+}
