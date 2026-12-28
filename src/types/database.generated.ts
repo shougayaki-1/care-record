@@ -4159,6 +4159,10 @@ export type Database = {
         }
         Returns: Json
       }
+      probe_attendance_v2_multirate_candidate: {
+        Args: { p_close_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       propose_attendance_v2_holiday_calendar: {
         Args: {
           p_adjustments: Json
@@ -4234,10 +4238,6 @@ export type Database = {
           p_staff_id: string
           p_start: string
         }
-        Returns: Json
-      }
-      probe_attendance_v2_multirate_candidate: {
-        Args: { p_close_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_additional_identity_case: {
