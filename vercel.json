@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/integrate-703-704-20261228": false,
       "dots/issue-572-cross-tenant-20261228": false,
       "dots/issue-609-session-generation-20261228": false,
       "codex/integrate-attendance-workflows-687-699": false,
@@ -328,6 +329,7 @@
       "dots/issue-273-report-image-recovery": false,
       "dots/issue-155-session-boundary-controls": false,
       "dots/issue-155-http-session-boundary": false,
+      "dots/issue-155-session-scope-matrix-20261228": false,
       "dots/issue-213-report-image-upload-contract": false,
       "dots/issue-213-report-image-recovery": false,
       "dots/issue-213-report-image-writer-prototype": false,
