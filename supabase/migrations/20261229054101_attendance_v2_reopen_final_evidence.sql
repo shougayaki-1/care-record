@@ -68,8 +68,9 @@ begin
       ||case when visit_revision is not null then '{"approvalSource":"visit-duty"}'::jsonb else '{}'::jsonb end);
   -- Latest source and authority are observed after the last audit write.
   -- A late invalidation rolls back the reopen head, immutable events and audit.
+  if private.attendance_v2_month_close_manifest(c) is distinct from prior_manifest then raise check_violation; end if;
   after_scope:=private.attendance_v2_month_revision_scope(c,'attendance-reopen');
-  if after_scope is distinct from scope_pin or private.attendance_v2_month_close_manifest(c) is distinct from prior_manifest then raise check_violation; end if;
+  if after_scope is distinct from scope_pin then raise check_violation; end if;
   if not private.attendance_v2_manual_initial_session_at(pg_catalog.clock_timestamp()) then raise check_violation; end if;
   return pg_catalog.jsonb_build_object('status','reopened','referenceId',ref);
 exception when data_exception or integrity_constraint_violation or no_data_found or serialization_failure or deadlock_detected then return stale;
@@ -121,8 +122,8 @@ begin
   end if;
   -- Do not return a previously prepared case when its dependency evidence
   -- changed during intake or its audit. Recheck the exact observed manifest.
+  if private.attendance_v2_month_close_manifest(c) is distinct from manifest then raise check_violation; end if;
   if private.attendance_v2_month_revision_scope(c,'attendance-finalize') is distinct from scope_pin
-    or private.attendance_v2_month_close_manifest(c) is distinct from manifest
     or not private.attendance_v2_manual_initial_session_at(pg_catalog.clock_timestamp()) then raise check_violation; end if;
   return pg_catalog.jsonb_build_object('status','prepared','caseId',new_case);
 exception when data_exception or integrity_constraint_violation or serialization_failure or deadlock_detected then return held;
