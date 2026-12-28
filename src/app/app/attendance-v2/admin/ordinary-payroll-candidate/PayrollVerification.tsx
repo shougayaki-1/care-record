@@ -64,9 +64,12 @@ export function PayrollVerification({ view, reference, submitAction }: Readonly<
     {view.kind === 'replacement' && <Alert severity="info">前回分は未発行です。再締め後の算定結果だけを出力します。</Alert>}
     {correction && <Typography>
       {'changedDays' in correction
-        ? `訂正対象日（全${correction.changedDays.length}日） ${correction.changedDays.join('、')}。月全体で`
-        : `訂正対象日 ${correction.changedDay}。`}前回から実働 {signed.format(correction.secondsDifference)} 秒、
-      支給額 {signed.format(correction.yenDifference)} 円の差があります。</Typography>}
+        ? `当月の勤怠締めで訂正した日（全${correction.changedDays.length}日） ${correction.changedDays.join('、')}。`
+        : `当月の勤怠締めで訂正した日 ${correction.changedDay}。`}
+      月全体で前回から実働 {signed.format(correction.secondsDifference)} 秒、
+      支給額 {signed.format(correction.yenDifference)} 円の差があります。
+      月をまたぐ週の時間外を計算するときは、前後の月の確認済み実働も照合します。
+    </Typography>}
     {state !== 'idle' ? <>
       <Alert severity={warning ? 'warning' : 'success'} role={warning ? 'alert' : 'status'}>{messages[state]}</Alert>
       {receipt && <Typography sx={{ overflowWrap: 'anywhere' }}>

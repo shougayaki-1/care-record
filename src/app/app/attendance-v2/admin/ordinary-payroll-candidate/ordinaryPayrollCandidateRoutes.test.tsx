@@ -115,6 +115,8 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(html).toContain('訂正前後の差額だけを出力');
     expect(html).toContain('直前の確定明細を基準');
     expect(html).toContain('過去の差額は加算しません');
+    expect(html).toContain('当月の勤怠締めで訂正した日 2027-01-01。');
+    expect(html).toContain('前後の月の確認済み実働も照合します');
     expect(html).toContain('-1,600');
     expect(html).toContain('type="password"');
     for(const hidden of ['synthetic-internal-pin',current.workspace,'検証用CSVを発行する','発行済みの検証用CSVを取得する'])
@@ -123,14 +125,16 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     verification.read.mockResolvedValueOnce({...current,action:{...current.action,
       correction:{changedDays:[periodStart,'2027-01-16','2027-01-31'],secondsDifference:0,yenDifference:400}}});
     const multi=render(await CasePage({params:Promise.resolve({caseId})}));
-    expect(multi).toContain('訂正対象日（全3日） 2027-01-01、2027-01-16、2027-01-31。月全体で前回から実働 0 秒');
+    expect(multi).toContain('当月の勤怠締めで訂正した日（全3日） 2027-01-01、2027-01-16、2027-01-31。月全体で前回から実働 0 秒');
     expect(multi).toContain('支給額 +400 円');
-    expect(multi.indexOf('訂正対象日')).toBeLessThan(multi.indexOf('type="password"'));
+    expect(multi).toContain('前後の月の確認済み実働も照合します');
+    expect(multi.indexOf('前後の月の確認済み実働')).toBeLessThan(multi.indexOf('type="password"'));
     expect(multi).not.toContain('synthetic-internal-pin');
     verification.read.mockResolvedValueOnce({...current,action:{...current.action,stage:'retrieve',
       canReauthenticateWithPassword:false,correction:null}});
     const download=render(await CasePage({params:Promise.resolve({caseId})}));
     expect(download).toContain('発行済みの検証用CSVを取得する');
+    expect(download).not.toContain('当月の勤怠締めで訂正した日');
     expect(download).not.toContain('type="password"');
     verification.read.mockResolvedValueOnce(null);f.read.mockResolvedValue(receipt());
     expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain('<form');
