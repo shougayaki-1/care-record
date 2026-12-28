@@ -28,10 +28,15 @@ const breakdown = z.discriminatedUnion('version', [
     ...parts, version: z.literal('ordinary-final-ceiling-v1'), grossUnits: units, roundingPin: pin,
   }),
 ]);
+const previousAmounts = { workedSeconds: nonnegative, grossYen: nonnegative };
+const previousResult = z.union([
+  z.strictObject({ ...previousAmounts, changedDay: z.iso.date() }),
+  z.strictObject({ ...previousAmounts, changedDays: z.array(z.iso.date()).min(2).max(31) }),
+]);
 export const verificationCard = z.strictObject({
   status: z.literal('ready'), stage: z.enum(['review','finalize','release','issue','retrieve']),
   progress: z.enum(['waiting','pending','completed']), kind: z.enum(['initial','replacement','adjustment']),
-  previous: z.strictObject({ workedSeconds: nonnegative, grossYen: nonnegative, changedDay: z.iso.date() }).nullable(),
+  previous: previousResult.nullable(),
   deadline: z.iso.datetime({ offset: true }), pin, outputPin: pin.nullable(),
   outputSummary: exportSummary.optional(),
   proofActionId: z.uuid().nullable(), reviewId: z.uuid().nullable(),
@@ -53,14 +58,19 @@ export const verificationCard = z.strictObject({
     || card.outputSummary.sealVersion !== card.candidate.frame.sealVersion
     || card.outputSummary.overtimeSeconds !== card.amount.dailySeconds + card.amount.additionalWeeklySeconds)) return false;
   const { periodStart, periodEndExclusive } = card.candidate.frame;
-  return (!card.previous || (card.previous.changedDay >= periodStart && card.previous.changedDay < periodEndExclusive))
-    && Date.parse(card.deadline) <= Date.parse(card.candidate.expiresAt);
+  if (card.previous) {
+    const days = 'changedDays' in card.previous ? card.previous.changedDays : [card.previous.changedDay];
+    if (!days.every((day, i) => day >= periodStart && day < periodEndExclusive
+      && day.startsWith(periodStart.slice(0, 7)) && (i === 0 || day > days[i - 1]))) return false;
+  }
+  return Date.parse(card.deadline) <= Date.parse(card.candidate.expiresAt);
 });
 export type VerificationCard = z.infer<typeof verificationCard>;
+type CorrectionDates = { changedDay: string } | { changedDays: readonly string[] };
 export type PayrollVerificationView = Readonly<Pick<VerificationCard,
   'stage' | 'progress' | 'kind' | 'canReauthenticateWithPassword' | 'outputSummary'> & {
   sealVersion: number;
-  correction: { changedDay: string; secondsDifference: number; yenDifference: number } | null;
+  correction: (CorrectionDates & { secondsDifference: number; yenDifference: number }) | null;
 }>;
 
 // Convert the existing exact ratios back to the native integer units. Never
@@ -109,7 +119,8 @@ export function verifiedCalculation(card: VerificationCard) {
     canReauthenticateWithPassword: card.canReauthenticateWithPassword,
     ...(card.outputSummary && { outputSummary: card.outputSummary }),
     correction: previous && {
-      changedDay: previous.changedDay, secondsDifference: view.workedSeconds - previous.workedSeconds,
+      ...('changedDays' in previous ? { changedDays: previous.changedDays } : { changedDay: previous.changedDay }),
+      secondsDifference: view.workedSeconds - previous.workedSeconds,
       yenDifference: card.amount.grossYen - previous.grossYen,
     },
   };

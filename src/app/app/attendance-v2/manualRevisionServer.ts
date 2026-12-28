@@ -165,21 +165,28 @@ async function readReopen(w: Workspace, caseId: string) {
   return after.success ? { status: after.data.status } : null;
 }
 
+function visibleChange({ workDate, oldSeconds, newSeconds }: { workDate: string; oldSeconds: number; newSeconds: number }) {
+  return { workDate, oldSeconds, newSeconds };
+}
+
 export async function prepareMonthReopen(caseId: string) {
   if (!ref.safeParse(caseId).success) return null;
   try {
     const read = await fresh(w => readReopen(w, caseId));
     if (!read) return null;
     if (read.value.status !== 'ready') return { status: read.value.status };
-    const { workerLabel, officeLabel, periodStart, workDate, oldSeconds, newSeconds, canReauthenticateWithPassword } = read.value;
-    return { status: 'ready' as const, view: { workerLabel, officeLabel, periodStart, workDate, oldSeconds, newSeconds, canReauthenticateWithPassword },
+    const { workerLabel, officeLabel, periodStart, canReauthenticateWithPassword } = read.value;
+    // The server binding covers every approval version, including days
+    // with unchanged totals. Only the dates and durations are for display.
+    const detail = 'changes' in read.value ? { changes: read.value.changes.map(visibleChange) } : visibleChange(read.value);
+    return { status: 'ready' as const, view: { workerLabel, officeLabel, periodStart, ...detail, canReauthenticateWithPassword },
       pin: { lane: 'reopen', target: caseId, ...read.binding } satisfies ReopenPin };
   } catch { return null; }
 }
 
 export type ReopenOutcome = 'idle' | 'reopened' | 'held' | 'unknown';
 export async function reopenAttendanceMonth(pin: ReopenPin, previous: ReopenOutcome, form: FormData): Promise<ReopenOutcome> {
-  if (!permitted() || previous !== 'idle') return 'held';
+  if (!permitted() || previous !== 'idle' || !(form instanceof FormData) || [...form.keys()].length !== 2) return 'held';
   const pass = z.string().min(1).max(1024).safeParse(form.get('password'));
   const why = reason.safeParse(form.get('reason'));
   if (form.getAll('password').length !== 1 || form.getAll('reason').length !== 1 || !pass.success || !why.success) return 'held';

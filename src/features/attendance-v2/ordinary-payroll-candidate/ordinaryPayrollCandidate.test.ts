@@ -464,6 +464,41 @@ describe('independent payroll source verification, synthetic server boundary', (
     expect(await p.web.dispatch(receipt.pin,requestId,new FormData())).toEqual({status:'held'});
     expect(p.apply).not.toHaveBeenCalled();
   });
+  it('binds all corrected dates to one monthly difference, including a change during the proof',async()=>{
+    const changedDays=[periodStart,'2026-06-28','2026-06-30'];
+    const previous={workedSeconds:39600,grossYen:19940,changedDays};
+    const revised={...card(),kind:'adjustment' as const,previous};
+    const p=handler(revised);
+    const receipt=(await p.web.read(caseId))!;
+    expect(receipt.action.correction).toEqual({changedDays,secondsDifference:-3600,yenDifference:-2400});
+    expect(JSON.stringify(receipt.action)).not.toMatch(/19940|39600|reviewId|proofActionId/);
+    const single={workedSeconds:39600,grossYen:19940,changedDay:periodStart};
+    p.read.mockResolvedValueOnce({...revised,previous:single});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.proof).not.toHaveBeenCalled();
+    p.read.mockResolvedValueOnce(revised).mockResolvedValueOnce({...revised,
+      previous:{...previous,changedDays:[periodStart,'2026-06-29','2026-06-30']}});
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.proof).toHaveBeenCalledOnce();
+    expect(p.apply).not.toHaveBeenCalled();
+    expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
+    expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
+  });
+  it('keeps all multi-day dates in the same month and off the issuance and retrieval stages',async()=>{
+    const last='2026-06-30';
+    const previous={workedSeconds:36000,grossYen:17140,changedDays:[periodStart,last]};
+    const revised={...card('release'),kind:'replacement' as const,previous};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({changedDays:previous.changedDays,secondsDifference:0,yenDifference:400});
+    for(const bad of [[],[last],[last,periodStart],[last,last],[periodStart,'2026-06-31'],
+      ['2026-05-31',last],[periodStart,periodEndExclusive]]) {
+      expect(await handler({...revised,previous:{...previous,changedDays:bad}}).web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...revised,previous:{...previous,changedDay:last}}).web.read(caseId)).toBeNull();
+    for(const stage of ['issue','retrieve'] as const) {
+      expect(await handler({...card(stage),kind:'adjustment',previous}).web.read(caseId)).toBeNull();
+    }
+  });
   it('records issuance without file disclosure or implicit retry on an interrupted transport',async()=>{
     const p=handler(card('issue'),{status:'issued'});
     const receipt=(await p.web.read(caseId))!;

@@ -22,6 +22,39 @@ beforeEach(() => { vi.resetAllMocks(); api.prepareMonthReopen.mockResolvedValue(
 afterEach(cleanup);
 
 describe('attendance-only reopening', () => {
+  it('shows every independent approval before one password and keeps offsetting changes visible', async () => {
+    const { periodStart, workerLabel, officeLabel, canReauthenticateWithPassword } = view;
+    const changes = [
+      { workDate: '2028-02-01', oldSeconds: 3601, newSeconds: 0 },
+      { workDate: '2028-02-14', oldSeconds: 7200, newSeconds: 7200 },
+      { workDate: '2028-02-29', oldSeconds: 0, newSeconds: 3601 },
+    ];
+    api.prepareMonthReopen.mockResolvedValue({ ...ticket, view: {
+      periodStart, workerLabel, officeLabel, canReauthenticateWithPassword, changes,
+    } });
+    api.reopenAttendanceMonth.mockResolvedValue('reopened');
+    render(await page());
+    const list = screen.getByRole('list', { name: '訂正日ごとの実働' });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows.map(row => row.querySelector('time')?.dateTime)).toEqual(changes.map(c => c.workDate));
+    for (const row of rows) expect(row.textContent).toContain('承認済みの訂正');
+    expect(rows[0].textContent).toContain('訂正承認後：確認済みの非勤務（0時間0分）');
+    expect(rows[0].textContent).toContain('1時間0分1秒減少');
+    expect(rows[1].textContent).toContain('訂正日の実働に増減はありません');
+    expect(rows[2].textContent).toContain('旧確定：確認済みの非勤務（0時間0分）');
+    expect(rows[2].textContent).toContain('1時間0分1秒増加');
+    expect(screen.getByText('訂正日全体の実働に増減はありません。')).toBeTruthy();
+    expect(screen.getByText(/全3日分を確認してから/)).toBeTruthy();
+    expect(list.compareDocumentPosition(screen.getByLabelText(/現在のパスワード/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.querySelector('button,input,select')).toBeNull();
+    change(/締めを解除する理由/, '合成の変更をすべて確認');
+    change(/現在のパスワード/, 'synthetic');
+    fireEvent.click(button());
+    await screen.findByText(/勤怠の締めを解除しました/);
+    expect(api.reopenAttendanceMonth).toHaveBeenCalledExactlyOnceWith(ticket.pin, 'idle', expect.any(FormData));
+    expect([...api.reopenAttendanceMonth.mock.calls[0][2].keys()].sort()).toEqual(['password', 'reason']);
+    expect(screen.queryByText(/承認済みの訂正/)).toBeNull();
+  });
   it.each([
     [3600, 0, '旧確定：1時間0分 → 訂正承認後：確認済みの非勤務（0時間0分）', '減少'],
     [0, 3600, '旧確定：確認済みの非勤務（0時間0分） → 訂正承認後：1時間0分', '増加'],

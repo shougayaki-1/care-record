@@ -14,6 +14,14 @@ const ticket = {
   oldSeconds: 3600, newSeconds: 0, periodStart: '2026-06-01', officeLabel: '合成事業所', workerLabel: '合成職員',
   reviewId: caseId, headVersion: 7, resultVersion: 8, canReauthenticateWithPassword: true, pin: 'a'.repeat(64),
 };
+const { workDate, approvalVersion, oldSeconds, newSeconds, ...scope } = ticket;
+const changes = [
+  { workDate, approvalVersion, oldSeconds, newSeconds },
+  { workDate: '2026-06-30', approvalVersion: 17, oldSeconds: 0, newSeconds: 3600 },
+];
+function multiReads(count: number) {
+  for (let i = 0; i < count; i++) db.rpc.mockResolvedValueOnce({ data: { ...scope, changes } });
+}
 const token = 'b'.repeat(43);
 const reason = '合成訪問勤務の再確認';
 const read = 'read_attendance_v2_month_reopen';
@@ -65,5 +73,46 @@ it('never treats a missing value or a changed decision as the confirmation of no
     return { token };
   });
   expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('held');
+  expect(db.rpc.mock.calls.every(([name]) => name === read)).toBe(true);
+});
+
+it('confirms the whole month once and keeps every native approval reference off the display and form', async () => {
+  multiReads(6);
+  const page = await prepareMonthReopen(caseId);
+  if (page?.status !== 'ready') throw Error('expected an admitted ticket');
+  expect(page.view).toEqual({
+    periodStart: ticket.periodStart, officeLabel: ticket.officeLabel, workerLabel: ticket.workerLabel,
+    canReauthenticateWithPassword: true, changes: [
+      { workDate, oldSeconds, newSeconds }, { workDate: '2026-06-30', oldSeconds: 0, newSeconds: 3600 },
+    ],
+  });
+  for (const key of ['changes', 'approvalVersion', 'workDate', 'pin', 'reason']) {
+    const partial = form();
+    partial.append(key, workDate);
+    expect(await reopenAttendanceMonth(page.pin, 'idle', partial)).toBe('held');
+  }
+  expect(db.reauthenticate).not.toHaveBeenCalled();
+  expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('reopened');
+  expect(db.reauthenticate).toHaveBeenCalledExactlyOnceWith('synthetic', {
+    organizationId: workspace.organizationId, decisionId: ticket.decisionId, reviewId: caseId,
+  });
+  expect(db.rpc.mock.calls).toEqual([
+    ...Array(6).fill([read, { p_organization_id: workspace.organizationId, p_case_id: caseId }]),
+    [confirm, { p_organization_id: workspace.organizationId, p_case_id: caseId, p_decision_id: ticket.decisionId,
+      p_expected_pin: ticket.pin, p_proof: token, p_reason: reason }],
+  ]);
+});
+
+it('holds the decision if reduced to one day or if only the last approval changed while reauthenticating', async () => {
+  multiReads(2);
+  const page = await prepareMonthReopen(caseId);
+  if (page?.status !== 'ready') throw Error('expected an admitted ticket');
+  // The original single-day reply is valid in isolation and has the same first day.
+  expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('held');
+  expect(db.reauthenticate).not.toHaveBeenCalled();
+  multiReads(3);
+  db.rpc.mockResolvedValueOnce({ data: { ...scope, changes: [changes[0], { ...changes[1], approvalVersion: 18 }] } });
+  expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('held');
+  expect(db.reauthenticate).toHaveBeenCalledOnce();
   expect(db.rpc.mock.calls.every(([name]) => name === read)).toBe(true);
 });
