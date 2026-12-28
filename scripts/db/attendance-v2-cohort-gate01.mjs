@@ -40,7 +40,7 @@ export function openCohort(workdirArg) {
   requireCheck(/^unix:\/\/\/[^\s]+$/.test(socket ?? ''),'Local Docker Unix socket required.');
   const docker=(args,input)=>local('docker',['--host',socket,...args],input);
   const [network]=JSON.parse(docker(['network','inspect',networkId]));
-  requireCheck(network.Id===networkId&&network.Name===project&&network.Driver==='bridge'&&network.Labels?.['care-record.cohort-owner']===owner&&network.Labels?.['care-record.cohort-project']===project && network.Options?.['com.docker.network.bridge.host_binding_ipv4']==='127.0.0.1','Dedicated loopback network required.');
+  requireCheck(network.Id===networkId&&network.Name===project&&network.Driver==='bridge'&&network.Internal===true&&network.Labels?.['care-record.cohort-owner']===owner&&network.Labels?.['care-record.cohort-project']===project && network.Options?.['com.docker.network.bridge.host_binding_ipv4']==='127.0.0.1','Dedicated loopback network required.');
   const containers=Object.keys(network.Containers ?? {});
   requireCheck(containers.length>0,'Dedicated project containers required.');
   const inspected=JSON.parse(docker(['inspect','--type','container',...containers]));

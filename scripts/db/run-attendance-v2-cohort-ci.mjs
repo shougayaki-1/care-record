@@ -86,11 +86,11 @@ try {
 
   if (existsSync(join(workdir, '.env')) || existsSync(join(workSupabase, '.env'))) throw new Error(stage);
   stage = 'create the dedicated local Docker network';
-  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--label', `${ownerLabel}=${runOwner}`, '--label', `care-record.cohort-project=${project}`, '--opt', `${hostBinding}=127.0.0.1`, project]);
+  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--internal', '--label', `${ownerLabel}=${runOwner}`, '--label', `care-record.cohort-project=${project}`, '--opt', `${hostBinding}=127.0.0.1`, project]);
   if (!/^[a-f0-9]{64}$/.test(id)) throw new Error(stage);
   networkId = id;
   const [network] = JSON.parse(run('docker', ['network', 'inspect', networkId]));
-  if (network.Id !== networkId || network.Name !== project || network.Labels?.[ownerLabel] !== runOwner || network.Labels?.['care-record.cohort-project'] !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
+  if (network.Id !== networkId || network.Name !== project || network.Internal !== true || network.Labels?.[ownerLabel] !== runOwner || network.Labels?.['care-record.cohort-project'] !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
 
   // Require no preexisting project resources before the CLI can start.
   const inventoryArgs = ['--filter', `label=com.supabase.cli.project=${project}`];
@@ -106,6 +106,7 @@ try {
 
   stage = 'verify every published port is local before seeding';
   const [started] = JSON.parse(run('docker', ['network', 'inspect', networkId]));
+  if(started.Id!==networkId||started.Internal!==true||started.Labels?.[ownerLabel]!==runOwner) throw new Error(stage);
   const containers = Object.keys(started.Containers ?? {});
   if (!containers.length) throw new Error(stage);
   const inspections = JSON.parse(run('docker', ['inspect', '--type', 'container', ...containers]));
