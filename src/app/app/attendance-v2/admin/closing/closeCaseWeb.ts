@@ -27,7 +27,9 @@ export type CloseCaseView = Terminal |
   Omit<z.output<typeof month>, 'caseId' | 'reviewId' | 'candidateRevision'>;
 type Input = { organizationId: string; caseId: string };
 type Workspace = z.output<typeof workspace>;
-type Pin = { caseId: string; lane: CloseLane; expectedWorkspace: string; expectedTicket: string };
+export type CloseCasePin = { caseId: string; lane: CloseLane; expectedWorkspace: string; expectedTicket: string };
+
+export const closeProofSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 export type CloseCasePorts = {
   permitted: () => boolean;
@@ -76,7 +78,7 @@ function parse(lane: CloseLane, raw: unknown, caseId: string): Ticket | Terminal
   if (!value.success || value.data.caseId !== caseId || Date.parse(value.data.expiresAt) <= Date.now()) return null;
   return 'periodStart' in value.data && !isValidMonth(value.data) ? null : value.data;
 }
-async function readPinned(lane: CloseLane, caseId: string, ports: CloseCasePorts, pin?: Pin,
+async function readPinned(lane: CloseLane, caseId: string, ports: CloseCasePorts, pin?: CloseCasePin,
   beforeRecheck?: (expectedWorkspace: string) => Promise<void>) {
   if (!ports.permitted() || !id.safeParse(caseId).success) return null;
   const target = workspace.safeParse(await ports.workspace());
@@ -122,7 +124,7 @@ export async function prepareCloseCase(lane: CloseLane, caseId: string, ports: C
   } catch { return null; }
 }
 
-export async function confirmCloseCase(pin: Pin, previous: CloseOutcome, form: FormData, ports: CloseCasePorts): Promise<CloseOutcome> {
+export async function confirmCloseCase(pin: CloseCasePin, previous: CloseOutcome, form: FormData, ports: CloseCasePorts): Promise<CloseOutcome> {
   if (previous !== 'idle') return previous;
   if (!ports.permitted() || form.getAll('password').length !== 1 || form.getAll('intent').length !== 1
     || form.get('intent') !== 'confirm-fixed-close-case') return 'unavailable';
@@ -132,7 +134,7 @@ export async function confirmCloseCase(pin: Pin, previous: CloseOutcome, form: F
   try {
     const before = await readPinned(pin.lane, pin.caseId, ports, pin);
     if (!before || before.ticket.status !== 'ready' || !before.ticket.canReauthenticateWithPassword) return 'unavailable';
-    const proof = z.string().regex(/^[A-Za-z0-9_-]{43}$/).safeParse(await ports.proof(password.data, {
+    const proof = closeProofSchema.safeParse(await ports.proof(password.data, {
       organizationId: before.scope.organizationId, decisionId: before.ticket.caseId, reviewId: before.ticket.reviewId,
     }));
     if (!ports.permitted() || !proof.success) return 'unavailable';

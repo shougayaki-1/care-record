@@ -5,10 +5,8 @@ import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, Section
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import type { CloseCaseView, CloseLane, CloseOutcome } from './closeCaseWeb';
 import type { CloseNavigation } from './closeNavigation';
+import { secondsLabel } from './closePresentation';
 
-function secondsLabel(seconds: number) {
-  return `${Math.floor(seconds / 3600)}時間${Math.floor(seconds / 60) % 60}分${seconds % 60}秒`;
-}
 type Result = Readonly<{ outcome: CloseOutcome; inboxHref?: string }>;
 type Props = {
   lane: CloseLane;

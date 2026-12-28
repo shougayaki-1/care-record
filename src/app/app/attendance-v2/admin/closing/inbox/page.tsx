@@ -3,15 +3,12 @@ import { notFound } from 'next/navigation';
 import { AppButton, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
+import { deadline } from '../closePresentation';
 import { closeInboxPath, readCloseInbox, readCloseInboxEntry } from './closeInbox';
 import { closeInboxPorts } from './closeInboxPorts';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
-
-const deadline = new Intl.DateTimeFormat('ja-JP', {
-  timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
-});
 
 export default async function CloseInboxPage({ searchParams }: Readonly<{
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -22,13 +19,19 @@ export default async function CloseInboxPage({ searchParams }: Readonly<{
   // A consumed or expired cursor cannot be used to skip the first page.
   if (!page && (!query.after || !await readCloseInboxEntry(closeInboxPorts))) notFound();
   if (!isAttendanceV2RuntimePermitted()) notFound();
+  const months = new Set(page?.items.filter(item => item.lane === 'month').map(item => item.target.slice(0, 7)));
   return (
     <PageLayout>
       <InnerPageHeader title="非勤務・初回月締めの担当確認票" titleComponent="h1" />
       <PageBody maxWidth="sm">
         <Stack spacing={2}>
           <Typography>保全担当が発行した有効な確認票です。対象と期限を確認し、各票で根拠を照合してから本人確認に進んでください。表示は日本時間です。</Typography>
-          <Typography variant="body2" color="text.secondary">未提出から非勤務を推定しません。月締めができるかどうかは、確認票を開いたときにすべての日を照合して判定します。</Typography>
+          <Typography variant="body2" color="text.secondary">未提出から非勤務を推定しません。月締めができるかどうかは、個別の月票または事前検査を開いたときに全日を照合して判定します。</Typography>
+          {[...months].map(month => (
+            <AppButton key={month} href={closeInboxPath + '/month?month=' + month} variant="outlined" sx={{ minHeight: 44 }}>
+              {month} の初回月締めを事前検査
+            </AppButton>
+          ))}
           {!page?.items.length && (
             <Alert role="status" severity="info">このページの確認票を表示できません。最初から読み直してください。</Alert>
           )}

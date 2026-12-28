@@ -37,9 +37,17 @@ describe('assigned closing tickets', () => {
     expect(html).toContain('href="/app/attendance-v2/admin/closing/nonwork/' + nonwork.caseId + '"');
     expect(html).toContain('href="/app/attendance-v2/admin/closing/approved-month/' + month.caseId + '"');
     expect(html).toContain('2024-02-29');
+    expect(html).toContain('href="/app/attendance-v2/admin/closing/inbox/month?month=2024-02"');
     expect(html).not.toContain(workspace.organizationId);
     expect(html).not.toContain(workspace.actorId);
     expect(html).not.toContain('password');
+  });
+  it('offers one optional check per visible month without probing cases or non-work dates', async () => {
+    m.rpc.mockResolvedValue(success({ ...page, items: [nonwork, month, { ...month, caseId: id(11) }] }));
+    expect(renderToStaticMarkup(await request()).match(/初回月締めを事前検査/g)).toHaveLength(1);
+    m.rpc.mockResolvedValue(success({ ...page, items: [nonwork] }));
+    expect(renderToStaticMarkup(await request())).not.toContain('初回月締めを事前検査');
+    expect(m.rpc.mock.calls.map(([name]) => name)).toEqual(Array(4).fill('list_attendance_v2_assigned_close_cases'));
   });
   it('binds the next page to the last currently authorized lane and case', async () => {
     const items = Array.from({ length: 20 }, (_, i) => ({ ...nonwork, caseId: id(10 + i) }));
