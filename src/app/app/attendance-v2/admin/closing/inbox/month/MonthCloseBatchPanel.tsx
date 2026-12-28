@@ -25,6 +25,7 @@ function Checks({ row }: Readonly<{ row: MonthBatchView['rows'][number] }>) {
     {row.status === 'incomplete' && <Alert severity="warning">
       保留　未確認の日が{missing.length}日あります。実働の合計は未確定です。
       <Typography variant="body2">{missing.map(d => d.day).join('、')}</Typography>
+      <Typography variant="body2">期日前に解消できない場合は責任者へ代替確認を引き継いでください。確認票の有効期限は支払期限ではなく、支払延期や未確認時間のゼロ化を意味しません。</Typography>
     </Alert>}
     {row.status === 'ready' && row.confirmedWorkedSeconds != null &&
       <Typography>確定対象　確認済み実働 {secondsLabel(row.confirmedWorkedSeconds)}</Typography>}

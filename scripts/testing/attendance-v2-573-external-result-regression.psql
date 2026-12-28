@@ -1,0 +1,88 @@
+\set ON_ERROR_STOP on
+-- Protected isolated acceptance driver. No grants/identity/session seeding.
+-- Invoke only inside the approved disposable guest, with exact DB and lease.
+-- phase=admit requires org, value, external_result_ref, independent_basis,
+-- fingerprint (SHA-256 of actual synthetic result original), seconds, gross,
+-- reviewer/finalizer/release/issuer/retriever (five independently enrolled
+-- actors whose #231 grants are already genuinely issued), and deadline.
+-- phase=verify requires org, custody (returned admission ID).
+\if :{?vm_lease}
+\else
+ \echo 'HOLD: missing disposable lease'
+ \quit
+\endif
+select (:'vm_lease'='care-record-573-external-result-only'
+ and current_database()=:'expected_database'
+ and (inet_server_addr() is null or inet_server_addr() in ('127.0.0.1'::inet,'::1'::inet))) isolated,
+ (:'phase'='admit') admit, (:'phase'='verify') verify \gset
+\if :isolated
+\else
+ \echo 'HOLD: wrong database or disposable lease'
+ \quit
+\endif
+
+\if :admit
+begin;
+with v as materialized (
+ select o.*,s.external_registration_id
+ from private.attendance_v2_payroll_ordinary_value_offers o
+ join private.attendance_v2_payroll_source_offers s on s.offer_id=o.source_selection_id
+ join public.organizations org on org.id=o.organization_id and org.deleted_at is null
+ where (o.organization_id,o.offer_id)=(:'org'::uuid,:'value'::uuid)
+ and org.name like '合成勤怠-%' and s.source_kind='external-confirmed'
+), r as materialized (
+ select private.admit_attendance_v2_external_payroll_result(v.organization_id,v.offer_id,
+ :'external_result_ref'::uuid,:'independent_basis'::uuid,:'fingerprint',:'seconds'::integer,:'gross'::bigint,
+ array[:'reviewer'::uuid,:'finalizer'::uuid,:'release'::uuid,:'issuer'::uuid,:'retriever'::uuid],:'deadline'::timestamptz) custody
+ from v
+)
+select coalesce((select custody::text from r),'') custody,
+ exists(select 1 from r where custody is not null) accepted \gset
+\if :accepted
+ commit;
+ \echo 'QA_PRIVATE_EXTERNAL_RESULT_CUSTODY=' :custody
+\else
+ rollback;
+ do $$ begin raise exception 'HOLD: confirmed external source, selected #421 value, independently issued five roles or protected material missing';end $$;
+\endif
+\elif :verify
+begin read only;
+select set_config('qa.external_org',:'org',true),set_config('qa.external_custody',:'custody',true) \gset
+do $$
+declare r private.attendance_v2_external_payroll_results%rowtype; e record; ids uuid[]; review_snapshot jsonb; pin text;
+ current_evidence jsonb; expected_stages text[]:=array['review','finalize','release','issue','retrieve'];
+begin
+ select x.* into strict r from private.attendance_v2_external_payroll_results x join public.organizations o on o.id=x.organization_id
+ where (x.organization_id,x.result_id)=(current_setting('qa.external_org')::uuid,current_setting('qa.external_custody')::uuid)
+ and o.name like '合成勤怠-%';
+ select array_agg(event_id order by array_position(expected_stages,stage)) into ids
+ from private.attendance_v2_external_payroll_events where result_id=r.result_id;
+ if cardinality(ids) is distinct from 5 then raise exception 'HOLD: all five authenticated stages not proven';end if;
+ select snapshot,evidence_pin into strict review_snapshot,pin from private.attendance_v2_external_payroll_events where result_id=r.result_id and stage='review';
+ if private.attendance_v2_month_close_hash(review_snapshot) is distinct from pin
+ or review_snapshot->>'sourceKind' is distinct from 'external-confirmed'
+ or review_snapshot->'workedSeconds' is distinct from to_jsonb(r.worked_seconds)
+ or review_snapshot->'grossYen' is distinct from to_jsonb(r.gross_yen)
+ or private.attendance_v2_external_payroll_comparison(review_snapshot->'frame',review_snapshot->'comparisonMoney',r.worked_seconds,r.gross_yen) is distinct from true
+ then raise exception 'HOLD: stored confirmed external source or comparison evidence mismatch';end if;
+ for i in 1..5 loop
+  select * into strict e from private.attendance_v2_external_payroll_events where event_id=ids[i];
+  if (e.stage,e.actor_id,e.person_id,e.grant_version,e.evidence_pin) is distinct from
+   (expected_stages[i],r.actors[i],(r.participants->(i-1)->'grant'->>'personId')::uuid,
+    (r.participants->(i-1)->'grant'->>'grantVersion')::bigint,pin)
+  or not exists(select 1 from public.audit_events a
+    where (a.organization_id,a.actor_id,a.resource_id,a.request_id,a.action_type,a.outcome)=
+    (r.organization_id,e.actor_id,r.result_id::text,e.request_id::text,'attendance_v2.external-payroll.'||e.stage,'success')
+    and a.details->>'eventId'=e.event_id::text)
+  then raise exception 'HOLD: independent event/audit missing';end if;
+ end loop;
+ if (select count(distinct actor_id) from private.attendance_v2_external_payroll_events where result_id=r.result_id)<>5
+ or (select count(distinct person_id) from private.attendance_v2_external_payroll_events where result_id=r.result_id)<>5
+ then raise exception 'HOLD: independent people not proven';end if;
+ -- Verification of the historical ledger does not renew current authority.
+end $$;
+rollback;
+\echo 'PASS: five independent stage records, source parity and exact audit linkage'
+\else
+\echo 'HOLD: invalid phase'
+\endif

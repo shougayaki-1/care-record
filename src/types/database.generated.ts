@@ -2912,6 +2912,17 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      apply_attendance_v2_external_payroll_result: {
+        Args: {
+          p_expected_pin: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_request_id: string
+          p_result_id: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       apply_attendance_v2_formal_mode_decision: {
         Args: {
           p_decision_id: string
@@ -3213,6 +3224,16 @@ export type Database = {
           p_organization_id: string
           p_proof: string
           p_reason: string
+        }
+        Returns: Json
+      }
+      confirm_attendance_v2_multirate_stage: {
+        Args: {
+          p_action_id: string
+          p_offer_id: string
+          p_organization_id: string
+          p_reauth_token: string
+          p_stage: string
         }
         Returns: Json
       }
@@ -3795,6 +3816,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_multirate_offers: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_office_grant_tasks: {
         Args: {
           p_after_id?: string
@@ -4134,6 +4159,10 @@ export type Database = {
         }
         Returns: Json
       }
+      probe_attendance_v2_multirate_candidate: {
+        Args: { p_close_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       propose_attendance_v2_holiday_calendar: {
         Args: {
           p_adjustments: Json
@@ -4235,6 +4264,14 @@ export type Database = {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
       }
+      read_attendance_v2_external_payroll_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_external_payroll_result: {
+        Args: { p_organization_id: string; p_result_id: string }
+        Returns: Json
+      }
       read_attendance_v2_external_work_navigation: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -4289,6 +4326,14 @@ export type Database = {
       }
       read_attendance_v2_month_revision_entry: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_multirate_candidate: {
+        Args: { p_close_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_multirate_offer: {
+        Args: { p_offer_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_nonwork_case: {

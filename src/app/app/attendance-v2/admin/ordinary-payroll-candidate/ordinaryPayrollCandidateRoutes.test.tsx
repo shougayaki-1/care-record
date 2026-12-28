@@ -9,6 +9,13 @@ const f=vi.hoisted(()=>({enabled:true,variableEnabled:false,variable:vi.fn(),lis
 const redirect=vi.hoisted(()=>vi.fn(()=>{throw Error('first page');}));
 vi.mock('next/navigation',()=>({notFound:f.notFound,redirect}));
 const verification=vi.hoisted(()=>({enabled:false,read:vi.fn()}));
+const external=vi.hoisted(()=>({read:vi.fn(async()=>null as unknown)}));
+const multirate=vi.hoisted(()=>({enabled:false,probe:vi.fn(async()=>null as unknown)}));
+vi.mock('@/features/attendance-v2/multirate/multirateWeb',()=>({
+  multirateEnabled:()=>multirate.enabled,multirate:{probe:multirate.probe},
+  multirateDeadlineLive:(deadline:number)=>deadline>Date.now(),
+}));
+vi.mock('./externalPayrollVerificationPorts',()=>({externalPayrollVerification:{read:external.read}}));
 vi.mock('./payrollVerificationPorts',()=>({
   payrollSourceVerificationEnabled:()=>verification.enabled,payrollSourceVerification:{read:verification.read},
 }));
@@ -28,7 +35,8 @@ const firstPage=()=>ListPage({searchParams:Promise.resolve({})});
 describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=>{
   beforeEach(()=>{
     f.enabled=true;f.variableEnabled=false;f.variable.mockReset();f.list.mockReset();f.read.mockReset();
-    verification.enabled=false;verification.read.mockReset();
+    verification.enabled=false;verification.read.mockReset();external.read.mockReset();external.read.mockResolvedValue(null);
+    multirate.enabled=false;multirate.probe.mockReset();multirate.probe.mockResolvedValue(null);
   });
   it('stops before parameters or read when the switch is OFF',async()=>{
     f.enabled=false;
@@ -85,6 +93,42 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(html).not.toContain('0 円');
     expect(html).not.toContain('<form');
     expect(verification.read).not.toHaveBeenCalled();
+  });
+  it('shows multirate navigation only for a fresh same-workspace protected probe',async()=>{
+    const found=receipt();f.read.mockResolvedValue(found);
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/multirate');
+    expect(multirate.probe).not.toHaveBeenCalled();
+    multirate.enabled=true;
+    multirate.probe.mockResolvedValue({workspace:found.workspace,deadline:found.deadline});
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).toContain(href+'/multirate');
+    expect(multirate.probe).toHaveBeenCalledWith(caseId);
+    for(const result of [{workspace:'other',deadline:found.deadline},{workspace:found.workspace,deadline:Date.now()-1},null]){
+      multirate.probe.mockResolvedValue(result);
+      expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/multirate');
+    }
+    multirate.probe.mockResolvedValue({workspace:found.workspace,deadline:found.deadline});
+    f.read.mockImplementationOnce(async()=>{multirate.enabled=false;return found;});
+    expect(render(await CasePage({params:Promise.resolve({caseId})}))).not.toContain(href+'/multirate');
+  });
+  it('keeps the external result section distinct from internal verification and denies mismatched workspace',async()=>{
+    verification.enabled=true;
+    const zero={numeratorYen:'0',denominator:'1'};
+    const gross={numeratorYen:'17800',denominator:'1'};
+    const found={...receipt(),view:{status:'internal-comparison',periodStart,periodEndExclusive,sourceKind:'external-confirmed',
+      sourceFamily:'legacy-manual',hourlyYen:'1600',workedSeconds:36000,base:gross,statutory:[],overtimeNightSeconds:0,
+      holidayNightSeconds:0,discretionary:[],expenses:[],totalStatutoryRequired:zero,totalShortfall:zero,
+      totalProposedStatutory:zero,selectedAllowanceTotal:zero,proposedGross:gross,expenseTotal:zero,
+      formalPayroll:false,reviewState:'internal-comparison-only'}};
+    f.read.mockResolvedValue(found);
+    const admitted={view:{stage:'review',progress:'pending',workedSeconds:36000,grossYen:17800,canReauthenticateWithPassword:true},
+      pin:{workspace:found.workspace,deadline:found.deadline}};
+    external.read.mockResolvedValue(admitted);
+    const html=render(await CasePage({params:Promise.resolve({caseId})}));
+    expect(html).toContain('確認済み外部算定結果の検証');
+    expect(html).not.toContain('内部算定の検証手続き');
+    expect(verification.read).not.toHaveBeenCalled();
+    external.read.mockResolvedValue({...admitted,pin:{...admitted.pin,workspace:'other'}});
+    await expect(CasePage({params:Promise.resolve({caseId})})).rejects.toThrow('synthetic notFound');
   });
   it('offers only the assigned step, keeping the native pin server-side and separately gating every read',async()=>{
     const zero={numeratorYen:'0',denominator:'1'};

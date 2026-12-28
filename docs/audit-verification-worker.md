@@ -140,3 +140,52 @@ name/generation/size/digest の証跡確認が必要。通常の create/reconcil
 新規作成未確認、同一主体を検査する。再計算 bytes と provider 応答は合成であり、実 DB の
 再計算・実 GCS の発行・IAM の独立性は未検証。実発行／実効主体を検証するコネクタも
 未接続のため、手動 worker の成功発行、週次、本番起動は引き続き OFF。
+
+## 独立週次証跡の保護された読取り入口（未稼働）
+
+`npm run audit:review-scheduled -- --help` は使用法だけを表示します。
+引数なしの入口は既定で停止し、`AUDIT_SCHEDULED_REVIEW_ENABLED=true` と対象環境を
+明示した別の読取ホストに限定します。本番の追加ガードは
+`AUDIT_SCHEDULED_REVIEW_PRODUCTION_APPROVED=true` です。今回、値を設定したり、
+定期実行・手動の発行 worker・独立監視の稼働設定を変更したりしていません。
+
+旧 #527 の readback を最新 main に接続する入口です。標準入力に、監査責任者が独立した
+信頼起点から固定した承認と短命な署名済み観測パケットを受け取ります。承認の SHA-256 と Ed25519 の公開鍵 SPKI の SHA-256 を独立に固定し、
+正規 JSON bytes と署名を検証します。署名者は実効主体、GCS の新規 create-only
+交換、GitHub の対象週・全ページ／全 attempt、対象成功 receipt の正確な generation
+を**現実の提供元で先に確認**しなければなりません。署名はその認定の証拠であり、
+GCS/IAM の実効権限そのものをこの入口が証明するものではありません。実署名者の
+独立性・証跡取得・稼働資格の受入はまだ行っていません。
+
+実機運用時は信頼起点となる別管理の環境設定で次を固定します（実値は記録しない）。
+
+- `APP_ENV`、署名者 SPKI とその SHA-256（`AUDIT_SCHEDULED_REVIEW_SIGNER_SPKI` /
+  `AUDIT_SCHEDULED_REVIEW_SIGNER_SHA256`）、その対象承認
+  `AUDIT_SCHEDULED_REVIEW_APPROVAL_SHA256`。署名鍵の配置・作成・承認は別工程です。
+- 承認と署名に束縛する固定 HTTPS origin `AUDIT_VERIFIER_ORIGIN` と既存
+  `CRON_SECRET`。新規 snapshot の begin ではなく、承認済み UUID の page/recompute
+  のみを既存内部 API で読取ります。
+- 実効主体が異なる読取権限だけの短命アクセス token 2本
+  `AUDIT_REVIEW_ARCHIVE_READ_TOKEN` / `AUDIT_REVIEW_INDEPENDENT_READ_TOKEN`。
+  発行主体と独立 receipt 読取主体が同じなら拒否し、2 token の SHA-256 と署名済み
+  実効主体を照合します。GCS は固定 bucket の GET/list だけ、redirect 禁止。
+  token をコマンド引数に渡したり、出力やパケットに含めたりしません。
+
+署名対象は正規 JSON の `audit-protected-scheduled-review:1`。承認内容を包む
+`audit-scheduled-gcs-receipt-review:1` は文書4件（window/history/context/
+create exchange）の digest、実行回、切替 ID、bucket、pin、発行・読取主体を束縛します。
+短命な署名（最大10分）、履歴観測の鮮度（署名時点から最大30分）、1回の読込上限
+120 KiB／各文書16 KiB／stdin待機10秒・読戻し30秒を適用します。署名と承認を
+通過する前はネットワークを呼び出しません。正規 receipt bytes、現行 generation、
+外部 archive の全量再生、固定 snapshot 全ページと v1 再計算、終端照合の全てが
+一致した場合だけ `audit_scheduled_review_verified_current_receipt` (終了0) を
+返します。未保全の末尾・過去v1異常・欠損・別attempt・不確かなcreate・期限切れ・
+通知や通常実行の成功だけでは合格にしません。合格は**固定された1回の読戻し証拠**
+であり、全履歴の遡及保証や稼働許可ではありません。その他の結果は非ゼロです。
+
+合成実入口では非空v1・v2 事象、実行回境界と大きい generation、独立 GCS 2読取
+adapter、既存 page/recompute transport、署名・pin・異なる主体と token の対応、
+欠損・拒否・書込なしを検査します。本物の実効主体、GCS の確定新規発行、独立署名・
+履歴の提供基盤、100,000件負荷・snapshot保持／回収、独立定期監視／実通知・
+#150 の実環境受入は未検証です。成功 receipt をまだ発行しない既存 worker や
+未稼働 schedule を、この合成検証で本番成功に読み替えないでください。

@@ -1,0 +1,80 @@
+-- #292 targeted isolated genuine-fixture regression. This is NOT a fixture
+-- generator and never fabricates permission or reauthentication. Run only
+-- with a previously approved disposable synthetic case, a real session and
+-- fresh one-use proof from its exact reopening screen. Use an operator who
+-- can inject a local rollback-only audit trigger; do not use shared DBs.
+-- Variables (provided via isolated private input, never echoed or passed in argv):
+-- close_case, organization, decision, expected_pin, proof, claims
+-- The fault models a session invalidation at the last audit write, not a
+-- proof of cross-session lock ordering. Everything including the proof
+-- consumption and injected revocation must roll back.
+\set ON_ERROR_STOP on
+begin;
+select pg_catalog.set_config('qa.close_case',:'close_case',true) as case_setting \gset
+select pg_catalog.set_config('qa.organization',:'organization',true) as org_setting \gset
+select pg_catalog.set_config('qa.decision',:'decision',true) as decision_setting \gset
+select pg_catalog.set_config('qa.expected_pin',:'expected_pin',true) as pin_setting \gset
+select pg_catalog.set_config('qa.proof',:'proof',true) as proof_setting \gset
+select pg_catalog.set_config('request.jwt.claims',:'claims',true) as claims_setting \gset
+create temporary sequence qa54101_fault_count start with 1;
+create function pg_temp.revoke_54101_at_audit() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+  if new.organization_id=current_setting('qa.organization')::uuid
+    and new.resource_id=current_setting('qa.close_case')
+    and new.action_type='attendance_v2.month_close.reopened' then
+    perform pg_catalog.nextval('pg_temp.qa54101_fault_count'::regclass);
+    update public.user_session_activity
+      set revoked_at=pg_catalog.clock_timestamp()
+      where user_id=auth.uid() and auth_session_id=auth.jwt()->>'session_id' and revoked_at is null;
+    if not found then raise check_violation;end if;
+  end if;
+  return new;
+end $$;
+create trigger synthetic_54101_revoke_last_audit before insert on public.audit_events
+  for each row execute function pg_temp.revoke_54101_at_audit();
+do $$
+declare
+  c private.attendance_v2_month_close_cases%rowtype;
+  state jsonb; receipt jsonb; old_heads jsonb; old_events jsonb; old_audits bigint;
+  proof text:=current_setting('qa.proof');
+begin
+  -- Refuse a non-ready or incorrectly scoped test instead of interpreting a
+  -- pre-existing denial as a successful rollback test.
+  select * into strict c from private.attendance_v2_month_close_cases x
+    where (x.case_id,x.organization_id)=(current_setting('qa.close_case')::uuid,current_setting('qa.organization')::uuid);
+  state:=private.attendance_v2_month_reopen_state(c.organization_id,c.case_id,false);
+  if state->>'status' is distinct from 'ready' or state->>'decisionId' is distinct from current_setting('qa.decision')
+    or state->>'pin' is distinct from current_setting('qa.expected_pin')
+    or not private.attendance_v2_manual_initial_session_at(clock_timestamp()) then
+    raise exception 'genuine ready synthetic scope required';end if;
+  select to_jsonb(h) into strict old_heads from private.attendance_v2_close_heads h
+    where (h.organization_id,h.staff_id,h.close_kind,h.period_start)=(c.organization_id,c.worker_id,'attendance',c.period_start);
+  select coalesce(jsonb_agg(to_jsonb(e) order by reference_id),'[]') into old_events
+    from private.attendance_v2_month_reopen_events e where e.organization_id=c.organization_id;
+  select count(*) into old_audits from public.audit_events a where a.organization_id=c.organization_id;
+  receipt:=public.confirm_attendance_v2_month_reopen(c.organization_id,c.case_id,(state->>'decisionId')::uuid,
+    state->>'pin',proof,'Synthetic final-audit invalidation');
+  if receipt is distinct from '{"status":"held"}'::jsonb
+    or not (select is_called and last_value=1 from pg_temp.qa54101_fault_count)
+    or (select to_jsonb(h) from private.attendance_v2_close_heads h
+      where (h.organization_id,h.staff_id,h.close_kind,h.period_start)=(c.organization_id,c.worker_id,'attendance',c.period_start)) is distinct from old_heads
+    or (select coalesce(jsonb_agg(to_jsonb(e) order by reference_id),'[]') from private.attendance_v2_month_reopen_events e
+      where e.organization_id=c.organization_id) is distinct from old_events
+    or (select count(*) from public.audit_events a where a.organization_id=c.organization_id)<>old_audits
+    or not private.attendance_v2_manual_initial_session_at(clock_timestamp()) then
+    raise exception 'final-audit invalidation did not roll back';end if;
+end $$;
+-- Same proof must still work with the fault removed, but this transaction
+-- is rolled back immediately: no durable new closure or usable proof.
+drop trigger synthetic_54101_revoke_last_audit on public.audit_events;
+do $$
+declare receipt jsonb;
+begin
+ receipt:=public.confirm_attendance_v2_month_reopen(current_setting('qa.organization')::uuid,
+   current_setting('qa.close_case')::uuid,current_setting('qa.decision')::uuid,
+   current_setting('qa.expected_pin'),current_setting('qa.proof'),'Synthetic reopened control');
+ if receipt->>'status' is distinct from 'reopened' then
+    raise exception 'positive control did not reach native reopen';end if;
+end $$;
+rollback;

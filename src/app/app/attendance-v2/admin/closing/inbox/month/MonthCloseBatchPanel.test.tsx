@@ -30,6 +30,7 @@ describe('initial month close preview', () => {
     expect(screen.getByText(/確定対象.*0時間0分0秒/)).toBeTruthy();
     expect(screen.getByText(/確定対象.*1時間0分1秒/)).toBeTruthy();
     expect(screen.getByText(/未確認の日が1日あります。実働の合計は未確定/)).toBeTruthy();
+    expect(screen.getByText(/期日前に解消できない場合は責任者へ代替確認/)).toBeTruthy();
     const consent = screen.getByRole('checkbox', { name: /確定対象2件をすべて確認/ }) as HTMLInputElement;
     expect(consent.required).toBe(true);
     expect(consent.checked).toBe(false);

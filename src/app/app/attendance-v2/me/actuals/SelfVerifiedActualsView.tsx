@@ -10,6 +10,7 @@ import type { ManualDailyComparison } from '@/features/attendance-v2/self-actual
 import { visitMonthPath } from '../../visit-gap-comparison/month/visitMonth';
 import { SelfAttendanceFreshReadForm } from '../SelfAttendanceFreshReadForm';
 import { observeWorkRuns } from '@/features/attendance-v2/work-gap/observedWorkRuns';
+import { approvalProgress } from '@/features/attendance-v2/self-actuals/approvalProgress';
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
 
 const currentPath = '/app/attendance-v2/me/actuals';
@@ -116,6 +117,7 @@ export function SelfVerifiedActualsView({
   month: SelfAttendanceMonth; result: SelfVerifiedActuals; visitDutyDate?: string; correctionDate?: string;
   dailyComparison?: ManualDailyComparison | null;
 }) {
+  const progress = approvalProgress(result.days);
   const selectedIndex = result.days.findIndex(day => day.date === result.selectedDate);
   const selected = result.days[selectedIndex];
   // The monthly read identifies the configured source, not visits or missing declarations.
@@ -160,6 +162,13 @@ export function SelfVerifiedActualsView({
               <Typography color="text.secondary">
                 承認待ち、過去の承認版、提供記録だけの時間は足していません。この表示は月締めや給与の確定ではありません。
               </Typography>
+              <Stack spacing={0.5} aria-label="現在版の承認状況">
+                <Typography>承認待ちの提出時間：{progress.pendingDays > 0 ? formatVerifiedSeconds(progress.pendingSeconds) : '提出値なし'}（{progress.pendingDays}日）</Typography>
+                <Typography>時間の承認率：{progress.timeApprovalPercent === null ? '算出できません' : `${progress.timeApprovalPercent}%`}</Typography>
+                {progress.unresolvedDays > 0 && <Typography color="text.secondary">
+                  時間が不明または差戻しの{progress.unresolvedDays}日は、承認待ち時間に加えていません。承認率の算出には確認が必要です。
+                </Typography>}
+              </Stack>
               {reviewGroups.map(({ label, group, days }) => days.length > 0 && (
                 <Stack component="nav" aria-label={group} key={label} spacing={0.5}>
                   <Typography component="h3" variant="subtitle2">{label}（{days.length}日）</Typography>
