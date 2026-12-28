@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(45);
+select plan(47);
 
 create function pg_temp.k(i int) returns uuid language sql immutable as $$
  select ('45510000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid
@@ -169,6 +169,27 @@ select is(pg_temp.pin(1,61,'2028-02-01','2028-03-01','time'),(select t from prio
  'native payroll contract does not invalidate time');
 select ok(pg_temp.pin(1,61,'2028-02-01','2028-03-01','payroll')<>(select p from prior_contract),
  'native payroll contract resolves worker assignment range for pay only');
+
+-- Identity source permits open-ended effective intervals. A newly
+-- observed true assignment with unbounded lower/upper endpoints must not
+-- throw during source-key encoding or evade finite-window invalidation.
+insert into public.staffs(id,organization_id,name) values(pg_temp.k(981),pg_temp.k(2),'Synthetic #455 open assignment');
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+ employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+values('assignment',pg_temp.k(982),pg_temp.k(21),pg_temp.k(61),pg_temp.k(2),pg_temp.k(981),pg_temp.k(983),
+ 'approved','-infinity',null,now()-interval '1 day',now()-interval '1 hour',pg_temp.k(92),pg_temp.k(984));
+create temp table open_pins as select
+ private.attendance_v2_dependency_snapshot(pg_temp.k(2),pg_temp.k(21),pg_temp.k(42),pg_temp.k(61),'2028-09-01','2028-10-01','time')->>'pin' t;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,
+ state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+values('employment',pg_temp.k(983),pg_temp.k(21),pg_temp.k(61),'approved',
+ '-infinity',null,now(),now(),pg_temp.k(92),pg_temp.k(985));
+select ok(exists(select 1 from private.attendance_v2_dependency_receipts where source_kind='identity-employment'
+ and organization_id=pg_temp.k(2) and employer_id=pg_temp.k(21) and worker_id=pg_temp.k(61)
+ and effective_from='-infinity'::date and effective_until='infinity'::date),
+ 'native open employment and assignment preserve both infinite endpoints');
+select ok(private.attendance_v2_dependency_snapshot(pg_temp.k(2),pg_temp.k(21),pg_temp.k(42),pg_temp.k(61),'2028-09-01','2028-10-01','time')->>'pin'
+ <>(select t from open_pins),'open-ended source invalidates an actual finite dependent window');
 
 -- A native confirmed office-wide source version invalidates all and only
 -- the selected employer/office, without inventing individual worker grants.
