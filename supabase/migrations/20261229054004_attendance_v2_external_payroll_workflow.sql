@@ -70,8 +70,8 @@ begin
  -- internal cases, no external renewal/correction history contract exists yet.
  if deadline is null or clock_timestamp()>=deadline then return null;end if;
  step_id:=case position_no when 1 then r.review_id when 2 then r.final_id when 3 then r.release_id end;
- ctx:=jsonb_build_object('status','ready','sourceKind','external-confirmed','stage',stage_name,'progress',progress,
- 'deadline',deadline,'proofActionId',case when position_no<=3 then r.result_id end,'reviewId',step_id,
+ ctx:=jsonb_build_object('status','ready','sourceKind','external-confirmed','resultId',r.result_id,'caseId',r.close_case_id,'stage',stage_name,'progress',progress,
+ 'deadline',deadline,'canReauthenticateWithPassword',position_no<=3 and public.current_user_has_password(),'proofActionId',case when position_no<=3 then r.result_id end,'reviewId',step_id,
  'workedSeconds',case when position_no<=3 then r.worked_seconds end,'grossYen',case when position_no<=3 then r.gross_yen end,
  'pin',private.attendance_v2_month_close_hash(jsonb_build_array(r.result_id,auth.uid(),auth.jwt()->>'session_id',grant_proof,
  candidate->'valuePin',stage_name,activity,ep,step_id)));
@@ -85,6 +85,23 @@ begin
  'documentKind','external-confirmed-nonpayment-v1','recordId',activity[2],'sealVersion',evidence->'closeResultVersion',
  'workedSeconds',r.worked_seconds,'grossYen',r.gross_yen,'sourceKind','external-confirmed','formalPayroll',false) end);
 exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
+end $$;
+
+-- Locate only the current actor's sole separately admitted result on an
+-- ordinary payroll candidate screen; guessed close case does not grant access.
+create function public.read_attendance_v2_external_payroll_case(p_organization_id uuid,p_case_id uuid)
+returns jsonb language plpgsql volatile security definer set search_path='' as $$
+declare id uuid; n integer; t timestamptz:=clock_timestamp();
+begin
+ if auth.uid() is null or auth.role() is distinct from 'authenticated'
+ or auth.jwt()->>'client_id' is not null or not private.attendance_v2_privilege_session_at(t)
+ or not exists(select 1 from public.profiles p where p.id=auth.uid() and p.last_organization_id=p_organization_id and p.deleted_at is null)
+ then return '{"status":"denied"}'::jsonb;end if;
+ select count(*)::integer,(array_agg(r.result_id))[1] into n,id from private.attendance_v2_external_payroll_results r
+ where (r.organization_id,r.close_case_id)=(p_organization_id,p_case_id) and auth.uid()=any(r.actors)
+ and r.expires_at>t and not exists(select 1 from private.attendance_v2_external_payroll_materials m where m.result_id=r.result_id and m.purpose='withdrawal');
+ if n<>1 then return '{"status":"denied"}'::jsonb;end if;
+ return coalesce(private.attendance_v2_external_payroll_case(p_organization_id,id,false)->'view','{"status":"denied"}'::jsonb);
 end $$;
 
 create function public.read_attendance_v2_external_payroll_result(p_organization_id uuid,p_result_id uuid)
@@ -135,7 +152,7 @@ begin
 exception when data_exception or no_data_found or too_many_rows or integrity_constraint_violation or serialization_failure or deadlock_detected then return '{"status":"held"}'::jsonb;
 end $$;
 revoke all on function private.attendance_v2_external_payroll_case(uuid,uuid,boolean) from public,anon,authenticated,service_role,mcp_import;
-revoke all on function public.read_attendance_v2_external_payroll_result(uuid,uuid),
+revoke all on function public.read_attendance_v2_external_payroll_case(uuid,uuid),public.read_attendance_v2_external_payroll_result(uuid,uuid),
  public.apply_attendance_v2_external_payroll_result(uuid,uuid,text,text,uuid,text) from public,anon,authenticated,service_role,mcp_import;
-grant execute on function public.read_attendance_v2_external_payroll_result(uuid,uuid),
+grant execute on function public.read_attendance_v2_external_payroll_case(uuid,uuid),public.read_attendance_v2_external_payroll_result(uuid,uuid),
  public.apply_attendance_v2_external_payroll_result(uuid,uuid,text,text,uuid,text) to authenticated;

@@ -31,13 +31,20 @@ issue / retrieve。本人・同一人物の別アカウント・権限不足を�
 内部算定はあくまで比較であり、記録・出力する値は別取得した外部原本値である。
 この限定方式は外部算定一般の正当性を証明するものではない。
 
-公開RPCは担当者に限る `read_attendance_v2_external_payroll_result` と
+公開RPCは担当者に限る `read_attendance_v2_external_payroll_case`、
+`read_attendance_v2_external_payroll_result` と
 `apply_attendance_v2_external_payroll_result`。既存の内部算定RPC・CSVには変更なし。
 出力は `external-confirmed-nonpayment-v1` の合成検証専用JSONで、
 外部送信、正式給与、支払、CSV/製品別テンプレートとの連携は行わない。
 出力担当者にのみ結果を返し、失効・撤回・競合・旧版・異なる元・不一致は保留。
 同一使用者/給与契約/重複期間で、内部算定と外部結果を並行確定しない。
 最初の限定経路は30分以内の5段階、無丸め・通常制・同一期間の初回のみ。
-発行済みの訂正/差額、外部結果の再受付による版連鎖、Web担当一覧/確認画面、
+現在の通常給与候補画面に案件の独立手続きを表示する。既存の検証機能スイッチが
+すべて有効な場合のみ、現行担当者・セッション・根拠を再確認する。
+発行済みの訂正/差額、外部結果の再受付による版連鎖、専用案件一覧、
 本物の別人による Web→RPC→DB→読戻しは未実証/後続。
+隔離済みの別人合成cohortで `scripts/testing/attendance-v2-573-external-result-regression.psql`
+を使う。#231 の保護受付・本人確認、#360 の外部元選択、#421 の値選定を
+正規手続きで完了した後に admit、5人が各々の正規Webセッションで実施、
+verify で全5人の根拠・監査履歴を読戻す。権限・本人確認の直接seedは不可。
 通常CIのACL/合成数値回帰と実画面受入を区別する。

@@ -4246,6 +4246,10 @@ export type Database = {
         Args: { p_kind: string; p_review_key: string }
         Returns: Json
       }
+      read_attendance_v2_external_payroll_case: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_external_payroll_result: {
         Args: { p_organization_id: string; p_result_id: string }
         Returns: Json

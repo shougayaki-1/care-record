@@ -22,7 +22,8 @@ select is(public.apply_attendance_v2_external_payroll_result(gen_random_uuid(),g
 select is(private.admit_attendance_v2_external_payroll_result(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
  repeat('b',64),36000,17800,array[gen_random_uuid()],clock_timestamp()+interval '5 minutes'),null::uuid,'no actual approved source/value cannot admit');
 select is(private.withdraw_attendance_v2_external_payroll_result(gen_random_uuid(),gen_random_uuid(),gen_random_uuid()),false,'missing target cannot withdraw');
-select is((select count(*) from pg_trigger where tgname='prevent_external_payroll_overlap' and not tgisinternal),3::bigint,'source switching, legacy and internal verification guarded');
+select is((select count(*) from pg_trigger where tgname='prevent_external_payroll_overlap' and not tgisinternal),4::bigint,'source switching, legacy offer/case and internal verification guarded');
+select is((select count(*) from pg_trigger where tgname='prevent_external_payroll_material_reuse' and not tgisinternal),9::bigint,'cross-ledger protected material reuse guarded');
 -- Numeric fragment only, does not create an authorized real workflow.
 create function pg_temp.external_compare_frame() returns jsonb language sql as $$
  with dates as (select date '2026-11-29'+i d, i from generate_series(0,34) i),

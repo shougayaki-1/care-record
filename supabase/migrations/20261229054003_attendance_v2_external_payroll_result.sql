@@ -66,6 +66,9 @@ begin
  if tg_table_name='attendance_v2_ordinary_payroll_cases' then
   select i.entity_id into contract from private.attendance_v2_identity_revisions i where (i.employer_id,i.version,i.kind)=(new.employer_id,new.payroll_version,'payroll');
   employer:=new.employer_id; d1:=new.period_start; d2:=new.period_end;
+ elsif tg_table_name='attendance_v2_ordinary_payroll_offers' then
+  select i.entity_id into contract from private.attendance_v2_identity_revisions i where (i.employer_id,i.version,i.kind)=(new.employer_id,new.payroll_version,'payroll');
+  employer:=new.employer_id; d1:=new.period_start; d2:=(d1+interval '1 month')::date;
  elsif tg_table_name='attendance_v2_payroll_verifications' then
   contract:=new.contract_id; employer:=new.employer_id; d1:=new.period_start; d2:=new.period_end;
  elsif tg_table_name='attendance_v2_payroll_source_selections' then
@@ -74,13 +77,13 @@ begin
  else raise check_violation;end if;
  -- Legacy rows without a canonical payroll contract are outside this new
  -- reservation namespace; do not break their existing verification path.
- if tg_table_name='attendance_v2_ordinary_payroll_cases' and contract is null then return new;end if;
+ if tg_table_name in ('attendance_v2_ordinary_payroll_cases','attendance_v2_ordinary_payroll_offers') and contract is null then return new;end if;
  perform 1 from private.attendance_v2_identity_employers e where e.employer_id=employer for update;
  if not found or contract is null or private.attendance_v2_external_payroll_reserved(employer,contract,d1,d2,null)
  then raise check_violation;end if;
  -- A selected external source also blocks a legacy internal case before
  -- result custody; withdrawal cannot silently restore a fallback source.
- if tg_table_name='attendance_v2_ordinary_payroll_cases' and exists(
+ if tg_table_name in ('attendance_v2_ordinary_payroll_cases','attendance_v2_ordinary_payroll_offers') and exists(
   select 1 from private.attendance_v2_payroll_source_selections a
   join private.attendance_v2_payroll_source_offers o on o.offer_id=a.selection_id
   where (o.employer_id,o.contract_id)=(employer,contract) and o.effective_from<d2 and d1<o.effective_until
@@ -90,10 +93,42 @@ begin
 end $$;
 create trigger prevent_external_payroll_overlap before insert on private.attendance_v2_ordinary_payroll_cases
  for each row execute function private.attendance_v2_guard_external_payroll_overlap();
+create trigger prevent_external_payroll_overlap before insert on private.attendance_v2_ordinary_payroll_offers
+ for each row execute function private.attendance_v2_guard_external_payroll_overlap();
 create trigger prevent_external_payroll_overlap before insert on private.attendance_v2_payroll_verifications
  for each row execute function private.attendance_v2_guard_external_payroll_overlap();
 create trigger prevent_external_payroll_overlap before insert on private.attendance_v2_payroll_source_selections
  for each row execute function private.attendance_v2_guard_external_payroll_overlap();
+
+-- Evidence IDs already held by an external result cannot be reused in
+-- any of the existing protected payroll custody ledgers. A nonblocking
+-- per-material lock serializes cross-employer allocation without lock-order
+-- inversions. Existing uses stay permitted when no external custody exists.
+create function private.attendance_v2_guard_external_payroll_material()
+returns trigger language plpgsql volatile security invoker set search_path='' as $$
+declare k uuid;
+begin
+ if tg_table_name='attendance_v2_ordinary_payroll_setup_sources' then
+  if new.source_key !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then return new;end if;
+  k:=new.source_key::uuid;
+ else k:=new.evidence_id;end if;
+ if not pg_try_advisory_xact_lock(hashtextextended('external-payroll-evidence:'||k::text,0)) then raise check_violation;end if;
+ if tg_table_name='attendance_v2_external_payroll_materials' then
+  if not private.attendance_v2_verification_evidence_distinct(array[k])
+   or exists(select 1 from private.attendance_v2_payroll_verification_materials m where m.evidence_id=k)
+  then raise check_violation;end if;
+ elsif exists(select 1 from private.attendance_v2_external_payroll_materials m where m.evidence_id=k)
+ then raise check_violation;end if;
+ return new;
+end $$;
+do $$ declare t text; begin
+ foreach t in array array['attendance_v2_external_payroll_materials','attendance_v2_payroll_source_evidence_keys',
+ 'attendance_v2_payroll_item_master_evidence_keys','attendance_v2_payroll_ordinary_value_evidence_keys',
+ 'attendance_v2_ordinary_payroll_offer_evidence_keys','attendance_v2_ordinary_payroll_setup_sources',
+ 'attendance_v2_payroll_verification_materials','attendance_v2_allocation_claim_materials','attendance_v2_allocation_value_materials'] loop
+ execute format('create trigger prevent_external_payroll_material_reuse before insert on private.%I for each row execute function private.attendance_v2_guard_external_payroll_material()',t);
+ end loop;
+end $$;
 
 -- External result is separately supplied; comparison is only an independent
 -- exact supported numerical check, never the source of the returned amount.
@@ -188,6 +223,7 @@ exception when data_exception or no_data_found or integrity_constraint_violation
 end $$;
 revoke all on function private.attendance_v2_external_payroll_reserved(uuid,uuid,date,date,uuid),
  private.attendance_v2_guard_external_payroll_overlap(),
+ private.attendance_v2_guard_external_payroll_material(),
  private.attendance_v2_external_payroll_comparison(jsonb,jsonb,integer,bigint),
  private.attendance_v2_external_payroll_evidence(private.attendance_v2_external_payroll_results),
  private.admit_attendance_v2_external_payroll_result(uuid,uuid,uuid,uuid,text,integer,bigint,uuid[],timestamptz),
