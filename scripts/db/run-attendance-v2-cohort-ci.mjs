@@ -25,6 +25,32 @@ let networkId;
 let startAttempted = false;
 let cleanupFailed = false;
 let exitCode = 1;
+let failureKind='unknown';
+let failureExit='unknown';
+let failureSizes={stdout:0,stderr:0};
+// Emit only fixed enums, never tool strings (they can contain local keys).
+function classifyFailure(result) {
+  if(result.error?.code==='ETIMEDOUT') return 'timeout';
+  if(result.error?.code==='ENOENT') return 'executable-unavailable';
+  if(result.error?.code==='EACCES'||result.error?.code==='EPERM') return 'local-permission';
+  const output=`${result.stderr??''}\n${result.stdout??''}`;
+  if(/port is already allocated/i.test(output)) return 'port-already-allocated';
+  if(/bind: address already in use/i.test(output)) return 'bind-address-in-use';
+  if(/failed to pull|pull access denied|manifest unknown|registry.+(?:denied|unauthorized)|failed to resolve reference/i.test(output)) return 'image-pull';
+  if(/network.+(?:not found|does not exist)|failed to (?:create|connect|attach).+network|network.*internal.*(?:unsupported|not supported)|invalid network/i.test(output)) return 'network-configuration';
+  if(/connection refused/i.test(output)) return 'connection-refused';
+  if(/no route to host|network is unreachable/i.test(output)) return 'network-unreachable';
+  if(/i\/o timeout|context deadline exceeded/i.test(output)) return 'connect-timeout';
+  if(/failed to connect to (?:localhost|127\.0\.0\.1)/i.test(output)) return 'local-connectivity';
+  if(/unhealthy/i.test(output)) return 'service-unhealthy';
+  if(/health check|healthcheck|service.+not ready/i.test(output)) return 'service-health';
+  if(/config.toml|failed to (?:parse|load) config|invalid configuration/i.test(output)) return 'configuration';
+  if(/SQLSTATE|applying migration.+failed|syntax error at or near/i.test(output)) return 'migration';
+  if(/permission denied|operation not permitted/i.test(output)) return 'local-permission';
+  if(/no space left|disk quota/i.test(output)) return 'storage';
+  return 'unknown';
+}
+
 
 function run(command, args, { inherit = false, timeout = 30_000 } = {}) {
   const result = spawnSync(command, args, {
@@ -33,8 +59,35 @@ function run(command, args, { inherit = false, timeout = 30_000 } = {}) {
     timeout, killSignal: 'SIGKILL',
   });
   // Don't print tool output (e.g., status/start can emit disposable credentials).
-  if (result.error || result.status !== 0) throw new Error(stage);
+  if (result.error || result.status !== 0) {
+    failureKind=classifyFailure(result);
+    failureSizes={stdout:Buffer.byteLength(result.stdout??''),stderr:Buffer.byteLength(result.stderr??'')};
+    failureExit=Number.isInteger(result.status)&&result.status>=0&&result.status<=255?String(result.status):'unknown';
+    throw new Error(stage);
+  }
   return result.stdout?.trim();
+}
+
+// This probe uses the exact launcher network ID, no logs/env/inspect raw output.
+// The CLI may already have removed failed-start containers; that is distinct.
+function reportOwnedStates() {
+  if(!networkId) return;
+  try {
+    const [network]=JSON.parse(run('docker',['network','inspect',networkId],{timeout:5000}));
+    if(network.Id!==networkId||network.Name!==project||network.Labels?.[ownerLabel]!==runOwner) throw new Error('network identity');
+    const ids=Object.keys(network.Containers??{});
+    if(!ids.length){console.error('Diagnostic stack: owned-containers=0');return;}
+    if(ids.length>20||ids.some(id=>!/^[a-f0-9]{64}$/.test(id))) throw new Error('container identity');
+    const items=run('docker',['inspect','--type','container','--format','{{json .State}}',...ids],{timeout:5000}).split('\n').map(line=>JSON.parse(line));
+    const states={created:0,running:0,exited:0,restarting:0,other:0,healthy:0,unhealthy:0,starting:0,noHealth:0};
+    for(const item of items){
+      const status=['created','running','exited','restarting'].includes(item.Status)?item.Status:'other';
+      states[status]++;
+      const health=['healthy','unhealthy','starting'].includes(item.Health?.Status)?item.Health.Status:'noHealth';
+      states[health]++;
+    }
+    console.error(`Diagnostic stack: ${JSON.stringify(states)}`);
+  } catch {console.error('Diagnostic stack: owned-state-unavailable');}
 }
 
 async function localPorts(config) {
@@ -122,6 +175,8 @@ try {
   exitCode = 0;
 } catch {
   console.error(`FAIL: V2 cohort could not ${stage} (details withheld).`);
+  console.error(`Diagnostic: category=${failureKind}; exit=${failureExit}; stdout_bytes=${failureSizes.stdout}; stderr_bytes=${failureSizes.stderr}`);
+  if(startAttempted) reportOwnedStates();
 } finally {
   if (startAttempted) {
     try {
