@@ -3,6 +3,30 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path TO public, extensions;
 SELECT no_plan();
 
+SELECT ok(EXISTS (
+  SELECT FROM pg_policies WHERE schemaname = 'public' AND tablename = 'internal_work_records'
+    AND policyname = 'Require active server session' AND permissive = 'RESTRICTIVE'
+    AND cmd = 'SELECT' AND roles = ARRAY['authenticated']::name[]
+), 'a session is required even if another policy permits internal work reads');
+SELECT ok((
+  SELECT count(*) = 2 AND bool_and(
+    NOT p.prosecdef
+    AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('service_role',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('mcp_import',p.oid,'EXECUTE')
+  ) FROM pg_proc p WHERE p.pronamespace='private'::regnamespace
+    AND p.proname IN ('save_report_autosave_authorized','discard_report_autosave_authorized')
+), 'draft implementations cannot be called directly or elevate the caller');
+SELECT ok((
+  SELECT count(*) = 3 AND bool_and(
+    has_function_privilege('authenticated',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('mcp_import',p.oid,'EXECUTE')
+  ) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+    AND p.proname IN ('save_report_autosave_authorized','load_report_autosave_authorized','discard_report_autosave_authorized')
+), 'only the guarded RPCs expose draft operations to authenticated callers');
+
 INSERT INTO auth.users(id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 VALUES ('15500000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'session-boundary@example.invalid', 'synthetic', now(), now(), now());
 INSERT INTO public.profiles(id, name) VALUES ('15500000-0000-4000-8000-000000000001', 'Synthetic owner')
@@ -54,28 +78,75 @@ INSERT INTO public.internal_work_records(id,organization_id,staff_id,recorded_by
  ('15500000-0000-4000-8000-000000000092','15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000082','15500000-0000-4000-8000-000000000001','Other',now(),now()+interval '1 hour',1),
  ('15500000-0000-4000-8000-000000000093','15500000-0000-4000-8000-000000000011','15500000-0000-4000-8000-000000000083','15500000-0000-4000-8000-000000000001','Foreign',now(),now()+interval '1 hour',1);
 
+-- Keep the owner, permissions and existing draft fixed. Only the browser
+-- session varies. Run each check as the same authenticated caller.
+CREATE FUNCTION pg_temp.owner_session_denied(reason text) RETURNS SETOF text
+LANGUAGE plpgsql SECURITY INVOKER AS $check$
+BEGIN
+  RETURN NEXT is((SELECT count(*) FROM public.internal_work_records
+    WHERE organization_id='15500000-0000-4000-8000-000000000010'),0::bigint,reason || ' cannot read internal work');
+  RETURN NEXT throws_ok($$ SELECT public.save_report_autosave_authorized(
+    '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000020',
+    '15500000-0000-4000-8000-000000000030','15500000-0000-4000-8000-000000000040',0,2,'{"synthetic":false}'::jsonb) $$,
+    '42501','permission_denied',reason || ' cannot overwrite a draft');
+  RETURN NEXT throws_ok($$ SELECT public.load_report_autosave_authorized(
+    '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000040') $$,
+    '42501','permission_denied',reason || ' cannot load a draft');
+  RETURN NEXT throws_ok($$ SELECT public.load_report_autosave_authorized(
+    '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000049') $$,
+    '42501','permission_denied',reason || ' is denied before checking whether the key exists');
+  RETURN NEXT throws_ok($$ SELECT public.discard_report_autosave_authorized(
+    '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000040') $$,
+    '42501','permission_denied',reason || ' cannot discard a draft');
+END $check$;
+GRANT EXECUTE ON FUNCTION pg_temp.owner_session_denied(text) TO authenticated;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-active"}',true);
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),1::bigint,'active owner session reads the report');
+SELECT is((SELECT count(*) FROM public.internal_work_records WHERE organization_id='15500000-0000-4000-8000-000000000010'),
+  2::bigint,'active owner session reads both internal work records');
 SELECT lives_ok($$ SELECT public.save_report_autosave_authorized('15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000020','15500000-0000-4000-8000-000000000030','15500000-0000-4000-8000-000000000040',0,1,'{"synthetic":true}'::jsonb) $$,'active owner session saves a draft');
 SELECT lives_ok($$ SELECT public.replace_shift_staffs_atomic('15500000-0000-4000-8000-000000000060',ARRAY[]::uuid[]) $$,'active owner session can update shift staffing');
 
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-revoked"}',true);
+SELECT * FROM pg_temp.owner_session_denied('revoked session');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),0::bigint,'revoked session cannot read the report');
 SELECT throws_ok($$ SELECT public.replace_shift_staffs_atomic('15500000-0000-4000-8000-000000000060',ARRAY[]::uuid[]) $$,'P0001','access denied','revoked session cannot update shift staffing');
 
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-idle"}',true);
+SELECT * FROM pg_temp.owner_session_denied('idle session');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),0::bigint,'idle session cannot read the report');
 SELECT throws_ok($$ SELECT public.replace_shift_staffs_atomic('15500000-0000-4000-8000-000000000060',ARRAY[]::uuid[]) $$,'P0001','access denied','idle session cannot update shift staffing');
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-expired"}',true);
+SELECT * FROM pg_temp.owner_session_denied('expired session');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),0::bigint,'expired session cannot read the report');
 SELECT throws_ok($$ SELECT public.replace_shift_staffs_atomic('15500000-0000-4000-8000-000000000060',ARRAY[]::uuid[]) $$,'P0001','access denied','expired session cannot update shift staffing');
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-unknown"}',true);
+SELECT * FROM pg_temp.owner_session_denied('unknown session');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),0::bigint,'unknown session cannot read the report');
 SELECT throws_ok($$ SELECT public.replace_shift_staffs_atomic('15500000-0000-4000-8000-000000000060',ARRAY[]::uuid[]) $$,'P0001','access denied','unknown session cannot update shift staffing');
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-member"}',true);
+SELECT * FROM pg_temp.owner_session_denied('another user''s active session');
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),0::bigint,'owner cannot read with another user''s active session');
 SELECT throws_ok($$ SELECT public.replace_shift_staffs_atomic('15500000-0000-4000-8000-000000000060',ARRAY[]::uuid[]) $$,'P0001','access denied','owner cannot update shift staffing with another user''s active session');
+SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated"}',true);
+SELECT * FROM pg_temp.owner_session_denied('missing session ID');
+
+SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000001","role":"authenticated","session_id":"155-active"}',true);
+SELECT is(jsonb_build_array(draft->'base_content_revision',draft->'autosave_revision',draft->'payload'),
+  '[0,1,{"synthetic":true}]'::jsonb,'active owner loads the unchanged draft and revisions after all denied operations')
+FROM (SELECT public.load_report_autosave_authorized(
+  '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000040')::jsonb AS draft) d;
+SELECT is(public.save_report_autosave_authorized(
+  '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000020',
+  '15500000-0000-4000-8000-000000000030','15500000-0000-4000-8000-000000000040',0,1,'{}'::jsonb),
+  '{"saved":false,"stale":true,"savedAt":null}'::jsonb,'a stale revision remains a no-op for the active owner');
+SELECT lives_ok($$ SELECT public.discard_report_autosave_authorized(
+  '15500000-0000-4000-8000-000000000010','15500000-0000-4000-8000-000000000040') $$,'active owner can discard the draft');
+SELECT is(public.load_report_autosave_authorized('15500000-0000-4000-8000-000000000010',
+  '15500000-0000-4000-8000-000000000040')::jsonb,NULL::jsonb,'the discarded draft is no longer available');
+
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000002","role":"authenticated","session_id":"155-active"}',true);
 SELECT is((SELECT count(*) FROM public.reports WHERE id='15500000-0000-4000-8000-000000000030'),0::bigint,'member cannot read with the owner''s active session');
 SELECT set_config('request.jwt.claims','{"sub":"15500000-0000-4000-8000-000000000002","role":"authenticated","session_id":"155-member"}',true);
