@@ -42,6 +42,17 @@ describe('assigned closing tickets', () => {
     expect(html).not.toContain(workspace.actorId);
     expect(html).not.toContain('password');
   });
+  it('keeps both tickets when one label has full-width spaces, matching the individual view', async () => {
+    m.rpc.mockResolvedValue(success({ ...page, items: [
+      { ...month, officeLabel: '　青葉事業所　', workerLabel: '　合成　職員　' },
+      { ...nonwork, officeLabel: '若葉事業所' },
+    ] }));
+    const result = await readCloseInbox(closeInboxPorts, {});
+    expect(result?.items).toEqual([
+      { ...month, officeLabel: '青葉事業所', workerLabel: '合成　職員' },
+      { ...nonwork, officeLabel: '若葉事業所' },
+    ]);
+  });
   it('offers one optional check per visible month without probing cases or non-work dates', async () => {
     m.rpc.mockResolvedValue(success({ ...page, items: [nonwork, month, { ...month, caseId: id(11) }] }));
     expect(renderToStaticMarkup(await request()).match(/初回月締めを事前検査/g)).toHaveLength(1);
@@ -79,6 +90,9 @@ describe('assigned closing tickets', () => {
     expect(m.rpc).not.toHaveBeenCalled();
     for (const value of [{ ...page, hasMore: true }, { ...page, items: [month, month] },
       { ...page, items: [{ ...month, target: '2024-02-02' }] },
+      { ...page, items: [{ ...month, officeLabel: '　 ' }] },
+      { ...page, items: [{ ...nonwork, workerLabel: '\ufeff合成職員' }] },
+      { ...page, items: [{ ...month, officeLabel: '合成事業所\t' }] },
       { ...page, items: [{ ...month, workerLabel: '不可\u202e視' }] },
       { ...page, items: [{ ...nonwork, target: '2099-02-13' }] },
       { ...page, items: [{ ...month, reviewId: id(8) }] },

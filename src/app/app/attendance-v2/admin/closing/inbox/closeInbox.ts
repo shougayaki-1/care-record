@@ -5,7 +5,9 @@ import { pinWorkspace, workspaceSchema } from '../../identity/additional/additio
 
 const lane = z.enum(['month', 'nonwork']);
 const id = z.uuid().regex(/^[a-f0-9-]{36}$/u);
-const label = z.string().min(1).max(120).refine(v => v.trim() === v && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v));
+// Match the individual ticket's display label. Reject hidden characters even
+// at the edges before trimming spaces that PostgreSQL's btrim leaves behind.
+const label = z.string().refine(v => !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v)).trim().min(1).max(120);
 const expiry = z.iso.datetime({ offset: true });
 const cursorSchema = z.strictObject({ after: id, lane });
 const item = z.strictObject({
