@@ -34,6 +34,10 @@ async function main() {
   sql(`
     begin;
     insert into public.organizations(id,name) values ('${org}','Synthetic session scope');
+    -- Deletion requires an explicit approved retention policy, even for the owner.
+    insert into public.retention_policies(organization_id,resource_type,retention_years,legal_basis)
+      values ('${org}','report',10,'Synthetic fixture policy only');
+
     insert into public.profiles(id,name) values
       ('${owner.user}','Synthetic owner'), ('${member.user}','Synthetic member'), ('${leaver.user}','Synthetic leaver')
       on conflict (id) do update set name=excluded.name;
@@ -317,7 +321,11 @@ async function main() {
   }
   await unchanged(ownerSaved.recordId,ownerBefore,'Revoked owner replay');
   for(const rpc of ['save_report_atomic','save_report_atomic_v2']) requireCheck(typeof checked(await owner.api.rpc(rpc,{...directArgs,p_session_id:owner.session}),`Active ${rpc} failed.`)==='string',`Active ${rpc} must return created ID.`);
-  checked(await owner.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:[ownerSaved.recordId],p_reason:'Synthetic replay deleted'}),'Owner soft delete failed.');
+  const ownerDeleted = await owner.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:[ownerSaved.recordId],p_reason:'Synthetic replay deleted'});
+  requireCheck(!ownerDeleted.error, ownerDeleted.error?.message === 'retention_policy_missing'
+    ? 'Owner soft delete failed: synthetic retention policy missing.'
+    : 'Owner soft delete failed.');
+  requireCheck(sql(`select (deleted_at is not null and retention_until is not null) from public.reports where id='${ownerSaved.recordId}'`) === 't','Owner deletion must preserve retained record.');
   deniedSave(await versioned(owner,ownerInput),'Deleted report receipt replay');
 
   for (const [scope,roleId] of [['all',allRole],['assigned',assignedRole],['none',noneRole]]) {
