@@ -333,7 +333,10 @@ begin
  end if;
  proof:=private.attendance_v2_privilege_read_candidate(p_org,o.employer_id,pin,o.binding_version,operation,'other',o.period_from,o.period_until,o.mode_version,(t at time zone 'Asia/Tokyo')::date);
  basis:=private.attendance_v2_multirate_basis(o,t);
- if proof is null or basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin or clock_timestamp()>=o.expires_at or private.attendance_v2_privilege_session_at(clock_timestamp()) is distinct from true then return null;end if;
+ if proof is null or basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin then return null;end if;
+ t:=clock_timestamp();if t>=o.expires_at or private.attendance_v2_privilege_session_at(t) is distinct from true
+ or (private.attendance_v2_privilege_current_event(o.proposer_grant,t)).version is distinct from o.proposer_grant
+ or (private.attendance_v2_privilege_current_event(o.confirmer_grant,t)).version is distinct from o.confirmer_grant then return null;end if;
  return jsonb_build_object('status','ready','caseId',o.offer_id,'stage',stage,'actionId',act,'expiresAt',o.expires_at,'periodFrom',o.period_from,'periodUntil',o.period_until,'basisPin',o.basis_pin,'canReauthenticateWithPassword',public.current_user_has_password(),'candidate',private.attendance_v2_multirate_public_gross(basis->'gross'),'contractBaselines',basis->'contractBaselines');
 exception when data_exception or no_data_found or too_many_rows or serialization_failure or deadlock_detected then return null;
 end $$;
@@ -373,7 +376,8 @@ begin
  insert into public.audit_events(organization_id,actor_id,action_type,resource_type,resource_id,session_id,request_id,outcome,details)
  values(p_organization_id,auth.uid(),'attendance_v2.multirate.'||p_stage,'attendance_v2_multirate',p_offer_id::text,auth.jwt()->>'session_id',p_action_id::text,'success',jsonb_build_object('verificationOnly',true,'modeVersion',o.mode_version));
  t:=clock_timestamp();basis:=private.attendance_v2_multirate_basis(o,t);g:=private.attendance_v2_multirate_grant(o,o.proposer_grant,'payroll-ordinary-value-propose',t);h:=private.attendance_v2_multirate_grant(o,o.confirmer_grant,'payroll-ordinary-value-confirm',t);
- if t>=o.expires_at or private.attendance_v2_privilege_session_at(t) is distinct from true or basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin
+ t:=clock_timestamp();
+ if (private.attendance_v2_privilege_current_event(o.proposer_grant,t)).version is distinct from o.proposer_grant or (private.attendance_v2_privilege_current_event(o.confirmer_grant,t)).version is distinct from o.confirmer_grant or t>=o.expires_at or private.attendance_v2_privilege_session_at(t) is distinct from true or basis is null or private.attendance_v2_month_close_hash(basis) is distinct from o.basis_pin
  or (g.holder_actor_id,g.holder_person_id,h.holder_actor_id,h.holder_person_id) is distinct from (o.proposer_actor,o.proposer_person,o.confirmer_actor,o.confirmer_person) then raise check_violation;end if;
  return jsonb_build_object('status',case p_stage when 'propose' then 'proposed' else 'confirmed' end);
 exception when data_exception or no_data_found or integrity_constraint_violation or serialization_failure or deadlock_detected then return '{"status":"held"}'::jsonb;
@@ -468,6 +472,9 @@ begin
  or private.attendance_v2_ordinary_payroll_candidate_context(p_organization_id,p_close_case_id) is distinct from ctx or expires is null or clock_timestamp()>=expires
  or private.attendance_v2_privilege_session_at(clock_timestamp()) is distinct from true
  or private.attendance_v2_dependency_snapshot(o.organization_id,o.employer_id,o.office_id,o.staff_id,o.period_from,o.period_until,'payroll') is distinct from dependency_before then return '{"status":"denied"}'::jsonb;end if;
+ t:=clock_timestamp();if t>=expires or private.attendance_v2_privilege_session_at(t) is distinct from true
+ or (private.attendance_v2_privilege_current_event(o.proposer_grant,t)).version is distinct from o.proposer_grant
+ or (private.attendance_v2_privilege_current_event(o.confirmer_grant,t)).version is distinct from o.confirmer_grant then return '{"status":"denied"}'::jsonb;end if;
  return jsonb_build_object('status','ready','caseId',p_close_case_id,'expiresAt',expires,'periodFrom',o.period_from,'periodUntil',o.period_until,
   'valuePin',private.attendance_v2_month_close_hash(jsonb_build_array(o.offer_id,o.basis_pin,frame->'framePin',ctx->'proof',case when (dependency_before->>'receiptCount')::bigint>0 then dependency_before->'pin' end)),
   'sourceKind','internal','formalPayroll',false,'closeVersion',o.close_version,'masterVersion',private.attendance_v2_month_close_hash(to_jsonb(o.master_selection_id)),'sourceSelectionVersion',private.attendance_v2_month_close_hash(to_jsonb(o.source_selection_id)),

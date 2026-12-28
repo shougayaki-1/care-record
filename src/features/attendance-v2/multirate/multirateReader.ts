@@ -71,7 +71,7 @@ export function multirateReader(p:MultiratePorts){
     if(!proof.success||!p.permitted())return {status:'held'};
     const b=await readOffer(w,action.offerId);if(!b||digest(b)!==action.snapshot||!p.permitted())return {status:'held'};
     dispatched=true;const r=z.strictObject({status:z.enum(['held','proposed','confirmed'])}).safeParse(await p.submit(w.organizationId,action.offerId,action.actionId,action.stage,proof.data));
-    if(!r.success||!await same(w)||!p.permitted())return {status:'unknown'};
+    if(!r.success||!await same(w)||!p.permitted()||!live(b))return {status:'unknown'};
     return r.data.status==='held'||r.data.status===(action.stage==='propose'?'proposed':'confirmed')?r.data:{status:'unknown'};
   }catch{return {status:dispatched?'unknown':'held'};}
  }
