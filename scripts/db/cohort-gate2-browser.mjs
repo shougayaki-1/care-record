@@ -29,11 +29,13 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
     process.cwd()===workdir&&process.env.HOME===workdir+'/home','Dedicated isolated launcher required.');
   requireCheck(typeof anonKey==='string'&&anonKey.length>20&&typeof serviceRoleKey==='string'&&serviceRoleKey.length>20&&anonKey!==serviceRoleKey,'Dedicated local credentials required.');
   const env=Object.fromEntries(['PATH','HOME','TMPDIR','GITHUB_ACTIONS','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
-  Object.assign(env,{APP_ENV:'test',AI_IMPORT_ENABLED:'false',E2E_TEST_ENV:'true',NODE_ENV:'production',
+  Object.assign(env,{APP_ENV:'test',AI_IMPORT_ENABLED:'false',EXTERNAL_INTEGRATIONS_ENABLED:'false',E2E_TEST_ENV:'true',NODE_ENV:'production',
     NEXT_PUBLIC_SUPABASE_URL:app+'/api/e2e-supabase',E2E_SUPABASE_TARGET_URL:target,
     NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,SUPABASE_SERVICE_ROLE_KEY:serviceRoleKey,
     CARE_RECORD_ATTENDANCE_V2_SETUP_ENABLED:'true',CARE_RECORD_ATTENDANCE_V2_ENABLED:'false',
     NEXT_TELEMETRY_DISABLED:'1',DO_NOT_TRACK:'1'});
+  requireCheck(env.APP_ENV==='test'&&env.EXTERNAL_INTEGRATIONS_ENABLED==='false'&&env.AI_IMPORT_ENABLED==='false'&&
+    !env.EXPECTED_SUPABASE_PROJECT_ID&&!env.VERCEL_ENV&&!env.GCP_PROJECT_ID,'Nonproduction external-disabled environment required.');
   const reserve=createServer();
   await new Promise((ok,no)=>{reserve.once('error',no);reserve.listen(3000,'127.0.0.1',ok);});
   // Keep reservation during build; release only directly before exact child spawn.
