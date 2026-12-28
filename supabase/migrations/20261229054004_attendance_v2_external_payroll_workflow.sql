@@ -7,6 +7,8 @@ declare r private.attendance_v2_external_payroll_results%rowtype;
  c private.attendance_v2_ordinary_payroll_cases%rowtype; ctx jsonb; candidate jsonb; evidence jsonb;
  snapshot jsonb; reviewed jsonb; ep text; grant_proof jsonb; activity uuid[]; stage_name text; progress text;
  position_no integer; next_no integer; step_id uuid; deadline timestamptz; t timestamptz;
+ dep_time jsonb; dep_payroll jsonb; dep_from date; dep_until date; dep_first date; dep_last date;
+ dep_week integer; dep_month integer; dep_rule jsonb; dep_binding private.attendance_v2_privilege_bindings%rowtype;
  stages constant text[]:=array['review','finalize','release','issue','retrieve'];
 begin
  if p_org is null or p_id is null or auth.uid() is null or auth.role() is distinct from 'authenticated'
@@ -43,16 +45,44 @@ begin
  then return null;end if;
  evidence:=private.attendance_v2_external_payroll_evidence(r);
  if evidence is null then return null;end if;
+ -- Fix the actor-independent dependency window from the approved native
+ -- value before reading the candidate. Reader-specific framePin/valuePin
+ -- cannot serve as a cross-person proof at the next stage.
+ select * into strict dep_binding from private.attendance_v2_privilege_bindings
+ where version=v.binding_version and (organization_id,employer_id,office_id,staff_id)=(p_org,r.employer_id,r.office_id,r.staff_id);
+ dep_rule:=private.resolve_attendance_v2_ordinary_rule_version(p_org,r.employer_id,r.office_id,r.staff_id,
+ dep_binding.assignment_version,dep_binding.employment_version,r.period_start,r.period_end,v.mode_version,(evidence->>'ruleVersion')::bigint);
+ if dep_rule->>'status' is distinct from 'resolved' or dep_rule->>'regime' is distinct from 'ordinary' then return null;end if;
+ dep_week:=(dep_rule->>'weekStartsOn')::integer;dep_month:=(dep_rule#>>'{monthlyOvertimePeriod,startDay}')::integer;
+ if dep_week is null or dep_week not between 0 and 6 or dep_month is null or dep_month not between 1 and 28 then return null;end if;
+ dep_first:=case when dep_month=1 then r.period_start else (r.period_start-interval '1 month')::date+dep_month-1 end;
+ dep_last:=r.period_end+dep_month-1;
+ dep_from:=dep_first-((extract(dow from dep_first)::integer-dep_week+7)%7);
+ dep_until:=dep_last+((dep_week-extract(dow from dep_last)::integer+7)%7);
+ if dep_until-dep_from not between 1 and 80 then return null;end if;
+ dep_time:=private.attendance_v2_dependency_snapshot(p_org,r.employer_id,r.office_id,r.staff_id,dep_from,dep_until,'time');
+ dep_payroll:=private.attendance_v2_dependency_snapshot(p_org,r.employer_id,r.office_id,r.staff_id,r.period_start,r.period_end,'payroll');
+ if dep_time->>'status' is distinct from 'observed' or dep_payroll->>'status' is distinct from 'observed'
+ or dep_time->>'modeVersion' is distinct from v.mode_version::text or dep_payroll->>'modeVersion' is distinct from v.mode_version::text
+ then return null;end if;
  candidate:=public.read_attendance_v2_ordinary_payroll_candidate_case(p_org,r.close_case_id);
  if candidate->>'status' is distinct from 'ready' or candidate->'frame'->'sealVersion' is distinct from evidence->'closeResultVersion'
  or candidate->'frame'->'rule'->'ruleVersion' is distinct from evidence->'ruleVersion'
  or (candidate->'frame'->>'caseId')::uuid is distinct from r.close_case_id
+ or (candidate->'frame'->'periodStart',candidate->'frame'->'periodEndExclusive') is distinct from (to_jsonb(r.period_start),to_jsonb(r.period_end))
+ or (candidate#>>'{frame,window,startSecond}')::bigint is distinct from extract(epoch from dep_from::timestamp at time zone 'Asia/Tokyo')::bigint
+ or (candidate#>>'{frame,window,endSecond}')::bigint is distinct from extract(epoch from dep_until::timestamp at time zone 'Asia/Tokyo')::bigint
  or private.attendance_v2_payroll_evidence_matches_time_frame(evidence->'basis'->'closed',candidate->'frame',evidence->>'sourceFamily',evidence->>'visitSealPin') is distinct from true
  or private.attendance_v2_external_payroll_comparison(candidate->'frame',candidate->'money',r.worked_seconds,r.gross_yen) is distinct from true
  then return null;end if;
  snapshot:=jsonb_build_object('sourceKind','external-confirmed','value',evidence,'frame',candidate->'frame'-'framePin',
   'comparisonMoney',candidate->'money','workedSeconds',r.worked_seconds,'grossYen',r.gross_yen,
   'resultReference',r.result_reference,'independentBasisId',r.independent_basis_id,'fingerprint',r.fingerprint);
+ -- An event-only change must invalidate the prior independent review even
+ -- if worked seconds, gross and the raw calculation frame remain equal.
+ if (dep_time->>'receiptCount')::bigint>0 or (dep_payroll->>'receiptCount')::bigint>0 then
+  snapshot:=snapshot||jsonb_build_object('dependencyPin',private.attendance_v2_month_close_hash(jsonb_build_array(dep_time->'pin',dep_payroll->'pin')));
+ end if;
  ep:=private.attendance_v2_month_close_hash(snapshot);
  select array_agg(e.event_id order by array_position(stages,e.stage)) into activity from private.attendance_v2_external_payroll_events e
  where e.result_id=r.result_id and e.stage<>'retrieve';
@@ -75,6 +105,12 @@ begin
  'workedSeconds',case when position_no<=3 then r.worked_seconds end,'grossYen',case when position_no<=3 then r.gross_yen end,
  'pin',private.attendance_v2_month_close_hash(jsonb_build_array(r.result_id,auth.uid(),auth.jwt()->>'session_id',grant_proof,
  candidate->'valuePin',stage_name,activity,ep,step_id)));
+ -- Follow #710's employer/mode/session -> dependency lock order. The
+ -- write lock survives this function and the existing post-write re-read.
+ if p_write then perform private.attendance_v2_dependency_lock(p_org);end if;
+ if private.attendance_v2_dependency_snapshot(p_org,r.employer_id,r.office_id,r.staff_id,dep_from,dep_until,'time') is distinct from dep_time
+ or private.attendance_v2_dependency_snapshot(p_org,r.employer_id,r.office_id,r.staff_id,r.period_start,r.period_end,'payroll') is distinct from dep_payroll
+ then return null;end if;
  t:=clock_timestamp();
  if t>=deadline or not private.attendance_v2_privilege_session_at(t)
  or private.attendance_v2_verification_parties(c,r.actors,t) is distinct from r.participants

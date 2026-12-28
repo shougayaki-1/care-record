@@ -29,6 +29,15 @@ select ok(exists(select 1 from pg_trigger t where t.tgname='prevent_external_pay
  and t.tgenabled='O' and t.tgtype=7),'same native trigger attached to multirate material insert');
 select ok(position('pg_try_advisory_xact_lock' in pg_get_functiondef('private.attendance_v2_guard_external_payroll_material()'::regprocedure))>0,
  'shared lock is nonblocking to avoid cross-employer lock-order inversion');
+-- Integration native scope test: an event with unchanged arithmetic must
+-- change the actor-independent dependency pin. This does not claim actual
+-- external workflow authorization; that requires enrolled #231 actors.
+select ok(position('attendance_v2_dependency_snapshot' in pg_get_functiondef('private.attendance_v2_external_payroll_case(uuid,uuid,boolean)'::regprocedure))
+ < position('read_attendance_v2_ordinary_payroll_candidate_case' in pg_get_functiondef('private.attendance_v2_external_payroll_case(uuid,uuid,boolean)'::regprocedure)),
+ 'snapshot acquired before native candidate');
+select ok(position('dependencyPin' in pg_get_functiondef('private.attendance_v2_external_payroll_case(uuid,uuid,boolean)'::regprocedure))>0
+ and position('attendance_v2_dependency_lock' in pg_get_functiondef('private.attendance_v2_external_payroll_case(uuid,uuid,boolean)'::regprocedure))>0,
+ 'same dependency pin included in private stage snapshot and shared write lock');
 -- Numeric fragment only, does not create an authorized real workflow.
 create function pg_temp.external_compare_frame() returns jsonb language sql as $$
  with dates as (select date '2026-11-29'+i d, i from generate_series(0,34) i),
