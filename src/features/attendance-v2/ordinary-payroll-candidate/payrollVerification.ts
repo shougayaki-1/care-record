@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { calculateOrdinaryCandidate } from '../ordinary-calculation/calculateOrdinaryCandidate';
+import { confirmedFinalYenCeiling } from '../payroll-policy/amountRounding';
 import { formatCanonicalPayrollCsvPreview } from '../payroll-export/csvTemplatePreview';
 import { calculateOrdinaryPayrollCandidate, type ExactYen } from './calculateOrdinaryPayrollCandidate';
 import { readyPayrollCandidateSchema } from './ordinaryPayrollCandidateReader';
@@ -14,14 +15,19 @@ const exportSummary = z.strictObject({
   sealVersion: z.number().int().positive(), overtimeSeconds: nonnegative.max(31 * 86400),
 });
 export type VerificationReceipt = Readonly<z.infer<typeof exportSummary> & { recordId: string }>;
-const breakdown = z.strictObject({
-  version: z.literal('ordinary-second-bps-v1'),
+const parts = {
   workedSeconds: nonnegative, dailySeconds: nonnegative, additionalWeeklySeconds: nonnegative, over60Seconds: nonnegative,
   holidaySeconds: nonnegative, nightSeconds: nonnegative, overtimeNightSeconds: nonnegative, holidayNightSeconds: nonnegative,
   baseUnits: units,
   statutory: z.array(z.strictObject({ requiredUnits: units, proposedUnits: units, creditedUnits: units })).length(4),
   selected: z.array(z.boolean()).max(99), allowanceYen: nonnegative, expenseYen: nonnegative, grossYen: nonnegative,
-});
+};
+const breakdown = z.discriminatedUnion('version', [
+  z.strictObject({ ...parts, version: z.literal('ordinary-second-bps-v1') }),
+  z.strictObject({
+    ...parts, version: z.literal('ordinary-final-ceiling-v1'), grossUnits: units, roundingPin: pin,
+  }),
+]);
 export const verificationCard = z.strictObject({
   status: z.literal('ready'), stage: z.enum(['review','finalize','release','issue','retrieve']),
   progress: z.enum(['waiting','pending','completed']), kind: z.enum(['initial','replacement','adjustment']),
@@ -38,6 +44,11 @@ export const verificationCard = z.strictObject({
     || (card.stage === 'review' && card.progress === 'waiting')) return false;
   if ((decision && card.kind !== 'initial') !== !!card.previous) return false;
   if ((card.stage === 'retrieve' && card.progress === 'pending') !== !!card.outputPin) return false;
+  const money = card.candidate.money;
+  if (money.roundingMode === confirmedFinalYenCeiling) {
+    if (card.amount.version !== 'ordinary-final-ceiling-v1' || money.roundingPin !== card.amount.roundingPin
+      || (card.kind !== 'adjustment' && !card.outputSummary)) return false;
+  } else if (card.amount.version !== 'ordinary-second-bps-v1') return false;
   if (card.outputSummary && (card.kind === 'adjustment'
     || card.outputSummary.sealVersion !== card.candidate.frame.sealVersion
     || card.outputSummary.overtimeSeconds !== card.amount.dailySeconds + card.amount.additionalWeeklySeconds)) return false;
@@ -75,7 +86,7 @@ export function verifiedCalculation(card: VerificationCard) {
   if (time.status !== 'candidate' || view.status !== 'candidate'
     || view.reviewState !== 'no-shortfall-in-supported-scope') return null;
   const comparison = breakdown.safeParse({
-    version: 'ordinary-second-bps-v1', workedSeconds: view.workedSeconds, dailySeconds: time.daily.seconds,
+    workedSeconds: view.workedSeconds, dailySeconds: time.daily.seconds,
     additionalWeeklySeconds: time.additionalWeekly.seconds, over60Seconds: time.monthlyOver60.seconds,
     holidaySeconds: time.statutoryHoliday.seconds, nightSeconds: time.night.seconds,
     overtimeNightSeconds: view.overtimeNightSeconds, holidayNightSeconds: view.holidayNightSeconds,
@@ -84,7 +95,12 @@ export function verifiedCalculation(card: VerificationCard) {
     })),
     selected: view.discretionary.map(item => item.selected),
     allowanceYen: wholeYen(view.selectedAllowanceTotal), expenseYen: wholeYen(view.expenseTotal),
-    grossYen: wholeYen(view.proposedGross),
+    // The raw units, policy and terminal amount must agree independently.
+    // A signed difference uses both final amounts, with no second ceiling.
+    ...(money.roundingMode === confirmedFinalYenCeiling ? {
+      version: 'ordinary-final-ceiling-v1', grossUnits: rawUnits(view.proposedGross),
+      roundingPin: money.roundingPin, grossYen: view.finalGrossYen,
+    } : { version: 'ordinary-second-bps-v1', grossYen: wholeYen(view.proposedGross) }),
   });
   if (!comparison.success || JSON.stringify(card.amount) !== JSON.stringify(comparison.data)) return null;
   const previous = card.previous;

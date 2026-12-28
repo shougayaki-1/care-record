@@ -51,6 +51,20 @@ describe('payroll candidate exact synthetic read-only presentation',()=>{
    expect(html).not.toContain('<form');
   }
  });
+ it('shows the original and the independently verified terminal amount together, including zero',()=>{
+  for(const [proposedGross,finalGrossYen,display] of [[amount('41450','3'),13817,'13,817 円'],[zero,0,'0 円']] as const){
+   const view={...base,status:'candidate' as const,sourceKind:'internal' as const,reviewState:'no-shortfall-in-supported-scope' as const,
+    proposedGross,finalGrossYen};
+   const html=render(<OrdinaryPayrollCandidateScreen view={view} verification={<form/>}/>);
+   expect(html).toContain(exactYenText(proposedGross));
+   expect(html).toContain('確認済み規程を適用した検証額');
+   expect(html).toContain(display);
+   expect(html).toContain('最後に1回だけ切り上げ');
+   expect(html).not.toContain(fractionalReason);
+   expect(html).toContain('<form');
+   expect(render(<OrdinaryPayrollCandidateScreen view={view}/>)).not.toContain('<form');
+  }
+ });
  it('keeps whole totals independent of fractional lines, equivalent ratios and separate assignment',()=>{
   for(const proposedGross of [amount('1'),amount('5','5'),amount('0','7')]){
    const workedSeconds=proposedGross.numeratorYen==='0'?0:2;

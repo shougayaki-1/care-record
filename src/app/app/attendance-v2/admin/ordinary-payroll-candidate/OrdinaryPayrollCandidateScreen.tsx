@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppButton,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
+import { finalYenCeilingDescription } from '@/features/attendance-v2/payroll-policy/amountRounding';
 import type { OrdinaryPayrollCandidateView } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
 
 export const ORDINARY_PAYROLL_CANDIDATE_PATH='/app/attendance-v2/admin/ordinary-payroll-candidate';
@@ -143,11 +144,15 @@ function Calculated({view}:Readonly<{view:Candidate}>){
     <Pair label="設定に基づく割増候補の合計" amount={view.totalProposedStatutory}/>
     <Pair label="採用候補の独自手当合計" amount={view.selectedAllowanceTotal}/>
     <Pair label="賃金の控除前総支給候補（経費を除く）" amount={view.proposedGross}/>
+    {view.status==='candidate'&&view.finalGrossYen!==undefined&&
+     <TextPair label="確認済み規程を適用した検証額" value={`${groupInteger(String(view.finalGrossYen))} 円`}/>}
    </Box>
    {view.expenses.length?view.expenses.map((line,i)=><Box component="dl" key={i} sx={definitionGrid}><Pair label={line.label} amount={line.amount}/></Box>):
     <Typography variant="body2">この対応範囲に別扱いの経費候補はありません。</Typography>}
    <Box component="dl" sx={definitionGrid}><Pair label="別扱いの経費候補合計" amount={view.expenseTotal}/></Box>
-   <Alert severity="info">端数を丸めず、供給された原精度で表示しています。賃金候補に経費を混ぜず、税・社会保険・控除・支払状況を推測しません。</Alert>
+   <Alert severity="info">{view.status==='candidate'&&view.finalGrossYen!==undefined
+    ? finalYenCeilingDescription
+    : '端数を丸めず、供給された原精度で表示しています。賃金候補に経費を混ぜず、税・社会保険・控除・支払状況を推測しません。'}</Alert>
   </Stack></PageSection>
  </>;
 }
@@ -156,7 +161,7 @@ export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,verifi
 }>){
  // Check only the supplied gross. An individual line may be fractional
  // even when the exact sum is whole. No conversion to floating point.
- const fractionalGross=view.status==='candidate'&&view.proposedGross.denominator!=='1'
+ const fractionalGross=view.status==='candidate'&&view.finalGrossYen===undefined&&view.proposedGross.denominator!=='1'
    &&BigInt(view.proposedGross.numeratorYen)%BigInt(view.proposedGross.denominator)!==BigInt(0);
  const procedure=view.status==='candidate'&&view.reviewState==='no-shortfall-in-supported-scope'&&!fractionalGross
    ? verification : null;

@@ -519,6 +519,59 @@ describe('independent payroll source verification, synthetic server boundary', (
       amount:{...base.amount,nightSeconds:0,overtimeNightSeconds:0,statutory,
         selected:[true],allowanceYen:1000,expenseYen:0,grossYen:17800}};
   }
+  function terminalCard(seconds: 30|60|90): VerificationCard {
+    const f=frame();
+    put(f,periodStart,9,28800+seconds);
+    const prior=t03();
+    const roundingPin='b'.repeat(64);
+    const m={...prior.candidate.money,roundingMode:'confirmed-final-yen-ceiling' as const,roundingPin};
+    const premium=String(seconds*1600*2500);
+    const {grossUnits,grossYen}={
+      30:{grossUnits:'497400000000',grossYen:13817},
+      60:{grossUnits:'498000000000',grossYen:13834},
+      90:{grossUnits:'498600000000',grossYen:13850},
+    }[seconds];
+    const statutory=[{requiredUnits:premium,proposedUnits:premium,creditedUnits:'0'},...prior.amount.statutory.slice(1)];
+    return {...card(),outputSummary:{...summary,overtimeSeconds:seconds},candidate:{...ready(f,m),status:'ready'},
+      amount:{...prior.amount,version:'ordinary-final-ceiling-v1',workedSeconds:28800+seconds,dailySeconds:seconds,
+        baseUnits:String((28800+seconds)*1600*10000),statutory,grossUnits,grossYen,roundingPin}};
+  }
+  it('binds a terminal amount to its raw units, policy, template and independent calculation',async()=>{
+    const native=terminalCard(30);
+    const p=handler(native);
+    const before=(await p.web.read(caseId))!;
+    expect(before.view).toMatchObject({proposedGross:amount('41450','3'),finalGrossYen:13817});
+    expect(JSON.stringify(before)).not.toContain('b'.repeat(64));
+    const old=native.amount;
+    if(old.version!=='ordinary-final-ceiling-v1')throw new Error('Missing policy');
+    for(const patch of [{grossUnits:'497400000001'},{grossYen:13816},{grossYen:13818},
+      {roundingPin:'a'.repeat(64)},{version:'ordinary-second-bps-v1'}] as const) {
+      p.read.mockResolvedValue({...native,amount:{...old,...patch}});
+      expect(await p.web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...native,outputSummary:undefined}).web.read(caseId)).toBeNull();
+    p.read.mockResolvedValue({...native,amount:{...old,roundingPin:pin},
+      candidate:{...native.candidate,money:{...native.candidate.money,roundingPin:pin}}});
+    expect(await p.web.dispatch(before.pin,requestId,passwordForm())).toEqual({status:'held'});
+    expect(p.apply).not.toHaveBeenCalled();
+  });
+  it('issues only the checked whole yen and subtracts the previous final amount without rounding the delta',async()=>{
+    const current=terminalCard(30);
+    const row=['ordinary-calculation-nonpayment-v2',reviewId,1,28830,30,13817].join(',');
+    const issued={...current,stage:'retrieve' as const,proofActionId:null,reviewId:null,canReauthenticateWithPassword:false,
+      outputPin:createHash('sha256').update(row).digest('hex')};
+    const doc={...retrieved,document:{...retrieved.document,workedSeconds:28830,overtimeSeconds:30,grossYen:13817}};
+    const p=handler(issued,doc);
+    const before=(await p.web.read(caseId))!;
+    const result=await p.web.dispatch(before.pin,requestId,new FormData());
+    expect(result).toMatchObject({status:'download',csv:expect.stringContaining(row)});
+    expect(verificationCsv(issued,{...doc,document:{...doc.document,grossYen:13818}})).toBeNull();
+    const prev=terminalCard(60);
+    const adjusted={...terminalCard(90),kind:'adjustment' as const,outputSummary:undefined,
+      previous:{workedSeconds:prev.amount.workedSeconds,grossYen:prev.amount.grossYen,changedDay:periodStart}};
+    expect((await handler(adjusted).web.read(caseId))?.action.correction)
+      .toEqual({changedDay:periodStart,secondsDifference:30,yenDifference:16});
+  });
   it('T48 reconciles T03 against the protected v2 RPC, web receipt and exact CSV without releasing an ID on read',async()=>{
     for(const kind of ['initial','replacement'] as const) {
       const p=handler({...t03(),kind},retrieved);
