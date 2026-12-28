@@ -14,7 +14,7 @@ const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('
 const opaque = value => { assert.deepEqual(Object.keys(value).sort(), ['id', 'sessionId']); return { id: uuid(value.id), sessionId: uuid(value.sessionId) }; };
 const version = output => { assert.match(output, /^[1-9]\d*$/); return n(Number(output)); };
 
-export async function runFirstSetupOnly({ organizationId, setupReg, setupRev, localOwnerSql, refreshActor, readSetupDecision, confirmSetupDecision, journalDirectory }) {
+export async function runFirstSetupOnly({ organizationId, setupReg, setupRev, localOwnerSql, refreshActor, currentActor, readSetupDecision, confirmSetupDecision, journalDirectory }) {
   const org = uuid(organizationId);
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.match(process.env.CARE_RECORD_COHORT_PROJECT ?? '', /^care-record-v2-cohort-[a-f0-9]{12}$/);
@@ -110,6 +110,8 @@ export async function runFirstSetupOnly({ organizationId, setupReg, setupRev, lo
     return ref;
   });
   const ref = { organizationId: org, decisionId: decision };
+  assert.deepEqual(opaque(await currentActor('setupReg')), reg);
+  assert.deepEqual(opaque(await currentActor('setupRev')), rev);
   const ready = await readSetupDecision('setupReg', ref);
   assert.equal(ready?.status, 'ready'); assert.equal(ready.review.decisionId, decision); assert.equal(ready.review.action, 'start'); assert.equal(ready.review.expectedModeVersion, off); assert.equal(ready.review.canReauthenticateWithPassword, true);
   const review = uuid(ready.review.reviewId);
@@ -122,10 +124,15 @@ export async function runFirstSetupOnly({ organizationId, setupReg, setupRev, lo
     // Calls actual confirmAttendanceV2SetupModeDecision. The app owns the
     // password check, internally issues/consumes one proof and native apply.
     const result = await confirmSetupDecision('setupReg', { ...ref, reviewId: review });
-    assert.deepEqual(Object.keys(result).sort(), ['modeVersion', 'status']); assert.equal(result.status, 'applied');
-    const next = n(result.modeVersion); assert.notEqual(next, off);
+    // Browser form exposes the exact 'started' outcome, not the internal
+    // service response or a token. Derive version from independent native
+    // readback; never manufacture an action response from a visible label.
+    assert.deepEqual(result, { status: 'started' });
+    const next = version(await read(`SELECT state_version FROM private.attendance_v2_office_controls WHERE organization_id=${q(org)} AND mode='setup-only'`));
+    assert.notEqual(next, off);
     await requireTrue(`SELECT count(*)=1 AND bool_and(used_at IS NOT NULL) FROM public.reauth_grants WHERE ${grantScope}`);
     await requireTrue(`SELECT count(*)=1 FROM private.attendance_v2_office_controls c JOIN public.audit_events a ON a.organization_id=c.organization_id WHERE c.organization_id=${q(org)} AND c.mode='setup-only' AND c.state_version=${next} AND a.action_type='attendance_v2.setup-mode.start' AND a.actor_id=${q(reg.id)} AND a.session_id='${reg.sessionId}' AND a.request_id='${decision}' AND a.outcome='success' AND a.details->>'previousModeVersion'='${off}' AND a.details->>'modeVersion'='${next}'`);
+    assert.deepEqual(opaque(await currentActor('setupReg')), reg);
     await sessionProof(reg);
     return next;
   });
