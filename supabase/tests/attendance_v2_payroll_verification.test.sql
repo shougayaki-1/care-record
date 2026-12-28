@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(55);
+select plan(72);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -243,6 +243,115 @@ select ok(first_row->'revisedRecordId'=second_row->'priorRecordId' and second_ro
  'only adjacent signed differences reconcile to the latest gross, with no gross column') from deltas;
 select is(pg_temp.issued_delta('a0000000-0000-4000-8000-000000000007','a0000000-0000-4000-8000-000000000007',
  32400,15800,34200,16800),null::jsonb,'the same final record cannot be both sides of a second adjustment');
+
+-- #301 Q40 / #573: the unit kernel is private and consumes the authorized
+-- projection. A synthetic pin below only exercises arithmetic and formats,
+-- never the independent approval, identity or master resolver.
+create function pg_temp.final_projection() returns jsonb language sql as $$
+ select jsonb_build_object('roundingMode','confirmed-final-yen-ceiling','roundingPin',repeat('b',64))
+$$;
+create function pg_temp.final_money() returns jsonb language sql as $$
+ select pg_temp.payroll_money()||pg_temp.final_projection()||
+  '{"allowances":[{"label":"固定","amountYen":"1000","stackingMode":"coexist","stackingGroup":null,"creditCategory":null}],
+    "expenses":[{"label":"経費","amountYen":"500"}]}'::jsonb
+$$;
+create function pg_temp.final_amount(extra_seconds integer) returns jsonb language sql as $$
+ select private.attendance_v2_verify_payroll_amount(
+   pg_temp.payroll_frame(jsonb_build_object('14',jsonb_build_array(32400,43200,46800,64800+extra_seconds))),
+   pg_temp.final_money())
+$$;
+create function pg_temp.final_snapshot(extra_seconds integer) returns jsonb language sql as $$
+ select pg_temp.v2_snapshot(pg_temp.final_amount(extra_seconds))||jsonb_build_object('money',pg_temp.final_money())
+$$;
+
+select is(private.attendance_v2_verification_ceiling_path(pg_temp.final_projection(),
+ 'ordinary-calculation-nonpayment-v2','{"kind":"initial"}',null),true,'initial result requires explicit v2 admission');
+select ok(not exists(select 1 from (values
+ ('legacy-v1','{"kind":"initial"}'::jsonb,null::uuid),
+ ('legacy-v1','{"kind":"replacement"}',gen_random_uuid()),
+ ('ordinary-calculation-nonpayment-v2','{"kind":"adjustment","priorIssuanceId":"old"}',gen_random_uuid()),
+ ('ordinary-calculation-nonpayment-v2','{"kind":"replacement"}',null),
+ ('legacy-v1','{"kind":"adjustment","priorIssuanceId":"old"}',gen_random_uuid())
+ ) variants(template,lineage,prior_id)
+ where private.attendance_v2_verification_ceiling_path(pg_temp.final_projection(),template,lineage,prior_id)
+ is distinct from false),'no legacy gross, v2 adjustment or missing predecessor for this policy');
+select ok(not exists(select 1 from (values
+ ('{"extra":true}'::jsonb),('{"roundingMode":"documented-final-held"}'),
+ ('{"roundingPin":null}'),(jsonb_build_object('roundingPin',repeat('A',64)))
+ ) variants(patch) where private.attendance_v2_verification_ceiling_path(pg_temp.final_projection()||patch,
+ 'ordinary-calculation-nonpayment-v2','{"kind":"initial"}',null) is distinct from false),
+ 'a policy projection cannot change shape or reuse a held mode');
+
+select ok(pg_temp.final_amount(30) @>
+ '{"version":"ordinary-final-ceiling-v1","workedSeconds":28830,"dailySeconds":30,"baseUnits":"461280000000",
+   "statutory":[{"requiredUnits":"120000000","proposedUnits":"120000000","creditedUnits":"0"}],
+   "selected":[true],"allowanceYen":1000,"expenseYen":500,"grossUnits":"497400000000","grossYen":13817}'
+ and pg_temp.final_amount(30)->'roundingPin'=pg_temp.final_projection()->'roundingPin',
+ 'Q40 one monthly ceiling: 13,816 + 2/3 gives 13,817 (not the 13,818 sum of line ceilings)');
+select is(pg_temp.final_amount(90)->'grossYen','13850'::jsonb,'no extra yen when the monthly total is exact');
+select is(pg_temp.final_amount(60)->'grossUnits','"498000000000"'::jsonb,'raw integer units remain exact before rounding');
+select is(private.attendance_v2_verify_payroll_amount(pg_temp.payroll_frame('{}'),
+ pg_temp.payroll_money()||pg_temp.final_projection())->'grossYen','0'::jsonb,'explicit nonwork remains zero');
+with frames as (select pg_temp.payroll_frame('{"14":[32400,32402]}') continuous,
+ pg_temp.payroll_frame('{"14":[32400,32401,32402,32403]}') split,
+ pg_temp.payroll_frame('{"15":[32400,32401],"14":[32400,32401]}') adjacent,
+ pg_temp.payroll_money()||pg_temp.final_projection() money),
+amounts as (select private.attendance_v2_verify_payroll_amount(continuous,money) a,
+ private.attendance_v2_verify_payroll_amount(split,money) b,
+ private.attendance_v2_verify_payroll_amount(adjacent,money) c from frames)
+select ok(a=b and a=c and a @> '{"workedSeconds":2,"grossUnits":"32000000","grossYen":1}',
+ 'N17/N18 two seconds on one or two days have the same exact result without daily or segment rounding') from amounts;
+select is(private.attendance_v2_verify_payroll_amount(pg_temp.payroll_frame('{"14":[32400,43200,46800,64801]}'),
+ jsonb_set(pg_temp.final_money(),'{statutory,0,proposedBps}','2499')),null::jsonb,
+ 'even a sub-yen shortfall is held before gross ceiling, regardless of the unrelated fixed allowance');
+select is(private.attendance_v2_verify_payroll_amount(pg_temp.payroll_frame('{"14":[32400,43200,46800,64801]}'),
+ jsonb_set(jsonb_set(pg_temp.final_money(),'{statutory,0,proposedBps}','2499'),
+ '{allowances,0,creditCategory}','"ordinary-overtime"'))->'statutory'->0->'creditedUnits','"1600"'::jsonb,
+ 'a verified credit offsets only that exact sub-yen shortage');
+select ok(not exists(select 1 from (values
+ ('{"roundingMode":"none"}'::jsonb),('{"roundingMode":"documented-final-held"}'),
+ ('{"sourceKind":"external-confirmed"}'),('{"roundingPin":null}'),(jsonb_build_object('roundingPin',repeat('a',63))),
+ (jsonb_build_object('roundingPin',repeat('B',64))),('{"grossYen":13817}'),('{"grossUnits":"497400000000"}'),
+ ('{"target":"daily"}')
+ ) variants(patch) where private.attendance_v2_verify_payroll_amount(
+ pg_temp.payroll_frame('{"14":[32400,43200,46800,64800]}'),pg_temp.final_money()||patch) is not null),
+ 'no extra money keys, caller total, unrecognized policy, external source or wrong proof even on integral yen');
+select ok(not exists(select 1 from (values
+ (pg_temp.final_money()-'roundingPin'),
+ (jsonb_set(pg_temp.final_money(),'{allowances,0,roundingMode}','"none"')),
+ (jsonb_set(pg_temp.final_money(),'{statutory,0,grossUnits}','"999"')),
+ (jsonb_set(pg_temp.final_money(),'{expenses,0,grossYen}','100'))
+ ) variants(money) where private.attendance_v2_verify_payroll_amount(
+ pg_temp.payroll_frame('{"14":[32400,43200,46800,64800]}'),money) is not null),
+ 'missing proof or unrecognized keys on nested lines are held');
+
+select is(pg_temp.v2_export(pg_temp.final_snapshot(30))->'document',
+ '{"documentKind":"ordinary-calculation-nonpayment-v2","sealVersion":1,
+   "recordId":"a0000000-0000-4000-8000-000000000006","workedSeconds":28830,"overtimeSeconds":30,"grossYen":13817}'::jsonb,
+ 'v2 emits only the confirmed whole amount without the source precision or policy reference');
+select is(pg_temp.v2_export(pg_temp.final_snapshot(7200)),pg_temp.v2_export(pg_temp.t03_snapshot()),
+ 'same exact T03 gross and seconds keep the same v2 format and signature');
+select ok(pg_temp.payroll_check('{"14":[32400,43200,46800,64800]}')->>'version'='ordinary-second-bps-v1'
+ and not (pg_temp.payroll_check('{"14":[32400,43200,46800,64800]}') ?| array['grossUnits','roundingPin']),
+ 'no additional keys on the preserved none version');
+select ok(not exists(select 1 from (values
+ (pg_temp.final_snapshot(30)||'{"template":"ordinary-calculation-nonpayment-v1"}'::jsonb),
+ (jsonb_set(pg_temp.final_snapshot(30),'{money,roundingPin}',to_jsonb(repeat('a',64)))),
+ (jsonb_set(pg_temp.final_snapshot(30),'{amount,grossYen}','13816')),
+ (jsonb_set(pg_temp.final_snapshot(30),'{amount,grossYen}','13818')),
+ (jsonb_set(pg_temp.final_snapshot(30),'{amount,grossUnits}','497400000000')),
+ (pg_temp.final_snapshot(30)#-'{amount,roundingPin}')
+ ) variants(snapshot) where pg_temp.v2_export(snapshot) is not null),
+ 'no legacy gross, changed policy proof, missing integer string, downward or repeated rounding');
+with prior as (select pg_temp.final_amount(60) a),
+snap as (select pg_temp.final_snapshot(90)||jsonb_build_object('template','ordinary-adjustment-nonpayment-v1',
+ 'lineage',jsonb_build_object('kind','adjustment','priorIssuanceId',gen_random_uuid(),
+ 'priorRecordId','a0000000-0000-4000-8000-000000000007','priorGrossYen',a->'grossYen','priorSeconds',a->'workedSeconds')) s
+ from prior)
+select is(pg_temp.v2_export(s)->'document',
+ '{"documentKind":"ordinary-adjustment-nonpayment-v1","priorRecordId":"a0000000-0000-4000-8000-000000000007",
+   "revisedRecordId":"a0000000-0000-4000-8000-000000000006","workedSecondsDifference":30,"grossYenDifference":16}'::jsonb,
+ 'R23 signed difference is 13,850 minus 13,834, never a ceiling of the raw difference') from snap;
 
 -- 560. The empty-db boundary exercises the real transaction lock. It
 -- conveys no payroll authority. The populated concurrent test separately
