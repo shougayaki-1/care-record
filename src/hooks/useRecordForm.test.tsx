@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from 'react';
+import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { RecordMenuGuardContext, createRecordMenuGuard } from '@/context/RecordMenuGuard';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,20 +32,25 @@ const testState = vi.hoisted(() => ({
   requestedShifts: [] as string[],
   requestedClients: [] as string[],
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
+  realWorkspace: false,
+  authEvent: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
   workspace: { currentOrg: { id: 'organization-1', role: 'owner', effectivePermissions: {} }, loading: false, userId: 'user-1' },
   showToast: vi.fn(),
   confirm: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/app/record/client-1',
   useParams: () => ({ clientId: testState.clientId }),
   useRouter: () => testState.router,
   useSearchParams: () => new URLSearchParams(testState.search),
 }));
 
-vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => testState.workspace,
-}));
+vi.mock('@/context/WorkspaceContext', async (original) => {
+  const actual = await original<typeof import('@/context/WorkspaceContext')>();
+  return {...actual, useWorkspace: () => testState.realWorkspace ? actual.useWorkspace() : testState.workspace};
+});
+vi.mock('@/app/actions/user', () => ({setLastOrganization:vi.fn()}));
 
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: testState.showToast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => testState.confirm }));
@@ -79,6 +85,8 @@ vi.mock('@/lib/supabase', () => {
     if (table === 'clients') testState.requestedClients.push(String(filters.id));
     const override = testState.tableResults.get(table);
     if (override) return override;
+    if (table === 'organization_members') return Promise.resolve({data:[{role:'owner',organizations:{id:'organization-1',name:'Synthetic org'},organization_member_roles:[]}],error:null});
+    if (table === 'profiles') return Promise.resolve({data:null,error:null});
     if (table === 'reports') {
       if (!filters.id) return testState.lookupExistingShiftReport();
       const reportId = String(filters.id);
@@ -115,10 +123,13 @@ vi.mock('@/lib/supabase', () => {
     return query;
   };
 
-  return { supabase: { from } };
+  return { supabase: { from, auth: {
+    onAuthStateChange: (callback: typeof testState.authEvent) => {testState.authEvent=callback;return {data:{subscription:{unsubscribe:vi.fn()}}};},
+  } } };
 });
 
 import { useRecordForm } from './useRecordForm';
+import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import RecordDetailPage from '@/app/app/record/[clientId]/page';
 import { addShiftLink, getLinkedShifts, getShiftSuggestions, removeShiftLink } from '@/app/actions/reportShifts';
@@ -157,6 +168,8 @@ describe('useRecordForm', () => {
     vi.mocked(reconcileReportImageUpload).mockReset();
     window.sessionStorage.clear();
     vi.mocked(loadReportAutosave).mockReset().mockResolvedValue({ ok: true, data: null });
+    testState.realWorkspace = false;
+    testState.authEvent = null;
     testState.base = null;
     testState.valuesError = null;
     testState.tableResults = new Map();
@@ -2166,6 +2179,75 @@ describe('useRecordForm', () => {
     await waitFor(() => expect(result.current.transitionReadComplete).toBe(true));
     expect(testState.requestedReports.filter(id => id === 'report-a').length).toBeGreaterThan(1);
     expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it.each(['handleApprove','handleRemand'] as const)('releases actual %s old-session recovery without replay or navigation', async handler => {
+    testState.realWorkspace=true;
+    const session = (id:string, version:number) => ({
+      user:{id:'user-1'}, access_token:'synthetic.'+Buffer.from(JSON.stringify({sub:'user-1',session_id:id,iat:version})).toString('base64url')+'.synthetic'
+    } as Session);
+    const oldId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const newId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    let current!: ReturnType<typeof useRecordForm>;
+    function Probe() { current=useRecordForm(); return <div>{current.loading?'loading':'ready'}</div>; }
+    render(<WorkspaceProvider><Probe/></WorkspaceProvider>);
+    await act(async()=>{testState.authEvent!('INITIAL_SESSION',session(oldId,1));});
+    await act(async()=>{testState.reports.get('report-a')!.resolve(report('report-a','2026-07-20T12:00:00Z'));});
+    await waitFor(()=>expect(current?.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    let settle!:()=>void;
+    vi.mocked(transitionReports).mockImplementationOnce(()=>new Promise((resolve,reject)=>{
+      settle=()=>{if(handler==='handleApprove')resolve({ok:true,data:{success:true,updated:1}});else reject(new Error('lost response'));};
+    }));
+    let pending!:Promise<void>;
+    await act(async()=>{pending=current[handler]();});
+    await waitFor(()=>expect(current.transitionBlocked).toBe(true));
+    await act(async()=>{testState.authEvent!('TOKEN_REFRESHED',session(oldId,2));});
+    expect(current.transitionBlocked).toBe(true);
+    // Settle before React has a chance to clean up the old subtree.
+    await act(async()=>{testState.authEvent!('SIGNED_IN',session(newId,3));settle();await pending;});
+    await waitFor(()=>expect(current?.loading===false && current.transitionBlocked===false).toBe(true));
+    expect(current.transitionBlocked).toBe(false);
+    expect(current.transitionReadComplete).toBe(false);
+    expect(transitionReports).toHaveBeenCalledTimes(1);
+    expect(testState.router.push).not.toHaveBeenCalled();
+    expect(testState.showToast).not.toHaveBeenCalledWith(expect.stringContaining('再送せず'),expect.anything());
+    expect(testState.showToast).not.toHaveBeenCalledWith('承認しました',expect.anything());
+  });
+
+  it('does not restore an actual pending readback on A→B→A session replacement', async()=>{
+    testState.realWorkspace=true;
+    const session=(id:string)=>({user:{id:'user-1'},access_token:'synthetic.'+Buffer.from(JSON.stringify({sub:'user-1',session_id:id})).toString('base64url')+'.synthetic'} as Session);
+    const a=session('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),b=session('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    let current!:ReturnType<typeof useRecordForm>;
+    function Probe(){current=useRecordForm();return <div>{current.loading?'loading':'ready'}</div>;}
+    render(<WorkspaceProvider><Probe/></WorkspaceProvider>);
+    await act(async()=>{testState.authEvent!('INITIAL_SESSION',a);});
+    await act(async()=>{testState.reports.get('report-a')!.resolve(report('report-a','2026-07-20T12:00:00Z'));});
+    await waitFor(()=>expect(current?.loading).toBe(false));
+    testState.confirm.mockResolvedValue(true);
+    vi.mocked(transitionReports).mockRejectedValueOnce(new Error('response lost'));
+    await act(async()=>{await current.handleApprove();});
+    expect(current.transitionBlocked).toBe(true);
+    const oldRead=deferred<{data:Record<string,unknown>|null;error:null}>();
+    testState.reports.set('report-a',oldRead);
+    await act(async()=>{current.readTransitionState();});
+    await waitFor(()=>expect(current.loading).toBe(true));
+    const fresh=deferred<{data:Record<string,unknown>|null;error:null}>();
+    testState.reports.set('report-a',fresh);
+    fresh.resolve(report('report-a','2026-07-20T15:00:00Z'));
+    const beforeB=testState.requestedReports.length;
+    await act(async()=>{testState.authEvent!('SIGNED_IN',b);});
+    await waitFor(()=>{expect(testState.requestedReports.length).toBeGreaterThan(beforeB);expect(current?.loading).toBe(false);expect(current.startDateTime).not.toBe('');expect(current.transitionBlocked).toBe(false);});
+    const beforeA=testState.requestedReports.length;
+    await act(async()=>{testState.authEvent!('SIGNED_IN',a);});
+    await waitFor(()=>{expect(testState.requestedReports.length).toBeGreaterThan(beforeA);expect(current?.loading).toBe(false);expect(current.startDateTime).not.toBe('');expect(current.transitionBlocked).toBe(false);});
+    const displayed=current.startDateTime;
+    await act(async()=>{oldRead.resolve(report('report-a','2026-07-20T01:00:00Z'));});
+    expect(current.startDateTime).toBe(displayed);
+    expect(current.transitionReadComplete).toBe(false);
+    expect(transitionReports).toHaveBeenCalledOnce();
+    expect(testState.router.push).not.toHaveBeenCalled();
   });
 
   it('keeps the statistics return token until readback edits are saved and processing finishes', async () => {

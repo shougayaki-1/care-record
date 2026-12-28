@@ -1,5 +1,7 @@
 'use client';
 
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionResultError, getActionErrorMessage } from '@/utils/actionResult';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -20,6 +22,7 @@ export function useAsyncRecordAction(scope = '') {
   const { showToast, dismissToast } = useToast();
   const locked = useRef(false);
   const mounted = useRef(true);
+  const sessionLifetime = useRef(captureWorkspaceSession());
   const activeScope = useRef(scope);
   const scopeGeneration = useRef(0);
   const attempts = useRef(new Map<string, { fingerprint: string; key: string }>());
@@ -46,10 +49,10 @@ export function useAsyncRecordAction(scope = '') {
   const run = useCallback(async <T,>(operation: (isCurrent: () => boolean) => Promise<T>, options: Options<T>): Promise<Outcome<T>> => {
     // Lock before the first await, including a confirmation dialog.
     if (locked.current) return { ok: false, reason: 'busy' };
-    if (!mounted.current) return { ok: false, reason: 'cancelled' };
+    if (!mounted.current || sessionLifetime.current.aborted) return { ok: false, reason: 'cancelled' };
     const requestScope = scope;
     const requestGeneration = scopeGeneration.current;
-    const isCurrent = () => mounted.current && activeScope.current === requestScope && scopeGeneration.current === requestGeneration;
+    const isCurrent = () => !sessionLifetime.current.aborted && mounted.current && activeScope.current === requestScope && scopeGeneration.current === requestGeneration;
     locked.current = true;
     setFailure(null);
     dismissToast?.();

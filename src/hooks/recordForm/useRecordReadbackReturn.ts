@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useTransition } from 'react';
 import type { useRouter } from 'next/navigation';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { useToast } from '@/components/ui/ToastProvider';
 import { prepareReportListReadbackReturn } from '@/utils/reportListRecordReturn';
 import { prepareStatisticsReadbackReturn } from '@/utils/statisticsRecordReturn';
@@ -10,6 +11,7 @@ type Scope = Parameters<typeof prepareStatisticsReadbackReturn>[0];
 export function useRecordReadbackReturn(scopeKey: string, router: Pick<ReturnType<typeof useRouter>, 'push'>) {
   const [pending, startTransition] = useTransition();
   const locked = useRef(false);
+  const sessionLifetime = useRef(captureWorkspaceSession());
   const { showToast } = useToast();
   const destination = useRef<{ identity: string; resolve: (() => string | null) | null } | null>(null);
 
@@ -21,7 +23,7 @@ export function useRecordReadbackReturn(scopeKey: string, router: Pick<ReturnTyp
   }, [pending]);
 
   function navigate(scope: Scope | null) {
-    if (locked.current || pending) return;
+    if (locked.current || pending || sessionLifetime.current.aborted) return;
     locked.current = true;
     const identity = JSON.stringify(scope && [
       scope.userId, scope.organizationId, scope.clientId, scope.reportId, scope.draftKey,

@@ -6,6 +6,7 @@ import type { Workspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { supabase } from '@/lib/supabase';
 import { useRequestGeneration } from '@/hooks/useRequestGeneration';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { measureRecordLoad } from '@/utils/recordLoadTiming';
 import { hasMonthParts, monthPartPath, resolveMonthReport } from './recordMonthPart';
 import { loadExistingRecord, loadRecordBaseData } from './loadRecordData';
@@ -52,6 +53,7 @@ export function useRecordInitialization({
   reset, formatDatetimeLocal, setupTimeForPart, applySegmentDefaults,
 }: RecordInitializationOptions) {
   const router = useRouter();
+  const sessionLifetime = useRef(captureWorkspaceSession());
   // Display-only navigation changes must never restart form initialization.
   const shiftSuffix = useEffectEvent(() => shiftQuery ? '&' + shiftQuery : '');
   const { showToast } = useToast();
@@ -90,7 +92,7 @@ export function useRecordInitialization({
 
   useEffect(() => {
     const generation = nextLoadGeneration();
-    const isCurrent = () => isCurrentLoadGeneration(generation);
+    const isCurrent = () => !sessionLifetime.current.aborted && isCurrentLoadGeneration(generation);
     // The same mounted form receives the canonical URL after replace. Reuse
     // only this immediate, same-scope result; retries and other URLs start fresh.
     const handoff = singleSegmentHandoff.current;

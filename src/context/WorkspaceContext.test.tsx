@@ -28,8 +28,10 @@ vi.mock('./workspaceNavigation', () => ({ navigateWorkspace: mocks.navigate }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => <button>ログアウト</button> }));
 
 import { WorkspaceProvider, useWorkspace } from './WorkspaceContext';
+import { rememberStatisticsRecordReturn, prepareStatisticsReadbackReturn, takeStatisticsRecordReturn, completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { rememberReportListReturn, prepareReportListReadbackReturn, completeReportListReturn } from '@/utils/reportListRecordReturn';
 function Status() { return <div>{useWorkspace().status}</div>; }
-const session = { user: { id: 'user' } } as Session;
+const session = syntheticSession('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1);
 
 beforeEach(() => { vi.useFakeTimers(); mocks.callback = null; mocks.getSession.mockReset(); mocks.query.mockReset(); mocks.select.mockReset(); mocks.navigate.mockReset(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -116,7 +118,7 @@ describe('workspace initialization', () => {
       const { userId, currentOrg } = useWorkspace();
       return <div>{userId}:{currentOrg?.name}</div>;
     }
-    const nextSession = { user: { id: 'other-user' } } as Session;
+    const nextSession = syntheticSession('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 1, 'other-user');
     render(<WorkspaceProvider><IdentityStatus /></WorkspaceProvider>);
     await act(async () => { mocks.callback!('INITIAL_SESSION', session); await vi.advanceTimersByTimeAsync(0); });
     await act(async () => { mocks.callback!('SIGNED_IN', nextSession); await vi.advanceTimersByTimeAsync(0); });
@@ -353,7 +355,7 @@ it('keeps the protected body withheld across A→B→A while the prior actor wri
   }));
   await initialize();
   await openNotification();
-  const second = { user: { id: 'other' } } as Session;
+  const second = syntheticSession('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 1, 'other');
   mocks.getSession.mockResolvedValue({ data: { session: second }, error: null });
   await act(async () => { mocks.callback!('SIGNED_IN', second); await vi.advanceTimersByTimeAsync(0); });
   expect(screen.queryByRole('button', { name: '手動切替' })).toBeNull();
@@ -389,4 +391,75 @@ it('keeps the old body hidden after auth reconciliation times out on an unsettle
   await act(async () => { fireEvent.click(screen.getByRole('button', {name:'再試行'})); });
   expect(mocks.select).toHaveBeenCalledTimes(1);
   expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/app');
+});
+
+// Synthetic only: unsigned token payloads, mocked auth events, no external network.
+function syntheticSession(sessionId: string, version: number, user = 'user'): Session {
+  const token = [Buffer.from(JSON.stringify({alg:'none'})).toString('base64url'), Buffer.from(JSON.stringify({sub:user,session_id:sessionId,iat:version})).toString('base64url'), 'synthetic'].join('.');
+  return {user:{id:user},access_token: token} as Session;
+}
+it.each([
+  ['TOKEN_REFRESHED', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true],
+  ['SIGNED_IN', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false],
+] as const)('preserves pending result only within same session: %s %s', async (event, sid, retain) => {
+  const old = syntheticSession('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1);
+  const next = syntheticSession(sid, 2);
+  let settle!: () => void;
+  const pending = new Promise<void>(resolve => { settle=resolve; });
+  function PendingResult() {
+    const {userId,currentOrg} = useWorkspace();
+    const [result,setResult] = useState('fresh');
+    return <div><span>{userId}:{currentOrg?.id}:{result}</span><button onClick={()=>{setResult('pending'); void pending.then(()=>setResult('old response needs readback'));}}>begin transition</button></div>;
+  }
+  mocks.query.mockImplementation((table: string) => Promise.resolve({data:table==='profiles'?null:[sourceOrg],error:null}));
+  render(<WorkspaceProvider><PendingResult/></WorkspaceProvider>);
+  await act(async()=>{mocks.callback!('INITIAL_SESSION',old);await vi.advanceTimersByTimeAsync(0);});
+  await act(async()=>{fireEvent.click(screen.getByText('begin transition'));});
+  expect(screen.getByText('user:source:pending')).toBeTruthy();
+  await act(async()=>{mocks.callback!(event,next);await vi.advanceTimersByTimeAsync(0);});
+  await act(async()=>{settle(); await pending;});
+  if(retain) expect(screen.getByText('user:source:old response needs readback')).toBeTruthy();
+  else expect(screen.getByText('user:source:fresh')).toBeTruthy();
+});
+
+
+it.each([
+  ['missing', {user:{id:'user'},access_token:'synthetic.invalid.synthetic'} as Session],
+  ['malformed',syntheticSession('not-a-session-id',2)],
+  ['subject mismatch',{...syntheticSession('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',2,'other'),user:{id:'user'}} as Session],
+] as const)('rejects %s session identity instead of inheriting old protected state', async (_kind, invalid) => {
+  mocks.query.mockImplementation((table:string)=>Promise.resolve({data:table==='profiles'?null:[sourceOrg],error:null}));
+  render(<WorkspaceProvider><Status/></WorkspaceProvider>);
+  await act(async()=>{mocks.callback!('INITIAL_SESSION',session);await vi.advanceTimersByTimeAsync(0);});
+  expect(screen.getByText('ready')).toBeTruthy();
+  mocks.query.mockClear();
+  await act(async()=>{mocks.callback!('SIGNED_IN',invalid);await vi.advanceTimersByTimeAsync(0);});
+  expect(screen.getByText('session_expired')).toBeTruthy();
+  expect(mocks.query).not.toHaveBeenCalled();
+});
+
+it('invalidates both active and issued one-shot return receipts at session change only', async()=>{
+  mocks.query.mockImplementation((table:string)=>Promise.resolve({data:table==='profiles'?null:[sourceOrg],error:null}));
+  render(<WorkspaceProvider><Status/></WorkspaceProvider>);
+  await act(async()=>{mocks.callback!('INITIAL_SESSION',session);await vi.advanceTimersByTimeAsync(0);});
+  const origin={userId:'user',organizationId:'source',clientId:'00000000-0000-4000-8000-000000000001',reportId:'00000000-0000-4000-8000-000000000002',draftKey:'00000000-0000-4000-8000-000000000003'};
+  const filters={organizationId:'source',filterClientId:origin.clientId,filterStatus:'approved',filterShiftId:null,startDate:'2026-12-01',endDate:'2026-12-31',onlyPending:false,order:'asc' as const,orderBy:'start_at' as const};
+  rememberStatisticsRecordReturn(origin,'2026-12');
+  rememberReportListReturn(origin,filters,false,false);
+  const stat=prepareStatisticsReadbackReturn(origin)!;
+  const list=prepareReportListReadbackReturn(origin)!;
+  const href=stat()!;
+  const token=new URL(href,'https://example.test').searchParams.get('recordReturn');
+  await act(async()=>{mocks.callback!('TOKEN_REFRESHED',syntheticSession('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',2));await vi.advanceTimersByTimeAsync(0);});
+  expect(stat()).toBe(href);
+  expect(list()).toContain('/app/reports?');
+  await act(async()=>{mocks.callback!('SIGNED_IN',syntheticSession('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',3));await vi.advanceTimersByTimeAsync(0);});
+  expect(stat()).toBeNull();
+  expect(list()).toBeNull();
+  expect(takeStatisticsRecordReturn(origin,token)).toBeNull();
+  rememberStatisticsRecordReturn(origin,'2026-12');
+  rememberReportListReturn(origin,filters,false,false);
+  await act(async()=>{mocks.callback!('SIGNED_IN',session);await vi.advanceTimersByTimeAsync(0);});
+  expect(completeStatisticsRecordReturn(origin)).toBeNull();
+  expect(completeReportListReturn(origin)).toBeNull();
 });

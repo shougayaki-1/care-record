@@ -4,6 +4,11 @@ type Scope = { userId: string; organizationId: string; clientId: string; reportI
 type Entry = Scope & { href: string; expires: number };
 let active: Entry | undefined;
 let generation = 0;
+
+export function clearReportListRecordReturn(): void {
+  active = undefined;
+  generation++;
+}
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /** Same-document, one-shot list context. Never accept a return URL from the

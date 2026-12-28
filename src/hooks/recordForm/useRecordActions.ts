@@ -13,6 +13,7 @@ import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { readTransitionReceipt, transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { hasRecordListPredecessor } from './recordSwitchHistory';
 import { monthPartPath, reportMonthPart } from './recordMonthPart';
 import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordFieldValidation';
@@ -54,6 +55,7 @@ export function useRecordActions({
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
   const router = useRouter();
+  const sessionLifetime = useRef(captureWorkspaceSession());
   const menuTarget = useRef<RecordMenuTarget | null>(null);
   const confirm = useConfirm();
   // A permission refresh can remove the return path during a confirmation or write.
@@ -249,6 +251,7 @@ export function useRecordActions({
   }, [confirm, router, saveReport, shiftReturnPath]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
   const returnAfterTransition = useCallback(() => {
+    if (sessionLifetime.current.aborted) return;
     if (!currentReportsAllowed.current) {
       router.push('/app/history');
       return;

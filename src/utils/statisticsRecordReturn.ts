@@ -9,6 +9,11 @@ type Active = RecordScope & { month: string; expiresAt: number };
 type Pending = Scope & { token: string; month: string; expiresAt: number };
 let active: Active | undefined;
 let pending: Pending | undefined;
+
+export function clearStatisticsRecordReturn(): void {
+  active = undefined;
+  pending = undefined;
+}
 // A cleared or invalid month is not a successful empty result.
 // Date.UTC aliases years below 100 into the twentieth century.
 const selectableMonth = /^(?:0[1-9]\d{2}|[1-9]\d{3})-(?:0[1-9]|1[0-2])$/u;
