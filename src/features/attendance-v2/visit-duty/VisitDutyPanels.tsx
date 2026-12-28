@@ -814,11 +814,17 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    </Stack>)}
  </>;
 }
-export function AdminVisitDutyPanel({workDate,tasks}:DailyReview){
+export function AdminVisitDutyPanel({workDate,tasks,continued,next,restartOnly}:DailyReview&
+ Readonly<{continued?:boolean;next?:string|null;restartOnly?:boolean}>){
+ const first=adminPath+'?date='+workDate;
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務申告の独立確認" description="現在の専用担当権限で確認できる申告だけを扱います。提供記録だけでは勤務全体を確定しません。"/>
  <Stack spacing={2}><DaySelector key={workDate} day={workDate} path={adminPath}/>
-  {!tasks.length?<Alert severity="info">現在の担当範囲に表示できる確認案件はありません。勤怠の確定を意味しません。</Alert>:
+  {(continued||next)&&<Typography>絞り込みと一括確認は、このページに表示した申告だけが対象です。</Typography>}
+  {restartOnly?<Alert severity="info">続きの申告を確認できません。この日の先頭から読み直してください。</Alert>:
+   !tasks.length?<Alert severity="info">{continued?'このページに表示できる確認案件はありません。':'現在の担当範囲に表示できる確認案件はありません。'}勤怠の確定を意味しません。</Alert>:
    <DailyReviewList key={workDate+tasks[0].key} workDate={workDate} tasks={tasks}/>}
+  {next&&<AppButton href={first+'&after='+next} variant="outlined">この日の続きの申告を開く</AppButton>}
+  {(continued||restartOnly)&&<AppButton href={first} variant="outlined" intent="secondary">この日の先頭から読み直す</AppButton>}
   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

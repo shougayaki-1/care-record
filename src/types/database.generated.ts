@@ -4546,6 +4546,14 @@ export type Database = {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
+      read_attendance_v2_visit_duty_review_page: {
+        Args: {
+          p_after?: string
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_worker_binding_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json

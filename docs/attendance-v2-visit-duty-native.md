@@ -4,8 +4,16 @@
 
 - 本人 `/app/attendance-v2/me/visit-duty`、使用者確認 `/app/attendance-v2/admin/visit-duty` の別画面。既存V1で保存及び承認された原記録は変えない。#212で真正に認可された同一職員・日・提供記録の原版＋最新承認版・実職員全snapshotを照合。全同日候補の内部metadataと#212で実際に見える承認資料が揃うまで generic partial。非許可V1明細/件数/存在は開示しない。部分状態のpinは見える資料とgeneric partialのみ。提供時間参考は「勤務全体の確定」ではない。原本にない部分の内勤/移動/研修/準備/待機等は本人明示・独立人間確認のみ。区間種別は明示勤務（service/internal/travel/training/preparation/waiting/other）又は業務から解放された明示休憩（break）。瞬間や空白、予定だけで休憩/勤務/0を推定しない。私用離席を自動休憩とみなさない。区間テンプレート自由設定・法的休息/手当判断は別工程。
 - `attendance-visit-duty-submit-own`/`...view-own`/`...confirm` の別専用 #233 protected issuance、独立 #330 worker binding。既存手入力・外部勤務・給与・V1役割を代用しない。全日単一雇用/配属/事業所正本、ブラウザー選択作業先、現在の専用権限、現行#509人同一性を前後独立照合。本人・確認者は別identity。同じscopeの最多32明示区間（秒、JST日内）と64提供区間（重複保持）。不完全・矛盾・追加/削除・未分類の申告をpendingとして残し、全資料verifiedかつ本人complete明示、連続whole-duty envelope（first/last work、境界touchは未解決）、全訪問が明示workに包含、service区間は実提供証拠に限る、重複/gap/不明なしの場合だけ独立確認済みにできる。重複する訪問原本は保持し、実働は同時刻を一度だけ。明示no-workは空配列、さらに完全な提供元の明示空・complete・別人確認が必要。人間申告が不明/矛盾でも保存候補とし、正式扱いを保留。独立確認時のsourcePinが変わったstaleは確認不可、source-changedとして差し戻し。訂正は最新頭から新規immutable版、承認済み過去版を上書き・削除しない。
-- 日別キューは真正現行確認対象1件以上のみready、対象不明/全失効はdenied。最多40候補（超過 generic hold）、対象名/許可された当日の候補だけ。過去承認班の原記録は本人表示の別履歴。sourcePinはopaque、actor/worker/tenant metadataの権限代替ではない。V1役割は確認画面のnative証跡への既存アクセスとして必要、内部計算閲覧用途には流用しない。
+- 旧2引数の日別キュー（00392）は最多40候補、超過時保留のまま維持する。担当者に返すのは許可された職員名と当日の申告だけ。過去承認版の原記録は本人表示の別履歴。sourcePinはopaque、actor/worker/tenant metadataの権限代替ではない。V1役割は確認画面のnative証跡への既存アクセスとして必要、内部計算閲覧用途には流用しない。
 - 00393は00380のmanual/nonworkの関数本体を変更せず、care_records分岐だけに独立確認済み最新day sourceを追加する。後続真正 `attendance-ordinary-calculation-read` readerが現行目的・binding・全対象範囲を前後独立照合した内部でのみ使用。現行完全なscope、歴史の実提出・閲覧・独立確認の原grant/確認/資料・当時の有効日を確認し、過去失効のみを履歴消去や別用途の権限にしない。承認時に#212完全性を確認した最小native source/version/actual staff metadataのdigestを同一対象日で現在二回照合（private no-disclosure freshness; V1明細・件数やclient IDを返さない）。`sourceKind:visit-duty`、明示work/rest絶対epoch秒/正本workedSeconds、元immutable root declaration UUID/dutyVersion/actual source/approval version、explicitNonwork、employerCoverage、current sourcePin。明示no-workの出典・確認版は別の実数値、単なる#220 aliasではない。V1提供記録はlock/waitさせず、候補readは真正現行sourceを読み直す。後発V1変更・出典版差・他scopeやmanual/nonwork競合・日跨ぎ・未承認/不明はHOLD。正式採用・差分再計算・永続的変更検知の#455は別途最新CASを必要とし、二度のreadだけで正式採用を保証しない。給与や法令判断を実装済みとはしない。
+
+## 独立確認の続きと読み直し（#291、00680）
+
+Webの独立確認と月締めの欠損日リンクは `read_attendance_v2_visit_duty_review_page` を使う。本人申告と確認の入口は用途ごとに最新の有効日を探索し、本人と確認担当を兼ねる場合も分けて再照合する。欠損日からは日付だけを指定し、同じワークスペースの独立確認権限で操作できる申告がある場合に限って直接開ける。
+
+- 勤務日ごとに最新の未審査版を選び、担当権限・本人との分離・#212の閲覧範囲・提供記録・職員表示を確認する。申告なしと審査済みはページの枠を消費しない。許可された申告を最大20件返し、次の1件も同じ条件で確認できた場合にだけ「この日の続きの申告を開く」を示す。総数や次の担当者は返さない。絞り込みと一括確認は表示ページ内に限る。
+- 続きの位置はログインセッション・組織・日・担当権限・直前の末尾申告版に紐づく。末尾を確認・差し戻し後も同じ版の間は先へ進める。権限失効や再申告で続きが確認できない場合、当日先頭を改めて閲覧できる人だけに読み直しを案内する。前の位置で新たに発生した案件は先頭から読み直す。空のページは全件完了を意味しない。
+- Webは同じページを2回照合し、決定直前にも同じ位置で再取得して申告版と根拠を照合する。確認・差し戻し・監査は既存の単件処理。1ページ内で未審査候補200件を調べても続きの有無を確かめられない場合は、権限を確認できないときと同じ応答で、不完全な一覧や超過件数を返さない。空の先頭ページも有効な確認権限を要する。入口の日付探索と空の先頭の権限確認はそれぞれ最大40候補に限る。
 
 ## 月締め解除中の訂正
 
