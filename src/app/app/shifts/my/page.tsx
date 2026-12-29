@@ -1,7 +1,7 @@
 'use client';
-import type { ActionErrorCode } from '@/types/actionResult';
+import { useFetchData } from '@/hooks/useFetchData';
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useState, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Box, Typography, CircularProgress, Stack, Chip, Paper,
@@ -109,47 +109,38 @@ function ShiftListItem({
 
 export default function MyShiftsPage() {
   const router = useRouter();
-  const { currentOrg, loading: wsLoading } = useWorkspace();
+  const { currentOrg, userId, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
   const calendarRef = useRef<FullCalendar>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const [shifts, setShifts] = useState<MyShiftItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<{ code: ActionErrorCode; message: string } | null>(null);
-
   const [currentMonth, setCurrentMonth] = useState<string>(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
 
-  const fetchShifts = useCallback(async (month: string) => {
-    if (!currentOrg) return;
-    setLoading(true);
-    setLoadError(null);
-    setShifts([]);
+  const organizationId = currentOrg?.id;
+  const scope = `${userId}:${organizationId}:${currentMonth}`;
+  const { data, loading: fetching, refetch } = useFetchData(async () => {
+    if (!organizationId) return null;
     try {
-      const [year, mon] = month.split('-').map(Number);
+      const [year, mon] = currentMonth.split('-').map(Number);
       const startDate = new Date(year, mon - 1, 1).toISOString();
       const endDate = new Date(year, mon, 1).toISOString();
-      const result = await getMyShiftsWithStatus(currentOrg.id, startDate, endDate);
-      if (result.ok) {
-        setShifts(result.data);
-      } else {
-        setLoadError(result.error);
-      }
+      const result = await getMyShiftsWithStatus(organizationId, startDate, endDate);
+      return { scope, result };
     } catch {
-      setLoadError({ code: 'UNEXPECTED_ERROR', message: 'シフトの取得に失敗しました。時間をおいて再度お試しください。' });
-    } finally {
-      setLoading(false);
+      return { scope, result: {
+        ok: false as const,
+        error: { code: 'UNEXPECTED_ERROR', message: 'シフトの取得に失敗しました。時間をおいて再度お試しください。' },
+      } };
     }
-  }, [currentOrg]);
+  }, null, !wsLoading && Boolean(organizationId), undefined, scope);
 
-  useEffect(() => {
-    if (!wsLoading && currentOrg) {
-      queueMicrotask(() => void fetchShifts(currentMonth));
-    }
-  }, [wsLoading, currentOrg, currentMonth, fetchShifts]);
+  const result = data?.scope === scope ? data.result : null;
+  const loading = fetching || !result;
+  const shifts = result?.ok ? result.data : [];
+  const loadError = result && !result.ok ? result.error : null;
 
   const handlePrevMonth = () => {
     const [y, m] = currentMonth.split('-').map(Number);
@@ -194,10 +185,10 @@ export default function MyShiftsPage() {
             exclusive
             onChange={(_, v) => { if (v) setViewMode(v as ViewMode); }}
           >
-            <ToggleButton value="list">
+            <ToggleButton aria-label="リスト表示" value="list">
               <Tooltip title="リスト表示"><ListIcon fontSize="small" /></Tooltip>
             </ToggleButton>
-            <ToggleButton value="calendar">
+            <ToggleButton aria-label="カレンダー表示" value="calendar">
               <Tooltip title="カレンダー表示"><CalendarMonthIcon fontSize="small" /></Tooltip>
             </ToggleButton>
           </ToggleButtonGroup>
@@ -205,11 +196,11 @@ export default function MyShiftsPage() {
 
         {viewMode === 'list' && (
           <Stack direction="row" alignItems="center" spacing={1} mt={1}>
-            <IconButton size="small" onClick={handlePrevMonth}><ChevronLeftIcon /></IconButton>
+            <IconButton size="small" aria-label="前の月" onClick={handlePrevMonth}><ChevronLeftIcon /></IconButton>
             <Typography variant="subtitle1" fontWeight="bold" sx={{ minWidth: 100, textAlign: 'center' }}>
               {monthLabel}
             </Typography>
-            <IconButton size="small" onClick={handleNextMonth}><ChevronRightIcon /></IconButton>
+            <IconButton size="small" aria-label="次の月" onClick={handleNextMonth}><ChevronRightIcon /></IconButton>
           </Stack>
         )}
       </Box>
@@ -224,7 +215,7 @@ export default function MyShiftsPage() {
               <Typography>この事業所にスタッフとして紐付いていません。管理者に確認してください。</Typography>
             )}
             {needsSessionRecovery ? <RecoveryLogoutButton /> : (
-              <AppButton intent="secondary" onClick={() => void fetchShifts(currentMonth)}>再試行</AppButton>
+              <AppButton intent="secondary" onClick={() => void refetch()}>再試行</AppButton>
             )}
           </Stack>
         ) : viewMode === 'list' ? (

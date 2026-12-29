@@ -55,6 +55,11 @@ export default function RecordPage() {
     const frame = requestAnimationFrame(markRecordBodyVisible);
     return () => cancelAnimationFrame(frame);
   }, [loading, loadError, currentReportId]);
+  const transitionNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (transitionBlocked && transitionError) transitionNotice.current?.focus();
+  }, [transitionBlocked, transitionError]);
+
   if (loadError != null) {
     const accessError = transitionReadAccessError(loadError);
     return <Alert severity="error" action={needsActionRecovery(accessError) ? <RecoveryLogoutButton /> :
@@ -69,7 +74,21 @@ export default function RecordPage() {
   // write outcome is unknown. The ordinary record reader rechecks access.
   if (transitionBlocked) return <PageLayout>
     <RecordFormHeader title="記録の状態を確認" onClose={handleClose} actions={null} />
-    <RecordFormBody><Alert severity="warning" action={needsActionRecovery(transitionError) ? <RecoveryLogoutButton /> : transitionTargetMatches && needsTransitionReadback(transitionError) ? <AppButton intent="secondary" onClick={readTransitionState}>現在の記録を確認</AppButton> : undefined}>{!transitionTargetMatches ? '対象が変更されました。元の記録の状態を確認してください。' : transitionError ? transitionRecoveryMessage(transitionError) : '処理中です。結果が確認できるまで再操作しないでください。'}</Alert></RecordFormBody>
+    <RecordFormBody>
+      <Stack spacing={2} alignItems="flex-start">
+        <Alert severity="warning" ref={transitionNotice} tabIndex={-1} id="transition-notice">
+          {!transitionTargetMatches ? '対象が変更されました。元の記録の状態を確認してください。'
+            : transitionError ? transitionRecoveryMessage(transitionError)
+              : '処理中です。結果が確認できるまで再操作しないでください。'}
+        </Alert>
+        {needsActionRecovery(transitionError) ? <RecoveryLogoutButton />
+          : transitionTargetMatches && needsTransitionReadback(transitionError) && (
+            <AppButton intent="secondary" aria-describedby="transition-notice" onClick={readTransitionState}>
+              現在の記録を確認
+            </AppButton>
+          )}
+      </Stack>
+    </RecordFormBody>
   </PageLayout>;
 
   // Only the ambiguous transition itself is superseded by the fresh read.

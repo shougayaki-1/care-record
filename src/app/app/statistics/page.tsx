@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
-import { MonthField, TablePageSkeleton } from '@/components/ui';
+import { AppButton, MonthField, TablePageSkeleton } from '@/components/ui';
 import { getStatisticsData } from '@/app/actions/statistics';
 import { initialStatisticsSourceData, toStatisticsSource, type StatisticsSourceData } from '@/utils/statisticsSource';
 import {
@@ -251,9 +251,24 @@ export default function StatisticsPage() {
 
             <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
                 {(isPending || isAggregatedStale) && <LinearProgress sx={{ mb: 2 }} />}
-                <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={3} spacing={2}>
+                <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    justifyContent="space-between"
+                    alignItems={{ xs: 'stretch', sm: 'center' }}
+                    mb={3} spacing={2} useFlexGap
+                    flexWrap={{ xs: 'nowrap', sm: 'wrap' }}
+                    sx={{ containerType: 'inline-size', '& > button': { flexShrink: 0 } }}
+                >
                     <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap">
-                        <MonthField label="対象月" size="small" value={targetMonth} onChange={handleTargetMonthChange} sx={{ minWidth: { xs: 0, sm: 200 } }} />
+                        <MonthField
+                            label="対象月" size="small" value={targetMonth} onChange={handleTargetMonthChange}
+                            // Native month names can obscure the year at large text sizes.
+                            helperText={selectedMonth && `${selectedMonth.replace('-', '年')}月`}
+                            sx={{
+                                minWidth: { xs: 0, sm: 200 }, maxWidth: '100%',
+                                '& .MuiFormHelperText-root': { display: 'none', '@container (max-width: 13rem)': { display: 'block' } },
+                            }}
+                        />
                         {!loading && (
                             <Chip
                                 size="small"
@@ -264,7 +279,7 @@ export default function StatisticsPage() {
                         )}
                     </Stack>
                     {tabIndex === 0 && staffIdentityPreviewEnabled && !loading && (
-                        <Button
+                        <AppButton
                             variant="outlined"
                             aria-pressed={showStaffIdentityPreview}
                             onClick={() => {
@@ -273,9 +288,20 @@ export default function StatisticsPage() {
                             }}
                         >
                             職員ID別の試算
-                        </Button>
+                        </AppButton>
                     )}
-                    {tabIndex < 2 && !showStaffIdentityPreview && <Button variant="outlined" color="primary" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport} aria-describedby={selectedMonth === null ? 'statistics-month-required' : hasLoadError ? 'statistics-export-unavailable' : undefined} sx={{ bgcolor: 'background.paper' }}>CSVダウンロード</Button>}
+                    {tabIndex < 2 && !showStaffIdentityPreview && (
+                        <AppButton
+                            variant="outlined" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={!canExport}
+                            aria-describedby={selectedMonth === null ? 'statistics-month-required' : hasLoadError ? 'statistics-export-unavailable' : undefined}
+                            sx={{
+                                bgcolor: 'background.paper', px: { xs: 0.5, sm: 2 },
+                                '& .MuiButton-startIcon': { display: { xs: 'none', sm: 'inherit' } },
+                            }}
+                        >
+                            CSVダウンロード
+                        </AppButton>
+                    )}
                 </Stack>
 
                 {showStaffIdentityPreview && (

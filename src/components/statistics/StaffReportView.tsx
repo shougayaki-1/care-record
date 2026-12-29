@@ -96,7 +96,7 @@ export const StaffReportView = React.memo(function StaffReportView({ tabIndex, p
                                           </Stack>
                                       </TableCell>
                                       <TableCell align="right">{row.staffPlanHeld ? '保留' : row.plannedHours.toFixed(2)}</TableCell>
-                                      <TableCell align="right" sx={{ fontWeight: 'bold', color: 'primary.main' }}>{row.actualHours.toFixed(2)}</TableCell>
+                                      <TableCell align="right" sx={{ fontWeight: 'bold', color: 'primary.dark' }}>{row.actualHours.toFixed(2)}</TableCell>
                                       <TableCell>
                                           <Stack direction="row" spacing={0.5} flexWrap="wrap" justifyContent="flex-start">
                                               <Chip size="small" variant="outlined" label={`サービス ${row.serviceHours.toFixed(1)}h`} />
