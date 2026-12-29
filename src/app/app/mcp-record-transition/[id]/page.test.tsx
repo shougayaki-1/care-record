@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { Suspense } from 'react';
+import { checkProposalReview } from '@/test/proposalReview';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -12,7 +14,14 @@ const pending = { status: 'confirmation_required', proposal_id: 'proposal', expi
   transition: 'remand', reason: '記載を確認してください' };
 async function renderPage() { await act(async () => { render(<Suspense fallback={<div>読込中</div>}><Page params={Promise.resolve({ id: 'proposal' })} /></Suspense>); }); }
 beforeEach(() => vi.clearAllMocks());
-afterEach(cleanup);
+const workspace = vi.hoisted(() => ({ currentOrg: { id: 'org' }, userId: 'user' }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => workspace }));
+afterEach(() => {
+  cleanup();
+  invalidateWorkspaceSession();
+  workspace.userId = 'user';
+  workspace.currentOrg.id = 'org';
+});
 it('shows the target, version and reason before an explicit confirmation', async () => {
   mocks.review.mockResolvedValue({ ok: true, data: pending });
   mocks.confirm.mockResolvedValue({ ok: true, data: { status: 'remanded', report_id: 'record', replayed: false } });
@@ -31,4 +40,30 @@ it('does not offer confirmation for a changed target', async () => {
   await renderPage();
   expect(await screen.findByText(/対象が変更されました/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'この記録を差戻し' })).toBeNull();
+});
+
+checkProposalReview({
+  renderProposal: () => <Suspense fallback="読込中"><Page params={Promise.resolve({ id: 'proposal' })} /></Suspense>,
+  write: mocks.confirm,
+  read: mocks.review,
+  original: pending,
+  action: /差戻し/,
+  workspace,
+  changed: { ...pending, expected_version: 3 },
+  completed: { status: 'remanded', report_id: 'record', replayed: true },
+  label: /差戻し済み/,
+  verifyLink: () => expect(screen.getByRole('link', { name: '対象記録を確認' }).getAttribute('href')).toContain('reportId=record'),
+});
+
+it.each(['approved', 'remanded'])('matches the approval result to the proposal (%s)', async status => {
+  mocks.review.mockResolvedValueOnce({ ok: true, data: { ...pending, transition: 'approve', reason: null,
+    references: { ...pending.references, report: { ...pending.references.report, status: 'pending' } } } });
+  mocks.confirm.mockRejectedValueOnce(new Error('lost'));
+  await renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'この記録を承認' }));
+  mocks.review.mockResolvedValueOnce({ ok: true, data: { status, report_id: 'record', replayed: true } });
+  fireEvent.click(await screen.findByRole('button', { name: '結果を確認' }));
+  expect(await screen.findByText(status === 'approved' ? /記録は承認済み/ : /一致しません/)).toBeTruthy();
+  expect(Boolean(screen.queryByRole('link', { name: '対象記録を確認' }))).toBe(status === 'approved');
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
 });
