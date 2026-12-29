@@ -141,10 +141,12 @@ it.each([true, false])('names each staff move and locks the order until saved (m
   expect(button('甲（1行目）を下へ').disabled).toBe(true);
   expect(state.move).toHaveBeenCalledExactlyOnceWith(state.organization.id, ['0', '2', '1']);
   await act(async () => finish({ ok: true, data: {} }));
+  expect(document.activeElement).toBe(button('甲（3行目）を上へ'));
   state.move.mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '失敗' } });
   button('乙（2行目）を上へ').focus();
   await user.keyboard(' ');
   await waitFor(() => expect(state.toast).toHaveBeenCalledWith('並び替えの保存に失敗しました', 'error'));
+  expect(document.activeElement).toBe(button('乙（2行目）を上へ'));
   expect(state.move).toHaveBeenCalledTimes(2);
   expect(button('乙（2行目）を上へ').disabled).toBe(false);
 });

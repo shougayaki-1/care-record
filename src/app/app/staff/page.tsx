@@ -1,7 +1,7 @@
 'use client';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { useState, useCallback, useTransition } from 'react';
+import { useEffect, useRef, useState, useCallback, useTransition } from 'react';
 import { 
   Box, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Button, Stack, Divider,
@@ -134,6 +134,17 @@ export default function StaffPage() {
   } = useFetchData(fetchStaffData, initialStaffPageData, !wsLoading && Boolean(currentOrg), undefined, currentOrg?.id);
   const needsSignIn = needsActionRecovery(loadError);
   const { staffList, accountList, positionPresets } = staffPageData;
+  const moveFocus = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (moving) return;
+    const button = moveFocus.current;
+    moveFocus.current = null;
+    if (!button?.isConnected || (document.activeElement !== document.body && document.activeElement !== button)) return;
+    const target = button.disabled
+      ? button.parentElement?.parentElement?.querySelector<HTMLButtonElement>('button[data-move]:enabled')
+      : button;
+    target?.focus();
+  }, [moving, staffList]);
 
   const handleSave = async () => {
     if (!currentOrg || !staffName.trim()) return;
@@ -211,13 +222,14 @@ export default function StaffPage() {
   const visibleStaff = showArchived ? staffList : activeStaff;
 
   // 在職スタッフの並び順を入れ替える（PDF・シフト・記録の表示順に反映される）
-  const handleMove = async (index: number, dir: -1 | 1) => {
+  const handleMove = async (index: number, dir: -1 | 1, button: HTMLButtonElement) => {
     const target = index + dir;
     if (!currentOrg || moving || index < 0 || target < 0 || target >= activeStaff.length) return;
 
     const reordered = [...activeStaff];
     [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
 
+    moveFocus.current = document.activeElement === button ? button : null;
     setMoving(true);
     try {
       await readActionResult(reorderStaffs(currentOrg.id, reordered.map(s => s.id)));
@@ -311,8 +323,8 @@ export default function StaffPage() {
                                     <Stack direction="row" justifyContent="flex-end" spacing={0.5} useFlexGap flexWrap="wrap">
                                         {!isArchived && (
                                             <>
-                                                <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} data-move="true" onClick={event => handleMove(activeIndex, -1, event.currentTarget)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} data-move="true" onClick={event => handleMove(activeIndex, 1, event.currentTarget)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                             </>
                                         )}
                                         {isArchived ? (
@@ -394,8 +406,8 @@ export default function StaffPage() {
                                             <Stack direction="row" justifyContent="center" spacing={0.5}>
                                                 {!isArchived && (
                                                     <>
-                                                        <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                        <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} data-move="true" onClick={event => handleMove(activeIndex, -1, event.currentTarget)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} data-move="true" onClick={event => handleMove(activeIndex, 1, event.currentTarget)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                                     </>
                                                 )}
                                                 {isArchived ? (
