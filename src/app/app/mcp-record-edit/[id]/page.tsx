@@ -1,12 +1,13 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { use } from 'react';
+import { useProposalReview, useProposalScope } from '@/features/mcp/useProposalReview';
 import Link from 'next/link';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, PageBody, PageLayout } from '@/components/ui';
 import { getMcpRecordEditReview, confirmMcpRecordEdit } from '@/app/actions/mcpRecordEditReview';
 import { DEFAULT_TEMPLATE } from '@/constants/formTemplates';
-import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
+import { readActionResult } from '@/utils/actionResult';
 
 async function readReview(id: string) { return readActionResult(getMcpRecordEditReview(id)); }
 type Review = Awaited<ReturnType<typeof readReview>>;
@@ -58,26 +59,18 @@ function Changes({ review }: { review: Details }) {
   </Box>;
 }
 
-function ReviewContent({ id }: { id: string }) {
-  const [review, setReview] = useState<Review | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<Result | null>(null);
-  useEffect(() => {
-    let active = true;
-    void readReview(id).then(value => { if (active) setReview(value); })
-      .catch(err => { if (active) setError(getActionErrorMessage(err)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [id]);
-  async function save() {
-    setSaving(true);
-    setError(null);
-    try { setResult(await confirm(id)); }
-    catch (err) { setError(getActionErrorMessage(err)); }
-    finally { setSaving(false); }
+function matches(original: Review, response: Review | Result) {
+  if (original.status !== 'confirmation_required' || !('report_id' in response)
+      || response.report_id !== original.references.report.id) return false;
+  if (original.before.status === 'draft') {
+    return response.status === 'updated' && response.version === original.expected_version + 1;
   }
+  return response.status === 'correction_proposed' && response.base_version === original.expected_version
+    && (!('references' in response) || response.references.report.id === response.report_id);
+}
+
+function ReviewContent({ id }: { id: string }) {
+  const { review, result, loading, saving, notice, submit } = useProposalReview(id, readReview, confirm, matches);
   const details = review?.status === 'confirmation_required' || review?.status === 'correction_proposed' ? review : null;
   const changesKnown = details && (() => {
     const known = (items: Array<{ id: string; name: string }>, value?: string | null) => !value || items.some(item => item.id === value && item.name);
@@ -89,7 +82,7 @@ function ReviewContent({ id }: { id: string }) {
   })();
   return <PageLayout><PageBody><Stack spacing={2}>
     <Typography variant="h5" fontWeight="bold">AI からの記録変更案を確認</Typography>
-    {error && <Alert severity="error">{error}</Alert>}
+    {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : details ? <>
       <Typography>事業所: {details.references.organization.name}</Typography>
       <Typography>利用者: {details.references.client.name}</Typography>
@@ -105,7 +98,7 @@ function ReviewContent({ id }: { id: string }) {
         {details.base_changed && <Alert severity="warning">元の記録が変更されています。この案を利用するときは元の記録と照合してください。</Alert>}
       </>}
       {result ? <Alert severity="success">{result.status === 'updated' ? '下書きを保存しました。' : '訂正案を保存しました。承認済みの記録は変更されていません。'}</Alert>
-        : details.status === 'confirmation_required' && (changesKnown ? <AppButton onClick={() => void save()} loading={saving}>
+        : details.status === 'confirmation_required' && (changesKnown ? <AppButton onClick={() => void submit()} loading={saving}>
           {details.before.status === 'approved' ? 'この内容を訂正案として保存' : 'この内容で下書きを保存'}
         </AppButton> : <Alert severity="warning">変更項目を確認できないため、この案は保存できません。</Alert>)}
     </> : review?.status === 'expired' ? <Alert severity="warning">確認期限が切れました。新しい案を作成してください。</Alert>
@@ -118,5 +111,6 @@ function ReviewContent({ id }: { id: string }) {
 
 export default function McpRecordEditPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return <ReviewContent key={id} id={id} />;
+  const scope = useProposalScope(id);
+  return scope ? <ReviewContent key={scope} id={id} /> : <CircularProgress aria-label="読み込み中" />;
 }
