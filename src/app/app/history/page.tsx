@@ -21,15 +21,11 @@ import { useRecordQuery } from '@/hooks/useRecordQuery';
 import type { RecordFeedItem } from '@/utils/recordFeed';
 import { RecordFeedCard } from '@/components/record/RecordFeedCard';
 
-import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { clearHistoryPosition, getHistoryPosition, openHistoryRecord } from '@/hooks/recordForm/historyReturn';
 import { HistoryCalendar, jstDateKey } from './HistoryCalendar';
 
 const EMPTY_FEED: RecordFeedItem[] = [];
 const logFeedError = (error: unknown) => console.error('Failed to load own record history', error);
-
-// Keep a one-use position in this tab only. Re-read all rows after returning.
-type Position = { organizationId: string; userId: string; day: string; key: string; session: AbortSignal; expires: number };
-let position: Position | undefined;
 
 export default function HistoryPage() {
     const { currentOrg, loading, userId } = useWorkspace();
@@ -39,9 +35,8 @@ export default function HistoryPage() {
 
 function History({ organizationId, userId }: { organizationId: string; userId: string | null }) {
     const router = useRouter();
-    const [origin, setOrigin] = useState(() => position && !position.session.aborted && position.expires > Date.now()
-        && position.organizationId === organizationId && position.userId === userId ? position : undefined);
-    useEffect(() => { position = undefined; }, []);
+    const [origin, setOrigin] = useState(() => getHistoryPosition(userId, organizationId));
+    useEffect(clearHistoryPosition, []);
     const [viewMode, setViewMode] = useState(origin ? 1 : 0);
     const [filterDate, setFilterDate] = useState('');
     const [day, setDay] = useState(() => origin?.day ?? jstDateKey(new Date()));
@@ -57,11 +52,8 @@ function History({ organizationId, userId }: { organizationId: string; userId: s
     const { data: records, loading, error: loadError, refresh } = useRecordQuery({ organizationId, queryKey: `${startAt ?? ''}/${endAt ?? ''}`, load, empty: EMPTY_FEED, onError: logFeedError, refreshInterval: 30000 });
     const handleEdit = (record: RecordFeedItem) => {
         if (!record.href) return;
-        if (viewMode === 1 && userId) {
-            position = { organizationId, userId, day, key: record.kind + ':' + record.id,
-                session: captureWorkspaceSession(), expires: Date.now() + 30 * 60 * 1000 };
-        }
-        router.push(record.href);
+        const path = viewMode === 1 && userId ? openHistoryRecord(userId, organizationId, day, record) : null;
+        router.push(path ?? record.href);
     };
 
     const handleMonthChange = (diff: number) => {

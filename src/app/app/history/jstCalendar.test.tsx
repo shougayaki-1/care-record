@@ -12,6 +12,7 @@ vi.mock('@/context/WorkspaceContext', () => ({
 vi.mock('@/app/actions/recordFeed', () => ({ getMyRecordFeed: mocks.feed }));
 
 import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { clearHistoryPosition, openHistoryRecord, prepareHistoryReturn } from '@/hooks/recordForm/historyReturn';
 import HistoryPage from './page';
 
 const record = (id: string, title: string, startAt: string): RecordFeedItem => ({
@@ -56,7 +57,7 @@ it('uses the JST month window and places midnight records on the correct day', a
   const january = await screen.findByRole('button', { name: /00:05.*年明けの提供記録/ });
   expect(screen.queryByText('年末の提供記録')).toBeNull();
   fireEvent.click(january);
-  expect(mocks.push).toHaveBeenCalledWith('/app/record/synthetic?reportId=january');
+  expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining('/app/record/synthetic?reportId=january&draftKey='));
 
   fireEvent.click(screen.getByRole('button', { name: '前の月' }));
   await waitFor(() => expect(mocks.feed).toHaveBeenLastCalledWith('synthetic-workspace', {
@@ -97,7 +98,7 @@ it('shows all records of a selected date and restores only its actionable target
   expect(screen.getByText('差戻し')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /会議/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /長い氏名/ }));
-  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(third.href);
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(third.href + '&draftKey='));
   page.unmount();
   render(<HistoryPage />);
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /長い氏名/ })));
@@ -119,4 +120,29 @@ it('restores the previous month on retry and drops the position on workspace cha
   mocks.org = 'another-org';
   returned.rerender(<HistoryPage />);
   expect(await screen.findByLabelText('日付絞り込み')).toBeTruthy();
+});
+
+it('binds a calendar return to the original detail and does not renew it on retry', () => {
+  const item = yearBoundary[0];
+  const open = () => {
+    const path = openHistoryRecord('user', mocks.org, '2027-01-01', item);
+    const draftKey = new URL(path!, 'https://example.test').searchParams.get('draftKey')!;
+    return { userId: 'user', organizationId: mocks.org, clientId: 'synthetic', reportId: item.id, draftKey };
+  };
+  const scope = open();
+  const retry = prepareHistoryReturn(scope);
+  expect(retry?.()).toBe('/app/history');
+  for (const field of Object.keys(scope)) {
+    expect(prepareHistoryReturn({ ...scope, [field]: 'different' })).toBeNull();
+  }
+  vi.setSystemTime(Date.now() + 30 * 60 * 1000);
+  expect(retry?.()).toBeNull();
+  const replaced = prepareHistoryReturn(open());
+  const current = prepareHistoryReturn(open());
+  expect(replaced?.()).toBeNull();
+  invalidateWorkspaceSession();
+  expect(current?.()).toBeNull();
+  const consumed = prepareHistoryReturn(open());
+  clearHistoryPosition();
+  expect(consumed?.()).toBeNull();
 });

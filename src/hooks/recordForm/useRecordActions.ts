@@ -11,6 +11,7 @@ import type { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { readTransitionReceipt, transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
+import { prepareHistoryReturn } from './historyReturn';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
@@ -83,7 +84,7 @@ export function useRecordActions({
     const reports = currentReportsAllowed.current;
     if (reports && currentOrg && currentReportId && userId) {
       const scope = { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey };
-      const origin = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope);
+      const origin = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) ?? prepareHistoryReturn(scope)?.();
       if (origin) { router.replace(origin); return; }
     }
     if (hasRecordListPredecessor(clientId, draftKey, reports)) { router.back(); return; }
@@ -258,7 +259,7 @@ export function useRecordActions({
     }
     const scope = userId && currentOrg && currentReportId
       ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
-    const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) : null;
+    const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) ?? prepareHistoryReturn(scope)?.() : null;
     router.push(returnPath ?? '/app/reports');
   }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
 
