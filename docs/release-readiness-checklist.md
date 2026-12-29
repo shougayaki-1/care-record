@@ -9,6 +9,8 @@
 [deployment-runbook.md](deployment-runbook.md)の短い記録を使い、復元試験や
 全証跡の再点検は定期運用の周期で実施します。
 
+[欄別の証跡索引](release-evidence-index.md)で既存資料と未確認事項を照合できます。
+
 ## 判定方法
 
 - Criticalは受容せずすべて完了させる。Highは原則完了させ、理由、代替策、承認者を記録した`accepted-risk`だけを例外とする。提供条件は「Critical 0件、未解決かつ未受容のHigh 0件」とする。再評価日・有効期限はaccepted-riskの必須項目にせず、未設定・経過だけでGo判定を拒否しない。
