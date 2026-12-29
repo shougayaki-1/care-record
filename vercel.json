@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/report-detail-page-return-20261229": false,
       "dots/708-v2-targeted-ci-plan-20261229": false,
       "dots/attendance-v2-cohort-gate01-20261229": false,
       "dots/ci-evidence-cohort-integration-20261229": false,
