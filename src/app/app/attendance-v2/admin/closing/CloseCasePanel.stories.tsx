@@ -49,7 +49,7 @@ export const StartMissing: Story = {
   args: { navigation: closeNavigation(id, view, { month: '2028-02' }, 'synthetic', null, null, undefined) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole('link', { name: /最初の未確認日（2028-02-02）/ })).toHaveAttribute('href',
+    await expect(canvas.getByRole('link', { name: /最初の未確認日へ（2028-02-02の担当確認先）/ })).toHaveAttribute('href',
       '/app/attendance-v2/admin/closing/approved-month/' + id + '?month=2028-02&checkDay=2028-02-02#closing-day-review');
     await userEvent.click(canvas.getByRole('button', { name: '勤務確認済み 27日' }));
     await expect(canvas.getAllByRole('listitem')).toHaveLength(27);
@@ -68,5 +68,38 @@ export const VisitReview: Story = {
       .toHaveAttribute('href', '/app/attendance-v2/admin/visit-duty?date=2028-02-02');
     await expect(canvas.queryByRole('link', { name: 'この日の担当審査を開く' })).toBeNull();
     await expect(canvas.getByText(/対象職員の案件があるとは限りません/)).toBeVisible();
+  },
+};
+
+export const MissingDayAtZoom: Story = {
+  play: async ({ canvasElement }) => {
+    const link = within(canvasElement).getByRole('link', { name: '次の未確認日へ（2028-02-29の担当確認先）' });
+    const group = link.parentElement!;
+    const root = group.ownerDocument.documentElement;
+    const initial = root.style.fontSize;
+    try {
+      for (const width of [320, 360, 390]) {
+        group.style.width = (width - 64) + 'px';
+        for (const zoom of [100, 200]) {
+          root.style.fontSize = zoom + '%';
+          await expect(link.scrollWidth).toBeLessThanOrEqual(link.clientWidth);
+          await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
+        }
+      }
+      let selected = '';
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        selected = link.getAttribute('href') ?? '';
+      }, { once: true });
+      link.focus();
+      await userEvent.tab({ shift: true });
+      await userEvent.tab();
+      await expect(link).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(selected).toContain('checkDay=2028-02-29#closing-day-review');
+    } finally {
+      root.style.fontSize = initial;
+      group.style.width = '';
+    }
   },
 };
