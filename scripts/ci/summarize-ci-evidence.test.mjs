@@ -198,3 +198,22 @@ test('current cohort failure classification and unknown job names expose no untr
   assert.equal(summary.jobs[1].name,'other_job');
   assert.doesNotMatch(JSON.stringify(summary),/unexpected private user label|Verify dedicated V2/);
 });
+
+test('terminal chronology validates every known non-skipped timestamp', () => {
+  const job=makeJob(1,'CI',1,3,7);
+  const lateRun=makeRun({created_at:asTime(2)});
+  assert.throws(()=>summarizeCiEvidence(lateRun,page(job),head),/inconsistent timestamps/);
+  assert.throws(()=>summarizeCiEvidence(makeRun({created_at:asTime(4)}),page({...job,created_at:null}),head),/inconsistent timestamps/);
+  const failed=makeJob(2,'CI',9,null,8,{conclusion:'failure'});
+  assert.throws(()=>summarizeCiEvidence(makeRun({conclusion:'failure'}),page(failed),head),/inconsistent timestamps/);
+});
+test('a successful run requires its terminal success and no failed or cancelled job', () => {
+  const gate=makeJob(1,'CI',1,3,8);
+  const failed=makeJob(2,'Unit tests',1,3,7,{conclusion:'failure'});
+  assert.throws(()=>summarizeCiEvidence(makeRun(),page({...gate,conclusion:'failure'}),head),/contradicts terminal/);
+  assert.throws(()=>summarizeCiEvidence(makeRun(),page(gate,failed),head),/contradicts terminal/);
+  assert.throws(()=>summarizeCiEvidence(makeRun(),page(failed),head),/contradicts terminal/);
+  const advisory=makeRun({path:'.github/workflows/draft-fast-check.yml'});
+  const advisoryGate={...gate,name:'Draft advisory (not required)',conclusion:'cancelled'};
+  assert.throws(()=>summarizeCiEvidence(advisory,page(advisoryGate),head),/contradicts terminal/);
+});

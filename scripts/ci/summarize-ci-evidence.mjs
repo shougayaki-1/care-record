@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, statSync } from 'node:fs';
+import { constants, openSync, closeSync, fstatSync, readSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -126,9 +126,10 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
     const started = time(job.started_at, 'job started');
     const completed = time(job.completed_at, 'job completed');
     if (!skipped) {
-      requireEvidence((created === null || started === null || created <= started)
+      requireEvidence([created, started, completed].every(value=>value===null||value>=runCreated)
+        && (created === null || started === null || created <= started)
         && (started === null || completed === null || started <= completed)
-        && (completed === null || completed >= runCreated), 'Job evidence contains inconsistent timestamps.');
+        && (created === null || completed === null || created <= completed), 'Job evidence contains inconsistent timestamps.');
       requireEvidence(job.conclusion !== 'success' || (started !== null && completed !== null), 'Successful job lacks timing evidence.');
     }
     // Skipped jobs may receive synthetic start/end timestamps but spent no observed runner time.
@@ -146,6 +147,8 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
   const finals = jobs.filter(job => job.name === workflow.finalJob);
   requireEvidence(finals.length <= 1, 'Multiple final jobs make this workflow evidence ambiguous.');
   const final = finals[0];
+  requireEvidence(run.conclusion!=='success'||(final?.conclusion==='success'
+    && jobs.every(job=>!failed.has(job.conclusion)&&job.conclusion!=='cancelled')), 'Successful run contradicts terminal job evidence.');
   const executed = jobs.filter(job => job.conclusion !== 'skipped');
   const runnerKnown = executed.filter(job => job.elapsedMs !== null);
   const completedInOrder = executed.filter(job => job.finish !== null)
@@ -195,9 +198,22 @@ function main(argv) {
   let evidence;
   try {
     evidence = argv.slice(1).map(file => {
-      const info=statSync(file);
-      requireEvidence(info.isFile() && info.size<=16*1024*1024, 'Local bounded JSON file required.');
-      return JSON.parse(readFileSync(file, 'utf8'));
+      const max=16*1024*1024;
+      const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+      try {
+        const before=fstatSync(fd);
+        requireEvidence(before.isFile()&&before.size<=max,'Local bounded JSON file required.');
+        const buffer=Buffer.alloc(before.size+1);
+        let used=0;
+        while(used<buffer.length) {
+          const count=readSync(fd,buffer,used,buffer.length-used,null);
+          if(count===0)break;
+          used+=count;
+        }
+        const after=fstatSync(fd);
+        requireEvidence(used===before.size&&after.size===before.size&&after.mtimeMs===before.mtimeMs&&after.ctimeMs===before.ctimeMs,'Local evidence changed while reading.');
+        return JSON.parse(buffer.subarray(0,used).toString('utf8'));
+      } finally {closeSync(fd);}
     });
   } catch {
     console.error('Cannot read the two local CI evidence JSON files.');
