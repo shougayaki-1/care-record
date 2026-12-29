@@ -161,9 +161,11 @@ it.each([false, true])('opens a shift with a link and checks management access (
   expect(screen.getAllByRole('link')).toHaveLength(1);
   expect(screen.getByText('キャンセル')).toBeTruthy();
   expect(Boolean(screen.queryByRole('button', { name: '記録を確認' }))).toBe(reports);
-  expect(link.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=active&draftKey=/);
+  expect(link.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=active$/);
   fireEvent.click(link);
-  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(link.getAttribute('href'));
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/shiftId=active&draftKey=.+/));
+  fireEvent.click(link);
+  expect(mocks.push.mock.calls[1][0]).not.toEqual(mocks.push.mock.calls[0][0]);
   page.unmount();
   const returned = render(<MyShiftsPage />);
   const restored = await screen.findByRole('link', { name: /合成利用者/ });
@@ -193,7 +195,7 @@ it.each(['dayGridMonth', 'listMonth'])('restores the keyboard target within Full
   expect(item.tabIndex).toBe(0);
   expect(screen.getByText('【休】合成予定 様').closest('a[href], [tabindex="0"]')).toBeNull();
   if (mode === 'listMonth') {
-    expect(item.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=entry&draftKey=/);
+    expect(item.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=entry$/);
     fireEvent.click(item);
   } else fireEvent.keyDown(item, { key: 'Enter', keyCode: 13 });
   expect(mocks.push).toHaveBeenCalledTimes(1);

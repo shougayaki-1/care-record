@@ -677,6 +677,38 @@ describe('useRecordForm', () => {
     }
   });
 
+  it.each(['segment', 'month'])('keeps the personal shift return across a %s choice', async choice => {
+    rememberPersonalShift({ userId: 'user-1', organizationId: 'organization-1', shiftId: 'shift-1',
+      clientId: 'client-1', draftKey: 'test-draft', month: '2026-10', mode: 'list', dateLabel: '10月22日', calendarView: 'dayGridMonth' });
+    try {
+      testState.search = 'shiftId=shift-1&draftKey=test-draft';
+      testState.lookupExistingShiftReport.mockResolvedValue({ data: choice === 'month' ? [] : null, error: null });
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        client_id: 'client-1', start_at: new Date(2026, 9, 31, 23).toISOString(), end_at: new Date(2026, 10, 1, 1).toISOString(),
+        shift_staffs: [], shift_segments: [],
+      }, error: null }));
+      if (choice === 'segment') {
+        testState.tableResults.set('shifts', Promise.resolve({ data: {
+          client_id: 'client-1',
+          start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T03:00:00Z', shift_staffs: [],
+          shift_segments: ['segment-2', 'segment-1'].map((id, index) => ({ id, start_at: `2026-10-22T0${2-index}:00:00Z`, end_at: '2026-10-22T03:00:00Z' })),
+        }, error: null }));
+      }
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await act(async () => choice === 'month' ? result.current.handlePartChange('part2') : result.current.handleSegmentChange('segment-1'));
+      testState.search = testState.router.replace.mock.calls.at(-1)![0].split('?')[1];
+      expect(new URLSearchParams(testState.search).get('draftKey')).not.toBe('test-draft');
+      testState.router.replace.mockClear();
+      rerender();
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenCalledWith('/app/shifts/my');
+    } finally {
+      clearPersonalShift();
+    }
+  });
+
   it('requires choosing a segment when a new shift has several segments', async () => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {

@@ -1,5 +1,6 @@
 'use client';
 
+import { linkPersonalShiftDraft } from '@/features/shifts/personalShiftReturn';
 import { recordEntryId, returnToRecordEntry } from './recordSwitchHistory';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import type { useRouter } from 'next/navigation';
@@ -76,6 +77,7 @@ export function useRecordSegmentSwitch({
       const keys = new Map(continuing ? previous.keys : undefined);
       if (segmentId) keys.set(segmentId, draftKey);
       const destinationKey = keys.get(target) ?? crypto.randomUUID();
+      linkPersonalShiftDraft({ userId, organizationId, clientId, shiftId }, draftKey, destinationKey);
       const query = new URLSearchParams({ shiftId, segmentId: target, draftKey: destinationKey });
       const path = `/app/record/${clientId}?${query}` + (shiftQuery ? '&' + shiftQuery : '');
       // An existing destination report replaces its URL and hides the segment

@@ -68,7 +68,10 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
       const paths = new Map<string, string>();
       if (result.ok) {
         for (const shift of result.data) {
-          if (shift.status !== 'cancelled' && shift.client_id) paths.set(shift.id, buildRecordPath(shift.client_id, { shiftId: shift.id }));
+          if (shift.status !== 'cancelled' && shift.client_id) {
+            // A native new tab generates its own key when the record mounts.
+            paths.set(shift.id, `/app/record/${shift.client_id}?${new URLSearchParams({ shiftId: shift.id })}`);
+          }
         }
       }
       return { scope, result, paths };
@@ -98,8 +101,8 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
   };
 
   const handleShiftClick = (shift: MyShiftItem, calendarView = 'dayGridMonth') => {
-    const path = data?.paths?.get(shift.id);
-    if (!path || shift.status === 'cancelled') return;
+    if (!data?.paths?.has(shift.id) || shift.status === 'cancelled') return;
+    const path = buildRecordPath(shift.client_id, { shiftId: shift.id });
     if (userId) {
       rememberPersonalShift({ userId, organizationId, month: currentMonth, mode: viewMode, calendarView,
         shiftId: shift.id, clientId: shift.client_id, dateLabel: formatDateLabel(shift.start_at),
