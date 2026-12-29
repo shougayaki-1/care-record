@@ -1,6 +1,9 @@
 'use client';
 
-import { use } from 'react';
+import { use, useRef, useState } from 'react';
+import { useWorkspace } from '@/context/WorkspaceContext';
+import { useToast } from '@/components/ui/ToastProvider';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { ProposalScope, useProposalReview } from '@/features/mcp/useProposalReview';
 import Link from 'next/link';
 import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
@@ -20,11 +23,47 @@ function matches(original: Review, response: Review | Result) {
     && response.status === (original.transition === 'approve' ? 'approved' : 'remanded');
 }
 
+function TargetRecord({ references, saving }: {
+  references: Extract<Review, { status: 'confirmation_required' }>['references'];
+  saving: boolean;
+}) {
+  const { currentOrg, userId, selectWorkspaceForNotification } = useWorkspace();
+  const { showToast } = useToast();
+  const [opening, setOpening] = useState(false);
+  const lock = useRef(false);
+  const link = `/app/record/${references.client.id}?reportId=${references.report.id}`;
+  const organization = references.organization;
+  if (organization.id === currentOrg?.id) {
+    return <AppButton component={Link} href={link} variant="outlined">対象記録を確認</AppButton>;
+  }
+
+  async function openRecord() {
+    if (!userId || lock.current || saving) return;
+    lock.current = true;
+    setOpening(true);
+    // AppLayout temporarily unmounts the protected body during selection.
+    const session = captureWorkspaceSession();
+    const source = window.location.href;
+    const isActive = () => !session.aborted && window.location.href === source;
+    try {
+      if (await selectWorkspaceForNotification?.({ userId, organizationId: organization.id, link, isActive })) return;
+    } catch {
+      // The selector owns navigation. Never fall back to the previous workspace.
+    }
+    if (isActive()) showToast('事業所の切替を確認できなかったため、記録を開けませんでした。', 'error');
+    lock.current = false;
+    setOpening(false);
+  }
+  return <AppButton variant="outlined" disabled={saving} loading={opening} onClick={() => void openRecord()}>
+    {organization.name} に切り替えて対象記録を確認
+  </AppButton>;
+}
+
 function ReviewContent({ id }: { id: string }) {
   const { review, previous, result, loading, saving, notice, submit } = useProposalReview(id, readReview, confirm, matches);
   const details = review?.status === 'confirmation_required' ? review : null;
   const linked = details ?? (previous?.status === 'confirmation_required' ? previous : null);
-  const recordLink = linked && <AppButton component={Link} href={`/app/record/${linked.references.client.id}?reportId=${linked.references.report.id}`} variant="outlined">対象記録を確認</AppButton>;
+  const recordLink = linked && <TargetRecord references={linked.references} saving={saving} />;
   const completed = result ?? (review?.status === 'approved' || review?.status === 'remanded' ? review : null);
   return <PageLayout><PageBody><Stack spacing={2}>
     <Typography variant="h5" fontWeight="bold">AIからの承認・差戻し案を確認</Typography>

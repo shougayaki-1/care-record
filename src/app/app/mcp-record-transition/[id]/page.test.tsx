@@ -14,8 +14,9 @@ const pending = { status: 'confirmation_required', proposal_id: 'proposal', expi
   transition: 'remand', reason: '記載を確認してください' };
 async function renderPage() { await act(async () => { render(<Suspense fallback={<div>読込中</div>}><Page params={Promise.resolve({ id: 'proposal' })} /></Suspense>); }); }
 beforeEach(() => vi.clearAllMocks());
-const workspace = vi.hoisted(() => ({ currentOrg: { id: 'org' }, userId: 'user' }));
+const workspace = vi.hoisted(() => ({ currentOrg: { id: 'org' }, userId: 'user', selectWorkspaceForNotification: vi.fn(), toast: vi.fn() }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => workspace }));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: workspace.toast }) }));
 afterEach(() => {
   cleanup();
   invalidateWorkspaceSession();
@@ -65,5 +66,30 @@ it.each(['approved', 'remanded'])('matches the approval result to the proposal (
   fireEvent.click(await screen.findByRole('button', { name: '結果を確認' }));
   expect(await screen.findByText(status === 'approved' ? /記録は承認済み/ : /一致しません/)).toBeTruthy();
   expect(Boolean(screen.queryByRole('link', { name: '対象記録を確認' }))).toBe(status === 'approved');
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])('opens a cross-office result only via verified workspace selection (%s)', async selected => {
+  workspace.currentOrg.id = 'other';
+  mocks.review.mockResolvedValueOnce({ ok: true, data: pending });
+  mocks.confirm.mockRejectedValueOnce(new Error('lost'));
+  await renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'この記録を差戻し' }));
+  mocks.review.mockResolvedValueOnce({ ok: true, data: { status: 'remanded', report_id: 'record', replayed: true } });
+  fireEvent.click(await screen.findByRole('button', { name: '結果を確認' }));
+  expect(await screen.findByText(/差戻し済み/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '対象記録を確認' })).toBeNull();
+  expect(workspace.selectWorkspaceForNotification).not.toHaveBeenCalled();
+  workspace.selectWorkspaceForNotification.mockResolvedValueOnce(selected);
+  const button = screen.getByRole('button', { name: '事業所 A に切り替えて対象記録を確認' });
+  await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+  expect(workspace.selectWorkspaceForNotification).toHaveBeenCalledExactlyOnceWith({
+    userId: 'user', organizationId: 'org', link: '/app/record/client?reportId=record', isActive: expect.any(Function),
+  });
+  const { isActive } = workspace.selectWorkspaceForNotification.mock.calls[0][0];
+  expect(isActive()).toBe(true);
+  invalidateWorkspaceSession();
+  expect(isActive()).toBe(false);
+  expect(workspace.toast).toHaveBeenCalledTimes(selected ? 0 : 1);
   expect(mocks.confirm).toHaveBeenCalledTimes(1);
 });

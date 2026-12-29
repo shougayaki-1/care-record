@@ -8,7 +8,7 @@
 |---|---|
 |#732 マスタ|同じ提案の getMcpMasterEditReview。確認待ちで種別・対象ID・変更前後を比較。完了応答は updated のみで、職員IDと変更前後の版を独立に再照合するには読取項目の追加が必要。|
 |#733 記録|同じ getMcpRecordEditReview で下書きは記録IDと次版、訂正案は記録IDと基準版を照合。正式送信・再承認なし。|
-|#734 個別承認・差戻し|getMcpReportTransitionReview の記録IDと指示した遷移を照合。既処理を今回の成功と区別。対応する初回の利用者IDがあるときは結果からも記録を開ける。|
+|#734 個別承認・差戻し|getMcpReportTransitionReview の記録IDと指示した遷移を照合。既処理を今回の成功と区別。対応する初回の利用者IDがあれば結果からも記録を開ける。別事業所では本人が切替を選んだ場合だけ、既存の選択保存・再照合を経て記録に移動する。|
 |#735 作成|getMcpShiftCreateProposal で元の固定内容・提案IDと created に紐づく予定IDを確認。同時刻の予定は検索しない。|
 |#736 変更|getMcpShiftUpdateReview で提案に記録された予定IDを比較。変更前の独立した版番号は返らない。サーバーの changed と元の予定・差分を利用。Google 同期は別表示。|
 |#737 取消|getMcpShiftCancelReview で対象予定IDと操作を照合。取消と論理削除を区別。結果不明では追加確認も再実行しない。|
