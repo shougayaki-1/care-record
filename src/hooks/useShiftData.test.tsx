@@ -340,3 +340,118 @@ it('does not carry a failure across a staff filter switch or an old organization
   expect(screen.queryByRole('alert')).toBeNull();
   expect(getShifts).toHaveBeenCalledTimes(3);
 });
+
+// #765: isolated hook benchmark. Explicit fetches are a workload, not browser request counts.
+it.runIf(process.env.SHIFT_RENDER_PROBE === '1')('measures shift reads and event conversions', { timeout: 60000 }, async () => {
+  const { convertToCalendarEvents } = await import('@/utils/shiftHelper');
+  const actual = await vi.importActual<typeof import('@/utils/shiftHelper')>('@/utils/shiftHelper');
+  type Rows = Parameters<typeof convertToCalendarEvents>[0];
+  type QueryRows = Extract<Awaited<ReturnType<typeof getShifts>>, { ok: true }>['data'];
+  type Params = Parameters<typeof useShiftData>[0];
+  const summary = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    expect(sorted).toHaveLength(30);
+    return [sorted[14], sorted[28]].map(value => +value.toFixed(4));
+  };
+  const january = { start: new Date('2026-12-31T15:00Z'), end: new Date('2027-01-31T15:00Z') };
+  const february = { start: january.end, end: new Date('2027-02-28T15:00Z') };
+  const phaseNames = ['initial', 'tabs', 'month', 'staff', 'return'];
+  const samples = new Map<string, { times: number[]; reads: number; conversions: number; hits: number }>();
+  for (const size of [0, 50, 500]) {
+    const fixtures = (range: typeof january): QueryRows => Array.from({ length: size }, (_, i) => {
+      // The last shift overlaps the lower bound. Rows arrive in descending time order.
+      const start = range.start.getTime() + (size - i - 1) * 60000 - 30000;
+      return {
+        id: range.start.toISOString() + '-' + i, organization_id: 'org', client_id: 'client',
+        report_shifts: [], report_statuses: [],
+        title: '合成予定', clients: { id: 'client', name: '合成' }, status: i % 7 ? 'scheduled' : 'cancelled',
+        start_at: new Date(start).toISOString(), end_at: new Date(start + 3600000).toISOString(),
+        cancel_reason: null, shift_staffs: [{ staff_id: i % 2 ? 'a' : 'b', staffs: { name: '合成担当' } }],
+      };
+    });
+    const jan = fixtures(january);
+    const feb = fixtures(february);
+    for (let run = -1; run < 30; run++) {
+      for (const reuse of run % 2 ? [true, false] : [false, true]) {
+        let cache: { rows: Rows; list?: boolean; events: ReturnType<typeof convertToCalendarEvents> } | undefined;
+        let conversions = 0;
+        let hits = 0;
+        let expected: QueryRows = [];
+        vi.mocked(convertToCalendarEvents).mockImplementation((rows, list) => {
+          if (reuse && cache && cache.list === list && cache.rows.length === rows.length
+              && rows.every((row, i) => row === cache!.rows[i])) {
+            hits++;
+            return cache.events;
+          }
+          conversions++;
+          const events = actual.convertToCalendarEvents(rows, list);
+          if (reuse) cache = { rows, list, events };
+          return events;
+        });
+        vi.mocked(getShifts).mockClear().mockImplementation(async (_, from, to, filter) => {
+          cache = undefined; // No cross-read reuse, including same range and a different organization.
+          const rows = from === january.start.toISOString() ? jan : feb;
+          expected = rows.filter(row => row.start_at < to && row.end_at > from &&
+            (!filter?.staffId || row.shift_staffs.some(s => s.staff_id === filter.staffId)));
+          return { ok: true, data: expected };
+        });
+        const params: Params = { currentOrg: organization('org'), userId: 'user', showToast: vi.fn(),
+          calendarRef: { current: null }, activeTab: 'fullCalendar', selectedStaffId: 'all', selectedClientId: 'all' };
+        const hook = renderHook((props: Params) => useShiftData(props), { initialProps: params });
+        await act(async () => { await hook.result.current.fetchMasterData(); });
+        const fetch = async (range: typeof january) => {
+          await act(async () => { await hook.result.current.fetchData(true, range); });
+        };
+        const phases = [
+          () => fetch(january),
+          async () => {
+            hook.rerender({ ...params, activeTab: 'byStaff' });
+            await fetch(january);
+            hook.rerender(params);
+            await fetch(january);
+          },
+          () => fetch(february),
+          async () => {
+            hook.rerender({ ...params, activeTab: 'byStaff', selectedStaffId: 'a' });
+            await fetch(february);
+          },
+          async () => {
+            hook.rerender(params);
+            await fetch(january);
+          },
+        ];
+        for (const [index, phase] of phases.entries()) {
+          const readsBefore = vi.mocked(getShifts).mock.calls.length;
+          hits = conversions = 0;
+          const start = performance.now();
+          await phase();
+          const elapsed = performance.now() - start;
+          expect(hook.result.current.shiftListFailure).toBeNull();
+          expect(hook.result.current.events.map(event => event.id)).toEqual(expected.map(row => row.id));
+          if (run < 0) continue;
+          const key = [size, phaseNames[index], reuse ? 'reuse' : 'base'].join('/');
+          const reads = vi.mocked(getShifts).mock.calls.length - readsBefore;
+          const sample = samples.get(key) ?? { times: [], reads, conversions, hits };
+          expect([reads, conversions, hits]).toEqual([sample.reads, sample.conversions, sample.hits]);
+          sample.times.push(elapsed);
+          samples.set(key, sample);
+        }
+        hook.unmount();
+      }
+    }
+  }
+  for (const [key, { times, ...counts }] of samples) console.info(JSON.stringify({ key, ...counts, ms: summary(times) }));
+
+  // Isolate the waiting model from the real hook and the CPU comparison.
+  const delay = () => new Promise<void>(resolve => setTimeout(resolve, 2));
+  const timings: number[][] = [[], []];
+  for (let run = -1; run < 30; run++) {
+    for (const mode of run % 2 ? [1, 0] : [0, 1]) {
+      const start = performance.now();
+      if (mode) await Promise.all([delay(), delay()]);
+      else { await delay(); await delay(); }
+      if (run >= 0) timings[mode].push(performance.now() - start);
+    }
+  }
+  console.info(JSON.stringify({ simulatedSerial: summary(timings[0]), simulatedParallel: summary(timings[1]) }));
+});

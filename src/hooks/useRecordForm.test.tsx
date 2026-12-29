@@ -32,6 +32,8 @@ const testState = vi.hoisted(() => ({
   requestedShifts: [] as string[],
   requestedClients: [] as string[],
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
+  calendarFeed: vi.fn(),
+  calendarApproval: false,
   realWorkspace: false,
   authEvent: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
   workspace: { currentOrg: { id: 'organization-1', role: 'owner', effectivePermissions: {} }, loading: false, userId: 'user-1' },
@@ -50,13 +52,14 @@ vi.mock('@/context/WorkspaceContext', async (original) => {
   const actual = await original<typeof import('@/context/WorkspaceContext')>();
   return {...actual, useWorkspace: () => testState.realWorkspace ? actual.useWorkspace() : testState.workspace};
 });
+vi.mock('@/app/actions/recordFeed', () => ({ getMyRecordFeed: testState.calendarFeed }));
 vi.mock('@/app/actions/user', () => ({setLastOrganization:vi.fn()}));
 
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: testState.showToast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => testState.confirm }));
 vi.mock('@/utils/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/permissions')>()),
-  checkRecordPermission: () => false,
+  checkRecordPermission: (_: unknown, operation: string) => testState.calendarApproval && operation === 'approve',
 }));
 vi.mock('@/app/actions/reports', () => ({
   auditReportView: vi.fn().mockResolvedValue({ ok: true, data: undefined }),
@@ -128,9 +131,12 @@ vi.mock('@/lib/supabase', () => {
   } } };
 });
 
+import { rememberPersonalShift, clearPersonalShift } from '@/features/shifts/personalShiftReturn';
 import { useRecordForm } from './useRecordForm';
 import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import HistoryPage from '@/app/app/history/page';
 import RecordDetailPage from '@/app/app/record/[clientId]/page';
 import { addShiftLink, getLinkedShifts, getShiftSuggestions, removeShiftLink } from '@/app/actions/reportShifts';
 import { auditReportView, getReportImages, getReportImageUploadReviewCount, reconcileReportImageUpload, uploadReportImage, saveReport, discardReportAutosave, loadReportAutosave, saveReportAutosave, transitionReports } from '@/app/actions/reports';
@@ -652,6 +658,55 @@ describe('useRecordForm', () => {
     expect(result.current.startDateTime).toBeTruthy();
     console.info(JSON.stringify({ startDateTime: result.current.startDateTime, endDateTime: result.current.endDateTime }));
     expect(saveReport).not.toHaveBeenCalled();
+  });
+  it.each(['test-draft', 'other'])('uses the personal shift return only for the same draft (%s)', async key => {
+    rememberPersonalShift({ userId: 'user-1', organizationId: 'organization-1', shiftId: 'shift-1',
+      clientId: 'client-1', draftKey: key, month: '2026-10', mode: 'list', dateLabel: '10月22日', calendarView: 'dayGridMonth' });
+    try {
+      testState.search = 'shiftId=shift-1&draftKey=test-draft';
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        client_id: 'client-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T03:00:00Z',
+        shift_staffs: [], shift_segments: [],
+      }, error: null }));
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(key === 'test-draft' ? '/app/shifts/my' : '/app/record');
+    } finally {
+      clearPersonalShift();
+    }
+  });
+
+  it.each(['segment', 'month'])('keeps the personal shift return across a %s choice', async choice => {
+    rememberPersonalShift({ userId: 'user-1', organizationId: 'organization-1', shiftId: 'shift-1',
+      clientId: 'client-1', draftKey: 'test-draft', month: '2026-10', mode: 'list', dateLabel: '10月22日', calendarView: 'dayGridMonth' });
+    try {
+      testState.search = 'shiftId=shift-1&draftKey=test-draft';
+      testState.lookupExistingShiftReport.mockResolvedValue({ data: choice === 'month' ? [] : null, error: null });
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        client_id: 'client-1', start_at: new Date(2026, 9, 31, 23).toISOString(), end_at: new Date(2026, 10, 1, 1).toISOString(),
+        shift_staffs: [], shift_segments: [],
+      }, error: null }));
+      if (choice === 'segment') {
+        testState.tableResults.set('shifts', Promise.resolve({ data: {
+          client_id: 'client-1',
+          start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T03:00:00Z', shift_staffs: [],
+          shift_segments: ['segment-2', 'segment-1'].map((id, index) => ({ id, start_at: `2026-10-22T0${2-index}:00:00Z`, end_at: '2026-10-22T03:00:00Z' })),
+        }, error: null }));
+      }
+      const { result, rerender } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await act(async () => choice === 'month' ? result.current.handlePartChange('part2') : result.current.handleSegmentChange('segment-1'));
+      testState.search = testState.router.replace.mock.calls.at(-1)![0].split('?')[1];
+      expect(new URLSearchParams(testState.search).get('draftKey')).not.toBe('test-draft');
+      testState.router.replace.mockClear();
+      rerender();
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenCalledWith('/app/shifts/my');
+    } finally {
+      clearPersonalShift();
+    }
   });
 
   it('requires choosing a segment when a new shift has several segments', async () => {
@@ -2091,6 +2146,56 @@ describe('useRecordForm', () => {
     });
     expect(testState.router.push).toHaveBeenCalledExactlyOnceWith('/app/history');
     expect(transitionReports).toHaveBeenCalledOnce();
+  });
+
+  it.each(['閉じる', '承認', '承認取消', '結果不明'])('restores the calendar origin via record detail %s', async action => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-05T03:00Z'));
+    try {
+      testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+      testState.calendarApproval = true;
+      const row = report('report-a', '2026-07-20T03:00Z');
+      row.data.status = action === '承認取消' ? 'approved' : 'pending';
+      testState.calendarFeed.mockResolvedValue({ ok: true, data: [{
+        id: row.data.id, kind: 'report', startAt: row.data.start_at, status: row.data.status,
+        title: '合成履歴', href: '/app/record/client-1?reportId=report-a',
+      }] });
+      const initial = render(<HistoryPage />);
+      fireEvent.click(await screen.findByRole('tab', { name: 'カレンダー' }));
+      fireEvent.click(await screen.findByLabelText('前の月'));
+      fireEvent.click(await screen.findByLabelText('2026-07-20 1件'));
+      fireEvent.click(screen.getByText('合成履歴'));
+      const url = new URL(testState.router.push.mock.calls[0][0], 'https://example.test');
+      testState.search = url.search.slice(1);
+      initial.unmount();
+      testState.router.push.mockClear();
+
+      testState.reports.get('report-a')!.resolve(row);
+      if (action !== '閉じる') {
+        testState.confirm.mockResolvedValueOnce(true);
+        if (action === '結果不明') vi.mocked(transitionReports).mockRejectedValueOnce(new Error('lost response'));
+        else vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+      }
+      const detail = render(<RecordDetailPage />);
+      fireEvent.click(await screen.findByRole('button', { name: action === '結果不明' ? '承認' : action }));
+      if (action === '結果不明') {
+        fireEvent.click(await screen.findByRole('button', { name: '現在の記録を確認' }));
+        const back = await screen.findByRole('button', { name: '元の一覧へ戻る' });
+        expect(testState.router.push).not.toHaveBeenCalled();
+        expect(transitionReports).toHaveBeenCalledTimes(1);
+        fireEvent.click(back);
+      }
+      await waitFor(() => expect(action === '閉じる' ? testState.router.replace : testState.router.push)
+        .toHaveBeenCalledExactlyOnceWith('/app/history'));
+      detail.unmount();
+      render(<HistoryPage />);
+      const target = await screen.findByText('合成履歴');
+      await waitFor(() => expect(document.activeElement).toBe(target.closest('button')));
+    } finally {
+      vi.useRealTimers();
+      testState.calendarApproval = false;
+      invalidateWorkspaceSession();
+    }
   });
 
   it.each(['handleApprove', 'handleRemand'] as const)('only leaves the record after a successful %s', async handler => {

@@ -15,6 +15,7 @@ import {
 import { getLinkedShifts, getShiftSuggestions } from '@/app/actions/reportShifts';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useToast } from '@/components/ui/ToastProvider';
+import { linkPersonalShiftDraft, personalShiftPosition } from '@/features/shifts/personalShiftReturn';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { supabase } from '@/lib/supabase';
 import type { ExtractionResult } from '@/lib/ai/extractSchema';
@@ -565,12 +566,16 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     }
   }
 
+  const personal = personalShiftPosition(userId, currentOrg?.id);
+  const personalReturn = personal && personal.draftKeys.has(draftKey) && personal.clientId === clientId
+    && personal.shiftId === (readyLoad?.shiftId ?? shiftId) ? '/app/shifts/my' : undefined;
+
   const {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
     recordScopeKey, autosaveAcknowledged: autosaveState === 'saved', formVisible: !loading && loadError == null && !transitionBlocked,
-    shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : undefined,
+    shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : personalReturn,
     onNewDraftSaved,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
@@ -616,6 +621,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
       const returning = previous?.scope === scope && previous.part === part && previous.reportId === reportId
         && previous.destinationKey === draftKey && previous.key !== draftKey;
       const key = returning ? previous.key : crypto.randomUUID();
+      linkPersonalShiftDraft({ userId, organizationId: currentOrg.id, clientId, shiftId: monthShiftId }, draftKey, key);
       const destination = monthPartPath({ clientId, shiftId: monthShiftId, part, reportId, draftKey: key });
       const path = !reportId && shiftQuery ? destination + '&' + shiftQuery : destination;
       // Keep this record intact until the new URL owns the form and its initialization.

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useTransition } from 'react';
 import type { useRouter } from 'next/navigation';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { useToast } from '@/components/ui/ToastProvider';
+import { prepareHistoryReturn } from './historyReturn';
 import { prepareReportListReadbackReturn } from '@/utils/reportListRecordReturn';
 import { prepareStatisticsReadbackReturn } from '@/utils/statisticsRecordReturn';
 
@@ -29,7 +30,7 @@ export function useRecordReadbackReturn(scopeKey: string, router: Pick<ReturnTyp
       scope.userId, scope.organizationId, scope.clientId, scope.reportId, scope.draftKey,
     ]);
     if (!destination.current) {
-      const resolve = scope ? prepareStatisticsReadbackReturn(scope) ?? prepareReportListReadbackReturn(scope) : null;
+      const resolve = scope ? prepareStatisticsReadbackReturn(scope) ?? prepareReportListReadbackReturn(scope) ?? prepareHistoryReturn(scope) : null;
       destination.current = { identity, resolve };
     }
     const path = destination.current.identity === identity ? destination.current.resolve?.() : null;

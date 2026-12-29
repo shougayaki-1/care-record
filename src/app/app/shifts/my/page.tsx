@@ -1,10 +1,10 @@
 'use client';
 import { useFetchData } from '@/hooks/useFetchData';
 
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import {
-  Box, Typography, CircularProgress, Stack, Chip, Paper,
+  Box, Typography, CircularProgress, Stack,
   IconButton, ToggleButton, ToggleButtonGroup, Tooltip
 } from '@/components/ui/mui';
 import { AppButton, CalendarPageSkeleton } from '@/components/ui';
@@ -13,16 +13,16 @@ import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import ListIcon from '@mui/icons-material/List';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import EditNoteIcon from '@mui/icons-material/EditNote';
-import ArticleIcon from '@mui/icons-material/Article';
 import type FullCalendar from '@fullcalendar/react';
 import { useRouter } from 'next/navigation';
 import { useWorkspace } from '@/context/WorkspaceContext';
-import { useToast } from '@/components/ui/ToastProvider';
+import { checkManagementPermission } from '@/utils/permissions';
+import { clearPersonalShift, personalShiftPosition, rememberPersonalShift } from '@/features/shifts/personalShiftReturn';
 import { getMyShiftsWithStatus, type MyShiftItem } from '@/app/actions/shift';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { convertToCalendarEvents } from '@/utils/shiftHelper';
-import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
+
+import { ShiftListItem, formatDateLabel } from './ShiftListItem';
 
 type ViewMode = 'list' | 'calendar';
 
@@ -34,92 +34,29 @@ const ShiftCalendarViewer = dynamic(
   }
 );
 
-function formatDateLabel(startAt: string): string {
-  const d = new Date(startAt);
-  return d.toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' });
-}
-
-function formatTimeRange(startAt: string, endAt: string): string {
-  const fmt = (s: string) => {
-    const d = new Date(s);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
-  return `${fmt(startAt)} 〜 ${fmt(endAt)}`;
-}
-
-function ShiftListItem({
-  shift, onClick, onViewReports,
-}: {
-  shift: MyShiftItem;
-  onClick: () => void;
-  onViewReports: () => void;
-}) {
-  const isCancelled = shift.status === 'cancelled';
-  const clientName = shift.clients?.name ?? '';
-  const reportStatus = shift.report?.status;
-
-  return (
-    <Paper
-      variant="outlined"
-      sx={{
-        p: 2,
-        borderRadius: 2,
-        opacity: isCancelled ? 0.5 : 1,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 2,
-      }}
-    >
-      <Box
-        sx={{ flexGrow: 1, minWidth: 0, cursor: isCancelled ? 'default' : 'pointer' }}
-        onClick={isCancelled ? undefined : onClick}
-      >
-        <Typography variant="caption" color="text.secondary">
-          {formatDateLabel(shift.start_at)}
-        </Typography>
-        <Typography variant="subtitle2" fontWeight="bold" noWrap>
-          {isCancelled && (
-            <Chip label="休" size="small" color="default" sx={{ mr: 1, height: 18, fontSize: '0.7rem' }} />
-          )}
-          {clientName} 様
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {formatTimeRange(shift.start_at, shift.end_at)}
-        </Typography>
-      </Box>
-      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ flexShrink: 0 }}>
-        {isCancelled ? (
-          <Chip label="キャンセル" size="small" color="default" variant="outlined" />
-        ) : reportStatus ? (
-          <Chip label={getReportStatusLabel(reportStatus)} size="small" color={getReportStatusChipColor(reportStatus)} />
-        ) : (
-          <Chip label="未記録" size="small" color="default" variant="outlined" icon={<EditNoteIcon />} />
-        )}
-        {!isCancelled && (
-          <Tooltip title="記録を確認">
-            <IconButton size="small" onClick={(e) => { e.stopPropagation(); onViewReports(); }}>
-              <ArticleIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        )}
-      </Stack>
-    </Paper>
-  );
-}
 
 export default function MyShiftsPage() {
-  const router = useRouter();
-  const { currentOrg, userId, loading: wsLoading } = useWorkspace();
-  const { showToast } = useToast();
-  const calendarRef = useRef<FullCalendar>(null);
+  const { currentOrg, userId, loading } = useWorkspace();
+  if (loading || !currentOrg) return <CalendarPageSkeleton />;
+  return <PersonalShifts key={JSON.stringify([userId, currentOrg.id])} organizationId={currentOrg.id}
+    userId={userId} canViewReports={checkManagementPermission(currentOrg.effectivePermissions, 'reports')} />;
+}
 
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
+function PersonalShifts({ organizationId, userId, canViewReports }: {
+  organizationId: string; userId: string | null; canViewReports: boolean;
+}) {
+  const router = useRouter();
+  const calendarRef = useRef<FullCalendar>(null);
+  const [origin] = useState(() => personalShiftPosition(userId, organizationId));
+  useEffect(() => { clearPersonalShift(); }, []);
+  const restored = useRef(false);
+  const [viewMode, setViewMode] = useState<ViewMode>(origin?.mode ?? 'list');
   const [currentMonth, setCurrentMonth] = useState<string>(() => {
+    if (origin) return origin.month;
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
 
-  const organizationId = currentOrg?.id;
   const scope = `${userId}:${organizationId}:${currentMonth}`;
   const { data, loading: fetching, refetch } = useFetchData(async () => {
     if (!organizationId) return null;
@@ -128,14 +65,23 @@ export default function MyShiftsPage() {
       const startDate = new Date(year, mon - 1, 1).toISOString();
       const endDate = new Date(year, mon, 1).toISOString();
       const result = await getMyShiftsWithStatus(organizationId, startDate, endDate);
-      return { scope, result };
+      const paths = new Map<string, string>();
+      if (result.ok) {
+        for (const shift of result.data) {
+          if (shift.status !== 'cancelled' && shift.client_id) {
+            // A native new tab generates its own key when the record mounts.
+            paths.set(shift.id, `/app/record/${shift.client_id}?${new URLSearchParams({ shiftId: shift.id })}`);
+          }
+        }
+      }
+      return { scope, result, paths };
     } catch {
       return { scope, result: {
         ok: false as const,
         error: { code: 'UNEXPECTED_ERROR', message: 'シフトの取得に失敗しました。時間をおいて再度お試しください。' },
       } };
     }
-  }, null, !wsLoading && Boolean(organizationId), undefined, scope);
+  }, null, Boolean(organizationId), undefined, scope);
 
   const result = data?.scope === scope ? data.result : null;
   const loading = fetching || !result;
@@ -154,12 +100,21 @@ export default function MyShiftsPage() {
     setCurrentMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
-  const handleShiftClick = (clientId: string, shiftId: string, isCancelled: boolean) => {
-    if (isCancelled) {
-      showToast('このシフトはキャンセルされています', 'info');
-      return;
+  const handleShiftClick = (shift: MyShiftItem, calendarView = 'dayGridMonth') => {
+    if (!data?.paths?.has(shift.id) || shift.status === 'cancelled') return;
+    const path = buildRecordPath(shift.client_id, { shiftId: shift.id });
+    if (userId) {
+      rememberPersonalShift({ userId, organizationId, month: currentMonth, mode: viewMode, calendarView,
+        shiftId: shift.id, clientId: shift.client_id, dateLabel: formatDateLabel(shift.start_at),
+        draftKey: new URL(path, window.location.origin).searchParams.get('draftKey')! });
     }
-    router.push(buildRecordPath(clientId, { shiftId }));
+    router.push(path);
+  };
+
+  const restore = (element: HTMLElement | null) => {
+    if (!element || restored.current) return;
+    element.focus();
+    restored.current = document.activeElement === element;
   };
 
   const handleViewReports = (shiftId: string) => {
@@ -169,15 +124,20 @@ export default function MyShiftsPage() {
   const [year, month] = currentMonth.split('-').map(Number);
   const monthLabel = `${year}年${month}月`;
 
-  const calendarEvents = convertToCalendarEvents(shifts, true);
+  const calendarEvents = convertToCalendarEvents(shifts, true).map(event => ({
+    ...event, interactive: Boolean(event.id && data?.paths?.has(event.id)),
+    extendedProps: { ...event.extendedProps, recordHref: event.id ? data?.paths?.get(event.id) : undefined },
+  }));
+  const missing = origin && !loading && !loadError && currentMonth === origin.month
+    && !shifts.some(shift => shift.id === origin.shiftId && shift.client_id === origin.clientId);
   const needsSessionRecovery = loadError?.code === 'UNAUTHENTICATED' || loadError?.code === 'SESSION_EXPIRED';
 
-  if (wsLoading || !currentOrg) return <CalendarPageSkeleton />;
+
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <Box sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', px: { xs: 2, sm: 3 }, py: 2, flexShrink: 0 }}>
-        <Box display="flex" justifyContent="space-between" alignItems="center" gap={1}>
+        <Box display="flex" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
           <Typography variant="h6" fontWeight="bold">自分のシフト</Typography>
           <ToggleButtonGroup
             size="small"
@@ -195,7 +155,7 @@ export default function MyShiftsPage() {
         </Box>
 
         {viewMode === 'list' && (
-          <Stack direction="row" alignItems="center" spacing={1} mt={1}>
+          <Stack direction="row" alignItems="center" spacing={1} mt={1} flexWrap="wrap" useFlexGap>
             <IconButton size="small" aria-label="前の月" onClick={handlePrevMonth}><ChevronLeftIcon /></IconButton>
             <Typography variant="subtitle1" fontWeight="bold" sx={{ minWidth: 100, textAlign: 'center' }}>
               {monthLabel}
@@ -206,6 +166,7 @@ export default function MyShiftsPage() {
       </Box>
 
       <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
+        {missing && <Typography tabIndex={-1} ref={restore}>{origin.dateLabel} の元の予定は見つかりません。</Typography>}
         {loading ? (
           <Box display="flex" justifyContent="center" pt={8}><CircularProgress /></Box>
         ) : loadError ? (
@@ -229,8 +190,10 @@ export default function MyShiftsPage() {
                 <ShiftListItem
                   key={shift.id}
                   shift={shift}
-                  onClick={() => handleShiftClick(shift.client_id, shift.id, shift.status === 'cancelled')}
-                  onViewReports={() => handleViewReports(shift.id)}
+                  href={data?.paths?.get(shift.id)}
+                  onClick={() => handleShiftClick(shift)}
+                  restore={origin?.shiftId === shift.id && origin.clientId === shift.client_id ? restore : undefined}
+                  onViewReports={canViewReports ? () => handleViewReports(shift.id) : undefined}
                 />
               ))
             )}
@@ -239,7 +202,17 @@ export default function MyShiftsPage() {
           <ShiftCalendarViewer
             calendarRef={calendarRef}
             events={calendarEvents}
-            initialView="dayGridMonth"
+            initialView={origin?.calendarView ?? 'dayGridMonth'}
+            onEventMount={({ event, el }) => {
+              if (origin?.shiftId !== event.id || origin.clientId !== event.extendedProps.clientId) return;
+              // FullCalendar can mount the event before its React content is visible.
+              requestAnimationFrame(() => {
+                if (!el.isConnected || document.activeElement !== document.body) return;
+                const target = el.querySelector<HTMLElement>('a[href]') ?? el;
+                if (target === el && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+                restore(target);
+              });
+            }}
             initialDate={`${currentMonth}-01`}
             headerToolbar={{ left: 'prev,next today', center: 'title', right: 'listMonth,dayGridMonth' }}
             buttonText={{ listMonth: 'リスト', dayGridMonth: '月間' }}
@@ -252,8 +225,11 @@ export default function MyShiftsPage() {
               setCurrentMonth(m);
             }}
             onEventClick={(info) => {
-              const { clientId, shiftId, isCancelled } = info.event.extendedProps;
-              handleShiftClick(clientId as string, shiftId as string, isCancelled as boolean);
+              const click = info.jsEvent;
+              if (click.ctrlKey || click.metaKey || click.shiftKey || click.altKey || click.button > 0) return;
+              click.preventDefault();
+              const shift = shifts.find(row => row.id === info.event.id);
+              if (shift) handleShiftClick(shift, info.view.type);
             }}
           />
         )}

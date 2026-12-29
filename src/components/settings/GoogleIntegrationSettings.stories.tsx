@@ -32,6 +32,7 @@ export const Attention: Story = { args: { googleCalendarId: 'synthetic-calendar'
   const canvas = within(canvasElement);
   await expect(canvas.getByText(/未同期の予定が/)).toBeVisible();
   await expect(canvas.getByRole('button', { name: /未同期を同期/ })).toBeEnabled();
+  await expect(canvas.getByRole('button', { name: /未同期を同期/ })).toHaveClass('MuiButton-colorPrimary');
 } };
 
 export const KeyboardConnection: Story = { play: async ({ canvasElement, args }) => {
@@ -56,5 +57,15 @@ export const UpdatingExportFolder: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('button', { name: '連携を解除' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: 'フォルダを再作成/修復' })).toBeDisabled();
+  },
+};
+
+export const ReadOnly: Story = {
+  args: { canManageIntegrations: false, canRepairCalendarSync: false },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole('heading', { level: 2 })).toHaveLength(2);
+    await expect(canvas.getAllByText(/連携設定権限を持つ/)).toHaveLength(2);
+    await expect(canvas.queryByRole('button')).not.toBeInTheDocument();
   },
 };

@@ -41,3 +41,33 @@ describe('calendar sync batch execution', () => {
         expect(progress).not.toHaveBeenCalled();
     });
 });
+
+it.runIf(process.env.SYNC_TIMING === '1')('compares synthetic sequential action sizes with no external calls', async () => {
+    for (const total of [1, 10, 100]) {
+        const samples = new Map([[1, [] as number[]], [10, [] as number[]]]);
+        for (let pair = 0; pair <= 30; pair++) {
+            for (const size of pair % 2 ? [10, 1] : [1, 10]) {
+                let calls = 0;
+                const synced: number[] = [];
+                const start = performance.now();
+                const result = await runCalendarSyncBatches({
+                    total, isActive: () => true, onProgress: () => {},
+                    batch: async () => {
+                        calls++;
+                        const processed = Math.min(size, total - synced.length);
+                        for (let i = 0; i < processed; i++) synced.push(await Promise.resolve(synced.length));
+                        return { processed, succeeded: processed, failed: 0, remaining: total - synced.length, errorKind: undefined };
+                    },
+                });
+                if (pair) samples.get(size)!.push(performance.now() - start);
+                expect(synced).toEqual(Array.from({ length: total }, (_, i) => i));
+                expect(calls).toBe(Math.ceil(total / size));
+                expect(result).toEqual({ succeeded: total, failed: 0 });
+            }
+        }
+        for (const [size, times] of samples) {
+            times.sort((a,b) => a-b);
+            console.info(JSON.stringify({ total, size, calls: Math.ceil(total / size), p50: times[14], p95: times[28] }));
+        }
+    }
+});

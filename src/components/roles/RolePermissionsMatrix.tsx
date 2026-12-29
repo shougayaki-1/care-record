@@ -41,7 +41,7 @@ function ScopeToggle({
       exclusive
       onChange={(_, v) => v && (v !== 'assigned' || allowAssigned) && onChange(v as RecordScope)}
       size="small"
-      sx={{ whiteSpace: 'nowrap' }}
+      sx={{ maxWidth: '100%', overflowX: 'auto', whiteSpace: 'nowrap' }}
     >
       {options.map(opt => (
         <ToggleButton
@@ -122,7 +122,7 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Box sx={{ mb: 1.5, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.subtle' }}>
+      <Box sx={{ mb: 1.5, pb: 1.5, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="caption" color="text.secondary" display="block">
           「全体」は担当に関係なく操作できます。「担当」はその利用者またはシフトの担当者に紐付いている場合だけ操作できます。「×」は許可しません。
         </Typography>
@@ -131,7 +131,7 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
         </Typography>
       </Box>
 
-      <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
+      <TableContainer tabIndex={0} role="region" aria-label="権限表" sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
         <Table size="small" sx={{ minWidth: 680 }}>
           <TableHead>
             <TableRow>
@@ -145,6 +145,7 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
               {RECORD_ROWS.map(r => (
                 <TableCell key={r.action} align="center">
                   <ScopeToggle
+                    label={`記録の${r.label}`}
                     scope={value.records[r.action]}
                     onChange={s => setRecords(r.action, s)}
                     allowAssigned={r.allowAssigned}
@@ -173,6 +174,7 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
               {INTERNAL_WORK_ROWS.map(r => (
                 <TableCell key={r.action} align="center">
                   <ScopeToggle
+                    label={`内勤の${r.label}`}
                     scope={value.internalWork[r.action]}
                     onChange={s => setInternalWork(r.action, s)}
                     allowAssigned={r.allowAssigned}
@@ -189,15 +191,16 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
       </TableContainer>
 
       <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' } }}>
-        <Box sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
-          <Typography variant="subtitle2" fontWeight="bold" mb={1}>記録</Typography>
+        <Box sx={{ pb: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography component="h3" variant="subtitle2" fontWeight="bold" mb={1}>記録</Typography>
           <Stack spacing={1}>
             {RECORD_ROWS.map(r => (
-              <Stack key={r.action} direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+              <Stack key={r.action} direction="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
                 <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
                   {r.label}
                 </Typography>
                 <ScopeToggle
+                  label={`記録の${r.label}`}
                   scope={value.records[r.action]}
                   onChange={s => setRecords(r.action, s)}
                   allowAssigned={r.allowAssigned}
@@ -207,11 +210,11 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
             ))}
           </Stack>
         </Box>
-        <Box sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
-          <Typography variant="subtitle2" fontWeight="bold" mb={1}>シフト</Typography>
+        <Box sx={{ pb: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography component="h3" variant="subtitle2" fontWeight="bold" mb={1}>シフト</Typography>
           <Stack spacing={1}>
             {SHIFT_ROWS.map(r => (
-              <Stack key={r.action} direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+              <Stack key={r.action} direction="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
                 <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
                   {r.label}
                 </Typography>
@@ -225,15 +228,16 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
             ))}
           </Stack>
         </Box>
-        <Box sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
-          <Typography variant="subtitle2" fontWeight="bold" mb={1}>内勤</Typography>
+        <Box sx={{ pb: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography component="h3" variant="subtitle2" fontWeight="bold" mb={1}>内勤</Typography>
           <Stack spacing={1}>
             {INTERNAL_WORK_ROWS.map(r => (
-              <Stack key={r.action} direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+              <Stack key={r.action} direction="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
                 <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
                   {r.label}
                 </Typography>
                 <ScopeToggle
+                  label={`内勤の${r.label}`}
                   scope={value.internalWork[r.action]}
                   onChange={s => setInternalWork(r.action, s)}
                   allowAssigned={r.allowAssigned}
