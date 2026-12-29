@@ -311,3 +311,94 @@ it('distinguishes independent evidence stages from read-only monetary candidate 
   expect((await readAdditionalRootEntries(p)).section11.payrollValueEvidence).toEqual(noChoice);
   expect(p.payrollValueEvidence).not.toHaveBeenCalled();
 });
+
+// Two real projection functions, mock-only domain ports. No external requests.
+it.runIf(process.env.ENTRY_TIMING === '1')('measures role-specific entry projections and barrier waits (#770)', async () => {
+  const { readMonthRevisionEntry } = await import('./admin/closing/monthRevisionEntryWeb');
+  for (const role of ['off', 'own', 'review', 'setup']) {
+    function fixture(serial: boolean) {
+      const p = make();
+      const enabled = role !== 'off';
+      p.permitted.mockReturnValue(enabled);
+      p.identity.mockResolvedValue(null);
+      if (role !== 'setup') p.setup.mockResolvedValue(null);
+      p.schedule.mockResolvedValue(null);
+      p.payroll.mockResolvedValue(null);
+      p.ownCalendar.mockResolvedValue(role === 'own' ? { workspace: w, month: '2026-06' } : null);
+      const month = {
+        permitted: () => enabled,
+        readWorkspace: vi.fn(async () => w),
+        readEntry: vi.fn(async () => role === 'review' ? { status: 'ready', month: '2026-05' } : null),
+      };
+      return async () => {
+        vi.clearAllMocks();
+        let wait = 0;
+        let finalStart = 0;
+        p.workspace.mockImplementation(async () => {
+          if (p.workspace.mock.calls.length === 2) finalStart = performance.now();
+          return w;
+        });
+        p.pendingReview.mockImplementation(async barrier => {
+          const start = performance.now();
+          await barrier;
+          wait = performance.now() - start;
+          return role === 'review' ? { workspace: w, month: '2026-06' } : null;
+        });
+        // Serialize just the two independent probe mocks for comparison.
+        let prior: Promise<unknown> = Promise.resolve();
+        const ports: AdditionalEntryPorts = {
+          ...p,
+          identity: () => {
+            const identity = p.identity();
+            if (serial) prior = identity;
+            return identity;
+          },
+          setup: async () => {
+            if (serial) await prior;
+            return p.setup();
+          },
+        };
+        const start = performance.now();
+        const revision = readMonthRevisionEntry(month, new Date('2026-07-01T00:00:00Z'));
+        const additional = readAdditionalRootEntries(ports, revision);
+        const current = await revision;
+        const monthElapsed = performance.now() - start;
+        const result = await additional;
+        const end = performance.now();
+        const calls = Object.fromEntries(Object.entries(p)
+          .filter(([name]) => !name.toLowerCase().endsWith('permitted'))
+          .map(([name, mock]) => [name, mock.mock.calls.length]));
+        calls.monthWorkspace = month.readWorkspace.mock.calls.length;
+        calls.monthEntry = month.readEntry.mock.calls.length;
+        expect(current).toBe(role === 'review' ? '2026-05' : null);
+        expect(result.pendingMonth).toBe(role === 'review' ? '2026-06' : null);
+        expect(result.setup).toBe(role === 'setup');
+        expect(result.section11.calendarOwnMonth).toBe(role === 'own' ? '2026-06' : null);
+        if (!enabled) expect(Object.values(calls).some(Boolean)).toBe(false);
+        expect(calls.workspace).toBe(enabled ? 2 : 0);
+        expect(calls.monthEntry).toBe(role === 'review' ? 2 : Number(enabled));
+        expect(calls.monthWorkspace).toBe(role === 'review' ? 3 : Number(enabled));
+        return { result, calls, times: [monthElapsed, wait, finalStart ? end - finalStart : 0, end - start] };
+      };
+    }
+    const control = await fixture(false)();
+    expect((await fixture(true)()).result).toEqual(control.result);
+    const samples: number[][][] = [[], [], [], []];
+    for (let i = 0; i < 30; i++) {
+      for (const serial of i % 2 ? [true, false] : [false, true]) {
+        const visit = fixture(serial);
+        for (const pass of [0, 1]) {
+          const sample = await visit();
+          expect(sample.result).toEqual(control.result);
+          expect(sample.calls).toEqual(control.calls);
+          samples[2 * Number(serial) + pass].push(sample.times);
+        }
+      }
+    }
+    const timings = samples.map(group => group[0].map((_, index) => {
+      const sorted = group.map(row => row[index]).sort((a, b) => a - b);
+      return [sorted[14], sorted[28]].map(value => Number(value.toFixed(5)));
+    }));
+    console.info('entryTiming', JSON.stringify({ role, calls: control.calls, timings }));
+  }
+}, 30_000);
