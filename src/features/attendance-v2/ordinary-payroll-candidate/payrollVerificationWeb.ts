@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { pinWorkspace, workspaceSchema } from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
+import { verificationWorkspace, type AssignmentGuard } from './payrollVerificationInbox';
 import {
   verificationCard, verificationDownload, verifiedCalculation, type VerificationCard, type VerificationReceipt,
 } from './payrollVerification';
@@ -29,18 +29,14 @@ const held = { status: 'held' } as const;
 const unknown = { status: 'unknown' } as const;
 
 export function payrollVerificationHandler(p: Ports) {
-  async function workspace() {
-    if (!p.permitted()) return null;
-    const w = workspaceSchema.safeParse(await p.workspace());
-    return w.success && p.permitted() ? { key: pinWorkspace(w.data), organizationId: w.data.organizationId } : null;
-  }
+  const workspace = (guard?: AssignmentGuard) => verificationWorkspace(p, guard);
 
   // Pin the entire strictly parsed native response in the server closure by
   // digest only. A change of session, authority, stage, any interval, amount,
   // material or proof invalidates the operation before any disclosure.
-  async function observe(caseId: string, expected?: Pin) {
+  async function observe(caseId: string, expected?: Pin, guard?: AssignmentGuard) {
     if (!z.uuid().safeParse(caseId).success || (expected && expected.deadline <= Date.now())) return null;
-    const current = await workspace();
+    const current = await workspace(guard);
     if (!current || !p.permitted() || (expected && expected.workspace !== current.key)) return null;
     const scope = { organizationId: current.organizationId, caseId };
     const parsed = verificationCard.safeParse(await p.read(scope));
@@ -51,16 +47,16 @@ export function payrollVerificationHandler(p: Ports) {
     if (deadline <= Date.now() || (expected && (expected.caseId !== caseId || expected.digest !== digest
       || expected.deadline !== deadline))) return null;
     const calculated = verifiedCalculation(card);
-    if (!calculated || (await workspace())?.key !== current.key || !p.permitted() || deadline <= Date.now()) return null;
+    if (!calculated || (await workspace(guard))?.key !== current.key || !p.permitted() || deadline <= Date.now()) return null;
     const pin: Pin = { caseId, digest, workspace: current.key, deadline };
     return { calculated, scope, card, pin };
   }
 
-  async function read(caseId: string) {
+  async function read(caseId: string, guard?: AssignmentGuard) {
     try {
-      const initial = await observe(caseId);
+      const initial = await observe(caseId, undefined, guard);
       if (!initial || !p.permitted()) return null;
-      const latest = await observe(caseId, initial.pin);
+      const latest = await observe(caseId, initial.pin, guard);
       if (!latest || !p.permitted() || latest.pin.deadline <= Date.now()) return null;
       const { calculated, pin } = latest;
       return { ...calculated, pin, workspace: pin.workspace, deadline: pin.deadline };

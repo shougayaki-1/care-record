@@ -6,6 +6,8 @@ import {
   type OrdinaryPayrollMoney,
 } from './calculateOrdinaryPayrollCandidate';
 import { ordinaryPayrollCandidateReader } from './ordinaryPayrollCandidateReader';
+import { externalPayrollVerificationHandler } from './externalPayrollVerificationWeb';
+import { readVerificationInbox } from './payrollVerificationInbox';
 import { payrollVerificationHandler } from './payrollVerificationWeb';
 import { verificationCsv, type VerificationCard } from './payrollVerification';
 
@@ -413,6 +415,71 @@ describe('independent payroll source verification, synthetic server boundary', (
     return form;
   }
 
+  it('keeps the external review, approval, issue and retrieval on one independently calculated closed month', async () => {
+    const evidence = card().candidate;
+    evidence.money.sourceKind = 'external-confirmed';
+    const stages = ['review','finalize','release','issue','retrieve'] as const;
+    const responses = ['reviewed','finalized','released','issued','retrieved'] as const;
+    const projected = {
+      documentKind: 'external-confirmed-nonpayment-v1', recordId: reviewId, sourceKind: 'external-confirmed',
+      sealVersion: evidence.frame.sealVersion, workedSeconds: 36000, grossYen: 17540, formalPayroll: false,
+    };
+    const id = (n: number) => 'a0000000-0000-4000-8000-' + String(n).padStart(12, '0');
+    for (const [i, stage] of stages.entries()) {
+      const person = { ...workspace, actorId: id(i + 20), sessionId: id(i + 30) };
+      const p = ports();
+      p.readWorkspace.mockResolvedValue(person);
+      p.read.mockResolvedValue(evidence);
+      const candidate = ordinaryPayrollCandidateReader(p);
+      const deciding = i < 3;
+      const item = {
+        status: 'ready', sourceKind: 'external-confirmed', resultId: actionId, caseId,
+        stage, progress: 'pending', deadline: expiresAt, canReauthenticateWithPassword: deciding,
+        proofActionId: deciding ? actionId : null, reviewId: deciding ? id(i + 40) : null,
+        workedSeconds: deciding ? 36000 : null, grossYen: deciding ? 17540 : null,
+        pin: createHash('sha256').update('synthetic ' + stage).digest('hex'),
+      };
+      const reply = stage === 'retrieve' ? { status: 'retrieved', document: projected } : { status: responses[i] };
+      const proof = vi.fn(async () => ({ token }));
+      const apply = vi.fn(async () => reply);
+      const external = externalPayrollVerificationHandler({
+        permitted: p.permitted, workspace: p.readWorkspace, read: async () => item,
+        comparison: candidate.readReceipt, proof, apply,
+      });
+      const inbox = await readVerificationInbox({
+        enabled: p.permitted, list: candidate.list,
+        assigned: (id, _source, guard) => external.readAssignment(id, guard),
+      }, { direction: 'first' }, 'external');
+      expect(inbox?.tasks).toEqual([{ caseId, periodStart, periodEndExclusive, workerLabel: '合成職員',
+        stage, progress: 'pending', kind: 'external' }]);
+      expect(p.read).not.toHaveBeenCalled();
+      const detail = await external.read(caseId);
+      expect(detail?.comparison.view).toMatchObject({
+        status: 'internal-comparison', proposedGross: amount('17540'), workedSeconds: 36000, formalPayroll: false,
+      });
+      expect(p.read).toHaveBeenCalledTimes(2);
+      expect(detail?.view).toMatchObject({ stage, sealVersion: 1, grossYen: deciding ? 17540 : null });
+      expect(await external.dispatch(detail!.pin, id(i + 50), deciding ? passwordForm() : new FormData())).toEqual(reply);
+      expect(proof).toHaveBeenCalledTimes(deciding ? 1 : 0);
+      expect(apply).toHaveBeenCalledExactlyOnceWith({
+        organizationId, resultId: actionId, stage, requestId: id(i + 50), pin: item.pin, token: deciding ? token : '',
+      });
+    }
+  });
+  it('refuses a different workspace before either source reads the requested case', async () => {
+    const native = handler(card());
+    const externalRead = vi.fn();
+    const other = externalPayrollVerificationHandler({
+      permitted: native.permitted, workspace: native.workspace, read: externalRead,
+      comparison: vi.fn(), proof: native.proof, apply: native.apply,
+    });
+    const deny = vi.fn(() => false);
+    expect(await native.web.read(caseId, deny)).toBeNull();
+    expect(await other.readAssignment(caseId, deny)).toBeNull();
+    expect(deny).toHaveBeenCalledTimes(2);
+    expect(native.read).not.toHaveBeenCalled();
+    expect(externalRead).not.toHaveBeenCalled();
+  });
   it('matches each source component exactly and sends only the pinned decision and proof', async () => {
     const p = handler(card());
     const result = (await p.web.read(caseId))!;

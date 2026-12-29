@@ -4,18 +4,19 @@ import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import ListPage from './page';
 import CasePage from './[caseId]/page';
+import type { CheckPayrollAssignments } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateReader';
 
 const f=vi.hoisted(()=>({enabled:true,variableEnabled:false,variable:vi.fn(),list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
 const redirect=vi.hoisted(()=>vi.fn(()=>{throw Error('first page');}));
 vi.mock('next/navigation',()=>({notFound:f.notFound,redirect}));
 const verification=vi.hoisted(()=>({enabled:false,read:vi.fn()}));
-const external=vi.hoisted(()=>({read:vi.fn(async()=>null as unknown)}));
+const external=vi.hoisted(()=>({read:vi.fn(async()=>null as unknown),readAssignment:vi.fn()}));
 const multirate=vi.hoisted(()=>({enabled:false,probe:vi.fn(async()=>null as unknown)}));
 vi.mock('@/features/attendance-v2/multirate/multirateWeb',()=>({
   multirateEnabled:()=>multirate.enabled,multirate:{probe:multirate.probe},
   multirateDeadlineLive:(deadline:number)=>deadline>Date.now(),
 }));
-vi.mock('./externalPayrollVerificationPorts',()=>({externalPayrollVerification:{read:external.read}}));
+vi.mock('./externalPayrollVerificationPorts',()=>({externalPayrollVerification:external}));
 vi.mock('./payrollVerificationPorts',()=>({
   payrollSourceVerificationEnabled:()=>verification.enabled,payrollSourceVerification:{read:verification.read},
 }));
@@ -29,13 +30,15 @@ const card={caseId,workerLabel:'合成職員',periodStart,periodEndExclusive};
 const held={status:'held',reason:'master',periodStart,periodEndExclusive};
 const receipt=()=>({view:held,workspace:'synthetic-actor-and-session-A',deadline:Date.now()+60000});
 const render=(element:React.ReactNode)=>renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
-const href='/app/attendance-v2/admin/ordinary-payroll-candidate/'+caseId;
+const path='/app/attendance-v2/admin/ordinary-payroll-candidate';
+const href=path+'/'+caseId;
 const firstPage=()=>ListPage({searchParams:Promise.resolve({})});
 
 describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=>{
   beforeEach(()=>{
     f.enabled=true;f.variableEnabled=false;f.variable.mockReset();f.list.mockReset();f.read.mockReset();
     verification.enabled=false;verification.read.mockReset();external.read.mockReset();external.read.mockResolvedValue(null);
+    external.readAssignment.mockReset();
     multirate.enabled=false;multirate.probe.mockReset();multirate.probe.mockResolvedValue(null);
   });
   it('stops before parameters or read when the switch is OFF',async()=>{
@@ -63,11 +66,94 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(html).toContain('合成職員');
     expect(html).not.toContain('<form');
     expect(f.read).not.toHaveBeenCalled();
+    expect(html).not.toContain('verification=');
+    verification.enabled=true;
+    const enabled=render(await firstPage());
+    expect(enabled).toContain('?verification=internal');
+    expect(enabled).toContain('?verification=external');
+    expect(external.readAssignment).not.toHaveBeenCalled();
+    expect(verification.read).not.toHaveBeenCalled();
+  });
+  it('selects only the assigned source, allows an empty range and keeps the return position without leaking a salary', async () => {
+    verification.enabled=true;
+    const after='a0000000-0000-4000-8000-000000000008';
+    const second={...card,caseId:'a0000000-0000-4000-8000-000000000009',workerLabel:'別の職員'};
+    const { workspace,deadline }=receipt();
+    f.list.mockImplementation(async (_request,check:CheckPayrollAssignments)=>{
+      await check({caseIds:[caseId,second.caseId],workspace,deadline});
+      return {cases:[card,second],previousCaseId:caseId,nextCaseId:null};
+    });
+    const pin={caseId,workspace,deadline,digest:'private-stage-digest'};
+    external.readAssignment.mockResolvedValueOnce({stage:'finalize',kind:'external',progress:'waiting',pin});
+    const screen=async (source:string)=>render(await ListPage({searchParams:Promise.resolve({after,verification:source})}));
+    const assigned=await screen('external');
+    expect(assigned).toContain('前の手続きの完了待ち');
+    expect(assigned).toContain('検証結果の確定');
+    expect(assigned).toContain(href+'?verification=external&amp;after='+after);
+    expect(assigned).toContain('?verification=external&amp;before='+caseId);
+    expect(assigned).not.toContain(second.workerLabel);
+    expect(assigned).not.toContain(second.caseId);
+    expect(assigned).not.toContain(pin.digest);
+    expect(assigned).not.toContain(workspace);
+    expect(assigned).not.toContain('<form');
+    expect(verification.read).not.toHaveBeenCalled();
+    expect(external.read).not.toHaveBeenCalled();
+    expect(f.read).not.toHaveBeenCalled();
+    const stale=render(await ListPage({searchParams:Promise.resolve({verification:'external',unavailable:'1',after})}));
+    expect(stale).toContain('担当手続きを開けませんでした');
+    expect(stale).not.toContain('unavailable=');
+    const empty=await screen('external');
+    expect(empty).toContain('この範囲で表示できる担当手続きはありません');
+    expect(empty).toContain('前の候補へ');
+    external.readAssignment.mockClear();
+    verification.read.mockResolvedValueOnce({action:{kind:'adjustment',stage:'retrieve',progress:'pending'},pin,
+      view:{grossYen:12345678}});
+    const internal=await screen('internal');
+    expect(internal).toContain('発行済み分の差額');
+    expect(internal).toContain('取得時に再照合');
+    expect(internal).not.toContain('12345678');
+    expect(internal).not.toContain(pin.digest);
+    expect(external.readAssignment).not.toHaveBeenCalled();
+  });
+  it('preserves a stale handoff notice when its return anchor also expires, without forwarding the anchor', async () => {
+    verification.enabled = true;
+    f.list.mockResolvedValue(null);
+    for (const verification of ['external', 'internal']) {
+      for (const cursor of [{ after: caseId }, { before: caseId }]) {
+        await expect(ListPage({ searchParams: Promise.resolve({ ...cursor, verification, unavailable: '1' }) }))
+          .rejects.toThrow('first page');
+        expect(redirect).toHaveBeenLastCalledWith(path + '?verification=' + verification + '&unavailable=1');
+        await expect(ListPage({ searchParams: Promise.resolve({ ...cursor, verification }) })).rejects.toThrow('first page');
+        expect(redirect).toHaveBeenLastCalledWith(path + '?verification=' + verification);
+      }
+    }
+    expect(external.readAssignment).not.toHaveBeenCalled();
+    expect(verification.read).not.toHaveBeenCalled();
+  });
+  it('does not switch a stale handoff to another source or honor a supplied return URL', async () => {
+    const open=(input:Record<string,string>)=>CasePage({params:Promise.resolve({caseId}),searchParams:Promise.resolve(input)});
+    await expect(open({verification:'external'})).rejects.toThrow('notFound');
+    await expect(ListPage({searchParams:Promise.resolve({verification:'external'})})).rejects.toThrow('notFound');
+    expect(f.list).not.toHaveBeenCalled();
+    verification.enabled=true;
+    await expect(open({verification:'bad'})).rejects.toThrow('notFound');
+    await expect(open({verification:'internal',after:'https://invalid.example'})).rejects.toThrow('notFound');
+    await expect(open({verification:'external',returnTo:'https://invalid.example'})).rejects.toThrow('notFound');
+    expect(verification.read).not.toHaveBeenCalled();
+    expect(external.read).not.toHaveBeenCalled();
+    await expect(open({verification:'external'})).rejects.toThrow('first page');
+    expect(redirect).toHaveBeenLastCalledWith(expect.stringMatching(/candidate\?verification=external&unavailable=1$/u));
+    await expect(open({verification:'external',unavailable:'1'})).rejects.toThrow('notFound');
+    await expect(ListPage({searchParams:Promise.resolve({unavailable:'1'})})).rejects.toThrow('notFound');
+    expect(verification.read).not.toHaveBeenCalled();
+    external.read.mockClear();
+    await expect(open({verification:'internal'})).rejects.toThrow('first page');
+    expect(external.read).not.toHaveBeenCalled();
+    expect(f.read).not.toHaveBeenCalled();
   });
   it('uses only admitted page edges, falls back to the first request when an anchor expires and never follows a supplied URL',async()=>{
     const laterId='a0000000-0000-4000-8000-000000000002';
     const lastId='a0000000-0000-4000-8000-000000000003';
-    const path='/app/attendance-v2/admin/ordinary-payroll-candidate';
     f.list.mockResolvedValue({cases:[{...card,caseId:laterId},{...card,caseId:lastId}],previousCaseId:laterId,nextCaseId:lastId});
     const html=render(await ListPage({searchParams:Promise.resolve({after:caseId})}));
     expect(f.list).toHaveBeenCalledWith({direction:'after',anchorCaseId:caseId});
@@ -120,11 +206,21 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
       totalProposedStatutory:zero,selectedAllowanceTotal:zero,proposedGross:gross,expenseTotal:zero,
       formalPayroll:false,reviewState:'internal-comparison-only'}};
     f.read.mockResolvedValue(found);
-    const admitted={view:{stage:'review',progress:'pending',workedSeconds:36000,grossYen:17800,canReauthenticateWithPassword:true},
-      pin:{workspace:found.workspace,deadline:found.deadline}};
+    const admitted={view:{stage:'review',progress:'pending',workedSeconds:36000,grossYen:17800,canReauthenticateWithPassword:true,sealVersion:13},
+      comparison:found,pin:{workspace:found.workspace,deadline:found.deadline,caseId}};
     external.read.mockResolvedValue(admitted);
     const html=render(await CasePage({params:Promise.resolve({caseId})}));
     expect(html).toContain('確認済み外部算定結果の検証');
+    expect(html).toContain('勤怠締め版 13');
+    expect(html).toContain('支給額候補と内訳は照合用の内部計算');
+    expect(html).toContain('外部結果の実働は 36,000 秒、総支給額 17,800 円');
+    expect(html).not.toContain('この画面の金額は');
+    expect(f.read).not.toHaveBeenCalled();
+    const before='a0000000-0000-4000-8000-000000000008';
+    const assigned=render(await CasePage({params:Promise.resolve({caseId}),
+      searchParams:Promise.resolve({verification:'external',before})}));
+    expect(assigned).toContain('検証の担当一覧へ戻る');
+    expect(assigned).toContain('?verification=external&amp;before='+before+'#task-');
     expect(html).not.toContain('内部算定の検証手続き');
     expect(verification.read).not.toHaveBeenCalled();
     external.read.mockResolvedValue({...admitted,pin:{...admitted.pin,workspace:'other'}});

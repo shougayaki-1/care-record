@@ -2,7 +2,7 @@ import 'server-only';
 import { readSelfAttendanceActiveWorkspace } from '@/app/app/attendance-v2/me/readSelfAttendanceWorkspace';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
-import { ordinaryPayrollCandidateReader, type PayrollCandidatePage } from './ordinaryPayrollCandidateReader';
+import { ordinaryPayrollCandidateReader, type CheckPayrollAssignments, type PayrollCandidatePage } from './ordinaryPayrollCandidateReader';
 export type { OrdinaryPayrollCandidateView } from './calculateOrdinaryPayrollCandidate';
 export type { OrdinaryPayrollCandidateCase } from './ordinaryPayrollCandidateReader';
 
@@ -30,8 +30,8 @@ const reader = ordinaryPayrollCandidateReader({
   })),
 });
 
-export async function readOrdinaryPayrollCandidatePage(page: PayrollCandidatePage) {
-  const found = await reader.list(page);
+export async function readOrdinaryPayrollCandidatePage(page: PayrollCandidatePage, check?: CheckPayrollAssignments) {
+  const found = await reader.list(page, check);
   if (!found || !ordinaryPayrollCandidateEnabled() || found.deadline <= Date.now()) return null;
   const { cases, previousCaseId, nextCaseId } = found;
   return { cases, previousCaseId, nextCaseId };

@@ -35,6 +35,7 @@
       "dots/issue-301-authoritative-multirate-20261229": false,
       "dots/issue-455-dependency-20261229": false,
       "dots/issue-573-external-result-20261229": false,
+      "codex/issue-573-case-handoff": false,
       "dots/integrate-703-704-20261228": false,
       "dots/issue-572-cross-tenant-20261228": false,
       "dots/issue-609-session-generation-20261228": false,
