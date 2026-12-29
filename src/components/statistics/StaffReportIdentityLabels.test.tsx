@@ -67,6 +67,25 @@ describe('StaffReportView identity preview labels', () => {
     expect(data).toEqual(before);
   });
 
+  it('distinguishes canonically equivalent kana on both layouts without merging staff or rewriting source names', () => {
+    const names = ['架空 ガ', '架空 カ\u3099', '架空 ｶﾞ'];
+    const original = { ...input(true), rawShifts: names.map(shift) };
+    const data = aggregateStatisticsForDisplay(original).byStaff.data;
+    const { container } = render(<View data={data} />);
+    expect(data.rows).toHaveLength(3);
+    for (const [index, name] of names.entries()) {
+      const row = data.rows.find(item => item.staffKey === `staff:synthetic-staff-${index}`)!;
+      expect(row.name).toBe(name); // No normalization of source values or identity keys.
+      expect(row.plannedHours).toBe(6);
+      expect(data.detailItemsPerStaff[row.staffKey!].map(item => item.clientName)).toEqual([`利用者 ${index}`]);
+      const label = index === 2 ? name : `${name}（同名 ${index + 1}）`;
+      const matches = [...container.querySelectorAll('button[aria-label]')].filter(button =>
+        button.getAttribute('aria-label') === `担当明細を開く：${label}`);
+      expect(matches).toHaveLength(2); // Desktop and compact controls; halfwidth kana stays distinct.
+      expect(matches.filter(button => button.closest('table'))).toHaveLength(1);
+    }
+  });
+
   it('does not append ordinals to legacy staff or client rows', () => {
     const raw = aggregateByTab(input(false));
     const rendered = aggregateStatisticsForDisplay(input(false));
