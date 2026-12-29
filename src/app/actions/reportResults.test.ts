@@ -153,3 +153,28 @@ it.each([
   expect(mocks.rpc).toHaveBeenCalledOnce();
   expect(mocks.audit).not.toHaveBeenCalled();
 });
+
+it('passes the reviewed staff ID through the RPC and filters own history by that ID (#760)', async () => {
+  const staff = { id: 'staff-2', name: '同名職員' };
+  const actualStaffs = [{ staff_id: staff.id, staff_role_id: null }];
+  const roster = { eq: () => roster, select: () => roster, in: async () => ({ data: [staff], error: null }) };
+  mocks.from.mockReturnValueOnce(roster);
+  mocks.rpc.mockResolvedValueOnce({ data: receipt, error: null });
+  const values = {
+    _helpers: [staff.name], service_time: '1', travel_time: '0.5', travel_cost_yen: 0,
+    travel_expenses: [{ staff_id: staff.id, staff_name: staff.name, method: 'none', amount_yen: 0 }],
+  };
+  expect(await saveReport({ ...input, values, actualStaffs, status: 'pending' })).toMatchObject({ ok: true });
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('save_report_versioned', expect.objectContaining({ p_actual_staffs: actualStaffs }));
+
+  const history = {
+    select: () => history, eq: vi.fn(() => history), is: () => history, neq: vi.fn(() => history),
+    order: () => history, limit: async () => ({ data: [{
+      id: receipt.recordId, start_at: input.startAt, client_id: input.clientId, status: 'pending', helper_id: 'author',
+    }], error: null }),
+  };
+  mocks.from.mockReturnValueOnce(query(staff)).mockReturnValueOnce(history);
+  expect(await getMyReportHistory('org')).toMatchObject({ ok: true, data: { items: [{ id: receipt.recordId, authorId: 'author' }] } });
+  expect(history.eq).toHaveBeenCalledWith('report_actual_staffs.staff_id', staff.id);
+  expect(history.neq).toHaveBeenCalledWith('status', 'draft');
+});
