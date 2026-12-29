@@ -20,6 +20,7 @@ function formLocalTime(instant: string): string {
 }
 
 const fixture = vi.hoisted(() => ({
+  search: 'draftKey=baseline-draft&reportId=record-fixture',
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   switched: false,
   confirm: vi.fn(),
@@ -37,7 +38,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useParams: () => ({ clientId: 'client-fixture' }),
   useRouter: () => fixture.router,
-  useSearchParams: () => new URLSearchParams('draftKey=baseline-draft&reportId=record-fixture'),
+  useSearchParams: () => new URLSearchParams(fixture.search),
 }));
 vi.mock('@/context/WorkspaceContext', async () => {
   const { FULL_PERMISSIONS } = await import('@/utils/permissions');
@@ -118,7 +119,7 @@ beforeEach(() => {
   fixture.suggestShifts.mockImplementation(() => new Promise<never>(() => {}));
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('No network allowed in this fixture'); }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { fixture.search = 'draftKey=baseline-draft&reportId=record-fixture'; cleanup(); vi.unstubAllGlobals(); });
 
 async function openExistingForm() {
   render(<RecordPage />);
@@ -277,6 +278,36 @@ describe('AI provenance is an optional record notice', () => {
     await waitFor(() => expect(fixture.toast).toHaveBeenCalledWith('記録を送信しました', 'success'));
     expect(fixture.confirm).toHaveBeenCalledTimes(1);
     expect(fixture.save).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Notification links may include a draft key. MCP single/batch and direct
+// links without one enter the same route, so exercise that input only once.
+describe.each([
+  { origin: 'notification', search: 'reportId=record-fixture&draftKey=notification-key' },
+  { origin: 'MCP detail / direct', search: 'reportId=record-fixture' },
+])('review from $origin without a list predecessor (#772)', ({ search }) => {
+  it.each([
+    { status: 'pending', button: '承認', operation: 'approve' },
+    { status: 'approved', button: '承認取消', operation: 'remand' },
+    { status: 'pending', button: '閉じる', operation: null },
+  ])('uses the permitted list after $button', async ({ status, button, operation }) => {
+    fixture.search = search;
+    fixture.status = status;
+    if (operation) fixture.transition.mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+    render(<RecordPage />);
+    const trigger = await screen.findByRole('button', { name: button });
+    trigger.focus();
+    fireEvent.click(trigger);
+    if (operation) {
+      await waitFor(() => expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/reports'));
+      expect(fixture.transition).toHaveBeenCalledExactlyOnceWith('org-fixture', ['record-fixture'], operation);
+    } else {
+      await waitFor(() => expect(fixture.router.replace).toHaveBeenLastCalledWith('/app/reports'));
+      expect(fixture.transition).not.toHaveBeenCalled();
+    }
+    expect(fixture.router.back).not.toHaveBeenCalled();
+    expect(fixture.save).not.toHaveBeenCalled();
   });
 });
 
