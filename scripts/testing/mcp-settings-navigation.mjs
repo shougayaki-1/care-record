@@ -13,6 +13,7 @@ import { createRoot } from 'react-dom/client';
 import { useState, useLayoutEffect, useRef } from 'react';
 import { ThemeProvider, CssBaseline } from '@mui/material';
 import theme from '@/theme';
+import { checkManagementPermission, FULL_PERMISSIONS, EMPTY_PERMISSIONS } from '@/utils/permissions';
 import { ConfirmProvider } from '@/components/ui/ConfirmProvider';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 ${features.map(key => "import { Mcp"+key+"Settings } from '@/components/settings/Mcp"+key+"Settings';").join('\n')}
@@ -38,18 +39,25 @@ function List({ org }) {
 }
 const root = createRoot(document.getElementById('root'));
 window.openOrg = org => root.render(<ThemeProvider theme={theme}><CssBaseline /><ToastProvider><ConfirmProvider>
-  <List key={org} org={org} />
+  {checkManagementPermission(org === 'unavailable' ? EMPTY_PERMISSIONS : FULL_PERMISSIONS, 'integrations')
+    ? <List key={org} org={org} /> : <div role="status">設定対象なし</div>}
 </ConfirmProvider></ToastProvider></ThemeProvider>);
 window.reads = Array(11).fill(0);
 window.writes = 0;
 window.read = async (i, org) => {
   const n = ++window.reads[i];
+  const notify = window.statusChanged;
+  if (org === 'delayed' && i === 5) {
+    await new Promise(resolve => { window.finishOld = resolve; });
+    notify(i, '有効');
+    return { ok: true, data: { enabled: true, conditions: null, confirmed_at: null } };
+  }
   if (org === 'failure' && i === 5 && n === 1) {
-    window.statusChanged(i, '取得失敗');
+    notify(i, '取得失敗');
     throw new Error('synthetic');
   }
   const enabled = i === 10;
-  window.statusChanged(i, enabled ? '有効' : '停止中');
+  notify(i, enabled ? '有効' : '停止中');
   return { ok: true, data: { enabled, conditions: null, confirmed_at: null } };
 };
 window.openOrg(window.fixture);
@@ -85,13 +93,16 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 }, offline: true });
     await page.route('**/*', route => route.abort());
     page.setDefaultTimeout(4000);
-    page.on('pageerror', error => console.error(error.message));
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
     async function load(trial, fixture = 'ready') {
       await page.goto('about:blank');
       await page.setContent('<html lang="ja"><body><div id="root"></div></body></html>');
-      await page.evaluate(values => Object.assign(window, values), { trial, fixture });
+      await page.evaluate(values => { Object.assign(window, values); }, { trial, fixture });
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
-      await page.waitForFunction(() => window.reads.every(n => n === 1) && !document.querySelector('[role=progressbar]'));
+      if (fixture === 'unavailable') await page.getByText('設定対象なし').waitFor();
+      else if (fixture === 'delayed') await page.waitForFunction(() => Boolean(window.finishOld));
+      else await page.waitForFunction(() => window.reads.every(n => n === 1) && !document.querySelector('[role=progressbar]'));
     }
     const nav = page.locator('nav button');
     const panel = i => page.locator('[data-panel="' + i + '"]');
@@ -131,6 +142,43 @@ try {
     await nav.first().click();
     assert.equal(await field(0).inputValue(), '');
     assert.equal(await page.evaluate(() => window.writes), 0);
+    // Keep the actual six inputs and confirmation. Never confirm a write.
+    await nav.nth(5).click();
+    const enable = panel(5).getByRole('button', { name: '確認して有効化' });
+    await enable.click();
+    const warning = page.getByRole('alert').filter({ hasText: 'すべての確認項目を入力してください' });
+    await warning.getByRole('button').click();
+    await warning.waitFor({ state: 'detached' });
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    const inputs = panel(5).getByRole('textbox');
+    assert.equal(await inputs.count(), 6);
+    for (const input of await inputs.all()) await input.fill('確認用');
+    await enable.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: '確認して有効にする' }).waitFor();
+    await dialog.getByRole('button', { name: 'キャンセル' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.writes), 0);
+
+    await load(true, 'delayed');
+    assert.match(await nav.nth(5).innerText(), /未取得/);
+    assert.match(await nav.last().innerText(), /有効/);
+    await page.evaluate(() => window.openOrg('second'));
+    await page.waitForFunction(() => window.reads.every(n => n === 2) && !document.querySelector('[role=progressbar]'));
+    await page.evaluate(() => window.finishOld());
+    await nav.nth(5).click();
+    await field(5).waitFor();
+    assert.match(await nav.nth(5).innerText(), /停止中/);
+    assert.match(await panel(5).innerText(), /事業所の設定: 停止中/);
+    assert.equal(await page.evaluate(() => window.writes), 0);
+
+    await load(true, 'unavailable');
+    assert.equal(await nav.count(), 0);
+    assert.equal(await page.locator('[data-panel]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.reads), Array(11).fill(0));
+    assert.equal(await page.evaluate(() => window.writes), 0);
+    assert.deepEqual(errors, []);
+    console.log({ width, retry: 'isolated', confirmation: 'cancelled', lateRead: 'discarded', unavailable: 'no reads' });
     await page.close();
   }
 } finally {
