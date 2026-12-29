@@ -75,3 +75,23 @@ export const LegacyAssignedShiftWrite: Story = {
     });
   },
 };
+
+export const BackupWithoutAuditLogs: Story = {
+  name: 'バックアップ状況と操作ログを別々に選択',
+  args: {
+    value: { ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, backupStatus: true } },
+    onChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const logs = canvas.getByRole('checkbox', { name: '操作ログ' });
+    const backup = canvas.getByRole('checkbox', { name: 'バックアップ状況' });
+    await expect(logs).not.toBeChecked();
+    await expect(backup).toBeChecked();
+    logs.focus();
+    await userEvent.keyboard(' ');
+    await expect(args.onChange).toHaveBeenCalledWith(expect.objectContaining({
+      management: expect.objectContaining({ auditLogs: true, backupStatus: true }),
+    }));
+  },
+};
