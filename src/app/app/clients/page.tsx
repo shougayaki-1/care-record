@@ -129,7 +129,7 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
       try {
           await readActionResult(setClientArchived(organizationId, id, isArchive));
           
-          showToast(isArchive ? 'アーカイブしました' : '復元しました');
+          showToast(isArchive ? '通常の一覧から非表示にしました（アーカイブ）' : '通常の一覧に再表示しました');
           void refetch();
       } catch(e) { 
           console.error(e);
@@ -138,14 +138,16 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
   };
 
   const handleDelete = async (id: string) => {
-      if(!(await confirm({ title: '利用者の削除', message: 'この利用者を削除状態にしますか？\n介護記録は保持期間中そのまま保存され、通常画面には表示されなくなります。', confirmText: '削除する', confirmColor: 'error' }))) return;
+      if(!(await confirm({ title: '利用者を削除状態にする', message: 'この利用者を削除状態にしますか？\nアーカイブ一覧からも外れます。介護記録は保持期間中そのまま保存されます。', confirmText: '削除状態にする', confirmColor: 'error' }))) return;
       try {
           await readActionResult(softDeleteClient(organizationId, id, '利用者管理画面から削除'));
           showToast('削除状態にしました');
           void refetch();
       } catch(e) { 
           console.error(e);
-          showToast(getActionErrorMessage(e, '削除できませんでした。権限などを確認してください。'), 'error');
+          const message = getActionErrorMessage(e, '削除状態にできませんでした。権限などを確認してください。');
+          showToast(message === '完全削除の前に利用者をアーカイブしてください'
+            ? '削除状態にする前に利用者をアーカイブしてください' : message, 'error');
       }
   };
 
@@ -240,11 +242,11 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
                   )}
                   {client.archived_at ? (
                     <>
-                      <Tooltip title="復元"><IconButton size="small" onClick={() => handleArchive(client.id, false)}><UnarchiveIcon /></IconButton></Tooltip>
-                      <Tooltip title="完全削除"><IconButton size="small" color="error" onClick={() => handleDelete(client.id)}><DeleteIcon /></IconButton></Tooltip>
+                      <Tooltip title="通常の一覧に再表示する"><IconButton size="small" onClick={() => handleArchive(client.id, false)}><UnarchiveIcon /></IconButton></Tooltip>
+                      <Tooltip title="削除状態にする"><IconButton size="small" color="error" onClick={() => handleDelete(client.id)}><DeleteIcon /></IconButton></Tooltip>
                     </>
                   ) : (
-                    <Tooltip title="アーカイブ"><IconButton size="small" onClick={() => handleArchive(client.id, true)}><ArchiveIcon /></IconButton></Tooltip>
+                    <Tooltip title="通常の一覧から非表示にする"><IconButton size="small" onClick={() => handleArchive(client.id, true)}><ArchiveIcon /></IconButton></Tooltip>
                   )}
                 </Stack>
               </Stack>
@@ -269,11 +271,11 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
                             
                             {client.archived_at ? (
                                 <>
-                                    <Tooltip title="復元"><IconButton size="small" onClick={() => handleArchive(client.id, false)}><UnarchiveIcon /></IconButton></Tooltip>
-                                    <Tooltip title="完全削除"><IconButton size="small" color="error" onClick={() => handleDelete(client.id)}><DeleteIcon /></IconButton></Tooltip>
+                                    <Tooltip title="通常の一覧に再表示する"><IconButton size="small" onClick={() => handleArchive(client.id, false)}><UnarchiveIcon /></IconButton></Tooltip>
+                                    <Tooltip title="削除状態にする"><IconButton size="small" color="error" onClick={() => handleDelete(client.id)}><DeleteIcon /></IconButton></Tooltip>
                                 </>
                             ) : (
-                                <Tooltip title="アーカイブ"><IconButton size="small" onClick={() => handleArchive(client.id, true)}><ArchiveIcon /></IconButton></Tooltip>
+                                <Tooltip title="通常の一覧から非表示にする"><IconButton size="small" onClick={() => handleArchive(client.id, true)}><ArchiveIcon /></IconButton></Tooltip>
                             )}
                         </Stack>
             )},
