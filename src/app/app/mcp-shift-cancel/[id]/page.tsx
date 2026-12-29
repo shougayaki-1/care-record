@@ -1,12 +1,13 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { use } from 'react';
+import { useProposalReview, useProposalScope } from '@/features/mcp/useProposalReview';
 import Link from 'next/link';
 import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, PageBody, PageLayout } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { confirmMcpShiftCancel, getMcpShiftCancelReview } from '@/app/actions/mcpShiftCancelReview';
-import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
+import { readActionResult } from '@/utils/actionResult';
 
 async function readReview(id: string) { return readActionResult(getMcpShiftCancelReview(id)); }
 type Review = Awaited<ReturnType<typeof readReview>>;
@@ -14,35 +15,26 @@ const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone:
 const syncLabel = (status: string | null) => ({ synced: '同期済み', pending_upsert: '未同期', pending_delete: '削除待ち', failed: '同期失敗' }[status ?? ''] ?? '未確認');
 const verb = (operation: 'cancel' | 'soft_delete') => operation === 'cancel' ? '取消' : '論理削除';
 
+async function confirm(id: string) { return readActionResult(confirmMcpShiftCancel(id)); }
+type Result = Awaited<ReturnType<typeof confirm>>;
+function matches(original: Review, response: Review | Result) {
+  return original.status === 'confirmation_required' && 'operation' in response
+    && response.operation === original.operation
+    && ('googleSyncStatus' in response || (response.status === 'updated' && response.shift_id === original.before.id));
+}
+
 function ReviewContent({ id }: { id: string }) {
-  const confirm = useConfirm();
-  const [review, setReview] = useState<Review | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ operation: 'cancel' | 'soft_delete'; googleSyncStatus: string | null } | null>(null);
-  useEffect(() => {
-    let active = true;
-    void readReview(id).then(value => { if (active) setReview(value); })
-      .catch(err => { if (active) setError(getActionErrorMessage(err)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [id]);
+  const { review, result, loading, saving, notice, submit } = useProposalReview(id, readReview, confirm, matches);
+  const ask = useConfirm();
   async function execute() {
-    if (!review || review.status !== 'confirmation_required' || saving) return;
-    setSaving(true);
-    try {
-      const allowed = await confirm({ title: `シフトを${verb(review.operation)}`, message: `表示されたシフトを${verb(review.operation)}します。よろしいですか？`, confirmText: verb(review.operation), confirmColor: 'error' });
-      if (!allowed) return;
-      setError(null);
-      setResult(await readActionResult(confirmMcpShiftCancel(id)));
-    } catch (err) { setError(getActionErrorMessage(err)); }
-    finally { setSaving(false); }
+    if (review?.status !== 'confirmation_required') return;
+    const operation = verb(review.operation);
+    await submit(() => ask({ title: `シフトを${operation}`, message: `表示されたシフトを${operation}します。よろしいですか？`, confirmText: operation, confirmColor: 'error' }));
   }
   const identitiesKnown = review?.status === 'confirmation_required' && Boolean(review.references.organization.name && review.references.client.name && review.references.staffs.every(person => person.name));
   return <PageLayout><PageBody><Stack spacing={2}>
     <Typography variant="h5" fontWeight="bold">AI からのシフト取消・削除案を確認</Typography>
-    {error && <Alert severity="error">{error}</Alert>}
+    {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : review?.status === 'confirmation_required' ? <>
       <Typography>操作: {verb(review.operation)}</Typography>
       <Typography>事業所: {review.references.organization.name ?? '確認できません'}</Typography>
@@ -66,5 +58,6 @@ function ReviewContent({ id }: { id: string }) {
 
 export default function McpShiftCancelPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return <ReviewContent key={id} id={id} />;
+  const scope = useProposalScope(id);
+  return scope ? <ReviewContent key={scope} id={id} /> : <CircularProgress aria-label="読み込み中" />;
 }
