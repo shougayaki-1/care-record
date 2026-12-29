@@ -2,7 +2,7 @@ import 'server-only';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { readSelfAttendanceActiveWorkspace } from '@/app/app/attendance-v2/me/readSelfAttendanceWorkspace';
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
-import { ordinaryCalculationReader } from './ordinaryCalculationReader';
+import { ordinaryCalculationReader, type BeforeTimeRecheck } from './ordinaryCalculationReader';
 export type { OrdinaryCalculationView, OrdinaryCalculationReason, OrdinaryCalculationMeasure } from './calculateOrdinaryCandidate';
 export type { OrdinaryCalculationCase } from './ordinaryCalculationReader';
 
@@ -17,19 +17,25 @@ async function invoke(call:(client:Client)=>PromiseLike<{data:unknown;error:unkn
   const v=await call(client);
   return v.error||!ordinaryCalculationEnabled()?null:v.data;
 }
-const reader=ordinaryCalculationReader({
-  permitted:ordinaryCalculationEnabled,readWorkspace:readSelfAttendanceActiveWorkspace,
+type WorkspaceCheck = (current: Awaited<ReturnType<typeof readSelfAttendanceActiveWorkspace>>) => boolean;
+const readerFor = (check?: WorkspaceCheck) => ordinaryCalculationReader({
+  permitted:ordinaryCalculationEnabled,
+  readWorkspace: check ? async () => {
+    const current = await readSelfAttendanceActiveWorkspace();
+    return check(current) ? current : null;
+  } : readSelfAttendanceActiveWorkspace,
   list:org=>invoke(c=>c.rpc('list_attendance_v2_ordinary_calculation_cases',{p_organization_id:org})),
   read:(org,caseId)=>invoke(c=>c.rpc('read_attendance_v2_ordinary_calculation_case',{p_organization_id:org,p_case_id:caseId})),
 });
+const reader = readerFor();
 export async function listOrdinaryCalculationCases(){
   const result=await reader.list();
   return result&&ordinaryCalculationEnabled()?result.cases:null;
 }
 export async function readOrdinaryCalculationCase(caseId:string){return reader.read(caseId);}
 // Server-only admission receipt for cross-screen navigation.
-export async function readOrdinaryCalculationReceipt(caseId:string){
-  const result=await reader.readReceipt(caseId);
+export async function readOrdinaryCalculationReceipt(caseId:string, beforeFinal?: BeforeTimeRecheck, check?: WorkspaceCheck){
+  const result=await (check ? readerFor(check) : reader).readReceipt(caseId, beforeFinal);
   return result&&ordinaryCalculationEnabled()&&result.deadline>Date.now()?result:null;
 }
 export async function readOrdinaryCalculationEntry(){

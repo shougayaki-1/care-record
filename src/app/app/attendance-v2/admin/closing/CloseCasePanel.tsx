@@ -6,6 +6,8 @@ import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import type { CloseCaseView, CloseLane, CloseOutcome } from './closeCaseWeb';
 import type { CloseNavigation } from './closeNavigation';
 import { secondsLabel } from './closePresentation';
+import { CandidateRecheck } from '../ordinary-calculation/CandidateRecheck';
+import type { CandidateRecheckAction } from '../ordinary-calculation/candidateRecheckServer';
 
 type Result = Readonly<{ outcome: CloseOutcome; inboxHref?: string }>;
 type Props = {
@@ -15,8 +17,9 @@ type Props = {
   nonworkReadbackHref?: string;
   inboxHref?: string;
   action?: (previous: CloseOutcome, form: FormData) => Promise<Result>;
+  recheckAction?: CandidateRecheckAction;
 };
-export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, inboxHref, action }: Readonly<Props>) {
+export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, inboxHref, action, recheckAction }: Readonly<Props>) {
   const [result, submit, pending] = useActionState<Result, FormData>(async (previous, form) => {
     if (previous.outcome !== 'idle' || !action) return previous;
     try { return await action(previous.outcome, form); } catch { return { outcome: 'unknown' }; }
@@ -50,7 +53,12 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
             </>}
             {pending ? <Alert severity="info" role="status">本人確認と記録の処理中です。再送せずお待ちください。</Alert>
               : outcome === 'confirmed' ? <Alert severity="success" role="status">{lane === 'nonwork' ? 'この日の非勤務確認を記録しました。' : '対象月の勤怠締めを記録しました。'}</Alert>
-              : view.status === 'finalized' ? <Alert severity="info" role="status">対象月は締め済みです。今回の操作による確定かは確認できません。</Alert>
+              : view.status === 'finalized' ? <CandidateRecheck recheckAction={recheckAction}>
+                <Alert severity="info" role="status">対象月は締め済みです。今回の操作による確定かは確認できません。</Alert>
+                {navigation?.timeHref&&<AppButton href={navigation.timeHref} variant="outlined">この案件の時間候補を確認</AppButton>}
+                {navigation?.amountHref&&<AppButton href={navigation.amountHref} variant="outlined">この案件の支給額候補を確認</AppButton>}
+                {navigation&&<Typography variant="body2">算定候補の確認と正式給与・支払・出力は別です。</Typography>}
+              </CandidateRecheck>
               : view.status === 'confirmed' ? <Alert severity="info" role="status">この日の非勤務確認は記録済みです。今回の操作による記録かは確認できません。</Alert>
               : outcome === 'unknown' ? <Alert severity="warning">結果を確認できません。同じ操作を再送せず、ページを読み直して記録の状態を確認してください。</Alert>
               : outcome === 'unavailable' || view.status === 'held' ? <Alert severity="warning">現在この確認は行えません。内容と有効期限を保全担当に確認してください。</Alert>
@@ -66,11 +74,6 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
             {navigation && outcome !== 'idle' &&<AppButton href={navigation.readbackHref} variant="outlined">現在の締め状態を確認</AppButton>}
             {lane === 'nonwork' && nonworkReadbackHref && outcome !== 'idle' &&
               <AppButton href={nonworkReadbackHref} variant="outlined">この日の非勤務確認を読み直す</AppButton>}
-            {navigation&&view.status==='finalized'&&<>
-              {navigation.timeHref&&<AppButton href={navigation.timeHref} variant="outlined">この締め版の時間候補を確認</AppButton>}
-              {navigation.amountHref&&<AppButton href={navigation.amountHref} variant="outlined">この締め版の支給額候補を確認</AppButton>}
-              <Typography variant="body2">算定候補の確認と正式給与・支払・出力は別です。</Typography>
-            </>}
             {!pending && returnHref && <AppButton href={returnHref} variant="outlined" sx={{ minHeight: 44 }}>
               担当の確認票一覧に戻る
             </AppButton>}

@@ -16,6 +16,7 @@ import { readVisitReviewAdmission } from '@/features/attendance-v2/visit-duty/vi
 import { pinWorkspace } from '../identity/additional/additionalIdentityWeb';
 import { closeInboxPath, readCloseInboxEntry } from './inbox/closeInbox';
 import { closeInboxPorts } from './inbox/closeInboxPorts';
+import { candidateRecheckAction } from '../ordinary-calculation/candidateRecheckServer';
 
 // A day in the review queue identifies neither the worker nor a closing grant.
 // Only the exact currently admitted ticket can offer a route back.
@@ -84,6 +85,15 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   }:undefined;
   const navigation=lane==='month'?closeNavigation(caseId,view,query,pin.expectedWorkspace,
     ordinaryCalculationEnabled()?time:null,ordinaryPayrollCandidateEnabled()?amount:null,summary,Date.now(),visitDay):undefined;
+  // Only the independently authorized links on this exact ticket can be
+  // offered again. A finalized ticket by itself does not identify a period.
+  const admitted = navigation?.timeHref ? time : navigation?.amountHref ? amount : null;
+  const recheckAction = view.status === 'finalized' && admitted ? candidateRecheckAction({
+    source: 'closing', pin, caseId, workspace: pin.expectedWorkspace,
+    periodStart: admitted.view.periodStart, periodEndExclusive: admitted.view.periodEndExclusive,
+    timeDeadline: navigation?.timeHref ? time?.deadline : undefined,
+    amountDeadline: navigation?.amountHref ? amount?.deadline : undefined,
+  }) : undefined;
   async function confirm(previous: CloseOutcome, form: FormData) {
     'use server';
     if (previous !== 'idle' || !isAttendanceV2RuntimePermitted()) return { outcome: 'unavailable' as const };
@@ -97,7 +107,8 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   // A new read binds a different action. Never carry password input across tickets
   // or use a server-side ticket identifier as the public React key.
   const actionable = view.status === 'ready' && view.canReauthenticateWithPassword;
-  return <CloseCasePanel key={actionable ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+  return <CloseCasePanel key={actionable || recheckAction ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+    recheckAction={recheckAction}
     inboxHref={inboxReturn(entry, pin.expectedWorkspace)}
     nonworkReadbackHref={lane === 'nonwork' && actionable
       ? '/app/attendance-v2/admin/closing/nonwork/' + pin.caseId : undefined}

@@ -45,11 +45,18 @@ const readReply = z.union([heldReply, readyPayrollCandidateSchema]);
 
 type Workspace = z.infer<typeof workspaceSchema>;
 export type OrdinaryPayrollCandidateCase = Readonly<Omit<z.infer<typeof card>, 'expiresAt'>>;
+export type CheckPayrollAssignments = (scope: Readonly<{
+  caseIds: readonly string[]; workspace: string; deadline: number;
+}>) => Promise<void>;
+export type CandidateReceipt = Readonly<{
+  caseId: string; view: OrdinaryPayrollCandidateView; workspace: string; deadline: number; sealVersion: number | null;
+}>;
 type Ports = Readonly<{
   permitted: () => boolean;
   readWorkspace: () => Promise<unknown>;
   list: (organizationId: string, page: PayrollCandidatePage) => Promise<unknown>;
   read: (organizationId: string, id: string) => Promise<unknown>;
+  checkTimeFrame?: (frame: z.infer<typeof ordinaryCalculationFrameSchema>) => void;
 }>;
 const live = (expiresAt: string) => Date.parse(expiresAt) > Date.now();
 
@@ -63,7 +70,7 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
     const fresh = await workspace();
     return fresh !== null && pinWorkspace(fresh) === pinWorkspace(initial);
   }
-  async function list(page: PayrollCandidatePage = { direction: 'first' }) {
+  async function list(page: PayrollCandidatePage = { direction: 'first' }, check?: CheckPayrollAssignments) {
     try {
       const request = pageRequest.safeParse(page);
       if (!request.success) return null;
@@ -72,6 +79,16 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
       const first = listReply.safeParse(await p.list(w.organizationId, request.data));
       if (!first.success || !matchesPage(request.data, first.data)
         || !first.data.cases.every(c => live(c.expiresAt)) || !await same(w)) return null;
+      // Only the explicit verification view looks up assignments. Bracket
+      // those reads with the existing two identical directory observations.
+      if (check) {
+        if (!p.permitted() || request.data.direction === 'entry') return null;
+        await check({
+          caseIds: first.data.cases.map(c => c.caseId), workspace: pinWorkspace(w),
+          deadline: Math.min(...first.data.cases.map(c => Date.parse(c.expiresAt))),
+        });
+        if (!await same(w) || !p.permitted()) return null;
+      }
       const latest = listReply.safeParse(await p.list(w.organizationId, request.data));
       if (!latest.success || JSON.stringify(first.data) !== JSON.stringify(latest.data) || !await same(w)
         || !p.permitted() || !latest.data.cases.every(c => live(c.expiresAt))) return null;
@@ -84,7 +101,7 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
   }
   // Internal-only receipt: use the exact final authorization observation to
   // combine independently protected presentation bits without crossing actors.
-  async function readReceipt(id: string): Promise<{view:OrdinaryPayrollCandidateView;workspace:string;deadline:number}|null> {
+  async function readReceipt(id: string): Promise<CandidateReceipt | null> {
     if (!caseId.safeParse(id).success) return null;
     try {
       const w = await workspace();
@@ -97,12 +114,17 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
         ? { status: 'held', periodStart: input.periodStart, periodEndExclusive: input.periodEndExclusive, reason: input.reason }
         : calculateOrdinaryPayrollCandidate(input.frame, input.money);
       if (!p.permitted()) return null;
+      // Only usable with a non-null receipt after the final comparison below.
+      if (input.status === 'ready') p.checkTimeFrame?.(input.frame);
       // Do not return stale salary if either the exact amount/source frame,
       // active workspace, scopes, live grant, or native mode changed mid-read.
       const latest = readReply.safeParse(await p.read(w.organizationId, id));
       if (!latest.success || JSON.stringify(input) !== JSON.stringify(latest.data)
         || !await same(w) || !p.permitted() || !live(latest.data.expiresAt)) return null;
-      return {view:result,workspace:pinWorkspace(w),deadline:Date.parse(latest.data.expiresAt)};
+      return {
+        caseId: id, view: result, workspace: pinWorkspace(w), deadline: Date.parse(latest.data.expiresAt),
+        sealVersion: input.status === 'ready' ? input.frame.sealVersion : null,
+      };
     } catch { return null; }
   }
   async function read(id: string): Promise<OrdinaryPayrollCandidateView | null> {
