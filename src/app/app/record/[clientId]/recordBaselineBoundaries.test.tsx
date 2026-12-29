@@ -224,11 +224,15 @@ describe('approval response recovery on the record form', () => {
     else fixture.transition.mockResolvedValueOnce({ ok: true });
     render(<RecordPage />);
     fireEvent.click(await screen.findByRole('button', { name: '承認' }));
-    await screen.findByText(/同じ操作を再送せず/);
+    const notice = (await screen.findByText(/同じ操作を再送せず/)).closest('[role="alert"]');
+    expect(document.activeElement).toBe(notice);
+    const read = screen.getByRole('button', { name: '現在の記録を確認' });
+    expect(read.getAttribute('aria-describedby')).toBe(notice?.id);
+    expect(notice?.contains(read)).toBe(false);
     expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
     expect(screen.queryByRole('button', { name: '変更を保存' })).toBeNull();
     fixture.status = 'approved';
-    fireEvent.click(screen.getByRole('button', { name: '現在の記録を確認' }));
+    fireEvent.click(read);
     await screen.findByText(/最新の記録を読み込みました/);
     expect(screen.getByRole('button', { name: '承認取消' })).toBeTruthy();
     expect(fixture.transition).toHaveBeenCalledOnce();

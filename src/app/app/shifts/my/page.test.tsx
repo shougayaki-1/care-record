@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ load: vi.fn(), toast: vi.fn(), push: vi.fn(), org: { id: 'org-1' } }));
@@ -13,7 +13,7 @@ vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: 
 
 import MyShiftsPage from './page';
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); mocks.org.id = 'org-1'; });
 afterEach(cleanup);
 
 describe('MyShiftsPage action states', () => {
@@ -73,3 +73,35 @@ it.each([['FORBIDDEN', false], ['SESSION_EXPIRED', true], ['UNAUTHENTICATED', tr
     }
   },
 );
+
+it('ignores a late failure after navigating away and back to the same month', async () => {
+  const previous = Promise.withResolvers<unknown>();
+  mocks.load.mockResolvedValueOnce({ ok: true, data: [] })
+    .mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ ok: true, data: [] });
+  render(<MyShiftsPage />);
+  await screen.findByText('この月のシフトはありません');
+  fireEvent.click(screen.getByRole('button', { name: '次の月' }));
+  await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '前の月' }));
+  await screen.findByText('この月のシフトはありません');
+  expect(mocks.load.mock.calls[2]).toEqual(mocks.load.mock.calls[0]);
+  await act(async () => previous.reject(new Error('late')));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('この月のシフトはありません')).toBeTruthy();
+});
+
+it('ignores the previous organization while the new month request is still pending', async () => {
+  const oldOrg = Promise.withResolvers<unknown>();
+  const newOrg = Promise.withResolvers<unknown>();
+  mocks.load.mockReturnValueOnce(oldOrg.promise).mockReturnValueOnce(newOrg.promise);
+  const { rerender } = render(<MyShiftsPage />);
+  await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
+  mocks.org.id = 'org-2';
+  rerender(<MyShiftsPage />);
+  await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(2));
+  await act(async () => oldOrg.resolve({ ok: true, data: [] }));
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  await act(async () => newOrg.resolve({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '最新失敗' } }));
+  expect(screen.getByRole('alert').textContent).toBe('最新失敗');
+});
