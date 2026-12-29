@@ -71,6 +71,7 @@ export default function StaffPage() {
   const confirm = useConfirm();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const [moving, setMoving] = useState(false);
   const [isPending, startTransition] = useTransition();
   
   
@@ -212,21 +213,21 @@ export default function StaffPage() {
   // 在職スタッフの並び順を入れ替える（PDF・シフト・記録の表示順に反映される）
   const handleMove = async (index: number, dir: -1 | 1) => {
     const target = index + dir;
-    if (target < 0 || target >= activeStaff.length) return;
+    if (!currentOrg || moving || index < 0 || target < 0 || target >= activeStaff.length) return;
 
     const reordered = [...activeStaff];
     [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
 
-    // 楽観的に画面へ反映（在職分を新しい順に、退職分は末尾）
-    startTransition(() => setStaffPageData(prev => ({ ...prev, staffList: [...reordered, ...archivedStaff] })));
-
+    setMoving(true);
     try {
-      // 連番で sort_order を書き込み、順序を確定する
-      await readActionResult(reorderStaffs(currentOrg!.id, reordered.map(s => s.id)));
-    } catch (e) {
-      console.error(e);
+      await readActionResult(reorderStaffs(currentOrg.id, reordered.map(s => s.id)));
+      setStaffPageData(prev => prev.staffList === staffList
+        ? { ...prev, staffList: [...reordered, ...archivedStaff] }
+        : prev);
+    } catch {
       showToast('並び替えの保存に失敗しました', 'error');
-      fetchData();
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -310,8 +311,8 @@ export default function StaffPage() {
                                     <Stack direction="row" justifyContent="flex-end" spacing={0.5} useFlexGap flexWrap="wrap">
                                         {!isArchived && (
                                             <>
-                                                <Tooltip title="上へ"><span><IconButton size="small" disabled={activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                <Tooltip title="下へ"><span><IconButton size="small" disabled={activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                             </>
                                         )}
                                         {isArchived ? (
@@ -331,7 +332,7 @@ export default function StaffPage() {
                 </Stack>
             )}
 
-            {loadError == null && <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
+            {loadError == null && !isMobile && <TableContainer sx={{ overflowX: 'auto' }}>
                 <Table>
                     <TableHead sx={{ bgcolor: 'background.tint' }}>
                         <TableRow>
@@ -393,8 +394,8 @@ export default function StaffPage() {
                                             <Stack direction="row" justifyContent="center" spacing={0.5}>
                                                 {!isArchived && (
                                                     <>
-                                                        <Tooltip title="上へ"><span><IconButton size="small" disabled={activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                        <Tooltip title="下へ"><span><IconButton size="small" disabled={activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                                     </>
                                                 )}
                                                 {isArchived ? (
