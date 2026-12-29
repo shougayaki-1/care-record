@@ -10,7 +10,7 @@ const hint = z.object({
 
 export async function reviewContext(raw: unknown): Promise<{
   ports: PendingReviewPorts;
-  closing?: { day: string; href: string };
+  closing?: { day: string; href: string; caseId: string; after?: string };
 }> {
   const ordinary = { ports: pendingReviewPorts };
   if (!isAttendanceV2RuntimePermitted()) return ordinary;
@@ -22,7 +22,7 @@ export async function reviewContext(raw: unknown): Promise<{
   if (!receipt) return ordinary;
   const { pinWorkspace } = await import('../../admin/identity/additional/additionalIdentityWeb');
   return {
-    closing: { day: workDate, href: receipt.href },
+    closing: { day: workDate, href: receipt.href, caseId: closing, after: closingAfter },
     ports: {
       ...pendingReviewPorts,
       async readWorkspace() {

@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {pinWorkspace,workspaceSchema} from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
+import type {ClaimScopeGuard} from '@/app/app/attendance-v2/admin/allocation-value-policy/allocationValueWeb';
+import {readVisitReview,type VisitReviewRequest} from './visitReview';
 
 const id=z.uuid();
 const date=z.iso.date();
@@ -29,6 +31,7 @@ const heldOfferSchema=z.strictObject({status:z.literal('held')});
 const token=z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 type Workspace=z.infer<typeof workspaceSchema>;
 type Offer=z.infer<typeof offerSchema>;
+export type MultirateCandidate=z.infer<typeof resultSchema>;
 type Line=z.infer<typeof baseLine>|z.infer<typeof nativeLine>;
 type Gross=Offer['candidate']|z.infer<typeof resultSchema>['candidate'];
 export type MultirateActionOutcome={status:'held'|'unknown'|'proposed'|'confirmed'};
@@ -62,9 +65,25 @@ export function multirateReader(p:MultiratePorts){
    return {status:'ready' as const,view:view(b.candidate,b.contractBaselines),periodFrom:b.periodFrom,periodUntil:b.periodUntil,stage:b.stage,actionPin,deadline:Date.parse(b.expiresAt)};
  }catch{return null;}}
  async function probe(caseId:string){try{if(!id.safeParse(caseId).success)return null;const w=await workspace();if(!w)return null;const schema=z.strictObject({status:z.literal('ready'),caseId:id,expiresAt:expiry});const a=schema.safeParse(await p.probe(w.organizationId,caseId));if(!a.success||a.data.caseId!==caseId||!live(a.data)||!await same(w))return null;const b=schema.safeParse(await p.probe(w.organizationId,caseId));return b.success&&digest(a.data)===digest(b.data)&&await same(w)&&live(b.data)?{workspace:pinWorkspace(w),deadline:Date.parse(b.data.expiresAt)}:null;}catch{return null;}}
- async function candidate(caseId:string){try{if(!id.safeParse(caseId).success)return null;const w=await workspace();if(!w)return null;const a=resultSchema.safeParse(await p.candidate(w.organizationId,caseId));if(!a.success||a.data.caseId!==caseId||!live(a.data)||!await same(w))return null;const b=resultSchema.safeParse(await p.candidate(w.organizationId,caseId));if(!b.success||digest(a.data)!==digest(b.data)||!await same(w)||!live(b.data))return null;
-   return {view:view(b.data.candidate,b.data.contractBaselines),periodFrom:b.data.periodFrom,periodUntil:b.data.periodUntil,closeVersion:b.data.closeVersion,masterReference:shortRef(b.data.masterVersion),sourceReference:shortRef(b.data.sourceSelectionVersion),workspace:pinWorkspace(w),deadline:Date.parse(b.data.expiresAt)};
- }catch{return null;}}
+ async function candidate(caseId:string,visits?:VisitReviewRequest){
+  try{
+   if(!id.safeParse(caseId).success)return null;
+   const w=await workspace();if(!w)return null;
+   const a=resultSchema.safeParse(await p.candidate(w.organizationId,caseId));
+   if(!a.success||a.data.caseId!==caseId||!live(a.data)||!await same(w))return null;
+   const guard:ClaimScopeGuard={expectedWorkspace:pinWorkspace(w),lost:null,primaryEnabled:p.permitted};
+   const checked=visits?await readVisitReview(a.data,visits,guard):null;
+   // Losing the independent #303 read must not suppress the confirmed
+   // #301 candidate. A changed principal always invalidates both reads.
+   if(guard.lost==='scope'||!live(a.data)||!p.permitted()||(visits&&!await same(w)))return null;
+   const b=resultSchema.safeParse(await p.candidate(w.organizationId,caseId));
+   if(!b.success||digest(a.data)!==digest(b.data)||!await same(w)||!p.permitted()||!live(b.data))return null;
+   const visitReview=checked&&!guard.lost&&visits?.enabled()&&checked.deadline>Date.now()?checked:null;
+   return {view:view(b.data.candidate,b.data.contractBaselines),periodFrom:b.data.periodFrom,periodUntil:b.data.periodUntil,
+    closeVersion:b.data.closeVersion,masterReference:shortRef(b.data.masterVersion),sourceReference:shortRef(b.data.sourceSelectionVersion),
+    workspace:pinWorkspace(w),deadline:Date.parse(b.data.expiresAt),visitReview};
+  }catch{return null;}
+ }
  async function submit(action:MultiratePin,form:FormData):Promise<MultirateActionOutcome>{
   if(!p.permitted()||form.getAll('password').length!==1)return {status:'held'};
   const password=form.get('password');if(typeof password!=='string'||password.length===0||password.length>1024)return {status:'held'};

@@ -8,7 +8,7 @@ import CasePage from './[caseId]/page';
 const f=vi.hoisted(()=>({allowed:true,list:vi.fn(),read:vi.fn(),notFound:vi.fn(()=>{throw Error('synthetic notFound');})}));
 vi.mock('next/navigation',()=>({notFound:f.notFound}));
 vi.mock('@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb',()=>({
-  ordinaryCalculationEnabled:()=>f.allowed,listOrdinaryCalculationCases:f.list,readOrdinaryCalculationCase:f.read,
+  ordinaryCalculationEnabled:()=>f.allowed,listOrdinaryCalculationCases:f.list,readOrdinaryCalculationReceipt:f.read,
 }));
 const caseId='a0000000-0000-4000-8000-000000000001';
 const periodStart='2027-01-01',periodEndExclusive='2027-02-01';
@@ -38,11 +38,12 @@ describe('formal ordinary calculation provider-connected routes (synthetic SSR)'
   expect(html).not.toContain('仮時給');
   expect(html).not.toContain('<form');
  });
- it('authorized held case displays scoped reason but no numeric fallback or action',async()=>{
-  f.read.mockResolvedValue(held);
+ it('authorized held case can recheck without a numeric fallback or write form',async()=>{
+  f.read.mockResolvedValue({view:held,workspace:'scope',deadline:Date.now()+60000});
   const html=render(await CasePage({params:Promise.resolve({caseId})}));
   expect(html).toContain('算定を保留しています');
   expect(html).toContain('人間が確定した個人休日暦');
+  expect(html).toContain('候補を再照合');
   expect(html).not.toContain('data-measure=');expect(html).not.toContain('<form');
  });
  it('late flag change cannot expose provider result',async()=>{

@@ -1,3 +1,4 @@
+import { readActionResult } from '@/utils/actionResult';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssignedClose } from '../closeInbox';
@@ -280,8 +281,133 @@ describe('individual rechecks and partial outcomes', () => {
   });
   it('offers no write action if all the initial months have missing days', async () => {
     provision(2, 2);
-    expect((await page()).props.action).toBeUndefined();
+    const rendered = await page();
+    expect(rendered.props.action).toBeUndefined();
+    expect(rendered.props.readbackAction).toBeUndefined();
     expect(m.proof).not.toHaveBeenCalled();
     expect(m.seal).not.toHaveBeenCalled();
+  });
+});
+
+describe('read-only recovery of interrupted initial closes', () => {
+  const inboxHref = '/app/attendance-v2/admin/closing/inbox';
+  const preflightHref = inboxHref + '/month?month=' + month;
+
+  it('reads the original numbered targets after a lost commit, then requires fresh consent for the next preview', async () => {
+    provision(4, 1);
+    const rendered = await page();
+    const save = m.seal.getMockImplementation()!;
+    m.seal.mockImplementation(async scope => {
+      const saved = await save(scope);
+      if (scope.p_case_id === id(2)) throw new Error('lost after commit');
+      return saved;
+    });
+    expect((await rendered.props.action(form())).rows).toEqual(['confirmed', 'unknown', 'not-sent', 'excluded']);
+    items.push(assigned(5));
+    tickets.set(id(5), receipt(5));
+    m.rpc.mockClear();
+    const observed = await readActionResult(rendered.props.readbackAction());
+    expect(observed).toEqual({ rows: ['finalized', 'finalized', 'unchanged', null], preflightHref, inboxHref });
+    expect(m.rpc.mock.calls.filter(([name]) => name === reading).map(([, args]) => args.p_case_id))
+      .toEqual([id(1), id(1), id(2), id(2), id(3), id(3)]);
+    expect(m.rpc.mock.calls.every(([name]) => name === listing || name === reading)).toBe(true);
+    expect(JSON.stringify(observed)).not.toMatch(/合成|21200000|proof|revision|password/i);
+    const next = await page();
+    expect(next.props.view.rows.map((row: { status: string }) => row.status)).toEqual(['ready', 'incomplete', 'ready']);
+    expect((await next.props.action(new FormData())).rows).toEqual(['not-sent', 'excluded', 'not-sent']);
+    expect(m.proof).toHaveBeenCalledTimes(2);
+    expect(m.seal).toHaveBeenCalledTimes(2);
+    expect((await next.props.action(form())).rows).toEqual(['confirmed', 'excluded', 'confirmed']);
+    expect(m.seal.mock.calls.map(([args]) => args.p_case_id)).toEqual([id(1), id(2), id(3), id(5)]);
+  });
+
+  it('recovers a 30-ticket batch after a rejected proof without repeating reauthentication or reading exclusions', async () => {
+    provision(30, 4);
+    const rendered = await page();
+    m.proof.mockResolvedValueOnce({ token: token(id(1)) }).mockRejectedValueOnce(new Error('limited'));
+    const stopped = await rendered.props.action(form());
+    expect(stopped.rows.slice(0, 3)).toEqual(['confirmed', 'reauth-failed', 'not-sent']);
+    const original = m.rpc.getMockImplementation()!;
+    let running = 0;
+    let peak = 0;
+    m.rpc.mockClear().mockImplementation(async (name, args) => {
+      peak = Math.max(peak, ++running);
+      try { return await original(name, args); } finally { running--; }
+    });
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({
+      rows: ['finalized', ...Array(25).fill('unchanged'), ...Array(4).fill(null)], preflightHref, inboxHref,
+    });
+    expect(peak).toBe(1);
+    expect(m.rpc.mock.calls.filter(([name]) => name === reading)).toHaveLength(52);
+    expect(m.proof).toHaveBeenCalledTimes(2);
+    expect(m.seal).toHaveBeenCalledTimes(1);
+  });
+
+  it('only reports a seal from a stable individual read, even if no more tickets are assigned', async () => {
+    const rendered = await page();
+    items = [];
+    tickets.set(id(1), { status: 'finalized' }); // another ticket could have closed this month
+    tickets.set(id(2), null);
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({ rows: ['finalized', 'unverified', 'unverified'] });
+    tickets.set(id(2), { status: 'finalized' });
+    tickets.set(id(3), { status: 'finalized' });
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({ rows: Array(3).fill('finalized') });
+    expect(m.proof).not.toHaveBeenCalled();
+    expect(m.seal).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes revoked, changed, incomplete, held, ambiguous and mismatched tickets', async () => {
+    provision(7);
+    const rendered = await page();
+    tickets.set(id(1), null);
+    tickets.set(id(2), { ...receipt(2), candidateRevision: revision(52) });
+    tickets.set(id(3), receipt(3, true));
+    tickets.set(id(4), { status: 'held' });
+    tickets.set(id(5), { ...receipt(5), canReauthenticateWithPassword: false });
+    items.push({ ...assigned(8), workerLabel: '合成　職員６' });
+    items[6] = { ...items[6], officeLabel: '別事業所' };
+    const rows = ['unverified', 'changed', 'incomplete', 'held', 'held', 'held', 'unverified'];
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({ rows, preflightHref, inboxHref });
+    items = items.filter(item => item.caseId !== id(2));
+    rows[1] = 'unverified';
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({ rows, inboxHref });
+    expect(m.proof).not.toHaveBeenCalled();
+    expect(m.seal).not.toHaveBeenCalled();
+  });
+
+  it('does not offer another batch when a read races or the assigned month has grown past the bound', async () => {
+    provision(1);
+    const rendered = await page();
+    m.rpc.mockResolvedValueOnce(ok({ status: 'finalized' }));
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({ rows: ['unverified'], inboxHref });
+    provision(31);
+    expect(await readActionResult(rendered.props.readbackAction())).toEqual({ rows: ['unchanged'], inboxHref });
+    expect(m.proof).not.toHaveBeenCalled();
+  });
+
+  it.each(['sessionId', 'organizationId', 'actorId'])('drops even preceding results on a temporary %s mismatch', async field => {
+    const rendered = await page();
+    tickets.set(id(1), { status: 'finalized' });
+    const original = m.rpc.getMockImplementation()!;
+    m.rpc.mockImplementation(async (name, args) => {
+      if (name === reading && args.p_case_id === id(2)) m.workspace.mockResolvedValueOnce({ ...workspace, [field]: id(600) });
+      return original(name, args);
+    });
+    expect(await readActionResult(rendered.props.readbackAction())).toBeNull();
+    expect(m.proof).not.toHaveBeenCalled();
+    expect(m.seal).not.toHaveBeenCalled();
+  });
+
+  it('discards the entire read on stop and refuses subsequent calls while disabled', async () => {
+    const rendered = await page();
+    const original = m.rpc.getMockImplementation()!;
+    m.rpc.mockImplementation(async (name, args) => {
+      if (name === listing) vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', 'false');
+      return original(name, args);
+    });
+    expect(await readActionResult(rendered.props.readbackAction())).toBeNull();
+    m.rpc.mockClear();
+    expect(await readActionResult(rendered.props.readbackAction())).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { pinWorkspace, workspaceSchema } from '@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb';
-import { calculateOrdinaryCandidate, ordinaryCalculationFrameSchema, type OrdinaryCalculationView } from './calculateOrdinaryCandidate';
+import { calculateOrdinaryCandidate, ordinaryCalculationFrameSchema, type OrdinaryCalculationView, type OrdinaryCalculationFrame } from './calculateOrdinaryCandidate';
 
 const id=z.uuid(), date=z.iso.date(), expiry=z.iso.datetime({offset:true});
 const framePin=z.string().length(64).regex(/^[a-f0-9]{64}$/u);
@@ -19,6 +19,10 @@ const readReply=z.union([heldReply,readyReply]);
 type Workspace=z.infer<typeof workspaceSchema>;
 type Case=z.infer<typeof caseCard>;
 export type OrdinaryCalculationCase=Omit<Case,'expiresAt'>;
+export type BeforeTimeRecheck = (
+  workspace: string, period: Pick<OrdinaryCalculationView, 'periodStart' | 'periodEndExclusive'>,
+  matchesTimeFrame: (frame: OrdinaryCalculationFrame) => boolean,
+) => Promise<void>;
 type Ports=Readonly<{
   permitted:()=>boolean;readWorkspace:()=>Promise<unknown>;
   list:(organizationId:string)=>Promise<unknown>;
@@ -44,7 +48,7 @@ export function ordinaryCalculationReader(p:Ports){
         cases:second.data.cases.map(visible)};
     }catch{return null;}
   }
-  async function readReceipt(caseId:string):Promise<{view:OrdinaryCalculationView;workspace:string;deadline:number}|null>{
+  async function readReceipt(caseId:string, beforeFinal?: BeforeTimeRecheck):Promise<{view:OrdinaryCalculationView;workspace:string;deadline:number}|null>{
     if(!p.permitted()||!id.safeParse(caseId).success)return null;
     try{
       const w=await workspace();if(!w)return null;
@@ -58,6 +62,13 @@ export function ordinaryCalculationReader(p:Ports){
         ? {status:'held',reason:a.reason,periodStart:a.periodStart,periodEndExclusive:a.periodEndExclusive}
         : calculateOrdinaryCandidate(a.frame);
       if(!p.permitted())return null;
+      // Only the explicit recheck nests a separate admission. Compare the
+      // entire native time reply, including its pin, after that read.
+      if (beforeFinal) {
+        await beforeFinal(pinWorkspace(w), { periodStart: result.periodStart, periodEndExclusive: result.periodEndExclusive },
+          frame => a.status === 'ready' && JSON.stringify(a.frame) === JSON.stringify(frame));
+        if (!await same(w) || !live(a.expiresAt)) return null;
+      }
       const final=readReply.safeParse(await p.read(w.organizationId,caseId));
       if(!final.success||JSON.stringify(final.data)!==JSON.stringify(a)||!await same(w)
         ||!p.permitted()||!live(final.data.expiresAt))return null;

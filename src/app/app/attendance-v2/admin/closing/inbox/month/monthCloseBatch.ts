@@ -23,6 +23,12 @@ export type MonthBatchView = { month: string; rows: Row[] };
 type Plan = { month: string; pins: (CloseCasePin | null)[] };
 type Outcome = 'confirmed' | 'changed' | 'excluded' | 'unknown' | 'not-sent' | 'reauth-failed';
 export type BatchReceipt = { rows: Outcome[]; inboxHref?: string };
+type ReadbackState = 'finalized' | 'unchanged' | 'changed' | 'incomplete' | 'held' | 'unverified';
+export type BatchReadback = {
+  rows: (ReadbackState | null)[];
+  preflightHref?: string;
+  inboxHref?: string;
+};
 
 // A temporary switch away and back must not revive a batch. All page reads,
 // case reads and writes use the same live browser/session check.
@@ -80,6 +86,11 @@ function ambiguous(items: AssignedClose[], item: AssignedClose) {
     normalize(other.workerLabel) === normalize(item.workerLabel));
 }
 
+function matchesEntry(view: Monthly, item: AssignedClose) {
+  return view.periodStart === item.target && view.workerLabel === item.workerLabel &&
+    view.officeLabel === item.officeLabel && view.expiresAt === item.expiresAt;
+}
+
 export async function prepareMonthCloseBatch(input: unknown) {
   const parsed = query.safeParse(input);
   if (!parsed.success) return null;
@@ -99,8 +110,7 @@ export async function prepareMonthCloseBatch(input: unknown) {
     const { workerLabel, officeLabel, expiresAt } = item;
     const base = { workerLabel, officeLabel, expiresAt, href: '/app/attendance-v2/admin/closing/approved-month/' + item.caseId };
     if ('days' in view) {
-      if (view.periodStart !== item.target || view.workerLabel !== workerLabel ||
-          view.officeLabel !== officeLabel || view.expiresAt !== expiresAt) return null;
+      if (!matchesEntry(view, item)) return null;
     } else if (view.status !== 'held') return null;
     const duplicate = ambiguous(first.entries, item);
     if (duplicate || !('days' in view)) {
@@ -118,6 +128,53 @@ export async function prepareMonthCloseBatch(input: unknown) {
       JSON.stringify(last.entries) !== JSON.stringify(first.entries) ||
       rows.some(row => !(Date.parse(row.expiresAt) > Date.now()))) return null;
   return { status: 'ready' as const, view: { month, rows }, plan: { month, pins } };
+}
+
+// The assigned inbox intentionally drops sealed months. Only an independently
+// authorized #221 read can report a current seal, never its author or request.
+export async function readMonthCloseBatch(plan: Plan): Promise<BatchReadback | null> {
+  const first = plan.pins.find(pin => pin !== null);
+  if (!first || plan.pins.length > maxTickets || plan.pins.some(pin =>
+    pin && (pin.lane !== 'month' || pin.expectedWorkspace !== first.expectedWorkspace))) return null;
+  const session = bindSession(first.expectedWorkspace);
+  const rows: BatchReadback['rows'] = [];
+  const open: { index: number; pin: CloseCasePin; view: Monthly; unchanged: boolean }[] = [];
+  for (const [index, pin] of plan.pins.entries()) {
+    if (!pin) {
+      rows.push(null);
+      continue;
+    }
+    const current = await prepareCloseCase('month', pin.caseId, session.cases);
+    if (!session.permitted()) return null;
+    if (current?.view.status === 'finalized') rows.push('finalized');
+    else if (current?.view.status === 'held') rows.push('held');
+    else {
+      rows.push('unverified');
+      if (current && 'days' in current.view) {
+        open.push({ index, pin, view: current.view, unchanged: current.pin.expectedTicket === pin.expectedTicket });
+      }
+    }
+  }
+
+  // A ticket can also be missing because its assignment expired, it was
+  // revoked, or the month was reopened. Never infer "open" from #221 alone.
+  const roster = await assignedMonth(plan.month, session.inbox);
+  if (!await session.inbox.workspace() || !session.permitted()) return null;
+  if (roster?.status !== 'complete' || roster.entries.some(item => Date.parse(item.expiresAt) <= Date.now())) {
+    return { rows };
+  }
+  for (const { index, pin, view, unchanged } of open) {
+    const entry = roster.entries.find(item => item.caseId === pin.caseId);
+    if (!entry || !matchesEntry(view, entry)) continue;
+    if (ambiguous(roster.entries, entry) || !view.canReauthenticateWithPassword) rows[index] = 'held';
+    else if (view.status === 'incomplete') rows[index] = 'incomplete';
+    else rows[index] = unchanged ? 'unchanged' : 'changed';
+  }
+  const canInspect = roster.entries.length <= maxTickets && rows.some(row => row === 'unchanged' || row === 'changed');
+  return {
+    rows, inboxHref: closeInboxPath,
+    ...(canInspect && { preflightHref: closeInboxPath + '/month?month=' + plan.month }),
+  };
 }
 
 export async function confirmMonthCloseBatch(plan: Plan, form: FormData): Promise<BatchReceipt> {

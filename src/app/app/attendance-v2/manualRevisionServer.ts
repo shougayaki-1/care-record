@@ -8,6 +8,7 @@ import { createSessionClient } from '@/utils/supabase/auth';
 import { issueAttendanceV2PrivilegeDecisionReauth } from '@/utils/supabase/reauth';
 import { readSelfAttendanceActiveWorkspace as readWorkspace } from './me/readSelfAttendanceWorkspace';
 import { checkManualClockIntervals, isManualWorkDate } from './me/manual/manualIntervalInput';
+import { readPendingReviewPage, type PendingReviewPorts, type parsePendingSearch } from './initial-reviews/workbench/pendingReviewWeb';
 import { correctionInput, parseCorrection, reason, recloseQueue, reopenTicket, preparedReseal, reopened, ref,
   type CorrectionOutcome, type CorrectionTarget, type ManualCorrectionView } from './manualRevisionContract';
 
@@ -26,14 +27,15 @@ async function workspace(expected?: string) {
   return w;
 }
 
-async function fresh<T>(fetch: (w: Workspace) => Promise<T | null>, expected?: { workspace: string; snapshot: string }) {
-  const w = await workspace(expected?.workspace);
+async function fresh<T>(fetch: (w: Workspace) => Promise<T | null>, expected?: { workspace: string; snapshot: string },
+  currentWorkspace = workspace) {
+  const w = await currentWorkspace(expected?.workspace);
   if (!w) return null;
   const key = workspaceKey(w);
   const first = await fetch(w);
-  if (!first || (expected && digest(first) !== expected.snapshot) || !await workspace(key)) return null;
+  if (!first || (expected && digest(first) !== expected.snapshot) || !await currentWorkspace(key)) return null;
   const value = await fetch(w);
-  if (!value || digest(value) !== digest(first) || !await workspace(key)) return null;
+  if (!value || digest(value) !== digest(first) || !await currentWorkspace(key)) return null;
   return { value, actor: w, binding: { workspace: key, snapshot: digest(value) } };
 }
 
@@ -42,11 +44,19 @@ function correctionArgs(organizationId: string, target: CorrectionTarget) {
     : { p_organization_id: organizationId, p_case_id: target.caseId };
 }
 
-async function readCorrection(w: Workspace, target: CorrectionTarget) {
+const held = z.strictObject({ status: z.literal('held') });
+async function queryCorrection(w: Workspace, target: CorrectionTarget) {
   const db = await createSessionClient();
-  if (!permitted()) return null;
+  if (!permitted()) return 'denied' as const;
   const { data, error } = await db.rpc('read_attendance_v2_manual_revision', correctionArgs(w.organizationId, target));
-  return error || !permitted() ? null : parseCorrection(data, target);
+  if (error || !permitted()) return 'denied' as const;
+  if (held.safeParse(data).success) return 'held' as const;
+  return parseCorrection(data, target) ?? 'denied' as const;
+}
+
+async function readCorrection(w: Workspace, target: CorrectionTarget) {
+  const result = await queryCorrection(w, target);
+  return typeof result === 'string' ? null : result;
 }
 
 // Only the independent current correction grant admits navigation.
@@ -92,6 +102,48 @@ export async function prepareManualCorrection(target: CorrectionTarget) {
   } catch { return null; }
 }
 
+// A pending list identifies a case, not a particular submission. Compare the
+// full page and every separately authorized revision twice, including their
+// versions, so a withdrawal/resubmission cannot silently reuse a preview.
+export async function prepareCorrectionApproval(
+  query: NonNullable<ReturnType<typeof parsePendingSearch>>, pending: PendingReviewPorts,
+) {
+  if (!pending.permitted()) return null;
+  try {
+    const read = await fresh(async w => {
+      const key = workspaceKey(w);
+      const page = await readPendingReviewPage({
+        ...pending,
+        async readWorkspace() {
+          const current = await pending.readWorkspace();
+          return current && workspaceKey(current) === key ? current : null;
+        },
+      }, query);
+      if (!page || !permitted()) return null;
+      const rows = [];
+      for (const item of page.cases) {
+        if (item.kind !== 'correction') continue;
+        const target = { caseId: item.caseId };
+        const revision = await readCorrection(w, target);
+        if (!revision?.canReview || revision.state !== 'pending' || revision.heldForReseal ||
+            revision.proposedSeconds === null || revision.reason === null ||
+            revision.workDate !== item.workDate || revision.workerLabel !== item.workerLabel ||
+            !pending.permitted() || !await workspace(key)) return null;
+        rows.push({
+          caseId: item.caseId, workDate: item.workDate, workerLabel: item.workerLabel,
+          intervals: revision.rows, previousApprovedSeconds: revision.previousApprovedSeconds,
+          proposedSeconds: revision.proposedSeconds, reason: revision.reason,
+          pin: { lane: 'correction', target, workspace: key, snapshot: digest(revision) } satisfies CorrectionPin,
+        });
+      }
+      return { page, rows };
+    });
+    if (!read || !pending.permitted()) return null;
+    const { page, rows } = read.value;
+    return { rows, initialCount: page.cases.length - rows.length, next: page.nextCaseId };
+  } catch { return null; }
+}
+
 // Navigation only. The month and the correction use separate grants, but must
 // agree on the active session, mode and the public facts of this selected day.
 export async function readOwnCorrectionNavigation(monthWorkspace: Workspace, modeVersion: number, day: Readonly<{
@@ -121,19 +173,38 @@ const success = z.strictObject({ status: z.literal('confirmed'), action: z.enum(
   version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) });
 const notApplied = z.strictObject({ status: z.enum(['held', 'changed', 'denied']) });
 export async function writeManualCorrection(pin: CorrectionPin, command: unknown): Promise<CorrectionOutcome> {
+  const result = await dispatchManualCorrection(pin, command, 'individual');
+  return result === 'denied' ? 'held' : result;
+}
+
+async function dispatchManualCorrection(pin: CorrectionPin, command: unknown,
+  mode: 'individual' | 'selection'): Promise<CorrectionOutcome | 'denied'> {
   const parsed = correctionInput.safeParse(command);
   if (!parsed.success || !permitted()) return 'held';
   const input = parsed.data;
   let dispatched = false;
   try {
-    const read = await fresh(w => readCorrection(w, pin.target), pin);
-    if (!read) return 'changed';
+    // Keep the first failure even if the session recovers by the next read.
+    // Legacy individual review maps unavailable reads to 'changed'. A batch
+    // must stop on denial, but can skip one stale or held submission.
+    let failed: 'changed' | 'denied' | 'held' = 'changed';
+    const read = await fresh(async w => {
+      const result = await queryCorrection(w, pin.target);
+      if (typeof result !== 'string') return result;
+      failed = result;
+      return null;
+    }, pin, async key => {
+      const current = await workspace(key);
+      if (!current) failed = 'denied';
+      return current;
+    });
+    if (!read) return mode === 'selection' ? failed : 'changed';
     const c = read.value;
     if (input.action === 'submit' ? !c.canSubmit : input.action === 'withdraw' ? !c.canWithdraw : !c.canReview) return 'held';
     const checked = input.action === 'submit' ? checkManualClockIntervals(c.workDate, input.rows) : null;
     if (checked && 'issue' in checked) return 'held';
     const db = await createSessionClient();
-    if (!await workspace(pin.workspace)) return 'changed';
+    if (!await workspace(pin.workspace)) return mode === 'selection' ? 'denied' : 'changed';
     dispatched = true;
     const { data, error } = await db.rpc('write_attendance_v2_manual_revision', {
       ...correctionArgs(read.actor.organizationId, pin.target),
@@ -148,8 +219,18 @@ export async function writeManualCorrection(pin: CorrectionPin, command: unknown
       return ({ submit: 'submitted', withdraw: 'withdrawn', remand: 'remanded', approve: 'approved' } as const)[input.action];
     }
     const denied = notApplied.safeParse(data);
-    return denied.success ? denied.data.status === 'changed' ? 'changed' : 'held' : 'unknown';
-  } catch { return dispatched ? 'unknown' : 'held'; }
+    return denied.success ? denied.data.status : 'unknown';
+  } catch { return dispatched ? 'unknown' : mode === 'selection' ? 'denied' : 'held'; }
+}
+
+// One server-bound approval per selection. A changed case does not prevent
+// the next independent review, but a workspace change must end the batch.
+export async function approveSelectedCorrection(pin: CorrectionPin, requestId: string) {
+  if (!('caseId' in pin.target) || !permitted()) return 'denied';
+  const result = await dispatchManualCorrection(pin, { action: 'approve', requestId }, 'selection');
+  if (result === 'approved' || result === 'unknown' || result === 'denied') return result;
+  if (!await workspace(pin.workspace)) return 'denied';
+  return result === 'changed' ? 'changed' : 'held';
 }
 
 async function readReopen(w: Workspace, caseId: string) {

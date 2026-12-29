@@ -1,25 +1,16 @@
 import { AppButton,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
 import type { OrdinaryCalculationView } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
+import type { CandidateRecheckAction } from './candidateRecheckServer';
+import { CandidateRecheck } from './CandidateRecheck';
+import { heldReasons } from './candidateReasons';
 
 export const ORDINARY_CALCULATION_PATH='/app/attendance-v2/admin/ordinary-calculation';
 type Card=Readonly<{caseId:string;workerLabel:string;periodStart:string;periodEndExclusive:string}>;
 type Candidate=Extract<OrdinaryCalculationView,{status:'candidate'}>;
-type Held=Extract<OrdinaryCalculationView,{status:'held'}>;
 type Measure=Candidate['worked'];
 type MeasureName='worked'|'daily'|'additionalWeekly'|'ordinaryOvertime'|'statutoryHoliday'|'night'|'overtimeNight'|'holidayNight'|'monthlyOver60';
 
-const heldReasons={
-  actual:'対象月の確認済み実働と明示された休憩区間を確認できません。',
-  coverage:'対象期間と必要な境界週の実働・休業区分を網羅していることを確認できません。',
-  external:'他の使用者での勤務が未確認、または勤務ありの場合の法的集計・帰属を確定できません。',
-  rule:'対象の職員、雇用関係、期間に適用する確認済み通常勤務規則版を確定できません。',
-  calendar:'対象期間の人間が確定した個人休日暦を確認できません。',
-  schedule:'必要な勤務予定の確定版、または休日暦の確定時の勤務表との照合を確認できません。',
-  boundary:'日・週または給与期間の境界をまたぐ配分について、確認済み根拠が不足しています。',
-  period:'対象月または計算に必要な期間の一致を確認できません。',
-  versions:'確認済みの実働・暦・規則・予定等の必要な版の一致を確認できません。',
-} satisfies Record<Held['reason'],string>;
 const names:Readonly<Record<MeasureName,string>>={
   worked:'確認済み実働',
   daily:'日次超過',
@@ -97,16 +88,17 @@ export function OrdinaryCalculationList({cases}:Readonly<{cases:readonly Card[]}
     </Stack>
   </PageBody></PageLayout>;
 }
-export function OrdinaryCalculationScreen({view}:Readonly<{view:OrdinaryCalculationView}>){
+export function OrdinaryCalculationScreen({view,recheckAction}:Readonly<{view:OrdinaryCalculationView;recheckAction?:CandidateRecheckAction}>){
   return <PageLayout><PageBody maxWidth={860}>
     <PageHeader title="通常勤務の算定候補の根拠" description="確認済みの勤務区間、暦、規則版などを対象にした読み取り専用の候補です。"/>
     <Stack spacing={2}>
       <Alert severity="info">給与確定・支払は行いません。従来集計との比較や仮条件による試算は、正式算定の候補とは別です。</Alert>
       <Period from={view.periodStart} until={view.periodEndExclusive}/>
+      <CandidateRecheck recheckAction={recheckAction}>
       {view.status==='held'?<PageSection component="section"><Stack spacing={1}>
         <Typography component="h2" variant="h6">算定を保留しています</Typography>
         <Alert severity="warning" role="status">{heldReasons[view.reason]}確認できない値を0時間として表示しません。</Alert>
-        <Typography variant="body2">対象の担当者が正本の状態を確認してから、担当一覧から再確認してください。</Typography>
+        <Typography variant="body2">解消できない場合は期日前に責任者へ代替確認を依頼してください。</Typography>
       </Stack></PageSection>:<>
         <PageSection component="section"><Stack spacing={2}>
           <Typography component="h2" variant="h6">確認済み実働と通常の時間外候補</Typography>
@@ -121,6 +113,7 @@ export function OrdinaryCalculationScreen({view}:Readonly<{view:OrdinaryCalculat
         </Stack></PageSection>
         <Alert severity="info">時間は元の秒単位で表示しています。支給項目・割増率の適用、金額の丸め、給与額の確定と出力は別の工程です。</Alert>
       </>}
+      </CandidateRecheck>
       <AppButton href={ORDINARY_CALCULATION_PATH} variant="outlined">担当一覧へ戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;

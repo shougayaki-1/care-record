@@ -4,9 +4,9 @@ import { notFound } from 'next/navigation';
 import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { Alert, Stack } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
-import { withSafeError } from '@/utils/errors';
+import { withActionResult, withSafeError } from '@/utils/errors';
 import { closeInboxPath } from '../closeInbox';
-import { confirmMonthCloseBatch, prepareMonthCloseBatch } from './monthCloseBatch';
+import { confirmMonthCloseBatch, prepareMonthCloseBatch, readMonthCloseBatch } from './monthCloseBatch';
 import { MonthCloseBatchPanel } from './MonthCloseBatchPanel';
 
 export const dynamic = 'force-dynamic';
@@ -37,6 +37,11 @@ export default async function MonthCloseBatchPage({ searchParams }: Readonly<{
     'use server';
     return withSafeError('confirmAssignedAttendanceMonth', () => confirmMonthCloseBatch(plan, form));
   }
+  async function readback() {
+    'use server';
+    return withActionResult('readAssignedAttendanceMonth', async () => readMonthCloseBatch(plan));
+  }
+  const actionable = plan.pins.some(Boolean);
   return <MonthCloseBatchPanel key={randomUUID()} view={view} inboxHref={closeInboxPath}
-    action={plan.pins.some(Boolean) ? confirm : undefined} />;
+    action={actionable ? confirm : undefined} readbackAction={actionable ? readback : undefined} />;
 }
