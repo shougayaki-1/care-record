@@ -183,10 +183,14 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
         const labelLeak=await page.getByText('事業所：'+authorizedDecisionLabel.label,{exact:true}).count();
         console.log('Gate2 reviewer route: '+JSON.stringify({status:status===200?200:status===404?404:'other',sameRoute,notFound,protectedFields,protectedHeadings,protectedButtons,labelLeak}));
         requireCheck((status===200||status===404)&&sameRoute&&notFound&&protectedFields===0&&protectedHeadings===0&&protectedButtons===0&&labelLeak===0,'Reviewer browser route was not denied.');
+        console.log('Gate2 stage: reviewer-post-route-session');
         await currentActor(role);
+        console.log('Gate2 stage: reviewer-post-route-workspace');
         await profile();
+        console.log('Gate2 stage: reviewer-repeat-native-denial');
         const repeated=checked(await current.current.client.rpc('review_attendance_v2_setup_mode_decision',{p_org_id:org,p_decision_id:decision}),'Reviewer decision reread failed.');
         requireCheck(repeated?.status==='denied','Reviewer native denial changed.');
+        console.log('Gate2 stage: reviewer-denial-verified');
       }
       return result;
     }
@@ -194,17 +198,24 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
       requireCheck(role==='setupReg'&&uuid.test(org)&&uuid.test(decision)&&uuid.test(review),'Invalid setup action scope.');
       const actor=await contextActor(role),current=contexts.get(role);
       requireCheck(current,'Actual browser session required.');
+      console.log('Gate2 stage: registrar-fresh-review');
       const before=await readSetupDecision(role,{organizationId:org,decisionId:decision});
       requireCheck(before?.status==='ready'&&before.review?.reviewId===review&&before.review?.action==='start','Exact current native review required.');
       requireCheck(ownsListener(),'Application listener ownership changed.');
       const p=current.page;
+      console.log('Gate2 stage: registrar-route');
       await p.goto(app+'/attendance-v2/setup/control/'+decision,{waitUntil:'domcontentloaded',timeout:15_000});
       await p.getByRole('heading',{name:'初期設定だけを開始'}).waitFor({timeout:15_000});
+      console.log('Gate2 stage: registrar-form-visible');
       await p.getByLabel('現在のパスワード').fill(actor.password);
+      console.log('Gate2 stage: registrar-click-dispatch');
       await p.getByRole('button',{name:'本人確認して初期設定だけを開始'}).click();
+      console.log('Gate2 stage: registrar-click-returned');
       await p.getByText('初期設定専用の状態に変更しました。通常運用は開始していません。',{exact:true}).waitFor({timeout:20_000});
+      console.log('Gate2 stage: registrar-success-visible');
       requireCheck(ownsListener(),'Application listener ownership changed.');
       await currentActor(role);
+      console.log('Gate2 stage: registrar-session-verified');
       return {status:'started'};
     }
     return Object.freeze({refreshActor:signIn,currentActor,readSetupDecision,confirmSetupDecision,close});

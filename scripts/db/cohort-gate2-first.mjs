@@ -48,7 +48,8 @@ export async function runFirstSetupOnly({ organizationId, setupReg, setupRev, lo
       const result = await action();
       write(`${name}.verified.json`, { operation: name, status: 'verified' });
       return result;
-    } catch {
+    } catch (error) {
+      console.log('Gate2 scoped operation unverified: '+name+' class='+(error instanceof assert.AssertionError?'assertion':error?.name==='TimeoutError'?'timeout':'other'));
       poisoned = true;
       write(`${name}.unknown.json`, { operation: name, status: 'unknown-no-replay' });
       throw new Error('Gate2 HOLD: scoped operation outcome unverified; details withheld');
@@ -117,21 +118,29 @@ export async function runFirstSetupOnly({ organizationId, setupReg, setupRev, lo
   const review = uuid(ready.review.reviewId);
   const denied = await readSetupDecision('setupRev', ref);
   assert.deepEqual(denied, { status: 'denied' }); // not an authorized applying actor
+  console.log('Gate2 stage: owner-review-receipt');
   await requireTrue(`SELECT count(*)=1 FROM private.attendance_v2_setup_mode_decisions WHERE organization_id=${q(org)} AND decision_id=${q(decision)} AND review_id=${q(review)} AND expires_at>clock_timestamp()`);
+  console.log('Gate2 stage: owner-pre-grant-absence');
   const grantScope = `user_id=${q(reg.id)} AND auth_session_id='${reg.sessionId}' AND purpose='attendance_v2_setup_mode_decision' AND attendance_v2_organization_id=${q(org)} AND attendance_v2_decision_id=${q(decision)} AND attendance_v2_review_id=${q(review)} AND attendance_v2_mode_version IS NULL`;
   await requireTrue(`SELECT NOT EXISTS(SELECT 1 FROM public.reauth_grants WHERE ${grantScope})`);
+  console.log('Gate2 stage: owner-pre-dispatch-verified');
   const changed = await once('actual-app-confirm-start', [org, decision, review, reg.id, reg.sessionId, off], async () => {
     // Calls actual confirmAttendanceV2SetupModeDecision. The app owns the
     // password check, internally issues/consumes one proof and native apply.
+    console.log('Gate2 stage: owner-confirm-dispatch-reserved');
     const result = await confirmSetupDecision('setupReg', { ...ref, reviewId: review });
     // Browser form exposes the exact 'started' outcome, not the internal
     // service response or a token. Derive version from independent native
     // readback; never manufacture an action response from a visible label.
     assert.deepEqual(result, { status: 'started' });
+    console.log('Gate2 stage: owner-mode-readback');
     const next = version(await read(`SELECT state_version FROM private.attendance_v2_office_controls WHERE organization_id=${q(org)} AND mode='setup-only'`));
     assert.notEqual(next, off);
+    console.log('Gate2 stage: owner-grant-readback');
     await requireTrue(`SELECT count(*)=1 AND bool_and(used_at IS NOT NULL) FROM public.reauth_grants WHERE ${grantScope}`);
+    console.log('Gate2 stage: owner-audit-readback');
     await requireTrue(`SELECT count(*)=1 FROM private.attendance_v2_office_controls c JOIN public.audit_events a ON a.organization_id=c.organization_id WHERE c.organization_id=${q(org)} AND c.mode='setup-only' AND c.state_version=${next} AND a.action_type='attendance_v2.setup-mode.start' AND a.actor_id=${q(reg.id)} AND a.session_id='${reg.sessionId}' AND a.request_id='${decision}' AND a.outcome='success' AND a.details->>'previousModeVersion'='${off}' AND a.details->>'modeVersion'='${next}'`);
+    console.log('Gate2 stage: owner-actor-session-readback');
     assert.deepEqual(opaque(await currentActor('setupReg')), reg);
     await sessionProof(reg);
     return next;
