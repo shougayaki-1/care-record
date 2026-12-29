@@ -5,9 +5,10 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useCallback, useEffect, useState } from 'react';
+import { AppButton, PageHeader, SectionCard } from '@/components/ui';
 import {
-    Box, Typography, Paper, Table, TableBody, TableCell,
-    TableContainer, TableHead, TableRow, Button, Chip,
+    Box, Table, TableBody, TableCell,
+    TableContainer, TableHead, TableRow, Chip,
     CircularProgress, Alert
 } from '@/components/ui/mui';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -48,22 +49,22 @@ export default function SuperAdminDashboard() {
 
     return (
         <Box>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-                <Typography variant="h4" fontWeight="bold" color="text.primary">
-                    事業所管理
-                </Typography>
-                <Button variant="outlined" startIcon={<RefreshIcon />} onClick={fetchData}>
-                    更新
-                </Button>
-            </Box>
+            <PageHeader
+                title="事業所管理"
+                actions={
+                    <AppButton variant="outlined" intent="secondary" startIcon={<RefreshIcon />} onClick={fetchData} disabled={loading}>
+                        更新
+                    </AppButton>
+                }
+            />
 
             {error && <Alert severity="error" sx={{ mb: 2 }} action={needsActionRecovery(errorCause) ? <RecoveryLogoutButton /> : undefined}>{error}</Alert>}
 
             {loading ? (
                 <Box display="flex" justifyContent="center" p={5}><CircularProgress /></Box>
             ) : !error && (
-                <Paper sx={{ width: '100%', overflow: 'hidden', borderRadius: 2 }}>
-                    <TableContainer>
+                <SectionCard sx={{ minWidth: 0, p: 0 }}>
+                    <TableContainer role="region" aria-label="事業所一覧" tabIndex={0}>
                         <Table>
                             <TableHead sx={{ bgcolor: 'background.muted' }}>
                                 <TableRow>
@@ -85,7 +86,7 @@ export default function SuperAdminDashboard() {
                                 ) : !error && (
                                     orgs.map((org) => (
                                         <TableRow key={org.id} hover>
-                                            <TableCell sx={{ fontWeight: 'bold', fontSize: '1.1rem' }}>{org.name}</TableCell>
+                                            <TableCell sx={{ fontWeight: 'bold', fontSize: '1.1rem', overflowWrap: 'anywhere', minWidth: '8em' }}>{org.name}</TableCell>
                                             <TableCell>{new Date(org.createdAt).toLocaleDateString()}</TableCell>
                                             <TableCell align="center">
                                                 <Chip label={`${org.staffCount} 名`} size="small" />
@@ -105,7 +106,7 @@ export default function SuperAdminDashboard() {
                             </TableBody>
                         </Table>
                     </TableContainer>
-                </Paper>
+                </SectionCard>
             )}
         </Box>
     );
