@@ -129,8 +129,9 @@ export function ApprovalSelection({ subject, period, prompt, rows, back, backLab
                   return next;
                 })} />} />
             </> : <Typography>{!selected.has(caseId) ? '選択対象外' : sending && !stopped ? '送信待ち' : '未送信'}</Typography>}
-          {!sending && <AppButton variant="text" href={href}>
-            {editing ? '個別の審査を開く' : '現在の状態を確認'}
+          {!sending && <AppButton variant="text" href={href} sx={{ minHeight: 44 }}
+            aria-label={editing ? '個別の審査を開く' : '現在の状態を確認'}>
+            {editing ? '個別の審査' : '状態を確認'}
           </AppButton>}
         </Stack></SectionCard>;
       })}

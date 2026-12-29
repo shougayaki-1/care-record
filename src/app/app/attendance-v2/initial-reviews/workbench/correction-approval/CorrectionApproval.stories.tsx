@@ -41,30 +41,33 @@ export const Review: StoryObj<typeof meta> = {
   },
 };
 
+async function checkWidths(frame: HTMLElement) {
+  const root = frame.ownerDocument.documentElement;
+  const previous = root.style.fontSize;
+  try {
+    for (const size of ['100%', '200%']) {
+      root.style.fontSize = size;
+      for (const width of [320, 360, 390, 768, 1024, 1280]) {
+        frame.style.width = width + 'px';
+        const overflow = Array.from(frame.querySelectorAll('section, button, a, label, p, h2'))
+          .filter(element => element.scrollWidth > element.clientWidth + 1)
+          .map(element => [element.tagName, element.textContent?.slice(0, 18), element.scrollWidth, element.clientWidth]);
+        await expect(overflow, size + ' / ' + width).toEqual([]);
+      }
+    }
+  } finally {
+    root.style.fontSize = previous;
+    frame.style.width = '';
+  }
+}
+
 export const KeyboardAndWidths: StoryObj<typeof meta> = {
   render: args => <div data-testid="review-width"><CorrectionApproval {...args}
     closingHref="/app/attendance-v2/admin/closing" next="/app/attendance-v2/initial-reviews/workbench?month=2026-06"
     rows={[{ ...args.rows[0], workerLabel: 'A'.repeat(120), reason: 'B'.repeat(500) }]} /></div>,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    const root = canvasElement.ownerDocument.documentElement;
-    const frame = page.getByTestId('review-width');
-    const previous = root.style.fontSize;
-    try {
-      for (const size of ['100%', '200%']) {
-        root.style.fontSize = size;
-        for (const width of [320, 360, 390, 768, 1024, 1280]) {
-          frame.style.width = width + 'px';
-          const overflow = Array.from(frame.querySelectorAll('section, button, a, label, p, h2'))
-            .filter(element => element.scrollWidth > element.clientWidth + 1)
-            .map(element => [element.tagName, element.textContent?.slice(0, 18), element.scrollWidth, element.clientWidth]);
-          await expect(overflow, size + ' / ' + width).toEqual([]);
-        }
-      }
-    } finally {
-      root.style.fontSize = previous;
-      frame.style.width = '';
-    }
+    await checkWidths(page.getByTestId('review-width'));
     const checkbox = page.getByRole('checkbox');
     checkbox.focus();
     await userEvent.keyboard(' ');
@@ -83,6 +86,7 @@ export const KeyboardAndWidths: StoryObj<typeof meta> = {
 };
 
 export const StopOnUnknown: StoryObj<typeof meta> = {
+  render: args => <div data-testid="result-width"><CorrectionApproval {...args}/></div>,
   play: async ({ canvasElement, args }) => {
     const page = within(canvasElement);
     for (const box of page.getAllByRole('checkbox')) await userEvent.click(box);
@@ -97,5 +101,6 @@ export const StopOnUnknown: StoryObj<typeof meta> = {
     await expect(page.queryByRole('checkbox')).not.toBeInTheDocument();
     await expect(page.queryByText(/申請理由/)).not.toBeInTheDocument();
     await expect(await page.findAllByRole('link', { name: '現在の状態を確認' })).toHaveLength(3);
+    await checkWidths(page.getByTestId('result-width'));
   },
 };
