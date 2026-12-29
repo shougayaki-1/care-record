@@ -523,3 +523,66 @@ it('settles superseded and unmounted actual confirmation promises once', async()
   await act(async()=>{view.unmount();});
   expect(answers.mock.calls).toEqual([['old',false],['new',false]]);
 });
+
+// Opt-in accounting at the provider boundary. React uses virtual timers here,
+// so wall-clock durations come from the monotonic host clock.
+it.runIf(process.env.WORKSPACE_TIMING === '1')('measures synthetic workspace render and re-selection', async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const now = () => Number(process.hrtime.bigint()) / 1e6;
+  const samples = new Map<string, number[]>();
+  const calls = new Map<string, number[]>();
+  async function time(key: string, run: () => Promise<void>, warm: boolean) {
+    mocks.getSession.mockClear();
+    mocks.query.mockClear();
+    mocks.select.mockClear();
+    const start = now();
+    await run();
+    const duration = now() - start;
+    const counts = [mocks.getSession.mock.calls.length, mocks.query.mock.calls.length, mocks.select.mock.calls.length];
+    if (warm) { calls.set(key, counts); samples.set(key, []); }
+    else {
+      expect(counts).toEqual(calls.get(key));
+      samples.get(key)!.push(duration);
+    }
+  }
+  for (let i = 0; i <= 30; i++) {
+    for (const size of (i % 2 ? [3, 1, 0, -1] : [-1, 0, 1, 3])) {
+      selectionFixture();
+      if (size <= 1) {
+        mocks.query.mockImplementation(async table => ({
+          data: table === 'profiles' ? null : size === 1 ? [sourceOrg] : [], error: null,
+        }));
+      }
+      if (size < 0) mocks.getSession.mockResolvedValue({ data: { session: null }, error: null });
+      await time('initial-' + size, async () => {
+        render(<WorkspaceProvider><Status /><NotificationReceiver /></WorkspaceProvider>);
+        await act(async () => {
+          mocks.callback!('INITIAL_SESSION', size < 0 ? null : session);
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      }, i === 0);
+      if (size < 0) expect(mocks.query).not.toHaveBeenCalled();
+      else expect(screen.getByText(size === 0 ? 'no_membership' : 'ready')).toBeTruthy();
+      if (size > 0) {
+        await time('revisit-' + size, async () => {
+          await act(async () => {
+            mocks.callback!('SIGNED_IN', session);
+            await vi.advanceTimersByTimeAsync(0);
+          });
+        }, i === 0);
+        expect(screen.getByText('source')).toBeTruthy();
+      }
+      if (size === 3) {
+        await time('switch', openNotification, i === 0);
+        expect(screen.getByText('destination')).toBeTruthy();
+        expect(mocks.select).toHaveBeenCalledOnce();
+      }
+      cleanup();
+    }
+  }
+  for (const [phase, times] of samples) {
+    const sorted = [...times].sort((a,b) => a-b);
+    console.info(JSON.stringify({ phase, calls: calls.get(phase), p50: sorted[14], p95: sorted[28], times }));
+  }
+}, 30000);
