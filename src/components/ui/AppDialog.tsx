@@ -65,17 +65,7 @@ export function AppDialog({
       onClose={handleClose}
       aria-busy={loading || undefined}
       sx={[
-        resolvedFullScreen
-          ? {
-              '& .MuiDialog-paperFullScreen': {
-                borderRadius: 0,
-              },
-            }
-          : {
-              '& .MuiDialog-paper': {
-                borderRadius: { xs: 2, sm: 3 },
-              },
-            },
+        resolvedFullScreen && { '& .MuiDialog-paperFullScreen': { borderRadius: 0 } },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
       {...props}

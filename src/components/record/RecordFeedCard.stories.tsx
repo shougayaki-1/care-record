@@ -1,3 +1,4 @@
+import { designTokens } from '@/theme';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { RecordFeedCard } from './RecordFeedCard';
@@ -24,6 +25,9 @@ export const NarrowScreens: Story = {
     const container = within(canvasElement).getByTestId('feed-width');
     for (const width of [240, 320, 375, 1280]) {
       container.style.width = `${width}px`;
+      for (const card of container.querySelectorAll('[data-record-key]')) {
+        await expect(card).toHaveStyle({ borderRadius: `${designTokens.radius.card}px` });
+      }
       await expect(container.scrollWidth).toBeLessThanOrEqual(width);
     }
   },
