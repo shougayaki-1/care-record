@@ -175,7 +175,7 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
         const message=page.getByRole('heading',{name:'This page could not be found.',exact:true,level:2});
         await heading.waitFor({state:'visible',timeout:15_000}).catch(()=>{});
         await message.waitFor({state:'visible',timeout:5_000}).catch(()=>{});
-        const status=r?.status(),sameRoute=page.url()===expected;
+        const status=r?.status(),sameRoute=page.url()===expected&&r?.request().redirectedFrom()===null;
         const notFound=(await heading.isVisible())&&(await message.isVisible());
         const protectedFields=await page.locator('input[name="confirm"],input[name="password"]').count();
         const protectedHeadings=await page.getByRole('heading',{name:/^(勤怠V2の初期設定|初期設定だけを開始|初期設定を終了)$/}).count();
