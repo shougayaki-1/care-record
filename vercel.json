@@ -20,6 +20,10 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/708-v2-targeted-ci-plan-20261229": false,
+      "dots/attendance-v2-cohort-gate01-20261229": false,
+      "dots/ci-evidence-cohort-integration-20261229": false,
+      "dots/ci-offline-evidence-refresh-20261229": false,
       "dots/issue-301-money-disclosure-20261229": false,
       "dots/integrate-573-301-material-boundary-20261229": false,
       "dots/integrate-attendance-dependency-20261229": false,
@@ -129,15 +133,15 @@
       "dots/issue-302-payroll-candidate-evidence": false,
       "dots/integrate-mcp-residual-fixes-20261225": false,
       "dots/fix-mcp-record-form-uuid-case": false,
-      "dots/issue-294-own-and-confirmed-schedule": false,
+    "dots/issue-294-own-and-confirmed-schedule": false,
       "dots/payroll-individual-revoke-234": false,
-      "dots/integrate-v2-ordinary-setup-20261224": false,
-      "dots/issue-509-ordinary-identity-inbox-page": false,
-      "dots/issue-510-ordinary-setup-task-inbox": false,
-      "dots/issue-284-formal-office-source-offer": false,
-      "dots/issue-510-office-grant-prepare-ui": false,
-      "dots/issue-510-office-grant-inbox": false,
-      "dots/integrate-v2-ordinary-management-20261224": false,
+    "dots/integrate-v2-ordinary-setup-20261224": false,
+    "dots/issue-509-ordinary-identity-inbox-page": false,
+    "dots/issue-510-ordinary-setup-task-inbox": false,
+    "dots/issue-284-formal-office-source-offer": false,
+    "dots/issue-510-office-grant-prepare-ui": false,
+    "dots/issue-510-office-grant-inbox": false,
+    "dots/integrate-v2-ordinary-management-20261224": false,
       "dots/integrate-v1-workflow-four-20261224": false,
       "dots/integrate-v2-ordinary-revision-four-20261224": false,
       "dots/issue-509-normal-identity-registration": false,
@@ -432,9 +436,7 @@
       "dots/section11-wave4-visit-month-410-413": false,
       "dots/section11-wave4-visit-payroll-420-422": false,
       "dots/integrate-section11-wave1-ready-20261225": false,
-      "dots/integrate-section11-all-waves-ready-20261225": false,
-      "dots/708-v2-targeted-ci-plan-20261229": false,
-      "dots/attendance-v2-cohort-gate01-20261229": false
+      "dots/integrate-section11-all-waves-ready-20261225": false
     }
   }
 }
