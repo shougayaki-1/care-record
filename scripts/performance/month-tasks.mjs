@@ -8,6 +8,7 @@ async function measure(patterns, existing, lazy, fail) {
   const sample = () => { peak = Math.max(peak, process.memoryUsage().heapUsed); };
   const start = performance.now();
   const saved = new Set(existing);
+  const afterExisting = performance.now();
   const input = patterns.slice();
   const read = performance.now();
   function* prepare() {
@@ -44,10 +45,13 @@ async function measure(patterns, existing, lazy, fail) {
     if (batch.length === 10) await flush();
   }
   if (batch.length) await flush();
+  const beforeSummary = performance.now();
   const failed = results.filter(result => result.status === 'rejected').length;
   const done = performance.now();
   return { saved, failed, maximum, pending, heap: peak - initial,
-    read: read - start, prepare: ready - read, batches, elapsed: done - start };
+    existingRead: afterExisting - start, patternRead: read - afterExisting,
+    prepare: ready - read, dispatch: beforeSummary - ready,
+    finish: done - beforeSummary, batches, elapsed: done - start };
 }
 
 for (const n of [0, 1, 9, 10, 11, 100, 1000]) {
@@ -64,6 +68,8 @@ for (const n of [0, 1, 9, 10, 11, 100, 1000]) {
       assert.equal(result.maximum, Math.min(n, 10));
       assert.equal(result.failed, 0);
       assert.equal(result.saved.size, n);
+      assert.equal(result.batches.length, Math.ceil(n / 10));
+      assert.deepEqual([...result.saved], patterns.map(row => row.key));
       if (pair) samples[mode].push(result);
     }
     assert.deepEqual(results[1], results[0]);
@@ -73,15 +79,17 @@ for (const n of [0, 1, 9, 10, 11, 100, 1000]) {
       const partial = await measure(patterns, [patterns[0].key], mode, patterns[1].key);
       assert.equal(partial.failed, 1);
       assert.equal(partial.saved.size, n - 1);
+      assert.deepEqual([...partial.saved], patterns.filter((_, i) => i !== 1).map(row => row.key));
       const retry = await measure(patterns, partial.saved, mode);
       assert.equal(retry.saved.size, n);
+      assert.deepEqual(retry.saved, new Set(patterns.map(row => row.key)));
       assert.equal(retry.maximum, 1);
       assert.deepEqual((await measure(patterns, retry.saved, mode)).batches, []);
     }
   }
   const stats = samples.map(runs => {
     const summary = {};
-    for (const key of ['elapsed', 'heap', 'read', 'prepare', 'pending', 'maximum']) {
+    for (const key of ['elapsed', 'heap', 'existingRead', 'patternRead', 'prepare', 'dispatch', 'finish', 'pending', 'maximum']) {
       const sorted = runs.map(r => r[key]).sort((a,b) => a-b);
       summary[key] = { p50: sorted[14], p95: sorted[28], max: sorted[29] };
     }
