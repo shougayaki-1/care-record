@@ -1,7 +1,7 @@
 'use client';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { useState, useCallback, useTransition } from 'react';
+import { useEffect, useRef, useState, useCallback, useTransition } from 'react';
 import { 
   Box, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Button, Stack, Divider,
@@ -71,6 +71,7 @@ export default function StaffPage() {
   const confirm = useConfirm();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const [moving, setMoving] = useState(false);
   const [isPending, startTransition] = useTransition();
   
   
@@ -133,6 +134,17 @@ export default function StaffPage() {
   } = useFetchData(fetchStaffData, initialStaffPageData, !wsLoading && Boolean(currentOrg), undefined, currentOrg?.id);
   const needsSignIn = needsActionRecovery(loadError);
   const { staffList, accountList, positionPresets } = staffPageData;
+  const moveFocus = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (moving) return;
+    const button = moveFocus.current;
+    moveFocus.current = null;
+    if (!button?.isConnected || (document.activeElement !== document.body && document.activeElement !== button)) return;
+    const target = button.disabled
+      ? button.parentElement?.parentElement?.querySelector<HTMLButtonElement>('button[data-move]:enabled')
+      : button;
+    target?.focus();
+  }, [moving, staffList]);
 
   const handleSave = async () => {
     if (!currentOrg || !staffName.trim()) return;
@@ -210,23 +222,24 @@ export default function StaffPage() {
   const visibleStaff = showArchived ? staffList : activeStaff;
 
   // 在職スタッフの並び順を入れ替える（PDF・シフト・記録の表示順に反映される）
-  const handleMove = async (index: number, dir: -1 | 1) => {
+  const handleMove = async (index: number, dir: -1 | 1, button: HTMLButtonElement) => {
     const target = index + dir;
-    if (target < 0 || target >= activeStaff.length) return;
+    if (!currentOrg || moving || index < 0 || target < 0 || target >= activeStaff.length) return;
 
     const reordered = [...activeStaff];
     [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
 
-    // 楽観的に画面へ反映（在職分を新しい順に、退職分は末尾）
-    startTransition(() => setStaffPageData(prev => ({ ...prev, staffList: [...reordered, ...archivedStaff] })));
-
+    moveFocus.current = document.activeElement === button ? button : null;
+    setMoving(true);
     try {
-      // 連番で sort_order を書き込み、順序を確定する
-      await readActionResult(reorderStaffs(currentOrg!.id, reordered.map(s => s.id)));
-    } catch (e) {
-      console.error(e);
+      await readActionResult(reorderStaffs(currentOrg.id, reordered.map(s => s.id)));
+      setStaffPageData(prev => prev.staffList === staffList
+        ? { ...prev, staffList: [...reordered, ...archivedStaff] }
+        : prev);
+    } catch {
       showToast('並び替えの保存に失敗しました', 'error');
-      fetchData();
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -279,7 +292,7 @@ export default function StaffPage() {
                         <Box sx={{ py: 4, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} /></Box>
                     ) : visibleStaff.length === 0 ? (
                         <Box sx={{ py: 4, px: 2, textAlign: 'center', color: 'text.secondary' }}>登録がありません</Box>
-                    ) : visibleStaff.map((staff) => {
+                    ) : visibleStaff.map((staff, rowIndex) => {
                         const profileName = Array.isArray(staff.profiles) ? staff.profiles[0]?.name : staff.profiles?.name;
                         const isArchived = !!staff.archived_at;
                         const activeIndex = isArchived ? -1 : activeStaff.findIndex(s => s.id === staff.id);
@@ -310,8 +323,8 @@ export default function StaffPage() {
                                     <Stack direction="row" justifyContent="flex-end" spacing={0.5} useFlexGap flexWrap="wrap">
                                         {!isArchived && (
                                             <>
-                                                <Tooltip title="上へ"><span><IconButton size="small" disabled={activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                <Tooltip title="下へ"><span><IconButton size="small" disabled={activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} data-move="true" onClick={event => handleMove(activeIndex, -1, event.currentTarget)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} data-move="true" onClick={event => handleMove(activeIndex, 1, event.currentTarget)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                             </>
                                         )}
                                         {isArchived ? (
@@ -331,7 +344,7 @@ export default function StaffPage() {
                 </Stack>
             )}
 
-            {loadError == null && <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
+            {loadError == null && !isMobile && <TableContainer sx={{ overflowX: 'auto' }}>
                 <Table>
                     <TableHead sx={{ bgcolor: 'background.tint' }}>
                         <TableRow>
@@ -349,7 +362,7 @@ export default function StaffPage() {
                         ) : visibleStaff.length === 0 ? (
                             <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>登録がありません</TableCell></TableRow>
                         ) : (
-                            visibleStaff.map((staff) => {
+                            visibleStaff.map((staff, rowIndex) => {
                                 // プロフィール名も安全に抽出
                                 const profileName = Array.isArray(staff.profiles) ? staff.profiles[0]?.name : staff.profiles?.name;
                                 const isArchived = !!staff.archived_at;
@@ -393,8 +406,8 @@ export default function StaffPage() {
                                             <Stack direction="row" justifyContent="center" spacing={0.5}>
                                                 {!isArchived && (
                                                     <>
-                                                        <Tooltip title="上へ"><span><IconButton size="small" disabled={activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                        <Tooltip title="下へ"><span><IconButton size="small" disabled={activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} data-move="true" onClick={event => handleMove(activeIndex, -1, event.currentTarget)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} data-move="true" onClick={event => handleMove(activeIndex, 1, event.currentTarget)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                                     </>
                                                 )}
                                                 {isArchived ? (

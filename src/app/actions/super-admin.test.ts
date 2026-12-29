@@ -37,3 +37,14 @@ describe('super-admin metadata boundary', () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 });
+
+it('preserves explicit profile counts and does not turn missing counts into zero (#750)', async () => {
+  const offices = [[{ count: 2 }], [{ count: 0 }], null, [], [{ count: -1 }]];
+  mocks.order.mockResolvedValue({ data: offices.map((profiles, index) => ({
+    id: String(index), name: '合成事業所', created_at: 'date', profiles, clients: [{ count: 1 }],
+  })), error: null });
+  await expect(getAllOrganizations()).resolves.toMatchObject({
+    ok: true, data: [2, 0, null, null, null].map(staffCount => ({ staffCount })),
+  });
+  expect(mocks.from.mock.calls).toEqual([['organizations']]);
+});

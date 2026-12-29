@@ -181,7 +181,7 @@ export default function BackupPage() {
           )}
           {lastRunLoaded && (
             !lastRun ? (
-              <Alert severity="warning" sx={{ mb: 2 }}>
+              <Alert severity="warning" sx={{ mb: 2, overflowWrap: 'anywhere' }}>
                 自動バックアップの実行記録がありません。Vercelの環境変数（CRON_SECRET, GCP_PROJECT_ID, GCP_SERVICE_ACCOUNT_KEY_JSON等）とcronの実行状況を確認してください。
               </Alert>
             ) : (

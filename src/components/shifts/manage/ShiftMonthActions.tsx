@@ -1,7 +1,5 @@
 import { Box, Typography, Stack, CircularProgress } from '@/components/ui/mui';
 import { AppButton, MonthField } from '@/components/ui';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import DeleteIcon from '@mui/icons-material/Delete';
 
 type Props = {
     targetMonth: string; onMonthChange: (month: string) => void;
@@ -21,15 +19,18 @@ export function ShiftMonthActions({ targetMonth, onMonthChange, canGenerate, can
                         error={!validMonth} helperText={!validMonth ? '対象月を選択してください。' : undefined}
                         slotProps={{ inputLabel: { sx: { '&.Mui-error': { color: 'error.dark' } } } }}
                         onChange={e => onMonthChange(e.target.value)}
-                        sx={{ width: { xs: '100%', sm: 220 }, maxWidth: '100%' }} />
+                        sx={{ width: { xs: '100%', sm: '18rem' }, maxWidth: '100%' }} />
                 </Box>
-                <AppButton variant="contained" startIcon={<PlayArrowIcon />} onClick={onPreview}
-                    disabled={!canGenerate || unavailable} sx={{ minHeight: 44, boxShadow: 'none' }}>
-                    一括自動展開をプレビュー
+                {validMonth && <Typography component="span" sx={{ alignSelf: 'center' }}>
+                    {targetMonth.slice(0, 4)}年{Number(targetMonth.slice(5))}月
+                </Typography>}
+                <AppButton variant="contained" onClick={onPreview}
+                    disabled={!canGenerate || unavailable} sx={{ minHeight: 44, px: 1, boxShadow: 'none' }}>
+                    展開プレビュー
                 </AppButton>
-                <AppButton variant="outlined" intent="danger" startIcon={<DeleteIcon />} onClick={onClear}
-                    disabled={!canClear || unavailable} sx={{ minHeight: 44, ml: { sm: 'auto' } }}>
-                    一括消去の範囲を選ぶ
+                <AppButton variant="outlined" intent="danger" onClick={onClear}
+                    disabled={!canClear || unavailable} sx={{ minHeight: 44, px: 1, color: "error.dark", ml: { sm: 'auto' } }}>
+                    消去範囲を選ぶ
                 </AppButton>
             </Stack>
             {generating ? (

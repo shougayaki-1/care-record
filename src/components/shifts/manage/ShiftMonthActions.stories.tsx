@@ -5,7 +5,7 @@ import { CacheProvider } from '@emotion/react';
 import { CssBaseline, ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ShiftMonthActions } from './ShiftMonthActions';
 const meta = { title: 'Shifts/Manage/MonthActions', component: ShiftMonthActions,
   parameters: { layout: 'fullscreen' },
@@ -16,37 +16,37 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Normal: Story = { play: async ({ canvasElement, args }) => {
   const canvas = within(canvasElement);
-  await expect(canvas.getByRole('button', { name: '一括自動展開をプレビュー' })).toHaveClass('MuiButton-colorPrimary');
-  await userEvent.click(canvas.getByRole('button', { name: '一括自動展開をプレビュー' })); await expect(args.onPreview).toHaveBeenCalledOnce();
-  await userEvent.click(canvas.getByRole('button', { name: '一括消去の範囲を選ぶ' })); await expect(args.onClear).toHaveBeenCalledOnce();
+  await expect(canvas.getByRole('button', { name: '展開プレビュー' })).toHaveClass('MuiButton-colorPrimary');
+  await userEvent.click(canvas.getByRole('button', { name: '展開プレビュー' })); await expect(args.onPreview).toHaveBeenCalledOnce();
+  await userEvent.click(canvas.getByRole('button', { name: '消去範囲を選ぶ' })); await expect(args.onClear).toHaveBeenCalledOnce();
 } };
 export const Empty: Story = { args: { patternCount: 0 }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  await expect(canvas.getByRole('button', { name: '一括自動展開をプレビュー' })).toBeDisabled();
-  await expect(canvas.getByRole('button', { name: '一括消去の範囲を選ぶ' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '展開プレビュー' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '消去範囲を選ぶ' })).toBeDisabled();
 } };
 export const Processing: Story = { args: { generating: true }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await expect(canvas.getByRole('progressbar')).toBeVisible();
   await expect(canvas.getByLabelText('対象月')).toBeDisabled();
   await expect(canvas.getByRole('status')).toHaveTextContent('2026-11 の月次処理中です。');
-  await expect(canvas.getByRole('button', { name: '一括自動展開をプレビュー' })).toBeDisabled();
-  await expect(canvas.getByRole('button', { name: '一括消去の範囲を選ぶ' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '展開プレビュー' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '消去範囲を選ぶ' })).toBeDisabled();
 } };
 export const ReadOnly: Story = { args: { canGenerate: false, canClear: false }, play: Empty.play };
 
 export const MissingMonth: Story = { args: { targetMonth: '' }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await expect(canvas.getByLabelText('対象月')).toHaveAccessibleDescription('対象月を選択してください。');
-  await expect(canvas.getByRole('button', { name: '一括自動展開をプレビュー' })).toBeDisabled();
-  await expect(canvas.getByRole('button', { name: '一括消去の範囲を選ぶ' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '展開プレビュー' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '消去範囲を選ぶ' })).toBeDisabled();
 } };
 
 export const PreviewOnly: Story = { args: { canClear: false }, play: async ({ canvasElement, args }) => {
   const canvas = within(canvasElement);
-  await userEvent.click(canvas.getByRole('button', { name: '一括自動展開をプレビュー' }));
+  await userEvent.click(canvas.getByRole('button', { name: '展開プレビュー' }));
   await expect(args.onPreview).toHaveBeenCalledOnce();
-  await expect(canvas.getByRole('button', { name: '一括消去の範囲を選ぶ' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '消去範囲を選ぶ' })).toBeDisabled();
   await expect(args.onClear).not.toHaveBeenCalled();
 } };
 
@@ -55,8 +55,8 @@ export const KeyboardActions: Story = { play: async ({ canvasElement, args }) =>
   const document = canvasElement.ownerDocument;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   const month = canvas.getByLabelText('対象月');
-  const preview = canvas.getByRole('button', { name: '一括自動展開をプレビュー' });
-  const clear = canvas.getByRole('button', { name: '一括消去の範囲を選ぶ' });
+  const preview = canvas.getByRole('button', { name: '展開プレビュー' });
+  const clear = canvas.getByRole('button', { name: '消去範囲を選ぶ' });
   await userEvent.tab();
   await expect(month).toHaveFocus();
   await userEvent.tab();
@@ -86,7 +86,7 @@ function MonthActionsFrame({ width, args }: { width: number; args: ComponentProp
   </>;
 }
 
-const widths = [390, 320, 768, 1280];
+const widths = [320, 360, 390, 599, 600, 768, 900, 1280];
 export const ResponsiveActions: Story = {
   render: args => <>{widths.map(width => <MonthActionsFrame key={width} width={width} args={args} />)}</>,
   play: async ({ canvasElement }) => {
@@ -96,8 +96,16 @@ export const ResponsiveActions: Story = {
       await waitFor(() => expect(canvas().getByLabelText('対象月')).toBeVisible());
       await expect(frame.contentWindow?.innerWidth).toBe(width);
       await expect(frame.contentDocument!.documentElement.scrollWidth).toBeLessThanOrEqual(width);
-      const preview = canvas().getByRole('button', { name: '一括自動展開をプレビュー' });
-      const clear = canvas().getByRole('button', { name: '一括消去の範囲を選ぶ' });
+      const preview = canvas().getByRole('button', { name: '展開プレビュー' });
+      const clear = canvas().getByRole('button', { name: '消去範囲を選ぶ' });
+      for (const zoom of [100, 200]) {
+        const root = frame.contentDocument!.documentElement;
+        root.style.fontSize = zoom + '%';
+        await expect(root.scrollWidth).toBeLessThanOrEqual(width);
+        for (const control of [preview, clear]) {
+          await expect(control.scrollWidth).toBeLessThanOrEqual(control.clientWidth);
+        }
+      }
       await expect(preview).toBeVisible();
       await expect(clear).toBeVisible();
       if (width <= 390) {
@@ -105,5 +113,33 @@ export const ResponsiveActions: Story = {
         await expect(clear.getBoundingClientRect().top).toBeGreaterThanOrEqual(preview.getBoundingClientRect().bottom);
       }
     }
+  },
+};
+
+export const CorrectTarget: Story = {
+  render: function Render(args) {
+    const [month, setMonth] = useState('2027-01');
+    return <ShiftMonthActions {...args} targetMonth={month} onMonthChange={setMonth} />;
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByLabelText('対象月');
+    const preview = canvas.getByRole('button', { name: '展開プレビュー' });
+    const clear = canvas.getByRole('button', { name: '消去範囲を選ぶ' });
+    await expect(canvas.getByText('2027年1月')).toBeVisible();
+    await fireEvent.change(input, { target: { value: '' } });
+    await expect(input).toHaveAccessibleDescription('対象月を選択してください。');
+    await expect(preview).toBeDisabled();
+    await expect(clear).toBeDisabled();
+    await fireEvent.change(input, { target: { value: '2027-02' } });
+    await expect(canvas.getByText('2027年2月')).toBeVisible();
+    await expect(clear).toBeEnabled();
+    input.focus();
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(preview).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onPreview).toHaveBeenCalledOnce();
+    await expect(args.onClear).not.toHaveBeenCalled();
   },
 };

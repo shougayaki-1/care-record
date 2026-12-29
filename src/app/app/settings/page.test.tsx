@@ -127,3 +127,15 @@ it.each([
     fireEvent.click(button);
     expect(state.router.replace).toHaveBeenCalledExactlyOnceWith(destination);
 });
+
+it('mounts integration settings without duplicate sibling keys', async () => {
+    state.params = new URLSearchParams('tab=google');
+    const error = vi.spyOn(console, 'error');
+    try {
+        await act(async () => { render(<SettingsPage />); });
+        expect(screen.getByText(/外部AIサービスの選定/)).toBeTruthy();
+        expect(error.mock.calls.some(call => call.join(' ').includes('same key'))).toBe(false);
+    } finally {
+        error.mockRestore();
+    }
+});

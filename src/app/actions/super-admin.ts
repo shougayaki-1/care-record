@@ -14,7 +14,7 @@ const supabaseAdmin = serviceRoleForPlatformMetadata();
 export async function getAllOrganizations() {
   return withActionResult('getAllOrganizations', async () => {
       await assertSuperAdmin();
-      // 事業所情報と、それに紐づくスタッフ数、利用者数を取得
+      // profiles は最終選択事業所に紐づく件数。職員名簿・所属人数とは異なる。
       const { data: orgs, error } = await supabaseAdmin
           .from('organizations')
           .select(`
@@ -34,14 +34,19 @@ export async function getAllOrganizations() {
           id: string;
           name: string;
           created_at: string;
-          profiles: { count: number } | null;
+          profiles: { count: number } | { count: number }[] | null;
           clients: { count: number }[];
       };
+      function profileCount(profiles: OrgRow['profiles']) {
+          const aggregate = Array.isArray(profiles) ? (profiles.length === 1 ? profiles[0] : null) : profiles;
+          const count = aggregate?.count;
+          return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null;
+      }
       return ((orgs ?? []) as unknown as OrgRow[]).map((org) => ({
           id: org.id,
           name: org.name,
           createdAt: org.created_at,
-          staffCount: org.profiles?.count || 0,
+          staffCount: profileCount(org.profiles),
           clientCount: org.clients[0]?.count || 0,
       }));
   });

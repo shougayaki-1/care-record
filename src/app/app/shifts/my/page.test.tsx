@@ -105,3 +105,41 @@ it('ignores the previous organization while the new month request is still pendi
   await act(async () => newOrg.resolve({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '最新失敗' } }));
   expect(screen.getByRole('alert').textContent).toBe('最新失敗');
 });
+// #757 characterization only. Do not lock the observed device-time discrepancy into CI.
+it.runIf(process.env.SHIFT_MONTH_PROBE === '1').each(['2026-12-31T15:15Z', '2027-01-15T03:00Z'])(
+  'measures the personal shift month at %s', async now => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(now));
+      const shifts = [
+        ['ends', '2026-12-31T14:00Z', '2026-12-31T15:00Z'],
+        ['overlap', '2026-12-31T14:30Z', '2026-12-31T15:30Z'],
+        ['early', '2026-12-31T15:10Z', '2026-12-31T16:10Z'],
+        ['next', '2027-01-31T15:00Z', '2027-01-31T16:00Z'],
+      ].map(([id, start_at, end_at]) => ({ id, start_at, end_at, clients: { name: id }, shift_staffs: [] }));
+      // getMyShiftsWithStatus: strict overlap, including a true crossing in both months.
+      mocks.load.mockImplementation(async (_, start: string, end: string) => ({
+        ok: true, data: shifts.filter(s => Date.parse(s.start_at) < Date.parse(end) && Date.parse(s.end_at) > Date.parse(start)),
+      }));
+      render(<MyShiftsPage />);
+      const initial = screen.getByText(/^202[67]年\d+月$/).textContent;
+      const move = async (direction: 'Left' | 'Right') => {
+        const count = mocks.load.mock.calls.length;
+        fireEvent.click(screen.getByTestId(`Chevron${direction}Icon`).closest('button')!);
+        await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(count + 1));
+      };
+      await waitFor(() => expect(mocks.load).toHaveBeenCalledOnce());
+      if (initial === '2027年1月') await move('Left');
+      for (const month of ['2026年12月', '2027年1月', '2027年2月']) {
+        if (month !== '2026年12月') await move('Right');
+        expect(screen.getByText(month)).toBeTruthy();
+        await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+        const rows = shifts.flatMap(({ id }) => screen.queryAllByText(id + ' 様').map(el => el.parentElement?.textContent));
+        expect(new Set(rows).size).toBe(rows.length);
+        console.info(JSON.stringify({ now, initial, month, range: mocks.load.mock.calls.at(-1)?.slice(1), rows }));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

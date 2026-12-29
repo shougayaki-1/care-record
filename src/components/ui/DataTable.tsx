@@ -1,7 +1,6 @@
 import {
   CircularProgress,
   Box,
-  Divider,
   Stack,
   Table,
   TableBody,
@@ -59,16 +58,15 @@ export function DataTable<T>({
   if (mobileCardRender && isMobile) {
     return (
       <Box
-        role="list"
-        aria-label="データ一覧"
         sx={[
           { borderTop: 1, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' },
           ...(Array.isArray(sx) ? sx : [sx]),
         ]}
       >
-        {loading && <Box role="status" aria-label="読み込み中" sx={{ display: 'grid', placeItems: 'center', py: 6 }}><CircularProgress size={28} /></Box>}
+        {loading && <Box role="status" aria-label="読み込み中" sx={{ display: 'grid', placeItems: 'center', py: 6 }}><CircularProgress size={28} aria-label="データを読み込み中" /></Box>}
         {!loading && rows.length > 0 && (
-          <Stack divider={<Divider />}>
+          <Stack role="list" aria-label="データ一覧"
+            sx={{ '& > * + *': { borderTop: 1, borderColor: 'divider' } }}>
             {rows.map((row) => (
               <Box key={getRowKey(row)} role="listitem" onClick={() => onRowClick?.(row)} sx={{ cursor: onRowClick ? 'pointer' : undefined, py: 1.5 }}>
                 {mobileCardRender(row)}
@@ -100,7 +98,7 @@ export function DataTable<T>({
       <Table sx={{ minWidth }}>
         <TableHead><TableRow>{columns.map((column) => <TableCell key={column.key} align={column.align}>{column.header}</TableCell>)}</TableRow></TableHead>
         <TableBody>
-          {loading && <TableRow><TableCell colSpan={columns.length}><Box role="status" aria-label="読み込み中" sx={{ display: 'grid', placeItems: 'center', py: 6 }}><CircularProgress size={28} /></Box></TableCell></TableRow>}
+          {loading && <TableRow><TableCell colSpan={columns.length}><Box role="status" aria-label="読み込み中" sx={{ display: 'grid', placeItems: 'center', py: 6 }}><CircularProgress size={28} aria-label="データを読み込み中" /></Box></TableCell></TableRow>}
           {!loading && rows.map((row) => <TableRow hover key={getRowKey(row)} onClick={() => onRowClick?.(row)} tabIndex={onRowClick ? 0 : undefined} sx={{ cursor: onRowClick ? 'pointer' : undefined, ...getRowSx?.(row) }}>{columns.map((column) => <TableCell key={column.key} align={column.align}>{column.render(row)}</TableCell>)}</TableRow>)}
           {!loading && rows.length === 0 && <TableRow><TableCell colSpan={columns.length}><EmptyState title={emptyTitle} description={emptyDescription} /></TableCell></TableRow>}
         </TableBody>

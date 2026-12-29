@@ -640,6 +640,20 @@ describe('useRecordForm', () => {
     expect(saveReport).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 7 }));
   });
 
+  it.runIf(process.env.SHIFT_MONTH_PROBE === '1')('measures the personal shift month in the new record form', async () => {
+    testState.search = 'shiftId=early&draftKey=test-draft';
+    testState.tableResults.set('shifts', Promise.resolve({ data: {
+      client_id: 'client-1', start_at: '2026-12-31T15:10:00Z', end_at: '2026-12-31T16:10:00Z',
+      shift_staffs: [], shift_segments: [],
+    }, error: null }));
+    const { result } = renderHook(() => useRecordForm());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.loadError).toBeFalsy();
+    expect(result.current.startDateTime).toBeTruthy();
+    console.info(JSON.stringify({ startDateTime: result.current.startDateTime, endDateTime: result.current.endDateTime }));
+    expect(saveReport).not.toHaveBeenCalled();
+  });
+
   it('requires choosing a segment when a new shift has several segments', async () => {
     testState.search = 'shiftId=shift-1&draftKey=test-draft';
     testState.tableResults.set('shifts', Promise.resolve({ data: {

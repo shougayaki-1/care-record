@@ -2,7 +2,7 @@ import { readActionResult } from '@/utils/actionResult';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssignedClose } from '../closeInbox';
-import { prepareMonthCloseBatch, confirmMonthCloseBatch } from './monthCloseBatch';
+import { prepareMonthCloseBatch, confirmMonthCloseBatch, readMonthCloseBatch } from './monthCloseBatch';
 import Page from './page';
 
 const m = vi.hoisted(() => ({ workspace: vi.fn(), rpc: vi.fn(), proof: vi.fn(), seal: vi.fn() }));
@@ -411,3 +411,36 @@ describe('read-only recovery of interrupted initial closes', () => {
     expect(m.rpc).not.toHaveBeenCalled();
   });
 });
+
+// Opt-in, mock-only timings. No credentials, ticket identifiers or form data in output.
+it.runIf(process.env.CLOSE_TIMING === '1').each(['normal', 'conflict', 'interruption'])(
+  'times the 30-ticket fixture (%s)', async scenario => {
+    provision(30, 4);
+    const samples: Record<string, number[]> = { preview: [], proof: [], seal: [], submit: [], readback: [] };
+    async function measure<T>(phase: string, run: () => Promise<T>) {
+      const start = performance.now();
+      try { return await run(); }
+      finally { samples[phase].push(performance.now() - start); }
+    }
+    const proof = m.proof.getMockImplementation()!;
+    const seal = m.seal.getMockImplementation()!;
+    m.proof.mockImplementation((...args) => measure('proof', async () => {
+      if (scenario === 'interruption' && m.proof.mock.calls.length === 2) throw new Error('interrupted');
+      return proof(...args);
+    }));
+    m.seal.mockImplementation((...args) => measure('seal', async () =>
+      scenario === 'conflict' && m.seal.mock.calls.length === 2 ? false : seal(...args)));
+    const { plan } = await measure('preview', prepare);
+    const receipt = await measure('submit', () => confirmMonthCloseBatch(plan, form()));
+    const calls = m.seal.mock.calls.length;
+    const back = await measure('readback', () => readMonthCloseBatch(plan));
+    const expected = scenario === 'normal' ? 26 : scenario === 'conflict' ? 25 : 1;
+    expect(receipt.rows.filter(row => row === 'confirmed')).toHaveLength(expected);
+    expect(receipt.rows.filter(row => row === 'excluded')).toHaveLength(4);
+    expect(back?.rows.filter(row => row === 'finalized')).toHaveLength(expected);
+    expect(calls).toBe(scenario === 'interruption' ? 1 : 26);
+    expect(m.seal).toHaveBeenCalledTimes(calls);
+    expect(new Set(m.seal.mock.calls.map(([args]) => args.p_case_id)).size).toBe(calls);
+    console.info(JSON.stringify({ scenario, samples, response: receipt.rows, current: back?.rows }));
+  },
+);

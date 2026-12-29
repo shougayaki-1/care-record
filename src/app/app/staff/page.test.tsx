@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import userEvent from "@testing-library/user-event";
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
@@ -8,7 +9,7 @@ const state = vi.hoisted(() => ({
   organization: { id: 'synthetic-organization' },
   mobile: false,
   toast: vi.fn(), confirm: vi.fn(), read: vi.fn(), presets: vi.fn(),
-  save: vi.fn(), archive: vi.fn(), remove: vi.fn(),
+  move: vi.fn(), save: vi.fn(), archive: vi.fn(), remove: vi.fn(),
 }));
 vi.mock('@mui/material/useMediaQuery', () => ({ default: () => state.mobile }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.organization, loading: false }) }));
@@ -17,6 +18,7 @@ vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.conf
 vi.mock('@/app/actions/staffs', () => ({
   getStaffPositionPresets: state.presets,
   saveStaff: state.save,
+  reorderStaffs: state.move,
   setStaffArchived: state.archive,
   softDeleteStaff: state.remove,
 }));
@@ -120,4 +122,40 @@ it.each(['read failure', 'read success'])('does not show a former organization�
     ['staffs', 'synthetic-next-organization'],
   ]);
   expect(state.presets).toHaveBeenCalledWith('synthetic-next-organization');
+});
+
+it.each([true, false])('names each staff move and locks the order until saved (mobile=%s)', async mobile => {
+  state.mobile = mobile;
+  const user = userEvent.setup();
+  const rows = ['甲', '甲', '乙'].map((name, id) => ({ id: String(id), name, archived_at: null, positions: [] }));
+  state.read.mockResolvedValueOnce({ data: rows, error: null });
+  let finish!: (result: unknown) => void;
+  state.move.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(view());
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  await screen.findByRole('button', { name: '甲（1行目）を上へ' });
+  expect(button('甲（1行目）を上へ').disabled).toBe(true);
+  expect(button('乙（3行目）を下へ').disabled).toBe(true);
+  button('甲（2行目）を下へ').focus();
+  await user.keyboard('{Enter}');
+  expect(button('甲（1行目）を下へ').disabled).toBe(true);
+  expect(state.move).toHaveBeenCalledExactlyOnceWith(state.organization.id, ['0', '2', '1']);
+  await act(async () => finish({ ok: true, data: {} }));
+  expect(document.activeElement).toBe(button('甲（3行目）を上へ'));
+  state.move.mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION_ERROR', message: '失敗' } });
+  button('乙（2行目）を上へ').focus();
+  await user.keyboard(' ');
+  await waitFor(() => expect(state.toast).toHaveBeenCalledWith('並び替えの保存に失敗しました', 'error'));
+  expect(document.activeElement).toBe(button('乙（2行目）を上へ'));
+  expect(state.move).toHaveBeenCalledTimes(2);
+  expect(button('乙（2行目）を上へ').disabled).toBe(false);
+});
+
+it.each([true, false])('disables both moves for one row (mobile=%s)', async mobile => {
+  state.mobile = mobile;
+  state.read.mockResolvedValueOnce({ data: [{ id: '1', name: '甲', positions: [] }], error: null });
+  render(view());
+  const moves = await screen.findAllByRole('button', { name: /甲（1行目）を[上下]へ/ });
+  expect(moves).toHaveLength(2);
+  expect(moves.every(button => button.hasAttribute('disabled'))).toBe(true);
 });
