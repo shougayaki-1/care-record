@@ -280,7 +280,7 @@ export default function StaffPage() {
                         <Box sx={{ py: 4, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} /></Box>
                     ) : visibleStaff.length === 0 ? (
                         <Box sx={{ py: 4, px: 2, textAlign: 'center', color: 'text.secondary' }}>登録がありません</Box>
-                    ) : visibleStaff.map((staff) => {
+                    ) : visibleStaff.map((staff, rowIndex) => {
                         const profileName = Array.isArray(staff.profiles) ? staff.profiles[0]?.name : staff.profiles?.name;
                         const isArchived = !!staff.archived_at;
                         const activeIndex = isArchived ? -1 : activeStaff.findIndex(s => s.id === staff.id);
@@ -311,8 +311,8 @@ export default function StaffPage() {
                                     <Stack direction="row" justifyContent="flex-end" spacing={0.5} useFlexGap flexWrap="wrap">
                                         {!isArchived && (
                                             <>
-                                                <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                             </>
                                         )}
                                         {isArchived ? (
@@ -350,7 +350,7 @@ export default function StaffPage() {
                         ) : visibleStaff.length === 0 ? (
                             <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>登録がありません</TableCell></TableRow>
                         ) : (
-                            visibleStaff.map((staff) => {
+                            visibleStaff.map((staff, rowIndex) => {
                                 // プロフィール名も安全に抽出
                                 const profileName = Array.isArray(staff.profiles) ? staff.profiles[0]?.name : staff.profiles?.name;
                                 const isArchived = !!staff.archived_at;
@@ -394,8 +394,8 @@ export default function StaffPage() {
                                             <Stack direction="row" justifyContent="center" spacing={0.5}>
                                                 {!isArchived && (
                                                     <>
-                                                        <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
-                                                        <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${activeIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="上へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を上へ`} disabled={moving || activeIndex <= 0} onClick={() => handleMove(activeIndex, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton></span></Tooltip>
+                                                        <Tooltip title="下へ"><span><IconButton size="small" aria-label={`${staff.name}（${rowIndex + 1}行目）を下へ`} disabled={moving || activeIndex < 0 || activeIndex >= activeStaff.length - 1} onClick={() => handleMove(activeIndex, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton></span></Tooltip>
                                                     </>
                                                 )}
                                                 {isArchived ? (
