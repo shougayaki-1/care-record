@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { Suspense } from 'react';
+import { checkProposalReview } from '@/test/proposalReview';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -11,15 +13,22 @@ const staffId = 'abc00000-0000-4000-8000-000000000002';
 const roleId = 'abc00000-0000-4000-8000-000000000003';
 const serviceId = 'abc00000-0000-4000-8000-000000000004';
 const pending = {
-  status: 'confirmation_required', expires_at: '2026-11-01T05:00:00Z',
-  before: { title: '元のシフト名', start_at: '2026-11-01T00:00:00Z', end_at: '2026-11-01T01:00:00Z', staffs: [{ staff_id: staffId }],
+  status: 'confirmation_required', proposal_id: 'proposal', expires_at: '2026-11-01T05:00:00Z',
+  before: { id: 'shift', title: '元のシフト名', start_at: '2026-11-01T00:00:00Z', end_at: '2026-11-01T01:00:00Z', staffs: [{ staff_id: staffId }],
     segments: [{ id: 'segment', start_at: '2026-11-01T00:00:00Z', end_at: '2026-11-01T01:00:00Z', service_type_id: serviceId, source_pattern_segment_id: 'pattern', staffs: [{ staff_id: staffId, staff_role_id: roleId }] }] },
   proposal: { start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', segments: [{ start_at: '2026-11-01T02:00:00Z', end_at: '2026-11-01T03:00:00Z', service_type_id: serviceId.toUpperCase(), staffs: [{ staff_id: staffId.toUpperCase(), staff_role_id: roleId.toUpperCase() }] }] },
-  references: { organization: { name: '事業所 A' }, client: { name: '利用者 A' }, staffs: [{ id: staffId, name: '担当 A' }], staff_roles: [{ id: roleId, name: '役割 A' }], service_types: [{ id: serviceId, name: 'サービス A' }] },
+  references: { organization: { id: 'org', name: '事業所 A' }, client: { name: '利用者 A' }, staffs: [{ id: staffId, name: '担当 A' }], staff_roles: [{ id: roleId, name: '役割 A' }], service_types: [{ id: serviceId, name: 'サービス A' }] },
 };
 async function renderPage() { await act(async () => { render(<Suspense fallback={<div>読込中</div>}><McpShiftUpdatePage params={Promise.resolve({ id: 'proposal' })} /></Suspense>); }); }
 beforeEach(() => vi.clearAllMocks());
-afterEach(cleanup);
+const workspace = vi.hoisted(() => ({ currentOrg: { id: 'org' }, userId: 'user' }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => workspace }));
+afterEach(() => {
+  cleanup();
+  invalidateWorkspaceSession();
+  workspace.userId = 'user';
+  workspace.currentOrg.id = 'org';
+});
 
 it('shows both fixed schedules, identities, roles, and the pattern effect', async () => {
   mocks.review.mockResolvedValue({ ok: true, data: pending });
@@ -48,7 +57,7 @@ it.each([
 });
 
 it('clears the previous proposal when navigating to another ID', async () => {
-  mocks.review.mockResolvedValueOnce({ ok: true, data: pending }).mockReturnValueOnce(new Promise(() => {}));
+  mocks.review.mockResolvedValueOnce({ ok: true, data: { ...pending, proposal_id: 'first' } }).mockReturnValueOnce(new Promise(() => {}));
   let rerender!: ReturnType<typeof render>['rerender'];
   await act(async () => {
     ({ rerender } = render(<Suspense fallback={<div>読込中</div>}><McpShiftUpdatePage params={Promise.resolve({ id: 'first' })} /></Suspense>));
@@ -83,4 +92,16 @@ it('blocks confirmation when two references represent the same UUID', async () =
   await renderPage();
   expect(await screen.findByText(/対象の名前を確認できないため/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'この内容でシフトを変更' })).toBeNull();
+});
+
+checkProposalReview({
+  renderProposal: () => <Suspense fallback="読込中"><McpShiftUpdatePage params={Promise.resolve({ id: 'proposal' })} /></Suspense>,
+  write: mocks.confirm,
+  read: mocks.review,
+  original: pending,
+  action: /シフトを変更/,
+  workspace,
+  changed: { ...pending, before: { ...pending.before, id: 'other' } },
+  completed: { status: 'updated', shift_id: 'shift', google_sync_status: 'pending_upsert' },
+  label: /変更済み/,
 });
