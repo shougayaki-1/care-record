@@ -1,8 +1,9 @@
 'use client';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useState, useCallback } from 'react';
-import { Box, IconButton, Stack, Tooltip } from '@/components/ui/mui';
+import { useState } from 'react';
+import { useFetchData } from '@/hooks/useFetchData';
+import { Alert, Box, IconButton, Stack, Tooltip } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -27,14 +28,17 @@ type Client = {
 };
 
 export default function ClientsPage() {
+  const { currentOrg, userId, loading: wsLoading } = useWorkspace();
+  if (wsLoading || !currentOrg) return <TablePageSkeleton />;
+  return <ClientList key={`${userId}:${currentOrg.id}`} organizationId={currentOrg.id} />;
+}
+
+function ClientList({ organizationId }: { organizationId: string }) {
   const router = useRouter();
-  const { currentOrg, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
   const confirm = useConfirm();
   
-  const [clients, setClients] = useState<Client[]>([]);
   const [showArchived, setShowArchived] = useState(false);
-  const [loading, setLoading] = useState(true);
   
   const [openAdd, setOpenAdd] = useState(false);
   const [newName, setNewName] = useState('');
@@ -45,13 +49,12 @@ export default function ClientsPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchClients = useCallback(async () => {
-    if (!currentOrg) return;
-    try {
+  const { data: clients, setData: setClients, error, loading, refetch } = useFetchData<Client[] | null>(
+    async () => {
       let query = supabase
         .from('clients')
         .select('id, name, created_at, archived_at, assignments(staff_id)')
-        .eq('organization_id', currentOrg.id)
+        .eq('organization_id', organizationId)
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
       
@@ -62,29 +65,20 @@ export default function ClientsPage() {
       
       const { data, error } = await query;
       if (error) throw error;
-      setClients((data ?? []).map((client) => ({
+      return (data ?? []).map((client) => ({
         ...client,
         assignments: client.assignments.filter((assignment) => assignment.staff_id !== null) as { staff_id: string }[],
-      })));
-    } catch (error) { 
-        console.error(error); 
-    } finally { 
-        setLoading(false); 
-    }
-  }, [currentOrg, showArchived]);
-
-  useEffect(() => {
-    if (!wsLoading && currentOrg) {
-      queueMicrotask(() => void fetchClients());
-    }
-  }, [wsLoading, currentOrg, fetchClients]);
+      }));
+    }, null, true, undefined, String(showArchived),
+  );
 
   const handleAddClient = async () => {
-    if (!newName.trim() || !currentOrg) return;
+    if (!newName.trim() || !clients) return;
     setIsSubmitting(true);
     try {
-      const data = await readActionResult(createClient(currentOrg.id, newName));
-      setClients([{ ...data, assignments: [] }, ...clients]);
+      const data = await readActionResult(createClient(organizationId, newName));
+      setClients(current => current && !current.some(client => client.id === data.id)
+        ? [{ ...data, assignments: [] }, ...current] : current);
       setOpenAdd(false);
       setNewName('');
       showToast('登録しました');
@@ -100,11 +94,11 @@ export default function ClientsPage() {
   const handleOpenEdit = (client: Client) => { setEditId(client.id); setEditName(client.name); setOpenEdit(true); };
 
   const handleUpdateClient = async () => {
-      if (!editName.trim()) return;
+      if (!editName.trim() || !clients) return;
       setIsSubmitting(true);
       try {
-          const result = await readActionResult(updateClientName(currentOrg!.id, editId, editName));
-          setClients(clients.map(c => c.id === editId ? { ...c, name: result.name } : c));
+          const result = await readActionResult(updateClientName(organizationId, editId, editName));
+          setClients(current => current?.map(c => c.id === editId ? { ...c, name: result.name } : c) ?? null);
           setOpenEdit(false);
           showToast('更新しました');
       } catch (error) { 
@@ -117,10 +111,10 @@ export default function ClientsPage() {
 
   const handleArchive = async (id: string, isArchive: boolean) => {
       try {
-          await readActionResult(setClientArchived(currentOrg!.id, id, isArchive));
+          await readActionResult(setClientArchived(organizationId, id, isArchive));
           
           showToast(isArchive ? 'アーカイブしました' : '復元しました');
-          fetchClients();
+          void refetch();
       } catch(e) { 
           console.error(e);
           showToast(getActionErrorMessage(e, 'エラーが発生しました'), 'error');
@@ -130,9 +124,9 @@ export default function ClientsPage() {
   const handleDelete = async (id: string) => {
       if(!(await confirm({ title: '利用者の削除', message: 'この利用者を削除状態にしますか？\n介護記録は保持期間中そのまま保存され、通常画面には表示されなくなります。', confirmText: '削除する', confirmColor: 'error' }))) return;
       try {
-          await readActionResult(softDeleteClient(currentOrg!.id, id, '利用者管理画面から削除'));
+          await readActionResult(softDeleteClient(organizationId, id, '利用者管理画面から削除'));
           showToast('削除状態にしました');
-          fetchClients();
+          void refetch();
       } catch(e) { 
           console.error(e);
           showToast(getActionErrorMessage(e, '削除できませんでした。権限などを確認してください。'), 'error');
@@ -141,17 +135,30 @@ export default function ClientsPage() {
 
   const handleGoSettings = (id: string) => { router.push(`/app/clients/${id}`); };
 
-  if (loading || wsLoading) return <TablePageSkeleton />;
-
   return (
     <PageLayout>
       <PageBody>
         <PageHeader
           title={<Stack direction="row" alignItems="center" gap={1}><PeopleIcon color="action" />利用者管理</Stack>}
-          actions={<><SwitchField checked={showArchived} onChange={e => setShowArchived(e.target.checked)} label="アーカイブを表示" /><AppButton startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>新規登録</AppButton></>}
+          actions={<>
+            <SwitchField checked={showArchived} onChange={e => {
+              setClients(null);
+              setShowArchived(e.target.checked);
+            }} label="アーカイブを表示" />
+            <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>
+              新規登録
+            </AppButton>
+          </>}
         />
 
-        <DataTable
+        {error != null ? (
+          <Stack spacing={2} alignItems="flex-start">
+            <Alert severity="error">利用者一覧の取得に失敗しました。</Alert>
+            <AppButton intent="secondary" onClick={() => void refetch()}>再試行</AppButton>
+          </Stack>
+        ) : loading || !clients ? (
+          <Box role="status">利用者一覧を読み込み中です。</Box>
+        ) : <DataTable
           rows={clients}
           getRowKey={(client) => client.id}
           getRowSx={(client) => ({ opacity: client.archived_at ? 0.6 : 1, bgcolor: client.archived_at ? 'background.subtle' : 'inherit' })}
@@ -221,7 +228,7 @@ export default function ClientsPage() {
                         </Stack>
             )},
           ]}
-        />
+        />}
       </PageBody>
 
       <AppDialog open={openAdd} onClose={() => setOpenAdd(false)} title="利用者の追加" actions={<><AppButton variant="text" intent="secondary" onClick={() => setOpenAdd(false)}>キャンセル</AppButton><AppButton loading={isSubmitting} onClick={handleAddClient}>登録</AppButton></>}>
