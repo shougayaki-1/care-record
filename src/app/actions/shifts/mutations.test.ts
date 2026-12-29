@@ -44,7 +44,7 @@ vi.mock('./googleSyncInternal', () => ({
   trySyncSilently: mocks.sync, processShiftsSequential: mocks.process,
 }));
 
-import { deleteShift as deleteShiftResult, deleteShiftsBatch as deleteShiftsBatchResult, deleteShiftsDbOnly as deleteShiftsDbOnlyResult, toggleCancelShift as toggleCancelShiftResult, updateShift as updateShiftResult, updateShiftTimeOnly as updateShiftTimeOnlyResult } from './crud';
+import { createShift, deleteShift as deleteShiftResult, deleteShiftsBatch as deleteShiftsBatchResult, deleteShiftsDbOnly as deleteShiftsDbOnlyResult, toggleCancelShift as toggleCancelShiftResult, updateShift as updateShiftResult, updateShiftTimeOnly as updateShiftTimeOnlyResult } from './crud';
 import { softDeleteShiftIds, updateShiftInternal } from './internal';
 
 const existing = { organization_id: 'org-1' };
@@ -280,3 +280,45 @@ function deleteShiftsDbOnly(...args: Parameters<typeof deleteShiftsDbOnlyResult>
 function toggleCancelShift(...args: Parameters<typeof toggleCancelShiftResult>) { return readActionResult(toggleCancelShiftResult(...args)); }
 function updateShift(...args: Parameters<typeof updateShiftResult>) { return readActionResult(updateShiftResult(...args)); }
 function updateShiftTimeOnly(...args: Parameters<typeof updateShiftTimeOnlyResult>) { return readActionResult(updateShiftTimeOnlyResult(...args)); }
+
+it.runIf(process.env.SYNC_TIMING === '1')('separates synthetic create, audit and queued sync from delivery loss', async () => {
+  const payload = { organizationId: 'org-1', clientId: 'client', title: '合成予定',
+    startAt: '2026-12-01T01:00:00Z', endAt: '2026-12-01T02:00:00Z' };
+  const phases = ['success', 'queued', 'unknown'] as const;
+  for (const phase of phases) {
+    const times: number[] = [];
+    const syncTimes: number[] = [];
+    for (let i = 0; i <= 30; i++) {
+      vi.clearAllMocks();
+      let remaining = 0;
+      let syncMs = 0;
+      mocks.rpc.mockImplementation(async () => {
+        remaining++;
+        return { data: 'shift-1', error: null };
+      });
+      mocks.sync.mockImplementation(async () => {
+        const start = performance.now();
+        await Promise.resolve();
+        remaining--;
+        syncMs = performance.now() - start;
+      });
+      const start = performance.now();
+      const response = await createShift(payload, phase === 'success' ? true : 'skip');
+      const elapsed = performance.now() - start;
+      // Simulate losing the response after the server has already returned.
+      const delivered = phase === 'unknown' ? undefined : response;
+      expect(response.ok).toBe(true);
+      expect(delivered?.ok).toBe(phase === 'unknown' ? undefined : true);
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'shift.create', resourceId: 'shift-1' }));
+      expect(mocks.sync).toHaveBeenCalledTimes(phase === 'success' ? 1 : 0);
+      expect(remaining).toBe(phase === 'success' ? 0 : 1);
+      if (i) { times.push(elapsed - syncMs); syncTimes.push(syncMs); }
+    }
+    const summary = (values: number[]) => {
+      values.sort((a, b) => a - b);
+      return [values[14], values[28]];
+    };
+    console.info(JSON.stringify({ phase, createAndAudit: summary(times), sync: summary(syncTimes) }));
+  }
+});

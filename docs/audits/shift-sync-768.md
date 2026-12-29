@@ -20,3 +20,17 @@
 `node scripts/performance/repair-lookup.mjs`。既存のシフトID索引とは別の[保存イベントID検索](../../src/app/actions/shifts/googleSync.ts)のみを模擬。各行1検索、逆順で重複・欠落を含む。少数でp95が増え、実修復全体への影響は不明。
 
 `npm run test:unit -- googleRepair.test.ts syncResults.test.ts src/app/actions/shifts/mutations.test.ts` の既存3ファイル81件を別検証。保存応答不明、同期保留、途中失敗を含む全経路の区間時間と候補の監査・残件・再送なしの同等性は未確定。実連携・製品変更なし。
+
+## 追加照合（#728後の基点 9e893682）
+
+`SYNC_TIMING=1 npm run test:unit -- src/app/actions/shifts/mutations.test.ts syncResults.test.ts calendarSyncRunner.test.ts googleRepair.test.ts --silent=false --reporter=verbose`。4ファイル93件成功。実Actionに作成、監査、同期のモックを渡した。保存の3条件は候補比較とは別に各1回のウォームアップ後30回。各試行で作成1、作成監査1、追加作成0。通信と150ms待機は含まない。
+
+| 条件 | 保存・監査など p50 / p95 ms | 模擬同期 p50 / p95 ms | 同期残 |
+|---|---|---|---|
+| 同期待機 | 0.004668 / 0.012666 | 0.000167 / 0.000417 | 0 |
+| 同期保留 | 0.002667 / 0.006542 | 呼出なし | 1 |
+| 同期保留後に応答を破棄 | 0.002709 / 0.005209 | 呼出なし | 1 |
+
+最後はサーバー成功後の応答を受け取らない条件のみ。実通信の途絶時や利用者側の復帰を保証しない。保存側はAction全体から模擬同期内の経過を引いた値。
+
+途中失敗も別に確認した。合成10件の2件目が失敗した最初のActionの終了時点で比較を打ち切った。1件単位では処理2・成功1・残9・同期監査2。10件単位では処理10・成功9・残1・同期監査1。失敗各1、各IDの呼出は最大1。**停止位置・監査単位が一致しないため10件案は不採用**。追加送信は行っていない。検索索引と処理単位は独立に判断し、製品は現行を維持する。
