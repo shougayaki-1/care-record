@@ -50,6 +50,7 @@ type Ports = Readonly<{
   readWorkspace: () => Promise<unknown>;
   list: (organizationId: string, page: PayrollCandidatePage) => Promise<unknown>;
   read: (organizationId: string, id: string) => Promise<unknown>;
+  checkTimeFrame?: (frame: z.infer<typeof ordinaryCalculationFrameSchema>) => void;
 }>;
 const live = (expiresAt: string) => Date.parse(expiresAt) > Date.now();
 
@@ -97,6 +98,8 @@ export function ordinaryPayrollCandidateReader(p: Ports) {
         ? { status: 'held', periodStart: input.periodStart, periodEndExclusive: input.periodEndExclusive, reason: input.reason }
         : calculateOrdinaryPayrollCandidate(input.frame, input.money);
       if (!p.permitted()) return null;
+      // Only usable with a non-null receipt after the final comparison below.
+      if (input.status === 'ready') p.checkTimeFrame?.(input.frame);
       // Do not return stale salary if either the exact amount/source frame,
       // active workspace, scopes, live grant, or native mode changed mid-read.
       const latest = readReply.safeParse(await p.read(w.organizationId, id));

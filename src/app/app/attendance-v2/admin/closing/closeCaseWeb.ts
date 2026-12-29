@@ -106,9 +106,10 @@ async function readPinned(lane: CloseLane, caseId: string, ports: CloseCasePorts
 }
 
 export async function prepareCloseCase(lane: CloseLane, caseId: string, ports: CloseCasePorts,
-  beforeRecheck?: (expectedWorkspace: string) => Promise<void>) {
+  beforeRecheck?: (expectedWorkspace: string) => Promise<void>, expected?: CloseCasePin) {
   try {
-    const result = await readPinned(lane, caseId, ports, undefined, beforeRecheck);
+    if (expected && (expected.lane !== lane || expected.caseId !== caseId)) return null;
+    const result = await readPinned(lane, caseId, ports, expected, beforeRecheck);
     if (!result) return null;
     const t = result.ticket;
     if (!('caseId' in t)) return { view: t, pin: result.pin };

@@ -19,8 +19,15 @@ async function invoke(call: (client: Client) => PromiseLike<{ data: unknown; err
   return response.error || !ordinaryPayrollCandidateEnabled() ? null : response.data;
 }
 
-const reader = ordinaryPayrollCandidateReader({
-  permitted: ordinaryPayrollCandidateEnabled, readWorkspace: readSelfAttendanceActiveWorkspace,
+type WorkspaceCheck = (current: Awaited<ReturnType<typeof readSelfAttendanceActiveWorkspace>>) => boolean;
+type TimeFrameCheck = Parameters<typeof ordinaryPayrollCandidateReader>[0]['checkTimeFrame'];
+const readerFor = (check?: WorkspaceCheck, checkTimeFrame?: TimeFrameCheck) => ordinaryPayrollCandidateReader({
+  checkTimeFrame,
+  permitted: ordinaryPayrollCandidateEnabled,
+  readWorkspace: check ? async () => {
+    const current = await readSelfAttendanceActiveWorkspace();
+    return check(current) ? current : null;
+  } : readSelfAttendanceActiveWorkspace,
   list: (organizationId, page) => invoke(c => c.rpc('list_attendance_v2_ordinary_payroll_candidate_page', {
     p_organization_id: organizationId, p_direction: page.direction,
     ...('anchorCaseId' in page ? { p_anchor_case_id: page.anchorCaseId } : {}),
@@ -29,6 +36,7 @@ const reader = ordinaryPayrollCandidateReader({
     p_organization_id: organizationId, p_case_id: id,
   })),
 });
+const reader = readerFor();
 
 export async function readOrdinaryPayrollCandidatePage(page: PayrollCandidatePage) {
   const found = await reader.list(page);
@@ -43,8 +51,9 @@ export async function readOrdinaryPayrollCandidateCase(id: string) {
   return reader.read(id);
 }
 // Server-only proof; never pass workspace/deadline through a page component.
-export async function readOrdinaryPayrollCandidateReceipt(id: string) {
-  const found=await reader.readReceipt(id);
+export async function readOrdinaryPayrollCandidateReceipt(id: string, check?: WorkspaceCheck,
+  checkTimeFrame?: TimeFrameCheck) {
+  const found = await (check || checkTimeFrame ? readerFor(check, checkTimeFrame) : reader).readReceipt(id);
   return found&&ordinaryPayrollCandidateEnabled()&&found.deadline>Date.now()?found:null;
 }
 export async function readOrdinaryPayrollCandidateEntry() {

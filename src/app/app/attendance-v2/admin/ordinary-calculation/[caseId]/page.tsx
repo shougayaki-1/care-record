@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
+import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
-import { ordinaryCalculationEnabled,readOrdinaryCalculationCase } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
+import { ordinaryCalculationEnabled,readOrdinaryCalculationReceipt } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
+import { candidateRecheckAction } from '../candidateRecheckServer';
 import { OrdinaryCalculationScreen } from '../OrdinaryCalculationScreen';
 
 export const dynamic='force-dynamic';
@@ -12,7 +14,12 @@ export default async function OrdinaryCalculationCasePage({params}:Readonly<{par
   if(!ordinaryCalculationEnabled())notFound();
   const requested=caseKey.safeParse((await params).caseId);
   if(!requested.success||!ordinaryCalculationEnabled())notFound();
-  const view=await readOrdinaryCalculationCase(requested.data);
-  if(view===null||!ordinaryCalculationEnabled())notFound();
-  return <OrdinaryCalculationScreen view={view}/>;
+  const receipt=await readOrdinaryCalculationReceipt(requested.data);
+  if(!receipt||!ordinaryCalculationEnabled())notFound();
+  const {view,workspace,deadline}=receipt;
+  const recheckAction=candidateRecheckAction({
+    source:'time',caseId:requested.data,workspace,timeDeadline:deadline,
+    periodStart:view.periodStart,periodEndExclusive:view.periodEndExclusive,
+  });
+  return <OrdinaryCalculationScreen key={randomUUID()} view={view} recheckAction={recheckAction}/>;
 }
