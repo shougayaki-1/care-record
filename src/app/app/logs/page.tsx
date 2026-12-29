@@ -1,7 +1,7 @@
 'use client';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Chip, Divider, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Tabs, TextField,
 } from '@/components/ui/mui';
@@ -37,7 +37,22 @@ function daysAgoInTokyo(days: number): string {
 }
 
 export default function LogsPage() {
-  const { currentOrg, loading: wsLoading } = useWorkspace();
+  const { currentOrg, loading, userId } = useWorkspace();
+  if (loading || !currentOrg || !userId) return <TablePageSkeleton />;
+  if (!checkManagementPermission(currentOrg.effectivePermissions, 'auditLogs')) {
+    return <Box p={3}><Alert severity="warning">操作ログを閲覧する権限がありません。</Alert></Box>;
+  }
+  return <WorkspaceLogs key={`${currentOrg.id}:${userId}`} orgId={currentOrg.id} />;
+}
+
+function period(from: string, to: string) {
+  return {
+    from: from ? new Date(`${from}T00:00:00+09:00`).toISOString() : null,
+    to: to ? new Date(`${to}T23:59:59+09:00`).toISOString() : null,
+  };
+}
+
+function WorkspaceLogs({ orgId }: { orgId: string }) {
   const [tab, setTab] = useState<'audit' | 'cloud'>('audit');
 
   // 監査ログ(Supabase)は実質的に本日分しか残らないため、初期値は「本日」に固定。ピッカー自体は残し、必要なら過去日にも変更可能にする。
@@ -49,35 +64,46 @@ export default function LogsPage() {
   const [cloudSeverity, setCloudSeverity] = useState<CloudLogFilters['severity']>(null);
   const cloudRequest = useRef(0);
 
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const auditRequest = useRef(0);
+  const [applied, setApplied] = useState<{ from: string; to: string; rows: AuditLog[] } | null>(null);
+  const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending');
+  const reversed = Boolean(auditFrom && auditTo && auditFrom > auditTo);
+  const blocked = reversed ? '開始日を終了日以前にしてください。'
+    : status === 'pending' ? '取得中です。'
+    : status === 'failed' ? '取得に失敗しました。もう一度絞り込んでください。'
+    : !applied || applied.from !== auditFrom || applied.to !== auditTo ? '期間が未適用です。絞り込んでください。'
+    : null;
   const [cloudResult, setCloudResult] = useState<{ orgId: string; entries: CloudLogEntry[] } | null>(null);
-  const cloudLogs = cloudResult && cloudResult.orgId === currentOrg?.id ? cloudResult.entries : [];
+  const cloudLogs = cloudResult && cloudResult.orgId === orgId ? cloudResult.entries : [];
   const [message, setMessage] = useState<string | null>(null);
 
   const [auditOrder, setAuditOrder] = useState<'asc' | 'desc'>('desc');
   const [auditOrderBy, setAuditOrderBy] = useState<AuditSortColumn>('created_at');
 
-  const canView = Boolean(currentOrg && checkManagementPermission(currentOrg.effectivePermissions, 'auditLogs'));
+  useLayoutEffect(() => () => {
+    auditRequest.current++;
+    cloudRequest.current++;
+  }, [tab]);
 
   const fetchAudit = async () => {
-    if (!currentOrg || !canView) return;
+    if (reversed) return;
+    const request = ++auditRequest.current;
+    setStatus('pending');
     setMessage(null);
     try {
-      const data = await readActionResult(getAuditLogs(currentOrg.id, {
-        from: auditFrom ? new Date(`${auditFrom}T00:00:00+09:00`).toISOString() : null,
-        to: auditTo ? new Date(`${auditTo}T23:59:59+09:00`).toISOString() : null,
-      }));
-      setAuditLogs((data as unknown as AuditLog[]) || []);
+      const data = await readActionResult(getAuditLogs(orgId, period(auditFrom, auditTo)));
+      if (request !== auditRequest.current) return;
+      setApplied({ from: auditFrom, to: auditTo, rows: (data as unknown as AuditLog[]) || [] });
+      setStatus('ready');
     } catch (e) {
-      console.error(e);
+      if (request !== auditRequest.current) return;
+      setStatus('failed');
       setMessage(getActionErrorMessage(e, '監査ログを取得できませんでした'));
     }
   };
 
   const fetchCloud = async () => {
-    if (!currentOrg || !canView) return;
     const requestId = ++cloudRequest.current;
-    const orgId = currentOrg.id;
     setMessage(null);
     setCloudResult(null);
     try {
@@ -99,23 +125,30 @@ export default function LogsPage() {
 
   // タブが開かれたタイミングで自動的に絞り込みボタンを押した状態にする(手動クリック不要)
   useEffect(() => {
-    if (!currentOrg || !canView) return;
-    queueMicrotask(() => void fetchActiveTab());
-  }, [tab, currentOrg, canView]);
+    let active = true;
+    queueMicrotask(() => { if (active) void fetchActiveTab(); });
+    return () => { active = false; };
+  }, [tab]);
 
   const handleExport = async () => {
-    if (!currentOrg) return;
-    const { filename, csv } = await readActionResult(exportAuditLogsCsv(currentOrg.id, {
-      from: auditFrom ? new Date(`${auditFrom}T00:00:00+09:00`).toISOString() : null,
-      to: auditTo ? new Date(`${auditTo}T23:59:59+09:00`).toISOString() : null,
-    }));
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (blocked || !applied) return;
+    const request = auditRequest.current;
+    setMessage(null);
+    try {
+      const { filename, csv } = await readActionResult(exportAuditLogsCsv(orgId, period(applied.from, applied.to)));
+      if (request !== auditRequest.current) return;
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (e) {
+      if (request === auditRequest.current) setMessage(getActionErrorMessage(e, 'CSVを出力できませんでした'));
+    }
   };
 
   const handleAuditSort = (column: AuditSortColumn) => {
@@ -137,7 +170,7 @@ export default function LogsPage() {
         default: return log.created_at;
       }
     };
-    const sorted = [...auditLogs].sort((a, b) => {
+    const sorted = [...(applied?.rows ?? [])].sort((a, b) => {
       const va = getValue(a);
       const vb = getValue(b);
       if (va < vb) return -1;
@@ -145,10 +178,7 @@ export default function LogsPage() {
       return 0;
     });
     return auditOrder === 'asc' ? sorted : sorted.reverse();
-  }, [auditLogs, auditOrder, auditOrderBy]);
-
-  if (wsLoading || !currentOrg) return <TablePageSkeleton />;
-  if (!canView) return <Box p={3}><Alert severity="warning">操作ログを閲覧する権限がありません。</Alert></Box>;
+  }, [applied, auditOrder, auditOrderBy]);
 
   return (
     <PageLayout>
@@ -166,9 +196,9 @@ export default function LogsPage() {
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
                 <TextField label="開始日" type="date" size="small" value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField label="終了日" type="date" size="small" value={auditTo} onChange={(e) => setAuditTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-                <Button variant="outlined" onClick={fetchAudit}>絞り込み</Button>
+                <Button variant="outlined" disabled={reversed} onClick={fetchAudit}>絞り込み</Button>
                 <Box sx={{ flexGrow: 1 }} />
-                <Button variant="contained" onClick={handleExport}>CSVエクスポート</Button>
+                <Button variant="contained" disabled={Boolean(blocked)} onClick={handleExport}>CSVエクスポート</Button>
               </Stack>
             ) : (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
@@ -184,6 +214,12 @@ export default function LogsPage() {
                 </TextField>
                 <Button variant="outlined" onClick={fetchCloud}>絞り込み</Button>
               </Stack>
+            )}
+            {tab === 'audit' && (
+              <Box role="status" sx={{ px: 2, pb: 1 }}>
+                {applied && <div>適用済み期間：{applied.from || '指定なし'} 〜 {applied.to || '指定なし'}</div>}
+                {blocked && <div>CSV出力不可：{blocked}</div>}
+              </Box>
             )}
             <Divider />
             {tab === 'audit' ? (
@@ -209,7 +245,7 @@ export default function LogsPage() {
                 </TableHead>
                 <TableBody>
                   {sortedAuditLogs.length === 0 ? (
-                    <TableRow><TableCell colSpan={5} align="center">ログはありません</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={5} align="center">{applied ? 'ログはありません' : '未取得'}</TableCell></TableRow>
                   ) : sortedAuditLogs.map((log) => (
                     <TableRow key={log.id}>
                       <TableCell>{new Date(log.created_at).toLocaleString()}</TableCell>
