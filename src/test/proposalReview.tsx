@@ -6,7 +6,7 @@ type Scenario = {
   renderProposal: () => ReactElement;
   read: Mock;
   write: Mock;
-  workspace: { userId: string; currentOrg: { id: string } };
+  workspace: { userId: string; currentOrg: { id: string } | null };
   original: object;
   changed: object;
   completed: object;
@@ -75,7 +75,7 @@ export function checkProposalReview({
     const view = await submitProposal();
     read.mockReturnValueOnce(new Promise(() => {}));
     if (field === 'user') workspace.userId = 'next';
-    else workspace.currentOrg.id = 'next';
+    else workspace.currentOrg = { id: 'next' };
     await act(async () => view.rerender(renderProposal()));
     await act(async () => reject());
     expect(screen.queryByRole('button', { name: '結果を確認' })).toBeNull();
@@ -101,5 +101,27 @@ export function checkProposalReview({
     expect(screen.getByText(/一致しません/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: action })).toBeNull();
     expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens an authorized proposal even when another office is selected', async () => {
+    workspace.currentOrg = { id: 'other' };
+    read.mockResolvedValueOnce({ ok: true, data: original });
+    await act(async () => { render(renderProposal()); });
+    expect(screen.getByRole('button', { name: action })).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('shows an exit and no proposal when membership is missing', async () => {
+    const selected = workspace.currentOrg;
+    try {
+      workspace.currentOrg = null;
+      await act(async () => { render(renderProposal()); });
+      expect(screen.getByText(/所属する事業所がない/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: '戻る' }).getAttribute('href')).toBe('/app');
+      expect(read).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      workspace.currentOrg = selected;
+    }
   });
 }

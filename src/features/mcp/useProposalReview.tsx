@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { AppButton } from '@/components/ui';
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ProposalNotice } from './ProposalNotice';
-import { Alert } from '@/components/ui/mui';
+import { Alert, CircularProgress, Stack } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { ActionResultError } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
@@ -23,10 +25,16 @@ type State<R, T> =
 // Keep only proposal identities, never names or proposal contents.
 const attempted = new WeakMap<AbortSignal, Set<string>>();
 
-export function useProposalScope(id: string) {
+export function ProposalScope({ id, children }: { id: string; children: ReactNode }) {
   const { currentOrg, userId, workspaceSelectionPending, loading } = useWorkspace();
-  if (!currentOrg || !userId || workspaceSelectionPending || loading) return null;
-  return JSON.stringify([userId, currentOrg.id, id]);
+  if (workspaceSelectionPending || loading) return <CircularProgress aria-label="読み込み中" />;
+  if (!currentOrg || !userId) return <Stack spacing={2}>
+    <Alert severity="warning">{userId ? '所属する事業所がないため、この案を確認できません。' : 'ログイン状態を確認できません。'}</Alert>
+    <AppButton component={Link} href="/app" variant="outlined">戻る</AppButton>
+  </Stack>;
+  // The selected workspace controls UI lifetime. The review RPC authorizes the
+  // proposal's own organization, which may be a different office of this user.
+  return <Fragment key={JSON.stringify([userId, currentOrg.id, id])}>{children}</Fragment>;
 }
 
 export function useProposalReview<R extends Review, T>(
@@ -35,8 +43,6 @@ export function useProposalReview<R extends Review, T>(
   write: (id: string) => Promise<T>,
   matches: (original: R, response: R | T) => boolean,
 ) {
-  const { currentOrg } = useWorkspace();
-  const orgId = currentOrg?.id;
   const [state, setState] = useState<State<R, T>>({ phase: 'reading' });
   const [session] = useState(captureWorkspaceSession);
   const live = useRef(false);
@@ -56,7 +62,8 @@ export function useProposalReview<R extends Review, T>(
       if (!active || session.aborted) return;
       if ((review.status === 'confirmation_required' && !review.proposal_id) ||
           (review.proposal_id && review.proposal_id !== id) ||
-          (review.references && review.references.organization.id !== orgId)) {
+          (original?.references && review.references &&
+            review.references.organization.id !== original.references.organization.id)) {
         setState({ phase: 'blocked', message: mismatch });
       } else if (review.status === 'confirmation_required' && (original || attempted.get(session)?.has(id))) {
         // An unchanged snapshot cannot exclude a request still in flight.
@@ -73,7 +80,7 @@ export function useProposalReview<R extends Review, T>(
       if (active && !session.aborted) setState({ phase: 'unavailable', original });
     });
     return () => { active = false; };
-  }, [id, orgId, read, matches, state, session]);
+  }, [id, read, matches, state, session]);
 
   async function submit(ask?: () => Promise<boolean>) {
     if (state.phase !== 'ready' || state.review.status !== 'confirmation_required' || locked.current || !live.current) return;

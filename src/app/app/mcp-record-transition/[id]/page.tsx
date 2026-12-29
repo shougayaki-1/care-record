@@ -1,7 +1,7 @@
 'use client';
 
 import { use } from 'react';
-import { useProposalReview, useProposalScope } from '@/features/mcp/useProposalReview';
+import { ProposalScope, useProposalReview } from '@/features/mcp/useProposalReview';
 import Link from 'next/link';
 import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, PageBody, PageLayout } from '@/components/ui';
@@ -54,6 +54,5 @@ function ReviewContent({ id }: { id: string }) {
 
 export default function McpRecordTransitionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const scope = useProposalScope(id);
-  return scope ? <ReviewContent key={scope} id={id} /> : <CircularProgress aria-label="読み込み中" />;
+  return <ProposalScope id={id}><ReviewContent id={id} /></ProposalScope>;
 }
