@@ -2,7 +2,6 @@
 
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
-import PersonIcon from '@mui/icons-material/Person';
 
 import { DateTimeField, MultiSelectField, UnitAdornment } from '@/components/ui';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@/components/ui/mui';
@@ -101,10 +100,22 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
 
         <Box data-record-invalid={selectionError ? '担当スタッフ' : undefined} tabIndex={selectionError ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
           {aiFilledFields.has('_helpers') && <Typography variant="caption" color="text.secondary" display="block">AI入力済み・要確認</Typography>}
-          <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={0.5}>
-            <PersonIcon fontSize="small" /> 担当スタッフ <Typography component="span" color="error">*</Typography>
-          </Typography>
-          <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds} onChange={onStaffChange} getOptionLabel={getStaffSearchLabel} getOptionDisplayLabel={getStaffLabel} getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers} placeholder="スタッフ名簿から選択" disabled={disabled} />
+          <Box sx={{
+            // Keep the accessible label in normal flow above wrapped staff names.
+            '& .MuiInputLabel-root': {
+              position: 'static', transform: 'none', maxWidth: '100%', whiteSpace: 'normal',
+              typography: 'subtitle2', fontWeight: 'bold', mb: 0.5, pointerEvents: 'auto',
+            },
+            '& .MuiInputLabel-asterisk': { color: 'error.main' },
+            '& .MuiOutlinedInput-notchedOutline legend': { maxWidth: 0 },
+            '& .MuiChip-root': { height: 'auto', minHeight: 32 },
+            '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 },
+          }}>
+            <MultiSelectField required label="担当スタッフ" options={optionIds} value={selectedIds}
+              onChange={onStaffChange} getOptionLabel={getStaffSearchLabel} getOptionDisplayLabel={getStaffLabel}
+              getOptionValue={(id) => id} error={!!errors.helpers} helperText={errors.helpers}
+              placeholder="スタッフ名簿から選択" disabled={disabled} />
+          </Box>
           {unresolvedHelperNames.length > 0 && (
             <Box mt={1}>
               <Typography data-record-invalid={confirmationError ? '担当スタッフの氏名確認' : undefined} tabIndex={confirmationError ? -1 : undefined} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
