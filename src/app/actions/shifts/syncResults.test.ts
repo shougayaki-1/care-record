@@ -33,3 +33,33 @@ describe('sync query failures', () => {
     expect(mocks.process).not.toHaveBeenCalled();
   });
 });
+
+it.each([1, 10])('records the different stop and audit boundaries after an intermediate failure (limit=%i)', async limit => {
+  const shifts = Array.from({ length: 10 }, (_, i) => ({ id: String(i) }));
+  const synced = new Set<string>();
+  const attempts: string[] = [];
+  mocks.process.mockImplementation(async (_, rows: typeof shifts) => {
+    for (const row of rows) {
+      attempts.push(row.id);
+      if (row.id !== '1') synced.add(row.id);
+    }
+    const failed = rows.some(row => row.id === '1') ? 1 : 0;
+    return { succeeded: rows.length - failed, failed, stats: {}, errorKind: failed ? 'transient' : undefined };
+  });
+  while (attempts.length < shifts.length) {
+    const rows = shifts.slice(attempts.length, attempts.length + limit);
+    mocks.from.mockReturnValueOnce(query(connected)).mockReturnValueOnce(query({ data: rows }))
+      .mockReturnValueOnce(query({ data: [{ id: '1' }] }));
+    const result = await syncUnsyncedBatch('org', limit);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.data.failed) break;
+  }
+  expect(new Set(attempts).size).toBe(attempts.length);
+  expect(shifts.length - synced.size).toBe(limit === 1 ? 9 : 1);
+  expect(mocks.audit.mock.calls.map(([event]) => event.details)).toEqual(
+    limit === 1
+      ? [{ mode: 'unsynced_batch', processed: 1, succeeded: 1, failed: 0 },
+        { mode: 'unsynced_batch', processed: 1, succeeded: 0, failed: 1 }]
+      : [{ mode: 'unsynced_batch', processed: 10, succeeded: 9, failed: 1 }],
+  );
+});
