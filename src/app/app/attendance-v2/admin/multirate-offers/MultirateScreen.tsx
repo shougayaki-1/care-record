@@ -3,13 +3,57 @@ import {useActionState} from 'react';
 import {AppButton,AppTextField,PageBody,PageHeader,PageLayout,PageSection} from '@/components/ui';
 import {Alert,Box,Stack,Typography} from '@/components/ui/mui';
 import type {MultirateActionOutcome,MultirateView} from '@/features/attendance-v2/multirate/multirateReader';
+import type {VisitReview} from '@/features/attendance-v2/multirate/visitReview';
 const labels={
  'attested-material':'独立確認資料の数量・金額', 'native-interval':'確定実働の区間と確認資料',
  'native-visit-claim':'確認済み訪問の経済項目', 'native-duty-occurrence':'確定勤務単位と確認資料',
 };
 const money=(x:{numerator:string;denominator:string})=>x.denominator==='1'?`${x.numerator.replace(/\B(?=(?:\d{3})+(?!\d))/gu,',')} 円`:`${x.numerator} / ${x.denominator} 円（原精度）`;
-export function MultirateScreen({view,periodFrom,periodUntil,stage,action,closeVersion,masterReference,sourceReference}:Readonly<{
+type Visits = Readonly<{ casePath:string; review:VisitReview|null; selected:boolean }>;
+const visitHolds = {
+ 'source-version':'確定した勤怠の出典と現在の資料が一致しません。',
+ 'source-selection':'現在の内部算定元を確認できません。',
+ policy:'訪問手当の適用規程と単価を確認できません。',
+ quantity:'個別に確認した訪問件数と明細の件数が一致しません。',
+};
+function visitHref(casePath:string, after:string|null, claimId?:string) {
+ const search = new URLSearchParams();
+ if (after) search.set('after', after);
+ if (claimId) search.set('visit', claimId);
+ return casePath + '/multirate' + (search.size ? '?' + search.toString() : '') + '#visit-review';
+}
+
+function VisitReviewPanel({visits,lines}:Readonly<{visits:Visits;lines:MultirateView['lines']}>) {
+ const {casePath,review,selected}=visits;
+ const check=review?.comparison;
+ const line=check?lines[check.index]:null;
+ const nextIndex=check&&review?review.choices.findIndex(choice=>choice.index===check.index)+1:0;
+ const next=review?.choices[nextIndex];
+ return <PageSection component="section"><Stack id="visit-review" tabIndex={-1} spacing={1} sx={{overflowWrap:'anywhere'}}>
+  <Typography component="h2" variant="h6">訪問手当の照合</Typography>
+  <Typography variant="body2">変動項目の一覧を20件ずつ照合します。受付が一致した訪問だけを選べます。個別候補を支給額に重ねて加算しません。</Typography>
+  {review&&check?.status==='ready'&&line?<Stack spacing={1}>
+   <Typography component="h3" variant="subtitle1">{line.date}　{line.label}（明細 {check.index+1}）</Typography>
+   <Typography>複数単価の明細　1件 × {line.rateYen} 円 ＝ {money(line.exactYen)}</Typography>
+   <Typography>個別候補　1件 × {check.rateYen} 円 ＝ {money(check.amount)}</Typography>
+   <Alert severity={check.agrees?'info':'warning'} role="status">
+    {check.agrees?'この訪問の数量・単価・金額が一致しています。':'単価または金額に差があります。両方の適用規程と根拠を確認してください。'}
+   </Alert>
+   <AppButton variant="outlined" intent="secondary" href={casePath+'/allocation-values/'+check.claimId+(review.after?'?returnAfter='+review.after:'')}>個別候補の根拠へ</AppButton>
+   <AppButton variant="text" intent="secondary" href={'#visit-line-'+check.index}>この明細に戻る</AppButton>
+  </Stack>:check?.status==='held'?<Alert severity="warning" role="status">明細 {check.index+1} の照合を保留しています。{visitHolds[check.reason]}</Alert>
+   :selected||!review?<Alert severity="warning" role="status">現在の資料で個別候補を照合できません。複数単価の支給額候補はそのまま確認できます。</Alert>
+   :!review.choices.length?<Typography role="status">この範囲に照合できる訪問はありません。</Typography>:null}
+  {next&&review&&<AppButton variant="outlined" intent="secondary" href={visitHref(casePath,review.after,next.claimId)}>
+   {check?'次の訪問を照合':'先頭の訪問を照合'}
+  </AppButton>}
+  {review?.next&&<AppButton variant="outlined" intent="secondary" href={visitHref(casePath,review.next)}>次の範囲を確認</AppButton>}
+  {(!review||review.after||selected)&&<AppButton variant="text" intent="secondary" href={visitHref(casePath,null)}>最初の範囲に戻る</AppButton>}
+ </Stack></PageSection>;
+}
+export function MultirateScreen({view,periodFrom,periodUntil,stage,action,closeVersion,masterReference,sourceReference,visits}:Readonly<{
  view:MultirateView;periodFrom:string;periodUntil:string;stage?:'propose'|'confirm';action?:(form:FormData)=>Promise<MultirateActionOutcome>;closeVersion?:number;masterReference?:string;sourceReference?:string;
+ visits?:Visits;
 }>){
  const [outcome,submit,pending]=useActionState<MultirateActionOutcome|null,FormData>(async(previous,form)=>{if(previous)return previous;try{return action?await action(form):{status:'held'};}catch{return {status:'unknown'};}},null);
  return <PageLayout><PageBody maxWidth={900}><PageHeader title={stage?'複数単価の根拠確認':'複数単価の支給額候補'} description={`${periodFrom} から ${periodUntil} の前日まで（日本時間）`}/>
@@ -20,14 +64,20 @@ export function MultirateScreen({view,periodFrom,periodUntil,stage,action,closeV
     <Typography>月総額の円処理：{view.finalYen===null?'保留（原額のみ）':money({numerator:view.finalYen,denominator:'1'})}／{view.roundingMode==='none'?'無丸め':'独立確認済み終端切り上げ'}</Typography>
     {closeVersion!==undefined&&<Typography variant="body2">勤怠締め版 {closeVersion}・支給マスター照合 {masterReference}・算定元照合 {sourceReference}</Typography>}
    </Stack></PageSection>
-   {view.lines.map(line=><PageSection component="section" key={line.factReference}><Stack spacing={0.5}>
-    <Typography component="h3" variant="subtitle1">{line.label}：{money(line.exactYen)}{line.selected?'':'（重複のため未採用）'}</Typography>
-    <Typography>{line.sourceKind==='supplied'?'外部資料の確認額':`数量 ${line.quantity??'未確認'}（${line.unit==='hour'?'秒':line.unit}）・単価 ${line.rateYen??'未確認'} 円`}</Typography>
+   {!stage&&visits&&<VisitReviewPanel visits={visits} lines={view.lines}/>}
+   {view.lines.map((line,index)=>{
+    const choice=!stage&&visits?.review?.choices.find(item=>item.index===index);
+    return <PageSection component="section" key={line.factReference}><Stack id={choice?'visit-line-'+index:undefined} tabIndex={choice?-1:undefined} spacing={0.5}>
+    <Typography component="h3" variant="subtitle1">{choice?`明細 ${index+1}　`:''}{line.label}：{money(line.exactYen)}{line.selected?'':'（重複のため未採用）'}</Typography>
+    <Typography>{line.sourceKind==='supplied'?'外部資料の確認額':`数量 ${line.quantity??'未確認'}（${line.unit==='hour'?'秒':line.unit==='visit'?'件':line.unit}）・単価 ${line.rateYen??'未確認'} 円`}</Typography>
     <Typography variant="body2">{line.date}・{labels[line.sourceOrigin]}{line.quantityOrigin===null?'（勤怠締めとの照合は候補閲覧時）':''}</Typography>
     <Box component="details"><Box component="summary">明細の根拠・適用版</Box><Typography variant="body2">出典照合 {line.sourceReference}／明細照合 {line.factReference}{line.closeReference?`／確定日照合 ${line.closeReference}`:''}</Typography>
      <Typography variant="body2">{line.ruleReferences.length?`単価版の照合 ${line.ruleReferences.join('・')}／継承階層 ${line.rateLayer}・優先順位 ${line.ratePriority}`:'確認額のため単価式なし'}</Typography>
      <Typography variant="body2">重複判断 {line.decision}</Typography></Box>
-   </Stack></PageSection>)}
+    {choice&&visits?.review&&<AppButton variant="outlined" intent="secondary"
+     aria-label={`個別候補と照合　明細 ${index+1}　${line.date}　${line.label}`}
+     href={visitHref(visits.casePath,visits.review.after,choice.claimId)}>個別候補と照合</AppButton>}
+   </Stack></PageSection>;})}
    {view.contractBaselines.length>0&&<PageSection component="section"><Stack spacing={0.5}><Typography component="h2" variant="subtitle1">所定外（契約上の基準と実働）</Typography>
     {view.contractBaselines.map(b=><Typography key={b.date} variant="body2">{b.date}：当初確定版 {b.scheduleVersion}、所定 {b.scheduledSeconds} 秒、実働 {b.workedSeconds} 秒、所定外 {b.contractExcessSeconds} 秒。日法定超 {b.dailyStatutoryExcessSeconds??'未確認'} 秒（所定外とは別）。</Typography>)}
    </Stack></PageSection>}

@@ -67,6 +67,14 @@ export type PolicyCard=Omit<z.infer<typeof policyCard>,'expiresAt'>;
 export type PolicyView=Omit<z.infer<typeof policyDetail>,'expiresAt'|'status'|'actionId'|'canReauthenticateWithPassword'>&{canAct:boolean};
 export type PolicyReply={status:'held'|'proposed'|'confirmed'|'unknown'};
 export type ClaimCard=Omit<z.infer<typeof claimCard>,'expiresAt'>;
+export type ClaimPage=Readonly<{
+ closeCaseId:string;periodFrom:string;periodUntil:string;tasks:readonly ClaimCard[];
+}>;
+export type ClaimScopeGuard={
+ expectedWorkspace:string;
+ primaryEnabled?:()=>boolean;
+ lost:'scope'|'allocation-disabled'|null;
+};
 export type AllocationValueLineView=Omit<z.infer<typeof lineHeld>,'expiresAt'>|
   (Omit<z.infer<typeof lineReady>,'expiresAt'|'linePin'>&{amount:{numeratorYen:string;denominator:string}});
 export type AllocationValuePorts={
@@ -136,27 +144,32 @@ export function allocationValueWeb(p:AllocationValuePorts){
    return response.data.status==='held'||response.data.status===expected?response.data:{status:'unknown'};
   }catch{return {status:dispatched?'unknown':'held'};}
  }
- type ClaimScopeGuard={expectedWorkspace:string;lost:boolean};
- async function readClaimsInScope(closeCaseId:string,after:string|null,guard?:ClaimScopeGuard){
-  if(!id.safeParse(closeCaseId).success||(after!==null&&!id.safeParse(after).success))return null;
-  // A detail's navigation probe must not send its case ID using a newly
-  // acquired organization or actor. Latch a scope loss even if A→B→A later.
+ // Both return navigation and multi-rate review must keep the original
+ // principal. Once an observed scope changes, A→B→A cannot restore it.
+ function claimScope(guard?:ClaimScopeGuard){
   function claimPermitted(){
-   const ok=p.candidatePermitted();
-   if(guard&&!ok)guard.lost=true;
+   const primary=guard?.primaryEnabled?.()??true;
+   const ok=primary&&p.candidatePermitted();
+   if(guard&&!guard.lost&&!ok)guard.lost=primary?'allocation-disabled':'scope';
    return ok&&!guard?.lost;
   }
   async function claimWorkspace(){
    try{
     const w=await workspace(claimPermitted);
-    if(guard&&(!w||pinWorkspace(w)!==guard.expectedWorkspace))guard.lost=true;
+    if(guard&&!guard.lost&&(!w||pinWorkspace(w)!==guard.expectedWorkspace))guard.lost='scope';
     return guard?.lost?null:w;
-   }catch(e){if(guard)guard.lost=true;throw e;}
+   }catch(e){if(guard)guard.lost='scope';throw e;}
   }
   async function claimCurrent(w:Workspace){
    const actual=await claimWorkspace();
    return actual!==null&&pinWorkspace(actual)===pinWorkspace(w);
   }
+  return {claimPermitted,claimWorkspace,claimCurrent};
+ }
+ async function readClaimsInScope(closeCaseId:string,after:string|null,guard?:ClaimScopeGuard,
+  beforeFinal?:(page:ClaimPage)=>Promise<void>){
+  if(!id.safeParse(closeCaseId).success||(after!==null&&!id.safeParse(after).success))return null;
+  const {claimPermitted,claimWorkspace,claimCurrent}=claimScope(guard);
   try{
    const w=await claimWorkspace();if(!w)return null;
    const first=claimInbox.safeParse(await p.listClaims(w.organizationId,closeCaseId,after));
@@ -165,6 +178,13 @@ export function allocationValueWeb(p:AllocationValuePorts){
    const firstCurrent=guard?await claimCurrent(w):undefined;
    if(!first.success||first.data.closeCaseId!==closeCaseId||!live(first.data)||!first.data.tasks.every(live)
     ||!(firstCurrent??await claimCurrent(w)))return null;
+   // Admit one requested detail between the two identical observations
+   // of the page. Do not reuse the earlier list if access changed.
+   if(beforeFinal){
+    const {periodFrom,periodUntil,tasks}=first.data;
+    await beforeFinal({closeCaseId,periodFrom,periodUntil,tasks:tasks.map(displayCard)});
+    if(!await claimCurrent(w)||!live(first.data)||!first.data.tasks.every(live))return null;
+   }
    const last=claimInbox.safeParse(await p.listClaims(w.organizationId,closeCaseId,after));
    const lastCurrent=guard?await claimCurrent(w):undefined;
    if(!last.success||hash(first.data)!==hash(last.data)||!(lastCurrent??await claimCurrent(w))||!claimPermitted()||!live(last.data)||!last.data.tasks.every(live))return null;
@@ -175,33 +195,47 @@ export function allocationValueWeb(p:AllocationValuePorts){
  async function readClaims(closeCaseId:string,after:string|null=null){
   return readClaimsInScope(closeCaseId,after);
  }
- async function loadLineWithReturn(closeCaseId:string,claimId:string,returnAfter?:unknown):Promise<{view:AllocationValueLineView;returnAfter:string|null}|null>{
+ async function lineReceipt(closeCaseId:string,claimId:string,returnAfter?:unknown,scope?:ClaimScopeGuard):Promise<{
+  view:AllocationValueLineView;returnAfter:string|null;deadline:number;
+ }|null>{
   if(!id.safeParse(closeCaseId).success||!id.safeParse(claimId).success)return null;
+  const {claimPermitted,claimWorkspace,claimCurrent}=claimScope(scope);
   try{
-   const w=await workspace(p.candidatePermitted);if(!w)return null;
+   const w=await claimWorkspace();if(!w)return null;
    const first=line.safeParse(await p.readLine(w.organizationId,closeCaseId,claimId));
-   if(!first.success||first.data.closeCaseId!==closeCaseId||first.data.claimId!==claimId||!live(first.data)||!await current(p.candidatePermitted,w))return null;
+   const firstCurrent=scope?await claimCurrent(w):undefined;
+   if(!first.success||first.data.closeCaseId!==closeCaseId||first.data.claimId!==claimId||!live(first.data)
+    ||!(firstCurrent??await claimCurrent(w)))return null;
    // A return hint is navigation only. It must be admitted by the existing
    // same-case list reader and include this exact line in the returned page.
    const cursor=id.safeParse(returnAfter);
-   const guard:ClaimScopeGuard={expectedWorkspace:pinWorkspace(w),lost:false};
+   const guard:ClaimScopeGuard=scope??{expectedWorkspace:pinWorkspace(w),lost:null};
    const page=cursor.success&&cursor.data<claimId?await readClaimsInScope(closeCaseId,cursor.data,guard):null;
-   if(guard.lost||(cursor.success&&cursor.data<claimId&&!await current(p.candidatePermitted,w)))return null;
+   if(guard.lost||(cursor.success&&cursor.data<claimId&&!await claimCurrent(w)))return null;
    const last=line.safeParse(await p.readLine(w.organizationId,closeCaseId,claimId));
-   if(!last.success||hash(first.data)!==hash(last.data)||!await current(p.candidatePermitted,w)||!p.candidatePermitted()||!live(last.data))return null;
-   const v=last.data;
+   const lastCurrent=scope?await claimCurrent(w):undefined;
+   if(!last.success||hash(first.data)!==hash(last.data)||!(lastCurrent??await claimCurrent(w))
+    ||!claimPermitted()||!live(last.data))return null;
+   const v=last.data,deadline=Date.parse(v.expiresAt);
    const safeReturn=cursor.success&&page?.closeCaseId===v.closeCaseId&&page.workspace===pinWorkspace(w)
     &&page.periodFrom===v.periodFrom&&page.periodUntil===v.periodUntil&&allocationValueDeadlineLive(page.deadline)
     &&page.tasks.some(t=>t.claimId===v.claimId&&t.workDate===v.workDate&&t.itemLabel===v.itemLabel&&t.kind===v.kind&&t.unit===v.unit)
     ?cursor.data:null;
-   if(v.status==='held')return {view:displayCard(v),returnAfter:safeReturn};
+   if(v.status==='held')return {view:displayCard(v),returnAfter:safeReturn,deadline};
    const amount=exactAllocationValueAmount(v);if(!amount)return null;
    const {linePin,expiresAt,...safe}=v;void linePin;void expiresAt;
-   return {view:{...safe,amount},returnAfter:safeReturn};
+   return {view:{...safe,amount},returnAfter:safeReturn,deadline};
   }catch{return null;}
+ }
+ async function loadLineWithReturn(closeCaseId:string,claimId:string,returnAfter?:unknown){
+  const receipt=await lineReceipt(closeCaseId,claimId,returnAfter);
+  return receipt?{view:receipt.view,returnAfter:receipt.returnAfter}:null;
+ }
+ async function readLineInScope(closeCaseId:string,claimId:string,guard:ClaimScopeGuard){
+  return lineReceipt(closeCaseId,claimId,undefined,guard);
  }
  async function loadLine(closeCaseId:string,claimId:string):Promise<AllocationValueLineView|null>{
   return (await loadLineWithReturn(closeCaseId,claimId))?.view??null;
  }
- return {readPolicyInbox,loadPolicy,submitPolicy,readClaims,loadLine,loadLineWithReturn};
+ return {readPolicyInbox,loadPolicy,submitPolicy,readClaims,loadLine,loadLineWithReturn,readClaimsInScope,readLineInScope};
 }
