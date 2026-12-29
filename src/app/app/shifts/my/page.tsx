@@ -110,8 +110,8 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
 
   const restore = (element: HTMLElement | null) => {
     if (!element || restored.current) return;
-    restored.current = true;
     element.focus();
+    restored.current = document.activeElement === element;
   };
 
   const handleViewReports = (shiftId: string) => {
@@ -123,6 +123,7 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
 
   const calendarEvents = convertToCalendarEvents(shifts, true).map(event => ({
     ...event, interactive: Boolean(event.id && data?.paths?.has(event.id)),
+    extendedProps: { ...event.extendedProps, recordHref: event.id ? data?.paths?.get(event.id) : undefined },
   }));
   const missing = origin && !loading && !loadError && currentMonth === origin.month
     && !shifts.some(shift => shift.id === origin.shiftId && shift.client_id === origin.clientId);
@@ -201,8 +202,13 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
             initialView={origin?.calendarView ?? 'dayGridMonth'}
             onEventMount={({ event, el }) => {
               if (origin?.shiftId !== event.id || origin.clientId !== event.extendedProps.clientId) return;
-              if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
-              restore(el);
+              // FullCalendar can mount the event before its React content is visible.
+              requestAnimationFrame(() => {
+                if (!el.isConnected || document.activeElement !== document.body) return;
+                const target = el.querySelector<HTMLElement>('a[href]') ?? el;
+                if (target === el && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+                restore(target);
+              });
             }}
             initialDate={`${currentMonth}-01`}
             headerToolbar={{ left: 'prev,next today', center: 'title', right: 'listMonth,dayGridMonth' }}
@@ -216,6 +222,9 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
               setCurrentMonth(m);
             }}
             onEventClick={(info) => {
+              const click = info.jsEvent;
+              if (click.ctrlKey || click.metaKey || click.shiftKey || click.altKey || click.button > 0) return;
+              click.preventDefault();
               const shift = shifts.find(row => row.id === info.event.id);
               if (shift) handleShiftClick(shift, info.view.type);
             }}

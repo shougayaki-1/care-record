@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ load: vi.fn(), toast: vi.fn(), push: vi.fn(), org: { id: 'org-1', effectivePermissions: { management: { reports: false } } } }));
 vi.mock('@/app/actions/shift', () => ({ getMyShiftsWithStatus: mocks.load }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
-vi.mock('next/dynamic', () => ({ default: () => () => <div>calendar</div> }));
+vi.mock('next/dynamic', async () => {
+  const { ShiftCalendarViewer } = await import('@/components/shifts/ShiftCalendarViewer');
+  return { default: () => ShiftCalendarViewer };
+});
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
   currentOrg: mocks.org, loading: false, userId: "staff",
 }) }));
@@ -134,4 +137,31 @@ it.each([false, true])('opens a shift with a link and checks management access (
   await screen.findByRole('link', { name: /合成利用者/ });
   expect(mocks.load.mock.calls.at(-1)?.[0]).toBe('another');
   expect(document.activeElement).not.toBe(screen.getByRole('link'));
+});
+
+it.each(['dayGridMonth', 'listMonth'])('restores the keyboard target within FullCalendar %s', async mode => {
+  const date = new Date();
+  date.setDate(15);
+  date.setHours(10, 0, 0, 0);
+  const shift = { id: 'entry', client_id: 'client', clients: { name: '合成予定' }, shift_staffs: [],
+    start_at: date.toISOString(), end_at: new Date(date.getTime() + 3600000).toISOString(), status: 'scheduled' };
+  mocks.load.mockResolvedValue({ ok: true, data: [shift, { ...shift, id: 'cancelled', status: 'cancelled' }] });
+  const initial = render(<MyShiftsPage />);
+  await screen.findByRole('link', { name: /合成予定/ });
+  fireEvent.click(screen.getByRole('button', { name: 'カレンダー表示' }));
+  if (mode === 'listMonth') fireEvent.click(screen.getByRole('button', { name: 'リスト' }));
+  const keyboardTarget = async () => (await screen.findByText('合成予定 様')).closest('a')!;
+  const item = await keyboardTarget();
+  expect(item.tabIndex).toBe(0);
+  expect(screen.getByText('【休】合成予定 様').closest('a[href], [tabindex="0"]')).toBeNull();
+  if (mode === 'listMonth') {
+    expect(item.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=entry&draftKey=/);
+    fireEvent.click(item);
+  } else fireEvent.keyDown(item, { key: 'Enter', keyCode: 13 });
+  expect(mocks.push).toHaveBeenCalledTimes(1);
+  initial.unmount();
+  render(<MyShiftsPage />);
+  const restored = await keyboardTarget();
+  await waitFor(() => expect(document.activeElement).toBe(restored));
+  expect(Boolean(restored.getAttribute('href'))).toBe(mode === 'listMonth');
 });

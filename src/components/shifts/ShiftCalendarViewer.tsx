@@ -67,7 +67,11 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
 
         return (
             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', minWidth: 0 }}>
-                <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{arg.event.title}</Box>
+                {arg.event.extendedProps.recordHref ? (
+                    <Box component="a" href={arg.event.extendedProps.recordHref} sx={{ overflowWrap: 'anywhere', color: 'primary.dark' }}>
+                        {arg.event.title}
+                    </Box>
+                ) : <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{arg.event.title}</Box>}
                 {statuses.length > 0 ? (
                     statuses.slice(0, 2).map((report) => (
                         <Chip
