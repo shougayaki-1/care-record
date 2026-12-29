@@ -76,7 +76,7 @@ jobs:
       - run: npm run lint -- --max-warnings=0
       - run: npm run security:service-role
       - run: npm run test:ci-scope
-      - run: node --test scripts/db/run-session-scope-ci.test.mjs
+      - run: node --test scripts/db/run-session-scope-ci.test.mjs scripts/db/run-attendance-v2-cohort-ci.test.mjs
       - run: node --test scripts/audit/*.test.mjs
       - run: node --test scripts/backup/*.test.mjs
       - run: node --test scripts/security/*.test.mjs
@@ -175,6 +175,8 @@ jobs:
         run: node scripts/db/test-audit-v2-concurrency.mjs "supabase_db_care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
       - name: Verify audit verification request retries (disposable DB only)
         run: node scripts/db/test-audit-verification-request-concurrency.mjs "supabase_db_care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
+      - name: Verify attendance dependency CAS across native sessions (disposable DB only)
+        run: node scripts/db/test-attendance-v2-dependency-concurrency.mjs "supabase_db_care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
       - name: Stop local Supabase
         if: ${{ always() }}
         run: supabase stop --no-backup
@@ -184,6 +186,8 @@ jobs:
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Verify synthetic HTTP session and assignment boundaries
         run: node scripts/db/run-session-scope-ci.mjs
+      - name: Verify dedicated V2 cohort Gate0–1 native enrollment
+        run: node scripts/db/run-attendance-v2-cohort-ci.mjs
 
   database-upgrade:
     name: Existing database migration upgrade
