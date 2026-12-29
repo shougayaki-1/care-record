@@ -128,6 +128,7 @@ vi.mock('@/lib/supabase', () => {
   } } };
 });
 
+import { rememberPersonalShift, clearPersonalShift } from '@/features/shifts/personalShiftReturn';
 import { useRecordForm } from './useRecordForm';
 import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
@@ -638,6 +639,24 @@ describe('useRecordForm', () => {
     vi.mocked(saveReport).mockResolvedValue({ ok: true, data: { success: true, reportId: 'report-a', revisionId: 'revision-8', version: 8, replayed: false } });
     await act(async () => { await result.current.handleDraftSave(); });
     expect(saveReport).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 7 }));
+  });
+
+  it.each(['test-draft', 'other'])('uses the personal shift return only for the same draft (%s)', async key => {
+    rememberPersonalShift({ userId: 'user-1', organizationId: 'organization-1', shiftId: 'shift-1',
+      clientId: 'client-1', draftKey: key, month: '2026-10', mode: 'list', dateLabel: '10月22日', calendarView: 'dayGridMonth' });
+    try {
+      testState.search = 'shiftId=shift-1&draftKey=test-draft';
+      testState.tableResults.set('shifts', Promise.resolve({ data: {
+        client_id: 'client-1', start_at: '2026-10-22T01:00:00Z', end_at: '2026-10-22T03:00:00Z',
+        shift_staffs: [], shift_segments: [],
+      }, error: null }));
+      const { result } = renderHook(() => useRecordForm());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.handleClose());
+      expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith(key === 'test-draft' ? '/app/shifts/my' : '/app/record');
+    } finally {
+      clearPersonalShift();
+    }
   });
 
   it('requires choosing a segment when a new shift has several segments', async () => {

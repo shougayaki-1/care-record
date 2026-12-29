@@ -4,7 +4,7 @@ import React, { forwardRef } from 'react';
 import { alpha } from '@mui/material/styles';
 import { Box, Chip, Paper } from '@/components/ui/mui';
 import FullCalendar from '@fullcalendar/react';
-import { EventInput, EventClickArg, DateSelectArg, EventDropArg, DatesSetArg, EventContentArg } from '@fullcalendar/core';
+import { EventInput, EventMountArg, EventClickArg, DateSelectArg, EventDropArg, DatesSetArg, EventContentArg } from '@fullcalendar/core';
 import { EventResizeDoneArg } from '@fullcalendar/interaction';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -28,6 +28,7 @@ type Props = {
     buttonText?: Record<string, string>;
     selectable?: boolean;
     editable?: boolean; // ★追加：D&Dとリサイズを許可するか
+    onEventMount?: (info: EventMountArg) => void;
     onEventClick?: (info: EventClickArg) => void;
     onDateSelect?: (info: DateSelectArg) => void;
     onEventDrop?: (info: EventDropArg) => void;         // ★追加：D&D完了時
@@ -38,7 +39,7 @@ type Props = {
 
 export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
     calendarRef, events, initialView, initialDate, headerToolbar, buttonText, selectable = false, editable = false,
-    onEventClick, onDateSelect, onEventDrop, onEventResize, onDatesSet, noEventsText
+    onEventMount, onEventClick, onDateSelect, onEventDrop, onEventResize, onDatesSet, noEventsText
 }, ref) => {
     const renderEventContent = (arg: EventContentArg) => {
         const statuses = (arg.event.extendedProps.reportStatuses ?? []) as ShiftReportStatus[];
@@ -242,6 +243,7 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 displayEventTime={true}
                 eventTimeFormat={{ hour: 'numeric', minute: '2-digit', meridiem: false, hour12: false }}
                 select={onDateSelect}
+                eventDidMount={onEventMount}
                 eventClick={onEventClick}
                 eventContent={renderEventContent}
                 eventClassNames={(arg) => [

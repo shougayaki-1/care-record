@@ -2,18 +2,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ load: vi.fn(), toast: vi.fn(), push: vi.fn(), org: { id: 'org-1' } }));
+const mocks = vi.hoisted(() => ({ load: vi.fn(), toast: vi.fn(), push: vi.fn(), org: { id: 'org-1', effectivePermissions: { management: { reports: false } } } }));
 vi.mock('@/app/actions/shift', () => ({ getMyShiftsWithStatus: mocks.load }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('next/dynamic', () => ({ default: () => () => <div>calendar</div> }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
-  currentOrg: mocks.org, loading: false,
+  currentOrg: mocks.org, loading: false, userId: "staff",
 }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 
 import MyShiftsPage from './page';
 
-beforeEach(() => { vi.clearAllMocks(); mocks.org.id = 'org-1'; });
+beforeEach(() => { vi.clearAllMocks(); mocks.org.id = 'org-1'; mocks.org.effectivePermissions.management.reports = false; });
 afterEach(cleanup);
 
 describe('MyShiftsPage action states', () => {
@@ -104,4 +104,34 @@ it('ignores the previous organization while the new month request is still pendi
   expect(screen.getByRole('progressbar')).toBeTruthy();
   await act(async () => newOrg.resolve({ ok: false, error: { code: 'UNEXPECTED_ERROR', message: '最新失敗' } }));
   expect(screen.getByRole('alert').textContent).toBe('最新失敗');
+});
+
+
+it.each([false, true])('opens a shift with a link and checks management access (%s)', async reports => {
+  mocks.org.effectivePermissions.management.reports = reports;
+  const shift = { id: 'active', client_id: 'client', clients: { name: '合成利用者' }, shift_staffs: [],
+    start_at: '2027-01-01T01:00Z', end_at: '2027-01-01T02:00Z', status: 'scheduled' };
+  mocks.load.mockResolvedValue({ ok: true, data: [shift, { ...shift, id: 'other', status: 'cancelled' }] });
+  const page = render(<MyShiftsPage />);
+  await screen.findByRole('link', { name: /合成利用者/ });
+  fireEvent.click(screen.getByRole('button', { name: '次の月' }));
+  const link = await screen.findByRole('link', { name: /合成利用者/ });
+  const range = mocks.load.mock.calls.at(-1);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+  expect(screen.getByText('キャンセル')).toBeTruthy();
+  expect(Boolean(screen.queryByRole('button', { name: '記録を確認' }))).toBe(reports);
+  expect(link.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=active&draftKey=/);
+  fireEvent.click(link);
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(link.getAttribute('href'));
+  page.unmount();
+  const returned = render(<MyShiftsPage />);
+  const restored = await screen.findByRole('link', { name: /合成利用者/ });
+  expect(mocks.load.mock.calls.at(-1)).toEqual(range);
+  expect(document.activeElement).toBe(restored);
+  fireEvent.click(restored);
+  mocks.org.id = 'another';
+  returned.rerender(<MyShiftsPage />);
+  await screen.findByRole('link', { name: /合成利用者/ });
+  expect(mocks.load.mock.calls.at(-1)?.[0]).toBe('another');
+  expect(document.activeElement).not.toBe(screen.getByRole('link'));
 });
