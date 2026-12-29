@@ -186,7 +186,15 @@ jobs:
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Verify synthetic HTTP session and assignment boundaries
         run: node scripts/db/run-session-scope-ci.mjs
-      - name: Verify dedicated V2 cohort Gate0–1 native enrollment
+      - name: Install locked browser dependencies for dedicated setup test
+        run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/install-chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/cr-gate2-chromium
+      - name: Verify dedicated V2 cohort Gate0–1 and first protected setup
+        env:
+          CARE_RECORD_COHORT_FIRST_SETUP: 'true'
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/cr-gate2-chromium
         run: node scripts/db/run-attendance-v2-cohort-ci.mjs
 
   database-upgrade:

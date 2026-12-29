@@ -19,7 +19,7 @@ const runOwner = `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}
 const ownerLabel = 'care-record.cohort-owner';
 const hostBinding = 'com.docker.network.bridge.host_binding_ipv4';
 const safeEnvironment = Object.fromEntries(
-  ['PATH', 'HOME', 'TMPDIR', 'SYSTEMROOT', 'GITHUB_ACTIONS', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
+  ['PATH', 'HOME', 'TMPDIR', 'SYSTEMROOT', 'GITHUB_ACTIONS', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT','GITHUB_WORKSPACE','PLAYWRIGHT_BROWSERS_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
 );
 const source = resolve(root, 'supabase');
 let stage = 'confirm local Docker';
@@ -229,9 +229,9 @@ try {
   await resolveOwnedEndpoint('db');await resolveOwnedEndpoint('kong');
 
   // Bind child admission to this exact launcher-owned network, not a name match.
-  env = {...env, CARE_RECORD_COHORT_NETWORK_ID: networkId, CARE_RECORD_COHORT_PROJECT: project, CARE_RECORD_COHORT_RELAY_API_PORT:String(apiRelay.port), CARE_RECORD_COHORT_RELAY_DB_PORT:String(dbRelay.port), CARE_RECORD_COHORT_RELAY_PID:String(process.pid)};
+  env = {...env, CARE_RECORD_COHORT_NETWORK_ID: networkId, CARE_RECORD_COHORT_PROJECT: project, CARE_RECORD_COHORT_RELAY_API_PORT:String(apiRelay.port), CARE_RECORD_COHORT_RELAY_DB_PORT:String(dbRelay.port), CARE_RECORD_COHORT_RELAY_PID:String(process.pid), CARE_RECORD_COHORT_FIRST_SETUP:process.env.CARE_RECORD_COHORT_FIRST_SETUP==='true'?'true':'false'};
   stage = 'run the synthetic V1 enrollment gate';
-  await runAsync(process.execPath,[join(root,'scripts/db/attendance-v2-cohort-gate01.mjs'),workdir],2*60_000,true);
+  await runAsync(process.execPath,[join(root,'scripts/db/attendance-v2-cohort-gate01.mjs'),workdir],(env.CARE_RECORD_COHORT_FIRST_SETUP==='true'?7:2)*60_000,true);
   exitCode = 0;
 } catch {
   console.error(`FAIL: V2 cohort could not ${stage} (details withheld).`);
