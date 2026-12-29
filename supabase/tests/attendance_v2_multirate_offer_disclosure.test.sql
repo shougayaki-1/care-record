@@ -18,8 +18,8 @@ select ok(not exists(select 1 from unnest(array['anon','service_role','mcp_impor
 -- Wrapper regression ONLY: replace the two native authorities inside this
 -- rolled-back synthetic test, not their real tables or claims. No assertion
 -- of actual actor enrollment, dual grants, SQL lock wait or positive write.
-create temp table disclosure_fixture(action_ready boolean,view_ready boolean,lose_view boolean,reads integer);
-insert into disclosure_fixture values(true,false,false,0);
+create temp table disclosure_fixture(action_ready boolean,view_ready boolean,lose_view boolean,reads integer,view_proof text,view_expiry timestamptz);
+insert into disclosure_fixture values(true,false,false,0,'synthetic-view-one','2099-01-01T00:00:00Z');
 create or replace function private.attendance_v2_multirate_stage(p_org uuid,p_offer uuid)
 returns jsonb language sql volatile security invoker set search_path='' as $$
  select case when action_ready then '{"status":"ready","stage":"propose","actionId":"a0000000-0000-4000-8000-000000000010","expiresAt":"2099-03-01T00:00:00Z","basisPin":"original-fixture","candidate":{"exactGross":306150},"contractBaselines":[123]}'::jsonb else null end from pg_temp.disclosure_fixture
@@ -30,7 +30,7 @@ declare fixture record;
 begin
  update pg_temp.disclosure_fixture set reads=reads+1 returning * into fixture;
  if not fixture.view_ready or (fixture.lose_view and fixture.reads>1) then return null;end if;
- return '{"expiresAt":"2099-01-01T00:00:00Z","proof":"synthetic"}'::jsonb;
+ return jsonb_build_object('expiresAt',fixture.view_expiry,'proof',fixture.view_proof);
 end $$;
 select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"held"}'::jsonb,'action-only response has no monetary or action fields');
 select is(public.confirm_attendance_v2_multirate_stage('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012','a0000000-0000-4000-8000-000000000010','propose',null),'{"status":"held"}'::jsonb,'action-only propose held before proof');
@@ -40,7 +40,12 @@ update disclosure_fixture set action_ready=true,view_ready=true,reads=0;
 select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->'candidate'->'exactGross','306150'::jsonb,'both native authorities permit unchanged candidate response (wrapper fixture)');
 select is((public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->>'expiresAt')::timestamptz,'2099-01-01T00:00:00Z'::timestamptz,'shorter independent read authority deadline governs display');
 select isnt(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->>'basisPin','original-fixture','visible action pin commits to the separate authority context');
-update disclosure_fixture set lose_view=true,reads=0;
+create temp table prior_view_pin as select public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->>'basisPin' as pin;
+update disclosure_fixture set view_proof='synthetic-view-replaced',reads=0;
+select isnt(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->>'basisPin',(select pin from prior_view_pin),'re-granted view changes public action pin even when the original sealed money is identical');
+update disclosure_fixture set view_expiry='2000-01-01T00:00:00Z',reads=0;
+select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"held"}'::jsonb,'past independent expiry with live offer returns no amount');
+update disclosure_fixture set view_expiry='2099-01-01T00:00:00Z',lose_view=true,reads=0;
 select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"held"}'::jsonb,'view authority changes during read, no monetary response');
 select * from finish();
 rollback;

@@ -46,6 +46,7 @@ begin
  if view_ctx is null then return '{"status":"held"}'::jsonb;end if;
  v:=private.attendance_v2_multirate_stage(p_organization_id,p_offer_id);
  if v is null then return '{"status":"denied"}'::jsonb;end if;
+ if v->>'expiresAt' is null or view_ctx->>'expiresAt' is null or v->>'basisPin' is null then return '{"status":"held"}'::jsonb;end if;
  deadline:=least((v->>'expiresAt')::timestamptz,(view_ctx->>'expiresAt')::timestamptz);
  if deadline is null or private.attendance_v2_multirate_stage(p_organization_id,p_offer_id) is distinct from v
  or private.attendance_v2_multirate_offer_view_context(p_organization_id,p_offer_id) is distinct from view_ctx
