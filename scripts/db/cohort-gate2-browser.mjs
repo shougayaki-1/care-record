@@ -144,6 +144,7 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
       return {id:current.id,sessionId:current.sessionId};
       }catch(error){await context.close().catch(()=>{});contexts.delete(role);throw error;}
     }
+    let authorizedDecisionLabel;
     async function readSetupDecision(role,{organizationId:org,decisionId:decision}){
       requireCheck(uuid.test(org)&&uuid.test(decision),'Invalid setup scope.');
       requireCheck(ownsListener(),'Application listener ownership changed.');
@@ -153,9 +154,39 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
       // Real authenticated RPC returns only existing decision readiness and
       // review pin. The actual web form independently repeats its own read.
       const result=checked(await current.current.client.rpc('review_attendance_v2_setup_mode_decision',{p_org_id:org,p_decision_id:decision}),'Setup decision read failed.');
+      if(role==='setupReg'&&result?.status==='ready'){
+        const label=result.review?.organizationLabel;
+        requireCheck(typeof label==='string'&&label.length>0,'Authorized decision label unavailable.');
+        authorizedDecisionLabel={org,decision,label};
+      }
       if(role==='setupRev'&&result?.status==='denied'){
-        const r=await current.page.goto(app+'/attendance-v2/setup/control/'+decision,{waitUntil:'domcontentloaded',timeout:15_000});
-        requireCheck(r?.status()===404,'Reviewer browser route was not denied.');
+        requireCheck(authorizedDecisionLabel?.org===org&&authorizedDecisionLabel.decision===decision,'Exact authorized control required.');
+        const expected=app+'/attendance-v2/setup/control/'+decision;
+        const page=current.page;
+        const profile=async()=>{
+          const p=checked(await current.current.client.from('profiles').select('last_organization_id').eq('id',current.current.id).single(),'Reviewer workspace unavailable.');
+          requireCheck(p?.last_organization_id===org,'Reviewer workspace mismatch.');
+        };
+        await profile();
+        const r=await page.goto(expected,{waitUntil:'domcontentloaded',timeout:15_000});
+        // Next.js notFound() can render its real 404 fallback after an HTTP
+        // 200 streaming shell. Require that fallback, not a successful shell.
+        const heading=page.getByRole('heading',{name:'404',exact:true,level:1});
+        const message=page.getByRole('heading',{name:'This page could not be found.',exact:true,level:2});
+        await heading.waitFor({state:'visible',timeout:15_000}).catch(()=>{});
+        await message.waitFor({state:'visible',timeout:5_000}).catch(()=>{});
+        const status=r?.status(),sameRoute=page.url()===expected;
+        const notFound=(await heading.isVisible())&&(await message.isVisible());
+        const protectedFields=await page.locator('input[name="confirm"],input[name="password"]').count();
+        const protectedHeadings=await page.getByRole('heading',{name:/^(勤怠V2の初期設定|初期設定だけを開始|初期設定を終了)$/}).count();
+        const protectedButtons=await page.getByRole('button',{name:/^本人確認して初期設定/}).count();
+        const labelLeak=await page.getByText('事業所：'+authorizedDecisionLabel.label,{exact:true}).count();
+        console.log('Gate2 reviewer route: '+JSON.stringify({status:status===200?200:status===404?404:'other',sameRoute,notFound,protectedFields,protectedHeadings,protectedButtons,labelLeak}));
+        requireCheck((status===200||status===404)&&sameRoute&&notFound&&protectedFields===0&&protectedHeadings===0&&protectedButtons===0&&labelLeak===0,'Reviewer browser route was not denied.');
+        await currentActor(role);
+        await profile();
+        const repeated=checked(await current.current.client.rpc('review_attendance_v2_setup_mode_decision',{p_org_id:org,p_decision_id:decision}),'Reviewer decision reread failed.');
+        requireCheck(repeated?.status==='denied','Reviewer native denial changed.');
       }
       return result;
     }
