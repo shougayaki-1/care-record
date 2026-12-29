@@ -346,6 +346,7 @@ it.runIf(process.env.SHIFT_RENDER_PROBE === '1')('measures shift reads and event
   const { convertToCalendarEvents } = await import('@/utils/shiftHelper');
   const actual = await vi.importActual<typeof import('@/utils/shiftHelper')>('@/utils/shiftHelper');
   type Rows = Parameters<typeof convertToCalendarEvents>[0];
+  type QueryRows = Extract<Awaited<ReturnType<typeof getShifts>>, { ok: true }>['data'];
   type Params = Parameters<typeof useShiftData>[0];
   const summary = (values: number[]) => {
     const sorted = [...values].sort((a, b) => a - b);
@@ -357,11 +358,12 @@ it.runIf(process.env.SHIFT_RENDER_PROBE === '1')('measures shift reads and event
   const phaseNames = ['initial', 'tabs', 'month', 'staff', 'return'];
   const samples = new Map<string, { times: number[]; reads: number; conversions: number; hits: number }>();
   for (const size of [0, 50, 500]) {
-    const fixtures = (range: typeof january): Rows => Array.from({ length: size }, (_, i) => {
+    const fixtures = (range: typeof january): QueryRows => Array.from({ length: size }, (_, i) => {
       // The last shift overlaps the lower bound. Rows arrive in descending time order.
       const start = range.start.getTime() + (size - i - 1) * 60000 - 30000;
       return {
         id: range.start.toISOString() + '-' + i, organization_id: 'org', client_id: 'client',
+        report_shifts: [], report_statuses: [],
         title: '合成予定', clients: { id: 'client', name: '合成' }, status: i % 7 ? 'scheduled' : 'cancelled',
         start_at: new Date(start).toISOString(), end_at: new Date(start + 3600000).toISOString(),
         cancel_reason: null, shift_staffs: [{ staff_id: i % 2 ? 'a' : 'b', staffs: { name: '合成担当' } }],
@@ -374,7 +376,7 @@ it.runIf(process.env.SHIFT_RENDER_PROBE === '1')('measures shift reads and event
         let cache: { rows: Rows; list?: boolean; events: ReturnType<typeof convertToCalendarEvents> } | undefined;
         let conversions = 0;
         let hits = 0;
-        let expected: Rows = [];
+        let expected: QueryRows = [];
         vi.mocked(convertToCalendarEvents).mockImplementation((rows, list) => {
           if (reuse && cache && cache.list === list && cache.rows.length === rows.length
               && rows.every((row, i) => row === cache!.rows[i])) {
