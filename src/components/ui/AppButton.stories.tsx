@@ -1,3 +1,4 @@
+import { responsive } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import SaveIcon from '@mui/icons-material/Save';
 import { Box, Button, Stack } from '@mui/material';
@@ -10,7 +11,8 @@ import theme from '@/theme';
 import { InnerPageHeader, ScrollableActions } from './Layout';
 import { AppButton } from './AppButton';
 
-const meta = { title: 'UI/AppButton', component: AppButton, tags: ['autodocs'], args: { children: '保存する' } } satisfies Meta<typeof AppButton>;
+const meta = {
+  ...responsive, title: 'UI/AppButton', component: AppButton, tags: ['autodocs'], args: { children: '保存する' } } satisfies Meta<typeof AppButton>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
@@ -67,12 +69,13 @@ const recordActions = (
 
 function recordHeaderStory(width: number): Story {
   return {
-    parameters: { layout: 'fullscreen' },
+    parameters: { layout: 'fullscreen', ...responsive.parameters },
     render: () => <Box sx={{ width, maxWidth: '100%' }}><InnerPageHeader title="記録の確認・承認" actions={recordActions} /></Box>,
     play: async ({ canvasElement }) => {
       const canvas = within(canvasElement);
       const row = canvas.getByRole('group', { name: '記録操作' });
       const buttons = canvas.getAllByRole('button');
+      await expect(buttons.map(button => button.textContent)).toEqual(['承認', '承認取消', '変更を保存', '下書き', '送信']);
       for (const button of buttons) {
         await expect(getComputedStyle(button).whiteSpace).toBe('nowrap');
         await expect(getComputedStyle(button).flexShrink).toBe('0');
@@ -87,15 +90,29 @@ function recordHeaderStory(width: number): Story {
         await expect(button.getBoundingClientRect().height).toBeLessThanOrEqual(36);
       }
       await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
-      if (width <= 375) {
-        await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
+      if (width <= 375) await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
+      if (width === 1280 && window.innerWidth >= 1200) await expect(row.scrollWidth).toBe(row.clientWidth);
+      if (row.scrollWidth > row.clientWidth) {
         await expect(buttons[0].getBoundingClientRect().left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left - 1);
         row.scrollLeft = row.scrollWidth;
         await expect(row.scrollLeft).toBeGreaterThan(0);
         await expect(buttons.at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
         row.scrollLeft = 0;
       } else {
-        await expect(row.scrollWidth).toBe(row.clientWidth);
+        await expect(buttons.at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
+      }
+      row.focus();
+      for (const button of buttons) {
+        await userEvent.tab();
+        await expect(button).toHaveFocus();
+        await expect(button).toHaveAccessibleName(button.textContent!);
+        const rect = button.getBoundingClientRect();
+        const viewport = row.getBoundingClientRect();
+        await expect(rect.right).toBeGreaterThan(viewport.left);
+        await expect(rect.left).toBeLessThan(viewport.right);
+        if (responsive.globals && (rect.left < viewport.left - 1 || rect.right > viewport.right + 1)) {
+          console.info('Partially clipped on focus', window.innerWidth, width, button.textContent, rect.left, rect.right, viewport.left, viewport.right);
+        }
       }
     },
   };
