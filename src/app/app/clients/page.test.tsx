@@ -79,3 +79,41 @@ it('does not restore an archived row when a rename finishes after the filter cha
   expect(screen.getByText('変更後')).toBeTruthy();
   expect(screen.queryByText('終了')).toBeNull();
 });
+
+it('paginates the loaded roster without another read and keeps identical names distinct', { timeout: 15000 }, async () => {
+  const rows = Array.from({ length: 500 }, (_, i) => ({
+    id: 'id-' + i, name: i === 0 || i === 499 ? '長い合成の同名利用者' : '合成' + i,
+    assignments: [], archived_at: null,
+  }));
+  read.mockResolvedValue({ data: rows });
+  render(<ClientsPage />);
+  expect(await screen.findByText('全500件中 1〜20件')).toBeTruthy();
+  const seen: string[] = [];
+  for (let i = 0; i < 25; i++) {
+    seen.push(...Array.from(document.querySelectorAll('[data-client-row]'), row => row.getAttribute('data-client-row')!));
+    if (i !== 24) fireEvent.click(screen.getByRole('button', { name: '次へ' }));
+  }
+  expect(seen).toEqual(rows.map(row => row.id));
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: '同名' } });
+  expect(screen.getAllByText('長い合成の同名利用者')).toHaveLength(2);
+  fireEvent.change(search, { target: { value: '対象外' } });
+  expect(screen.getByText('該当する利用者がいません')).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it('restores a search and the nearest row after the chosen client disappears', async () => {
+  const rows = Array.from({ length: 21 }, (_, i) => ({
+    id: 'row-' + i, name: '合成' + i, assignments: [], archived_at: null,
+  }));
+  read.mockResolvedValueOnce({ data: rows }).mockResolvedValueOnce({ data: rows.slice(0, 20) });
+  const page = render(<ClientsPage />);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '合成' } });
+  fireEvent.click(await screen.findByRole('button', { name: '次へ' }));
+  fireEvent.click(screen.getByRole('button', { name: '詳細設定' }));
+  page.unmount();
+  render(<ClientsPage />);
+  expect((await screen.findByRole('searchbox') as HTMLInputElement).value).toBe('合成');
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-client-row')).toBe('row-19'));
+  expect(window.location.search).toBe('');
+});
