@@ -194,6 +194,164 @@ test('実績一覧の2ページ目に進み、1ページ目に戻っても記録
   await assertPage(1, firstPage);
 });
 
+test('個別承認と承認取消の後、3ページ目へ復帰し、末尾消失時だけ前ページへ移る', async ({ page, isMobile }) => {
+  // One independent tenant in each existing Desktop Chrome / Pixel 7 project.
+  // Use the normal authenticated save RPC for the minimum 102 rows needed to
+  // exercise removal on page 3, then clamp after removing its final row.
+  test.slow();
+  const owner = generateUser();
+  const clientName = `個別承認復帰の合成利用者 ${owner.name}`;
+  await setupNewOrg(page, owner);
+  await registerStaff(page, owner.name, owner.email);
+  await registerClient(page, clientName);
+  const { api, actorId } = await ordinaryApi(page, owner.email);
+  const { orgId, clientId } = await fixtureClient(api, clientName);
+  const staff = await api.from('staffs').select('id').eq('organization_id', orgId).eq('user_id', actorId).single();
+  expect(staff.error?.code ?? null).toBeNull();
+  const staffId = staff.data?.id;
+  if (!staffId) throw new Error('The synthetic owner must have its own linked staff record.');
+
+  const reports: { id: string; endLabel: string }[] = [];
+  const fixtureStarted = performance.now();
+  for (let index = 0; index < 102; index++) {
+    // Distinct dates, all historical, deterministic descending order.
+    const date = new Date(Date.UTC(2026, 7, index + 1)).toISOString().slice(0, 10);
+    const saved = await api.rpc('save_report_versioned', {
+      p_organization_id: orgId, p_client_id: clientId,
+      p_report_id: asNullableRpcArg<string>(null),
+      p_shift_id: asNullableRpcArg<string>(null),
+      p_segment_id: asNullableRpcArg<string>(null),
+      p_start_at: `${date}T09:00:00+09:00`, p_end_at: `${date}T10:00:00+09:00`, p_status: 'pending',
+      p_expected_version: 0, p_idempotency_key: randomUUID(),
+      p_actual_staffs: [{ staff_id: staffId }],
+      p_values: {
+        _helpers: [owner.name], service_time: '1', travel_time: '0', travel_cost_yen: 0,
+        travel_expenses: [{ staff_id: staffId, staff_name: owner.name, method: 'none', amount_yen: 0 }],
+      },
+    });
+    expect(saved.error?.code ?? null, `create synthetic report ${index + 1}`).toBeNull();
+    const receipt = saved.data;
+    if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || typeof receipt.recordId !== 'string') {
+      throw new Error('The authenticated fixture save must return its report identifier.');
+    }
+    reports.push({ id: receipt.recordId, endLabel: `${date.replaceAll('-', '/')} 10:00` });
+  }
+  expect(new Set(reports.map(({ id }) => id)).size).toBe(102);
+  reports.reverse();
+  test.info().annotations.push({ type: 'fixture-duration', description: `102 authenticated saves: ${Math.round(performance.now() - fixtureStarted)}ms` });
+  const [first, last] = reports.slice(100);
+  const details = page.getByRole('button', { name: '詳細', exact: true }).filter({ visible: true });
+  const next = page.getByRole('button', { name: '次へ', exact: true });
+  const statusFilter = page.getByRole('combobox', { name: /^ステータス / });
+  const from = '2026-08-01', to = '2026-11-30';
+  const params = new URLSearchParams({ clientId, recordStatus: 'pending', from, to, status: 'all', order: 'desc', orderBy: 'start_at' });
+
+  const assertFilters = async (status: 'all' | 'pending') => {
+    await expect(page).toHaveURL(url => url.pathname === '/app/reports'
+      && url.searchParams.get('clientId') === clientId
+      && url.searchParams.get('recordStatus') === status
+      && url.searchParams.get('from') === from && url.searchParams.get('to') === to
+      && url.searchParams.get('status') === 'all'
+      && url.searchParams.get('order') === 'desc' && url.searchParams.get('orderBy') === 'start_at'
+      && !url.searchParams.has('reportReturn') && !url.searchParams.has('reportId'));
+    await expect(page.getByRole('combobox', { name: /^利用者 / })).toHaveText(clientName);
+    await expect(statusFilter).toHaveText(status === 'pending' ? '承認待ち' : '全て');
+    await expect(page.getByLabel('開始日', { exact: true })).toHaveValue(from);
+    await expect(page.getByLabel('終了日', { exact: true })).toHaveValue(to);
+    await expect(page.getByRole('switch', { name: '未承認・差戻しのみ' })).not.toBeChecked();
+  };
+  const assertPage = async (number: number, pages: number, total: number, rows: typeof reports) => {
+    await expect(page.getByText(`検索結果: ${total} 件`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`${number} / ${pages} ページ`, { exact: true })).toBeVisible();
+    await expect(details).toHaveCount(rows.length);
+    await expect(page.getByText(/^2026\/\d{2}\/\d{2} 10:00$/).filter({ visible: true }))
+      .toHaveText(rows.map(row => row.endLabel));
+    // Verify the two actual responsive markup branches instead of claiming
+    // a desktop/mobile pass merely because the browser project has a name.
+    await expect(page.getByRole('table')).toHaveCount(isMobile ? 0 : 1);
+    await expect(page.getByRole('checkbox', { name: `${clientName}の記録を選択`, exact: true })).toHaveCount(rows.length);
+    await expect(page.getByRole('checkbox', { name: `${clientName}の記録を選択`, exact: true, checked: true })).toHaveCount(0);
+  };
+  const toThirdPage = async () => {
+    await next.click();
+    await expect(page.getByText('2 / 3 ページ', { exact: true })).toBeVisible();
+    await next.click();
+    await expect(page.getByText('3 / 3 ページ', { exact: true })).toBeVisible();
+    await expect(next).toBeDisabled();
+  };
+  const transition = async (index: number, reportId: string, operation: 'approve' | 'remand') => {
+    await details.nth(index).click();
+    await expect(page).toHaveURL(url => url.pathname === `/app/record/${clientId}` && url.searchParams.get('reportId') === reportId);
+    const approve = operation === 'approve';
+    const action = page.getByRole('button', { name: approve ? '承認' : '承認取消', exact: true });
+    await expect(action).toBeEnabled();
+    await action.click();
+    await page.getByRole('dialog', { name: approve ? '承認の確認' : '承認取消の確認' })
+      .getByRole('button', { name: approve ? '承認する' : '差し戻す', exact: true }).click();
+    // No manual close/back, next-page click, reload, or fallback navigation.
+    // The ordinary confirmation must itself complete the return.
+    await expect(page).toHaveURL(url => url.pathname === '/app/reports');
+  };
+  const verifyStatus = async (reportId: string, status: 'approved' | 'remanded') => {
+    const observed = await api.from('reports').select('id, status').eq('client_id', clientId).eq('id', reportId).single();
+    expect(observed.error?.code ?? null).toBeNull();
+    expect(observed.data).toEqual({ id: reportId, status });
+  };
+
+  const verifyPendingCount = async (count: number) => {
+    const observed = await api.from('reports').select('id', { count: 'exact', head: true })
+      .eq('client_id', clientId).is('deleted_at', null).eq('status', 'pending');
+    expect(observed.error?.code ?? null).toBeNull();
+    expect(observed.count).toBe(count);
+  };
+
+  await verifyPendingCount(102);
+  await page.goto(`/app/reports?${params}`);
+  await assertFilters('pending');
+  await assertPage(1, 3, 102, reports.slice(0, 50));
+  await toThirdPage();
+  await assertPage(3, 3, 102, [first, last]);
+  await transition(0, first.id, 'approve');
+  await assertFilters('pending');
+  await assertPage(3, 3, 101, [last]);
+  await expect(details.first()).toBeFocused();
+  await verifyStatus(first.id, 'approved');
+  await verifyPendingCount(101);
+
+  // Show all statuses so the approved target is reviewable again. This is a
+  // separate ordinary user action, not a recovery action after approval.
+  // The existing UI calls the actual remand operation '承認取消' and its
+  // confirmation '差し戻す'; the native persisted status must be remanded.
+  await statusFilter.click();
+  await page.getByRole('option', { name: '全て', exact: true }).click();
+  await assertFilters('all');
+  await assertPage(1, 3, 102, reports.slice(0, 50));
+  await toThirdPage();
+  await assertPage(3, 3, 102, [first, last]);
+  await transition(0, first.id, 'remand');
+  await assertFilters('all');
+  await assertPage(3, 3, 102, [first, last]);
+  await expect(details.nth(1)).toBeFocused();
+  await verifyStatus(first.id, 'remanded');
+
+  // One pending row remains on page 3. Approving it must clamp to page 2,
+  // retaining the exact filter scope rather than resetting to page 1.
+  await statusFilter.click();
+  await page.getByRole('option', { name: '承認待ち', exact: true }).click();
+  await assertFilters('pending');
+  await assertPage(1, 3, 101, reports.slice(0, 50));
+  await toThirdPage();
+  await assertPage(3, 3, 101, [last]);
+  await transition(0, last.id, 'approve');
+  await assertFilters('pending');
+  await assertPage(2, 2, 100, reports.slice(50, 100));
+  await expect(details.first()).toBeFocused();
+  await expect(next).toBeDisabled();
+  await verifyStatus(last.id, 'approved');
+  await verifyStatus(first.id, 'remanded');
+  await verifyPendingCount(100);
+});
+
 test('同じシフトを通常RPCで作成・編集し、認証済みRESTとシフト画面で照合できる', async ({ page }) => {
   test.slow();
   const owner = generateUser();

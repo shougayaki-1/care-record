@@ -30,7 +30,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { AppButton, InnerPageHeader, PageBody, PageLayout, TablePageSkeleton } from '@/components/ui';
 import { checkManagementPermission, checkRecordPermission } from '@/utils/permissions';
-import { rememberReportListReturn } from '@/utils/reportListRecordReturn';
+import { rememberReportListReturn, takeReportListReturnPosition } from '@/utils/reportListRecordReturn';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { useReportExport } from '@/hooks/useReportExport';
@@ -195,6 +195,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   }), [organizationId, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy]);
 
   const [page, setPage] = useState(0);
+  const returnToken = filters.reportReturnToken ?? null;
+  const [resolvedReturn, setResolvedReturn] = useState<string | null>(null);
+  const returnReady = !returnToken || resolvedReturn === returnToken;
   const [selectedRows, setSelectedRows] = useState<{ index: number; report: Report }[]>([]);
   const [processing, setProcessing] = useState(false);
   const [transitionReadback, setTransitionReadback] = useState<string | null>(null);
@@ -203,7 +206,18 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const [selectingAll, setSelectingAll] = useState(false);
   const resultCount = useRef<HTMLElement>(null);
   const resultList = useRef<HTMLDivElement>(null);
-  const resumeReview = useRef<{ start: number; handled: Set<string> } | null>(null);
+  const resumeReview = useRef<{ start: number; handled: Set<string>; returnedReportId?: string } | null>(null);
+  const attemptedReturn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!returnToken || attemptedReturn.current === returnToken || !userId) return;
+    attemptedReturn.current = returnToken;
+    const hint = takeReportListReturnPosition({ userId, organizationId }, returnToken, requestFilters, isCurrentMonth, isExportView);
+    resumeReview.current = hint ? { start: hint.index, handled: new Set(), returnedReportId: hint.reportId } : null;
+    // New return supersedes any old selection; the destination reloads through normal authorization.
+    setSelectedRows([]);
+    setPage(hint?.page ?? 0);
+    setResolvedReturn(returnToken);
+  }, [returnToken, userId, organizationId, requestFilters, isCurrentMonth, isExportView]);
   const bulkBusy = useRef(false);
   const scopeLifetime = useRef<AbortController | null>(null);
   const sessionLifetime = useRef(captureWorkspaceSession());
@@ -237,7 +251,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     return loadReportPage(requestFilters, page, signal);
   }, [requestFilters, page, invalidateResults]);
   const { data: { reports, total }, loading, error: loadError, refresh: fetchReports, refreshWithResult } = useRecordQuery({
-    organizationId, queryKey: `report-page/${page}`, load: loadReports, empty: EMPTY_REPORT_PAGE, onError: logReportError,
+    organizationId: returnReady ? organizationId : undefined, queryKey: `report-page/${page}`, load: loadReports, empty: EMPTY_REPORT_PAGE, onError: logReportError,
     retainErrorUntilSuccess: retainAccessError,
   });
 
@@ -265,10 +279,12 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
         return;
       }
       if (!resume) return;
+      const exact = resume.returnedReportId ? reports.findIndex(row => row.id === resume.returnedReportId && row.status === 'pending') : -1;
       const pending = reports.findIndex((row, index) => index >= resume.start &&
         row.status === 'pending' && !resume.handled.has(row.id));
-      const index = pending >= 0 ? pending : reports.findIndex(row =>
-        row.status === 'pending' && !resume.handled.has(row.id));
+      const other = reports.findIndex(row => row.status === 'pending' && !resume.handled.has(row.id));
+      const index = exact >= 0 ? exact : pending >= 0 ? pending : other >= 0 ? other
+        : resume.returnedReportId ? reports.findIndex(row => row.id === resume.returnedReportId) : -1;
       // Both responsive layouts render the action. Only the visible one accepts focus.
       const actions = resultList.current?.querySelectorAll<HTMLElement>(`[data-review-index="${index}"] button`);
       for (const action of Array.from(actions ?? [])) {
@@ -466,7 +482,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     const path = buildRecordPath(report.clients.id, { reportId: report.id });
     const draftKey = path.split('draftKey=')[1];
     if (userId && draftKey) rememberReportListReturn({ userId, organizationId, clientId: report.clients.id,
-      reportId: report.id, draftKey }, requestFilters, isCurrentMonth, isExportView);
+      reportId: report.id, draftKey }, requestFilters, isCurrentMonth, isExportView, { page, index: reports.findIndex(row => row.id === report.id) });
     router.push(path);
   };
   const listRows: RecordListRow[] = reports.map((report) => {
