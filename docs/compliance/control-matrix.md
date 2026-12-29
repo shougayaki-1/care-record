@@ -11,7 +11,7 @@
 | ACC-01 | テナント分離 | RLS、認可RPC | pending | 全テーブルRLS試験と本番カタログ出力 |
 | ACC-02 | service role最小化 | 原子記録RPCへ移行 | pending | 通常操作からservice roleを全廃 |
 | INT-01 | 記録真正性 | 完全スナップショット・版ハッシュ | implemented | 作成→訂正→承認→復元の再現試験 |
-| INT-02 | 原子性 | `save_report_atomic`、`accept_invitation_atomic` | implemented | 強制失敗時に部分更新がないこと |
+| INT-02 | 原子性 | 通常保存は [reports.ts](../../src/app/actions/reports.ts) の `save_report_versioned`（[旧例の save_report_atomic と区別](../../supabase/migrations/20261229054005_report_write_session_wall_clock.sql)）、招待は `accept_invitation_atomic` | implemented | 強制失敗時に部分更新がないこと |
 | LOG-01 | 重要操作監査 | `audit_events` | pending | 全操作一覧と成功・拒否・失敗テスト |
 | LOG-02 | 改ざん検知 | SHA-256ハッシュチェーン | implemented | 定期チェーン検証結果 |
 | LOG-03 | 外部保全 | `/api/cron/archive-audit` | implemented | WORM受信先、復元、重複排除証跡 |
