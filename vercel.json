@@ -97,6 +97,7 @@
       "codex/issue-291-manual-correction-delta": false,
       "codex/issue-299-leave-carryover": false,
       "codex/issue-292-reopen-confirmation": false,
+      "codex/issue-292-month-recovery": false,
       "dots/integrate-ui-audit-wave3-20261226": false,
       "codex/issue-314-candidate-replay": false,
       "codex/issue-285-entry-scope": false,
