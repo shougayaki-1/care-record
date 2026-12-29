@@ -75,3 +75,12 @@ export const LegacyAssignedShiftWrite: Story = {
     });
   },
 };
+
+export const ResourceNames: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const resource of ['記録', 'シフト', '内勤']) {
+      await expect(canvas.getByRole('group', { name: `${resource}の閲覧` })).toBeVisible();
+    }
+  },
+};
