@@ -1,0 +1,8 @@
+{"scenario":"ordinary","count":0,"current":{"starts":0,"peak":0,"errors":0,"p50":0.001,"p95":0.004},"limited":{"starts":0,"peak":0,"errors":0,"p50":0.001,"p95":0.011},"delta95":0.007,"differences":0}
+{"scenario":"ordinary","count":1,"current":{"starts":1,"peak":1,"errors":0,"p50":3.9,"p95":4.238},"limited":{"starts":1,"peak":1,"errors":0,"p50":3.894,"p95":3.997},"delta95":-0.241,"differences":0}
+{"scenario":"ordinary","count":10,"current":{"starts":10,"peak":10,"errors":0,"p50":4.357,"p95":5.272},"limited":{"starts":10,"peak":4,"errors":0,"p50":9.495,"p95":10.678},"delta95":5.406,"differences":0}
+{"scenario":"ordinary","count":20,"current":{"starts":20,"peak":20,"errors":0,"p50":4.802,"p95":5.108},"limited":{"starts":20,"peak":4,"errors":0,"p50":15.153,"p95":17.383},"delta95":12.275,"differences":0}
+{"scenario":"failure","count":20,"current":{"starts":20,"peak":20,"errors":30,"p50":3.945,"p95":4.033},"limited":{"starts":20,"peak":4,"errors":30,"p50":3.923,"p95":4.06},"delta95":0.027,"differences":0}
+{"scenario":"missing","count":20,"current":{"starts":20,"peak":20,"errors":30,"p50":3.947,"p95":4.034},"limited":{"starts":20,"peak":4,"errors":30,"p50":3.944,"p95":4.101},"delta95":0.067,"differences":0}
+{"scenario":"slow","count":20,"current":{"starts":20,"peak":20,"errors":0,"p50":14.872,"p95":15.161},"limited":{"starts":20,"peak":4,"errors":0,"p50":18.145,"p95":20.35},"delta95":5.189,"differences":0}
+{"scenario":"correction","count":20,"current":{"starts":20,"peak":20,"errors":0,"p50":4.819,"p95":5.164},"limited":{"starts":20,"peak":4,"errors":0,"p50":15.084,"p95":16.663},"delta95":11.499,"differences":30}
