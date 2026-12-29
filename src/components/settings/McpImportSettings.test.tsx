@@ -48,12 +48,12 @@ describe('MCP settings confirmation', () => {
     mocks.get.mockImplementationOnce(() => new Promise(resolve => { settleRetry = resolve; }));
     render(<McpImportSettings organizationId="org" />);
 
-    const retry = await screen.findByRole('button', { name: '設定の取得を再試行' });
+    const retry = await screen.findByRole('button', { name: 'AI記録送信の設定取得を再試行' });
     expect(screen.getByRole('alert').textContent).toContain('設定を取得できませんでした。');
     expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
     fireEvent.click(retry);
     expect(screen.getByRole('progressbar', { name: 'AI記録送信の設定を読み込み中' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '設定の取得を再試行' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI記録送信の設定取得を再試行' })).toBeNull();
     expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
     expect(mocks.get.mock.calls).toEqual([['org'], ['org']]);
 
@@ -70,7 +70,7 @@ describe('MCP settings confirmation', () => {
     let settleOld!: (value: unknown) => void;
     mocks.get.mockImplementationOnce(() => new Promise(resolve => { settleOld = resolve; }));
     const view = render(<McpImportSettings organizationId="first" />);
-    fireEvent.click(await screen.findByRole('button', { name: '設定の取得を再試行' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'AI記録送信の設定取得を再試行' }));
     view.rerender(<McpImportSettings organizationId="second" />);
     expect(await screen.findByText(/事業所の設定: 停止中/)).toBeTruthy();
 

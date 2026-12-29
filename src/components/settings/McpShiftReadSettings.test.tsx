@@ -51,9 +51,9 @@ describe('MCP settings confirmation', () => {
     expect(screen.queryByRole('button', { name: 'AIシフト参照を停止' })).toBeNull();
     expect(screen.queryByText('合成の失敗')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '設定の取得を再試行' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AIシフト参照の設定取得を再試行' }));
     expect(screen.getByRole('progressbar', { name: 'AIシフト参照の設定を読み込み中' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '設定の取得を再試行' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AIシフト参照の設定取得を再試行' })).toBeNull();
     expect(screen.queryByRole('button', { name: '確認して有効化' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'AIシフト参照を停止' })).toBeNull();
 
@@ -70,7 +70,7 @@ describe('MCP settings confirmation', () => {
     let resolveOld!: (value: unknown) => void;
     mocks.get.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
     const view = render(<McpShiftReadSettings organizationId="old" />);
-    fireEvent.click(await screen.findByRole('button', { name: '設定の取得を再試行' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'AIシフト参照の設定取得を再試行' }));
     view.rerender(<McpShiftReadSettings organizationId="new" />);
     expect(await screen.findByRole('button', { name: '確認して有効化' })).toBeTruthy();
     await act(async () => resolveOld({ ok: true, data: { enabled: true, conditions: {

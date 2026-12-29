@@ -105,3 +105,18 @@ it('keeps a failed retry read-only and drops a late recovery on organization swi
   expect(mocks.Kpi).toHaveBeenLastCalledWith('two');
   expect(mocks.write).not.toHaveBeenCalled();
 });
+
+it('distinguishes import and shift reads when both fail', async () => {
+  mocks.Import.mockRejectedValueOnce(new Error('offline'));
+  mocks.ShiftRead.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => {
+    render(<><McpImportSettings organizationId="one" /><McpShiftReadSettings organizationId="one" /></>);
+  });
+  const shift = screen.getByRole('button', { name: 'AIシフト参照の設定取得を再試行' });
+  const send = screen.getByRole('button', { name: 'AI記録送信の設定取得を再試行' });
+  await act(async () => { fireEvent.click(shift); });
+  expect(screen.getByRole('button', { name: /再試行/ })).toBe(send);
+  expect(mocks.Import).toHaveBeenCalledTimes(1);
+  expect(mocks.ShiftRead).toHaveBeenCalledTimes(2);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
