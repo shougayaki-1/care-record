@@ -207,9 +207,20 @@ export async function openSetupBrowser({apiOrigin,anonKey,serviceRoleKey,root,wo
       await p.goto(app+'/attendance-v2/setup/control/'+decision,{waitUntil:'domcontentloaded',timeout:15_000});
       await p.getByRole('heading',{name:'初期設定だけを開始'}).waitFor({timeout:15_000});
       console.log('Gate2 stage: registrar-form-visible');
-      await p.getByLabel('現在のパスワード').fill(actor.password);
+      const form=p.locator('form').filter({has:p.locator('input[type="hidden"][name="confirm"][value="start-setup-only"]')});
+      const password=form.locator('input[type="password"][name="password"][autocomplete="current-password"]');
+      const labelled=form.getByLabel(/^現在のパスワード[\s*]*$/).and(password);
+      const submit=form.getByRole('button',{name:'本人確認して初期設定だけを開始',exact:true});
+      await form.waitFor({state:'visible',timeout:5000});
+      await password.waitFor({state:'visible',timeout:5000});
+      const counts={forms:await form.count(),passwords:await password.count(),labelled:await labelled.count(),submits:await submit.count()};
+      console.log('Gate2 registrar form: '+JSON.stringify(counts));
+      requireCheck(counts.forms===1&&counts.passwords===1&&counts.labelled===1&&counts.submits===1&&
+        await password.isVisible()&&await password.isEnabled()&&await password.isEditable()&&
+        await submit.isVisible()&&await submit.isEnabled()&&typeof actor.password==='string'&&actor.password.length>0,'Exact accessible setup form required.');
+      await password.fill(actor.password);
       console.log('Gate2 stage: registrar-click-dispatch');
-      await p.getByRole('button',{name:'本人確認して初期設定だけを開始'}).click();
+      await submit.click();
       console.log('Gate2 stage: registrar-click-returned');
       await p.getByText('初期設定専用の状態に変更しました。通常運用は開始していません。',{exact:true}).waitFor({timeout:20_000});
       console.log('Gate2 stage: registrar-success-visible');
