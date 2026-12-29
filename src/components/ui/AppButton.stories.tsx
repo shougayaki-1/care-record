@@ -1,7 +1,7 @@
 import { responsive } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import SaveIcon from '@mui/icons-material/Save';
-import { Box, Button, Stack } from '@mui/material';
+import { Box, Button, IconButton, Stack } from '@mui/material';
 import { getContrastRatio } from '@mui/material/styles';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
@@ -10,6 +10,8 @@ import { expect, userEvent, within } from 'storybook/test';
 import theme from '@/theme';
 import { InnerPageHeader, ScrollableActions } from './Layout';
 import { AppButton } from './AppButton';
+import DeleteIcon from '@mui/icons-material/Delete';
+import { RecordFormHeader } from './RecordFormLayout';
 
 const meta = {
   ...responsive, title: 'UI/AppButton', component: AppButton, tags: ['autodocs'], args: { children: '保存する' } } satisfies Meta<typeof AppButton>;
@@ -122,3 +124,50 @@ export const RecordHeader240: Story = recordHeaderStory(240);
 export const RecordHeader320: Story = recordHeaderStory(320);
 export const RecordHeader375: Story = recordHeaderStory(375);
 export const RecordHeaderDesktop: Story = recordHeaderStory(1280);
+
+// The five-button stress fixture above deliberately combines mutually exclusive states.
+// Model the reachable groups from record/[clientId]/page.tsx with its real header and icons.
+const remove = <IconButton aria-label="記録を削除" color="error"><DeleteIcon /></IconButton>;
+const save = <AppButton variant="outlined" size="small" startIcon={<SaveIcon />}>変更を保存</AppButton>;
+const draftActions = <>
+  <AppButton variant="outlined" size="small" startIcon={<SaveIcon />}>下書き</AppButton>
+  <AppButton size="small" startIcon={<SendIcon />} sx={{ fontWeight: 'bold' }}>送信</AppButton>
+</>;
+
+function normalRecord(title: string, actions: React.ReactNode, labels: string[]): Story {
+  return {
+    parameters: { layout: 'fullscreen', ...responsive.parameters },
+    render: () => <RecordFormHeader title={title} actions={actions} onClose={() => {}} />,
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const row = canvas.getByRole('group', { name: '記録操作' });
+      const controls = within(row).getAllByRole('button');
+      await expect(controls).toHaveLength(labels.length);
+      canvas.getByRole('button', { name: '閉じる' }).focus();
+      await userEvent.tab();
+      await expect(row).toHaveFocus();
+      const route = [...controls.keys(), ...Array.from(controls.keys()).reverse().slice(1)];
+      for (const [step, index] of route.entries()) {
+        const button = controls[index];
+        await userEvent.tab({ shift: step >= controls.length });
+        await expect(button).toHaveFocus();
+        await expect(button).toHaveAccessibleName(labels[index]);
+        const bounds = row.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        await expect(rect.left).toBeGreaterThanOrEqual(bounds.left - 1);
+        await expect(rect.right).toBeLessThanOrEqual(bounds.right + 1);
+        await expect(rect.right).toBeLessThanOrEqual(window.innerWidth + 1);
+      }
+    },
+  };
+}
+
+export const NormalRecordDraft = normalRecord('記録を修正', <>{remove}{draftActions}</>, ['記録を削除', '下書き', '送信']);
+export const NormalRecordPending = normalRecord('記録の確認・承認', <>
+  {remove}
+  <AppButton intent="success" size="small" startIcon={<CheckCircleIcon />}>承認</AppButton>
+  {save}
+</>, ['記録を削除', '承認', '変更を保存']);
+export const NormalRecordApproved = normalRecord('承認済の記録',
+  <AppButton intent="warning" size="small" startIcon={<AssignmentReturnIcon />}>承認取消</AppButton>, ['承認取消']);
+export const NormalRecordNew = normalRecord('合成の長い利用者名の折り返しを確認するための表示例 様', draftActions, ['下書き', '送信']);
