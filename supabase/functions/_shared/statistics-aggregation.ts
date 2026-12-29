@@ -946,7 +946,13 @@ export function buildShiftVarianceRows({
     });
   });
 
-  return rows.sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
+  if (rows.length < 2) return rows;
+  // Keep stable instant order (including unplanned rows with explicit offsets)
+  // without reparsing two timestamps on every sort comparison.
+  return rows
+    .map(row => ({ row, start: new Date(row.startAt).getTime() }))
+    .sort((a, b) => a.start - b.start)
+    .map(({ row }) => row);
 }
 
 export function buildStatisticsCsv(
