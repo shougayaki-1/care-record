@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { Suspense } from 'react';
+import { checkProposalReview } from '@/test/proposalReview';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -16,7 +18,14 @@ const pending = {
 };
 async function renderPage() { await act(async () => { render(<Suspense fallback={<div>読込中</div>}><McpRecordEditPage params={Promise.resolve({ id: 'proposal' })} /></Suspense>); }); }
 beforeEach(() => vi.clearAllMocks());
-afterEach(cleanup);
+const workspace = vi.hoisted(() => ({ currentOrg: { id: 'org' }, userId: 'user' }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => workspace }));
+afterEach(() => {
+  cleanup();
+  invalidateWorkspaceSession();
+  workspace.userId = 'user';
+  workspace.currentOrg.id = 'org';
+});
 
 it('shows target and both contents before saving a draft', async () => {
   mocks.review.mockResolvedValue({ ok: true, data: pending });
@@ -77,4 +86,28 @@ it('shows that a previously saved correction is stale', async () => {
   await renderPage();
   expect(await screen.findByText(/元の記録が変更されています/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'この内容を訂正案として保存' })).toBeNull();
+});
+
+checkProposalReview({
+  renderProposal: () => <Suspense fallback="読込中"><McpRecordEditPage params={Promise.resolve({ id: 'proposal' })} /></Suspense>,
+  write: mocks.confirm,
+  read: mocks.review,
+  original: pending,
+  action: /下書きを保存/,
+  workspace,
+  changed: { ...pending, expected_version: 3 },
+  completed: { status: 'updated', report_id: 'record-id', version: 3 },
+  label: /保存済み/,
+});
+
+it('rejects a completion for a different draft version', async () => {
+  mocks.review.mockResolvedValueOnce({ ok: true, data: pending });
+  mocks.confirm.mockRejectedValueOnce(new Error('lost'));
+  await renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で下書きを保存' }));
+  mocks.review.mockResolvedValueOnce({ ok: true, data: { status: 'updated', report_id: 'record-id', version: 5 } });
+  fireEvent.click(await screen.findByRole('button', { name: '結果を確認' }));
+  expect(await screen.findByText(/一致しません/)).toBeTruthy();
+  expect(screen.queryByText(/保存済み/)).toBeNull();
+  expect(mocks.confirm).toHaveBeenCalledTimes(1);
 });
