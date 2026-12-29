@@ -25,6 +25,7 @@ const card=z.strictObject({caseId:id,stage:z.enum(['propose','confirm']),expires
 const listSchema=z.strictObject({status:z.literal('ready'),tasks:z.array(card).max(20)});
 const offerSchema=card.extend({status:z.literal('ready'),actionId:id,basisPin:pin,canReauthenticateWithPassword:z.boolean(),candidate:z.strictObject({...totals,lines:z.array(baseLine).min(1).max(256)}),contractBaselines:z.array(baseline).max(31)});
 const resultSchema=z.strictObject({status:z.literal('ready'),caseId:id,expiresAt:expiry,periodFrom:date,periodUntil:date,valuePin:pin,sourceKind:z.literal('internal'),formalPayroll:z.literal(false),closeVersion:z.number().int().safe().positive(),masterVersion:pin,sourceSelectionVersion:pin,candidate:z.strictObject({...totals,lines:z.array(nativeLine).min(1).max(256)}),contractBaselines:z.array(baseline).max(31)});
+const heldOfferSchema=z.strictObject({status:z.literal('held')});
 const token=z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 type Workspace=z.infer<typeof workspaceSchema>;
 type Offer=z.infer<typeof offerSchema>;
@@ -51,12 +52,14 @@ export type MultiratePorts=Readonly<{
 export function multirateReader(p:MultiratePorts){
  async function workspace(){if(!p.permitted())return null;const w=workspaceSchema.safeParse(await p.workspace());return w.success&&p.permitted()?w.data:null;}
  async function same(w:Workspace){const fresh=await workspace();return fresh!==null&&pinWorkspace(fresh)===pinWorkspace(w);}
- async function readOffer(w:Workspace,offerId:string){if(!p.permitted())return null;const r=offerSchema.safeParse(await p.offer(w.organizationId,offerId));return r.success&&r.data.caseId===offerId&&live(r.data)&&await same(w)&&live(r.data)?r.data:null;}
+ async function readOfferReply(w:Workspace,offerId:string){if(!p.permitted())return null;const raw=await p.offer(w.organizationId,offerId);if(heldOfferSchema.safeParse(raw).success)return await same(w)&&p.permitted()?'held' as const:null;const r=offerSchema.safeParse(raw);return r.success&&r.data.caseId===offerId&&live(r.data)&&await same(w)&&live(r.data)?r.data:null;}
+ async function readOffer(w:Workspace,offerId:string){const r=await readOfferReply(w,offerId);return r==='held'?null:r;}
  async function listReceipt(){try{const w=await workspace();if(!w)return null;const a=listSchema.safeParse(await p.list(w.organizationId));if(!a.success||!a.data.tasks.every(live)||!await same(w))return null;const b=listSchema.safeParse(await p.list(w.organizationId));return b.success&&digest(a.data)===digest(b.data)&&await same(w)&&b.data.tasks.every(live)?{tasks:b.data.tasks,workspace:pinWorkspace(w),deadline:b.data.tasks.length?Math.min(...b.data.tasks.map(t=>Date.parse(t.expiresAt))):0}:null;}catch{return null;}}
  async function list(){return (await listReceipt())?.tasks??null;}
- async function offer(offerId:string){try{if(!id.safeParse(offerId).success)return null;const w=await workspace();if(!w)return null;const a=await readOffer(w,offerId);const b=a&&await readOffer(w,offerId);if(!a||!b||digest(a)!==digest(b))return null;
+ async function offer(offerId:string){try{if(!id.safeParse(offerId).success)return null;const w=await workspace();if(!w)return null;const a=await readOfferReply(w,offerId);const b=a&&await readOfferReply(w,offerId);if(!a||!b||digest(a)!==digest(b))return null;
+   if(a==='held'||b==='held')return a==='held'&&b==='held'?{status:'held' as const,actionPin:null}:null;
    const actionPin:MultiratePin|null=b.canReauthenticateWithPassword?{workspace:pinWorkspace(w),offerId,actionId:b.actionId,stage:b.stage,snapshot:digest(b)}:null;
-   return {view:view(b.candidate,b.contractBaselines),periodFrom:b.periodFrom,periodUntil:b.periodUntil,stage:b.stage,actionPin,deadline:Date.parse(b.expiresAt)};
+   return {status:'ready' as const,view:view(b.candidate,b.contractBaselines),periodFrom:b.periodFrom,periodUntil:b.periodUntil,stage:b.stage,actionPin,deadline:Date.parse(b.expiresAt)};
  }catch{return null;}}
  async function probe(caseId:string){try{if(!id.safeParse(caseId).success)return null;const w=await workspace();if(!w)return null;const schema=z.strictObject({status:z.literal('ready'),caseId:id,expiresAt:expiry});const a=schema.safeParse(await p.probe(w.organizationId,caseId));if(!a.success||a.data.caseId!==caseId||!live(a.data)||!await same(w))return null;const b=schema.safeParse(await p.probe(w.organizationId,caseId));return b.success&&digest(a.data)===digest(b.data)&&await same(w)&&live(b.data)?{workspace:pinWorkspace(w),deadline:Date.parse(b.data.expiresAt)}:null;}catch{return null;}}
  async function candidate(caseId:string){try{if(!id.safeParse(caseId).success)return null;const w=await workspace();if(!w)return null;const a=resultSchema.safeParse(await p.candidate(w.organizationId,caseId));if(!a.success||a.data.caseId!==caseId||!live(a.data)||!await same(w))return null;const b=resultSchema.safeParse(await p.candidate(w.organizationId,caseId));if(!b.success||digest(a.data)!==digest(b.data)||!await same(w)||!live(b.data))return null;
