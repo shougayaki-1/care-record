@@ -152,3 +152,55 @@ export const StaffConfirmationRequired: Story = {
     await expect(args.onConfirmStaff).toHaveBeenCalledTimes(1);
   },
 };
+
+const longStaffs = ['staff-1', 'staff-2'].map(id => ({
+  id, name: '合成担当スタッフとても長い氏名', defaultTravelCostYen: null,
+}));
+
+export const EnlargedStaffSelection: Story = {
+  render: args => (
+    <div data-testid="staff-width">
+      {[0, 1, 2].map(count => (
+        <RecordMetaForm key={count} {...args}
+          selectableStaffs={longStaffs}
+          staffNamesById={new Map(longStaffs.map(({ id, name }) => [id, name]))}
+          actualStaffs={longStaffs.slice(0, count).map(({ id }) => ({ staff_id: id, staff_role_id: null }))}
+          errors={count ? {} : { helpers: '担当スタッフを選択してください' }}
+        />
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const container = canvas.getByTestId('staff-width');
+    const root = document.documentElement;
+    const initial = root.style.fontSize;
+    const fields = canvas.getAllByRole('combobox', { name: '担当スタッフ' }) as HTMLInputElement[];
+    await expect(fields[0]).toHaveAccessibleDescription('担当スタッフを選択してください');
+    try {
+      for (const size of ['100%', '150%', '200%']) {
+        root.style.fontSize = size;
+        for (const width of [320, 360, 390, 1280]) {
+          container.style.width = `${width}px`;
+          for (const [count, field] of fields.entries()) {
+            const label = field.labels![0].getBoundingClientRect();
+            const chips = field.closest('.MuiAutocomplete-root')!.querySelectorAll('.MuiChip-label');
+            await expect(chips).toHaveLength(count);
+            for (const chip of chips) {
+              await expect(chip.getBoundingClientRect().top).toBeGreaterThanOrEqual(label.bottom);
+              await expect(chip.scrollWidth).toBeLessThanOrEqual(chip.clientWidth);
+            }
+          }
+        }
+      }
+      await userEvent.click(fields[1]);
+      await userEvent.keyboard('合成');
+      await expect(fields[1]).toHaveValue('合成');
+      await userEvent.keyboard('{Escape}{Control>}a{/Control}{Backspace}{Backspace}');
+      await expect(args.onStaffChange).toHaveBeenCalledWith([]);
+    } finally {
+      root.style.fontSize = initial;
+      container.style.width = '';
+    }
+  },
+};
