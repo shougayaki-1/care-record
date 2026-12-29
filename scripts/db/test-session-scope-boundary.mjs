@@ -15,6 +15,8 @@ async function main() {
     ['revoked', await ownerAccount.signIn(), 'revoked_at=now()'],
     ['idle expired', await ownerAccount.signIn(), "last_activity=now()-interval '25 hours'"],
     ['absolute expired', await ownerAccount.signIn(), "absolute_expires_at=now()-interval '1 second'"],
+    ['activity absent', await ownerAccount.signIn(), null],
+    ['activity belongs to another actor', await ownerAccount.signIn(), 'mismatched-actor'],
   ];
   const freshOwnerSession = await ownerAccount.signIn();
   const outsider = await (await createFixtureAccount('scope-other-organization')).signIn();
@@ -185,9 +187,12 @@ async function main() {
     await expectInternal(actor, [assigned, unassigned], 'Owner before the isolated session-state change');
     await expectDraft(actor, ownerDraft, true, 'Same owner before the isolated session-state change');
     // Change only this session's server-side fixture state, not its Auth token.
-    requireCheck(sql(`update public.user_session_activity set ${change}
-      where user_id='${actor.user}' and auth_session_id='${actor.session}' returning 1`) === '1',
-    'The intended synthetic session must be the only row updated.');
+    const target = `where user_id='${actor.user}' and auth_session_id='${actor.session}'`;
+    const mutation = change === null ? `delete from public.user_session_activity ${target} returning 1`
+      : `update public.user_session_activity set ${change === 'mismatched-actor' ? `user_id='${outsider.user}'` : change} ${target} returning 1`;
+    requireCheck(sql(mutation) === '1', 'The intended synthetic session must be the only row changed.');
+    if (change === null) requireCheck(sql(`select not exists(select from public.user_session_activity where auth_session_id='${actor.session}')`) === 't', 'Activity absence must be native.');
+    if (change === 'mismatched-actor') requireCheck(sql(`select count(*)=1 from public.user_session_activity where auth_session_id='${actor.session}' and user_id='${outsider.user}'`) === 't', 'Mismatched activity must keep the actual session ID under the other synthetic actor.');
     await expectSameAuth(actor);
     await expectRows(actor, reportReads, [], state);
     await expectInternal(actor, [], state);
@@ -378,6 +383,59 @@ async function main() {
     deny(await createShift(member,foreign,foreignOrg),'Foreign shift create',['P0001'],['shift create permission required']);
     deny(await member.api.rpc('save_internal_work_idempotent',workArgs(foreign,foreignOrg)),'Foreign internal create',['42501'],['permission_denied']);
   }
+  // Mixed batches must reject atomically, not apply the authorized subset.
+  // Both records are confirmed eligible by independent owner seeding and
+  // later positive controls; the member uses the same genuine JWT.
+  await setMatrixRole(assignedRole);
+  const reportSnapshot = ids => sql(`select jsonb_build_object(
+    'rows',(select jsonb_agg(to_jsonb(r) order by r.id) from public.reports r where r.id in (${ids.map(id=>`'${id}'`).join(',')})),
+    'bodies',(select jsonb_agg(to_jsonb(v) order by v.report_id) from public.report_values v where v.report_id in (${ids.map(id=>`'${id}'`).join(',')})),
+    'versions',(select jsonb_agg(to_jsonb(v) order by v.resource_id,v.version_number) from public.record_versions v where v.resource_type='report' and v.resource_id in (${ids.map(id=>`'${id}'`).join(',')})),
+    'keys',(select count(*) from public.report_mutation_keys where organization_id='${org}'),
+    'audit',(select count(*) from public.audit_events where organization_id='${org}' and resource_id in (${ids.map(id=>`'${id}'`).join(',')})))`);
+  const permittedApproval=await seedReport(assigned,'pending'), forbiddenApproval=await seedReport(unassigned,'pending');
+  const approvalIds=[permittedApproval.recordId,forbiddenApproval.recordId];
+  checked(await changeRoles([assignedRole,approveRole]),'Select independent management permission for mixed approval.');
+  const approvalBefore=reportSnapshot(approvalIds);
+  deny(await member.api.rpc('transition_reports_authorized',{p_organization_id:org,p_report_ids:approvalIds,p_transition:'approve'}),'Mixed assignment approval',['22023'],['invalid_or_inaccessible_reports']);
+  requireCheck(reportSnapshot(approvalIds)===approvalBefore,'Mixed approval changed original rows, content or versions.');
+  checked(await member.api.rpc('transition_reports_authorized',{p_organization_id:org,p_report_ids:[approvalIds[0]],p_transition:'approve'}),'Permitted approval positive control.');
+  requireCheck((await readReport(approvalIds[0]))?.status==='approved'&&(await readReport(approvalIds[1]))?.status==='pending','Positive approval must affect only permitted row.');
+  await setMatrixRole(assignedRole);
+  const permittedDelete=await seedReport(assigned), forbiddenDelete=await seedReport(unassigned);
+  const deleteIds=[permittedDelete.recordId,forbiddenDelete.recordId];
+  const deleteBefore=reportSnapshot(deleteIds);
+  deny(await member.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:deleteIds,p_reason:'Synthetic mixed assignment'}),'Mixed assignment deletion',['22023'],['invalid_or_inaccessible_reports']);
+  requireCheck(reportSnapshot(deleteIds)===deleteBefore,'Mixed deletion changed original rows, content or versions.');
+  checked(await member.api.rpc('soft_delete_reports_authorized',{p_organization_id:org,p_report_ids:[deleteIds[0]],p_reason:'Synthetic permitted deletion'}),'Permitted deletion positive control.');
+  requireCheck(sql(`select (deleted_at is not null and retention_until is not null) from public.reports where id='${deleteIds[0]}'`)==='t'&&(await readReport(deleteIds[1]))?.deleted_at===null,'Positive deletion must retain only the permitted row.');
+  console.log('PASS: mixed assignment approval/deletion rejected atomically, authorized single-row controls work');
+
+  // For shift mutation, exercise all-scope member against both organization
+  // parameters. The foreign owner positively creates and edits the same row.
+  await setMatrixRole(allRole);
+  const ownShift=checked(await createShift(owner,assigned),'Own shift seed failed.');
+  const otherShift=checked(await createShift(outsider,foreign,foreignOrg),'Foreign owner shift seed failed.');
+  const shiftSnapshot = id => sql(`select jsonb_build_object(
+    'row',(select to_jsonb(s) from public.shifts s where id='${id}'),
+    'segments',(select jsonb_agg(to_jsonb(s) order by s.id) from public.shift_segments s where s.shift_id='${id}'),
+    'staffs',(select jsonb_agg(to_jsonb(s) order by s.id) from public.shift_segment_staffs s join public.shift_segments g on g.id=s.segment_id where g.shift_id='${id}'),
+    'legacyStaffs',(select jsonb_agg(to_jsonb(s) order by s.staff_id) from public.shift_staffs s where s.shift_id='${id}'),
+    'notificationState',(select to_jsonb(n) from private.shift_notification_state n where n.shift_id='${id}'),
+    'notifications',(select jsonb_agg(to_jsonb(n) order by n.id) from public.notifications n where n.resource_type='shift' and n.resource_id='${id}'),
+    'audit',(select jsonb_agg(to_jsonb(a) order by a.id) from public.audit_events a where a.resource_type='shift' and a.resource_id='${id}'))`);
+  const ownBefore=shiftSnapshot(ownShift), otherBefore=shiftSnapshot(otherShift);
+  deny(await editShift(member,otherShift,assigned,org),'Foreign shift ID in own organization',['P0001'],['shift not found']);
+  deny(await editShift(member,otherShift,foreign,foreignOrg),'Foreign shift edit',['P0001'],['shift edit permission required']);
+  deny(await removeShift(member,[ownShift,otherShift],org),'Mixed tenant shift deletion',['P0001'],['shift access denied']);
+  deny(await removeShift(member,[otherShift],foreignOrg),'Foreign shift deletion',['P0001'],['shift delete permission required']);
+  requireCheck(shiftSnapshot(ownShift)===ownBefore&&shiftSnapshot(otherShift)===otherBefore,'Denied shift mutations changed row, segment, staffing, scoped notification or audit state.');
+  const foreignEdit=checked(await editShift(outsider,otherShift,foreign,foreignOrg),'Foreign owner edit positive control.');
+  requireCheck(foreignEdit.length===1&&foreignEdit[0].id===otherShift&&foreignEdit[0].organization_id===foreignOrg,'Foreign owner edit returned wrong shift.');
+  requireCheck(checked(await removeShift(member,[ownShift],org),'Member own shift deletion positive control.')===1,'Member own shift delete must affect one.');
+  requireCheck(checked(await removeShift(outsider,[otherShift],foreignOrg),'Foreign owner deletion positive control.')===1,'Foreign owner delete must affect one.');
+  requireCheck(sql(`select count(*)=2 and bool_and(deleted_at is not null and retention_until is not null) from public.shifts where id in ('${ownShift}','${otherShift}')`)==='t','Both positive deletes must retain exact rows.');
+  console.log('PASS: cross-tenant shift edit/deletion and mixed batch rejected without mutation; genuine owner positive controls work');
   // Actual HTTP RPC waits on a PostgreSQL row lock while a separate SQL
   // transaction holds it. Confirm the exact blocker before changing the clock
   // boundary/revoking the session, then compare all transactional side effects.
