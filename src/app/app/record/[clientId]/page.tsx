@@ -127,7 +127,7 @@ export default function RecordPage() {
                 {currentStatus !== 'pending' && currentStatus !== 'approved' && (
                     <>
                         <AppButton loading={submitting} variant="outlined" size="small" startIcon={<SaveIcon />} onClick={handleDraftSave} disabled={submitting || requiresSegmentSelection}>下書き</AppButton>
-                        <AppButton loading={submitting} variant="contained" size="small" startIcon={<SendIcon />} onClick={handleSubmit} disabled={submitting || requiresSegmentSelection} sx={{ fontWeight: 'bold' }}>送信</AppButton>
+                        <AppButton loading={submitting} variant="contained" size="small" startIcon={<SendIcon />} onClick={event => handleSubmit(event.currentTarget)} disabled={submitting || requiresSegmentSelection} sx={{ fontWeight: 'bold' }}>送信</AppButton>
                     </>
                 )}
             </>

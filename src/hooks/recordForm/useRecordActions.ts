@@ -240,10 +240,30 @@ export function useRecordActions({
   }, [shiftReturnPath, onNewDraftSaved, isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
 
   const handleDraftSave = useCallback(() => saveReport('draft', true, { message: '下書きを保存しました' }), [saveReport]);
-  const handleSubmit = useCallback(async () => {
+  // The dialog closes while the submit button is still disabled. Restore it
+  // after the existing operation lock releases, only for this mounted form.
+  const submitFocus = useRef<{ button: HTMLButtonElement; cancelled: boolean } | null>(null);
+  useLayoutEffect(() => () => { submitFocus.current = null; }, [recordScopeKey, currentReportId, formVisible]);
+  useLayoutEffect(() => {
+    if (actions.pending) return;
+    const target = submitFocus.current;
+    submitFocus.current = null;
+    if (target?.cancelled && !sessionLifetime.current.aborted && target.button.isConnected
+        && !target.button.disabled && document.activeElement === document.body) {
+      target.button.focus();
+    }
+  }, [actions.pending]);
+
+  const handleSubmit = useCallback(async (button?: HTMLButtonElement) => {
     if (await saveReport('pending', false, {
       message: '記録を送信しました', leaving: true,
-      confirm: () => confirm({ title: '送信の確認', message: '記録を送信しますか？', confirmText: '送信する' }),
+      confirm: async () => {
+        const target = button ? { button, cancelled: false } : null;
+        submitFocus.current = target;
+        const accepted = await confirm({ title: '送信の確認', message: '記録を送信しますか？', confirmText: '送信する' });
+        if (target) target.cancelled = !accepted;
+        return accepted;
+      },
     })) {
       if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
       else router.push('/app/record');

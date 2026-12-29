@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const START_UTC = '2026-12-14T00:00:00.000Z'; // 09:00 JST
@@ -19,6 +19,7 @@ function formLocalTime(instant: string): string {
 
 const fixture = vi.hoisted(() => ({
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
+  switched: false,
   confirm: vi.fn(),
   toast: vi.fn(),
   save: vi.fn(),
@@ -38,12 +39,13 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/context/WorkspaceContext', async () => {
   const { FULL_PERMISSIONS } = await import('@/utils/permissions');
   const workspace = { id: 'org-fixture', role: 'owner', effectivePermissions: FULL_PERMISSIONS };
-  return { useWorkspace: () => ({ currentOrg: workspace, loading: false, userId: 'user-fixture' }) };
+  const second = { ...workspace, id: 'second-org-fixture' };
+  return { useWorkspace: () => ({ currentOrg: fixture.switched ? second : workspace, loading: false, userId: 'user-fixture' }) };
 });
 vi.mock('@/context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({ aiImportEnabled: false, reportImageRecoveryEnabled: false }),
 }));
-vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => fixture.confirm }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: vi.fn(() => fixture.confirm) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: fixture.toast }) }));
 vi.mock('@/components/record/McpRemandReason', () => ({ McpRemandReason: () => null }));
 vi.mock('@/app/actions/reports', () => ({
@@ -101,6 +103,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.status = "draft";
   fixture.reportError = null;
+  fixture.switched = false;
   fixture.confirm.mockResolvedValue(true);
   fixture.provenance.mockReset().mockResolvedValue({ data: null, error: null });
   fixture.save.mockResolvedValue({
@@ -155,6 +158,61 @@ describe.each([
     });
     if (status === 'pending') expect(fixture.router.push).toHaveBeenCalledExactlyOnceWith('/app/record');
     else expect(fixture.router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('record submission cancellation (#742)', () => {
+  it.each(['unmount', 'organization', 'success'])('does not restore the previous trigger on %s', async change => {
+    let respond!: (accepted: boolean) => void;
+    fixture.confirm.mockImplementationOnce(() => new Promise<boolean>(resolve => { respond = resolve; }));
+    const view = render(<RecordPage />);
+    const submit = await screen.findByRole('button', { name: '送信' });
+    const focus = vi.spyOn(submit, 'focus');
+    fireEvent.click(submit);
+    await waitFor(() => expect(fixture.confirm).toHaveBeenCalledOnce());
+    if (change === 'organization') {
+      fixture.switched = true;
+      view.rerender(<RecordPage />);
+    } else if (change === 'unmount') {
+      view.unmount();
+    }
+    await act(async () => { respond(change === 'success'); });
+    expect(fixture.save).toHaveBeenCalledTimes(change === 'success' ? 1 : 0);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { input: 'pointer', dismissal: 'Escape' },
+    { input: 'pointer', dismissal: 'キャンセル' },
+    { input: 'keyboard', dismissal: 'Escape' },
+    { input: 'keyboard', dismissal: 'キャンセル' },
+  ])('returns to submit after $input and $dismissal', async ({ input, dismissal }) => {
+    const provider = await vi.importActual<typeof import('@/components/ui/ConfirmProvider')>('@/components/ui/ConfirmProvider');
+    const { useConfirm } = await import('@/components/ui/ConfirmProvider');
+    vi.mocked(useConfirm).mockImplementation(provider.useConfirm);
+    try {
+      render(<provider.ConfirmProvider><RecordPage /></provider.ConfirmProvider>);
+      const submit = await screen.findByRole('button', { name: '送信' });
+      if (input === 'keyboard') {
+        const { userEvent } = await import('@testing-library/user-event');
+        submit.focus();
+        await userEvent.keyboard('{Enter}');
+      } else {
+        // Pointer activation does not focus buttons in every browser.
+        fireEvent.click(submit);
+      }
+      const dialog = await screen.findByRole('dialog');
+      if (dismissal === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+      else fireEvent.click(screen.getByRole('button', { name: dismissal }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(submit).toHaveProperty('disabled', false));
+      expect(fixture.save).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('サービス提供')).toHaveProperty('value', '1');
+      await waitFor(() => expect(document.activeElement?.tagName).toBe('BUTTON'));
+      expect(document.activeElement).toBe(submit);
+    } finally {
+      vi.mocked(useConfirm).mockReset();
+    }
   });
 });
 
