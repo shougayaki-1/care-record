@@ -2158,7 +2158,7 @@ describe('useRecordForm', () => {
       detail.unmount();
       render(<HistoryPage />);
       const target = await screen.findByText('合成履歴');
-      expect(document.activeElement).toBe(target.closest('button'));
+      await waitFor(() => expect(document.activeElement).toBe(target.closest('button')));
     } finally {
       vi.useRealTimers();
       testState.calendarApproval = false;
