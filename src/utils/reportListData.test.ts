@@ -217,3 +217,103 @@ describe('page boundaries and export consistency (#329)', () => {
   });
 
 });
+
+// Opt-in CPU and serialization timings. The existing transport never opens a socket.
+it.runIf(process.env.REPORT_TIMING === '1')('compares selected CSV verification with full-manifest rereads (#764)', async () => {
+  const { loadReportValues, loadExportTemplates, snapshotExportReports } = await import('./reportExportData');
+  const { buildReportsCsv } = await import('./reportsExport');
+  const { REPORT_MUTATION_LIMIT } = await import('./reportListData');
+  expect(REPORT_MUTATION_LIMIT).toBe(100);
+  for (const size of [1, 50, 51, 100, 1000]) {
+    const source = Array.from({ length: size }, (_, i) => ({
+      ...rows[0], id: `r${String(i).padStart(4, '0')}`, end_at: '2026-10-01T01:00:00Z', created_at: rows[0].updated_at,
+    }));
+    const ids = source.map(row => row.id);
+    const originalVersion = source[0].updated_at;
+    transport.mockImplementation(async input => {
+      const { pathname, searchParams } = new URL(String(input));
+      const requested = (column: string) => searchParams.get(column)?.slice(4, -1).split(',');
+      if (pathname.endsWith('/report_values')) {
+        return Response.json(requested('report_id')!.reverse().map(report_id => ({ report_id, data: { _helpers: [report_id] } })));
+      }
+      if (pathname.endsWith('/form_templates')) return Response.json([]);
+      if (!pathname.endsWith('/reports')) throw new Error('unexpected table');
+      const selected = requested('id');
+      const current = selected ? selected.map(id => source[Number(id.slice(1))]) : source;
+      return respond(current.slice(0, Number(searchParams.get('limit'))), 0, current.length);
+    });
+    async function run(full: boolean, change?: 'before' | 'after' | 'added') {
+      transport.mockClear();
+      source[0].updated_at = originalVersion;
+      const times: number[] = [];
+      const reads: number[] = [];
+      let previous = performance.now();
+      let calls = 0;
+      const step = () => {
+        const now = performance.now();
+        times.push(now - previous);
+        previous = now;
+        reads.push(transport.mock.calls.length - calls);
+        calls = transport.mock.calls.length;
+      };
+      const page = await loadReportPage(filters, 0);
+      step();
+      const all = await loadReportManifest(filters, page.total);
+      const pinned = snapshotExportReports(all, all.map(row => row.id));
+      step();
+      const check = async () => {
+        if (full) assertSameReportManifest(pinned, await loadReportManifest(filters, page.total));
+        else await revalidateSelectedReports(filters, pinned);
+      };
+      if (change === 'added') source.push({ ...source[0], id: 'r9999' });
+      if (change === 'before') source[0].updated_at = '2026-10-02T00:00:00Z';
+      await check();
+      step();
+      // Skip confirmation and audit I/O in both branches. No downloads.
+      const templates = await loadExportTemplates(pinned.map(row => row.clients.id));
+      step();
+      const values = await loadReportValues(pinned);
+      step();
+      const csv = buildReportsCsv(values, templates);
+      step();
+      if (change === 'after') source[0].updated_at = '2026-10-02T00:00:00Z';
+      await check();
+      step();
+      times.push(times.reduce((sum, value) => sum + value, 0));
+      expect(page.reports).toHaveLength(Math.min(size, 50));
+      expect(pinned.map(row => row.id)).toEqual(ids);
+      const lines = csv.split('\n').slice(1);
+      expect(lines.map(row => row.split(',')[0])).toEqual(ids);
+      expect(lines.map(row => row.split(',')[4])).toEqual(ids);
+      const batches = Math.ceil(size / 50);
+      expect(reads).toEqual([1, 1, full ? 1 : batches, 1, batches, 0, full ? 1 : batches]);
+      return { times, reads, csv };
+    }
+    const control = await run(false);
+    const candidate = await run(true);
+    expect(candidate.csv).toBe(control.csv);
+    for (const full of [false, true]) {
+      for (const change of ['before', 'after'] as const) await expect(run(full, change)).rejects.toThrow(/検索結果が変わった/);
+    }
+    if (size === 51) {
+      // A newly matching row must not enlarge the explicit original selection.
+      expect((await run(false, 'added')).csv).toBe(control.csv);
+      source.pop();
+      await expect(run(true, 'added')).rejects.toThrow(/検索結果が変わった/);
+      source.pop();
+    }
+    const samples: number[][][] = [[], []];
+    for (let i = 0; i < 30; i++) {
+      for (const full of i % 2 ? [true, false] : [false, true]) {
+        const result = await run(full);
+        expect(result.csv).toBe(control.csv);
+        samples[Number(full)].push(result.times);
+      }
+    }
+    const timings = samples.map(group => group[0].map((_, index) => {
+      const sorted = group.map(row => row[index]).sort((a, b) => a - b);
+      return [sorted[14], sorted[28]].map(value => Number(value.toFixed(4)));
+    }));
+    console.info('reportTiming', JSON.stringify({ size, reads: [control.reads, candidate.reads], timings }));
+  }
+}, 90_000);
