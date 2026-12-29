@@ -1,3 +1,5 @@
+import { expect, fn, userEvent, within } from 'storybook/test';
+import { AppButton } from './AppButton';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { Box } from '@mui/material';
 import { DataTable } from './DataTable';
@@ -9,8 +11,64 @@ const columns = [
   { key: 'status', header: '状態', render: (row: Row) => row.status },
 ];
 
-const meta = { title: 'UI/DataTable', component: DataTable<Row>, tags: ['autodocs'], decorators: [(Story) => <Box sx={{ width: 640 }}><Story /></Box>] } satisfies Meta<typeof DataTable<Row>>;
+const meta = { title: 'UI/DataTable', component: DataTable<Row>, tags: ['autodocs'], decorators: [(Story) => <Box sx={{ width: 640, maxWidth: '100%' }}><Story /></Box>] } satisfies Meta<typeof DataTable<Row>>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const WithRows: Story = { args: { rows, columns, getRowKey: (row) => row.id } };
 export const Empty: Story = { args: { rows: [], columns, getRowKey: (row) => row.id, emptyTitle: '登録がありません' } };
+
+const narrow = {
+  parameters: { viewport: { options: { phone: { name: '360px', styles: { width: '360px', height: '800px' } } } } },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+};
+const mobileArgs = {
+  columns,
+  getRowKey: (row: Row) => row.id,
+  mobileCardRender: (row: Row) => <AppButton>{row.name}</AppButton>,
+};
+
+export const MobileRows: Story = {
+  ...narrow,
+  args: { ...mobileArgs, rows: [...rows, { id: 3, name: '職員 C', status: '有効' }], onRowClick: fn() },
+  play: async ({ canvasElement, args }) => {
+    const list = await within(canvasElement).findByRole('list', { name: 'データ一覧' });
+    await expect(Array.from(list.children, child => child.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem']);
+    await expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(args.rows.map(row => row.name));
+    await userEvent.click(within(list).getByRole('button', { name: args.rows[1].name }));
+    await expect(args.onRowClick).toHaveBeenCalledWith(args.rows[1]);
+  },
+};
+export const MobileSingle: Story = {
+  ...narrow, args: { ...mobileArgs, rows: rows.slice(0, 1) },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findAllByRole('listitem')).toHaveLength(1);
+  },
+};
+export const MobileEmpty: Story = {
+  ...narrow, args: { ...mobileArgs, rows: [], emptyTitle: '登録がありません' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText('登録がありません')).toBeVisible();
+    await expect(canvas.queryByRole('list')).toBeNull();
+  },
+};
+export const MobileLoading: Story = {
+  ...narrow, args: { ...mobileArgs, rows, loading: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole('status', { name: '読み込み中' })).toBeVisible();
+    await expect(canvas.getByRole('progressbar', { name: 'データを読み込み中' })).toBeVisible();
+    await expect(canvas.queryByRole('list')).toBeNull();
+    await expect(canvas.queryByRole('button')).toBeNull();
+  },
+};
+
+export const DesktopRows: Story = {
+  args: { ...mobileArgs, rows },
+  play: async ({ canvasElement }) => {
+    const table = within(await within(canvasElement).findByRole('table'));
+    await expect(table.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['氏名', '状態']);
+    await expect(table.getAllByRole('row')).toHaveLength(rows.length + 1);
+    await expect(table.getAllByRole('cell').map(cell => cell.textContent)).toEqual(rows.flatMap(row => [row.name, row.status]));
+  },
+};
