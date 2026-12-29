@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { buildSavePayload, toReviewRow } from '@/hooks/aiImport/transforms';
+import { attributeStatisticsStaff } from '@/utils/statisticsStaffAttribution';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +27,7 @@ const fixture = vi.hoisted(() => ({
   transition: vi.fn(),
   status: "draft",
   reportError: null as {code: string; message: string} | null,
+  sourceRows: {} as Record<string, unknown>,
   suggestShifts: vi.fn(),
   provenance: vi.fn(),
   provenanceEq: vi.fn(),
@@ -77,6 +80,7 @@ vi.mock('@/lib/supabase', () => ({
         } },
         report_actual_staffs: [{ staff_id: 'staff-fixture', staff_role_id: null, staff: { name: '合成担当者' } }],
         ai_import_provenance: null,
+        ...fixture.sourceRows,
       };
       if (!(table in rows)) throw new Error(`Unexpected data source in the unit fixture: ${table}`);
       const response = table === 'ai_import_provenance'
@@ -101,6 +105,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.status = "draft";
   fixture.reportError = null;
+  fixture.sourceRows = {};
   fixture.confirm.mockResolvedValue(true);
   fixture.provenance.mockReset().mockResolvedValue({ data: null, error: null });
   fixture.save.mockResolvedValue({
@@ -317,4 +322,72 @@ describe('approval response recovery on the record form', () => {
     expect(fixture.transition).toHaveBeenCalledOnce();
   });
 
+});
+
+describe('Web AI import staff attribution (#760)', () => {
+  const clients = [{ id: 'client-fixture', name: '合成利用者' }];
+  const staffs = ['staff-1', 'staff-2'].map(id => ({ id, name: '同名職員' }));
+  function candidate(ids: string[], names = ['同名職員']) {
+    return toReviewRow('row', {
+      meta: {
+        date: '2026-12-14', start_at: '09:00', end_at: '10:00',
+        client_name: clients[0].name, client_id_candidate: clients[0].id,
+        helper_names: names, helper_id_candidates: ids,
+      },
+      values: { note: '訪問メモ', service_time: '1', travel_time: '0.5' },
+      confidence: 'high', warnings: [],
+    }, 0, [], [], clients, staffs);
+  }
+
+  it('observes the draft boundary before any formal submission', () => {
+    const save = (row: ReturnType<typeof candidate>) => buildSavePayload(row, 'org-fixture', clients, staffs);
+    expect(() => save(candidate([], ['該当なし']))).toThrow('スタッフが未選択');
+    const byName = candidate([]);
+    expect(byName.helperId).toBe('staff-1');
+    const multiple = candidate(['staff-2', 'staff-1'], ['同名職員', '同名職員']);
+    expect(multiple.helperId).toBe('staff-2');
+    const corrected = save({ ...byName, helperId: 'staff-2' });
+    expect(corrected).toEqual(save(byName));
+    expect(save(multiple)).toEqual(corrected);
+    expect(corrected).not.toHaveProperty('actualStaffs');
+  });
+
+  it.each([
+    { legacy: false, ids: ['staff-2'] },
+    { legacy: true, ids: ['staff-2', 'staff-1'] },
+  ])('requires explicit selection after a name-only draft (legacy=$legacy)', async ({ legacy, ids }) => {
+    const draft = buildSavePayload(candidate(['staff-2']), 'org-fixture', clients, staffs);
+    fixture.sourceRows = {
+      staffs, report_actual_staffs: [], report_values: { data: draft.values },
+    };
+    if (!legacy) fixture.provenance.mockResolvedValue({ data: { report_id: 'record-fixture' }, error: null });
+    await openExistingForm();
+    expect(screen.getByText(/未確認の氏名（職員ID未確定）：同名職員/)).toBeTruthy();
+    const submit = screen.getByRole('button', { name: '送信' });
+    fireEvent.click(submit);
+    await screen.findByText('担当スタッフを選択してください');
+    expect(fixture.save).not.toHaveBeenCalled();
+    const field = screen.getByRole('combobox', { name: '担当スタッフ' });
+    fireEvent.mouseDown(field);
+    for (const id of ids) fireEvent.click(await screen.findByRole('option', { name: `同名職員（職員ID: ${id}）` }));
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: '選択した担当スタッフで確定' }));
+    for (const amount of screen.getAllByLabelText("精算額")) fireEvent.change(amount, { target: { value: "0" } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(fixture.save).toHaveBeenCalledOnce());
+    const [submitted] = fixture.save.mock.calls[0];
+    expect(submitted.status).toBe('pending');
+    expect(submitted.actualStaffs).toEqual(ids.map(staff_id => ({ staff_id, staff_role_id: null })));
+    // Simulate joined rows using the submitted IDs. No DB write or RPC is exercised.
+    const result = attributeStatisticsStaff({
+      rawShifts: [], internalWorkRecords: [],
+      rawReports: [{
+        id: submitted.reportId, report_values: [{ data: submitted.values }],
+        report_actual_staffs: submitted.actualStaffs.map(({ staff_id }: { staff_id: string }) => ({
+          staff_id, staff: staffs.find(staff => staff.id === staff_id),
+        })),
+      }],
+    });
+    expect(result.resolved.map(person => person.staffId).sort()).toEqual([...ids].sort());
+  });
 });
