@@ -22,7 +22,7 @@ export function RecordFeedCard({ item, onSelect }: { item: RecordFeedItem; onSel
     </Box>
     {item.href && <EditIcon color="action" />}
   </Stack>;
-  return <Card variant="outlined" sx={{ borderRadius: 2 }} data-record-key={`${item.kind}:${item.id}`}>
+  return <Card variant="outlined" data-record-key={`${item.kind}:${item.id}`}>
     {item.href ? <CardActionArea onClick={() => onSelect(item)} sx={{ p: { xs: 1.5, sm: 2 } }}>{content}</CardActionArea> : <Box sx={{ p: { xs: 1.5, sm: 2 } }}>{content}</Box>}
   </Card>;
 }
