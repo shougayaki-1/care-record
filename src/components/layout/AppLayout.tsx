@@ -367,12 +367,14 @@ const TopAppBar = React.memo(function TopAppBar({
 // 左ナビゲーション（Google 風：白基調・丸ピルの選択スタイル）
 const NavDrawer = React.memo(function NavDrawer({
   currentOrg,
+  workspaceSelectionPending,
   onClose,
   sidebarOpen = true,
   onToggle,
   aiImportEnabled,
 }: {
   currentOrg: Workspace | null,
+  workspaceSelectionPending?: boolean,
   onClose?: () => void,
   sidebarOpen?: boolean,
   onToggle?: () => void,
@@ -396,7 +398,6 @@ const NavDrawer = React.memo(function NavDrawer({
     else if (searchParams.get('status') === 'unapproved') activeHref = '/app/reports?status=unapproved';
   }
 
-  const isAdmin = Object.values(currentOrg.effectivePermissions.management).some(Boolean);
   const canViewShiftManagement = currentOrg.effectivePermissions.shifts.view === 'all';
   const canViewReports = checkManagementPermission(currentOrg.effectivePermissions, 'reports');
   const canManageOrganization = checkManagementPermission(currentOrg.effectivePermissions, 'organization')
@@ -405,7 +406,11 @@ const NavDrawer = React.memo(function NavDrawer({
     || checkManagementPermission(currentOrg.effectivePermissions, 'ownerTransfer');
   const canManageClients = checkManagementPermission(currentOrg.effectivePermissions, 'clients');
   const canManageStaffs = checkManagementPermission(currentOrg.effectivePermissions, 'staffs');
-  const canViewAuditLogs = checkManagementPermission(currentOrg.effectivePermissions, 'auditLogs');
+  const canViewAuditLogs = !workspaceSelectionPending && checkManagementPermission(currentOrg.effectivePermissions, 'auditLogs');
+  const canViewBackup = !workspaceSelectionPending && checkManagementPermission(currentOrg.effectivePermissions, 'backupStatus');
+  const canManageAccounts = checkManagementPermission(currentOrg.effectivePermissions, 'accounts');
+  const showManagement = canManageOrganization || canManageClients || canManageStaffs
+    || canManageAccounts || canViewReports || canViewAuditLogs || canViewBackup;
 
   const categoryStyle = {
     px: 3,
@@ -427,7 +432,7 @@ const NavDrawer = React.memo(function NavDrawer({
     borderRadius: '24px',
     justifyContent: sidebarOpen ? 'flex-start' : 'center',
     minHeight: 48,
-    color: active ? 'primary.main' : 'text.primary',
+    color: active ? 'primary.dark' : 'text.primary',
     bgcolor: active ? (t: Theme) => alpha(t.palette.primary.main, 0.12) : 'transparent',
     fontWeight: active ? 600 : 500,
     ...(active && { boxShadow: 'inset 0 0 0 2px currentColor' }),
@@ -495,7 +500,7 @@ const NavDrawer = React.memo(function NavDrawer({
           )}
         </List>
 
-        {(isAdmin || canViewReports) && (
+        {showManagement && (
           <>
             {canViewReports && (
               <>
@@ -538,12 +543,12 @@ const NavDrawer = React.memo(function NavDrawer({
               {canManageClients && navButton('利用者管理', <PeopleIcon fontSize="small" />, '/app/clients')}
               {canManageStaffs && navButton('スタッフ(名簿)管理', <BadgeIcon fontSize="small" />, '/app/staff')}
 
-              {checkManagementPermission(currentOrg.effectivePermissions, 'accounts') && (
+              {canManageAccounts && (
                 navButton('アカウント・権限管理', <KeyIcon fontSize="small" />, '/app/accounts')
               )}
               {canViewReports && navButton('統計・予実管理', <AssessmentIcon fontSize="small" />, '/app/statistics')}
               {canViewAuditLogs && navButton('ログ', <ListAltIcon fontSize="small" />, '/app/logs')}
-              {canViewAuditLogs && navButton('バックアップ閲覧', <BackupIcon fontSize="small" />, '/app/backup')}
+              {canViewBackup && navButton('バックアップ閲覧', <BackupIcon fontSize="small" />, '/app/backup')}
             </List>
           </>
         )}
@@ -649,18 +654,19 @@ export default function AppLayout({
           height: '100%',
           transition: 'width 0.2s ease',
         }}>
-          <NavDrawer currentOrg={currentOrg} sidebarOpen={sidebarOpen} onToggle={handleSidebarToggle} aiImportEnabled={aiImportEnabled} />
+          <NavDrawer currentOrg={currentOrg} workspaceSelectionPending={workspaceSelectionPending} sidebarOpen={sidebarOpen} onToggle={handleSidebarToggle} aiImportEnabled={aiImportEnabled} />
         </Box>
 
         {/* モバイル：一時的なドロワー */}
         <Drawer
           variant="temporary"
+          slotProps={{ paper: { 'aria-label': 'メニュー' } }}
           open={mobileOpen}
           onClose={handleMobileClose}
           ModalProps={{ keepMounted: true }}
           sx={{ display: { xs: 'block', md: 'none' }, '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH } }}
         >
-          <NavDrawer currentOrg={currentOrg} onClose={handleMobileClose} aiImportEnabled={aiImportEnabled} />
+          <NavDrawer currentOrg={currentOrg} workspaceSelectionPending={workspaceSelectionPending} onClose={handleMobileClose} aiImportEnabled={aiImportEnabled} />
         </Drawer>
 
         <Box

@@ -496,6 +496,70 @@ describe('workspace drawer navigation', () => {
     }
   });
 
+  it.each(['desktop', 'mobile'])('updates the %s management links and current page on workspace or permission changes', async mode => {
+    const management = (id: string, auditLogs: boolean, backupStatus: boolean) => {
+      state.workspace = { ...state.workspace!, id, effectivePermissions: {
+        ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, auditLogs, backupStatus },
+      } };
+    };
+    if (mode === 'mobile') vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
+    }));
+    try {
+      const user = userEvent.setup();
+      state.pathname = '/app/backup';
+      management('first', false, false);
+      const view = render(application());
+      await screen.findByRole('button', { name: '通知（未読2件）' });
+      if (mode === 'mobile') {
+        screen.getByRole('button', { name: 'メニューを開く' }).focus();
+        await user.keyboard('{Enter}');
+      }
+      const check = (links: string[], selected?: string) => {
+        const visible = screen.queryAllByRole('link', { name: /^(ログ|バックアップ閲覧)$/ });
+        expect(visible.map(link => link.getAttribute('href'))).toEqual(links);
+        expect(screen.queryByRole('link', { current: 'page' })?.getAttribute('href')).toBe(selected);
+        expect(visible[0]?.closest('ul')?.previousElementSibling?.textContent).toBe(links.length ? '管理' : undefined);
+      };
+      check([]);
+      expect(screen.queryByText('Application')).toBeNull();
+      management('first', false, true);
+      view.rerender(application());
+      check(['/app/backup'], '/app/backup');
+      expect(screen.getByText('Application')).toBeTruthy();
+      const oldLink = screen.getByRole('link', { name: 'バックアップ閲覧' });
+      oldLink.focus();
+      state.pendingSelection = true;
+      view.rerender(application());
+      check([]);
+      expect(oldLink.isConnected).toBe(false);
+      state.pendingSelection = false;
+      management('second', true, false);
+      view.rerender(application());
+      check(['/app/logs']);
+      expect(screen.queryByText('Application')).toBeNull();
+      state.pathname = '/app/logs';
+      management('second', true, true);
+      view.rerender(application());
+      check(['/app/logs', '/app/backup'], '/app/logs');
+      screen.getByRole('link', { name: 'ログ' }).focus();
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'バックアップ閲覧' }));
+      management('second', false, false);
+      view.rerender(application());
+      check([]);
+      expect(screen.queryByText('管理')).toBeNull();
+      const permissions = state.workspace!.effectivePermissions;
+      state.workspace = { ...state.workspace!, effectivePermissions: {
+        ...permissions, management: { ...permissions.management, roles: true },
+      } };
+      view.rerender(application());
+      expect(screen.queryByText('管理')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('operates the mobile drawer group independently from the desktop group', async () => {
     vi.stubGlobal('matchMedia', (media: string) => ({
       media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
