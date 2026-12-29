@@ -21,6 +21,25 @@ describe('useReportFilters', () => {
     navigation.replace.mockClear();
   });
 
+  it('exposes a single transient return token only while resolving its exact URL, then strips it from preferences and canonical URL', () => {
+    vi.useFakeTimers();
+    navigation.params = new URLSearchParams('clientId=client-a&from=2026-01-01&to=2026-02-01&reportReturn=opaque');
+    const { result, rerender } = renderHook(() => useReportFilters(options));
+    expect(result.current.ready).toBe(true);
+    expect(result.current.reportReturnToken).toBe('opaque');
+    expect(result.current.filterClientId).toBe('client-a');
+    act(() => vi.runOnlyPendingTimers());
+    expect(localStorage.getItem(key)).not.toContain('opaque');
+    const replacement = navigation.replace.mock.calls.at(-1)![0] as string;
+    expect(replacement).not.toContain('reportReturn');
+    navigation.params = new URL(replacement, 'https://example.test').searchParams;
+    rerender();
+    expect(result.current.reportReturnToken).toBeNull();
+    navigation.params = new URLSearchParams('reportReturn=a&reportReturn=b');
+    rerender();
+    expect(result.current.reportReturnToken).toBeNull();
+  });
+
   it('shows all dates by default for the unapproved and pending views', () => {
     navigation.params = new URLSearchParams('status=unapproved');
     const unapproved = renderHook(() => useReportFilters(options));

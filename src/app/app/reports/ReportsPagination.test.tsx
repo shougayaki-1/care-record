@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { ActionResultError } from '@/utils/actionResult';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 import type { Report } from '@/utils/reportExportData';
+import { clearReportListRecordReturn, completeReportListReturn, rememberReportListReturn } from '@/utils/reportListRecordReturn';
 import type { RecordListRow } from '@/components/record/RecordListTable';
 
 const state = vi.hoisted(() => ({
@@ -17,7 +18,7 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
   orgId: 'org', actor: 'user', ready: true,
-  isExportView: false, push: vi.fn(),
+  isExportView: false, push: vi.fn(), returnToken: null as string | null,
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock('@/utils/reportListData', async (original) => ({
 }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
-  filterShiftId: null, order: 'asc', orderBy: 'start_at', ready: state.ready, isExportView: state.isExportView,
+  filterShiftId: null, order: 'asc', orderBy: 'start_at', isCurrentMonth: false, ready: state.ready, isExportView: state.isExportView, reportReturnToken: state.returnToken,
   setFilterClientId: vi.fn(), setFilterStatus: vi.fn(), setStartDate: vi.fn(), setEndDate: vi.fn(),
   setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
 }) }));
@@ -99,7 +100,7 @@ beforeEach(() => {
   state.realWorkspace=false;state.authEvent=null;
   state.scope = 'all';
   state.orgId = 'org'; state.actor = 'user'; state.ready = true;
-  state.isExportView = false;
+  state.isExportView = false; state.returnToken = null; clearReportListRecordReturn();
   state.listeners.clear(); state.revalidate.mockResolvedValue(undefined);
   state.loadCount.mockResolvedValue(0);
   state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: reports.slice(page * 50, page * 50 + 50), total: reports.length }));
@@ -202,6 +203,58 @@ describe('report pagination integration', () => {
     await waitFor(() => expect(document.activeElement === target).toBe(true));
     expect(state.transition).toHaveBeenCalledOnce();
     expect(screen.queryByTestId('report-2')).toBeNull();
+  });
+
+  it.each(['present', 'removed', 'clamped'] as const)('resumes the detail-origin page and fresh row focus: %s', async mode => {
+    state.renderActions = true;
+    const reportId = '00000000-0000-4000-8000-000000000101';
+    const clientId = '00000000-0000-4000-8000-000000000001';
+    const target = { ...reports[100], id: reportId, clients: { ...reports[100].clients, id: clientId } } as Report;
+    const initial = [...reports.slice(0,100), target, ...reports.slice(101)];
+    state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: initial.slice(page * 50, page * 50 + 50), total: initial.length }));
+    const list = await start();
+    click('次へ'); await screen.findByRole('button', { name: 'report-51' });
+    click('次へ'); await screen.findByRole('button', { name: reportId });
+    fireEvent.click(within(screen.getByTestId(reportId)).getByRole('button', { name: '詳細' }));
+    const route = new URL(state.push.mock.calls.at(-1)![0], 'https://example.test');
+    const href = completeReportListReturn({ userId: state.actor, organizationId: state.orgId, clientId, reportId, draftKey: route.searchParams.get('draftKey')! });
+    expect(href).toBeTruthy();
+    list.unmount();
+    const next = mode === 'removed' ? initial.filter(r => r.id !== reportId) : mode === 'clamped' ? initial.slice(0,100) : initial;
+    state.loadPage.mockClear();
+    state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: next.slice(page * 50, page * 50 + 50), total: next.length }));
+    state.returnToken = new URL(href!, 'https://example.test').searchParams.get('reportReturn');
+    render(<ReportsClientPage />);
+    const expectedPage = mode === 'clamped' ? 1 : 2;
+    await screen.findByText(`${expectedPage + 1} / ${Math.ceil(next.length/50)} ページ`);
+    expect(state.loadPage.mock.calls[0]?.[1]).toBe(2);
+    expect(state.loadPage.mock.calls.every(call => call[1] !== 0)).toBe(true);
+    const focusId = mode === 'present' ? reportId : mode === 'removed' ? 'report-102' : 'report-51';
+    const button = within(screen.getByTestId(focusId)).getByRole('button', { name: '詳細' });
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    expect(screen.getByRole('button', { name: focusId }).getAttribute('aria-pressed')).toBe('false');
+    expect(state.transition).not.toHaveBeenCalled();
+  });
+
+  it.each(['actor', 'organization', 'filters', 'direct', 'forbidden'] as const)('does not restore an unverified position or unauthorized row: %s', async mode => {
+    const scope = { userId: state.actor, organizationId: state.orgId, clientId: '00000000-0000-4000-8000-000000000001', reportId: '00000000-0000-4000-8000-000000000002', draftKey: '00000000-0000-4000-8000-000000000003' };
+    rememberReportListReturn(scope, { organizationId: scope.organizationId, filterClientId: 'all', filterStatus: 'all', startDate: '', endDate: '', onlyPending: false, filterShiftId: null, order: 'asc', orderBy: 'start_at' }, false, false, { page: 2, index: 3 });
+    state.returnToken = new URL(completeReportListReturn(scope)!, 'https://example.test').searchParams.get('reportReturn');
+    if (mode === 'actor') state.actor = 'other';
+    if (mode === 'organization') state.orgId = 'other';
+    if (mode === 'filters') state.scope = 'approved';
+    if (mode === 'direct') state.returnToken = 'unknown';
+    if (mode === 'forbidden') state.loadPage.mockRejectedValueOnce(new ActionResultError('FORBIDDEN', 'アクセスできません'));
+    render(<ReportsClientPage />);
+    if (mode === 'forbidden') {
+      await screen.findByRole('alert');
+      expect(state.loadPage.mock.calls[0]?.[1]).toBe(2);
+      expect(screen.queryByRole('button', { name: 'report-101' })).toBeNull();
+    } else {
+      await screen.findByRole('button', { name: 'report-1' });
+      expect(state.loadPage.mock.calls[0]?.[1]).toBe(0);
+    }
+    expect(state.transition).not.toHaveBeenCalled();
   });
 
   it('reaches record 501 and sends earlier and later selections once in table order for the existing bulk action', async () => {

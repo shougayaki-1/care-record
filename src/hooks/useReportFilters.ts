@@ -142,6 +142,7 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
 
   return {
     ...filters, ready: synchronized, isExportView,
+    reportReturnToken: synchronized && searchParams.getAll('reportReturn').length === 1 ? searchParams.get('reportReturn') : null,
     setFilterClientId: (filterClientId: string) => update({ filterClientId }),
     setFilterStatus: (filterStatus: string) => update({ filterStatus: preferencesSchema.shape.filterStatus.parse(filterStatus), ...pendingPatch(filterStatus === 'pending') }),
     setStartDate: (startDate: string) => update({ startDate, isCurrentMonth: false }),
