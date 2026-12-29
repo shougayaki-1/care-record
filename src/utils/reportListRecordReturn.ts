@@ -68,10 +68,13 @@ export function takeReportListReturnPosition(scope: Pick<Scope, 'userId' | 'orga
 
 /** An interrupted exit keeps only the original list lifetime, never a new 30 minutes. */
 export function prepareReportListReadbackReturn(scope: Scope) {
-  const expires = active?.expires;
+  const original = active;
   const href = completeReportListReturn(scope);
-  if (!href || !expires) return null;
+  if (!href || !original) return null;
   const attempt = generation;
   const receipt = pending;
-  return () => generation === attempt && expires > Date.now() && (!receipt || (pending === receipt && receipt.expires > Date.now())) ? href : null;
+  return () => {
+    if (generation !== attempt || original.expires <= Date.now()) return null;
+    return !receipt || (pending === receipt && receipt.expires > Date.now()) ? href : original.href;
+  };
 }

@@ -64,5 +64,31 @@ it('unknown-outcome readback return preserves only the original one-use navigati
   const href = exit()!; const token = new URL(href, 'https://example.test').searchParams.get('reportReturn');
   expect(exit()).toBe(href);
   expect(takeReportListReturnPosition(scope, token, filters, false, false)?.page).toBe(3);
+  const fallback = new URL(exit()!, 'https://example.test');
+  expect(fallback.searchParams.has('reportReturn')).toBe(false);
+  expect(fallback.searchParams.get('recordStatus')).toBe('approved');
+});
+
+it('interrupted readback preserves original filters after position expiry, but not after scope invalidation', () => {
+  vi.useFakeTimers();
+  rememberReportListReturn(scope, filters, true, true, { page: 3, index: 0 });
+  const exit = prepareReportListReadbackReturn(scope)!;
+  const initial = new URL(exit()!, 'https://example.test');
+  const token = initial.searchParams.get('reportReturn');
+  vi.advanceTimersByTime(30_001);
+  initial.searchParams.delete('reportReturn');
+  expect(new URL(exit()!, 'https://example.test').href).toBe(initial.href);
+  expect(takeReportListReturnPosition(scope, token, filters, true, true)).toBeNull();
+  vi.advanceTimersByTime(30 * 60 * 1000 - 30_001);
   expect(exit()).toBeNull();
+
+  rememberReportListReturn(scope, filters, false, false, { page: 3, index: 0 });
+  const reset = prepareReportListReadbackReturn(scope)!;
+  clearReportListRecordReturn();
+  expect(reset()).toBeNull();
+
+  rememberReportListReturn(scope, filters, false, false, { page: 3, index: 0 });
+  const superseded = prepareReportListReadbackReturn(scope)!;
+  rememberReportListReturn(scope, filters, false, false);
+  expect(superseded()).toBeNull();
 });
