@@ -37,16 +37,23 @@ revoke all on function private.attendance_v2_multirate_offer_view_context(uuid,u
 -- missing separate view authority yields no amount, pin, or actionable offer.
 create or replace function public.read_attendance_v2_multirate_offer(p_organization_id uuid,p_offer_id uuid)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare v jsonb; view_ctx jsonb;
+declare v jsonb; view_ctx jsonb; deadline timestamptz;
 begin
- v:=private.attendance_v2_multirate_stage(p_organization_id,p_offer_id);
- if v is null then return '{"status":"denied"}'::jsonb;end if;
+ if p_organization_id is null or p_offer_id is null then return '{"status":"denied"}'::jsonb;end if;
+ -- Gate before evaluating monetary stage; missing authority has one generic
+ -- amount-free state, whether the case exists or not.
  view_ctx:=private.attendance_v2_multirate_offer_view_context(p_organization_id,p_offer_id);
  if view_ctx is null then return '{"status":"held"}'::jsonb;end if;
- if private.attendance_v2_multirate_stage(p_organization_id,p_offer_id) is distinct from v
+ v:=private.attendance_v2_multirate_stage(p_organization_id,p_offer_id);
+ if v is null then return '{"status":"denied"}'::jsonb;end if;
+ deadline:=least((v->>'expiresAt')::timestamptz,(view_ctx->>'expiresAt')::timestamptz);
+ if deadline is null or private.attendance_v2_multirate_stage(p_organization_id,p_offer_id) is distinct from v
  or private.attendance_v2_multirate_offer_view_context(p_organization_id,p_offer_id) is distinct from view_ctx
- or clock_timestamp()>=(view_ctx->>'expiresAt')::timestamptz then return '{"status":"held"}'::jsonb;end if;
- return v;
+ or clock_timestamp()>=deadline then return '{"status":"held"}'::jsonb;end if;
+ -- Keep the response shape, but bind the server-only action snapshot to
+ -- the separately authorized view, not just the unchanged money/evidence.
+ return jsonb_set(jsonb_set(v,'{expiresAt}',to_jsonb(deadline)),'{basisPin}',
+ to_jsonb(private.attendance_v2_month_close_hash(jsonb_build_array(v->'basisPin',view_ctx))));
 exception when data_exception or serialization_failure or deadlock_detected then return '{"status":"denied"}'::jsonb;
 end $$;
 
@@ -54,9 +61,9 @@ create or replace function public.confirm_attendance_v2_multirate_stage(p_organi
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare o private.attendance_v2_multirate_offers%rowtype;v jsonb;t timestamptz;g private.attendance_v2_privilege_events%rowtype;h private.attendance_v2_privilege_events%rowtype;basis jsonb;view_ctx jsonb;
 begin
- v:=private.attendance_v2_multirate_stage(p_organization_id,p_offer_id);if v is null or (v->>'stage',v->>'actionId') is distinct from (p_stage,p_action_id::text) then return '{"status":"held"}'::jsonb;end if;
  view_ctx:=private.attendance_v2_multirate_offer_view_context(p_organization_id,p_offer_id);
  if view_ctx is null then return '{"status":"held"}'::jsonb;end if;
+ v:=private.attendance_v2_multirate_stage(p_organization_id,p_offer_id);if v is null or (v->>'stage',v->>'actionId') is distinct from (p_stage,p_action_id::text) then return '{"status":"held"}'::jsonb;end if;
  select * into strict o from private.attendance_v2_multirate_offers where (organization_id,offer_id)=(p_organization_id,p_offer_id);
  -- Employer lock serializes approval/replacement/withdrawal (stage reader
  -- deliberately takes share, avoid upgrading contested lock in a writer).

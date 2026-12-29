@@ -22,7 +22,7 @@ create temp table disclosure_fixture(action_ready boolean,view_ready boolean,los
 insert into disclosure_fixture values(true,false,false,0);
 create or replace function private.attendance_v2_multirate_stage(p_org uuid,p_offer uuid)
 returns jsonb language sql volatile security invoker set search_path='' as $$
- select case when action_ready then '{"status":"ready","stage":"propose","actionId":"a0000000-0000-4000-8000-000000000010","candidate":{"exactGross":306150},"contractBaselines":[123]}'::jsonb else null end from pg_temp.disclosure_fixture
+ select case when action_ready then '{"status":"ready","stage":"propose","actionId":"a0000000-0000-4000-8000-000000000010","expiresAt":"2099-03-01T00:00:00Z","basisPin":"original-fixture","candidate":{"exactGross":306150},"contractBaselines":[123]}'::jsonb else null end from pg_temp.disclosure_fixture
 $$;
 create or replace function private.attendance_v2_multirate_offer_view_context(p_org uuid,p_offer uuid)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
@@ -32,13 +32,15 @@ begin
  if not fixture.view_ready or (fixture.lose_view and fixture.reads>1) then return null;end if;
  return '{"expiresAt":"2099-01-01T00:00:00Z","proof":"synthetic"}'::jsonb;
 end $$;
-select is(public.read_attendance_v2_multirate_offer(null,null),'{"status":"held"}'::jsonb,'action-only response has no monetary or action fields');
-select is(public.confirm_attendance_v2_multirate_stage(null,null,'a0000000-0000-4000-8000-000000000010','propose',null),'{"status":"held"}'::jsonb,'action-only propose held before proof');
+select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"held"}'::jsonb,'action-only response has no monetary or action fields');
+select is(public.confirm_attendance_v2_multirate_stage('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012','a0000000-0000-4000-8000-000000000010','propose',null),'{"status":"held"}'::jsonb,'action-only propose held before proof');
 update disclosure_fixture set action_ready=false,view_ready=true,reads=0;
-select is(public.read_attendance_v2_multirate_offer(null,null),'{"status":"denied"}'::jsonb,'reader-only without assignment denied');
+select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"denied"}'::jsonb,'reader-only without assignment denied');
 update disclosure_fixture set action_ready=true,view_ready=true,reads=0;
-select is(public.read_attendance_v2_multirate_offer(null,null)->'candidate'->'exactGross','306150'::jsonb,'both native authorities permit unchanged candidate response (wrapper fixture)');
+select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->'candidate'->'exactGross','306150'::jsonb,'both native authorities permit unchanged candidate response (wrapper fixture)');
+select is((public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->>'expiresAt')::timestamptz,'2099-01-01T00:00:00Z'::timestamptz,'shorter independent read authority deadline governs display');
+select isnt(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012')->>'basisPin','original-fixture','visible action pin commits to the separate authority context');
 update disclosure_fixture set lose_view=true,reads=0;
-select is(public.read_attendance_v2_multirate_offer(null,null),'{"status":"held"}'::jsonb,'view authority changes during read, no monetary response');
+select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"held"}'::jsonb,'view authority changes during read, no monetary response');
 select * from finish();
 rollback;
