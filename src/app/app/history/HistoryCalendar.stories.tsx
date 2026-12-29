@@ -36,7 +36,8 @@ export const SameDay: StoryObj<typeof meta> = {
       const third = canvas.getByRole('button', { name: /差戻し/ });
       await expect(third).toHaveFocus();
       await userEvent.keyboard('{Enter}');
-      await expect(args.onSelect).toHaveBeenCalledExactlyOnceWith(args.events[2]);
+      await expect(args.onSelect).toHaveBeenCalledOnce();
+      await expect(args.onSelect).toHaveBeenCalledWith(args.events[2]);
       for (const width of [320, 360, 1280]) {
         panel.style.width = (width - 48) + 'px';
         for (const zoom of [100, 200]) {
