@@ -4,7 +4,7 @@
 
 | 経路 | 権限・期待結果 | 検証先 |
 | --- | --- | --- |
-| `/super-admin` | 自分のプロフィールのロールを確認。表示は事業所名、登録日、スタッフ・利用者の人数。画面の表示制御だけを認可の根拠にしない。 | `src/app/super-admin/{layout,page}.tsx`（コード確認） |
+| `/super-admin` | 自分のプロフィールのロールを確認。表示は事業所名、登録日、当該事業所を最後に選択したプロフィール件数・利用者数。画面の表示制御だけを認可の根拠にしない。 | `src/app/super-admin/{layout,page}.tsx`（コード確認） |
 | `getAllOrganizations` / `deleteOrganization` | Action側もセッションと `assertSuperAdmin` を確認。組織ID・名前・作成日・集計だけを許可し、削除は正規super-adminにも拒否。 | `src/app/actions/super-admin.test.ts`（モック） |
 | 記録の画像表示 Action | `getReportImages` は記録の閲覧権限を先に確認し、呼出元のセッションで画像を署名する。Actionには署名の失敗や非表示の回帰もある。 | `src/app/actions/reports.images.test.ts`（モック、#256） |
 | SQL / REST | ownerだけが対応する利用者・記録・記録本文・画像メタデータを読める。非所属super-adminには同じ合成行が返らない。 | `supabase/tests/super_admin_boundary.test.sql`（DB）、`scripts/db/test-super-admin-boundary.mjs`（REST） |
@@ -12,6 +12,10 @@
 | 非公開Storageの記録画像 | ownerは署名URLを発行し、元のWebPとバイト一致する画像を取得できる。非所属super-adminには新規署名URLを発行しない。 | 同APIスクリプト。署名可能なパスの条件は既存 `report_image_storage_read.test.sql` も確認。 |
 
 `serviceRoleForPlatformMetadata` の台帳登録先は `src/app/actions/super-admin.ts` のみ。目的別の関数名だけでDB権限を狭める仕組みではないため、消費箇所の境界は `npm run security:service-role` とActionのテーブル・列・返却項目の検査を併用する。
+
+## 集計の意味（#750）
+
+profiles.last_organization_id の関連件数を表示する。名簿3名、最後にこの事業所を選択したプロフィール2件なら2件。所属人数はこの情報から分からない。旧返却キー staffCount は互換維持のため残し、集計値が欠けたときは不明とする。職員名簿や有効な所属アカウント数が必要かは管理責任者の判断事項とし、詳細・取得項目や認可は増やさない。
 
 ## 非本番での再実行
 

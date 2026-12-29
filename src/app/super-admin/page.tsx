@@ -17,7 +17,7 @@ type Organization = {
     id: string;
     name: string;
     createdAt: string;
-    staffCount: number;
+    staffCount: number | null;
     clientCount: number;
 };
 
@@ -69,7 +69,7 @@ export default function SuperAdminDashboard() {
                                 <TableRow>
                                     <TableCell sx={{ fontWeight: 'bold' }}>事業所名</TableCell>
                                     <TableCell sx={{ fontWeight: 'bold' }}>登録日</TableCell>
-                                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>スタッフ数</TableCell>
+                                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>最終選択先のプロフィール数</TableCell>
                                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>利用者数</TableCell>
                                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>状態</TableCell>
                                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>顧客データ</TableCell>
@@ -88,7 +88,7 @@ export default function SuperAdminDashboard() {
                                             <TableCell sx={{ fontWeight: 'bold', fontSize: '1.1rem' }}>{org.name}</TableCell>
                                             <TableCell>{new Date(org.createdAt).toLocaleDateString()}</TableCell>
                                             <TableCell align="center">
-                                                <Chip label={`${org.staffCount} 名`} size="small" />
+                                                <Chip label={org.staffCount === null ? '不明' : `${org.staffCount} 件`} size="small" />
                                             </TableCell>
                                             <TableCell align="center">
                                                 <Chip label={`${org.clientCount} 名`} size="small" />
