@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { z } from 'zod';
 import { notFound } from 'next/navigation';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { confirmedPlanChanges } from './confirmedPlanChanges';
 import { labelTime, SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
 import { OWN_CONFIRMED_SCHEDULE_PATH, readOwnConfirmedSchedule } from './ownConfirmedSchedule';
@@ -35,6 +35,12 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
         : changes.added.length ? '時間帯を追加' : '時間帯を一部削除';
     return [{ day, label }];
   });
+  // Version numbers are global, not a per-day sequence. Only compare the
+  // endpoints the existing reader returned; no intervening history is implied.
+  const reconfirmed = dates.flatMap(({ day, changes, original, latest }) =>
+    original && changes && !changes.changed
+      ? [{ day, firstVersion: original.version, latestVersion: latest.version }]
+      : []);
   function adjacentChanges(day: string) {
     const index = changed.findIndex(item => item.day === day);
     if (index < 0 || changed.length < 2) return null;
@@ -75,6 +81,22 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
           </AppButton>)}
         </Stack>
       </Stack>}
+      {reconfirmed.length > 0 && <Box component="details">
+        <Box component="summary" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44 }}>
+          確定版が更新され、初版と最新の予定が同じ日（{reconfirmed.length}日）
+        </Box>
+        <Stack spacing={1} component="nav" aria-label="確定版が更新され、初版と最新の予定が同じ日">
+          <Typography variant="body2" color="text.secondary">
+            比べているのは最初と最新の2版です。途中の変更の有無や内容は分かりません。
+          </Typography>
+          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+            {reconfirmed.map(({ day, firstVersion, latestVersion }) => <AppButton key={day} variant="text" intent="secondary"
+              href={`#schedule-${day}`} aria-label={`${labelDay(day)}の確定版を比較（版${firstVersion}と版${latestVersion}）`} sx={{ minHeight: 44 }}>
+              {Number(day.slice(8))}日・版{firstVersion}と版{latestVersion}
+            </AppButton>)}
+          </Stack>
+        </Stack>
+      </Box>}
       {dates.map(d => <SectionCard key={d.day}>
         <Stack spacing={1}>
           <Typography component="h2" variant="subtitle1" id={`schedule-${d.day}`} tabIndex={-1}
