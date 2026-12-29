@@ -1,15 +1,32 @@
+import { responsive } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import RolePermissionsMatrix from './RolePermissionsMatrix';
 import { EMPTY_PERMISSIONS } from '@/utils/permissions';
 
 const meta = {
+  ...responsive,
   title: 'Roles/RolePermissionsMatrix',
   component: RolePermissionsMatrix,
   args: { value: EMPTY_PERMISSIONS, onChange: fn(), isOwner: false },
 } satisfies Meta<typeof RolePermissionsMatrix>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+function checkScroll(canvasElement: HTMLElement) {
+  const region = within(canvasElement).queryByRole('region', { name: '権限表' });
+  if (window.innerWidth < 600) {
+    expect(region).toBeNull();
+    return;
+  }
+  if (!region) throw new Error('権限表がありません');
+  region.focus();
+  expect(region).toHaveFocus();
+  region.scrollLeft = region.scrollWidth;
+  expect(region.scrollLeft).toBeCloseTo(region.scrollWidth - region.clientWidth, 0);
+  if (responsive.globals) console.info('Permissions scroll', window.innerWidth, region.clientWidth, region.scrollLeft);
+  region.scrollLeft = 0;
+}
 
 export const NonOwner: Story = {
   play: async ({ canvasElement, args }) => {
@@ -28,6 +45,7 @@ export const NonOwner: Story = {
 export const Owner: Story = {
   args: { isOwner: true },
   play: async ({ canvasElement }) => {
+    checkScroll(canvasElement);
     await expect(within(canvasElement).getByRole('checkbox', { name: 'ロール管理' })).toBeEnabled();
   },
 };
@@ -35,6 +53,7 @@ export const Disabled: Story = {
   args: { isOwner: true, disabled: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    checkScroll(canvasElement);
     await expect(within(canvas.getByRole('group', { name: 'シフトの作成' })).getByRole('button', { name: '全体' })).toBeDisabled();
   },
 };

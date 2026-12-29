@@ -1,11 +1,13 @@
+import { responsive, storyMobile } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { AccountList } from './AccountList';
 
 const meta = {
+  ...responsive,
   title: 'Accounts/AccountList', component: AccountList,
   args: {
-    isMobile: false, currentUserId: 'owner', isFetching: false, canManageAccounts: true, isOwner: true,
+    isMobile: storyMobile, currentUserId: 'owner', isFetching: false, canManageAccounts: true, isOwner: true,
     accountList: [
       { id: 'owner', name: '現在のオーナー', role: 'owner', roles: [], status: 'active' },
       { id: 'member', name: 'メンバー', role: 'member', roles: [{ id: 'care', name: '介護職員', color: null }], status: 'active' },
@@ -33,14 +35,21 @@ export const Empty: Story = { args: { accountList: [] } };
 export const Member: Story = {
   args: { isOwner: false, currentUserId: 'member' },
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'メンバーの操作' }));
+    const trigger = within(canvasElement).getByRole('button', { name: 'メンバーの操作' });
+    await userEvent.click(trigger);
     await expect(within(document.body).queryByRole('menuitem', { name: 'オーナーに追加' })).toBeNull();
     await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
   },
 };
 export const Invitation: Story = {
   play: async ({ canvasElement, args }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: '招待した職員の操作' }));
+    const trigger = within(canvasElement).getByRole('button', { name: '招待した職員の操作' });
+    await userEvent.click(trigger);
+    await waitFor(() => expect(within(document.body).getByRole('menuitem', { name: '招待リンクを再コピー' })).toBeVisible());
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
     await userEvent.click(within(document.body).getByRole('menuitem', { name: '招待リンクを再コピー' }));
     await expect(args.onCopyInvitation).toHaveBeenCalledWith('storybook-code');
   },

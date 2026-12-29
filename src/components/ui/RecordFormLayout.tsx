@@ -18,7 +18,19 @@ export function RecordFormHeader({ title, onClose, actions, disabled = false, ti
     title={title}
     titleComponent={titleComponent}
     icon={<IconButton aria-label="閉じる" edge="start" onClick={onClose} disabled={disabled} sx={{ color: 'action.active' }}><CloseIcon /></IconButton>}
-    actions={<ScrollableActions aria-label="記録操作" role="group" tabIndex={0}>{actions}</ScrollableActions>}
+    actions={<ScrollableActions
+      aria-label="記録操作"
+      role="group"
+      tabIndex={0}
+      onFocus={({ currentTarget: row, target }) => {
+        // A partially visible action may receive Tab focus without the browser scrolling it fully into view.
+        if (target === row || row.scrollWidth <= row.clientWidth) return;
+        const bounds = row.getBoundingClientRect();
+        const button = target.getBoundingClientRect();
+        if (button.left < bounds.left) row.scrollLeft += button.left - bounds.left;
+        else if (button.right > bounds.right) row.scrollLeft += button.right - bounds.right;
+      }}
+    >{actions}</ScrollableActions>}
   />;
 }
 

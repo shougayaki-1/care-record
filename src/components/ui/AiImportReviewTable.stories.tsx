@@ -1,9 +1,11 @@
+import { responsive } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { useState } from 'react';
 import { expect, fn, userEvent, within, waitFor } from 'storybook/test';
 import { AiImportReviewTable, type ReviewRow } from './AiImportReviewTable';
 const sampleRow: ReviewRow = { id: 'row-1', fileIndex: 0, fileName: 'record.pdf', fileType: 'application/pdf', previewUrl: null, fileCount: 1, date: '2026-10-02', startAt: '09:00', endAt: '10:00', clientId: 'client-1', helperId: 'helper-1', travelTime: '0.5', travelMethod: 'none', travelCostYen: '0', status: 'pending', result: { meta: { date: '2026-10-02', start_at: '09:00', end_at: '10:00', client_name: 'テスト利用者', helper_names: ['テスト担当'], client_id_candidate: 'client-1', helper_id_candidates: ['helper-1'] }, values: { note: '原本と照合してください' }, confidence: 'high', warnings: ['特記事項: 判読が難しい部分があります'] } };
-const meta = { title: 'UI/AiImportReviewTable', component: AiImportReviewTable, parameters: { layout: 'fullscreen' }, args: { rows: [sampleRow], clients: [{ id: 'client-1', name: 'テスト利用者' }], helpers: [{ id: 'helper-1', name: 'テスト担当' }], formTemplate: [{ id: 'note', label: '特記事項', type: 'text', required: false }], onRowChange: fn(), onSaveSelected: fn(), onApproveRow: fn().mockResolvedValue(true), saving: false }, render: function Review(args) {
+const meta = {
+  ...responsive, title: 'UI/AiImportReviewTable', component: AiImportReviewTable, parameters: { layout: 'fullscreen', ...responsive.parameters }, args: { rows: [sampleRow], clients: [{ id: 'client-1', name: 'テスト利用者' }], helpers: [{ id: 'helper-1', name: 'テスト担当' }], formTemplate: [{ id: 'note', label: '特記事項', type: 'text', required: false }], onRowChange: fn(), onSaveSelected: fn(), onApproveRow: fn().mockResolvedValue(true), saving: false }, render: function Review(args) {
   const [rows, setRows] = useState(args.rows);
   return <AiImportReviewTable {...args} rows={rows} onRowChange={(id, changes) => setRows((previous) => previous.map((row) => row.id === id ? { ...row, ...changes } : row))} />;
 } } satisfies Meta<typeof AiImportReviewTable>;
@@ -59,11 +61,18 @@ export const CandidatesUnavailable: Story = { args: { clients: [], helpers: [], 
 
 export const PartialSaveFailure: Story = { args: { rows: [
   { ...sampleRow, id: 'saved', status: 'confirmed', saveStatus: 'saved' },
-  { ...sampleRow, id: 'failed', fileName: 'retry.pdf', status: 'confirmed', saveStatus: 'error', saveError: '保存に失敗しました。入力内容を確認して再試行してください。' },
+  { ...sampleRow, id: 'failed', startAt: '11:00', endAt: '12:00', fileName: 'retry.pdf', status: 'confirmed', saveStatus: 'error', saveError: '保存に失敗しました。入力内容を確認して再試行してください。' },
 ] }, play: async ({ canvasElement, args }) => {
   const canvas = within(canvasElement);
-  await expect(within(canvas.getByRole('table')).getByText('保存済み')).toBeVisible();
-  await expect(within(canvas.getByRole('table')).getByText('保存に失敗しました。入力内容を確認して再試行してください。')).toBeVisible();
+  // Both layouts are mounted. Locate the visible record by its unique time.
+  const record = (time: string) => {
+    const label = canvas.getAllByText(new RegExp(time)).find(el => el.getClientRects().length > 0);
+    const row = label?.closest('tr') ?? label?.parentElement?.parentElement;
+    if (!row) throw new Error('対象の記録が見つかりません');
+    return within(row);
+  };
+  await expect(record('09:00').getByText('保存済み')).toBeVisible();
+  await expect(record('11:00').getByText('保存に失敗しました。入力内容を確認して再試行してください。')).toBeVisible();
   await userEvent.click(canvas.getByRole('button', { name: '選択した記録を下書き保存' }));
   await expect(args.onSaveSelected).toHaveBeenCalledWith(['failed']);
 } };

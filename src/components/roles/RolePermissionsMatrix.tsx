@@ -131,7 +131,7 @@ export default function RolePermissionsMatrix({ value, onChange, disabled, isOwn
         </Typography>
       </Box>
 
-      <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
+      <TableContainer tabIndex={0} role="region" aria-label="権限表" sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
         <Table size="small" sx={{ minWidth: 680 }}>
           <TableHead>
             <TableRow>
