@@ -85,6 +85,20 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
   );
 }
 
+function MissingDayLink({ href, day, label, number, total }: {
+  href: string; day: string; label: string; number: number; total: number;
+}) {
+  return <Stack spacing={0.5}>
+    <Typography variant="body2">
+      <time dateTime={day}>{day}</time> の担当確認先（未確認日の{number}件目／{total}件）
+    </Typography>
+    <AppButton href={href} variant="outlined" aria-label={label + 'へ（' + day + 'の担当確認先）'}
+      sx={{ minHeight: 44, px: 0.5 }}>
+      {label}へ
+    </AppButton>
+  </Stack>;
+}
+
 function MonthlyChecks({ view, navigation }: Readonly<{
   view: Extract<CloseCaseView, { days: unknown }>;
   navigation?: CloseNavigation;
@@ -119,9 +133,8 @@ function MonthlyChecks({ view, navigation }: Readonly<{
       <Typography variant="body2">
         未確認の日は、提供元や担当者に確認してください。未提出だけで非勤務と判断できません。手入力の非勤務は保護資料と確認票、訪問勤務の非勤務は本人の申告と別の担当者による確認が必要です。
       </Typography>
-      {!selected && firstHref && <AppButton href={firstHref} variant="outlined" sx={{ minHeight: 44 }}>
-        最初の未確認日（{first.day}）の担当確認先を探す
-      </AppButton>}
+      {!selected && firstHref && <MissingDayLink href={firstHref} day={first.day} label="最初の未確認日"
+          number={1} total={missing.length} />}
       {selected && index >= 0 && <Stack spacing={1}>
         <Typography component="h2" variant="subtitle1" id="closing-day-review" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
           <time dateTime={selected.day}>{selected.day}</time> の担当確認先（未確認日の{index + 1}件目／{missing.length}件）
@@ -138,12 +151,10 @@ function MonthlyChecks({ view, navigation }: Readonly<{
             この日の訪問勤務の確認を開く
           </AppButton>}
         </> : <Alert severity="info">この日の担当審査を確認できません。保全担当にご確認ください。</Alert>}
-        {previousHref && <AppButton href={previousHref} variant="text" sx={{ minHeight: 44 }}>
-          前の未確認日（{previous.day}）の担当確認先を探す
-        </AppButton>}
-        {nextHref && <AppButton href={nextHref} variant="text" sx={{ minHeight: 44 }}>
-          次の未確認日（{next.day}）の担当確認先を探す
-        </AppButton>}
+        {previousHref && <MissingDayLink href={previousHref} day={previous.day} label="前の未確認日"
+          number={index} total={missing.length} />}
+        {nextHref && <MissingDayLink href={nextHref} day={next.day} label="次の未確認日"
+          number={index + 2} total={missing.length} />}
       </Stack>}
       {options.length > 2 && <Stack role="group" aria-label="確認状況で日を絞り込む"
         direction="row" spacing={1} useFlexGap flexWrap="wrap">

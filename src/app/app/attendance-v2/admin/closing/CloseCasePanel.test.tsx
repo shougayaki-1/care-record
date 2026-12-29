@@ -126,6 +126,7 @@ describe('monthly unresolved days', () => {
     expect(screen.getByText('確認済み実働合計：未確定')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'この日の担当審査を開く' })).toBeNull();
     const link = screen.getByRole('link', { name: /次の未確認日/ });
+    expect(link.textContent).toBe('次の未確認日へ');
     expect(link.getAttribute('href')).toBe('/app/attendance-v2/admin/closing/approved-month/' + caseId +
       '?month=2026-06&after=' + after + '&checkDay=2026-06-04#closing-day-review');
     fireEvent.click(screen.getByRole('button', { name: 'すべて 4日' }));
