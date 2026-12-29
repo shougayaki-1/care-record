@@ -581,6 +581,36 @@ it.runIf(process.env.WORKSPACE_TIMING === '1')('measures synthetic workspace ren
       cleanup();
     }
   }
+  // Remount only the route child. Compare two identical refresh intents
+  // with coalescing at the caller, without changing the provider.
+  let refresh!: () => Promise<void>;
+  function RouteProbe() {
+    const { refreshWorkspace, status, currentOrg, workspaceSelectionPending } = useWorkspace();
+    useEffect(() => { refresh = refreshWorkspace; }, [refreshWorkspace]);
+    return <button disabled={status !== 'ready' || workspaceSelectionPending}>{currentOrg?.id}</button>;
+  }
+  for (let i = 0; i <= 30; i++) {
+    for (const coalesce of (i % 2 ? [true, false] : [false, true])) {
+      selectionFixture();
+      const view = render(<WorkspaceProvider><RouteProbe /></WorkspaceProvider>);
+      expect(view.container.querySelector('button:enabled')).toBeNull();
+      await act(async () => {
+        mocks.callback!('INITIAL_SESSION', session);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await time(coalesce ? 'shared' : 'two', async () => {
+        view.rerender(<WorkspaceProvider><RouteProbe key="return" /></WorkspaceProvider>);
+        await act(async () => {
+          const first = refresh();
+          await Promise.all([first, coalesce ? first : refresh()]);
+        });
+        const button = view.container.querySelector('button');
+        expect(button?.disabled).toBe(false);
+        expect(button?.textContent).toBe('source');
+      }, i === 0);
+      cleanup();
+    }
+  }
   for (const [phase, times] of samples) {
     const sorted = [...times].sort((a,b) => a-b);
     console.info(JSON.stringify({ phase, calls: calls.get(phase), p50: sorted[14], p95: sorted[28], times }));
