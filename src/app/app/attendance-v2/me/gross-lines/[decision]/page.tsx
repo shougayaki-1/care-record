@@ -1,3 +1,6 @@
+import { AppButton } from '@/components/ui';
+import { z } from 'zod';
+import { readEvidence } from '../../evidence';
 import { Stack, Typography } from '@/components/ui/mui';
 import { publishedComparison } from '../../publishedComparison';
 
@@ -29,12 +32,17 @@ function explanation([base, qualification, visits, visitRate, , seconds, hourly,
 }
 
 export default async function Page({ params }: { params: Promise<{ decision: string }> }) {
-  return publishedComparison((await params).decision, 'gross_lines', '自分の支給明細（比較用）',
+  const { decision } = await params;
+  const available = await readEvidence(decision, 'gross_lines', z.object({ close: z.number().int().positive() })).catch(() => null);
+  return publishedComparison(decision, 'gross_lines', '自分の支給明細（比較用）',
     '控除前の比較額です。支給の確定や振込には使用しません。', [
       ['基本給', 'yen'], ['資格手当', 'yen'],
       ['訪問回数', 'visits'], ['訪問単価', 'yen'], ['訪問手当', 'yen'],
       ['時間外勤務', 'seconds'], ['時間外単価（1時間）', 'yen'], ['時間外手当', 'yen'],
       ['夜勤回数', 'shifts'], ['夜勤単価', 'yen'], ['夜勤手当', 'yen'],
       ['交通費', 'yen'], ['支給合計', 'yen'],
-    ], consistent, explanation);
+    ], consistent, values => <>
+      {explanation(values)}
+      {available && <AppButton href={'/app/attendance-v2/me/gross-lines/' + decision + '/evidence'}>締め版と算定対象を確認</AppButton>}
+    </>);
 }

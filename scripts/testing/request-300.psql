@@ -1,0 +1,10 @@
+\if :{?extra_seconds}
+\else
+\set extra_seconds 0
+\endif
+insert into private.attendance_v2_work_limit_requests
+ select :'source_id'::uuid,pg_temp.k(201),pg_temp.k(202),pg_temp.k(203),case when :extra_seconds=0 then '{[28800,54000)}'::int8multirange else '{[28800,68400)}'::int8multirange end,'{[46800,61200)}',36000,90 from generate_series(1,2) on conflict(source_version) do nothing;
+insert into private.attendance_v2_limit_periods values(:'ticket',pg_temp.k(203),1,gen_random_uuid(),pg_temp.today()-200,pg_temp.today()+60);
+insert into private.attendance_v2_limit_months
+ select :'ticket'::uuid,(date_trunc('month',pg_temp.today()::timestamp)-i*interval '1 month')::date,
+ case when i=0 then 288000 else 216000+:extra_seconds end,case when i=0 then 72000 else 0 end from generate_series(0,1) i;

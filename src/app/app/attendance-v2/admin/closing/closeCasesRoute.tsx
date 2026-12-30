@@ -1,4 +1,6 @@
 import 'server-only';
+import { withSafeError } from '@/utils/errors';
+import { requestTotals } from './requestTotals';
 
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
@@ -110,7 +112,11 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   const multiOffice = lane === 'month' && ports.totals && 'periodStart' in view
     ? await readMultiOfficeTotals(pin, view, ports) : undefined;
   if (!isAttendanceV2RuntimePermitted() || ('expiresAt' in view && Date.parse(view.expiresAt) <= Date.now())) notFound();
-  return <CloseCasePanel multiOffice={multiOffice} key={actionable || recheckAction ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+  async function request(form: FormData) {
+    'use server';
+    return withSafeError('requestTotals', () => requestTotals(caseId, pin.expectedWorkspace, form));
+  }
+  return <CloseCasePanel request={lane === 'month' && 'days' in view ? request : undefined} multiOffice={multiOffice} key={actionable || recheckAction ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
     recheckAction={recheckAction}
     inboxHref={inboxReturn(entry, pin.expectedWorkspace)}
     nonworkReadbackHref={lane === 'nonwork' && actionable

@@ -14,6 +14,7 @@ type Result = Readonly<{ outcome: CloseOutcome; inboxHref?: string }>;
 type Props = {
   lane: CloseLane;
   view: CloseCaseView;
+  request?: (form: FormData) => Promise<boolean>;
   multiOffice?: readonly { day: string; workedSeconds: number }[];
   navigation?:CloseNavigation;
   nonworkReadbackHref?: string;
@@ -21,7 +22,7 @@ type Props = {
   action?: (previous: CloseOutcome, form: FormData) => Promise<Result>;
   recheckAction?: CandidateRecheckAction;
 };
-export function CloseCasePanel({ lane, view, multiOffice, navigation, nonworkReadbackHref, inboxHref, action, recheckAction }: Readonly<Props>) {
+export function CloseCasePanel({ lane, view, request, multiOffice, navigation, nonworkReadbackHref, inboxHref, action, recheckAction }: Readonly<Props>) {
   const [result, submit, pending] = useActionState<Result, FormData>(async (previous, form) => {
     if (previous.outcome !== 'idle' || !action) return previous;
     try { return await action(previous.outcome, form); } catch { return { outcome: 'unknown' }; }
@@ -56,6 +57,7 @@ export function CloseCasePanel({ lane, view, multiOffice, navigation, nonworkRea
                     <time dateTime={row.day}>{row.day}</time>　{secondsLabel(row.workedSeconds)}
                   </Typography>)}
                 </Stack> : null}
+                {request && <RequestTotals request={request} start={view.periodStart} />}
                 <MonthCloseDaySummary days={view.days} />
                 <MonthlyChecks key={view.periodStart + view.status} view={view} navigation={navigation} />
                 <Typography variant="body2">勤怠のみを締めます。給与計算・出力は行いません。</Typography>
@@ -191,4 +193,20 @@ function MonthlyChecks({ view, navigation }: Readonly<{
       </li>)}
     </Box>
   </>;
+}
+
+function RequestTotals({ request, start }: { request: (form: FormData) => Promise<boolean>; start: string }) {
+  const [message, send, pending] = useActionState(async (_: string, form: FormData) => {
+    try {
+      if (await request(form)) return '申請を受け付けました。許可された日だけ再読後に表示します。';
+    } catch { /* Keep the same message for unavailable cases. */ }
+    return '申請できませんでした。対象日と権限を確認してください。';
+  }, '');
+  return <details><summary>通算実働の閲覧を申請</summary>
+    <form action={send}><Stack spacing={1}>
+      <AppTextField label="通算の対象日" name="workDate" type="date" defaultValue={start} required />
+      <AppButton type="submit" disabled={pending}>この日の閲覧を申請</AppButton>
+      <Typography role="status">{message}</Typography>
+    </Stack></form>
+  </details>;
 }

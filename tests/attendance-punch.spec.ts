@@ -57,3 +57,46 @@ test('圏外の出勤を暗号化して再読し、オンラインで一度だ�
   await page.reload();
   await expect(punch).toHaveCount(0);
 });
+
+test('圏外タブ終了後に同じ本人が再開し、再送を二度受けても原本と確認申請を分ける', async ({ page, context }) => {
+  test.slow();
+  const user = generateUser();
+  await setupNewOrg(page, user);
+  fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-punch.psql', 'utf8') + `
+    insert into private.attendance_v2_punch_recovery_grants
+    select decision_id,gen_random_uuid(),expires_at,null from private.attendance_v2_punch_permits where organization_id=:'office';`);
+  const path = '/app/attendance-v2/me/punch';
+  const first = await context.newPage();
+  await first.goto(path);
+  const start = first.getByRole('button', { name: '出勤', exact: true });
+  await expect(start).toBeEnabled();
+  await context.setOffline(true);
+  try {
+    await start.click();
+    await expect(first.getByText('未送信の打刻を再送')).toBeVisible();
+    await first.close();
+  } finally { await context.setOffline(false); }
+  const restored = await context.newPage();
+  await page.goto(path);
+  await restored.goto(path);
+  for (const tab of [page, restored]) await expect(tab.getByText('未送信の打刻を再送')).toBeVisible();
+  for (const tab of [page, restored]) {
+    await tab.getByText('未送信の打刻を再送').click();
+    await expect(tab.getByText(/出勤を受け付けました/)).toBeVisible();
+  }
+  await restored.close();
+  await page.reload();
+  await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(1);
+  await page.getByText('打刻を忘れたとき').click();
+  const prior = new Date(Date.now() + 9 * 3600000 - 60000).toISOString().slice(0, 16);
+  await page.getByLabel(/実際の日時/).fill(prior);
+  await page.getByRole('button', { name: '退勤の打刻忘れを申請' }).click();
+  await expect(page.getByText(/打刻忘れ（確認待ち）/)).toBeVisible();
+  await page.getByText(/出勤を確認$/).click();
+  await page.getByRole('button', { name: '二重打刻を申請' }).click();
+  await expect(page.getByText(/二重打刻（確認待ち）/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(1);
+  expect(fixture(user.orgName, `select count(*) from public.audit_events
+    where organization_id=:'office' and action_type='attendance_v2.punch.request';`)).toBe('2');
+});

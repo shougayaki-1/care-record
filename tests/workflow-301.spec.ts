@@ -1,0 +1,19 @@
+import { test } from '@playwright/test';
+import { exerciseWorkflow } from './exerciseWorkflow';
+
+test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
+test('給与明細の本人公開の独立決裁と本人公開・取消', async ({ page, browser }) => {
+  test.slow();
+  const other = await browser.newPage();
+  try {
+    await exerciseWorkflow(page, other, 301, 'gross_lines', '給与明細の本人公開', '', '306,150円');
+  } finally { await other.close(); }
+});
+
+test('公開権限の失効で本人明細と根拠を同時に非表示', async ({ page, browser }) => {
+  test.slow();
+  const other = await browser.newPage();
+  try {
+    await exerciseWorkflow(page, other, 301, 'gross_lines', '給与明細の本人公開', '', '306,150円', 'revoke');
+  } finally { await other.close(); }
+});

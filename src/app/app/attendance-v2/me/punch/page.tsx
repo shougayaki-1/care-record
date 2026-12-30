@@ -1,9 +1,9 @@
-import { notFound } from 'next/navigation';
-import { InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { notFound, redirect } from 'next/navigation';
+import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { withSafeError } from '@/utils/errors';
-import { Typography } from '@/components/ui/mui';
+import { Stack, Typography } from '@/components/ui/mui';
 import { PunchSyncReadback } from '@/features/attendance-v2/punch-sync/PunchSyncReadback';
-import { ownPunchDay, punchAdmission, submitPunch } from './punchWeb';
+import { punchRecovery, ownPunchDay, punchAdmission, submitPunch } from './punchWeb';
 import { PunchPanel } from './PunchPanel';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +15,15 @@ export default async function OwnPunch() {
   const day = await ownPunchDay(admission).catch(() => null);
   if (!day) notFound();
   const { scope } = admission;
+  const requests = await punchRecovery(scope).catch(() => null);
+  const labels = { clock_in: '出勤', clock_out: '退勤', break_start: '休憩開始', break_end: '休憩終了' };
+  const reasons = { missed: '打刻忘れ', duplicate: '二重打刻', wrong_time: '時刻誤り' };
+  async function recover(form: FormData) {
+    'use server';
+    const saved = await withSafeError('requestPunchRecovery', () => punchRecovery(scope, form));
+    if (!saved) notFound();
+    redirect('/app/attendance-v2/me/punch');
+  }
   async function sync(input: unknown) {
     'use server';
     return withSafeError('submitOwnPunch', () => submitPunch(scope, input));
@@ -28,6 +37,31 @@ export default async function OwnPunch() {
     </SectionCard>
       {day.message && <Typography>{day.message}</Typography>}
       <PunchSyncReadback view={day.view} />
+      {requests && <SectionCard><Stack spacing={2}>
+        <Typography component="h2" variant="h6">打刻の確認申請</Typography>
+        <Typography>担当者の確認待ちとして保存します。打刻原本と実働の集計は変わりません。</Typography>
+        <details><summary>打刻を忘れたとき</summary>
+          <form action={recover}><Stack spacing={1}>
+            <input type="hidden" name="reason" value="missed" />
+            <AppTextField type="datetime-local" label="実際の日時（日本時間）" name="local" required
+              slotProps={{ inputLabel: { shrink: true } }} />
+            {Object.entries(labels).map(([kind, text]) =>
+              <AppButton key={kind} type="submit" name="kind" value={kind}>{text}の打刻忘れを申請</AppButton>)}
+          </Stack></form>
+        </details>
+        {day.view.state === 'snapshot' && day.view.rows.map((row, index) =>
+          <details key={index}><summary>{row.occurredAt} {labels[row.kind]}を確認</summary>
+            <form action={recover}><Stack spacing={1}>
+              <input type="hidden" name="kind" value={row.kind} />
+              <input type="hidden" name="time" value={day.times[index]} />
+              <AppButton type="submit" name="reason" value="duplicate">二重打刻を申請</AppButton>
+              <AppButton type="submit" name="reason" value="wrong_time">時刻の誤りを申請</AppButton>
+            </Stack></form>
+          </details>)}
+        {requests.map((r, index) => <Typography key={index}>
+          {new Date(r.time).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}　{labels[r.kind]}　{reasons[r.reason]}（確認待ち）
+        </Typography>)}
+      </Stack></SectionCard>}
     </PageBody>
   </PageLayout>;
 }
