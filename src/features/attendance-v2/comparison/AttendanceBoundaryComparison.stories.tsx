@@ -61,7 +61,14 @@ export const SplitDayLegacyAndCandidate: Story = {
     await expect(a.getByText('比較用の時間外候補（D＋U）')).toBeVisible();
     summary.focus();
     await expect(summary).toHaveFocus();
-    await userEvent.keyboard('{Enter}');
+    // A synthetic keypress doesn't activate a native summary. Use Playwright's
+    // keyboard in the browser suite; the standalone preview has no driver.
+    if (import.meta.env.MODE === 'test') {
+      const { userEvent: browser } = await import('vitest/browser');
+      await browser.keyboard('{Enter}');
+    } else {
+      await userEvent.click(summary);
+    }
     await waitFor(() => expect(summary.closest('details')).not.toHaveAttribute('open'));
     await expect(summary).toHaveFocus();
     await userEvent.click(summary);
