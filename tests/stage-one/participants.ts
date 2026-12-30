@@ -63,10 +63,16 @@ export async function participants(admin: Page, page: Page, mode: Mode, draft: b
 export async function approve(admin: Page, count: number) {
   await clickMenu(admin, '未承認・差戻し');
   await expect(admin.getByText('検索結果: ' + count + ' 件', { exact: true })).toBeVisible();
-  await admin.getByRole('checkbox', { name: 'すべての記録を選択' }).check();
+  // Selection is committed only after loadAll() resolves. A synchronous
+  // check() expects the controlled checkbox to toggle before that read.
+  const all = admin.getByRole('checkbox', { name: 'すべての記録を選択', exact: true });
+  await expect(all).not.toBeChecked();
+  await all.click();
+  await expect(all).toBeChecked();
   await expect(admin.getByText(count + ' 件選択中', { exact: true })).toBeVisible();
   await admin.getByRole('button', { name: '一括承認', exact: true }).click();
-  await expect(admin.getByText(count + '件を一括承認しますか？', { exact: true })).toBeVisible();
-  await admin.getByRole('button', { name: '承認する', exact: true }).click();
+  const confirmation = admin.getByRole('dialog');
+  await expect(confirmation.getByText(count + '件を一括承認しますか？', { exact: true })).toBeVisible();
+  await confirmation.getByRole('button', { name: '承認する', exact: true }).click();
   await expect(admin.getByText('一括承認しました', { exact: true })).toBeVisible();
 }
