@@ -25,10 +25,10 @@ const jstDate=(s:number)=>new Date((s+9*3600)*1000).toISOString().slice(0,10);
 const amount=(yen:string,denominator='1')=>({numeratorYen:yen,denominator});
 
 /** Anonymous synthetic source projection; no DB writes or external data. */
-function frame(): OrdinaryCalculationFrame {
-  const {window}=requiredOrdinaryWindow(periodStart,periodEndExclusive,1,1)!;
+function frame(start=periodStart,until=periodEndExclusive): OrdinaryCalculationFrame {
+  const {window}=requiredOrdinaryWindow(start,until,1,1)!;
   const days=Array.from({length:(window.endSecond-window.startSecond)/86400},(_,i)=>jstDate(window.startSecond+i*86400));
-  return {caseId,framePin:pin,sealVersion:1,periodStart,periodEndExclusive,sealedWorkedSeconds:0,window,
+  return {caseId,framePin:pin,sealVersion:1,periodStart:start,periodEndExclusive:until,sealedWorkedSeconds:0,window,
     rule:{regime:'ordinary',ruleVersion:2,contextVersion:3,weekStartsOn:1,dailyLimitSeconds:28800,weeklyLimitSeconds:144000,
       nightWindow:{startSecond:79200,endSecond:18000},monthlyOvertimePeriod:{startDay:1},
       crossWeekAllocation:'unresolved',payrollBoundaryAllocation:'unresolved'},
@@ -552,6 +552,50 @@ describe('independent payroll source verification, synthetic server boundary', (
     expect(p.apply).not.toHaveBeenCalled();
     expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
     expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
+  });
+  it('assigns the hours to June and only the added weekly premium to July after one correction',async()=>{
+    // Monday 29 June through Saturday 4 July. Both monthly frames see this
+    // entire week. Only June is resealed. No work crosses a day boundary.
+    const date='2026-06-29';
+    function week(july:boolean,corrected:boolean) {
+      const f=july?frame('2026-07-01','2026-08-01'):frame();
+      f.sealVersion=july?3:corrected?4:2;
+      if(july) f.caseId='a0000000-0000-4000-8000-000000000008';
+      put(f,date,9,(corrected?8:7)*3600);
+      if(corrected) {
+        f.framePin='b'.repeat(64);
+        f.actualDays.find(day=>day.workDate===date)!.sourcePin='c'.repeat(64);
+      }
+      for(const day of ['2026-06-30','2026-07-01','2026-07-02','2026-07-03'])put(f,day,9,8*3600);
+      put(f,'2026-07-04',9,3600);
+      return f;
+    }
+    const m=money();
+    m.statutory[0].proposedBps=2500;
+    m.allowances=[];m.expenses=[];
+    const units=(yen:number)=>String(yen*36_000_000);
+    for(const july of [false,true]){
+      const prior=week(july,false),next=week(july,true);
+      const issued={workedSeconds:(july?25:15)*3600,grossYen:july?40000:24000};
+      expect(calculateOrdinaryPayrollCandidate(prior,m)).toMatchObject({
+        status:'candidate',workedSeconds:issued.workedSeconds,proposedGross:amount(String(issued.grossYen)),
+      });
+      const earning=card();
+      earning.kind='adjustment';
+      earning.candidate={...ready(next,m),status:'ready'};
+      earning.previous=july?{...issued,adjacentDays:[date]}:{...issued,changedDay:date};
+      earning.amount={version:'ordinary-second-bps-v1',workedSeconds:(july?25:16)*3600,dailySeconds:0,
+        additionalWeeklySeconds:july?3600:0,over60Seconds:0,holidaySeconds:0,nightSeconds:0,
+        overtimeNightSeconds:0,holidayNightSeconds:0,baseUnits:units(july?40000:25600),
+        statutory:[july?400:0,0,0,0].map(yen=>({requiredUnits:units(yen),proposedUnits:units(yen),creditedUnits:'0'})),
+        selected:[],allowanceYen:0,expenseYen:0,grossYen:july?40400:25600};
+      const result=await handler(earning).web.read(next.caseId);
+      expect(result?.action.correction).toEqual(july
+        ?{adjacentDays:[date],secondsDifference:0,yenDifference:400}
+        :{changedDay:date,secondsDifference:3600,yenDifference:1600});
+      next.actualDays=next.actualDays.filter(d=>d.workDate!==date);
+      expect(await handler(earning).web.read(next.caseId)).toBeNull();
+    }
   });
   it('separates verified adjacent days from resealed days and checks the entire calculation window',async()=>{
     const previous={workedSeconds:36000,grossYen:17540,adjacentDays:['2026-07-01','2026-07-05']};
