@@ -135,6 +135,8 @@ export function requiredOrdinaryWindow(periodStart:string,periodEndExclusive:str
 export function calculateOrdinaryCandidate(f:OrdinaryCalculationFrame):OrdinaryCalculationView {
   const periodStart=f.periodStart,periodEndExclusive=f.periodEndExclusive;
   const hold=(reason:OrdinaryCalculationReason):OrdinaryCalculationView=>({status:'held',reason,periodStart,periodEndExclusive});
+  // Payroll and replay can call the calculator without the Web reader.
+  if(!ordinaryCalculationFrameSchema.shape.rule.safeParse(f.rule).success)return hold('rule');
   const required=requiredOrdinaryWindow(periodStart,periodEndExclusive,f.rule.weekStartsOn,f.rule.monthlyOvertimePeriod.startDay);
   if(!required||!sameSpans([required.window],[f.window]))return hold('period');
   const period={startSecond:midnight(periodStart)!,endSecond:midnight(periodEndExclusive)!};
