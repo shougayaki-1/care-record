@@ -3091,6 +3091,18 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_punch_recovery: {
+        Args: {
+          p_decision: string
+          p_grant: number
+          p_kind: string
+          p_mode: number
+          p_org: string
+          p_reason: string
+          p_time: number
+        }
+        Returns: Json
+      }
       attest_report_image_machine: {
         Args: { p_reservation: string; p_sha: string; p_size: number }
         Returns: boolean
