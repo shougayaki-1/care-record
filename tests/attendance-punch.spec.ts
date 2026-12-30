@@ -46,6 +46,9 @@ test('圏外の出勤を暗号化して再読し、オンラインで一度だ�
     where r.organization_id=:'office' and r.actor_id=:'operator' and r.kind='clock_in'
       and a.action_type='attendance_v2.punch.accept';`)).toBe('1');
   await expect(page.getByText('退勤の打刻待ち')).toBeVisible();
+  await expect(page.getByRole('link', { name: /の勤務申告を開く/ })).toHaveCount(0);
+  await page.getByText('同期できないときの手順').click();
+  await expect(page.getByText(/新しく打刻すると重複/)).toBeVisible();
   for (const label of ['休憩開始', '休憩終了', '退勤']) {
     await page.getByRole('button', { name: label, exact: true }).click();
     await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
