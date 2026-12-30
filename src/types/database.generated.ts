@@ -3878,6 +3878,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_own_comparisons: {
+        Args: { p_grant: number; p_mode: number; p_org: string }
+        Returns: Json
+      }
       list_attendance_v2_payroll_item_master_cases: {
         Args: { p_organization_id: string }
         Returns: Json
