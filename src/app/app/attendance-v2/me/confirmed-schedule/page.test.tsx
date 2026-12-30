@@ -30,7 +30,7 @@ describe('employee confirmed schedules page', () => {
     expect(html).toContain('最初の確定版（版 1・日本時間）');
     expect(html).toContain('2026/06/22 11:00');
     expect(html).toContain('2026/06/23 11:00');
-    expect(html).toContain('href="/app/attendance-v2/me/actuals?month=2026-06&amp;date=2026-06-24"');
+    expect(html).toContain('href="/app/attendance-v2/me/actuals?month=2026-06&amp;date=2026-06-24#verified-actuals-selected-title"');
     expect(html).toContain('aria-label="この日の実働の内訳を確認（2026年6月24日）"');
     expect(html).toContain('id="confirmed-schedule-actuals-guidance"');
     expect(html).toContain('ブラウザーの「戻る」でこの月の確定予定に戻り、担当者に確認してください');
@@ -94,7 +94,10 @@ it('links only changed days and compares confirmed coverage across splits, exten
   expect(html).toContain('追加された時間帯：23:00〜24:00');
   expect(html).toContain('予定の状態と時間帯は同じです。');
   expect(html).toContain('予定なし → 取消');
-  expect(html).not.toContain('href="#schedule-2026-06-22"');
+  // A split is not a content change. The day can still be reached from the
+  // separate index of independently confirmed versions with matching plans.
+  expect(html).toContain('href="#schedule-2026-06-22"');
+  expect(html).not.toContain('22日・時間帯を変更');
   expect(html).toContain('21日・時間帯を変更');
   expect(html).toContain('23日・予定なし → 勤務予定あり');
   expect(html).toContain('24日・予定なし → 取消');

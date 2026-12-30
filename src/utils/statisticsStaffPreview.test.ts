@@ -55,6 +55,31 @@ describe('staff ID statistics preview', () => {
     expect(legacyCsv).toContain('"同名",12.00,12.00');
   });
 
+  it('keeps a five-hour visit and five internal hours on one ID despite a visually identical colleague', () => {
+    const visit = makeReport('visit', 'staff-a');
+    visit.end_at = '2026-12-14T14:00:00+09:00';
+    visit.report_actual_staffs![0].staff!.name = '架空 ガ';
+    const colleague = makeShift('other', 'staff-b');
+    colleague.shift_staffs[0].staffs = { name: '架空 カ\u3099' };
+    const { data, overtimeReference } = preview({
+      ...emptyInput, rawReports: [visit], rawShifts: [colleague],
+      internalWorkRecords: [{
+        id: 'internal-a', title: '会議', work_hours: 5, status: 'pending',
+        start_at: '2026-12-14T15:00:00+09:00', end_at: '2026-12-14T20:00:00+09:00',
+        staff_id: 'staff-a', staffs: { name: '架空 ガ' },
+      }],
+    }).byStaff;
+    const a = data.rows.find(row => getStatisticsRowKey(row) === 'staff:staff-a');
+    const b = data.rows.find(row => getStatisticsRowKey(row) === 'staff:staff-b');
+    expect(data.rows).toHaveLength(2);
+    expect(a).toMatchObject({ serviceHours: 5, internalHours: 5, actualHours: 10, plannedHours: 0 });
+    expect(b).toMatchObject({ actualHours: 0, plannedHours: 6 });
+    expect(data.rows.map(row => row.sameNameIndex)).toEqual([1, 2]);
+    expect(data.detailItemsPerStaff['staff:staff-a'].map(item => item.kind)).toEqual(['actual', 'internal']);
+    // This reference covers visits only. It is not an all-work overtime determination.
+    expect(overtimeReference?.byStaff.get('staff:staff-a')?.get('overtime')?.daily.actual).toBe(0);
+  });
+
   it('merges visible confirmed ID across a rename and deduplicates a per-event verified link', () => {
     const renamed = makeReport('report-a', 'staff-a', 'staff-a', 'staff-b');
     renamed.report_actual_staffs![0].staff!.name = '変更後';

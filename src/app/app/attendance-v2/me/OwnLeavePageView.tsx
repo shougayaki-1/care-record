@@ -1,10 +1,9 @@
 import 'server-only';
-import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Stack, Typography } from '@/components/ui/mui';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import type { SelfAttendanceMonth } from './selfAttendanceMonth';
-import { OwnLeaveApplications, OwnLeaveNavigation } from './OwnLeaveApplications';
+import { OwnLeaveApplications, OwnLeaveDashboardReturn, OwnLeaveNavigation } from './OwnLeaveApplications';
 
 type VisiblePage = Extract<SelfAttendancePageResult, { state: 'visible' }>;
 type Application = Extract<VisiblePage['view'], { state: 'ready' }>['applications'][number];
@@ -34,14 +33,13 @@ export function projectOwnLeaveView(view: VisiblePage['view']): OwnLeaveView {
   return { state: 'ready', snapshotAt: view.snapshotAt, rows };
 }
 
-const root = '/app/attendance-v2/me';
 export function OwnLeavePageView({ month, view }: { month: SelfAttendanceMonth; view: OwnLeaveView }) {
   return (
     <PageLayout>
       <PageBody>
         <PageHeader title="自分の休暇申請" description="本人の対象月の申請状況を確認する読み取り専用画面です。" />
         <Stack spacing={2}>
-          <AppButton variant="text" href={`${root}?month=${month.month}`} sx={{ alignSelf: 'flex-start' }}>マイ勤怠へ戻る</AppButton>
+          <OwnLeaveDashboardReturn month={month} ready={view.state === 'ready'} />
           <OwnLeaveNavigation month={month} />
           <SectionCard component="section" aria-labelledby="own-leave-balance">
             <Typography component="h2" variant="h6" id="own-leave-balance">休暇の残数・取得期限</Typography>
