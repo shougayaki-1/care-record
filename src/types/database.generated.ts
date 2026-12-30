@@ -3197,6 +3197,16 @@ export type Database = {
         }
         Returns: string
       }
+      confirm_attendance_v2_identity_impact: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_pin: string
+          p_reauth_token: string
+          p_review_id: string
+        }
+        Returns: string
+      }
       confirm_attendance_v2_manual_grant_review: {
         Args: {
           p_decision_id: string
@@ -4294,6 +4304,10 @@ export type Database = {
       }
       read_attendance_v2_holiday_calendar_admission: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_identity_impact: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_manual_grant_decision: {

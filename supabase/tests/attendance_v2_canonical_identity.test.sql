@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(70);
+select plan(82);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 create function pg_temp.today509() returns date language sql stable
@@ -411,5 +411,53 @@ select ok((select bool_and(not pg_catalog.has_function_privilege(r.oid,p.oid,'EX
       'resolve_attendance_v2_identity_person_at','read_attendance_v2_former_entitlement'))
     and r.rolname in ('anon','authenticated','service_role','mcp_import')),
   'private identity helpers cannot be called by application runtimes');
+-- #509 A35. The sealed facts, decisions and disclosures are enumerated even
+-- after an explicitly authorized republication. No audit row is rewritten.
+create function pg_temp.effects509(o integer,i integer,s text)
+returns table(kind text,stage text,who uuid,subject boolean,operator boolean)
+language sql stable as $$
+ select x.kind,x.stage,x.original_actor,x.as_subject,x.as_operator
+ from private.attendance_v2_identity_incidents a
+ cross join lateral private.attendance_v2_identity_impacts(pg_temp.i509(o),pg_temp.i509(315),a.version) x
+ where a.incident_id=pg_temp.i509(i) and a.state=s
+$$;
+select is((select count(*) from pg_temp.effects509(1,122,'cleared') where kind='publication' and stage='release' and subject),
+ 2::bigint,'A35 original and reviewed releases are independently traceable');
+select is((select who from pg_temp.effects509(1,122,'blocked') where kind='sealed' and stage='finalize' and subject),
+ pg_temp.i509(23),'A35 finalization during the affected period retains its original operator');
+select is((select count(*) from pg_temp.effects509(2,122,'cleared')),0::bigint,'A35 another office cannot substitute its assignment');
+insert into private.attendance_v2_identity_incidents (
+ incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id)
+values (pg_temp.i509(316),pg_temp.i509(31),pg_temp.i509(51),pg_temp.today509()-10,null,'blocked',
+ now(),now(),pg_temp.i509(23),pg_temp.i509(317));
+select is((select count(*) from pg_temp.effects509(1,316,'blocked') where subject),0::bigint,
+ 'A35 a later open incident starting exactly at the exclusive end is unrelated');
+select is(public.read_attendance_v2_identity_impact(pg_temp.i509(1),pg_temp.i509(122)),null::jsonb,
+ 'A35 incident ID alone confers no authority');
+select is(public.confirm_attendance_v2_identity_impact(pg_temp.i509(1),pg_temp.i509(122),pg_temp.i509(123),repeat('a',64),null),
+ 'held','A35 review requires an active case and independent reauthentication');
+select is((select count(*) from pg_class t join pg_namespace n on n.oid=t.relnamespace
+ where n.nspname='private' and t.relname in ('attendance_v2_identity_impact_cases','attendance_v2_identity_impact_withdrawals',
+ 'attendance_v2_identity_impact_reviews') and t.relrowsecurity and t.relforcerowsecurity),3::bigint,'A35 mandatory RLS');
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ cross join pg_class t join pg_namespace n on t.relnamespace=n.oid
+ where n.nspname='private' and t.relname in ('attendance_v2_identity_impact_cases','attendance_v2_identity_impact_reviews',
+  'attendance_v2_identity_impact_withdrawals') and has_table_privilege(r,t.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')),
+ 'A35 no raw investigation access');
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where has_function_privilege(r,'private.attendance_v2_identity_impacts(uuid,uuid,bigint)','execute')
+    or has_function_privilege(r,'private.attendance_v2_identity_impact_state(uuid,uuid,boolean)','execute')
+    or has_function_privilege(r,'private.admit_attendance_v2_identity_impact(uuid,uuid,uuid,bigint,bigint,bigint,uuid,text,timestamptz)','execute')
+    or has_function_privilege(r,'public.read_attendance_v2_identity_impact(uuid,uuid)','execute') is distinct from (r='authenticated')
+    or has_function_privilege(r,'public.confirm_attendance_v2_identity_impact(uuid,uuid,uuid,text,text)','execute') is distinct from (r='authenticated')),
+ 'A35 only authenticated, scoped impact operations are available');
+select throws_ok('update private.attendance_v2_identity_impact_reviews set actor_id=gen_random_uuid() where false',
+ '55000','attendance privilege evidence is append-only','A35 no changes to earlier opinions');
+select is((select count(*) from private.attendance_v2_identity_comparison_history(pg_temp.i509(9999))),
+ 0::bigint,'A35 optional ledgers resolve in both isolated and combined installations without crossing scope');
+select ok(not exists (
+ select from unnest(array['anon','authenticated','service_role','mcp_import']) role_name
+ where has_function_privilege(role_name,'private.attendance_v2_identity_comparison_history(uuid)','execute')
+),'A35 the comparison history is not a user-facing read path');
 select * from finish();
 rollback;
