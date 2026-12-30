@@ -3900,6 +3900,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_review_deadlines: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_rule_history: {
         Args: {
           p_after_version?: number
