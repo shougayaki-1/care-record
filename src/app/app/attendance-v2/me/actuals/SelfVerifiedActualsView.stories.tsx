@@ -148,3 +148,29 @@ export const PreviousRemand: Story = {
       .toHaveAttribute('href', '/app/attendance-v2/me/actuals?month=2028-02&date=2028-02-27#verified-actuals-selected-title');
   },
 };
+
+export const PriorApprovalHistory: Story = {
+  name: '過去の承認値と現行・未確認の差を一覧比較',
+  args: {
+    month,
+    result: parseSelfVerifiedActuals({
+      status: 'available', month: month.month, asOf: selectedDate, selectedDate: null,
+      days: [
+        ...result.days.slice(0, 26),
+        { date: '2028-02-27', state: 'verified-work', seconds: 3600, previousApprovedSeconds: 7200 },
+        { date: '2028-02-28', state: 'pending', seconds: 3601, previousApprovedSeconds: 3600 },
+        { date: selectedDate, state: 'remanded', previousApprovedSeconds: 7200 },
+      ],
+    }, { month: month.month, ...month.period, selectedDate: null })!,
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    await userEvent.click(screen.getByText('過去の承認値を確認できる日（3日）'));
+    const list = within(screen.getByRole('navigation', { name: '過去の承認値がある日の内訳' }));
+    await expect(list.getAllByRole('link')).toHaveLength(3);
+    await expect(list.getByText('1時間0分減')).toBeVisible();
+    await expect(list.getByText('0時間0分1秒増')).toBeVisible();
+    await expect(list.getByText('現在の実働は未確認')).toBeVisible();
+    await expect(list.getByText('未確認')).toBeVisible();
+  },
+};

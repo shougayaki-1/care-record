@@ -5,6 +5,7 @@ import { Box, Stack, Typography } from '@/components/ui/mui';
 import { ApplicationFilterProvider } from '@/features/attendance-v2/self-service/SelfApplicationList';
 import { ReturnedApplicationSummary, SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
 import { ownDayLinks, summarizeOwnLeave } from './ownMonthPresentation';
+import { ownShiftStartDayLink } from './ownShiftDayNavigation';
 import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
@@ -67,7 +68,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
             <SectionCard component="section" aria-labelledby="my-attendance-source-title">
               <Stack spacing={1.5}>
                 <Typography component="h2" variant="h6" id="my-attendance-source-title" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>勤務の出典</Typography>
-                <Typography color="text.secondary">対象月の勤務日を1日選んで、その日の出典の確認状況を表示します。</Typography>
+                <Typography color="text.secondary">対象月の勤務日を1日選んで、その日の出典の確認状況を表示します。日をまたぐ予定は、出典を確認する日が開始日とは異なることがあります。</Typography>
                 <Stack component="form" action={pathname} method="get" direction={{ xs: 'column', sm: 'row' }}
                   spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
                   <input type="hidden" name="month" value={month} />
@@ -105,6 +106,9 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
                     <AppButton intent="secondary" variant="outlined" href={ownDayLinks(actualsDate).confirmed} sx={{ minHeight: 44 }}>
                       {actualsDate} の確定予定・版を確認
                     </AppButton>
+                    <AppButton intent="secondary" variant="outlined" href={`/app/attendance-v2/current-schedule?month=${month}&date=${actualsDate}`} sx={{ minHeight: 44 }}>
+                      {actualsDate} の現在の勤務予定を確認
+                    </AppButton>
                   </Stack>
                 )}
               </Stack>
@@ -130,7 +134,8 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
               </Stack>
             </SectionCard>
           )}
-          <SelfAttendanceDashboard view={page.view} />
+          <SelfAttendanceDashboard view={page.view} shiftStartDayLink={page.verifiedMonthEntry === true && page.sourceDay
+            ? (startAt) => ownShiftStartDayLink(startAt, page.month) : undefined} />
         </Stack>
       </PageBody>
     </PageLayout>

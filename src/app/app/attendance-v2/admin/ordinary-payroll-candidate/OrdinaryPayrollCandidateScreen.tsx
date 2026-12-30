@@ -72,7 +72,7 @@ export function OrdinaryPayrollCandidateList({cases,previousCaseId,nextCaseId,ve
    <Alert severity="info">給与の確定・出力・支払を行う画面ではありません。外部算定元を選択した契約は、内部候補の比較として区別します。</Alert>
    {verificationLinks}
    {!cases.length?<Alert severity="info">表示できる対象はありません。未算定を0円とはみなしません。</Alert>:cases.map(c=>
-    <PageSection component="section" key={c.caseId}><Stack spacing={1}>
+    <PageSection component="section" key={c.caseId} tabIndex={-1} id={'candidate-'+payrollCaseReference(c.caseId)}><Stack spacing={1}>
      <Typography component="h2" variant="subtitle1">{c.workerLabel}</Typography>
      <Typography variant="body2">対象の照合番号 {payrollCaseReference(c.caseId)}</Typography>
      <Period from={c.periodStart} until={c.periodEndExclusive}/>
@@ -96,7 +96,13 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   {view.reviewState==='shortfall-held'&&<Alert severity="warning" role="status">対応範囲に法定必要額に対する不足候補があり、給与確定に進めません。候補金額を給与額として採用しません。</Alert>}
   {view.reviewState==='no-shortfall-in-supported-scope'&&!external&&<Alert severity="info" role="status">現在の対応範囲では不足候補がありません。すべての法的要件や給与の確定を保証する表示ではありません。</Alert>}
   {view.reviewState==='internal-comparison-only'&&<Typography color="text.secondary" variant="body2">内部比較の候補としてのみ確認できます。</Typography>}
-  <PageSection component="section"><Stack spacing={1.5}>
+  <Stack component="nav" aria-label="支給額候補の根拠内を移動" direction="row" spacing={1} useFlexGap sx={{flexWrap:'wrap'}}>
+   <AppButton href="#candidate-worked" variant="text" intent="secondary">実働・基本給</AppButton>
+   <AppButton href="#candidate-premiums" variant="text" intent="secondary">法定割増・不足</AppButton>
+   <AppButton href="#candidate-allowances" variant="text" intent="secondary">独自手当・充当</AppButton>
+   <AppButton href="#candidate-total" variant="text" intent="secondary">控除前候補・経費</AppButton>
+  </Stack>
+  <PageSection component="section" tabIndex={-1} id="candidate-worked"><Stack spacing={1.5}>
    <Typography component="h2" variant="h6">単一時給と基本給候補</Typography>
    <Box component="dl" sx={definitionGrid}>
     <TextPair label="確認済み時給" value={`${view.hourlyYen} 円 / 時間（原精度）`}/>
@@ -104,7 +110,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
     <Pair label="基本給候補" amount={view.base}/>
    </Box>
   </Stack></PageSection>
-  <PageSection component="section"><Stack spacing={2}>
+  <PageSection component="section" tabIndex={-1} id="candidate-premiums"><Stack spacing={2}>
    <Typography component="h2" variant="h6">法定割増の必要額・設定候補・充当・不足</Typography>
    <Typography color="text.secondary" variant="body2">必要額と候補額は別の値です。時間外の2区分は重複しません。深夜は実働の時間帯に基づき時間外・休日と交差するため、4区分の時間を合算して実働時間とはしません。充当は確認根拠に基づく内訳であり、金額にもう一度加算しません。</Typography>
    {view.statutory.map(line=><Box component="section" aria-label={category[line.category]} key={line.category}>
@@ -127,7 +133,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
     <Pair label="不足候補の合計" amount={view.totalShortfall}/>
    </Box>
   </Stack></PageSection>
-  <PageSection component="section"><Stack spacing={2}>
+  <PageSection component="section" tabIndex={-1} id="candidate-allowances"><Stack spacing={2}>
    <Typography component="h2" variant="h6">独自手当候補と充当の内訳</Typography>
    <Typography color="text.secondary" variant="body2">採用候補かどうかと、法定額への充当は別です。充当分を独自手当に重ねて足しません。</Typography>
    {view.discretionary.length?view.discretionary.map((line,i)=><Box component="section" key={i} aria-label={line.label}>
@@ -140,7 +146,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
     </Box>
    </Box>):<Typography variant="body2">この対応範囲に独自手当候補はありません。</Typography>}
   </Stack></PageSection>
-  <PageSection component="section"><Stack spacing={2}>
+  <PageSection component="section" tabIndex={-1} id="candidate-total"><Stack spacing={2}>
    <Typography component="h2" variant="h6">控除前の支給額候補と別扱いの経費</Typography>
    <Box component="dl" sx={definitionGrid}>
     <Pair label="基本給候補" amount={view.base}/>
@@ -159,9 +165,9 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,multirateHref,verification,externalVerification,reference,verificationReturn}:Readonly<{
+export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,multirateHref,verification,externalVerification,reference,verificationReturn,directoryReturn}:Readonly<{
  view:OrdinaryPayrollCandidateView;allocationValuesHref?:string;multirateHref?:string;verification?:React.ReactNode;externalVerification?:React.ReactNode;reference?:string;
- verificationReturn?:string;
+ verificationReturn?:string;directoryReturn?:string;
 }>){
  // Check only the supplied gross. An individual line may be fractional
  // even when the exact sum is whole. No conversion to floating point.
@@ -192,7 +198,7 @@ export function OrdinaryPayrollCandidateScreen({view,allocationValuesHref,multir
     <AppButton href={multirateHref} variant="outlined">複数単価の候補</AppButton>
    </Stack>}
    {procedure}
-   <AppButton href={verificationReturn ?? ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined" intent="secondary"
+   <AppButton href={verificationReturn ?? directoryReturn ?? ORDINARY_PAYROLL_CANDIDATE_PATH} variant="outlined" intent="secondary"
      aria-label={verificationReturn ? '検証の担当一覧へ戻る' : undefined}>
     担当一覧へ戻る
    </AppButton>

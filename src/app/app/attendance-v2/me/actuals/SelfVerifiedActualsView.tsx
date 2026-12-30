@@ -5,6 +5,7 @@ import {
   formatVerifiedSeconds, formatVisitClock,
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+import { OwnActualHistory } from './OwnActualHistory';
 import { actualVersionComparison, ownDayLinks } from '../ownMonthPresentation';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
 import type { ManualDailyComparison } from '@/features/attendance-v2/self-actuals/manualDailyComparison';
@@ -118,7 +119,6 @@ export function SelfVerifiedActualsView({
   const selectedIndex = result.days.findIndex(day => day.date === result.selectedDate);
   const selected = result.days[selectedIndex];
   const version = selected ? actualVersionComparison(selected) : null;
-  const historyDays = result.days.filter(day => actualVersionComparison(day) !== null);
   // The monthly read identifies the configured source, not visits or missing declarations.
   const visitDays = result.days.filter(day => day.state === 'unknown' && day.reason === 'visit-only');
   const comparisonPath = (date: string) => `/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${date}`;
@@ -168,17 +168,7 @@ export function SelfVerifiedActualsView({
                   時間が不明または差戻しの{progress.unresolvedDays}日は、承認待ち時間に加えていません。承認率の算出には確認が必要です。
                 </Typography>}
               </Stack>
-              {historyDays.length > 0 && <Box component="details">
-                <Box component="summary" id="previous-actual-days"
-                  sx={{ cursor: 'pointer', minHeight: 44, py: 1.25, scrollMarginTop: 12 }}>
-                  過去の承認値を確認できる日（{historyDays.length}日）
-                </Box>
-                <Stack component="nav" aria-label="過去の承認値がある日の内訳" direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                  {historyDays.map(({ date }) => <AppButton key={date} intent="secondary" variant="text"
-                    href={ownDayLinks(date).actual} aria-current={date === selected?.date ? 'true' : undefined}
-                    aria-label={`${date}の過去の承認値を確認`} sx={{ minHeight: 44 }}>{Number(date.slice(8))}日</AppButton>)}
-                </Stack>
-              </Box>}
+              <OwnActualHistory days={result.days} selectedDate={result.selectedDate} />
               {reviewGroups.map(({ label, group, days }) => days.length > 0 && (
                 <Stack component="nav" aria-label={group} key={label} spacing={0.5}>
                   <Typography component="h3" variant="subtitle2">{label}（{days.length}日）</Typography>
@@ -266,11 +256,11 @@ export function SelfVerifiedActualsView({
                 </AppButton>}
                 {version && <Stack spacing={0.5}>
                   <Typography>過去の承認版（現在の合計には含みません）：{formatVerifiedSeconds(version.previous)}</Typography>
-                  {version.change !== null && <Typography variant="body2">
+                  {version.change !== null ? <Typography variant="body2">
                     {version.kind === 'approved' ? '承認済み実働の変更' : '今回の提出値との差（未承認）'}：
                     {version.change === 0 ? '変更なし' :
                       formatVerifiedSeconds(Math.abs(version.change)) + (version.change > 0 ? '増' : '減')}
-                  </Typography>}
+                  </Typography> : <Typography variant="body2">現在の実働との差：未確認</Typography>}
                   <AppButton intent="secondary" variant="text" href="#previous-actual-days"
                     sx={{ alignSelf: 'flex-start', minHeight: 44 }}>承認履歴の日付一覧に戻る</AppButton>
                 </Stack>}

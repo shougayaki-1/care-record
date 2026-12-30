@@ -1,5 +1,5 @@
 import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
-import { SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
+import { ConfirmedPlanVersions } from '../me/confirmed-schedule/ConfirmedPlanVersions';
 import { ownConfirmedSchedulePorts } from '../me/confirmed-schedule/ownConfirmedSchedulePorts';
 import { z } from 'zod';
 import { notFound } from 'next/navigation';
@@ -76,8 +76,10 @@ export default async function OwnCurrentSchedulePage({ searchParams }: { searchP
                 <Typography variant="body2" color="text.secondary">
                   勤務日ごとの確定版です。現在のシフトには前日から続く予定も含まれるため、時刻の違いだけで変更や実働を判断できません。
                 </Typography>
-                <SchedulePlanSummary title={`最新の確定版（版 ${publication.latest.version}）`} plan={publication.latest.plan} />
-                {publication.original && <SchedulePlanSummary title={`最初の確定版（版 ${publication.original.version}）`} plan={publication.original.plan} />}
+                <ConfirmedPlanVersions original={publication.original} latest={publication.latest} showTimeZoneInTitle={false} />
+                {publication.original && <Typography variant="body2" color="text.secondary">
+                  初版と最新の2版のみを比較しています。途中の変更や理由はこの画面では分かりません。
+                </Typography>}
               </> : <Typography role="status">{publication === null
                 ? 'この日の確定版は未登録です。「予定なし」の確定や取消とは異なります。'
                 : 'この日の確定版を確認できません。予定の有無は判断できません。'}</Typography>}

@@ -6,6 +6,7 @@ import { payrollCategories } from '@/features/attendance-v2/ordinary-payroll-can
 import { readActionResult } from '@/utils/actionResult';
 import { renderCloseCase } from '../closing/closeCasesRoute';
 import TimePage from './[caseId]/page';
+import AmountPage from '../ordinary-payroll-candidate/[caseId]/page';
 
 const api = vi.hoisted(() => ({ workspace: vi.fn(), rpc: vi.fn() }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw Error('not found'); } }));
@@ -227,6 +228,25 @@ describe('explicit same-case candidate checks', () => {
     expect(await screen.findByText(/現在の候補を確認できません/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /詳細を開く/ })).toBeNull();
     expect(screen.queryByText(/時間の算定は保留中/)).toBeNull();
+  });
+
+  it('follows the admitted time-to-amount detail link and displays the same period and supplied time basis', async () => {
+    const current=restored();
+    time=current.time;
+    amount=current.amount;
+    render(await page());
+    fireEvent.click(screen.getByRole('button',{name:'候補を再照合'}));
+    const next=await screen.findByRole('link',{name:'支給額の詳細を開く'});
+    expect(next.getAttribute('href')).toBe(expectedAmount.href);
+    const nextCaseId=next.getAttribute('href')!.split('/').at(-1)!;
+    cleanup();
+    api.rpc.mockClear();
+    render(await AmountPage({params:Promise.resolve({caseId:nextCaseId})}));
+    expect(screen.getByText('対象期間（日本時間）：2027-03-01 から 2027-04-01 の前日まで')).toBeTruthy();
+    expect(screen.getByText('基本給算定に使用した確認済み実働')).toBeTruthy();
+    expect(screen.getByRole('link',{name:'実働・基本給'}).getAttribute('href')).toBe('#candidate-worked');
+    expect(screen.getByRole('link',{name:'法定割増・不足'}).getAttribute('href')).toBe('#candidate-premiums');
+    expect(rpcNames()).toEqual([amountRpc,amountRpc]);
   });
 
   it('only rechecks the originally admitted candidate on a finalized ticket and drops it on reopening', async () => {
