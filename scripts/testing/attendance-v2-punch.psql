@@ -3,6 +3,10 @@
 create temp table fixture_keys as select i,gen_random_uuid() id from generate_series(1,500) i;
 update fixture_keys set id=:'office'::uuid where i=1;
 update fixture_keys set id=:'operator'::uuid where i=15;
+\if :{?clock_peer}
+-- Optional second isolated browser session for the independent decision.
+update fixture_keys set id=:'clock_peer'::uuid where i=14;
+\endif
 create function pg_temp.k(n int) returns uuid language sql stable as $$
  select id from fixture_keys where i=n
 $$;
@@ -10,7 +14,7 @@ create function pg_temp.today() returns date language sql stable as $$
   select (now() at time zone 'Asia/Tokyo')::date
 $$;
 insert into auth.users(id,aud,role,created_at,updated_at)
-select pg_temp.k(i),'authenticated','authenticated',now(),now() from generate_series(11,15) i where i<>15;
+select pg_temp.k(i),'authenticated','authenticated',now(),now() from generate_series(11,15) i where i<>15 and not exists(select 1 from auth.users where id=pg_temp.k(i));
 insert into public.organizations(id,name) values (pg_temp.k(2),'Synthetic B');
 insert into public.organization_members(organization_id,user_id,role)
 select pg_temp.k(1),pg_temp.k(i),'member' from generate_series(11,15) i where i<>15;
