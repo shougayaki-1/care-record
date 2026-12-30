@@ -5,6 +5,7 @@ import {
   formatVerifiedSeconds, formatVisitClock,
   type SelfVerifiedActuals, type SelfVerifiedDay,
 } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
+import { actualVersionComparison, ownDayLinks } from '../ownMonthPresentation';
 import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
 import type { ManualDailyComparison } from '@/features/attendance-v2/self-actuals/manualDailyComparison';
 import { visitMonthPath } from '../../visit-gap-comparison/month/visitMonth';
@@ -14,10 +15,6 @@ import { approvalProgress } from '@/features/attendance-v2/self-actuals/approval
 import { ObservedWorkRunsPanel } from '@/features/attendance-v2/work-gap/ObservedWorkRunsPanel';
 
 const currentPath = '/app/attendance-v2/me/actuals';
-
-function dayPath(month: string, date: string) {
-  return `${currentPath}?month=${month}&date=${date}#verified-actuals-selected-title`;
-}
 
 function status(day: SelfVerifiedDay): string {
   switch (day.state) {
@@ -57,7 +54,7 @@ function SameStatusNavigation({ days, selected }: { days: readonly SelfVerifiedD
           const direction = offset < 0 ? '前' : '次';
           return (
             <AppButton key={day.date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
-              href={dayPath(day.date.slice(0, 7), day.date)}
+              href={ownDayLinks(day.date).actual}
               aria-label={`${direction}の${label}の日（${day.date}）の内訳`}>
               {direction}の該当日（{Number(day.date.slice(8))}日）
             </AppButton>
@@ -68,7 +65,7 @@ function SameStatusNavigation({ days, selected }: { days: readonly SelfVerifiedD
   );
 }
 
-function RunBoundaryNavigation({ result, month }: { result: SelfVerifiedActuals; month: string }) {
+function RunBoundaryNavigation({ result }: { result: SelfVerifiedActuals }) {
   // Use the same admitted, ordered JST month as the observation. A day between
   // two runs is a single destination, never evidence of rest or of a violation.
   const runs = observeWorkRuns(result.days).runs.filter(run => run.days > 1);
@@ -81,7 +78,7 @@ function RunBoundaryNavigation({ result, month }: { result: SelfVerifiedActuals;
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
       {boundaries.map(day => (
         <AppButton key={day.date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
-          href={dayPath(month, day.date)}
+          href={ownDayLinks(day.date).actual}
           aria-current={day.date === result.selectedDate ? 'true' : undefined}
           aria-label={`${day.date}の未確認日の内訳：${status(day)}`}>
           {Number(day.date.slice(8))}日の内訳
@@ -120,6 +117,8 @@ export function SelfVerifiedActualsView({
   const progress = approvalProgress(result.days);
   const selectedIndex = result.days.findIndex(day => day.date === result.selectedDate);
   const selected = result.days[selectedIndex];
+  const version = selected ? actualVersionComparison(selected) : null;
+  const historyDays = result.days.filter(day => actualVersionComparison(day) !== null);
   // The monthly read identifies the configured source, not visits or missing declarations.
   const visitDays = result.days.filter(day => day.state === 'unknown' && day.reason === 'visit-only');
   const comparisonPath = (date: string) => `/app/attendance-v2/visit-gap-comparison?month=${month.month}&date=${date}`;
@@ -138,7 +137,7 @@ export function SelfVerifiedActualsView({
         <Stack spacing={3}>
           <Stack component="nav" aria-label="実働の対象月" direction="row" spacing={1} useFlexGap
             sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-            <AppButton variant="text" href={`/app/attendance-v2/me?month=${month.month}`}>マイ勤怠に戻る</AppButton>
+            <AppButton variant="text" href={selected ? ownDayLinks(selected.date).myDay : `/app/attendance-v2/me?month=${month.month}`}>マイ勤怠に戻る</AppButton>
             {month.previousMonth && <AppButton variant="text" href={`${currentPath}?month=${month.previousMonth}`}>前の月</AppButton>}
             <Typography component="span" variant="subtitle1">{month.label}</Typography>
             {month.nextMonth && month.nextMonth <= '9999-11' &&
@@ -169,13 +168,24 @@ export function SelfVerifiedActualsView({
                   時間が不明または差戻しの{progress.unresolvedDays}日は、承認待ち時間に加えていません。承認率の算出には確認が必要です。
                 </Typography>}
               </Stack>
+              {historyDays.length > 0 && <Box component="details">
+                <Box component="summary" id="previous-actual-days"
+                  sx={{ cursor: 'pointer', minHeight: 44, py: 1.25, scrollMarginTop: 12 }}>
+                  過去の承認値を確認できる日（{historyDays.length}日）
+                </Box>
+                <Stack component="nav" aria-label="過去の承認値がある日の内訳" direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                  {historyDays.map(({ date }) => <AppButton key={date} intent="secondary" variant="text"
+                    href={ownDayLinks(date).actual} aria-current={date === selected?.date ? 'true' : undefined}
+                    aria-label={`${date}の過去の承認値を確認`} sx={{ minHeight: 44 }}>{Number(date.slice(8))}日</AppButton>)}
+                </Stack>
+              </Box>}
               {reviewGroups.map(({ label, group, days }) => days.length > 0 && (
                 <Stack component="nav" aria-label={group} key={label} spacing={0.5}>
                   <Typography component="h3" variant="subtitle2">{label}（{days.length}日）</Typography>
                   <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                     {days.map(({ date }) => (
                       <AppButton key={date} variant="outlined" intent="secondary" sx={{ minHeight: 44 }}
-                        href={dayPath(month.month, date)}
+                        href={ownDayLinks(date).actual}
                         aria-current={date === selected?.date ? 'true' : undefined}
                         aria-label={`${date}の${label}の内訳`}>
                         {Number(date.slice(8))}日
@@ -216,7 +226,7 @@ export function SelfVerifiedActualsView({
           </SectionCard>
           <Stack spacing={1.5}>
             <ObservedWorkRunsPanel result={result} />
-            <RunBoundaryNavigation result={result} month={month.month} />
+            <RunBoundaryNavigation result={result} />
           </Stack>
           {selected && (
             <SectionCard component="section" aria-labelledby="verified-actuals-selected-title">
@@ -235,7 +245,7 @@ export function SelfVerifiedActualsView({
                     if (!neighbor) return null;
                     const label = offset < 0 ? '前日' : '翌日';
                     return (
-                      <AppButton key={neighbor.date} variant="text" href={dayPath(month.month, neighbor.date)}
+                      <AppButton key={neighbor.date} variant="text" href={ownDayLinks(neighbor.date).actual}
                         aria-label={`${label}（${neighbor.date}）の内訳`} sx={{ minHeight: 44 }}>
                         {label}（{Number(neighbor.date.slice(8))}日）
                       </AppButton>
@@ -254,9 +264,18 @@ export function SelfVerifiedActualsView({
                   sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: { xs: 44, sm: 40 } }}>
                   承認済みの勤務・休憩を確認する
                 </AppButton>}
-                {'previousApprovedSeconds' in selected && selected.previousApprovedSeconds !== undefined && (
-                  <Typography>過去の承認版（現在の合計には含みません）：{formatVerifiedSeconds(selected.previousApprovedSeconds)}</Typography>
-                )}
+                {version && <Stack spacing={0.5}>
+                  <Typography>過去の承認版（現在の合計には含みません）：{formatVerifiedSeconds(version.previous)}</Typography>
+                  {version.change !== null && <Typography variant="body2">
+                    {version.kind === 'approved' ? '承認済み実働の変更' : '今回の提出値との差（未承認）'}：
+                    {version.change === 0 ? '変更なし' :
+                      formatVerifiedSeconds(Math.abs(version.change)) + (version.change > 0 ? '増' : '減')}
+                  </Typography>}
+                  <AppButton intent="secondary" variant="text" href="#previous-actual-days"
+                    sx={{ alignSelf: 'flex-start', minHeight: 44 }}>承認履歴の日付一覧に戻る</AppButton>
+                </Stack>}
+                <AppButton intent="secondary" variant="outlined" href={ownDayLinks(selected.date).confirmed}
+                  sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>同じ日の確定予定・版を見る</AppButton>
                 {selected.state === 'unknown' && selected.reason === 'visit-only' && (
                   <>
                     <Typography color="text.secondary">
@@ -296,7 +315,7 @@ export function SelfVerifiedActualsView({
                   const dayStatus = status(day);
                   return (
                     <Stack component="li" key={day.date} sx={{ minWidth: 0 }}>
-                      <AppButton variant="text" href={dayPath(month.month, day.date)}
+                      <AppButton variant="text" href={ownDayLinks(day.date).actual}
                         aria-current={day.date === result.selectedDate ? 'true' : undefined}
                         aria-label={`${day.date}の内訳：${dayStatus}`}
                         sx={{ width: '100%', minHeight: 44, minWidth: 0, px: 1, py: 0.75,
