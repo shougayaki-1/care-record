@@ -200,7 +200,10 @@ export function AttendanceBoundaryComparison({ result, syntheticLegacyTotalMinut
             </Box>
 
             <Box component="details">
-              <Box component="summary" sx={{ cursor: 'pointer' }}>日次・週次の対象区間を確認（日本時間）</Box>
+              <Box component="summary" sx={{
+                cursor: 'pointer', py: 1.5,
+                '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+              }}>日次・週次の対象区間を確認（日本時間）</Box>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 1 }}>
                 <Evidence candidate={result.startedWeek} label={A} />
                 <Evidence candidate={result.calendarWeek} label={B} />
