@@ -1,3 +1,4 @@
+import { punchAdmission } from "./me/punch/punchWeb";
 import { notFound } from 'next/navigation';
 import { EntryScopes } from './EntryScopes';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
@@ -83,6 +84,7 @@ export default async function AttendanceV2EntryPage() {
 
   // Display only independently admitted routes. A missing/hidden entry is
   // not proof of incomplete setup or permission to reveal a held result.
+  const canPunch = entry.kind === 'available' && entry.selfCurrent && await punchAdmission().catch(() => null);
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
   const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
   const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
@@ -102,6 +104,7 @@ export default async function AttendanceV2EntryPage() {
               <Typography color="text.secondary" variant="body2" mb={1.5}>勤務予定や申請の状況を確認する画面です。確認済みの実働は表示していません。</Typography>
               <Stack component="nav" aria-label="自分の勤怠"
                 spacing={1} direction={{ xs:'column', sm:'row' }} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                {canPunch && <AppButton href="/app/attendance-v2/me/punch">自分の打刻を開く</AppButton>}
                 <AppButton href="/app/attendance-v2/me" sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤怠・申請を開く</AppButton>
                 <AppButton href="/app/attendance-v2/me/freshness" variant="outlined"
                   sx={{ minHeight:{ xs:44,sm:40 } }}>勤怠の表示状態を確認する</AppButton>
