@@ -37,7 +37,13 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await page.locator('a[href="' + result + '"]').click();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
   if (issue === 301) {
-    await page.getByRole('link', { name: '締め版と算定対象を確認' }).click();
+    if (scenario === 'source') {
+      await page.getByText('訪問手当の根拠', { exact: true }).click();
+      await page.getByRole('link', { name: '訪問手当の適用版と出典' }).click();
+      await expect(page.locator('#visit')).toContainText('17,000円');
+    } else {
+      await page.getByRole('link', { name: '締め版と算定対象を確認' }).click();
+    }
     await expect(page.getByText('締め第3版・単価第2版')).toBeVisible();
     await expect(page.getByText(/訪問\s+85\s+200円/)).toBeVisible();
     await expect(page.getByText(/夜勤\s+4\s+8000円/)).toBeVisible();
