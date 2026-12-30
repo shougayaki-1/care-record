@@ -6,7 +6,7 @@ import MenuBookIcon from '@mui/icons-material/MenuBook';
 export default function ManualLayout({ children }: { children: React.ReactNode }) {
     return (
         // ★ 修正: bodyのスクロール禁止を回避するため、ここに height と overflowY を追加
-        <Box sx={{ height: '100vh', overflowY: 'auto', bgcolor: 'background.default', display: 'flex', flexDirection: 'column' }}>
+        <Box data-manual-scroll sx={{ height: '100vh', overflowY: 'auto', bgcolor: 'background.default', display: 'flex', flexDirection: 'column' }}>
             
             {/* マニュアル専用の独立したヘッダー */}
             <AppBar position="sticky" elevation={1} sx={{ bgcolor: 'background.paper', color: 'text.primary' }}>

@@ -37,8 +37,9 @@ function withStaffPreviewDisplayOrdinals(data: AggregatedData, enabled: boolean 
   const groups = new Map<string, AggregatedRow[]>();
   for (const row of data.rows) {
     if (row.staffIdentity !== 'resolved') continue;
-    // Match ordinary HTML whitespace collapse without changing the name or identity.
-    const displayedName = row.name.replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, '');
+    // NFC groups canonically identical glyphs (e.g. ガ / カ + combining dakuten),
+    // not compatibility variants. Only compare display labels; never normalize an identity or source name.
+    const displayedName = row.name.normalize('NFC').replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, '');
     const group = groups.get(displayedName);
     if (group) group.push(row);
     else groups.set(displayedName, [row]);
