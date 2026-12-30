@@ -17,3 +17,11 @@ test('公開権限の失効で本人明細と根拠を同時に非表示', async
     await exerciseWorkflow(page, other, 301, 'gross_lines', '給与明細の本人公開', '', '306,150円', 'revoke');
   } finally { await other.close(); }
 });
+
+test('訪問台帳の改版で再審査を一度だけ登録し、公開を停止する', async ({ page, browser }) => {
+  test.slow();
+  const other = await browser.newPage();
+  try {
+    await exerciseWorkflow(page, other, 301, 'gross_lines', '給与明細の本人公開', '', '306,150円', 'source');
+  } finally { await other.close(); }
+});
