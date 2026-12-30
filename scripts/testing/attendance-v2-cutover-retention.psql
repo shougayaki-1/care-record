@@ -1,0 +1,70 @@
+-- #311. After K issues the adjustment, run with -v verification_id=<that decision>
+-- and -v mode=formal. After the two operators stop the same synthetic office,
+-- repeat with -v mode=normal-stop and -v prior=<digest from first read>.
+\set ON_ERROR_STOP on
+\getenv isolated E2E_TEST_ENV
+\if :{?prior}
+\else
+\set prior ''
+\endif
+begin read only;
+select set_config('qa.isolated', :'isolated', true) as isolated,
+       set_config('qa.verification', :'verification_id', true) as verification,
+       set_config('qa.phase', :'mode', true) as phase,
+       set_config('qa.prior', :'prior', true) as prior \gset
+do $qa$
+declare
+  tip uuid := current_setting('qa.verification')::uuid;
+  phase text := current_setting('qa.phase');
+  org uuid; generation bigint; initial bigint; stop_time timestamptz;
+  ids uuid[]; digest text;
+begin
+  if current_setting('qa.isolated') is distinct from 'true' or phase not in ('formal','normal-stop') then
+    raise exception 'expected isolated K';
+  end if;
+  select f.organization_id,c.state_version,v.mode_version into strict org,generation,initial
+    from private.attendance_v2_payroll_verifications f
+    join private.attendance_v2_payroll_ordinary_value_offers v on v.offer_id=f.value_version
+    join private.attendance_v2_office_controls c on c.organization_id=f.organization_id
+    where f.verification_id=tip and c.mode=phase and f.period_start=date '2028-05-01';
+  ids := private.attendance_v2_verification_ancestors(tip);
+  if cardinality(ids) is distinct from 2 then raise exception 'expected K original and adjustment'; end if;
+  if phase='formal' then
+    if initial<>generation or current_setting('qa.prior')<>'' then raise exception 'wrong initial mode'; end if;
+  else
+    select a.applied_at into strict stop_time from private.attendance_v2_formal_mode_decisions d
+      join private.attendance_v2_formal_mode_applications a using (decision_id)
+      join private.attendance_v2_formal_mode_applications origin on origin.decision_id=d.prior_activation_id
+      join private.attendance_v2_formal_mode_confirmations c on c.decision_id=d.decision_id
+      where d.organization_id=org and d.action='stop' and d.expected_mode_version=initial
+        and origin.next_mode_version=initial and origin.next_mode='formal'
+        and a.changed_by=d.operator_actor_id and c.reviewer_actor_id=d.reviewer_actor_id
+        and c.reviewer_actor_id<>a.changed_by and c.confirmed_at<=a.applied_at
+        and a.next_mode='normal-stop' and a.next_mode_version=generation and generation>initial
+        and (select count(distinct e.action_type) from public.audit_events e
+          where e.organization_id=org and e.outcome='success' and e.session_id is not null
+            and e.request_id=d.decision_id::text and (e.actor_id,e.action_type) in
+            ((c.reviewer_actor_id,'attendance_v2.formal-mode.confirm'),(a.changed_by,'attendance_v2.formal-mode.stop')))=2;
+    if exists(select 1 from private.attendance_v2_payroll_verification_events e
+        join private.attendance_v2_payroll_verifications f using (verification_id)
+        where f.organization_id=org and e.recorded_at>=stop_time) then
+      raise exception 'unexpected event after stop';
+    end if;
+  end if;
+  -- Cover the exact stored records including the anonymous projection, values,
+  -- seal snapshots, templates and output receipts. No participant IDs leave SQL.
+  select private.attendance_v2_month_close_hash(jsonb_agg(jsonb_build_array(f,v,s,e)
+      order by f.verification_id,e.stage,e.event_id)) into strict digest
+    from private.attendance_v2_payroll_verifications f
+    join private.attendance_v2_payroll_ordinary_value_offers v on v.offer_id=f.value_version
+    join private.attendance_v2_month_close_artifacts s on (s.case_id,s.result_version)=(f.close_case_id,v.close_result_version)
+    join private.attendance_v2_payroll_verification_events e on e.verification_id=f.verification_id
+    where f.verification_id=any(ids) and f.organization_id=org and v.mode_version=initial
+    having count(*)=10 and count(distinct (f.verification_id,e.stage))=10 and count(distinct s.result_version)=2;
+  if digest is null or (phase='normal-stop' and digest is distinct from current_setting('qa.prior')) then
+    raise exception 'archived result changed';
+  end if;
+  perform set_config('qa.digest',digest,true);
+end $qa$;
+select current_setting('qa.digest');
+rollback;

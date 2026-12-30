@@ -1,6 +1,9 @@
+import type { ComponentProps } from 'react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { ReopenAttendanceForm } from './MonthRevisionForms';
+
+type Confirm = ComponentProps<typeof ReopenAttendanceForm>['confirm'];
 
 const meta = {
   title: 'Attendance V2/勤怠の締め解除',
@@ -8,7 +11,7 @@ const meta = {
   args: {
     children: <p>合成職員の訂正日の実働の差：1時間0分減少</p>,
     href: '/app/attendance-v2/admin/closing/revisions?month=2028-02',
-    confirm: fn(async () => 'unknown' as const),
+    confirm: fn<Confirm>(async () => 'unknown'),
   },
 } satisfies Meta<typeof ReopenAttendanceForm>;
 export default meta;
@@ -30,5 +33,17 @@ export const LostResponse: Story = {
     await expect(screen.getByRole('status')).toHaveTextContent('再送せず');
     await expect(screen.queryByText(/合成職員/)).toBeNull();
     await expect(args.confirm).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const Recovery: Story = {
+  name: '提供記録の変更後に再確認',
+  args: { recovery: true, confirm: fn<Confirm>(async () => 'recovered') },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement);
+    await userEvent.type(screen.getByRole('textbox', { name: /再確認の理由/ }), '合成の変更日を照合');
+    await userEvent.type(screen.getByLabelText(/現在のパスワード/), 'synthetic');
+    await userEvent.click(screen.getByRole('button', { name: '本人確認して全変更を再確認' }));
+    await expect(await screen.findByText(/まだ締めていません/)).toBeVisible();
   },
 };

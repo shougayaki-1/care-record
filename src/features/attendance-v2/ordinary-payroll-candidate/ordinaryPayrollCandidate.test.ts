@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { runOrdinaryRecalculation } from '@/lib/attendance/recalculation/ordinaryRecalculation';
+import { calculateOrdinaryCandidate } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import { describe, expect, it, vi } from 'vitest';
 import { requiredOrdinaryWindow, type OrdinaryCalculationFrame } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import {
@@ -23,10 +25,10 @@ const jstDate=(s:number)=>new Date((s+9*3600)*1000).toISOString().slice(0,10);
 const amount=(yen:string,denominator='1')=>({numeratorYen:yen,denominator});
 
 /** Anonymous synthetic source projection; no DB writes or external data. */
-function frame(): OrdinaryCalculationFrame {
-  const {window}=requiredOrdinaryWindow(periodStart,periodEndExclusive,1,1)!;
+function frame(start=periodStart,until=periodEndExclusive): OrdinaryCalculationFrame {
+  const {window}=requiredOrdinaryWindow(start,until,1,1)!;
   const days=Array.from({length:(window.endSecond-window.startSecond)/86400},(_,i)=>jstDate(window.startSecond+i*86400));
-  return {caseId,framePin:pin,sealVersion:1,periodStart,periodEndExclusive,sealedWorkedSeconds:0,window,
+  return {caseId,framePin:pin,sealVersion:1,periodStart:start,periodEndExclusive:until,sealedWorkedSeconds:0,window,
     rule:{regime:'ordinary',ruleVersion:2,contextVersion:3,weekStartsOn:1,dailyLimitSeconds:28800,weeklyLimitSeconds:144000,
       nightWindow:{startSecond:79200,endSecond:18000},monthlyOvertimePeriod:{startDay:1},
       crossWeekAllocation:'unresolved',payrollBoundaryAllocation:'unresolved'},
@@ -551,6 +553,61 @@ describe('independent payroll source verification, synthetic server boundary', (
     expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
     expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
   });
+  it('assigns the hours to June and only the added weekly premium to July after one correction',async()=>{
+    // Monday 29 June through Saturday 4 July. Both monthly frames see this
+    // entire week. Only June is resealed. No work crosses a day boundary.
+    const date='2026-06-29';
+    function week(july:boolean,corrected:boolean) {
+      const f=july?frame('2026-07-01','2026-08-01'):frame();
+      f.sealVersion=july?3:corrected?4:2;
+      if(july) f.caseId='a0000000-0000-4000-8000-000000000008';
+      put(f,date,9,(corrected?8:7)*3600);
+      if(corrected) {
+        f.framePin='b'.repeat(64);
+        f.actualDays.find(day=>day.workDate===date)!.sourcePin='c'.repeat(64);
+      }
+      for(const day of ['2026-06-30','2026-07-01','2026-07-02','2026-07-03'])put(f,day,9,8*3600);
+      put(f,'2026-07-04',9,3600);
+      return f;
+    }
+    const m=money();
+    m.statutory[0].proposedBps=2500;
+    m.allowances=[];m.expenses=[];
+    const units=(yen:number)=>String(yen*36_000_000);
+    for(const july of [false,true]){
+      const prior=week(july,false),next=week(july,true);
+      const issued={workedSeconds:(july?25:15)*3600,grossYen:july?40000:24000};
+      expect(calculateOrdinaryPayrollCandidate(prior,m)).toMatchObject({
+        status:'candidate',workedSeconds:issued.workedSeconds,proposedGross:amount(String(issued.grossYen)),
+      });
+      const earning=card();
+      earning.kind='adjustment';
+      earning.candidate={...ready(next,m),status:'ready'};
+      earning.previous=july?{...issued,adjacentDays:[date]}:{...issued,changedDay:date};
+      earning.amount={version:'ordinary-second-bps-v1',workedSeconds:(july?25:16)*3600,dailySeconds:0,
+        additionalWeeklySeconds:july?3600:0,over60Seconds:0,holidaySeconds:0,nightSeconds:0,
+        overtimeNightSeconds:0,holidayNightSeconds:0,baseUnits:units(july?40000:25600),
+        statutory:[july?400:0,0,0,0].map(yen=>({requiredUnits:units(yen),proposedUnits:units(yen),creditedUnits:'0'})),
+        selected:[],allowanceYen:0,expenseYen:0,grossYen:july?40400:25600};
+      const result=await handler(earning).web.read(next.caseId);
+      expect(result?.action.correction).toEqual(july
+        ?{adjacentDays:[date],secondsDifference:0,yenDifference:400}
+        :{changedDay:date,secondsDifference:3600,yenDifference:1600});
+      next.actualDays=next.actualDays.filter(d=>d.workDate!==date);
+      expect(await handler(earning).web.read(next.caseId)).toBeNull();
+    }
+  });
+  it('separates verified adjacent days from resealed days and checks the entire calculation window',async()=>{
+    const previous={workedSeconds:36000,grossYen:17540,adjacentDays:['2026-07-01','2026-07-05']};
+    const revised={...card(),kind:'adjustment' as const,previous};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({adjacentDays:previous.adjacentDays,secondsDifference:0,yenDifference:0});
+    for(const adjacentDays of [[],['2026-06-30'],['2026-07-06'],['2026-07-01','2026-07-01'],['2026-07-02','2026-07-01']]){
+      expect(await handler({...revised,previous:{...previous,adjacentDays}}).web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...revised,previous:{...previous,changedDay:periodStart}}).web.read(caseId)).toBeNull();
+    expect(await handler({...card('issue'),kind:'adjustment',previous}).web.read(caseId)).toBeNull();
+  });
   it('keeps all multi-day dates in the same month and off the issuance and retrieval stages',async()=>{
     const last='2026-06-30';
     const previous={workedSeconds:36000,grossYen:17140,changedDays:[periodStart,last]};
@@ -794,5 +851,82 @@ describe('independent payroll source verification, synthetic server boundary', (
         expect(verificationCsv(bound,{...gross,document:{...document,...change}})).toBeNull();
       }
     }
+  });
+});
+
+describe('isolated ordinary recalculation #455', () => {
+  type Ports = Parameters<typeof runOrdinaryRecalculation>[0];
+  function service(effect: 'time' | 'payroll' = 'time') {
+    const active: Ports['authority'] = async phase => ({
+      channel: 'job', capability: 'recalculate', mode: 'formal', modeVersion: 2, resultVersion: 1,
+      actor: { active: true, officeMembership: true, grants: ['recalculate'] },
+      target: { tenantMatches: true, sameOffice: true, isSelf: false },
+      stage: phase === 'admit' ? { phase } : { phase, expectedModeVersion: 2, expectedResultVersion: 1 },
+    });
+    const input = ready();
+    const job = { status: 'claimed', lease: organizationId, caseId, effect, basis: pin,
+      modeVersion: 2, sealVersion: 1, attempt: 3, lagMs: 40, formalRecalculation: 'not-attested' };
+    const observed = effect === 'time' ? { status: 'ready', expiresAt, frame: input.frame } : input;
+    return {
+      active, input, job, authority: vi.fn(active), claim: vi.fn(async () => job),
+      read: vi.fn<Ports['read']>(async () => observed),
+      finish: vi.fn<Ports['finish']>(async (_, decision) => ({ status: decision.status })),
+    };
+  }
+  it.each(['time', 'payroll'] as const)('matches all full calculation fields after 50 changes for %s', async effect => {
+    const s = service(effect);
+    const { frame: f, money: m } = s.input;
+    for (let i=1; i<=50; i++) {
+      const d = f.actualDays[0];
+      d.sourcePin = i.toString(16).padStart(64, '0');
+      d.duties[0].dutyVersion = '1:' + i;
+      d.duties[0].span.endSecond++;
+      d.duties[0].evidence[0].endSecond++;
+      d.workedSeconds++; f.sealedWorkedSeconds++;
+    }
+    const full = effect === 'time' ? calculateOrdinaryCandidate(f) : calculateOrdinaryPayrollCandidate(f, m);
+    const digest = createHash('sha256').update(JSON.stringify([
+      'ordinary-v1', effect, pin, f.framePin, effect === 'time' ? null : pin, full,
+    ])).digest('hex');
+    expect(await runOrdinaryRecalculation(s)).toEqual({ status: 'candidate', retries: 2, lagMs: 40 });
+    expect(s.finish).toHaveBeenCalledWith(s.job, { status: 'candidate', digest });
+    expect(s.finish).toHaveBeenCalledTimes(1);
+    expect(s.read).toHaveBeenCalledTimes(2);
+  });
+  it.each(['admit','execute','commit'] as const)('requires current authority at %s', async phase => {
+    const s = service();
+    s.authority.mockImplementation(async current => current === phase ? null : s.active(current));
+    expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
+    expect(s.finish).not.toHaveBeenCalled();
+    if (phase !== 'commit') expect(s.read).not.toHaveBeenCalled();
+  });
+  it('holds an adjacent change even when the total and seal stay the same', async () => {
+    const s = service('payroll');
+    s.read.mockResolvedValueOnce(s.input).mockImplementationOnce(async () => {
+      s.input.frame.actualDays.at(-1)!.sourcePin = 'b'.repeat(64);
+      return s.input;
+    });
+    expect((await runOrdinaryRecalculation(s)).status).toBe('held');
+    expect(s.finish).toHaveBeenCalledWith(s.job, { status: 'held' });
+  });
+  it('distinguishes transient read failure from held evidence, without exception details', async () => {
+    const s = service();
+    s.read.mockRejectedValueOnce(new Error('private'));
+    expect(await runOrdinaryRecalculation(s)).toEqual({ status: 'failed', retries: 2, lagMs: 40 });
+    expect(s.finish).toHaveBeenCalledWith(s.job, { status: 'failed' });
+  });
+  it('never retries a commit whose disposition is unknown', async () => {
+    const s = service();
+    s.finish.mockRejectedValueOnce(new Error('private'));
+    expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
+    expect(s.finish).toHaveBeenCalledTimes(1);
+  });
+  it('does not trust an outdated lease or a changed seal', async () => {
+    const s = service();
+    s.finish.mockResolvedValueOnce({ status: 'stale' });
+    expect((await runOrdinaryRecalculation(s)).status).toBe('stale');
+    s.job.sealVersion++;
+    expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
+    expect(s.finish).toHaveBeenCalledTimes(1);
   });
 });

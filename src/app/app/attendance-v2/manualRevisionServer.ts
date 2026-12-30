@@ -9,7 +9,7 @@ import { issueAttendanceV2PrivilegeDecisionReauth } from '@/utils/supabase/reaut
 import { readSelfAttendanceActiveWorkspace as readWorkspace } from './me/readSelfAttendanceWorkspace';
 import { checkManualClockIntervals, isManualWorkDate } from './me/manual/manualIntervalInput';
 import { readPendingReviewPage, type PendingReviewPorts, type parsePendingSearch } from './initial-reviews/workbench/pendingReviewWeb';
-import { correctionInput, parseCorrection, reason, recloseQueue, reopenTicket, preparedReseal, reopened, ref,
+import { correctionInput, parseCorrection, reason, recloseQueue, reopenTicket, preparedReseal, recovered, reopened, ref,
   type CorrectionOutcome, type CorrectionTarget, type ManualCorrectionView } from './manualRevisionContract';
 
 type Workspace = NonNullable<Awaited<ReturnType<typeof readWorkspace>>>;
@@ -260,12 +260,13 @@ export async function prepareMonthReopen(caseId: string) {
     // The server binding covers every approval version, including days
     // with unchanged totals. Only the dates and durations are for display.
     const detail = 'changes' in read.value ? { changes: read.value.changes.map(visibleChange) } : visibleChange(read.value);
-    return { status: 'ready' as const, view: { workerLabel, officeLabel, periodStart, ...detail, canReauthenticateWithPassword },
+    return { status: 'ready' as const, view: { workerLabel, officeLabel, periodStart, ...detail, canReauthenticateWithPassword,
+      ...('recovery' in read.value ? { recovery: true as const } : {}) },
       pin: { lane: 'reopen', target: caseId, ...read.binding } satisfies ReopenPin };
   } catch { return null; }
 }
 
-export type ReopenOutcome = 'idle' | 'reopened' | 'held' | 'unknown';
+export type ReopenOutcome = 'idle' | 'reopened' | 'recovered' | 'held' | 'unknown';
 export async function reopenAttendanceMonth(pin: ReopenPin, previous: ReopenOutcome, form: FormData): Promise<ReopenOutcome> {
   if (!permitted() || previous !== 'idle' || !(form instanceof FormData) || [...form.keys()].length !== 2) return 'held';
   const pass = z.string().min(1).max(1024).safeParse(form.get('password'));
@@ -289,7 +290,10 @@ export async function reopenAttendanceMonth(pin: ReopenPin, previous: ReopenOutc
       p_expected_pin: now.value.pin, p_proof: token, p_reason: why.data,
     });
     if (error || !await workspace(pin.workspace)) return 'unknown';
-    if (reopened.safeParse(data).success) return 'reopened';
+    if ('recovery' in now.value) {
+      const receipt = recovered.safeParse(data);
+      if (receipt.success && receipt.data.referenceId === now.value.decisionId) return 'recovered';
+    } else if (reopened.safeParse(data).success) return 'reopened';
     return z.strictObject({ status: z.literal('held') }).safeParse(data).success ? 'held' : 'unknown';
   } catch { return dispatched ? 'unknown' : 'held'; }
 }

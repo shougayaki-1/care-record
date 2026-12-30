@@ -1,0 +1,62 @@
+-- #292. Isolated verification only. Supply the last issued adjustment's
+-- verification_id after the third selection for the same sealed month.
+\set ON_ERROR_STOP on
+\getenv isolated E2E_TEST_ENV
+begin read only;
+select set_config('qa.isolated', :'isolated', true) as isolated,
+       set_config('qa.verification', :'verification_id', true) as verification \gset
+do $qa$
+declare
+  chain uuid[];
+  latest private.attendance_v2_payroll_verifications%rowtype;
+  middle private.attendance_v2_payroll_verifications%rowtype;
+  prior private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  successor private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  reviewed private.attendance_v2_payroll_verification_events%rowtype;
+  approved_at timestamptz; old_final uuid; old_issue uuid; new_final uuid;
+  old_snapshot jsonb; new_snapshot jsonb; difference jsonb;
+begin
+  if current_setting('qa.isolated') is distinct from 'true' then raise exception 'isolated synthetic use only'; end if;
+  chain:=private.attendance_v2_verification_ancestors(current_setting('qa.verification')::uuid);
+  if cardinality(chain) is distinct from 3 then raise exception 'expected issue, review, issue'; end if;
+  select * into strict latest from private.attendance_v2_payroll_verifications where verification_id=chain[1];
+  select * into strict middle from private.attendance_v2_payroll_verifications where verification_id=chain[2];
+  select * into strict successor from private.attendance_v2_payroll_ordinary_value_offers where offer_id=latest.value_version;
+  select * into strict prior from private.attendance_v2_payroll_ordinary_value_offers where offer_id=middle.value_version;
+  select confirmed_at into strict approved_at from private.attendance_v2_payroll_ordinary_value_selections
+    where selection_id=successor.offer_id and replaces_selection_id=prior.offer_id;
+  -- INTO STRICT on all events disallows a second action, even a finalization.
+  select * into strict reviewed from private.attendance_v2_payroll_verification_events where verification_id=chain[2];
+  if reviewed.stage<>'review' or successor.expected_previous is distinct from prior.offer_id
+    or (successor.close_case_id,successor.close_result_version) is distinct from (prior.close_case_id,prior.close_result_version)
+    or not (successor.recorded_at<reviewed.recorded_at and reviewed.recorded_at<approved_at
+      and approved_at<=latest.recorded_at and approved_at<middle.expires_at)
+    or private.attendance_v2_verification_history_step(middle,prior,reviewed.snapshot,null,successor.recorded_at,false)
+      is distinct from false
+    or private.attendance_v2_verification_history_step(middle,prior,reviewed.snapshot,null,approved_at,false)
+      is distinct from true
+  then raise exception 'review must fall between intake and independent selection'; end if;
+  select f.event_id,i.event_id,r.snapshot into strict old_final,old_issue,old_snapshot
+    from private.attendance_v2_payroll_verification_events f
+    join private.attendance_v2_payroll_verification_events i using (verification_id)
+    join private.attendance_v2_payroll_verification_events r using (verification_id)
+    where f.verification_id=chain[3] and f.stage='finalize' and i.stage='issue' and r.stage='review';
+  select f.event_id,r.snapshot into strict new_final,new_snapshot
+    from private.attendance_v2_payroll_verification_events f
+    join private.attendance_v2_payroll_verification_events r using (verification_id)
+    where f.verification_id=chain[1] and f.stage='finalize' and r.stage='review';
+  difference:=private.attendance_v2_verification_output(new_snapshot,new_final)->'document';
+  if private.attendance_v2_verification_history_step(latest,successor,new_snapshot,new_final,clock_timestamp(),true)
+      is distinct from true
+    or not exists(select from private.attendance_v2_payroll_verification_events
+      where verification_id=chain[1] and stage='retrieve')
+    or not (latest.lineage ? 'adjacentDays')
+    or latest.lineage->'priorIssuanceId' is distinct from to_jsonb(old_issue)
+    or difference is distinct from jsonb_build_object('documentKind','ordinary-adjustment-nonpayment-v1',
+      'priorRecordId',old_final,'revisedRecordId',new_final,
+      'workedSecondsDifference',(new_snapshot#>>'{amount,workedSeconds}')::bigint-(old_snapshot#>>'{amount,workedSeconds}')::bigint,
+      'grossYenDifference',(new_snapshot#>>'{amount,grossYen}')::bigint-(old_snapshot#>>'{amount,grossYen}')::bigint)
+  then raise exception 'expected a retrieved adjustment against the last issued record'; end if;
+  raise notice 'PASS #292: intake, review, approval, new verification and last-issued comparison';
+end $qa$;
+rollback;

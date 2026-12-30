@@ -7,15 +7,17 @@ import { REVIEW_REASON_MAX_CODE_POINTS, validManualReviewReason } from '../../..
 import type { ReopenOutcome, requestAttendanceReseal } from '../../../manualRevisionServer';
 
 const root = '/app/attendance-v2/admin/closing';
-export function ReopenAttendanceForm({ confirm, href, children }: Readonly<{
+export function ReopenAttendanceForm({ confirm, href, children, recovery = false }: Readonly<{
+  recovery?: boolean;
   confirm: (previous: ReopenOutcome, form: FormData) => Promise<ReopenOutcome>; href: string; children: ReactNode;
 }>) {
   const [reason, setReason] = useState('');
   const trimmed = reason.trim();
   const valid = validManualReviewReason(trimmed);
-  const feedback = !trimmed ? '解除理由を入力してください。'
-    : Array.from(trimmed).length > REVIEW_REASON_MAX_CODE_POINTS ? `解除理由は${REVIEW_REASON_MAX_CODE_POINTS}文字以内で入力してください。`
-      : '解除理由に改行や使用できない文字が含まれています。1行で入力してください。';
+  const subject = recovery ? '再確認の理由' : '解除理由';
+  const feedback = !trimmed ? `${subject}を入力してください。`
+    : Array.from(trimmed).length > REVIEW_REASON_MAX_CODE_POINTS ? `${subject}は${REVIEW_REASON_MAX_CODE_POINTS}文字以内で入力してください。`
+      : `${subject}に改行や使用できない文字が含まれています。1行で入力してください。`;
   const receipt = useRef<HTMLDivElement>(null);
   const attempted = useRef(false);
   const [result, submit, pending] = useActionState<ReopenOutcome, FormData>(async (previous, form) => {
@@ -26,23 +28,24 @@ export function ReopenAttendanceForm({ confirm, href, children }: Readonly<{
   useEffect(() => {
     if (result !== 'idle' && document.activeElement === document.body) receipt.current?.focus();
   }, [result]);
-  if (pending) return <Alert role="status" severity="info">本人確認と締めの解除処理中です。再送せずお待ちください。</Alert>;
+  if (pending) return <Alert role="status" severity="info">本人確認と{recovery ? '変更の再確認' : '締めの解除'}処理中です。再送せずお待ちください。</Alert>;
   if (result !== 'idle') return <Stack spacing={1.5}>
-    <Alert ref={receipt} tabIndex={-1} role="status" severity={result === 'reopened' ? 'success' : 'warning'}>{result === 'reopened'
+    <Alert ref={receipt} tabIndex={-1} role="status" severity={result === 'reopened' || result === 'recovered' ? 'success' : 'warning'}>{result === 'reopened'
       ? '勤怠の締めを解除しました。旧版は保全されています。締め直しは別の権限と確認が必要です。'
+      : result === 'recovered' ? '解除後の変更を再確認しました。まだ締めていません。締め直し一覧で確認票を準備してください。'
       : result === 'unknown' ? '結果を確認できません。再送せず、現在の状態を確認してください。'
-        : '締めを解除できませんでした。最新の状態を確認してください。'}</Alert>
+        : recovery ? '変更を再確認できませんでした。最新の状態を確認してください。' : '締めを解除できませんでした。最新の状態を確認してください。'}</Alert>
     <AppButton href={href} variant="outlined">現在の状態を確認</AppButton>
   </Stack>;
   return <>{children}<Box component="form" action={submit} onSubmit={event => {
     if (!valid || attempted.current) event.preventDefault();
   }}><Stack spacing={1.5}>
-    <AppTextField label="締めを解除する理由" name="reason" required multiline minRows={2}
+    <AppTextField label={recovery ? '再確認の理由' : '締めを解除する理由'} name="reason" required multiline minRows={2}
       value={reason} onChange={event => setReason(event.target.value)} error={reason.length > 0 && !valid}
       helperText={reason.length > 0 && !valid ? feedback : `1行、${REVIEW_REASON_MAX_CODE_POINTS}文字以内で入力してください。`} />
     <AppTextField label="現在のパスワード" name="password" type="password" required
       autoComplete="current-password" slotProps={{ htmlInput: { maxLength: 1024 } }} />
-    <AppButton type="submit" disabled={!valid}>本人確認して勤怠の締めを解除</AppButton>
+    <AppButton type="submit" disabled={!valid}>{recovery ? '本人確認して全変更を再確認' : '本人確認して勤怠の締めを解除'}</AppButton>
   </Stack></Box></>;
 }
 type ResealReply = Awaited<ReturnType<typeof requestAttendanceReseal>>;

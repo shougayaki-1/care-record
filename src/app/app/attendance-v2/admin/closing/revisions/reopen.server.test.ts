@@ -116,3 +116,38 @@ it('holds the decision if reduced to one day or if only the last approval change
   expect(db.reauthenticate).toHaveBeenCalledOnce();
   expect(db.rpc.mock.calls.every(([name]) => name === read)).toBe(true);
 });
+
+it.each([1, 2])('binds all %i approved recovery days to the new decision and returns a distinct receipt', async count => {
+  const recovery = { ...scope, recovery: true, changes: changes.slice(0, count) };
+  db.rpc.mockImplementation(async name => name === read ? { data: recovery }
+    : { data: { status: 'recovered', referenceId: recovery.decisionId } });
+  const page = await prepareMonthReopen(caseId);
+  if (page?.status !== 'ready') throw Error('expected a recovery');
+  expect(page.view).toMatchObject({ recovery: true, changes: recovery.changes.map(c => ({
+    workDate: c.workDate, oldSeconds: c.oldSeconds, newSeconds: c.newSeconds,
+  })) });
+  expect(JSON.stringify(page.view)).not.toContain('approvalVersion');
+  expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('recovered');
+  expect(db.rpc).toHaveBeenLastCalledWith(confirm, expect.objectContaining({ p_decision_id: recovery.decisionId }));
+});
+
+it.each([{ status: 'reopened', referenceId: id(6) }, { status: 'recovered', referenceId: id(6) }])(
+  'does not attribute a different result to a recovery', async receipt => {
+    db.rpc.mockImplementation(async name => name === read ? { data: { ...scope, changes, recovery: true } } : { data: receipt });
+    const page = await prepareMonthReopen(caseId);
+    if (page?.status !== 'ready') throw Error('expected a recovery');
+    expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('unknown');
+  });
+
+it('requires a new review when the recovery generation changes even if the totals stay the same', async () => {
+  const recovery = { ...scope, changes, recovery: true };
+  db.rpc.mockResolvedValue({ data: recovery });
+  const page = await prepareMonthReopen(caseId);
+  if (page?.status !== 'ready') throw Error('expected a recovery');
+  db.reauthenticate.mockImplementationOnce(async () => {
+    db.rpc.mockResolvedValue({ data: { ...recovery, decisionId: id(12), pin: 'c'.repeat(64) } });
+    return { token };
+  });
+  expect(await reopenAttendanceMonth(page.pin, 'idle', form())).toBe('held');
+  expect(db.rpc.mock.calls.every(([name]) => name === read)).toBe(true);
+});

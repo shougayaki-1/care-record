@@ -45,8 +45,10 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
           }
           return { operation: c.operation, card: <SectionCard><Stack spacing={1.5}>
             <Typography>{c.officeLabel} / {c.workerLabel}</Typography>
-            {c.operation === 'reopen' ? <AppButton href={`${root}/${c.caseId}${returnQuery}`}>締めの解除を確認</AppButton>
-              : <ResealPreparation prepare={prepare} href={pageHref} returnQuery={returnQuery} />}
+            {c.operation === 'reclose' ? <ResealPreparation prepare={prepare} href={pageHref} returnQuery={returnQuery} />
+              : <AppButton href={`${root}/${c.caseId}${returnQuery}`}>
+                {c.operation === 'recover' ? '締め解除後の変更を再確認' : '締めの解除を確認'}
+              </AppButton>}
           </Stack></SectionCard> };
         }) ?? []}>
         {!queue || queue.cases.length === 0 ? <Alert severity="info" role="status">

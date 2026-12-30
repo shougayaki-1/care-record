@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { summarizeRecordInput, compareRecordInputVersions } from '../testing/record-input-matrix.mjs';
+import { summarizeRecordInput, compareRecordInputVersions, decideStageOneSave } from '../testing/record-input-matrix.mjs';
 
 // Formula-generated numbers for the summarizer only. No product performance data.
 function fixture() {
@@ -221,4 +221,68 @@ test('cross-version CLI compares only strict synthetic evidence and never emits 
     assert.equal(result.status, code);
     assert.doesNotMatch(result.stdout + result.stderr, /sensitive|private|F1/);
   }
+});
+
+test('first-stage gate requires 20 per cell, honors equality and compares only with matched OFF', () => {
+  const p = fixture();
+  assert.equal(decideStageOneSave(p).status, 'pass');
+  const [off,on] = p.cells;
+  for (const [n,delta] of [[382,50],[500,50],[510,51],[600,60],[609,60]]) {
+    off.samples.forEach(s => { s.confirmToSuccessMs = n; });
+    on.samples.forEach(s => { s.confirmToSuccessMs = n + delta; });
+    assert.equal(decideStageOneSave(p).cells[1].status, 'pass');
+    on.samples.forEach(s => { s.confirmToSuccessMs++; });
+    assert.equal(decideStageOneSave(p).status, 'remeasure');
+  }
+  p.cells.forEach(c => { c.samples.pop(); });
+  assert.equal(decideStageOneSave(p).status, 'hold');
+});
+
+test('a repeat is a new matched pair; an exceedance twice holds without averaging', () => {
+  const p = fixture();
+  p.cells[1].samples.forEach(s => { s.confirmToSuccessMs = 200; });
+  const repeat = structuredClone(p);
+  repeat.cells.length = 2;
+  assert.equal(decideStageOneSave(p, repeat).status, 'hold');
+  repeat.cells[0].samples.forEach(s => { s.confirmToSuccessMs = 150; });
+  const decision = decideStageOneSave(p, repeat);
+  assert.equal(decision.status, 'pass');
+  assert.equal(decision.cells[1].firstRun.status, 'exceeded');
+  assert.equal(decision.cells[1].secondRun.deltaMs, 50);
+  repeat.cells.forEach(c => { c.samples[5].activations++; });
+  assert.equal(decideStageOneSave(p, repeat).status, 'hold');
+  repeat.runnerHash = 'f'.repeat(64);
+  assert.throws(() => decideStageOneSave(p, repeat));
+});
+
+test('an incomplete single repeat holds instead of requesting a third measurement', () => {
+  const first = fixture();
+  for (const i of [1,2]) first.cells[i].samples.forEach(s => { s.confirmToSuccessMs = 200; });
+  assert.equal(decideStageOneSave(first).status, 'remeasure');
+  const path = fileURLToPath(new URL('../testing/record-input-matrix.mjs', import.meta.url));
+  for (const present of [[], [0], [0,1], [1,2], [3,4,5]]) {
+    const repeat = fixture();
+    repeat.cells = present.map(i => repeat.cells[i]);
+    const result = decideStageOneSave(first, repeat);
+    assert.equal(result.status, 'hold');
+    assert.ok(result.cells.every(c => c.status !== 'remeasure'));
+    if (!present.includes(2)) assert.ok(result.cells[2].secondRun.reasons.includes('missing_cell'));
+    if (!present.includes(0)) assert.ok(result.cells[1].secondRun.reasons.includes('off_unavailable'));
+    if (present.includes(0) && present.includes(1)) assert.equal(result.cells[1].status, 'pass');
+    const cli = spawnSync(process.execPath, [path, '--stage-one'], {
+      input: JSON.stringify({ first, repeat }), encoding: 'utf8',
+    });
+    assert.equal(cli.status, 2);
+    assert.deepEqual(JSON.parse(cli.stdout), result);
+  }
+});
+
+test('a repeat cannot cure added inputs, failed writes, or an incomplete initial matrix', () => {
+  const p = fixture();
+  p.cells[1].samples[0].requiredFields.push('F7');
+  p.cells[2].samples[2].verifiedWrite = false;
+  p.cells.pop();
+  const result = decideStageOneSave(p, fixture());
+  assert.equal(result.status, 'hold');
+  for (const i of [1,2,17]) assert.equal(result.cells[i].status, 'hold');
 });

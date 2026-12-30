@@ -75,7 +75,16 @@ export async function readOwnActualsDayReturn(workDate: string, sourcePin: strin
 export async function readOwnManualDayReturn(workDate: string, sourcePin: string | null | undefined,
   ports: Ports = defaultPorts): Promise<ReturnEntry> {
   if (!ports.permitted()) return scopeChanged;
-  if (!isManualWorkDate(workDate) || !sourcePin || !/^[a-f0-9]{64}$/u.test(sourcePin)) return unavailable;
+  if (!isManualWorkDate(workDate)) return unavailable;
+  const access = await readOwnDashboardAccess(sourcePin, undefined, ports);
+  return access.state === 'available' ? { state: 'available', href: '/app/attendance-v2/me?' +
+    new URLSearchParams({ month: workDate.slice(0, 7), sourceDate: workDate }).toString() } : access;
+}
+
+export async function readOwnDashboardAccess(sourcePin: string | null | undefined, expectedModeVersion?: number,
+  ports: Ports = defaultPorts) {
+  if (!ports.permitted()) return scopeChanged;
+  if (!sourcePin || !/^[a-f0-9]{64}$/u.test(sourcePin)) return unavailable;
   async function same(): Promise<Scope | null> {
     if (!ports.permitted()) return null;
     const w = scope.safeParse(await ports.workspace().catch(() => null));
@@ -88,14 +97,14 @@ export async function readOwnManualDayReturn(workDate: string, sourcePin: string
     const a = await ports.context(input).catch(() => ({ status: 'unavailable' } as const));
     if (!await same()) return scopeChanged;
     if (a.status !== 'available-context' || a.organizationId !== w.organizationId || a.actorId !== w.actorId ||
-        a.mode !== 'formal' || a.projection !== 'current') return unavailable;
+        a.mode !== 'formal' || a.projection !== 'current' ||
+        (expectedModeVersion !== undefined && a.modeVersion !== expectedModeVersion)) return unavailable;
     const b = await ports.context(input).catch(() => ({ status: 'unavailable' } as const));
     if (!await same()) return scopeChanged;
     if (b.status !== 'available-context' || b.organizationId !== a.organizationId || b.actorId !== a.actorId ||
         b.staffId !== a.staffId || b.mode !== a.mode || b.projection !== a.projection ||
         b.modeVersion !== a.modeVersion || b.grantVersion !== a.grantVersion) return unavailable;
-    return { state: 'available', href: '/app/attendance-v2/me?' +
-      new URLSearchParams({ month: workDate.slice(0, 7), sourceDate: workDate }).toString() };
+    return { state: 'available' } as const;
   } catch {
     return scopeChanged;
   }
