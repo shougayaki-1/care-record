@@ -1,3 +1,4 @@
+import { restorePendingPunch } from './restorePendingPunch';
 import { describe, expect, it } from 'vitest';
 import { createPunchSyncLedger, reconcilePunchSync } from './offlinePunchReconciliation';
 
@@ -120,4 +121,16 @@ describe('offline punch reconciliation (#297)', () => {
       receipt: { syncedAtMs: nine - 60_000, clockReview: 'receipt_precedes_punch' },
     });
   });
+});
+
+it('X09 recovers an interrupted request without accepting a device-supplied receipt or location', () => {
+  const flight = reconcilePunchSync(queued(), begin()).ledger;
+  const recovered = restorePendingPunch(scope, JSON.parse(JSON.stringify(flight)));
+  if (!recovered) throw Error();
+  const second = reconcilePunchSync(recovered, begin(punch, 1)).ledger;
+  const done = reconcilePunchSync(second, acknowledge(punch, 2)).ledger;
+  expect(done.entries).toMatchObject([{ punch, phase: 'acknowledged', receipt: { syncedAtMs: ten } }]);
+  expect(restorePendingPunch(scope, done)).toBeNull();
+  expect(restorePendingPunch({ ...scope, workerId: 'other' }, flight)).toBeNull();
+  expect(restorePendingPunch(scope, { scope, entries: [{ ...flight.entries[0], punch: { ...punch, latitude: 1 } }] })).toBeNull();
 });
