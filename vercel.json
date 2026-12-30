@@ -20,6 +20,10 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-286-own-payroll-consent": false,
+      "codex/issue-287-rate-proposal": false,
+      "codex/issue-291-approval-stages": false,
+      "codex/issue-293-duty-review-warnings": false,
       "codex/issue-510-delegated-review": false,
       "dots/issue-155-http-scope-gaps-20261229": false,
       "dots/report-detail-page-return-20261229": false,

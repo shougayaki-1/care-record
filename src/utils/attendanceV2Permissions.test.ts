@@ -43,6 +43,8 @@ describe.each(userChannels)('#285 shared attendance access, %s synthetic adapter
   it('permits only explicitly scoped minimum employer totals; never other-office detail', () => {
     const target = {
       ...officeTarget, sameOffice: false, employerLinkVerified: true, aggregateScopeGranted: true, aggregateProjection: 'minimum-totals',
+      disclosure: { resultVersion: 5, minimumGroupSize: 3, fixedSelection: true, history: 'complete-all-channels',
+        current: { releaseKey: 'fixed', members: ['a','b','c'] }, previous: [] },
     } as const;
     const actor = { ...ordinary.actor, grants: ['view-employer-total', 'view-detail'] } as const;
     const update = { actor, target, capability: 'view-employer-total' } as const;

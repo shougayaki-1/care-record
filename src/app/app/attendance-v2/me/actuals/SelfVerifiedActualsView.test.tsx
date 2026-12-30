@@ -256,3 +256,26 @@ it('skips other unknown reasons and keeps the selected month without wrapping', 
   rerender(view(11));
   expect(screen.queryByRole('navigation', { name: '同じ理由で未確認の日の内訳' })).toBeNull();
 });
+
+it('A18 uses only the current duration after reduction, remand, withdrawal and reapproval', () => {
+  function show(row: SelfVerifiedDay) {
+    const current = days.map((d,i): SelfVerifiedDay => i === 0 ? snapshots[0] : i === 1 ? row :
+      i < 15 ? { date: d.date, state: 'confirmed-nonwork', seconds: 0 } : d);
+    const value = parseSelfVerifiedActuals({ status: 'available', month: month.month, asOf: dateAt(15),
+      selectedDate: dateAt(2), days: current }, { month: month.month, ...month.period, selectedDate: dateAt(2) });
+    if (!value) throw Error('expected a verified month');
+    return <SelfVerifiedActualsView month={month} result={value} />;
+  }
+  const date = dateAt(2);
+  const previousApprovedSeconds = 36000;
+  const { rerender } = render(show({ date, state: 'pending', seconds: 14400, previousApprovedSeconds }));
+  expect(screen.getByText('時間の承認率：66%')).toBeTruthy();
+  expect(screen.getByText(/承認待ちの提出時間：4時間0分/)).toBeTruthy();
+  rerender(show({ date, state: 'remanded', previousApprovedSeconds }));
+  expect(screen.getByText('時間の承認率：算出できません')).toBeTruthy();
+  for (const seconds of [previousApprovedSeconds, 14400]) {
+    rerender(show({ date, state: 'verified-work', seconds }));
+    expect(screen.getByText('時間の承認率：100%')).toBeTruthy();
+    expect(screen.getByText(/承認待ちの提出時間：提出値なし/)).toBeTruthy();
+  }
+});

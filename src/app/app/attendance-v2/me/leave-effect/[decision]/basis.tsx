@@ -1,3 +1,4 @@
+import { LeavePlan } from './LeavePlan';
 import { z } from 'zod';
 import { Stack, Typography } from '@/components/ui/mui';
 import { readEvidence } from '../../evidence';
@@ -16,5 +17,6 @@ export async function leaveEvidence(decision: string) {
     <Typography>繰越 {r.carried / 2}日 ＋ 付与 {r.granted / 2}日 − 取得済 {r.consumed / 2}日 − 今回 1日</Typography>
     <Typography>取得開始 {r.validFrom}　失効日 {r.expires}</Typography>
     {r.due && <Typography>取得義務の確認期限 {r.due}</Typography>}
+    <LeavePlan key={decision} kind={r.kind} halfDays={data.comparison.measures[0]} asOf={data.comparison.day} expires={r.expires} />
   </Stack>;
 }

@@ -1,3 +1,4 @@
+import { reviewWarnings } from './reviewWarnings';
 import 'server-only';
 
 import { isAttendanceV2RuntimePermitted } from '../access/runtimeSwitch';
@@ -55,6 +56,7 @@ export type ManagerComparisonPageView =
   | Readonly<{ status: 'held'; reason: 'coverage' | 'versions' | 'confirmed-evidence' | 'calendar' | 'rule' | 'range' }>
   | Readonly<{
     status: 'anonymous-comparison';
+    warnings?: ReturnType<typeof reviewWarnings>;
     intervals: readonly ReviewInterval[];
     referenceComparison: ReferenceComparison;
   }>;
@@ -160,10 +162,11 @@ export async function readManagerComparisonPage(opaqueKey: string,
       return { status: 'held', reason: reasons[result.reason] ?? 'versions' };
     }
     const parts = result.actual.dutyParts;
+    const warnings = reviewWarnings(parts, result.dutyEvidence);
     const referenceComparison = projectReference(result);
     if (!referenceComparison) return { status: 'held', reason: 'range' };
     return {
-      status: 'anonymous-comparison', referenceComparison,
+      status: 'anonymous-comparison', referenceComparison, ...(warnings ? { warnings } : {}),
       // Deliberately omit payroll, holiday legal classifications, worker
       // identities, raw source observations and policy pins.
       intervals: parts.map(({ startSecond, endSecond, kind }, index) => ({

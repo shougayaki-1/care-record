@@ -23,6 +23,7 @@ type Permit = { office: string; bindingVersion: number; identityScope: Canonical
 type Authority = Pick<ResolvedAttendanceAccess, 'actor' | 'target' | 'modeVersion' | 'resultVersion'> & {
   actorId: string; sessionVersion: number; grantVersion: number; authorizationDate: string;
   scope: Target; operation: Operation; mode: 'comparison'; current: boolean;
+  workerTotal?: { actorId: string; scope: Target; grantVersion: number; resultVersion: number };
   authorizedAssignments?: readonly Permit[];
 };
 type Assignment = Office & Permit;
@@ -82,6 +83,9 @@ async function authorize(tx: Transaction, scope: Target, operation: Operation) {
     requireCurrent(evaluateAttendanceAccess({ ...a, channel: 'job', capability: operation,
       stage: { phase: 'admit' } }).sharedGate === 'passes');
   } else {
+    const receipt = a.workerTotal;
+    requireCurrent(receipt && receipt.actorId === a.actorId && same(receipt.scope, scope)
+      && receipt.grantVersion === a.grantVersion && receipt.resultVersion === a.resultVersion);
     const selection = { actorKey: a.actorId, scopeKey: JSON.stringify(scope), channel: 'web',
       capability: operation, projection: 'comparison' } as const;
     const gate = await checkAttendanceReadAccess(selection, async () => ({ ...a, selection }));

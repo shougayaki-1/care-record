@@ -29,7 +29,13 @@ export default async function Page({ params }: { params: Promise<{ decision: str
       <Typography>提供時間 {secondsLabel(row.provided)}</Typography>
       <Typography>延長時間 {secondsLabel(row.extra)}</Typography>
       <Typography>提供記録の原本は変更しません。理由が未確認でも提出できます。</Typography>
-      {row.reason ? <Typography role="status">{labels[classifySyntheticExtension(row.reason)]}</Typography>
+      {row.reason ? <Stack spacing={1}>
+        <Typography role="status">{labels[classifySyntheticExtension(row.reason)]}</Typography>
+        {row.reason !== 'ancillary_work' && <Typography>
+          {row.reason === 'service_extension_or_error' ? '提供記録の訂正が必要か審査します。' : '延長理由の確認が必要です。'}
+          確認が終わるまで勤怠の確定を保留します。延長分は付随業務に加算していません。
+        </Typography>}
+      </Stack>
         : <form action={save}><Stack spacing={1}>
           <Typography>延長した理由を選んでください。選択した内容を確認用に保存します。</Typography>
           <AppButton type="submit" name="reason" value="ancillary_work">記録作成</AppButton>

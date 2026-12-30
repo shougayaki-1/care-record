@@ -78,6 +78,12 @@ type ApprovedDuty = Readonly<{
   assignmentId: string;
   employmentContractId: string;
   approvalState: 'all-required-approved';
+  // Required sequence and receipts come from independently read, pinned frames.
+  requiredStages: readonly string[];
+  decisions: readonly Readonly<{
+    stage: string; dutyId: string; dutyVersion: string; decisionId: string;
+    state: 'approved' | 'pending' | 'remanded' | 'withdrawn';
+  }>[];
   sources: readonly SourcePin[];
 }>;
 type ReadFrame = Readonly<{
@@ -206,6 +212,21 @@ function projectInventory(frame: ReadFrame, authority: AttendanceComparisonAutho
       || approved.approvalState !== 'all-required-approved' || !Array.isArray(approved.sources) || !approved.sources.length) {
       return null;
     }
+    const { requiredStages, decisions } = approved;
+    if (!Array.isArray(requiredStages) || !requiredStages.length || !Array.isArray(decisions)
+      || requiredStages.length !== decisions.length) return null;
+    const stages = new Set<string>();
+    const receipts = new Set<string>();
+    const proofs: [string, string][] = [];
+    for (const [index, stage] of requiredStages.entries()) {
+      const row = decisions[index];
+      if (!isKey(stage) || stages.has(stage) || !row || row.stage !== stage || row.state !== 'approved'
+        || row.dutyId !== input.id || row.dutyVersion !== input.revision
+        || !isKey(row.decisionId) || receipts.has(row.decisionId)) return null;
+      stages.add(stage);
+      receipts.add(row.decisionId);
+      proofs.push([stage, row.decisionId]);
+    }
     const sourceRows: string[] = [];
     const evidence: Duty['evidence'][number][] = [];
     for (const source of approved.sources as readonly SourcePin[]) {
@@ -223,7 +244,7 @@ function projectInventory(frame: ReadFrame, authority: AttendanceComparisonAutho
     // Compare internal provenance without serializing any of it to callers.
     result.set(input.id, {
       duty: { ...input, subject: frame.pin.subject, evidence },
-      row: JSON.stringify([input.revision, input.span.startSecond, input.span.endSecond, sourceRows.sort()]),
+      row: JSON.stringify([input.revision, input.span.startSecond, input.span.endSecond, proofs, sourceRows.sort()]),
     });
   }
   return result.size === expected.size ? result : null;
