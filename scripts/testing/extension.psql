@@ -1,0 +1,9 @@
+insert into private.attendance_v2_visit_comparison_requests
+ values(:'source_id',pg_temp.k(201),pg_temp.k(202),pg_temp.k(203),pg_temp.k(204),3600,3600,0,900);
+insert into private.attendance_v2_published_comparisons(decision_id,organization_id,actor_id,employer_id,
+ worker_id,assignment_version,mode_version,grant_version,purpose,source_version,effective_day,measures,expires_at)
+ select pg_temp.k(211),organization_id,actor_id,employer_id,worker_id,assignment_version,mode_version,grant_version,
+ 'visit_extension',pg_temp.k(212),effective_day,array[3600,900],expires_at
+ from private.attendance_v2_workflow_cases where ticket=:'ticket';
+insert into private.attendance_v2_extension_links values(pg_temp.k(211),:'ticket');
+select pg_temp.k(211)||'/'||:'ticket';
