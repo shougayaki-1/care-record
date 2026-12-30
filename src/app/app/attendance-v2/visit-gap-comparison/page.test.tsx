@@ -84,6 +84,23 @@ describe('own visit reference page', () => {
     });
   });
 
+  it('counts each observed overlap once and never labels missing information as break time', async () => {
+    // 08–13 / 11–16 is eight hours of documented coverage and two hours of overlap (not ten hours of work).
+    // One more three-way overlap in that range must not add minutes. Adjacent rows share no time.
+    const intervals = [[28800, 46800], [39600, 57600], [39600, 39660], [58800, 59400],
+      [59400, 60000], [60000, 60601], [60300, 60601], [66001, 66601]];
+    doubles.readDay.mockResolvedValue({ ...valid, intervals });
+    const root = render(await route());
+    expect(screen.getByRole('heading', { name: '提供記録が重なる時間帯：2区間・計2時間5分1秒' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '表示した記録の間隔（未分類）：2区間・計1時間50分' })).toBeTruthy();
+    expect(screen.getByText('重複を除いた提供記録の時間（参考）：8時間40分1秒')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '同日の確認済み勤務との比較' })).toBeNull();
+    doubles.readDay.mockResolvedValue({ ...valid, intervals, incomplete: true });
+    root.rerender(await route());
+    expect(screen.getByRole('heading', { name: /重なる時間帯.*計2時間5分1秒/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /記録の間隔/ })).toBeNull();
+  });
+
   it('shows missing evidence as held, distinct from an observed day with no visible spans', async () => {
     doubles.readDay.mockRejectedValueOnce(new Error('private backend detail'));
     const root = render(await route());
@@ -229,6 +246,7 @@ describe('#290 same-day work comparison', () => {
       ] },
     });
     render(await route(params));
+    expect(screen.getByText('訪問間の2区間の合計：勤務 0時間20分 ／ 休憩 0時間20分')).toBeTruthy();
     expect(screen.getByText('勤務 0時間20分 ／ 休憩 0時間10分')).toBeTruthy();
     expect(screen.getByText('勤務 0時間0分 ／ 休憩 0時間10分')).toBeTruthy();
     expect(screen.getByText('08:50〜09:00（10分） 内勤')).toBeTruthy();
@@ -255,6 +273,7 @@ describe('#290 same-day work comparison', () => {
     render(await route(params));
     expect(screen.getByText('勤務 0時間0分 ／ 休憩 0時間10分')).toBeTruthy();
     expect(screen.queryByText('差の理由を確認')).toBeNull();
+    expect(screen.queryByText(/区間の合計：勤務/)).toBeNull();
     cleanup();
     doubles.readConfirmedDuty.mockResolvedValue({ ...pending, source: observed, previousConfirmed: confirmed,
       current: { ...pending.current, intervals: confirmed.intervals } });
