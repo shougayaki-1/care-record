@@ -3057,6 +3057,15 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_leave_terms: {
+        Args: {
+          p_action: string
+          p_label: string
+          p_org: string
+          p_ticket: string
+        }
+        Returns: Json
+      }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
         Returns: Json

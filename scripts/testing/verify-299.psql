@@ -1,0 +1,32 @@
+select plan(18);
+create function pg_temp.plan_on(i int)
+returns jsonb language sql volatile as $$
+ select private.attendance_v2_leave_plan(c,pg_temp.today()+i)
+ from private.attendance_v2_workflow_cases c where c.organization_id=pg_temp.k(1)
+$$;
+select ok(pg_temp.plan_on(0) @> '{"label":"年次有給休暇","remainingHalfDays":8,"requiredLeft":4,"workedSeconds":0,
+  "scheduledSeconds":28800,"paidSeconds":28800,"expired":false,"pastDue":false,"feasible":true,
+  "fullDay":true,"halfDay":null,"hourly":false,"native":false}','full day applied with 5d opening, 4d remaining, 2d duty outstanding');
+select is(pg_temp.plan_on(-1),null::jsonb,'cannot predate the approved application');
+select is(pg_temp.plan_on(60)->>'pastDue','false','obligation still open on due date');
+select is(pg_temp.plan_on(61)->>'pastDue','true','obligation past due the next day');
+select ok(pg_temp.plan_on(99) @> '{"remainingHalfDays":8,"feasible":true}', 'not yet expired');
+select ok(pg_temp.plan_on(100) @> '{"remainingHalfDays":0,"expired":true,"feasible":false}','no plan at expiry');
+select is(public.attendance_v2_leave_terms(:'office',:'ticket','name','申請者の上書き'),null::jsonb,'worker cannot rename statutory leave');
+select pg_temp.sign_in(12) as login \gset
+select is(public.attendance_v2_leave_terms(:'office',:'ticket','read',null),null::jsonb,'non participant denied');
+select pg_temp.sign_in(13) as login \gset
+select is(public.attendance_v2_leave_terms(:'office',:'ticket','name','権限外'),null::jsonb,'reviewer cannot rename statutory leave');
+select is((select count(*) from private.attendance_v2_leave_postings where source_version=:'source_id'),3::bigint,'read only simulation, three postings');
+select public.attendance_v2_workflow(:'office',:'ticket','approve') as retried \gset
+select is((select count(*) from private.attendance_v2_leave_postings where source_version=:'source_id'),3::bigint,'repeated approval no duplicate');
+select public.attendance_v2_workflow(:'office',:'ticket','cancel') as reversed \gset
+select is(pg_temp.plan_on(0),null::jsonb,'withdrawal hides product');
+select is((select sum(delta) from private.attendance_v2_leave_postings where source_version=:'source_id' and destination='balance'),0::bigint,'leave days restored');
+select is((select sum(delta) from private.attendance_v2_leave_postings where source_version=:'source_id' and destination='schedule'),0::bigint,'schedule reversal');
+select is((select sum(delta) from private.attendance_v2_leave_postings where source_version=:'source_id' and destination='payroll'),0::bigint,'payroll reversal');
+select is((select count(*) from private.attendance_v2_leave_postings where source_version=:'source_id'),6::bigint,'exactly three append only reversals');
+select public.attendance_v2_workflow(:'office',:'ticket','cancel') as another \gset
+select is((select count(*) from private.attendance_v2_leave_postings where source_version=:'source_id'),6::bigint,'no second reversal');
+select is((select count(*) from private.attendance_v2_leave_effect_sources where source_version=:'source_id' and worked=0),1::bigint,'original retained without fabricating work');
+select * from finish(true);

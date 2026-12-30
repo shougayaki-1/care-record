@@ -33,6 +33,11 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   }
   await other.goto(home);
   await other.locator('a[href="' + task + '"]').click();
+  if (customLeave) {
+    await other.getByLabel('独自休暇の名称').fill('合成研修休暇');
+    await other.getByRole('button', { name: '独自休暇を作成' }).click();
+    await expect(other.getByRole('heading', { name: '合成研修休暇の適用条件' })).toBeVisible();
+  }
   await other.getByRole('button', { name: '承認して反映' }).click();
   await expect(other.getByText('承認済み', { exact: true })).toBeVisible();
   await page.goto(home);
@@ -45,6 +50,9 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     await expect(page.getByText(/夜勤\s+4\s+8000円/)).toBeVisible();
   }
   if (issue === 299) {
+    await expect(page.getByText(/半日 要確認/)).toBeVisible();
+    await expect(page.getByText(/現在の残数 4日/)).toBeVisible();
+    if (!customLeave) await expect(page.getByText(/必要取得残数 2日/)).toBeVisible();
     await expect(page.getByText(/繰越 2日/)).toBeVisible();
     await expect(page.getByRole('heading', { name: customLeave ? '独自休暇の取得計画' : '年次有給休暇の取得計画' })).toBeVisible();
     await page.getByLabel('追加で取得したい日数（全日）').fill('2');
@@ -82,6 +90,9 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     join private.attendance_v2_comparison_withdrawals w on w.decision_id=c.ticket
     where c.organization_id=:'office';`)).toBe('1');
   if (issue === 299) {
+    await expect(page.getByText(/半日 要確認/)).toHaveCount(0);
+    await expect(page.getByText(/現在の残数 4日/)).toHaveCount(0);
+    if (!customLeave) await expect(page.getByText(/必要取得残数 2日/)).toHaveCount(0);
     expect(fixture(owner.orgName, `select count(*) from (select destination
       from private.attendance_v2_leave_postings p join private.attendance_v2_workflow_cases c using(source_version)
       where c.organization_id=:'office' group by destination having count(*)=2 and sum(delta)=0) s;`)).toBe('3');
