@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { generateUser, registerClient, setupNewOrg } from './helpers';
-import { fixture } from './ownPublication';
+import { fixture, nativeVisit } from './ownPublication';
 
 test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
 test('記録作成を一度選ぶと審査に届き、承認後も提供原本は1時間のまま', async ({ page, browser }) => {
@@ -12,7 +12,7 @@ test('記録作成を一度選ぶと審査に届き、承認後も提供原本�
     await setupNewOrg(page, worker);
     await setupNewOrg(other, reviewer);
     const ids = fixture(worker.orgName, readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8')
-      + readFileSync('scripts/testing/extension.psql', 'utf8'),
+      + nativeVisit(60) + readFileSync('scripts/testing/extension.psql', 'utf8'),
     ['-v', 'purpose=visit_comparison', '-v', 'reviewer_org=' + reviewer.orgName]);
     expect(ids).toMatch(/^[a-f0-9-]{36}\/[a-f0-9-]{36}$/);
     const [decision, ticket] = ids!.split('/');
@@ -45,7 +45,7 @@ for (const [button, result, destination] of [
       await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
       await setupNewOrg(other, reviewer);
       const ids = fixture(worker.orgName, readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8')
-        + readFileSync('scripts/testing/extension.psql', 'utf8'),
+        + nativeVisit(60) + readFileSync('scripts/testing/extension.psql', 'utf8'),
       ['-v', 'purpose=visit_comparison', '-v', 'reviewer_org=' + reviewer.orgName]);
       expect(ids).toMatch(/^[a-f0-9-]{36}\/[a-f0-9-]{36}$/);
       const [decision, ticket] = ids!.split('/');

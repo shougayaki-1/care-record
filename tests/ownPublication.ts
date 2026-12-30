@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
 
+// Load the approved provision before the separate, attested billing quantities.
+export function nativeVisit(minutes: 60 | 90) {
+  return '\\set visit_minutes ' + minutes + '\n' + readFileSync('scripts/testing/visit-origin-290.psql', 'utf8');
+}
+
 export function fixture(org: string, sql: string, args: string[] = []) {
   const project = process.env.E2E_LOCAL_PROJECT ?? '';
   if (process.env.APP_ENV !== 'test' || process.env.E2E_TEST_ENV !== 'true'
@@ -30,6 +35,7 @@ export async function verifyPublication(page: Page, issue: number, purpose: stri
   if (!Array.isArray(measures) || !measures.length || !measures.every(v => Number.isSafeInteger(v) && v >= 0))
     throw new Error('Invalid comparison');
   const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-own-publication.psql', 'utf8')
+    + (issue === 290 ? nativeVisit(90) : '')
     + readFileSync('scripts/testing/ledger-' + issue + '.psql', 'utf8'),
     ['-v', 'use_ledger=true', '-v', 'purpose=' + purpose, '-v', 'measures={' + measures.join(',') + '}']);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
