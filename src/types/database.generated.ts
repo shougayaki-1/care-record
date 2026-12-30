@@ -4796,6 +4796,16 @@ export type Database = {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
       }
+      review_attendance_v2_rate_documents: {
+        Args: {
+          p_action: string
+          p_heads: number[]
+          p_org: string
+          p_pins: string[]
+          p_resources: string[]
+        }
+        Returns: Json
+      }
       review_attendance_v2_setup_initial_responsible: {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
