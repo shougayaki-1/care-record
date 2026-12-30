@@ -3057,6 +3057,10 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_former_desk: {
+        Args: { p_action?: string; p_day?: string; p_desk?: string }
+        Returns: Json
+      }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
         Returns: Json

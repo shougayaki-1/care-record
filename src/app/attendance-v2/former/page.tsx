@@ -1,0 +1,40 @@
+import { notFound } from 'next/navigation';
+import { InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { Stack, Typography } from '@/components/ui/mui';
+import { readFormerDesks, submitFormerContact } from './desk';
+import { FormerRequest } from './FormerRequest';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' } as const;
+
+export default async function Page() {
+  const current = await readFormerDesks().catch(() => null);
+  if (!current) notFound();
+  const { desks, pin } = current;
+  return <PageLayout>
+    <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
+    <PageBody maxWidth="sm"><Stack spacing={2}>
+      <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。閲覧期間の終了後も、開示や訂正方法の案内を依頼できます。</Typography>
+      {desks.map(({ desk, statements, correctionOpen }, index) => {
+        async function send(form: FormData) {
+          'use server';
+          return submitFormerContact(pin, desk, form);
+        }
+        return <SectionCard key={desk}><Stack spacing={2}>
+          <Typography component="h2" variant="h6">本人窓口 {index + 1}</Typography>
+          {statements.map((s, i) => <Stack key={i} spacing={0.5}>
+            <Typography component="h3" variant="subtitle1">公開済み給与明細　{s.from} ～ {s.through}</Typography>
+            <Typography>勤務時間　{s.seconds.toLocaleString('ja-JP')}秒</Typography>
+            <Typography>時給　{s.rate.toLocaleString('ja-JP')}円</Typography>
+            <Typography>控除前の確定額　{s.gross.toLocaleString('ja-JP')}円</Typography>
+            <Typography>閲覧期限　{s.lastDay}（日本時間）</Typography>
+          </Stack>)}
+          <Typography>依頼後に受付番号を表示します。申請だけで確定済みの記録や給与が変わることはありません。</Typography>
+          {correctionOpen && <FormerRequest purpose="correction" send={send} />}
+          <FormerRequest purpose="disclosure" send={send} />
+          <FormerRequest purpose="inquiry" send={send} />
+        </Stack></SectionCard>;
+      })}
+    </Stack></PageBody>
+  </PageLayout>;
+}
