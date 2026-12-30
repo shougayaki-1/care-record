@@ -128,6 +128,7 @@ try {
     AI_IMPORT_ENABLED: 'false',
     EXTERNAL_INTEGRATIONS_ENABLED: 'false',
     E2E_TEST_ENV: 'true',
+    E2E_LOCAL_PROJECT: projectId,
     // Keep browser connections same-origin under the unchanged production CSP.
     NEXT_PUBLIC_SUPABASE_URL: `${e2eAppOrigin}${e2eApiPath}`,
     E2E_SUPABASE_TARGET_URL: localConfig.API_URL,

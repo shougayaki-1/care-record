@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { confirmCloseCase, prepareCloseCase } from './closeCaseWeb';
+import { confirmCloseCase, prepareCloseCase, readMultiOfficeTotals } from './closeCaseWeb';
 
 vi.mock('server-only', () => ({}));
 
@@ -126,5 +126,25 @@ describe('the exact visible closing cases', () => {
     expect(await confirmCloseCase(a.pin, 'unknown', form(), p)).toBe('unknown');
     expect(p.confirm).toHaveBeenCalledExactlyOnceWith('nonwork', { organizationId: scope.organizationId, caseId, reviewId,
       proof, revision: null });
+  });
+});
+
+describe('multi-office comparison on an assigned ticket', () => {
+  const row = { day: '2099-06-10', workedSeconds: 32400 };
+  it('only passes the selected organization and ticket to the authenticated read', async () => {
+    const ports = { ...make(month), totals: vi.fn(async () => [row]) };
+    const { pin, view } = await pinned('month', ports);
+    expect(await readMultiOfficeTotals(pin, view, ports)).toEqual([row]);
+    expect(ports.totals).toHaveBeenCalledWith({ organizationId: scope.organizationId, caseId });
+    ports.workspace.mockResolvedValueOnce(scope).mockResolvedValueOnce({ ...scope, sessionId: reviewId });
+    expect(await readMultiOfficeTotals(pin, view, ports)).toBeUndefined();
+  });
+  it('omits stale, duplicate, invalid or detailed responses', async () => {
+    const ports = make(month);
+    const { pin, view } = await pinned('month', ports);
+    for (const data of [null, [], [row, row], [{ ...row, office: 'private' }], [{ ...row, day: '2099-05-31' }],
+      [{ ...row, workedSeconds: 86401 }]]) {
+      expect(await readMultiOfficeTotals(pin, view, { ...ports, totals: async () => data })).toBeUndefined();
+    }
   });
 });
