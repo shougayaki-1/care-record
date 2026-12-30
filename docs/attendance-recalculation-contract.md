@@ -49,3 +49,11 @@
 ## 最初の永続発行元接続（480、実働の不変版のみ）
 
 [実働正本の変更受領](attendance-v2-actual-change-capture.md) で、既存V2の手入力・明示非勤務・訪問実働の不変source INSERTと同一トランザクションのprivate受領を追加する。V1保存、他発行元、既存行backfill、消費者、非同期処理、結果の採用・確定は対象外。受領なしを最新性の証明とはしない。
+
+## 鮮度表示の共通部品（表示のみ）
+
+[鮮度表示部品](../src/features/attendance-v2/aggregate-freshness/AggregateFreshnessNotice.tsx) は状態の文言のみを受け取り、実際の本人月の[表示状態画面](../src/app/app/attendance-v2/me/freshness/page.tsx) に接続した。既存の本人表示元の変更なし・変更あり・取得不能の3状態をそのまま用い、集計・再計算の結果や権限状態を推定しない。既存の月移動・再照会・本人画面への戻り、情報取得経路を変更しない。
+
+- #455 の既存鮮度契約から得られる `held` の各理由を[別の表示投影](../src/features/attendance-v2/aggregate-freshness/aggregateFreshnessPresentation.ts) で区別する。版の差・再計算進行/失敗・欠損・取得失敗・矛盾・網羅性不足・候補未取得を独立表示し、旧版と更新中/失敗が同時に成立するケースを含む。比較結果、照合済み候補ともに確定として扱わない。
+- [Storybook](../src/features/attendance-v2/aggregate-freshness/AggregateFreshnessNotice.stories.tsx) と[投影単体試験](../src/features/attendance-v2/aggregate-freshness/aggregateFreshnessPresentation.test.ts) の固定合成例のみで算定状態を確認する。製品の再計算ジョブ、旧確定値の取得元、実際の再計算状態、対象・根拠版を連携する経路への接続はない。旧値の再表示・算定・書込・権限・監査・正式採用は行わない。A04/A37 は表示の一部のみで、真正受入、他職員の確定保持、全量/差分一致、50連続編集、障害からの復旧、保存時間は未検証。
+- 切戻しは今回の表示部品と文書を取り消す。従来の表示元3状態と照会経路に戻すだけで、再計算・承認・DB・V1・機能の既定OFFに変更はない。

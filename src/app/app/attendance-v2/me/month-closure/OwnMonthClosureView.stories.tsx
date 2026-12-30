@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { OwnMonthClosureView } from './OwnMonthClosureView';
 
 const meta = {
   component: OwnMonthClosureView,
-  args: { month: '2026-06', label: '2026年6月', state: 'current' },
+  args: { month: '2026-06', label: '2026年6月', state: 'current', adjacent: { previousMonth: '2026-05', nextMonth: '2026-07' } },
 } satisfies Meta<typeof OwnMonthClosureView>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -15,6 +15,16 @@ export const Confirmed: Story = {
     await expect(canvas.getByRole('heading', { name: '現在の勤怠の締めを確認できました' })).toBeVisible();
     await expect(canvas.getByRole('link', { name: '同じ月の実働を開く' })).toHaveAttribute('href',
       '/app/attendance-v2/me/actuals?month=2026-06');
+    await expect(canvas.getByRole('link', { name: '前の月' })).toHaveAttribute('href', '/app/attendance-v2/me/month-closure?month=2026-05');
+    await expect(canvas.getByRole('link', { name: '次の月' })).toHaveAttribute('href', '/app/attendance-v2/me/month-closure?month=2026-07');
+    await userEvent.click(canvas.getByRole('button', { name: /架空例で見る/ }));
+    await userEvent.click(canvas.getByRole('radio', { name: '締め解除後' }));
+    await expect(canvas.getByRole('status')).toHaveTextContent('初回の締め（第1版）：8時間0分');
+    await userEvent.click(canvas.getByRole('radio', { name: '訂正後の実働を確認できない' }));
+    await expect(canvas.getByRole('status')).not.toHaveTextContent('0時間30分増加');
+    await userEvent.click(canvas.getByRole('radio', { name: '再締め完了' }));
+    await expect(canvas.getByRole('status')).toHaveTextContent('再締め（第2版）：8時間30分');
+    await userEvent.click(canvas.getByRole('button', { name: '架空履歴を閉じる' }));
   },
 };
 export const Reopened: Story = {

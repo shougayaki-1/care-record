@@ -21,8 +21,9 @@ vi.mock('./manualInitialReviewWeb', () => ({
 }));
 vi.mock('../manualRevisionServer', () => ({ prepareManualCorrection: mocks.prepare, writeManualCorrection: mocks.write }));
 vi.mock('../ManualCorrectionPanel', () => ({
-  ManualCorrectionPanel: ({ href, back, backLabel }: { href: string; back: string; backLabel?: string }) =>
-    <><a href={href}>readback</a><a href={back}>{backLabel ?? '元の勤務へ戻る'}</a></>,
+  ManualCorrectionPanel: ({ href, back, backLabel, initialReviewHref }: { href: string; back: string; backLabel?: string; initialReviewHref?: string }) =>
+    <><a href={href}>readback</a><a href={back}>{backLabel ?? '元の勤務へ戻る'}</a>
+      {initialReviewHref && <a href={initialReviewHref}>元の本人提出の確認へ戻る</a>}</>,
 }));
 
 const day = '2026-06-30';
@@ -57,6 +58,7 @@ describe('daily origin, detail and correction return routes', () => {
     expect(html).toContain('対象日の審査一覧へ');
     const correction = renderToStaticMarkup(await Correction(props({ returnDate: day })));
     expect(correction).toContain(detail + '/revision' + query);
+    expect(correction).toContain('href="' + detail + query + '"');
     expect(correction).toContain('href="' + list + '"');
     expect(mocks.write).not.toHaveBeenCalled();
     expect(mocks.confirm).not.toHaveBeenCalled();
@@ -82,7 +84,9 @@ describe('daily origin, detail and correction return routes', () => {
     const route = kind === 'initial' ? Initial : Correction;
     const html = renderToStaticMarkup(await route(props(input)));
     expect(html).toContain('/initial-reviews/workbench?month=2026-06&amp;workDate=' + day + '&amp;after=' + caseId + '&amp;kind=' + kind);
-    expect(html).toContain('returnMonth=2026-06&amp;returnDay=' + day + '&amp;returnAfter=' + caseId + '&amp;returnKind=' + kind);
+    const preserved = '?returnMonth=2026-06&amp;returnDay=' + day + '&amp;returnAfter=' + caseId + '&amp;returnKind=' + kind;
+    expect(html).toContain(preserved);
+    if (kind === 'correction') expect(html).toContain('href="' + detail + preserved + '"');
     expect(renderToStaticMarkup(await route(props({ ...input, returnDate: day })))).not.toContain('returnKind=');
   });
   it('preserves the existing workbench return and direct correction fallback', async () => {

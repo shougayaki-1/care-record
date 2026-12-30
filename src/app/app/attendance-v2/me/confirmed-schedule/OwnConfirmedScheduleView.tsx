@@ -4,11 +4,9 @@ import { InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { ownDayLinks } from '../ownMonthPresentation';
 import { confirmedPlanChanges } from './confirmedPlanChanges';
-import { labelTime, SchedulePlanSummary } from '@/features/attendance-v2/schedule/SchedulePlanSummary';
+import { ConfirmedPlanVersions, planLabel } from './ConfirmedPlanVersions';
 import type { ConfirmedScheduleMonth } from './ownConfirmedSchedule';
 
-const dt = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' });
-const planLabel = { scheduled: '勤務予定あり', cancelled: '取消', 'no-schedule': '予定なし' };
 const labelDay = (s: string) => `${s.slice(0, 4)}年${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日`;
 
 /** Display only: no input outside the admitted month projection is fetched. */
@@ -99,31 +97,7 @@ export function OwnConfirmedScheduleView({ selected, date, path }: Readonly<{
         <Stack spacing={1}>
           <Typography component="h2" variant="subtitle1" id={`schedule-${d.day}`} tabIndex={-1}
             sx={{ scrollMarginTop: 10 }}><time dateTime={d.day}>{labelDay(d.day)}</time></Typography>
-          {d.changes && <Stack spacing={0.5}>
-            <Typography component="h3" variant="subtitle2">最初の確定版からの変更（日本時間）</Typography>
-            {!d.changes.changed && <Typography variant="body2">予定の状態と時間帯は同じです。</Typography>}
-            {d.original && d.original.plan.kind !== d.latest.plan.kind && (
-              <Typography variant="body2">
-                {planLabel[d.original.plan.kind]} → {planLabel[d.latest.plan.kind]}
-              </Typography>
-            )}
-            {([['追加された時間帯', d.changes.added], ['予定から外れた時間帯', d.changes.removed]] as const).map(([label, spans]) =>
-              spans.length > 0 && <Typography key={label} variant="body2">
-                {label}：{spans.map(span => labelTime(span.startSecond) + '〜' + labelTime(span.endSecond)).join('、')}
-              </Typography>)}
-          </Stack>}
-          <SchedulePlanSummary title={`最新の確定版（版 ${d.latest.version}・日本時間）`} plan={d.latest.plan} />
-          <Typography variant="body2" color="text.secondary">
-            提案 <time dateTime={d.latest.proposedAt}>{dt.format(new Date(d.latest.proposedAt))}</time> /
-            確定 <time dateTime={d.latest.confirmedAt}>{dt.format(new Date(d.latest.confirmedAt))}</time>
-          </Typography>
-          {d.original && <>
-            <SchedulePlanSummary title={`最初の確定版（版 ${d.original.version}・日本時間）`} plan={d.original.plan} />
-            <Typography variant="body2" color="text.secondary">
-              提案 <time dateTime={d.original.proposedAt}>{dt.format(new Date(d.original.proposedAt))}</time> /
-              確定 <time dateTime={d.original.confirmedAt}>{dt.format(new Date(d.original.confirmedAt))}</time>
-            </Typography>
-          </>}
+          <ConfirmedPlanVersions original={d.original} latest={d.latest} />
           <AppButton variant="outlined" href={`/app/attendance-v2/current-schedule?month=${selected.month}&date=${d.day}`}
             aria-label={`この日の現在の勤務予定を確認（${labelDay(d.day)}）`}
             sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>

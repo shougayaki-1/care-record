@@ -223,3 +223,12 @@ it('keeps the submitted break total and JST midnight visible through review, the
   await screen.findByRole('alert');
   expect(screen.queryByText(/休憩区間の合計|翌日0時/)).toBeNull();
 });
+
+it.each(['pending', 'approved', 'remanded'] as const)('returns from the displayed %s correction to its original review, preserving the selected day', state => {
+  const initialReviewHref = href.replace('/revision?', '?');
+  render(<ManualCorrectionPanel view={{ ...view, state, canReview: false }} action={async () => 'held'}
+    href={href} back={back} initialReviewHref={initialReviewHref} backLabel="対象日の審査一覧へ" />);
+  expect(screen.getByRole('link', { name: '元の本人提出の確認へ戻る' }).getAttribute('href')).toBe(initialReviewHref);
+  expect(screen.getByRole('link', { name: '現在の訂正状況を確認' }).getAttribute('href')).toBe(href);
+  expect(screen.getByRole('link', { name: '対象日の審査一覧へ' }).getAttribute('href')).toBe(back);
+});

@@ -74,6 +74,20 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     expect(external.readAssignment).not.toHaveBeenCalled();
     expect(verification.read).not.toHaveBeenCalled();
   });
+  it('returns to the matching displayed candidate reference when it is present in the fresh first page',async()=>{
+    f.list.mockResolvedValue({cases:[card],nextCaseId:null,previousCaseId:null});
+    f.read.mockResolvedValue(receipt());
+    const detail=render(await CasePage({params:Promise.resolve({caseId})}));
+    const anchor=detail.match(/href="[^"]+#(candidate-[0-9A-F-]+)"/)?.[1];
+    expect(anchor).toBeTruthy();
+    const listing=render(await firstPage());
+    expect(listing).toContain('id="'+anchor+'"');
+    const previous='a0000000-0000-4000-8000-000000000008';
+    const fromCursor=render(await CasePage({params:Promise.resolve({caseId}),searchParams:Promise.resolve({after:previous})}));
+    expect(fromCursor).not.toContain(previous);
+    expect(fromCursor).toContain('href="'+path+'#'+anchor+'"');
+    expect(f.list).toHaveBeenCalledExactlyOnceWith({direction:'first'});
+  });
   it('selects only the assigned source, allows an empty range and keeps the return position without leaking a salary', async () => {
     verification.enabled=true;
     const after='a0000000-0000-4000-8000-000000000008';

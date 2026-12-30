@@ -74,6 +74,13 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
               <>
                 <Alert ref={resultAlert} tabIndex={-1} severity={result === 'approved' || result === 'remanded' ? 'success' : 'warning'}
                   role={result === 'approved' || result === 'remanded' ? 'status' : 'alert'}>{resultMessages[result]}</Alert>
+                {(result === 'approved' || result === 'remanded') && (
+                  <Typography variant="body2">
+                    {result === 'remanded'
+                      ? '本人から訂正が提出された場合は、同じ勤務日の最新状態を読み直して訂正の確認へ進みます。'
+                      : '訂正申請の有無も、同じ勤務日の最新状態を読み直して確認できます。'}
+                  </Typography>
+                )}
                 <Box><AppButton href={readbackHref} variant="outlined">現在の状態を確認</AppButton></Box>
               </>
             )
@@ -95,6 +102,21 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
                 </Stack>
               )}
             </>
+          )}
+          {!result && revisionHref && record.decisionState !== 'pending' && (
+            <SectionCard component="section" aria-label="提出後の訂正の確認">
+              <Stack spacing={1}>
+                <Typography component="h2" variant="subtitle1">提出後の訂正</Typography>
+                <Typography variant="body2">
+                  {record.decisionState === 'remanded'
+                    ? '差し戻した後の訂正内容や確認結果を、同じ案件の別画面で確認します。'
+                    : '訂正の有無や承認結果は、同じ案件の訂正画面で別途確認します。'}
+                </Typography>
+                <AppButton href={revisionHref} variant="outlined" sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'flex-start' } }}>
+                  提出後の訂正を確認
+                </AppButton>
+              </Stack>
+            </SectionCard>
           )}
           <Box><AppButton href={backHref ?? dailyReviewHref(record.workDate)}
             variant="text">{backLabel ?? (backHref ? '担当案件一覧へ戻る' : '対象日の審査一覧へ')}</AppButton></Box>
@@ -119,7 +141,6 @@ export function ManualInitialReviewView({ record, submit, revisionHref, readback
             </Stack>
           </AppDialog>
         )}
-      {revisionHref && <Box sx={{ mt: 2 }}><AppButton href={revisionHref}>提出後の訂正を確認</AppButton></Box>}
       </PageBody>
     </PageLayout>
   );

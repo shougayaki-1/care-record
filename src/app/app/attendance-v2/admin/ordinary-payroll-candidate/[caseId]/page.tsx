@@ -32,6 +32,10 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
   const reference = payrollCaseReference(id.data);
   const verificationReturn = verification
     ? ORDINARY_PAYROLL_CANDIDATE_PATH + directorySearch(query.data) + '#task-' + reference : undefined;
+  // Use only the already-displayed reference; never re-emit an incoming
+  // ordinary list cursor. The list independently loads its first visible page.
+  const directoryReturn = verification ? undefined
+    : ORDINARY_PAYROLL_CANDIDATE_PATH + '#candidate-' + reference;
   // This extra authorized probe is performed before the final ordinary read.
   const variable=allocationValueCandidateEnabled()?await allocationValueReader.readClaims(id.data):null;
   // Navigation-only probe: no monetary calculation or result disclosure. The
@@ -64,10 +68,10 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
       return withActionResult('verifyAttendanceV2ExternalPayroll',async()=>externalPayrollVerification.dispatch(externalPin,requestId,form));
     }
     return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} multirateHref={multirateHref} reference={reference}
-      verificationReturn={verificationReturn}
+      verificationReturn={verificationReturn} directoryReturn={directoryReturn}
       externalVerification={<ExternalPayrollVerification key={randomUUID()} view={external.view} reference={reference} submitAction={submitExternal}/>}/>;
   }
-  if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} multirateHref={multirateHref} reference={reference}/>;
+  if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} multirateHref={multirateHref} reference={reference} directoryReturn={directoryReturn}/>;
   const pin=verified.pin;
   const requestId=randomUUID();
   async function submitAction(form:FormData) {
@@ -75,7 +79,7 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
     return withActionResult('verifyAttendanceV2PayrollSource',async()=>payrollSourceVerification.dispatch(pin,requestId,form));
   }
   return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} multirateHref={multirateHref} reference={reference}
-    verificationReturn={verificationReturn}
+    verificationReturn={verificationReturn} directoryReturn={directoryReturn}
     verification={<PayrollVerification key={randomUUID()}
       view={verified.action} reference={reference} submitAction={submitAction}/>}/>;
 }
