@@ -1,0 +1,51 @@
+-- Disposable DB only. Reuse the canonical identity fixture from
+-- attendance_v2_month_close_subject. Supply a newly registered synthetic owner.
+create temp table fixture_keys as select i,gen_random_uuid() id from generate_series(1,500) i;
+update fixture_keys set id=:'office'::uuid where i=1;
+update fixture_keys set id=:'operator'::uuid where i=15;
+create function pg_temp.k(n int) returns uuid language sql stable as $$
+ select id from fixture_keys where i=n
+$$;
+create function pg_temp.today() returns date language sql stable as $$
+  select (now() at time zone 'Asia/Tokyo')::date
+$$;
+insert into auth.users(id,aud,role,created_at,updated_at)
+select pg_temp.k(i),'authenticated','authenticated',now(),now() from generate_series(11,15) i where i<>15;
+insert into public.organization_members(organization_id,user_id,role)
+select pg_temp.k(1),pg_temp.k(i),'member' from generate_series(11,15) i where i<>15;
+insert into public.staffs(id,organization_id,user_id,name) values
+  (pg_temp.k(35),pg_temp.k(1),pg_temp.k(15),'Synthetic original');
+insert into private.attendance_v2_office_controls(organization_id,mode) values(pg_temp.k(1),'formal');
+insert into private.attendance_v2_identity_people
+select pg_temp.k(i+10),now()-interval '120 days',now()-interval '100 days',pg_temp.k(11),pg_temp.k(180)
+from generate_series(11,15) i;
+insert into private.attendance_v2_identity_employers
+values(pg_temp.k(5),now()-interval '120 days',now()-interval '100 days',pg_temp.k(11),pg_temp.k(181));
+insert into private.attendance_v2_identity_staff
+select pg_temp.k(i+40),pg_temp.k(5),pg_temp.k(i+10),now()-interval '120 days',now()-interval '100 days',pg_temp.k(11),pg_temp.k(182)
+from generate_series(11,15) i;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+  actor_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select kind,pg_temp.k(id),pg_temp.k(5),pg_temp.k(staff),pg_temp.k(org),pg_temp.k(legacy),pg_temp.k(actor),pg_temp.k(contract),
+  'approved',pg_temp.today()-100,pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183)
+from (
+  select * from (values ('employer',5,null::int,null::int,null::int,null::int,null::int),('employment',75,55,null,null,null,null),
+    ('assignment',85,55,1,35,null,75)) r
+  union all
+  select k,j,i+40,null,null,a,null from generate_series(11,15) i
+    cross join lateral (values('staff',i+40,null),('account',i+60,i)) s(k,j,a)
+) x(kind,id,staff,org,legacy,actor,contract);
+insert into private.attendance_v2_self_read_grants(organization_id,actor_id,membership_id,staff_id)
+select pg_temp.k(1),pg_temp.k(15),id,pg_temp.k(35) from public.organization_members
+where organization_id=pg_temp.k(1) and user_id=pg_temp.k(15);
+
+-- One explicitly released decision, even if the same source is retried.
+select gen_random_uuid() as release_id,gen_random_uuid() as source_id \gset
+insert into private.attendance_v2_published_comparisons(decision_id,organization_id,actor_id,employer_id,
+ worker_id,assignment_version,mode_version,grant_version,purpose,source_version,effective_day,measures,expires_at)
+select :'release_id',c.organization_id,g.actor_id,a.employer_id,a.staff_id,a.version,c.state_version,g.grant_version,
+ :'purpose',:'source_id',pg_temp.today(),:'measures'::bigint[],now()+interval '10 minutes'
+from private.attendance_v2_office_controls c join private.attendance_v2_self_read_grants g using(organization_id)
+join private.attendance_v2_identity_revisions a on a.entity_id=pg_temp.k(85) cross join generate_series(1,2)
+where c.organization_id=pg_temp.k(1) on conflict do nothing;
+select :'release_id';
