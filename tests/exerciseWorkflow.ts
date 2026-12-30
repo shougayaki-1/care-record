@@ -5,7 +5,7 @@ import { fixture } from './ownPublication';
 
 export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   purpose: string, label: string, submit: string, expected: string,
-  scenario?: 'excess' | 'revoke') {
+  scenario?: 'excess' | 'revoke' | 'source') {
   const owner = generateUser();
   const reviewer = generateUser();
   await setupNewOrg(page, owner);
@@ -49,7 +49,11 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     if (scenario === 'excess') await expect(page.getByText('11時間0分0秒', { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/3か月平均\s+期間不足/)).toBeVisible();
   }
-  if (scenario === 'revoke') {
+  if (scenario === 'source') {
+    expect(fixture(owner.orgName, readFileSync('scripts/testing/attendance-v2-workflow-change.psql', 'utf8'))).toBe('1');
+    await other.reload();
+    await expect(other.getByRole('button', { name: '承認を取り消す' })).toHaveCount(0);
+  } else if (scenario === 'revoke') {
     fixture(owner.orgName, `insert into private.attendance_v2_workflow_revocations(ticket)
       select ticket from private.attendance_v2_workflow_cases where organization_id=:'office';`);
   } else {

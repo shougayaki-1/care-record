@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(32);
+select plan(34);
 
 create temporary table capture_test_ids as
 select pg_catalog.gen_random_uuid() org,pg_catalog.gen_random_uuid() employer,
@@ -329,7 +329,12 @@ select throws_ok($$update private.attendance_v2_actual_change_receipts set mode_
   where organization_id=(select org from capture_test_ids)$$,'55000','attendance privilege evidence is append-only','receipt update denied');
 select throws_ok($$delete from private.attendance_v2_actual_change_receipts where organization_id=(select org from capture_test_ids)$$,
   '55000','attendance privilege evidence is append-only','receipt delete denied');
-select throws_ok($$truncate private.attendance_v2_actual_change_receipts$$,'55000','attendance privilege evidence is append-only',
+select ok(not exists(select 1 from (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
+  where has_table_privilege(r.role_name,'private.attendance_v2_workflow_receipts',
+    'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')), 'workflow receipt links are private');
+select throws_ok($$truncate private.attendance_v2_actual_change_receipts$$,'0A000',
+  'cannot truncate a table referenced in a foreign key constraint','receipt parent protected by links');
+select throws_ok($$truncate private.attendance_v2_actual_change_receipts,private.attendance_v2_workflow_receipts$$,'55000','attendance privilege evidence is append-only',
   'receipt truncate denied');
 select is((select count(*) from public.audit_events),(select n from capture_baseline),
   'internal derived receipt adds no duplicate audit or business audit mutation');
