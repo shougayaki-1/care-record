@@ -324,3 +324,51 @@ describe('unconnected atomic candidate against the four-source V1 Action', () =>
       .toEqual({ status: 'held', reason: 'scope_unverified' });
   });
 });
+
+describe('T49 legacy statistics contract across the V2 process switch (#311)', () => {
+  it('preserves both CSV files byte for byte and the full T03 Server Action response', async () => {
+    vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
+    const premium = {
+      id: 'standard-overtime', name: '時間外', is_enabled: true, rate: 0.25, calc_method: 'additive',
+      builtin_type: 'overtime', night_start_hour: null, night_end_hour: null,
+      overtime_daily_threshold_hours: 8, overtime_weekly_threshold_hours: 40,
+      variable_working_hours_enabled: false, variable_overtime_period: null, variable_overtime_threshold_hours: null,
+    };
+    const reports = [9, 15].map((hour, i) => ({
+      id: 'report-' + i, start_at: '2026-12-14T' + String(hour).padStart(2, '0') + ':00:00+09:00',
+      end_at: '2026-12-14T' + (hour + 5) + ':00:00+09:00', status: 'approved', deleted_at: null,
+      segment_id: null, actual_service_type: null, actual_service_type_id: null, report_shifts: [],
+      client_id: 'client', clients: { id: 'client', name: '利用者A', organization_id: 'fixture-org' },
+      helper: { name: '職員A' }, report_actual_staffs: [{ staff: { name: '職員A' } }],
+      report_values: { _helpers: ['職員A'], service_time: 5, travel_time: 0 },
+    }));
+    mocks.dataFor.mockImplementation(table => table === 'reports' ? reports : table === 'labor_premium_types' ? [premium] : []);
+    const header = '\uFEFF氏名,予定時間(h),実績時間(h),サービス(h),移動(h),内勤(h),差異(h),承認待ち件数,差戻し件数';
+    const expected = [
+      header + ',時間外予定(h),時間外実績(h),時間外差異(h)\n"職員A",0.00,10.00,10.00,0.00,0.00,10.00,0,0,0.00,4.00,4.00',
+      header + '\n"利用者A",0.00,10.00,10.00,0.00,0.00,10.00,0,0',
+    ];
+    const results: string[] = [];
+    for (const enabled of ['false', 'true', 'false']) {
+      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', enabled);
+      const value = await load();
+      results.push(JSON.stringify(value));
+      expect(Object.keys(value).sort()).toEqual(['internalWorkRecords', 'premiumTypes', 'reports', 'shiftsWithLinks']);
+      const source = toStatisticsSource(value);
+      const display = aggregateStatisticsForDisplay({ ...source, targetMonth: '2026-12' });
+      const byStaff = display.byStaff;
+      expect(byStaff.overtimeReference?.totals.get(premium.id)).toEqual({
+        daily: { actual: 120, planned: 0 }, weekly: { actual: 0, planned: 0 },
+      });
+      expect(byStaff.data.premiumComparisonPerStaff['職員A'][premium.id].actual).toBe(240);
+      for (const [tab, data] of [[0, byStaff.data], [1, display.byClient.data]] as const) {
+        const csv = buildStatisticsCsv(data.rows, data.premiumComparisonPerStaff, source.premiumTypes, tab);
+        expect(Buffer.from(csv).equals(Buffer.from(expected[tab]))).toBe(true);
+      }
+    }
+    expect(new Set(results).size).toBe(1);
+    // Both the statistics action and its internal-work read check reports.
+    expect(mocks.assertPermission.mock.calls).toEqual(Array(6).fill(['fixture-org', 'reports']));
+    expect(mocks.from).toHaveBeenCalledTimes(12);
+  });
+});
