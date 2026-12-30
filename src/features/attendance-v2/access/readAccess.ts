@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   evaluateAttendanceAccess,
   isAttendanceReadCapability,
@@ -8,6 +9,14 @@ import {
   type AttendanceReadProjection,
   type ResolvedAttendanceAccess,
 } from './accessPolicy';
+
+const workerDay = z.strictObject({
+  organizationId: z.uuid(), employerId: z.uuid(), staffId: z.uuid(), date: z.iso.date(),
+});
+const grantVersion = z.number().int().positive();
+const workerReceipt = z.strictObject({
+  actorId: z.uuid(), scope: workerDay, grantVersion, resultVersion: grantVersion,
+});
 
 export type AttendanceReadSelection = Readonly<{
   // Internal, authenticated actor and exact read scope (tenant/office/subject or
@@ -22,7 +31,7 @@ export type AttendanceReadSelection = Readonly<{
 type ReadEvidence = Pick<
   ResolvedAttendanceAccess,
   'mode' | 'modeVersion' | 'resultVersion' | 'actor' | 'target'
-> & Readonly<{ selection: AttendanceReadSelection }>;
+> & Readonly<{ selection: AttendanceReadSelection; workerTotal?: unknown; grantVersion?: number }>;
 
 // This is an injected server-side dependency contract, not a DB or HTTP adapter.
 // Resolve mode and effective grants from a current, consistent read in the exact
@@ -69,7 +78,15 @@ export async function checkAttendanceReadAccess(
     const resolved = await resolveCurrentEvidence(selection);
     if (!resolved || !sameSelection(resolved.selection, selection)) return { status: 'unavailable' };
 
+    const individual = resolved.workerTotal !== undefined;
+    if (individual) {
+      const proof = workerReceipt.safeParse(resolved.workerTotal);
+      if (!proof.success || capability !== 'view-employer-total' || proof.data.actorId !== actorKey
+        || JSON.stringify(proof.data.scope) !== scopeKey || proof.data.grantVersion !== resolved.grantVersion
+        || proof.data.resultVersion !== resolved.resultVersion) return { status: 'unavailable' };
+    }
     const decision = evaluateAttendanceAccess({
+      exactWorkerTotal: individual,
       channel,
       capability,
       projection,

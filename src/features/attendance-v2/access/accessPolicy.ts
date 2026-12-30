@@ -60,6 +60,8 @@ export type ResolvedAttendanceAccess = Readonly<{
   }>;
   target: Target;
   // Mapping actors to self-approval / role-separation decisions is upstream.
+  // Private worker-day projection verified by readAccess, never population statistics.
+  exactWorkerTotal?: boolean;
   separationPermits?: boolean;
   selfApprovalPermits?: boolean;
   // Version and external-use evidence are independent of an export grant.
@@ -112,7 +114,11 @@ export function evaluateAttendanceAccess(request: ResolvedAttendanceAccess): Att
 
   if (capability === 'view-employer-total') {
     if (target.employerLinkVerified !== true || target.aggregateScopeGranted !== true) return deny('scope');
-    if (target.aggregateProjection !== 'minimum-totals' || !permitsAggregateDisclosure(target.disclosure, request.resultVersion)) return deny('projection');
+    if (target.aggregateProjection !== 'minimum-totals') return deny('projection');
+    if (request.exactWorkerTotal === true) {
+      if (channel !== 'web' || mode !== 'comparison' || projection !== 'comparison'
+        || stage?.phase !== 'admit' || target.disclosure !== undefined) return deny('projection');
+    } else if (!permitsAggregateDisclosure(target.disclosure, request.resultVersion)) return deny('projection');
   } else if (target.sameOffice !== true) {
     return deny('scope');
   }

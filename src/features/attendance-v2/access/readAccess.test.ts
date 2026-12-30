@@ -172,3 +172,22 @@ describe.each(['web', 'api', 'mcp'] as const)('A07/A08/A27 %s aggregate read', c
     ] as const) await expect(read({ ...proof, ...change })).resolves.toStrictEqual(unavailable);
   });
 });
+
+it('binds a worker-day total to the exact scoped Web comparison and refuses alternate channels or history', async () => {
+  const id = (n: number) => '15100000-0000-4000-8000-' + String(n).padStart(12, '0');
+  const scope = { organizationId: id(1), employerId: id(2), staffId: id(3), date: '2026-12-14' };
+  const request = { actorKey: id(9), scopeKey: JSON.stringify(scope), channel: 'web',
+    projection: 'comparison', capability: 'view-employer-total' } as const;
+  const workerTotal = { actorId: id(9), scope, grantVersion: 4, resultVersion: 12 };
+  const check = (selection: AttendanceReadSelection, proof: unknown) => checkAttendanceReadAccess(selection,
+    async () => evidence(selection, { mode: 'comparison', grantVersion: 4, workerTotal: proof,
+      target: { tenantMatches: true, sameOffice: false, isSelf: false, employerLinkVerified: true,
+        aggregateScopeGranted: true, aggregateProjection: 'minimum-totals' } }));
+  await expect(check(request, workerTotal)).resolves.toEqual({ status: 'policy-passes', projection: 'minimum-totals' });
+  for (const change of [{ channel: 'api' }, { channel: 'mcp' }, { projection: 'historical' },
+    { actorKey: id(7) }, { scopeKey: JSON.stringify({ ...scope, date: '2026-12-15' }) }] as const)
+    await expect(check({ ...request, ...change }, workerTotal)).resolves.toEqual(unavailable);
+  for (const proof of [null, undefined, { ...workerTotal, grantVersion: 3 }, { ...workerTotal, resultVersion: 15 },
+    { ...workerTotal, scope: { ...scope, staffId: id(10) } }, { ...workerTotal, filters: [] }])
+    await expect(check(request, proof)).resolves.toEqual(unavailable);
+});
