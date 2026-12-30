@@ -11,6 +11,7 @@ import { ordinaryPayrollCandidateReader } from './ordinaryPayrollCandidateReader
 import { externalPayrollVerificationHandler } from './externalPayrollVerificationWeb';
 import { readVerificationInbox } from './payrollVerificationInbox';
 import { payrollVerificationHandler } from './payrollVerificationWeb';
+import { formatCanonicalPayrollCsvPreview, exactPayrollCsvTime } from '../payroll-export/csvTemplatePreview';
 import { verificationCsv, type VerificationCard } from './payrollVerification';
 
 vi.mock('server-only', () => ({}));
@@ -928,5 +929,36 @@ describe('isolated ordinary recalculation #455', () => {
     s.job.sealVersion++;
     expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
     expect(s.finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('#301 independent time and amount precision at the month boundary',()=>{
+  it('retains two half-minutes through approval and rounds only the sum in yen',()=>{
+    const split=frame();
+    put(split,'2026-06-01',8,30);
+    put(split,'2026-06-02',9,30);
+    const same=frame();
+    put(same,'2026-06-01',8,60);
+    const policy={...money(),...ceiling,allowances:[],expenses:[]};
+    const view=calculateOrdinaryPayrollCandidate(split,policy);
+    expect(view).toEqual(calculateOrdinaryPayrollCandidate(same,policy));
+    expect(view).toMatchObject({status:'candidate',workedSeconds:60,proposedGross:amount('80','3'),finalGrossYen:27});
+    if(view.status!=='candidate')throw Error('missing calculation');
+    const output=(unit:string,decimalPlaces:number)=>formatCanonicalPayrollCsvPreview({
+      schemaVersion:1,templateId:'test-301',revision:'v1',format:'csv',encoding:'utf-8',
+      columns:[{source:'record_id',heading:'合成ID'},{source:'worked_time',heading:'実働',unit,decimalPlaces},
+        {source:'gross_yen',heading:'原額確認後の検証額'}],
+    },{id:'synthetic',workedSeconds:view.workedSeconds,grossYen:view.finalGrossYen});
+    expect(output('hours',9)).toMatchObject({status:'held',reason:'inexact_time'});
+    expect(output('minutes',0)).toMatchObject({status:'preview_only',cells:['synthetic','1','27']});
+    expect(output('seconds',0)).toMatchObject({status:'preview_only',cells:['synthetic','60','27']});
+    expect(calculateOrdinaryPayrollCandidate(split,policy)).toEqual(view);
+    expect(split.actualDays.slice(0,2).map(d=>d.workedSeconds)).toEqual([30,30]);
+  });
+  it('rejects unrepresentable or invalid export values without changing the calculation',()=>{
+    for(const n of [-1,1.5,NaN,Number.MAX_SAFE_INTEGER+1])expect(exactPayrollCsvTime(n,'minutes',2)).toBeNull();
+    for(const n of [-1,10,1.5,NaN])expect(exactPayrollCsvTime(60,'seconds',n)).toBeNull();
+    expect(exactPayrollCsvTime(30,'minutes',1)).toBe('0.5');
+    expect(exactPayrollCsvTime(30,'minutes',0)).toBeNull();
   });
 });

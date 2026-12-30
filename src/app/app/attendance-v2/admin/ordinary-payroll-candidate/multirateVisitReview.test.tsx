@@ -6,7 +6,7 @@ import theme from '@/theme';
 import Page from './[caseId]/multirate/page';
 
 const f = vi.hoisted(() => ({
-  workspace: vi.fn(), candidate: vi.fn(), list: vi.fn(), line: vi.fn(), rpc: vi.fn(), proof: vi.fn(),
+  month: vi.fn(), workspace: vi.fn(), candidate: vi.fn(), list: vi.fn(), line: vi.fn(), rpc: vi.fn(), proof: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw Error('not found'); } }));
 vi.mock('@/utils/supabase/auth', () => ({ createSessionClient: async () => ({ rpc: f.rpc }) }));
@@ -61,7 +61,7 @@ function candidate(lines: unknown[] = [visit(85)], total = 200) {
     candidate: { status: 'candidate', formalPayroll: false, overlapMode: 'manager-review', roundingMode: 'none',
       lines, exactGross: amount(total), exactExpenses: amount(0), finalYen: String(total) }, contractBaselines: [] };
 }
-const load = (query: { visit?: string | string[]; after?: string | string[] } = {}) =>
+const load = (query: { coverage?: string | string[]; visit?: string | string[]; after?: string | string[] } = {}) =>
   Page({ params: Promise.resolve({ caseId }), searchParams: Promise.resolve(query) });
 const render = (node: React.ReactNode) => renderToStaticMarkup(<ThemeProvider theme={theme}>{node}</ThemeProvider>);
 const selection = { visit: id(85) };
@@ -80,6 +80,7 @@ describe('multi-rate visit review through the server page and both readers, synt
     f.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
       if (args.p_organization_id !== actor.organizationId || args.p_close_case_id !== caseId) throw Error('wrong scope');
       switch (name) {
+        case 'read_attendance_v2_multirate_visit_basis': return { data: f.month(args) };
         case 'read_attendance_v2_multirate_candidate': return { data: f.candidate(args) };
         case 'list_attendance_v2_allocation_value_claims': return { data: f.list(args) };
         case 'read_attendance_v2_allocation_value_candidate': return { data: f.line(args) };
@@ -88,6 +89,58 @@ describe('multi-rate visit review through the server page and both readers, synt
     });
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+
+  function monthly() {
+    return { status: 'ready', formalPayroll: false, caseId, expiresAt, valuePin: hash(7000), comparisonPin: hash(7003),
+      closeVersion: 2, totals: { visits: 85, visitIncluded: amount(17000), otherIncluded: amount(230000),
+        included: amount(247000), excluded: amount(59150), expenses: amount(0) } };
+  }
+  function wholeMonth() {
+    f.list.mockReturnValue(page(1));
+    f.candidate.mockReturnValue(candidate([...Array.from({ length: 85 }, (_, i) => visit(i + 1)), ...additionalComponents()], 306150));
+    f.month.mockReturnValue(monthly());
+  }
+  it('only reconciles an entire month on request, without adding the 85 visits again', async () => {
+    wholeMonth();
+    expect(render(await load())).toContain('月全体の算入額を照合');
+    expect(f.month).not.toHaveBeenCalled();
+    const body = render(await load({ coverage: 'month' }));
+    expect(f.month).toHaveBeenCalledTimes(2);
+    for (const price of ['306,150', '17,000', '230,000', '247,000', '59,150']) expect(body).toContain(price);
+    expect(body).not.toContain('323,150');
+    expect(body).not.toContain(hash(7003));
+    expect(f.line).not.toHaveBeenCalled();
+  });
+  it('retains the independent gross but hides unproven monthly coverage and amount', async () => {
+    wholeMonth();
+    const x = monthly();
+    for (const next of [{ ...x, expiresAt: new Date(0).toISOString() }, { ...x, valuePin: hash(6000) },
+      { ...x, caseId: id(1) }, { ...x, closeVersion: 1 }, { ...x, formalPayroll: true }, { status: 'held' },
+      ...[{ visits: 84 }, { visitIncluded: amount(17100) }, { included: amount(246999) },
+        { expenses: amount(1) }, { excluded: amount(59149) }].map(patch => ({ ...x, totals: { ...x.totals, ...patch } }))]) {
+      f.month.mockReturnValue(next);
+      const body = render(await load({ coverage: 'month' }));
+      expect(body).toContain('月全体の照合を保留');
+      expect(body).not.toContain('247,000');
+      expect(body).toContain('306,150');
+    }
+  });
+  it('does not reuse a previous monthly comparison after the policy changes or permission expires', async () => {
+    wholeMonth();
+    f.month.mockReturnValueOnce(monthly()).mockReturnValueOnce({ ...monthly(), comparisonPin: hash(7004) });
+    expect(render(await load({ coverage: 'month' }))).not.toContain('247,000');
+    f.month.mockClear();
+    vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ALLOCATION_VALUE_CANDIDATE_ENABLED', 'false');
+    expect(render(await load({ coverage: 'month' }))).not.toContain('月全体');
+    expect(f.month).not.toHaveBeenCalled();
+  });
+  it('rejects an ambiguous page or detail scope for a whole month', async () => {
+    for (const q of [{ coverage: 'month', visit: id(1) }, { coverage: 'month', after: id(20) }, { coverage: ['month'] }]) {
+      await expect(load(q)).rejects.toThrow('not found');
+    }
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
 
   it('matches the 85th monthly visit in X10 without probing other pages or adding the individual value twice', async () => {
     // The RPC uses the full digest of the JSON-quoted receipt, independent

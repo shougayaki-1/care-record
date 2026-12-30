@@ -13,7 +13,8 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   const ticket = fixture(owner.orgName,
     readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8') +
     readFileSync('scripts/testing/request-' + issue + '.psql', 'utf8') + "\nselect :'ticket';",
-    ['-v', 'extra_seconds=' + (scenario === 'excess' ? 60 : 0), '-v', 'purpose=' + purpose, '-v', 'reviewer_org=' + reviewer.orgName]);
+    ['-v', 'extra_seconds=' + (scenario === 'excess' ? 60 : 0), '-v', 'purpose=' + purpose, '-v', 'reviewer_org=' + reviewer.orgName,
+      ...(issue === 301 && scenario === 'source' ? ['-v', 'settled=true'] : [])]);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
   const task = '/app/attendance-v2/workflow/' + ticket;
   const result = '/app/attendance-v2/me/' + purpose.replaceAll('_', '-') + '/' + ticket;
@@ -37,6 +38,14 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await page.locator('a[href="' + result + '"]').click();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
   if (issue === 301) {
+    const forecast = page.getByRole('region', { name: /控除前の見込み.*230,000円/ });
+    await expect(forecast.getByText(/実績\s+79時間0分\s+126,400円/)).toBeVisible();
+    await expect(forecast.getByText(/残りの予定\s+53時間30分\s+85,600円/)).toBeVisible();
+    await expect(forecast.getByText(/手当\s+18,000円/)).toBeVisible();
+    expect(await forecast.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await other.goto(result);
+    await expect(other.getByText(/230,000円|126,400円|306,150円/)).toHaveCount(0);
+    await other.goto(task);
     if (scenario === 'payroll-off') {
       for (const [label, id] of [['基本給','base'], ['資格手当','qualification'], ['訪問手当','visit'],
         ['時間外手当','overtime'], ['夜勤手当','night'], ['交通費','travel']]) {
@@ -51,6 +60,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
           values(:'office',gen_random_uuid(),:'enabled'::boolean);`, ['-v', 'enabled=' + enabled]);
         await page.goto(result);
         await expect(page.getByText(expected, { exact: true })).toHaveCount(0);
+        await expect(page.getByText(/230,000円|126,400円/)).toHaveCount(0);
         await page.goto(result + '/evidence');
         await expect(page.locator('#visit')).toHaveCount(0);
         await page.goto(home);
@@ -67,8 +77,17 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
       await page.getByRole('link', { name: '締め版と算定対象を確認' }).click();
     }
     await expect(page.getByText('締め第3版・単価第2版')).toBeVisible();
-    await expect(page.getByText(/訪問\s+85\s+200円/)).toBeVisible();
-    await expect(page.getByText(/夜勤\s+4\s+8000円/)).toBeVisible();
+    await expect(page.getByText('明細の公開状況　本人に公開中')).toBeVisible();
+    await expect(page.getByText(scenario === 'source' ? /支給の確認記録あり/ : /支給の照合状況\s+確認待ち/)).toBeVisible();
+    await expect(page.locator('#visit').getByText(/訪問\s+85\s+200円/)).toBeVisible();
+    await expect(page.locator('#night').getByText(/夜勤\s+4\s+8000円/)).toBeVisible();
+    await expect(page.getByText(/同じ時間帯では高い単価を採用。重複による除外 1件/)).toBeVisible();
+    await page.getByText('訪問の判定根拠　85件', { exact: true }).click();
+    await expect(page.getByText(/内部算定\s+候補 3件.*グループ\s+優先順位 3/)).toHaveCount(85);
+    await expect(page.getByText(/利用者・勤務区分・雇用区分・経験・所属・資格・役割・勤続・時間帯・曜日/).first()).toBeVisible();
+    await page.getByText('資格手当の判定根拠　1件', { exact: true }).click();
+    await expect(page.getByText('外部資料の確認額', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('authorized-client', { exact: false })).toHaveCount(0);
   }
   if (issue === 299) await expect(page.getByText(/繰越 2日/)).toBeVisible();
   if (issue === 300) {
@@ -91,7 +110,9 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await page.reload();
   if (issue === 301) {
     await expect(page.getByText('締め第3版・単価第2版')).toHaveCount(0);
+    await expect(page.getByText(/明細の公開状況|支給の照合状況/)).toHaveCount(0);
     await page.goto(result);
+    await expect(page.getByText(/230,000円|126,400円/)).toHaveCount(0);
   }
   await expect(page.getByText(expected, { exact: true })).toHaveCount(0);
   expect(fixture(owner.orgName, `select count(*) from private.attendance_v2_workflow_cases c

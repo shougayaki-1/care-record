@@ -121,3 +121,15 @@ describe('payroll candidate exact synthetic read-only presentation',()=>{
   expect(render(<OrdinaryPayrollCandidateList cases={[]}/>)).toContain('未算定を0円とはみなしません');
  });
 });
+
+it('keeps display, payroll and export precision independent for the same seconds',()=>{
+ const view={...base,status:'candidate' as const,sourceKind:'internal' as const,
+  reviewState:'no-shortfall-in-supported-scope' as const,proposedGross:amount('85557','5'),finalGrossYen:17112};
+ const html=render(<OrdinaryPayrollCandidateScreen view={view}/>);
+ for(const value of ['1時間1分1秒','3,661 秒','秒が残るため保留','小数2桁で表せないため保留',
+  '85,557 ÷ 5 円（原精度）','17,112 円','検証用CSVでは再度丸めません'])expect(html).toContain(value);
+ const divisible=render(<OrdinaryPayrollCandidateScreen view={{...view,workedSeconds:36000}}/>);
+ for(const value of ['36,000 秒','600 分','10.00 時間'])expect(divisible).toContain(value);
+ const held=render(<OrdinaryPayrollCandidateScreen view={{status:'held',reason:'actual',periodStart,periodEndExclusive}}/>);
+ expect(held).not.toContain('外部出力例');
+});

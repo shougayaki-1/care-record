@@ -4345,6 +4345,10 @@ export type Database = {
         Args: { p_offer_id: string; p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_multirate_visit_basis: {
+        Args: { p_close_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_nonwork_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
