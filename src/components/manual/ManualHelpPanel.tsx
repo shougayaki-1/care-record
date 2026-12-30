@@ -38,6 +38,11 @@ export interface ManualHelpPanelProps {
 
 type HelpLocation = { kind: 'list'; returnTo: string | null } | { kind: 'detail'; id: string; readingStep?: number; returnFromReading?: boolean };
 
+// Override the theme's single-line buttons only in help, never in the host view.
+const wrapHelpActions = {
+  '& .MuiButton-root': { maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+} as const;
+
 const wide = '@container manual-help (min-width: 64rem)';
 
 /** Optional, read-only help. The work area stays mounted across all help actions. */
@@ -58,7 +63,7 @@ export function ManualHelpPanel({ children, catalog, screenId }: ManualHelpPanel
 
   return (
     <Stack spacing={1} sx={{ minWidth: 0, height: '100%', containerType: 'inline-size', containerName: 'manual-help' }}>
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center" sx={wrapHelpActions}>
         <AppButton ref={launcherRef} variant="outlined" intent="secondary" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={open ? closePanel : () => setOpen(true)}>
           操作ガイド
         </AppButton>
@@ -163,6 +168,7 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
         else onClose();
       }}
       sx={{
+        ...wrapHelpActions,
         flexShrink: 0,
         width: '100%',
         maxWidth: '100%',
