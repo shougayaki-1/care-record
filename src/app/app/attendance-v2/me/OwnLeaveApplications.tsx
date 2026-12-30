@@ -37,6 +37,13 @@ function setFilter(key: Filter) {
   window.dispatchEvent(new Event(changeEvent));
 }
 
+export function OwnLeaveDashboardReturn({ month, ready }: { month: SelfAttendanceMonth; ready: boolean }) {
+  const filter = useLeaveFilter();
+  const anchor = ready && filter !== 'all' ? '#my-leave-title' : '';
+  return <AppButton variant="text" intent="secondary" href={`/app/attendance-v2/me?month=${month.month}${anchor}`}
+    sx={{ alignSelf: 'flex-start', minHeight: 44 }}>マイ勤怠へ戻る</AppButton>;
+}
+
 export function OwnLeaveNavigation({ month }: { month: SelfAttendanceMonth }) {
   const { previousMonth, nextMonth, label } = month;
   const hash = fragment(useLeaveFilter());
@@ -84,7 +91,7 @@ export function OwnLeaveApplications({ view }: { view: Extract<OwnLeaveView, { s
       {filterKeys.map(key => {
         const count = groups[key].length;
         if ((key === 'awaitingEffect' || key === 'overdue' || key === 'unset') && count === 0) return null;
-        return <AppButton key={key} type="button" intent="secondary" variant={active === key ? 'outlined' : 'text'}
+        return <AppButton key={key} id={key === 'all' ? undefined : `leave-${key}`} type="button" intent="secondary" variant={active === key ? 'outlined' : 'text'}
           disabled={!count} aria-pressed={active === key} onClick={() => setFilter(key)}
           sx={{ minHeight: 44, whiteSpace: 'normal' }}>
           {filters[key]} {count}件

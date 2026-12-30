@@ -62,3 +62,20 @@ it('shows neither history index nor links when the only visible day has a single
   expect(screen.queryByRole('navigation', { name: '最初の確定版から変更のある日' })).toBeNull();
   expect(screen.queryByRole('link', { name: /一覧に戻る/ })).toBeNull();
 });
+
+it('opens one requested day, exposes both recorded endpoint versions, then returns to that date in the month', async () => {
+  read.mockResolvedValueOnce({ month: '2027-01', dates: [
+    { day: '2027-01-01', original: null, latest: first },
+    { day: '2027-01-02', original: first, latest: { ...first, version: 37, plan: { kind: 'cancelled', intervals: [] } } },
+  ] });
+  render(await OwnConfirmedSchedulePage({ searchParams: Promise.resolve({ month: '2027-01', date: '2027-01-02' }) }));
+  expect(screen.queryByRole('heading', { name: '2027年1月1日' })).toBeNull();
+  expect(screen.getByRole('heading', { name: '2027年1月2日' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '最新の確定版（版 37・日本時間）' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '最初の確定版（版 10・日本時間）' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '同じ月の確定予定一覧へ戻る' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/me/confirmed-schedule?month=2027-01#schedule-2027-01-02');
+  expect(screen.queryByRole('link', { name: '変更日の一覧に戻る' })).toBeNull();
+  expect(screen.getByRole('link', { name: /この日の実働の内訳/ }).getAttribute('href'))
+    .toBe('/app/attendance-v2/me/actuals?month=2027-01&date=2027-01-02#verified-actuals-selected-title');
+});
