@@ -63,18 +63,17 @@ test('責任者が許可し、訂正時は再承認と再決裁まで非表示�
   try {
     await setupNewOrg(page, user);
     await setupNewOrg(other, reviewer);
-    const keys = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-multi-office.psql', 'utf8'), reviewer.orgName);
-    expect(keys).toMatch(/^[a-f0-9-]{36}\/[a-f0-9-]{36}$/);
-    const [ticket, task] = keys!.split('/');
-    const path = '/app/attendance-v2/admin/permissions/multi-office/' + task;
-    await page.goto(path);
-    await expect(page.getByText('決裁待ち', { exact: true })).toHaveCount(0);
+    const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-multi-office.psql', 'utf8'), reviewer.orgName);
+    expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
     await page.goto('/app/attendance-v2/admin/closing/approved-month/' + ticket);
     const heading = page.getByRole('heading', { name: '複数事業所の通算実働（参考）' });
     await expect(heading).toHaveCount(0);
+    await page.getByText('通算実働の閲覧を申請', { exact: true }).click();
+    await page.getByRole('button', { name: 'この日の閲覧を申請' }).click();
+    await expect(page.getByText(/申請を受け付けました/)).toBeVisible();
     await other.goto('/app/attendance-v2');
     const decision = other.getByRole('link', { name: /通算実働の閲覧決裁/ });
-    await expect(decision).toHaveAttribute('href', path);
+    await expect(decision).toHaveCount(1);
     await decision.click();
     const allow = other.getByRole('button', { name: 'この日の閲覧を許可' });
     const approved = other.getByText('閲覧を許可しました', { exact: true });

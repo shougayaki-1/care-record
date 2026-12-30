@@ -4713,6 +4713,10 @@ export type Database = {
         Args: { p_shift_id: string; p_staff_ids: string[] }
         Returns: undefined
       }
+      request_attendance_v2_multi_office: {
+        Args: { p_case: string; p_day: string; p_org: string }
+        Returns: boolean
+      }
       request_own_account_deletion:
         | { Args: { p_retention_basis: string }; Returns: undefined }
         | {
