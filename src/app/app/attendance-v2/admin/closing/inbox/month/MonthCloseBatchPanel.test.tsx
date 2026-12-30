@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActionResult } from '@/types/actionResult';
 import type { BatchReadback, BatchReceipt, MonthBatchView } from './monthCloseBatch';
@@ -86,7 +86,8 @@ describe('initial month close preview', () => {
     enter();
     expect(await screen.findByText(/結果不明の票があります/)).toBeTruthy();
     expect(screen.getAllByText(/今回の操作の結果は不明/)).toHaveLength(2);
-    expect(screen.getByText(/今回の締めを確認できたのは0件/)).toBe(document.activeElement);
+    const summary = screen.getByText(/今回の締めを確認できたのは0件/);
+    await waitFor(() => expect(document.activeElement).toBe(summary));
     expect(readbackAction).not.toHaveBeenCalled();
     fireEvent.click(check());
     expect(await screen.findByText(/確認票を順に読み直しています/)).toBeTruthy();

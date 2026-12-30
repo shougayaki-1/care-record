@@ -21,8 +21,8 @@ const content: Record<OwnMonthClosureState, { title: string; description: string
 
 const path = '/app/attendance-v2/me/month-closure';
 type AdjacentMonths = Pick<SelfAttendanceMonth, 'previousMonth' | 'nextMonth'>;
-export function OwnMonthClosureView({ month, label, state, adjacent }: {
-  month: string; label: string; state: OwnMonthClosureState; adjacent: AdjacentMonths;
+export function OwnMonthClosureView({ month, label, state, adjacent, canReturnToDashboard }: {
+  month: string; label: string; state: OwnMonthClosureState; adjacent: AdjacentMonths; canReturnToDashboard: boolean;
 }) {
   const message = content[state];
   const severity = state === 'current' ? 'success' : state === 'period-in-progress' || state === 'not-confirmed' ? 'info' : 'warning';
@@ -55,8 +55,8 @@ export function OwnMonthClosureView({ month, label, state, adjacent }: {
               同じ月の実働を開く
             </AppButton>
           </Stack>
-          <AppButton href={'/app/attendance-v2/me?month=' + month} variant="text" intent="secondary"
-            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>同じ月のマイ勤怠へ戻る</AppButton>
+          {canReturnToDashboard && <AppButton href={'/app/attendance-v2/me?month=' + month} variant="text" intent="secondary"
+            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>同じ月のマイ勤怠へ戻る</AppButton>}
           <ClosureHistoryExample key={month} />
         </Stack>
       </PageSection>

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { resolveSelfAttendanceMonth } from '../selfAttendanceMonth';
-import type { SelfVerifiedActualsPorts } from '../actuals/selfVerifiedActualsWeb';
+import { readSelfVerifiedAdjacentMonths, type SelfVerifiedActualsPorts } from '../actuals/selfVerifiedActualsWeb';
 
 const monthKey = z.string().length(7).regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).refine(value => value <= '9999-11');
 const onMonth = z.strictObject({ month: monthKey });
@@ -13,13 +13,14 @@ const closure = z.strictObject({ month: monthKey, state: z.enum([
 ]) });
 
 export type OwnMonthClosureState = z.infer<typeof closure>['state'];
+type Workspace = NonNullable<Awaited<ReturnType<SelfVerifiedActualsPorts['readWorkspace']>>>;
 export type OwnMonthClosurePorts = Pick<SelfVerifiedActualsPorts, 'permitted' | 'readWorkspace' | 'readAdmission'> & Readonly<{
+  readDashboardAccess: (workspace: Workspace, modeVersion: number) => Promise<'available' | 'unavailable' | 'scope-changed'>;
   readStatus: (request: Readonly<{
     p_organization_id: string; p_period_start: string; p_mode_version: number; p_grant_version: number;
   }>) => Promise<unknown>;
 }>;
 
-type Workspace = NonNullable<Awaited<ReturnType<OwnMonthClosurePorts['readWorkspace']>>>;
 const sameWorkspace = (before: Workspace, after: Workspace | null) => !!after
   && after.actorId === before.actorId && after.organizationId === before.organizationId && after.sessionId === before.sessionId;
 
@@ -47,6 +48,10 @@ export async function readOwnMonthClosure(query: unknown, now: Date, ports: OwnM
     }
 
     if (!ports.permitted()) return null;
+    const adjacent = await readSelfVerifiedAdjacentMonths(month, workspace.organizationId, initial.data.modeVersion, ports);
+    if (!ports.permitted()) return null;
+    const dashboard = await ports.readDashboardAccess(workspace, initial.data.modeVersion);
+    if (dashboard === 'scope-changed' || !ports.permitted()) return null;
     const latest = admission.safeParse(await ports.readAdmission(workspace.organizationId, month.period.startDate));
     if (!latest.success || latest.data.month !== month.month || latest.data.modeVersion !== initial.data.modeVersion
       || latest.data.grantVersion !== initial.data.grantVersion || !ports.permitted()
@@ -54,7 +59,7 @@ export async function readOwnMonthClosure(query: unknown, now: Date, ports: OwnM
 
     const result = closure.safeParse(input);
     const state: OwnMonthClosureState = result.success && month.month === result.data.month ? result.data.state : 'unavailable';
-    return { month, state };
+    return { month: { ...month, ...adjacent }, state, canReturnToDashboard: dashboard === 'available' };
   } catch {
     return null;
   }

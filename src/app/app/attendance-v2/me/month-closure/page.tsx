@@ -14,5 +14,7 @@ export default async function OwnMonthClosurePage(props: {
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const page = await readOwnMonthClosure(await props.searchParams, new Date(), ownMonthClosurePorts);
   if (!page || !isAttendanceV2RuntimePermitted()) notFound();
-  return <OwnMonthClosureView month={page.month.month} label={page.month.label} state={page.state} adjacent={{ previousMonth: page.month.previousMonth, nextMonth: page.month.nextMonth }} />;
+  return <OwnMonthClosureView month={page.month.month} label={page.month.label} state={page.state}
+    canReturnToDashboard={page.canReturnToDashboard}
+    adjacent={{ previousMonth: page.month.previousMonth, nextMonth: page.month.nextMonth }} />;
 }

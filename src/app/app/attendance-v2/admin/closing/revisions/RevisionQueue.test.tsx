@@ -62,3 +62,16 @@ it('retains a one-shot receipt across local filters and discards it on a fresh r
   expect(screen.queryByRole('link', { name: '月次集計・締めの確認へ' })).toBeNull();
   expect(screen.getByRole('button', { name: 'すべて（2件）' }).getAttribute('aria-pressed')).toBe('true');
 });
+
+it('routes a recovery to a new review, never directly to reseal preparation', async () => {
+  api.prepareResealQueue.mockResolvedValue({ cases: [
+    { caseId: a, operation: 'recover', workerLabel: '合成甲', officeLabel: '合成事業所' },
+    { caseId: b, operation: 'reclose', workerLabel: '合成乙', officeLabel: '合成事業所', pin },
+  ], nextCaseId: null });
+  render(await page());
+  click('変更の再確認（1件）');
+  expect(screen.getByRole('link', { name: '締め解除後の変更を再確認' }).getAttribute('href'))
+    .toBe('/app/attendance-v2/admin/closing/revisions/' + a + '?month=' + month + '&after=' + after);
+  expect(screen.queryByRole('button', { name: '締め直しの確認票を準備' })).toBeNull();
+  expect(api.requestAttendanceReseal).not.toHaveBeenCalled();
+});

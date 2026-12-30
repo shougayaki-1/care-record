@@ -30,6 +30,7 @@ const breakdown = z.discriminatedUnion('version', [
 ]);
 const previousAmounts = { workedSeconds: nonnegative, grossYen: nonnegative };
 const previousResult = z.union([
+  z.strictObject({ ...previousAmounts, adjacentDays: z.array(z.iso.date()).min(1).max(52) }),
   z.strictObject({ ...previousAmounts, changedDay: z.iso.date() }),
   z.strictObject({ ...previousAmounts, changedDays: z.array(z.iso.date()).min(2).max(31) }),
 ]);
@@ -58,7 +59,16 @@ export const verificationCard = z.strictObject({
     || card.outputSummary.sealVersion !== card.candidate.frame.sealVersion
     || card.outputSummary.overtimeSeconds !== card.amount.dailySeconds + card.amount.additionalWeeklySeconds)) return false;
   const { periodStart, periodEndExclusive } = card.candidate.frame;
-  if (card.previous) {
+  if (card.previous && 'adjacentDays' in card.previous) {
+    const { actualDays, window } = card.candidate.frame;
+    const days = card.previous.adjacentDays;
+    if (!days.every((day, i) => {
+      const start = Date.parse(day + 'T00:00:00+09:00') / 1000;
+      return (day < periodStart || day >= periodEndExclusive) && (i === 0 || day > days[i - 1])
+        && start >= window.startSecond && start + 86400 <= window.endSecond
+        && actualDays.some(d => d.workDate === day);
+    })) return false;
+  } else if (card.previous) {
     const days = 'changedDays' in card.previous ? card.previous.changedDays : [card.previous.changedDay];
     if (!days.every((day, i) => day >= periodStart && day < periodEndExclusive
       && day.startsWith(periodStart.slice(0, 7)) && (i === 0 || day > days[i - 1]))) return false;
@@ -66,7 +76,7 @@ export const verificationCard = z.strictObject({
   return Date.parse(card.deadline) <= Date.parse(card.candidate.expiresAt);
 });
 export type VerificationCard = z.infer<typeof verificationCard>;
-type CorrectionDates = { changedDay: string } | { changedDays: readonly string[] };
+type CorrectionDates = { changedDay: string } | { changedDays: readonly string[] } | { adjacentDays: readonly string[] };
 export type PayrollVerificationView = Readonly<Pick<VerificationCard,
   'stage' | 'progress' | 'kind' | 'canReauthenticateWithPassword' | 'outputSummary'> & {
   sealVersion: number;
@@ -119,7 +129,8 @@ export function verifiedCalculation(card: VerificationCard) {
     canReauthenticateWithPassword: card.canReauthenticateWithPassword,
     ...(card.outputSummary && { outputSummary: card.outputSummary }),
     correction: previous && {
-      ...('changedDays' in previous ? { changedDays: previous.changedDays } : { changedDay: previous.changedDay }),
+      ...('adjacentDays' in previous ? { adjacentDays: previous.adjacentDays }
+        : 'changedDays' in previous ? { changedDays: previous.changedDays } : { changedDay: previous.changedDay }),
       secondsDifference: view.workedSeconds - previous.workedSeconds,
       yenDifference: card.amount.grossYen - previous.grossYen,
     },

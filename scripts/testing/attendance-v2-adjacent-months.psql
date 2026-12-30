@@ -1,0 +1,106 @@
+-- #281 / #292. Two signed, non-payment adjustments for one synthetic worker.
+-- Use the March and April adjustment verification IDs, never an employee ID.
+-- Load all migrations at 91cba7fe322f4faf6dd14ae4d18684c0c340fb73 (#803),
+-- including #796 (20261230052900 through 20261230093401), before creating the
+-- synthetic March / April cases. The evidence-only branch lacks these helpers.
+\set ON_ERROR_STOP on
+\getenv isolated E2E_TEST_ENV
+begin read only;
+select set_config('qa.isolated', :'isolated', true) as isolated,
+       set_config('qa.march', :'march', true) as march,
+       set_config('qa.april', :'april', true) as april \gset
+do $qa$
+declare
+  sample date; target uuid; ids uuid[]; previous uuid; prior_value uuid; final_id uuid;
+  f private.attendance_v2_payroll_verifications%rowtype;
+  v private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  a private.attendance_v2_month_close_artifacts%rowtype;
+  first_seal private.attendance_v2_month_close_artifacts%rowtype;
+  opening private.attendance_v2_month_reopen_events%rowtype;
+  subject jsonb; worker_scope jsonb; snap jsonb; doc jsonb; prior_frame jsonb; changes jsonb;
+  march boolean; wage integer; seconds integer; weekly integer; prior_wage integer; prior_seconds integer;
+  seen jsonb; changed_source text; original_source text; checked_at timestamptz := clock_timestamp();
+begin
+  if current_setting('qa.isolated') is distinct from 'true' then raise exception 'isolated synthetic use only'; end if;
+  foreach sample in array array[date '2027-03-01',date '2027-04-01'] loop
+    march := sample=date '2027-03-01';
+    target := current_setting(case when march then 'qa.march' else 'qa.april' end)::uuid;
+    ids := private.attendance_v2_verification_ancestors(target);
+    if cardinality(ids) is distinct from 2 or ids[1] is distinct from target then
+      raise exception 'expected two issues per month';
+    end if;
+    previous := null; prior_value := null;
+    for i in reverse 2..1 loop
+      select * into strict f from private.attendance_v2_payroll_verifications where verification_id=ids[i];
+      select * into strict v from private.attendance_v2_payroll_ordinary_value_offers where offer_id=f.value_version;
+      select * into strict a from private.attendance_v2_month_close_artifacts m
+        where m.case_id=f.close_case_id and m.result_version=v.close_result_version
+          and (m.organization_id,m.employer_id,m.office_id,m.worker_id,m.period_start,m.period_end_exclusive)
+            =(f.organization_id,f.employer_id,f.office_id,f.staff_id,sample,(sample+interval '1 month')::date);
+      subject := jsonb_build_array(f.organization_id,f.employer_id,f.office_id,f.staff_id,v.contract_id,v.rate_version,v.rule_version);
+      if worker_scope is null then worker_scope := subject; end if;
+      select r.snapshot,d.event_id into strict snap,final_id
+        from private.attendance_v2_payroll_verification_events r
+        join private.attendance_v2_payroll_verification_events d using (verification_id)
+        where r.verification_id=f.verification_id and r.stage='review' and d.stage='finalize';
+      if worker_scope is distinct from subject or f.previous_id is distinct from (case when i=2 then null::uuid else ids[2] end)
+        or v.expected_previous is distinct from prior_value
+        or not exists (select 1 from private.attendance_v2_payroll_verification_events e
+          where e.verification_id=f.verification_id having count(*)=5 and count(distinct e.stage)=5 and count(distinct e.person_id)=5)
+        or private.attendance_v2_verification_history_step(f,v,snap,final_id,checked_at,true) is not true
+        -- Use the retained issuance and amount of the same month. Resolving
+        -- live adjacent evidence again would depend on today's active roles.
+        or (i=1 and (f.lineage->>'priorRecordId')::uuid is distinct from previous)
+        or (i=1 and (f.lineage->>'priorGrossYen')::int is distinct from prior_wage)
+        or (i=1 and (f.lineage->>'priorSeconds')::int is distinct from prior_seconds)
+        or private.attendance_v2_verification_archived_money(snap->'value') is distinct from snap->'money'
+        or snap#>'{value,basis,closed,days}' is distinct from a.days
+        or snap#>'{frame,sealVersion}' is distinct from to_jsonb(a.result_version)
+      then raise exception 'mismatched issue, input or assignment'; end if;
+      seconds := 3600*(case when march then case when i=2 then 23 else 24 end else 17 end);
+      weekly := case when not march and i=1 then 3600 else 0 end;
+      wage := (seconds*1600+weekly*400)/3600+1000;
+      if (snap->'amount' @> jsonb_build_object('workedSeconds',seconds,'dailySeconds',0,
+           'additionalWeeklySeconds',weekly,'nightSeconds',0,'grossYen',wage,'allowanceYen',1000)) is not true
+      then raise exception 'wrong month or duplicate hours'; end if;
+      select day into strict seen from jsonb_array_elements(snap#>'{frame,actualDays}') x(day)
+        where day->>'workDate'='2027-03-29';
+      if seen->>'sourcePin' is null then raise exception 'missing version for corrected day'; end if;
+      if march then
+        if i=2 then original_source := seen->>'sourcePin'; else changed_source := seen->>'sourcePin'; end if;
+      elsif original_source is not distinct from changed_source or seen->>'sourcePin' is distinct from
+         (case when i=2 then original_source else changed_source end)
+      then raise exception 'the same changed day must appear in both dependency windows'; end if;
+      doc := private.attendance_v2_verification_output(snap,final_id)->'document';
+      if i=2 then
+        if (doc @> jsonb_build_object('recordId',final_id,'workedSeconds',seconds,'overtimeSeconds',0,'grossYen',wage)) is not true
+        then raise exception 'wrong first document'; end if;
+        first_seal := a; prior_seconds := seconds; prior_wage := wage; previous := final_id;
+        prior_frame := snap->'frame'; prior_value := v.offer_id;
+      else
+        if (doc @> jsonb_build_object('documentKind','ordinary-adjustment-nonpayment-v1',
+           'priorRecordId',previous,'revisedRecordId',final_id,'workedSecondsDifference',seconds-prior_seconds,
+           'grossYenDifference',wage-prior_wage)) is not true
+           or doc ?| array['recordId','workedSeconds','grossYen']
+        then raise exception 'wrong signed adjustment or reference month'; end if;
+        if march then
+          select e.* into strict opening from private.attendance_v2_month_reopen_events e
+            join private.attendance_v2_month_reseal_links l on l.reopen_reference=e.reference_id
+            where e.prior_result_version=first_seal.result_version and l.result_version=a.result_version;
+          changes := private.attendance_v2_reseal_changes(first_seal.days,a.days);
+          if jsonb_array_length(changes) is distinct from 1
+            or private.attendance_v2_reseal_changes_match(changes,opening) is not true
+            or f.lineage->>'changedDay' is distinct from '2027-03-29'
+          then raise exception 'missing March reseal'; end if;
+        elsif first_seal is distinct from a or f.lineage->'adjacentDays' is distinct from '["2027-03-29"]'::jsonb
+          or private.attendance_v2_adjacent_changes(prior_frame,snap->'frame') is distinct from
+             jsonb_build_object('adjacentDays',f.lineage->'adjacentDays','adjacentPin',f.lineage->'adjacentPin')
+        then raise exception 'April changed outside the adjacent week'; end if;
+        raise notice 'Month %, seal % to %, signed change % seconds, % yen',sample,first_seal.result_version,
+          a.result_version,seconds-prior_seconds,wage-prior_wage;
+      end if;
+    end loop;
+  end loop;
+end
+$qa$;
+rollback;

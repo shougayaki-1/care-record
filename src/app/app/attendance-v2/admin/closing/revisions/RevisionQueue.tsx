@@ -4,8 +4,8 @@ import { useState, type ReactNode } from 'react';
 import { AppButton, AppTextField } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 
-type Operation = 'reopen' | 'reclose';
-const labels = { all: 'すべて', reopen: '締め解除', reclose: '締め直し' };
+type Operation = 'reopen' | 'recover' | 'reclose';
+const labels = { all: 'すべて', reopen: '締め解除', recover: '変更の再確認', reclose: '締め直し' };
 
 export function RevisionQueue({ selected, latest, items, children }: Readonly<{
   selected: string;
@@ -15,8 +15,9 @@ export function RevisionQueue({ selected, latest, items, children }: Readonly<{
 }>) {
   const [month, setMonth] = useState(selected);
   const [filter, setFilter] = useState<Operation | 'all'>('all');
-  const reopen = items.filter(item => item.operation === 'reopen').length;
-  const counts = { all: items.length, reopen, reclose: items.length - reopen };
+  const counts = { all: items.length, reopen: 0, recover: 0, reclose: 0 };
+  for (const item of items) counts[item.operation]++;
+  const filters = (['all', 'reopen', 'recover', 'reclose'] as const).filter(key => counts[key] > 0);
   return <>
     <Stack component="form" action="/app/attendance-v2/admin/closing/revisions" method="get"
       direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -34,9 +35,9 @@ export function RevisionQueue({ selected, latest, items, children }: Readonly<{
       <Stack spacing={2}>
         {items.length > 0 && <>
           <Typography component="h2" variant="subtitle1">{selected} の担当案件（このページの読込時点）</Typography>
-          {reopen > 0 && counts.reclose > 0 && <Stack role="group" aria-label="このページの操作種別"
+          {filters.length > 2 && <Stack role="group" aria-label="このページの操作種別"
             direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-            {(['all', 'reopen', 'reclose'] as const).map(key =>
+            {filters.map(key =>
               <AppButton key={key} type="button" variant={filter === key ? 'contained' : 'outlined'}
                 aria-pressed={filter === key} onClick={() => setFilter(key)} sx={{ minHeight: 44 }}>
                 {labels[key]}（{counts[key]}件）
