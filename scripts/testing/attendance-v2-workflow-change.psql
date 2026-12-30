@@ -1,0 +1,26 @@
+create temp table fixture_change as select ticket from private.attendance_v2_workflow_cases where organization_id=:'office';
+-- The original visit ledger emits a #455 receipt. A subsequent revision
+-- must neither re-publish the stale result nor compensate twice.
+do $$
+declare c private.attendance_v2_workflow_cases%rowtype; last_id uuid; j int; oid uuid:=gen_random_uuid();
+begin
+ select * into strict c from private.attendance_v2_workflow_cases where ticket=(select ticket from fixture_change);
+ for j in 1..2 loop
+   insert into private.attendance_v2_visit_duty_declarations(request_id,organization_id,employer_id,office_id,
+     worker_id,subject_person_id,actor_id,work_date,mode_version,assignment_version,employment_version,
+     binding_version,view_grant_version,submit_grant_version,evidence_pins,source_pin,source_observed,
+     previous_id,duty_kind,intervals,complete,revision_reason,recorded_at)
+   values(gen_random_uuid(),c.organization_id,c.employer_id,oid,c.worker_id,(c.actor_proof->>'personId')::uuid,
+     c.actor_id,c.effective_day,c.mode_version,c.assignment_version,1,1,2,3,'{}',repeat('a',64),true,
+     last_id,'work','[{"start":32400,"end":36000}]',true,case when j=1 then 'initial' else 'correction' end,clock_timestamp())
+   returning declaration_id into last_id;
+ end loop;
+end$$;
+select count(*) from private.attendance_v2_reassessment r join fixture_change f using(ticket) where source_kind='visit';
+do $$
+begin
+ if (select count(*) from private.attendance_v2_workflow_receipts w join fixture_change f using(ticket)
+     join private.attendance_v2_actual_change_receipts a using(source_kind,source_key)
+     where a.source_kind='visit-declaration')<>2
+   then raise exception 'missing native change receipt'; end if;
+end$$;
