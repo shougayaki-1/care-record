@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   Box,
   Chip,
@@ -32,6 +32,11 @@ import PersonIcon from '@mui/icons-material/Person';
 import SecurityIcon from '@mui/icons-material/Security';
 import SettingsIcon from '@mui/icons-material/Settings';
 import WorkHistoryIcon from '@mui/icons-material/WorkHistory';
+import { AppButton } from '@/components/ui';
+import { ManualHelpPanel } from '@/components/manual/ManualHelpPanel';
+import { publicManualHelpCatalog } from '@/components/manual/manualHelpPublicCatalog';
+import { ManualGuidePortal } from '@/components/manual/ManualGuidePortal';
+import { manualHelpExampleHash } from '@/components/manual/ManualHelpPanelExample';
 import { ManualDemo } from '@/components/manual/ManualDemos';
 import { ManualCallout, ManualDefinitionList, ManualSection, ManualStep } from '@/components/manual/ManualPrimitives';
 import FormSettingsManual from '@/components/manual/FormSettingsManual';
@@ -70,6 +75,12 @@ type ManualItem = {
   icon: React.ReactNode;
 };
 
+// Only explicitly listed public, ordinary reading pages opt into contextual help.
+const ordinaryArticleContexts: Partial<Record<ManualId, string>> = {
+  common: 'layout.navigation',
+  glossary: 'manual.index',
+};
+
 const manualItems: ManualItem[] = [
   { id: 'proposal', title: '提案書サマリー', subtitle: '導入価値・対象者・業務全体像', audience: '全員', icon: <MenuBookIcon /> },
   { id: 'start', title: '利用開始・ログイン', subtitle: '招待承諾、参加、事業所切替', audience: '全員', icon: <LoginIcon /> },
@@ -92,9 +103,19 @@ const manualItems: ManualItem[] = [
   { id: 'glossary', title: '用語集', subtitle: 'CareRecord の主要用語', audience: '全員', icon: <ListAltIcon /> },
 ];
 
+function subscribeToManualHash(notify: () => void) {
+  window.addEventListener('hashchange', notify);
+  return () => window.removeEventListener('hashchange', notify);
+}
+
 export default function ManualPortalPage() {
-  const [activeManual, setActiveManual] = useState<ManualId>('proposal');
-  const activeItem = useMemo(() => manualItems.find((item) => item.id === activeManual) ?? manualItems[0], [activeManual]);
+  const hash = useSyncExternalStore(subscribeToManualHash, () => window.location.hash, () => '');
+  const activeItem = manualItems.find(item => hash === `#article-${item.id}`);
+  const articleContext = activeItem && ordinaryArticleContexts[activeItem.id];
+  const articleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (activeItem) articleRef.current?.focus();
+  }, [activeItem]);
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100%', bgcolor: 'background.default' }}>
@@ -106,7 +127,7 @@ export default function ManualPortalPage() {
           borderRight: 1,
           borderColor: 'divider',
           bgcolor: 'background.paper',
-          display: { xs: 'none', md: 'flex' },
+          display: hash === manualHelpExampleHash ? 'none' : { xs: 'none', md: 'flex' },
           flexDirection: 'column',
           maxHeight: 'calc(100vh - 64px)',
           position: 'sticky',
@@ -122,14 +143,18 @@ export default function ManualPortalPage() {
             </Box>
           </Stack>
         </Box>
-        <List sx={{ overflowY: 'auto', py: 1 }}>
+        <AppButton href="#" intent="secondary" variant="text" sx={{ mx: 1, my: 0.75 }}>
+          操作ガイドに戻る
+        </AppButton>
+        <List component="div" sx={{ overflowY: 'auto', py: 1 }} aria-label="既存資料の目次">
           {manualItems.map((item) => {
-            const selected = item.id === activeManual;
+            const selected = item.id === activeItem?.id;
             return (
               <ListItemButton
                 key={item.id}
                 selected={selected}
-                onClick={() => setActiveManual(item.id)}
+                aria-current={selected ? "page" : undefined}
+                component="a" href={`#article-${item.id}`}
                 sx={{ mx: 1, my: 0.25, borderRadius: 1, alignItems: 'flex-start' }}
               >
                 <ListItemIcon sx={{ minWidth: 36, color: selected ? 'primary.main' : 'text.secondary', pt: 0.25 }}>
@@ -147,45 +172,55 @@ export default function ManualPortalPage() {
         </List>
       </Box>
 
-      <Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, md: 4 }, maxWidth: 1280, mx: 'auto' }}>
+      <Box sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, md: 4 }, maxWidth: 1280, mx: 'auto' }}>
         <Stack spacing={2.5}>
-          <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
-              <Box>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-                  <Box sx={{ color: 'primary.main', display: 'flex' }}>{activeItem.icon}</Box>
-                  <Chip label={activeItem.audience} size="small" color="primary" variant="outlined" />
-                </Stack>
-                <Typography component="h1" variant="h4" fontWeight={900}>
-                  {activeItem.title}
-                </Typography>
-                <Typography color="text.secondary" sx={{ mt: 1 }}>
-                  {activeItem.subtitle}
-                </Typography>
-              </Box>
-            </Stack>
-          </Paper>
-
+          <ManualGuidePortal hash={hash} hidden={Boolean(activeItem)} />
           <Box sx={{ display: { xs: 'block', md: 'none' } }}>
             <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1 }}>
-              <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ px: 1 }}>カテゴリ</Typography>
+              <AppButton href="#" intent="secondary" variant="text">操作ガイドに戻る</AppButton>
+              <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ px: 1 }}>既存資料の目次</Typography>
               <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', py: 1 }}>
                 {manualItems.map((item) => (
                   <Chip
                     key={item.id}
                     label={item.title}
-                    color={item.id === activeManual ? 'primary' : 'default'}
-                    variant={item.id === activeManual ? 'filled' : 'outlined'}
-                    onClick={() => setActiveManual(item.id)}
+                    color={item.id === activeItem?.id ? 'primary' : 'default'}
+                    variant={item.id === activeItem?.id ? 'filled' : 'outlined'}
+                    component="a" href={`#article-${item.id}`} clickable
                   />
                 ))}
               </Stack>
             </Paper>
           </Box>
 
-          <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
-            <ManualContent id={activeManual} />
-          </Paper>
+          {activeItem && (
+            <>
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
+                  <Box>
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                      <Box sx={{ color: 'primary.main', display: 'flex' }}>{activeItem.icon}</Box>
+                      <Chip label={activeItem.audience} size="small" color="primary" variant="outlined" />
+                    </Stack>
+                    <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h4" fontWeight={900}>
+                      {activeItem.title}
+                    </Typography>
+                    <Typography color="text.secondary" sx={{ mt: 1 }}>
+                      {activeItem.subtitle}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Paper>
+
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
+                {articleContext ? (
+                  <ManualHelpPanel key={activeItem.id} catalog={publicManualHelpCatalog} screenId={articleContext}>
+                    <ManualContent id={activeItem.id} />
+                  </ManualHelpPanel>
+                ) : <ManualContent id={activeItem.id} />}
+              </Paper>
+            </>
+          )}
         </Stack>
       </Box>
     </Box>
