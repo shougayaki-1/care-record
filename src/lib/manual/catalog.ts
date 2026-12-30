@@ -1,4 +1,5 @@
 import { historyDayDrill, readOnlyDrills } from './readOnlyDrills';
+import { normalizeManualQuery } from './searchText';
 import { ordinaryHelpGuides } from './ordinaryHelp';
 
 /** Public, static guide data only. No user state or business record belongs here. */
@@ -115,11 +116,7 @@ export const deferredGuideIds = [
   'record', 'draft', 'office', 'approve', 'remand', 'pdf',
 ] as const;
 
-export function normalizeManualQuery(value: string): string {
-  return value.normalize('NFKC').toLowerCase()
-    .replace(/[ァ-ヶ]/g, character => String.fromCharCode(character.charCodeAt(0) - 0x60))
-    .replace(/\s+/g, '');
-}
+export { normalizeManualQuery } from './searchText';
 export function getGuide(id: string): Guide | undefined {
   return guides.find(guide => guide.id === id);
 }
@@ -128,33 +125,46 @@ export function manualHref(id: string, stepId = 1): string {
   return guide?.steps.some(step => step.id === stepId) ? `/manual#${id}/${stepId}` : '/manual';
 }
 export type ManualHit = { guide: Guide; stepId: number; excerpt: string; score: number };
+// Build this index from public editorial text once. It contains no user queries or business records.
+const searchIndex = guides.map((guide, position) => {
+  const titles = [guide.title, ...guide.keywords].map(normalizeManualQuery);
+  const descriptions = [guide.summary, ...guide.faq.flatMap(f => [f.question, f.answer])].map(normalizeManualQuery);
+  const steps = guide.steps.map(step => ({
+    step, name: normalizeManualQuery(step.title), aliases: step.keywords.map(normalizeManualQuery),
+    description: normalizeManualQuery(step.description),
+  }));
+  return { guide, position, titles, descriptions, steps };
+});
+
 export function searchManual(query: string, context?: { screenId?: string }): ManualHit[] {
   const normalized = normalizeManualQuery(query);
-  const exact = (str: string) => normalizeManualQuery(str) === normalized;
-  const contains = (str: string) => normalizeManualQuery(str).includes(normalized);
-  return guides.flatMap((guide): ManualHit[] => {
+  const terms = query.trim().split(/\s+/u).map(normalizeManualQuery).filter(Boolean);
+  const includes = (text: string) => text.includes(normalized);
+  const containsAll = (fields: readonly string[]) => terms.every(term => fields.some(field => field.includes(term)));
+
+  return searchIndex.flatMap(({ guide, position, titles, descriptions, steps }) => {
     let score = 0;
-    let stepId = 1;
-    if (!normalized) {
-      score = guide.screenIds.includes(context?.screenId ?? '') ? 2 : 1;
-    } else {
-      if ([guide.title, ...guide.keywords].some(exact)) score = 100;
-      for (const step of guide.steps) {
-        const stepScore = exact(step.title) ? 90 : step.keywords.some(exact) ? 85 : [step.title, ...step.keywords].some(contains) ? 65 : contains(step.description) ? 20 : 0;
-        if (stepScore > score) {
-          score = stepScore;
-          stepId = step.id;
-        }
+    let matched = steps[0];
+    if (!normalized) score = guide.screenIds.includes(context?.screenId ?? '') ? 2 : 1;
+    else {
+      if (titles.includes(normalized)) score = 100;
+      for (const step of steps) {
+        const match = step.name === normalized ? 90 : step.aliases.includes(normalized) ? 85
+          : includes(step.name) || step.aliases.some(includes) ? 65 : includes(step.description) ? 20 : 0;
+        if (match > score) { score = match; matched = step; }
       }
-      if ([guide.title, ...guide.keywords].some(contains)) {
-        if (score < 60) { score = 60; stepId = 1; }
-      } else if ([guide.summary, ...guide.faq.flatMap(f => [f.question, f.answer])].some(contains) && score < 10) {
-        score = 10;
+      if (score < 60 && titles.some(includes)) { score = 60; matched = steps[0]; }
+      if (score < 10 && descriptions.some(includes)) score = 10;
+      // A human may type e.g. 「先月 終了日」. Never rank an AND match above a phrase match.
+      if (!score && terms.length > 1) {
+        const specific = steps.find(step => containsAll([...titles, step.name, ...step.aliases, step.description])
+          && terms.some(term => [step.name, ...step.aliases].some(field => field.includes(term))));
+        if (specific) { score = 5; matched = specific; }
+        else if (containsAll([...titles, ...descriptions, ...steps.flatMap(step => [step.name, ...step.aliases, step.description])])) score = 3;
       }
     }
-    if (!score) return [];
-    return [{ guide, stepId, score, excerpt: guide.steps.find(step => step.id === stepId)?.description ?? guide.summary }];
-  }).sort((left, right) => right.score - left.score || guides.indexOf(left.guide) - guides.indexOf(right.guide));
+    return score ? [{ guide, stepId: matched.step.id, excerpt: matched.step.description, score, position }] : [];
+  }).sort((a, b) => b.score - a.score || a.position - b.position).map(({ guide, stepId, excerpt, score }) => ({ guide, stepId, excerpt, score }));
 }
 export function resolveManualHash(hash: string): { guide: Guide; stepId: number } | undefined {
   const match = /^#([a-z][a-z0-9-]*)(?:\/([1-9][0-9]*))?$/.exec(hash);

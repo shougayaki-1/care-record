@@ -1,11 +1,13 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type CompositionEvent } from 'react';
-import { AppButton, AppTextField } from '@/components/ui';
+import { useLayoutEffect, useRef, useState, type CompositionEvent, type MouseEvent } from 'react';
+import { AppButton } from '@/components/ui/AppButton';
+import { AppTextField } from '@/components/ui/Fields';
 import { Box, Divider, List, ListItemButton, ListItemText, Paper, Stack, Typography } from '@/components/ui/mui';
 import { ManualHelpPanel } from './ManualHelpPanel';
 import { publicManualHelpCatalog } from './manualHelpPublicCatalog';
 import { ReadOnlyPractice } from './ReadOnlyPractice';
+import { articleHash, articleIndexHash, searchManualArticles } from '@/lib/manual/articles';
 import { ManualGuideFilters } from './ManualGuideFilters';
 import { filterManualHits, noGuideFacets } from '@/lib/manual/catalogFacets';
 import { getReadOnlyDrillStep } from '@/lib/manual/readOnlyDrills';
@@ -33,6 +35,8 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
   const position = useRef<{ top: number; width: number; height: number } | null>(null);
   const visitedGuide = useRef(false);
   const viewedExample = useRef(false);
+  const indexLauncherRef = useRef<HTMLElement>(null);
+  const viewedIndex = useRef(false);
   const exampleLauncher = useRef<HTMLElement>(null);
   const showExample = !hidden && hash === manualHelpExampleHash;
   const detail = hidden ? undefined : resolveManualHash(hash);
@@ -40,12 +44,31 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
   const detailStep = detail?.stepId;
   const [facets, setFacets] = useState(noGuideFacets);
   const results = filterManualHits(searchManual(query), facets);
+  // The category filter is expressly for guides. Don't show articles that ignore it.
+  const articleHits = facets.category ? [] : searchManualArticles(query, facets.audience);
+  function rememberResult(event: MouseEvent<HTMLAnchorElement>, key: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const hit = event.currentTarget;
+    const pane = hit.closest<HTMLElement>('[data-manual-scroll]');
+    position.current = pane ? {
+      top: hit.getBoundingClientRect().top, width: pane.clientWidth, height: pane.clientHeight,
+    } : null;
+    setLastHit(key);
+  }
   const hasFacets = Boolean(facets.audience || facets.category);
   const hasQuery = Boolean(normalizeManualQuery(query));
 
   useLayoutEffect(() => {
     if (hidden || detailId || showExample) composingRef.current = false;
-    if (hidden) return;
+    if (hidden) {
+      // An article is rendered by the outer page. Only restore a row if this search opened it.
+      if (hash === articleIndexHash) viewedIndex.current = true;
+      if (lastHit && hash === lastHit) {
+        visitedGuide.current = true;
+        viewedIndex.current = false;
+      }
+      return;
+    }
     if (showExample) {
       viewedExample.current = true;
       return;
@@ -54,6 +77,10 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
       viewedExample.current = false;
       visitedGuide.current = true;
       headingRef.current?.focus();
+    } else if (viewedIndex.current) {
+      viewedIndex.current = false;
+      visitedGuide.current = false;
+      indexLauncherRef.current?.focus();
     } else if (viewedExample.current) {
       viewedExample.current = false;
       exampleLauncher.current?.focus();
@@ -70,12 +97,12 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
         (hit ?? headingRef.current)?.focus();
       }
     }
-  }, [hidden, detailId, detailStep, showExample]);
+  }, [hidden, detailId, detailStep, showExample, hash, lastHit]);
 
   if (showExample) return <ManualHelpPanelExample />;
 
-  // Only the two public history lessons opt in. No application route or record is inspected.
-  const readingContext = detail?.guide.screenIds.find(id => id === 'history.list' || id === 'internal-work.history');
+  // Register only ordinary public reading contexts, not a real record or a feature switch.
+  const readingContext = detail?.guide.screenIds.find(id => publicReadingScreens.has(id));
   const lesson = detail && (
     <GuideDetail key={detail.guide.id} guide={detail.guide} stepId={detail.stepId} headingRef={headingRef} />
   );
@@ -134,7 +161,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
                 {hasQuery || hasFacets ? '検索結果' : 'よく使う手順'}
               </Typography>
               {(hasQuery || hasFacets) && (
-                <Typography role="status" color="text.secondary" variant="body2">{results.length}件</Typography>
+                <Typography role="status" color="text.secondary" variant="body2">{articleHits.length ? `手順 ${results.length}件・資料 ${articleHits.length}件` : `${results.length}件`}</Typography>
               )}
               {results.length ? (
                 <List disablePadding component="div">
@@ -144,15 +171,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
                       component="a"
                       href={hashHref(guide.id, stepId)}
                       ref={lastHit === guide.id ? returnRef : undefined}
-                      onClick={event => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        const hit = event.currentTarget;
-                        const pane = hit.closest<HTMLElement>('[data-manual-scroll]');
-                        position.current = pane ? {
-                          top: hit.getBoundingClientRect().top, width: pane.clientWidth, height: pane.clientHeight,
-                        } : null;
-                        setLastHit(guide.id);
-                      }}
+                      onClick={event => rememberResult(event, guide.id)}
                       sx={{ px: 1, py: 1, overflowWrap: 'anywhere' }}
                     >
                       <ListItemText
@@ -162,6 +181,8 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
                     </ListItemButton>
                   ))}
                 </List>
+              ) : articleHits.length ? (
+                <Typography color="text.secondary" sx={{ mt: 1 }}>該当する練習手順はありません。関連する資料を読めます。</Typography>
               ) : (
                 <Stack spacing={1} sx={{ alignItems: 'flex-start', mt: 1 }}>
                   <Typography color="text.secondary">手順が見つかりません。「先月」「シフト」のような短い言葉で探すか、資料の目次をご覧ください。</Typography>
@@ -175,14 +196,32 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
                   {hasFacets && <AppButton variant="outlined" intent="secondary" onClick={() => { setFacets(noGuideFacets); searchRef.current?.focus(); }}>対象者・分類を外して探す</AppButton>}
                 </Stack>
               )}
+              {articleHits.length > 0 && (
+                <Box component="section" aria-label="関連する資料" sx={{ mt: 2 }}>
+                  <Typography component="h3" variant="subtitle1" fontWeight={700}>関連する資料</Typography>
+                  <List component="ul" disablePadding>
+                    {articleHits.map(article => {
+                      const href = articleHash(article.id);
+                      return (
+                        <Box component="li" key={article.id}>
+                          <ListItemButton component="a" href={href} ref={lastHit === href ? returnRef : undefined}
+                            onClick={event => rememberResult(event, href)} sx={{ minHeight: 44, overflowWrap: 'anywhere' }}>
+                            <ListItemText primary={article.title} secondary={article.subtitle} />
+                          </ListItemButton>
+                        </Box>
+                      );
+                    })}
+                  </List>
+                </Box>
+              )}
             </Box>
           </Box>
           <Divider />
           <Typography color="text.secondary" variant="body2">
             全{guides.length}本のガイドのうち、{practiceGuideCount}本は架空の画面で練習できます。実際の勤怠機能の利用可否を示すものではありません。その他の業務は資料の目次から確認できます。
           </Typography>
-          <AppButton href="#article-proposal" variant="outlined" intent="secondary" sx={{ alignSelf: 'flex-start' }}>
-            既存資料の目次を開く
+          <AppButton href={articleIndexHash} ref={node => { indexLauncherRef.current = node; }} variant="outlined" intent="secondary" sx={{ alignSelf: 'flex-start' }}>
+            資料の目次を開く
           </AppButton>
         </Stack>
       ) : (
@@ -286,6 +325,8 @@ function GuideDetail({ guide, stepId, headingRef }: {
     </Stack>
   );
 }
+
+const publicReadingScreens = new Set(['history.list', 'internal-work.history', 'shifts.my', 'reports.list', 'layout.navigation', 'manual.index']);
 
 const practiceActions: Record<string, Record<number, string>> = {
   past: { 1: '絞り込みをリセット', 2: '期間を指定', 3: '検索', 4: '詳細' },

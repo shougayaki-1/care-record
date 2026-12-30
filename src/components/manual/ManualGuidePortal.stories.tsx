@@ -77,3 +77,11 @@ export const HistoryWithHelp: Story = {
     await expect(canvas.getByRole('region', { name: '読み取りの練習' })).toBeVisible();
   },
 };
+
+export const ArticleWithoutAnExercise: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByRole('searchbox'), '職種');
+    const articles = within(canvas.getByRole('region', { name: '関連する資料' }));
+    await expect(articles.getByRole('link', { name: /スタッフ管理/ })).toHaveAttribute('href', '#article-staff');
+  },
+};

@@ -1,11 +1,15 @@
 'use client';
 
-import { AppButton, SelectField } from '@/components/ui';
+import { AppButton } from '@/components/ui/AppButton';
+import { SelectField } from '@/components/ui/Fields';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { guides } from '@/lib/manual/catalog';
+import { manualArticles } from '@/lib/manual/articles';
 import { manualFacetOptions, noGuideFacets, type GuideFacets } from '@/lib/manual/catalogFacets';
 
-const { audiences, categories } = manualFacetOptions(guides);
+const { audiences: guideRoles, categories } = manualFacetOptions(guides);
+const audiences = [...new Set([...guideRoles, ...manualArticles.flatMap(article =>
+  article.audience === '全員' ? [] : article.audience.split('・'))])];
 function options(values: readonly string[], label: string) {
   return [{ value: '', label }, ...values.map(value => ({ value, label: value }))];
 }

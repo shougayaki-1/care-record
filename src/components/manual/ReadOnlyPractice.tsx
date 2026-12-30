@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { AppButton } from '@/components/ui';
+import { AppButton } from '@/components/ui/AppButton';
 import { Box, Paper, Stack, Typography } from '@/components/ui/mui';
 import { getReadOnlyDrillStep } from '@/lib/manual/readOnlyDrills';
 

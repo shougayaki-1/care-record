@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { AppButton, RadioGroupField } from '@/components/ui';
+import { AppButton } from '@/components/ui/AppButton';
+import { RadioGroupField } from '@/components/ui/SelectionFields';
 import { Paper, Stack, Typography } from '@/components/ui/mui';
 import { ManualHelpPanel } from './ManualHelpPanel';
 import { publicManualHelpCatalog } from './manualHelpPublicCatalog';

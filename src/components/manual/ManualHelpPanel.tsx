@@ -1,7 +1,8 @@
 'use client';
 
 import { useId, useLayoutEffect, useRef, useState, type CompositionEvent, type ReactNode, type RefObject } from 'react';
-import { AppButton, AppTextField } from '@/components/ui';
+import { AppButton } from '@/components/ui/AppButton';
+import { AppTextField } from '@/components/ui/Fields';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { selectManualHelpSuggestions } from './manualHelpSuggestions';
 
@@ -24,6 +25,7 @@ export interface ManualHelpPanelHit {
 export interface ManualHelpPanelCatalog {
   searchManual: (query: string) => readonly ManualHelpPanelHit[];
   normalizeManualQuery: (query: string) => string;
+  searchArticles?: (query: string) => readonly { title: string; href: string }[];
   manualHref: (id: string, stepId: number) => string;
 }
 
@@ -34,7 +36,7 @@ export interface ManualHelpPanelProps {
   screenId?: string;
 }
 
-type HelpLocation = { kind: 'list'; returnTo: string | null } | { kind: 'detail'; id: string };
+type HelpLocation = { kind: 'list'; returnTo: string | null } | { kind: 'detail'; id: string; readingStep?: number; returnFromReading?: boolean };
 
 const wide = '@container manual-help (min-width: 64rem)';
 
@@ -83,6 +85,8 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
   const panelRef = useRef<HTMLElement>(null);
   const listScrollTop = useRef(0);
   const detailTitleRef = useRef<HTMLHeadingElement>(null);
+  const stepTitleRef = useRef<HTMLHeadingElement>(null);
+  const readLauncherRef = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [typedQuery, setTypedQuery] = useState('');
@@ -92,13 +96,26 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
   const hasQuery = catalog.normalizeManualQuery(query).length !== 0;
   const matches = catalog.searchManual(query);
   const { suggested, rest } = selectManualHelpSuggestions(matches, hasQuery, screenId);
+  const articleMatches = hasQuery && location.kind === 'list' ? catalog.searchArticles?.(query) ?? [] : [];
   const selected = location.kind === 'detail' ? matches.find((hit) => hit.guide.id === location.id) : undefined;
+
+  const readingIndex = location.kind === 'detail' && location.readingStep !== undefined
+    ? selected?.guide.steps.findIndex(step => step.id === location.readingStep) ?? -1 : -1;
+  const readingStep = readingIndex >= 0 ? selected?.guide.steps[readingIndex] : undefined;
 
   useLayoutEffect(() => {
     // Keep reading position inside the panel; the surrounding article must not jump.
     if (location.kind === 'detail') {
       if (panelRef.current) panelRef.current.scrollTop = 0;
-      detailTitleRef.current?.focus({ preventScroll: true });
+      const target = location.readingStep !== undefined ? stepTitleRef.current
+        : location.returnFromReading ? readLauncherRef.current : detailTitleRef.current;
+      target?.focus({ preventScroll: true });
+      // Move only this scroll container, never the adjacent article.
+      const pane = panelRef.current;
+      if (target && pane) {
+        const offset = target.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+        if (offset < 0 || offset + target.offsetHeight > pane.clientHeight) pane.scrollTop += offset;
+      }
     } else if (location.returnTo && originRef.current) {
       if (panelRef.current) panelRef.current.scrollTop = listScrollTop.current;
       originRef.current.focus({ preventScroll: true });
@@ -109,6 +126,10 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
     setLocation({ kind: 'list', returnTo: selected?.guide.id ?? null });
   }
 
+  function readStep(id?: number) {
+    if (!selected) return;
+    setLocation({ kind: 'detail', id: selected.guide.id, readingStep: id, returnFromReading: id === undefined });
+  }
   function openGuide(hit: ManualHelpPanelHit) {
     listScrollTop.current = panelRef.current?.scrollTop ?? 0;
     setLocation({ kind: 'detail', id: hit.guide.id });
@@ -137,7 +158,8 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         event.stopPropagation();
-        if (selected) returnToList();
+        if (readingStep) readStep();
+        else if (selected) returnToList();
         else onClose();
       }}
       sx={{
@@ -159,7 +181,7 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
       <Stack spacing={0.5} sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
         <Typography id={titleId} component="h2" variant="h6">操作ガイド</Typography>
         <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-          <AppButton href={selected ? catalog.manualHref(selected.guide.id, selected.stepId) : '/manual'} target="_blank" rel="noopener noreferrer" variant="text" intent="secondary" size="small">別タブで開く</AppButton>
+          <AppButton href={selected ? catalog.manualHref(selected.guide.id, readingStep?.id ?? selected.stepId) : '/manual'} target="_blank" rel="noopener noreferrer" variant="text" intent="secondary" size="small">別タブで開く</AppButton>
           <AppButton variant="text" intent="secondary" size="small" sx={{ [wide]: { display: 'none' } }} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '縮小' : '展開'}</AppButton>
           <AppButton variant="text" intent="secondary" size="small" onClick={onClose}>閉じる</AppButton>
         </Stack>
@@ -167,21 +189,41 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
       <Stack spacing={2} sx={{ p: 1.5, minHeight: 0 }}>
         {selected ? (
           <>
-            <AppButton variant="text" intent="secondary" sx={{ alignSelf: 'start' }} onClick={returnToList}>ガイド一覧に戻る</AppButton>
-            <Typography ref={detailTitleRef} tabIndex={-1} component="h3" variant="h6">{selected.guide.title}</Typography>
-            <Typography color="text.secondary">{selected.guide.summary}</Typography>
-            <Box component="ol" sx={{ m: 0, pl: 3 }}>
-              {selected.guide.steps.map((step) => (
-                <Box component="li" key={step.id} sx={{ mb: 2 }}>
-                  <Typography fontWeight={600}>{step.title}</Typography>
-                  {hasQuery && step.id === selected.stepId && <Typography variant="body2" color="text.secondary">別タブで開く手順</Typography>}
-                  <Typography variant="body2">{step.description}</Typography>
-                </Box>
-              ))}
-            </Box>
-            {selected.guide.faq.length > 0 && <>
-              <Typography component="h4" variant="subtitle1">よくある質問</Typography>
-              {selected.guide.faq.map((item) => <Box key={item.question}><Typography fontWeight={600}>{item.question}</Typography><Typography variant="body2">{item.answer}</Typography></Box>)}
+            {readingStep ? (
+              <>
+                <AppButton variant="text" intent="secondary" sx={{ alignSelf: 'start' }} onClick={() => readStep()}>手順の全体に戻る</AppButton>
+                <Typography variant="body2" color="text.secondary">{selected.guide.title}</Typography>
+                <Typography ref={stepTitleRef} tabIndex={-1} component="h3" variant="h6">
+                  {readingIndex + 1} / {selected.guide.steps.length}　{readingStep.title}
+                </Typography>
+                <Typography>{readingStep.description}</Typography>
+                <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
+                  {readingIndex > 0 && <AppButton type="button" intent="secondary" variant="outlined"
+                    onClick={() => readStep(selected.guide.steps[readingIndex - 1].id)}>前の説明</AppButton>}
+                  {readingIndex + 1 < selected.guide.steps.length ? <AppButton type="button" intent="secondary" variant="outlined"
+                    onClick={() => readStep(selected.guide.steps[readingIndex + 1].id)}>次の説明</AppButton>
+                    : <AppButton type="button" intent="secondary" variant="outlined" onClick={() => readStep()}>読み終える</AppButton>}
+                </Stack>
+              </>
+            ) : <>
+              <AppButton variant="text" intent="secondary" sx={{ alignSelf: 'start' }} onClick={returnToList}>ガイド一覧に戻る</AppButton>
+              <Typography ref={detailTitleRef} tabIndex={-1} component="h3" variant="h6">{selected.guide.title}</Typography>
+              <Typography color="text.secondary">{selected.guide.summary}</Typography>
+              <AppButton ref={readLauncherRef} variant="outlined" intent="secondary" sx={{ alignSelf: 'start' }}
+                onClick={() => readStep(selected.stepId)}>一手順ずつ読む</AppButton>
+              <Box component="ol" sx={{ m: 0, pl: 3 }}>
+                {selected.guide.steps.map((step) => (
+                  <Box component="li" key={step.id} sx={{ mb: 2 }}>
+                    <Typography fontWeight={600}>{step.title}</Typography>
+                    {hasQuery && step.id === selected.stepId && <Typography variant="body2" color="text.secondary">別タブで開く手順</Typography>}
+                    <Typography variant="body2">{step.description}</Typography>
+                  </Box>
+                ))}
+              </Box>
+              {selected.guide.faq.length > 0 && <>
+                <Typography component="h4" variant="subtitle1">よくある質問</Typography>
+                {selected.guide.faq.map((item) => <Box key={item.question}><Typography fontWeight={600}>{item.question}</Typography><Typography variant="body2">{item.answer}</Typography></Box>)}
+              </>}
             </>}
           </>
         ) : (
@@ -211,7 +253,8 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
             />
             <Typography role="status" variant="body2" color="text.secondary">
               {matches.length ? `${matches.length} 件のガイド` : hasQuery
-                ? '該当するガイドがありません。言い換えるか、検索を解除してください。'
+                ? articleMatches.length ? `該当する手順はありません。関連する資料が${articleMatches.length}件あります。`
+                  : '該当するガイドがありません。言い換えるか、検索を解除してください。'
                 : '表示できる操作ガイドはまだありません。'}
             </Typography>
             {!hasQuery && !suggested.length && matches.length > 0 && <Typography variant="body2" color="text.secondary">
@@ -222,7 +265,7 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
               setQuery('');
               searchRef.current?.focus({ preventScroll: true });
             }}>検索を解除</AppButton>}
-            {!matches.length && <AppButton href="/manual#article-glossary" target="_blank" rel="noopener noreferrer"
+            {!matches.length && !articleMatches.length && <AppButton href="/manual#article-glossary" target="_blank" rel="noopener noreferrer"
               variant="text" intent="secondary" sx={{ alignSelf: 'start' }}>用語集を別タブで開く</AppButton>}
             {suggested.length > 0 && <>
               <Typography component="h3" variant="subtitle2">この画面に関連する操作</Typography>
@@ -232,6 +275,15 @@ function ManualHelpContents({ panelId, catalog, screenId, onClose, searchRef }: 
               <Typography component="h3" variant="subtitle2">{hasQuery ? '検索結果' : suggested.length ? 'その他の操作' : 'すべての操作'}</Typography>
               {renderHits(rest)}
             </>}
+            {articleMatches.length > 0 && <Box component="section" aria-label="関連する資料">
+              <Typography component="h3" variant="subtitle2">関連する資料</Typography>
+              <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                {articleMatches.map(article => <Box component="li" key={article.href}>
+                  <AppButton href={article.href} target="_blank" rel="noopener noreferrer" variant="text" intent="secondary"
+                    sx={{ textAlign: 'left', minHeight: 44 }}>{article.title}を別タブで読む</AppButton>
+                </Box>)}
+              </Stack>
+            </Box>}
           </>
         )}
       </Stack>

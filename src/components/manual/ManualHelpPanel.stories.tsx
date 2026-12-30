@@ -80,3 +80,15 @@ export const UnknownScreen: Story = {
     await expect(panel.getAllByRole('listitem')).toHaveLength(2);
   },
 };
+
+export const ReadOneStepWithoutLeaving: Story = {
+  args: { width: 390 },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '操作ガイド' }));
+    const panel = within(canvas.getByRole('complementary'));
+    await userEvent.click(panel.getByRole('button', { name: '過去の提供記録を探すの手順を読む' }));
+    await userEvent.click(panel.getByRole('button', { name: '一手順ずつ読む' }));
+    await userEvent.click(panel.getByRole('button', { name: '次の説明' }));
+    await expect(panel.getByRole('link', { name: '別タブで開く' })).toHaveAttribute('href', '/manual#past/2');
+  },
+};
