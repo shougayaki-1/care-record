@@ -36,6 +36,59 @@ const makeJob = (id, name, created, started, finished, override = {}) => ({
   ...override,
 });
 const page = (...jobs) => ({ total_count: jobs.length, jobs });
+const makePr = (overrides = {}) => ({
+  id: 4001, number: 54, created_at: asTime(-90), head: { sha: head },
+  base: { repo: { full_name: 'shougayaki-1/care-record' } }, ...overrides,
+});
+const linkedPr = { id: 4001, number: 54, head: { sha: head } };
+
+test('counts PR lead time separately from run time only for an exact PR association', () => {
+  const run = makeRun({ pull_requests: [linkedPr] });
+  const jobs = page(makeJob(1, 'CI', 1, 3, 7));
+  const oldResult = summarizeCiEvidence(run, jobs, head);
+  assert.equal(Object.hasOwn(oldResult, 'pullRequest'), false);
+  const { pullRequest, ...rest } = summarizeCiEvidence(run, jobs, head, makePr({ title: 'omit private title' }));
+  assert.deepEqual(rest, oldResult);
+  assert.equal(rest.firstAttemptCreatedToFinalMs, 7_000);
+  assert.deepEqual(pullRequest, { association: 'verified', number: 54, firstAttemptPrCreatedToFinalMs: 97_000 });
+});
+
+test('an unlinked historical PR run keeps its run-time evidence, never a guessed PR clock', () => {
+  const jobs = page(makeJob(1, 'CI', 1, 3, 7));
+  for (const pull_requests of [[], undefined]) {
+    const result = summarizeCiEvidence(makeRun({ pull_requests }), jobs, head, makePr());
+    assert.equal(result.firstAttemptCreatedToFinalMs, 7_000);
+    assert.deepEqual(result.pullRequest, { association: 'missing', number: null, firstAttemptPrCreatedToFinalMs: null });
+  }
+});
+
+test('rejects mismatched, ambiguous or impossible PR metadata even on a shared commit', () => {
+  const jobs = page(makeJob(1, 'CI', 1, 3, 7));
+  const run = makeRun({ pull_requests: [linkedPr] });
+  for (const [badRun, badPr] of [
+    [{ ...run, event: 'push' }, makePr()],
+    [{ ...run, pull_requests: [{ ...linkedPr, number: 55 }] }, makePr()],
+    [{ ...run, pull_requests: [{ ...linkedPr, id: 4002 }] }, makePr()],
+    [{ ...run, pull_requests: [{ ...linkedPr, head: { sha: otherHead } }] }, makePr()],
+    [{ ...run, pull_requests: [linkedPr, { ...linkedPr, number: 55 }] }, makePr()],
+    [{ ...run, pull_requests: {} }, makePr()],
+    [run, makePr({ head: { sha: otherHead } })],
+    [run, makePr({ base: { repo: { full_name: 'other/repo' } } })],
+    [run, makePr({ created_at: asTime(1) })],
+    [run, makePr({ created_at: null })],
+    [run, makePr({ created_at: 'not a timestamp' })],
+    [run, null],
+  ]) assert.throws(() => summarizeCiEvidence(badRun, jobs, head, badPr), /PR|pull_request/);
+});
+
+test('a retry, missing final job or skipped final never becomes a fast PR lead time', () => {
+  const run = makeRun({ pull_requests: [linkedPr] });
+  for (const [changed, jobs] of [
+    [{ ...run, run_attempt: 2 }, page(makeJob(1, 'CI', 1, 3, 7, { run_attempt: 2 }))],
+    [{ ...run, conclusion: 'cancelled' }, page(makeJob(1, 'Unit tests', 1, 3, 7))],
+    [{ ...run, conclusion: 'skipped' }, page(makeJob(1, 'CI', 1, 3, 7, { conclusion: 'skipped' }))],
+  ]) assert.equal(summarizeCiEvidence(changed, jobs, head, makePr()).pullRequest.firstAttemptPrCreatedToFinalMs, null);
+});
 
 test('reports overlapping job elapsed separately from workflow wall, and excludes skipped jobs', () => {
   const scope = makeJob(1, 'Select checks', 1, 3, 7);
@@ -123,6 +176,12 @@ test('CLI reads synthetic files only, prints JSON on success and no evidence on 
     const ok = spawnSync(process.execPath, [program, head, runFile, jobsFile], { encoding: 'utf8' });
     assert.equal(ok.status, 0);
     assert.equal(JSON.parse(ok.stdout).firstAttemptCreatedToFinalMs, 7000);
+    const prFile = join(scratch, 'pr.json');
+    writeFileSync(runFile, JSON.stringify(makeRun({ pull_requests: [linkedPr] })));
+    writeFileSync(prFile, JSON.stringify(makePr()));
+    const withPr = spawnSync(process.execPath, [program, head, runFile, jobsFile, prFile], { encoding: 'utf8' });
+    assert.equal(withPr.status, 0);
+    assert.equal(JSON.parse(withPr.stdout).pullRequest.firstAttemptPrCreatedToFinalMs, 97_000);
     const badHead = spawnSync(process.execPath, [program, otherHead, runFile, jobsFile], { encoding: 'utf8' });
     assert.equal(badHead.status, 1);
     assert.equal(badHead.stdout, '');

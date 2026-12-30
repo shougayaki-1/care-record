@@ -96,7 +96,31 @@ function failedStepMetadata(job, workflow) {
   };
 }
 
-export function summarizeCiEvidence(run, rawPages, expectedHead) {
+// A head SHA alone cannot distinguish two PRs from the same branch.
+// Never attribute elapsed time from an unrelated (or unlinked) pull request.
+function prElapsed(run, pr, expectedHead, runCreated, final) {
+  requireEvidence(run.event === 'pull_request', 'PR timing requires a pull_request run.');
+  requireEvidence(id(pr?.id) && id(pr.number)
+    && pr.base?.repo?.full_name === run.repository.full_name && pr.head?.sha === expectedHead,
+  'PR repository, ID, number or head does not match the run.');
+  const opened = time(pr.created_at, 'PR created');
+  requireEvidence(opened !== null && opened <= runCreated, 'PR creation must not be after the run or missing.');
+  if (run.pull_requests === undefined
+    || (Array.isArray(run.pull_requests) && run.pull_requests.length === 0)) {
+    return { association: 'missing', number: null, firstAttemptPrCreatedToFinalMs: null };
+  }
+  requireEvidence(Array.isArray(run.pull_requests) && run.pull_requests.length === 1,
+    'Run PR association is ambiguous or malformed.');
+  const linked = run.pull_requests[0];
+  requireEvidence(linked?.id === pr.id && linked.number === pr.number && linked.head?.sha === expectedHead,
+    'Run PR association does not match the supplied PR.');
+  return {
+    association: 'verified', number: pr.number,
+    firstAttemptPrCreatedToFinalMs: run.run_attempt === 1 && final?.finish != null ? final.finish - opened : null,
+  };
+}
+
+export function summarizeCiEvidence(run, rawPages, expectedHead, pr) {
   requireEvidence(typeof expectedHead === 'string' && shaPattern.test(expectedHead), 'Provide the exact expected 40-character head SHA.');
   requireEvidence(run && id(run.id) && id(run.run_attempt), 'Run ID or attempt is missing or invalid.');
   requireEvidence(run.head_sha === expectedHead, 'Run head does not match expected SHA.');
@@ -175,6 +199,7 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
     failedBeforeFinal: final && failed.has(final.conclusion) ? failedBeforeFinal : null,
     // Run created_at is the first trigger, not the creation of a retry.
     firstAttemptCreatedToFinalMs: run.run_attempt === 1 && final?.finish != null ? final.finish - runCreated : null,
+    ...(pr === undefined ? {} : { pullRequest: prElapsed(run, pr, expectedHead, runCreated, final) }),
     observedJobWallMsSum: runnerKnown.reduce((total, job) => total + job.elapsedMs, 0),
     observedJobWallSamples: runnerKnown.length,
     missingJobWallSamples: executed.length - runnerKnown.length,
@@ -191,8 +216,8 @@ export function summarizeCiEvidence(run, rawPages, expectedHead) {
 }
 
 function main(argv) {
-  if (argv.length !== 3) {
-    console.error('Usage: node scripts/ci/summarize-ci-evidence.mjs EXPECTED_HEAD RUN.json JOB_PAGES.json');
+  if (argv.length !== 3 && argv.length !== 4) {
+    console.error('Usage: node scripts/ci/summarize-ci-evidence.mjs EXPECTED_HEAD RUN.json JOB_PAGES.json [PR.json]');
     return 2;
   }
   let evidence;
@@ -216,11 +241,12 @@ function main(argv) {
       } finally {closeSync(fd);}
     });
   } catch {
-    console.error('Cannot read the two local CI evidence JSON files.');
+    console.error('Cannot read the local CI evidence JSON files.');
     return 1;
   }
   try {
-    console.log(JSON.stringify(summarizeCiEvidence(...evidence, argv[0]), null, 2));
+    const [run, pages, pr] = evidence;
+    console.log(JSON.stringify(summarizeCiEvidence(run, pages, argv[0], pr), null, 2));
     return 0;
   } catch (error) {
     console.error(error.message);
