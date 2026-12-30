@@ -4,6 +4,8 @@ import { withSafeError } from '@/utils/errors';
 import { Stack, Typography } from '@/components/ui/mui';
 import { PunchSyncReadback } from '@/features/attendance-v2/punch-sync/PunchSyncReadback';
 import { punchRecovery, ownPunchDay, punchAdmission, submitPunch } from './punchWeb';
+import { visitDutyReader } from '@/features/attendance-v2/visit-duty/visitDutyPorts';
+import { VISIT_DUTY_OWN_PATH } from '@/features/attendance-v2/visit-duty/visitDutyWeb';
 import { PunchPanel } from './PunchPanel';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +18,8 @@ export default async function OwnPunch() {
   if (!day) notFound();
   const { scope } = admission;
   const requests = await punchRecovery(scope).catch(() => null);
+  const visitDate = (await visitDutyReader.readNavigation())?.ownDate;
+  if ((await punchAdmission().catch(() => null))?.scope !== scope) notFound();
   const labels = { clock_in: '出勤', clock_out: '退勤', break_start: '休憩開始', break_end: '休憩終了' };
   const reasons = { missed: '打刻忘れ', duplicate: '二重打刻', wrong_time: '時刻誤り' };
   async function recover(form: FormData) {
@@ -37,6 +41,11 @@ export default async function OwnPunch() {
     </SectionCard>
       {day.message && <Typography>{day.message}</Typography>}
       <PunchSyncReadback view={day.view} />
+      {visitDate && <SectionCard><Stack spacing={1}>
+        <Typography component="h2" variant="h6">訪問前後の勤務</Typography>
+        <Typography>申告対象日の準備・業務移動・記録作成は勤務申告に区間を追加できます。打刻の時刻は変更されません。</Typography>
+        <AppButton href={VISIT_DUTY_OWN_PATH + '?date=' + visitDate}>{visitDate} の勤務申告を開く</AppButton>
+      </Stack></SectionCard>}
       {requests && <SectionCard><Stack spacing={2}>
         <Typography component="h2" variant="h6">打刻の確認申請</Typography>
         <Typography>担当者の確認待ちとして保存します。打刻原本と実働の集計は変わりません。</Typography>

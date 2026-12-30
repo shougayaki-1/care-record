@@ -54,6 +54,11 @@ export function PunchPanel({ journal, sync }: Props) {
         <AppButton disabled={busy} onClick={() => send('break_end')}>休憩終了</AppButton>
         <AppButton disabled={busy} onClick={() => send('clock_out')}>退勤</AppButton>
       </Stack>}
+    <details>
+      <summary>同期できないときの手順</summary>
+      <Typography>通信を戻し、本人と事業所を確認してください。未送信の打刻があれば、その打刻を再送してください。新しく打刻すると重複することがあります。</Typography>
+      <Typography>受付応答と打刻時刻を確認し、欠落や重複は確認申請を利用してください。申請できない場合は発生時刻を担当者にお知らせください。</Typography>
+    </details>
     <Typography role="status">{status}</Typography>
   </Stack>;
 }

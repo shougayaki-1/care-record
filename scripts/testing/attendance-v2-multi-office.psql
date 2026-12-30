@@ -56,7 +56,7 @@ select pg_temp.k(110+j),pg_temp.k(j),pg_temp.k(5),pg_temp.k(5+j),'worker',pg_tem
   (select version from private.attendance_v2_identity_revisions where kind='employment' and entity_id=pg_temp.k(75)),
   pg_temp.k(184+j),pg_temp.today()-90,pg_temp.today()+20,true from generate_series(1,2) j;
 
-create function pg_temp.issue(i int,a int,t int,op text,basis bigint,j int default 1) returns bigint language plpgsql as $$
+create function pg_temp.issue(i int,a int,t int,op text,basis bigint,j int default 1,delegated boolean default false) returns bigint language plpgsql as $$
 declare
   issuer jsonb; holder jsonb; grant_id bigint; subject uuid; relation_name text;
   binding bigint:=(select version from private.attendance_v2_privilege_bindings where binding_id=pg_temp.k(110+j));
@@ -69,21 +69,26 @@ begin
     actor_person_id,actor_account_version,actor_authority_version,binding_version,target_record_id,target_actor_id,
     target_staff_id,target_person_id,target_account_version,target_authority_version,subject_person_id,operation,relation,
     independent_source_id,authorization_date,recorded_at,available_at,expires_at,reason)
-  values(pg_temp.k(i),pg_temp.k(j),pg_temp.k(5),case when op is null then 'initial' else 'issue' end,pg_temp.k(a),pg_temp.k(a+40),
+  values(pg_temp.k(i),pg_temp.k(j),pg_temp.k(5),case when op is null then 'initial' when delegated then 'delegate' else 'issue' end,pg_temp.k(a),pg_temp.k(a+40),
     pg_temp.k(a+10),(issuer->>'accountVersion')::bigint,(issuer->>'actorAuthorityVersion')::bigint,binding,pg_temp.k(i+10),pg_temp.k(t),
     pg_temp.k(t+40),pg_temp.k(t+10),(holder->>'accountVersion')::bigint,(holder->>'actorAuthorityVersion')::bigint,subject,op,relation_name,
     pg_temp.k(i+20),pg_temp.today(),now()-interval '2 minutes',now()-interval '1 minute',now()+interval '5 minutes','Synthetic');
   insert into private.attendance_v2_privilege_events(record_id,organization_id,employer_id,kind,active,decision_id,holder_actor_id,
     holder_person_id,holder_staff_id,holder_account_version,holder_authority_version,subject_person_id,operation,relation,binding_version,
     scope_from,scope_until,valid_from,valid_until,issued_by_person_id,basis_version,mode_version)
-  values(pg_temp.k(i+10),pg_temp.k(j),pg_temp.k(5),case when op is null then 'responsible' else 'grant' end,true,pg_temp.k(i),pg_temp.k(t),
+  values(pg_temp.k(i+10),pg_temp.k(j),pg_temp.k(5),case when op is null then 'responsible' when delegated then 'delegation' else 'grant' end,true,pg_temp.k(i),pg_temp.k(t),
     pg_temp.k(t+10),pg_temp.k(t+40),(holder->>'accountVersion')::bigint,(holder->>'actorAuthorityVersion')::bigint,
     subject,op,relation_name,binding,pg_temp.today()-80,pg_temp.today()+8,pg_temp.today(),pg_temp.today()+8,pg_temp.k(a+10),basis,
     (select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(j))) returning version into grant_id;
   return grant_id;
 end $$;
 select pg_temp.issue(120,11,12,null,null) as responsible \gset
+\if :{?delegate_read}
+select pg_temp.issue(320,12,13,'attendance-view-detail',:responsible,1,true) as issuer_version \gset
+select pg_temp.issue(121,13,14,'attendance-view-detail',:issuer_version) as detail \gset
+\else
 select pg_temp.issue(121,12,14,'attendance-view-detail',:responsible) as detail \gset
+\endif
 select pg_temp.issue(122,12,14,'attendance-finalize',:responsible) as finalize \gset
 select pg_temp.issue(123,12,14,'attendance-reopen',:responsible) as reopen \gset
 select private.record_attendance_v2_month_close_case(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(45);
+select plan(47);
 
 create function pg_temp.vi(i int) returns uuid language sql immutable
 as $$select ('15100000-7800-4000-8000-'||pg_catalog.lpad(i::text,12,'0'))::uuid$$;
@@ -87,6 +87,11 @@ begin
     (aproof->>'accountVersion')::bigint,(aproof->>'actorAuthorityVersion')::bigint,null,pg_temp.vbind(),inventory,pg_temp.vi(r),pg_temp.vi(t),pg_temp.vi(t+40),pg_temp.vi(t+10),
     (tproof->>'accountVersion')::bigint,(tproof->>'actorAuthorityVersion')::bigint,null,subj,op,rel,pg_temp.vi(185),pg_temp.vday(),now()-interval '2 minutes',now()-interval '1 minutes',
     now()+interval '5 minutes','fixture only');
+  if k in ('delegation','grant','ratification') then
+    insert into private.attendance_v2_privilege_directives values(pg_temp.vi(i),basis,prior,rats,pg_temp.vmode(),
+      pg_temp.vday(),pg_temp.vday()+8,pg_temp.vday(),pg_temp.vday()+8);
+    return private.attendance_v2_privilege_apply_directive(pg_temp.vi(1),pg_temp.vi(i));
+  end if;
   insert into private.attendance_v2_privilege_events(record_id,organization_id,employer_id,kind,active,decision_id,holder_actor_id,
     holder_person_id,holder_staff_id,holder_account_version,holder_authority_version,holder_incident_version,subject_person_id,operation,relation,binding_version,
     scope_from,scope_until,valid_from,valid_until,issued_by_person_id,basis_version,ratifies_grant_version,replaces_version,mode_version)
@@ -153,6 +158,11 @@ select throws_ok($$select pg_temp.vchange(128,157,'issue','grant',13,14,true,
 select lives_ok($$select pg_temp.vchange(129,144,'ratify','ratification',12,14,true,
   'attendance-approve','other',pg_temp.vevent(141),null,pg_temp.vevent(143))$$,'employer can independently record exact existing scope after revocation');
 select ok(pg_temp.vread(14,1,'attendance-approve','other')->>'ratificationVersion' is not null,'ratified current candidate carries the new basis');
+select is(private.attendance_v2_privilege_apply_directive(pg_temp.vi(1),pg_temp.vi(129)),null::bigint,
+ 'no replay by the grantee');
+select pg_temp.vactor(12) as actor_claims \gset
+select is(private.attendance_v2_privilege_apply_directive(pg_temp.vi(1),pg_temp.vi(129)),null::bigint,
+ 'no repeat by the ratifying actor');
 -- A temporary collision for the very same account changes its own authority
 -- history. Clearing the extra account link does not renew an older use grant.
 insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,
