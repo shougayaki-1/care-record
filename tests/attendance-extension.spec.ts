@@ -18,7 +18,8 @@ test('延長15分の理由を保存し、再読しても原本の提供時間を
   await expect(page.getByText('付随業務の候補')).toBeVisible();
   await expect(page.getByText('提供時間 1時間0分0秒')).toBeVisible();
   expect(fixture(user.orgName, `select count(*) from private.attendance_v2_extension_proposals p
-    join private.attendance_v2_published_comparisons c using(decision_id)
+    join private.attendance_v2_extension_review_queue q on q.decision_id=p.decision_id and q.destination='ancillary'
+    join private.attendance_v2_published_comparisons c on c.decision_id=p.decision_id
     join public.audit_events a on a.resource_id=c.decision_id::text and a.organization_id=c.organization_id
     where c.organization_id=:'office' and p.reason='ancillary_work' and a.action_type='attendance_v2.extension.propose';`)).toBe('1');
 });
