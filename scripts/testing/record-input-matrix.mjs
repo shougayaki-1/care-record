@@ -148,9 +148,66 @@ export function summarizeRecordInput(packet) {
   };
 }
 
+// Compare two product versions without pooling observations. Both packets
+// must pass the existing per-product evidence contract first.
+export function compareRecordInputVersions(baseline, candidate) {
+  const first = summarizeRecordInput(baseline);
+  const second = summarizeRecordInput(candidate);
+  check(baseline.productCommit !== candidate.productCommit && baseline.productTree !== candidate.productTree);
+  const sharedReasons = [];
+  if (baseline.testCommit !== candidate.testCommit) sharedReasons.push('different_test_commit');
+  if (baseline.runnerHash !== candidate.runnerHash) sharedReasons.push('different_runner');
+  const versionCells = second.cells.map((result, i) => {
+    const reference = first.cells[i];
+    const matches = cell => cell.scenario === result.scenario && cell.device === result.device && cell.mode === result.mode;
+    const previous = baseline.cells.find(matches);
+    const current = candidate.cells.find(matches);
+    const reasons = [...sharedReasons];
+    if (reference.reasons.length) reasons.push('baseline_cell_held');
+    if (result.reasons.length) reasons.push('candidate_cell_held');
+    if (previous && current) {
+      if (previous.fixtureHash !== current.fixtureHash || previous.environmentHash !== current.environmentHash) {
+        reasons.push('different_conditions');
+      }
+      if (previous.samples.length !== current.samples.length
+        || previous.samples.some((sample, index) => sample.phase !== current.samples[index].phase)) {
+        reasons.push('different_trial_plan');
+      } else if (previous.samples.some((sample, index) => controls(sample) !== controls(current.samples[index]))) {
+        reasons.push('different_inputs_or_operations');
+      }
+    }
+    const delta = (before, after) => {
+      if (reasons.length || before.save.n === 0 || after.save.n === 0) return null;
+      return {
+        scriptedInputP95Ms: after.scriptedInput.p95Ms - before.scriptedInput.p95Ms,
+        saveP95Ms: after.save.p95Ms - before.save.p95Ms,
+      };
+    };
+    return {
+      scenario: result.scenario, device: result.device, mode: result.mode,
+      reasons,
+      baseline: reference,
+      candidate: result,
+      deltaFromBaseline: delta(reference.totals, result.totals),
+      deltaByPhase: Object.fromEntries(phases.map(phase => [
+        phase, delta(reference.byPhase[phase], result.byPhase[phase]),
+      ])),
+    };
+  });
+  const identity = packet => ({ productCommit: packet.productCommit, productTree: packet.productTree, testCommit: packet.testCommit });
+  return {
+    baseline: identity(baseline), candidate: identity(candidate),
+    status: versionCells.every(cell => !cell.reasons.length) ? 'descriptive_only' : 'hold',
+    comparableCells: versionCells.filter(cell => !cell.reasons.length).length,
+    totalCells: versionCells.length,
+    cells: versionCells,
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    check(process.argv.length === 2);
+    const compareVersions = process.argv.length === 3 && process.argv[2] === '--compare-versions';
+    check(process.argv.length === 2 || compareVersions);
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -158,7 +215,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       check(size <= maxBytes);
       chunks.push(chunk);
     }
-    const report = summarizeRecordInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (compareVersions) exact(input, ['baseline', 'candidate']);
+    const report = compareVersions
+      ? compareRecordInputVersions(input.baseline, input.candidate)
+      : summarizeRecordInput(input);
     console.log(JSON.stringify(report, null, 2));
     if (report.status === 'hold') process.exitCode = 2;
   } catch {

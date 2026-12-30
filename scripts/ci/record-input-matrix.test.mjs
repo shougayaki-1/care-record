@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { summarizeRecordInput } from '../testing/record-input-matrix.mjs';
+import { summarizeRecordInput, compareRecordInputVersions } from '../testing/record-input-matrix.mjs';
 
 // Formula-generated numbers for the summarizer only. No product performance data.
 function fixture() {
@@ -116,6 +116,108 @@ test('rejects unknown sources, duplicate cells and invalid fields; CLI never ech
   const path = fileURLToPath(new URL('../testing/record-input-matrix.mjs', import.meta.url));
   for (const [data, code] of [[input, 0], [{ ...input, cells: [] }, 2], [{ private: 'sensitive' }, 1]]) {
     const result = spawnSync(process.execPath, [path], { input: JSON.stringify(data), encoding: 'utf8' });
+    assert.equal(result.status, code);
+    assert.doesNotMatch(result.stdout + result.stderr, /sensitive|private|F1/);
+  }
+});
+
+const nextVersion = () => ({
+  ...fixture(), productCommit: '5'.repeat(40), productTree: '6'.repeat(40),
+});
+
+test('compares the same scenario, device and mode across versions without mixing cold and warm statistics', () => {
+  const original = fixture();
+  const candidate = nextVersion();
+  for (const cell of candidate.cells) {
+    for (const sample of cell.samples) {
+      sample.confirmToSuccessMs += sample.phase === 'cold' ? 99 : 3;
+      sample.scriptedInputMs += 2;
+    }
+  }
+  const report = compareRecordInputVersions(original, candidate);
+  assert.equal(report.status, 'descriptive_only');
+  assert.equal(report.comparableCells, 18);
+  assert.equal(report.totalCells, 18);
+  assert.deepEqual(report.cells[0].deltaFromBaseline, { scriptedInputP95Ms: 2, saveP95Ms: 3 });
+  assert.deepEqual(report.cells[0].deltaByPhase.cold, { scriptedInputP95Ms: 2, saveP95Ms: 99 });
+  assert.deepEqual(report.cells[0].deltaByPhase.warm, { scriptedInputP95Ms: 2, saveP95Ms: 3 });
+  assert.equal(report.cells[0].baseline.totals.save.n, 20);
+  assert.equal(report.cells[0].candidate.totals.save.n, 20);
+  assert.deepEqual(original, fixture());
+});
+
+test('detects an added step or changed required field across both versions even when each version has identical OFF and ON flows', () => {
+  for (const changed of [{ activations: 4 }, { requiredFields: ['F1', 'F3'] }, { confirmations: 2 }, { scriptedFieldFills: 6 }]) {
+    const candidate = nextVersion();
+    for (const cell of candidate.cells) for (const sample of cell.samples) Object.assign(sample, changed);
+    assert.equal(summarizeRecordInput(candidate).status, 'descriptive_only');
+    const report = compareRecordInputVersions(fixture(), candidate);
+    assert.equal(report.status, 'hold');
+    assert.equal(report.comparableCells, 0);
+    for (const cell of report.cells) {
+      assert.deepEqual(cell.reasons, ['different_inputs_or_operations']);
+      assert.equal(cell.deltaFromBaseline, null);
+      assert.equal(cell.deltaByPhase.cold, null);
+    }
+  }
+});
+
+test('holds changed trial, fixture, runner or test versions and rejects identical product versions', () => {
+  const original = fixture();
+  for (const changed of [{ runnerHash: '7'.repeat(64) }, { testCommit: '7'.repeat(40) }]) {
+    const report = compareRecordInputVersions(original, { ...nextVersion(), ...changed });
+    assert.equal(report.status, 'hold');
+    assert.equal(report.comparableCells, 0);
+  }
+  for (const change of [
+    c => { c.fixtureHash = '7'.repeat(64); },
+    c => { c.environmentHash = '8'.repeat(64); },
+    c => { c.samples.reverse(); },
+  ]) {
+    const candidate = nextVersion();
+    candidate.cells.forEach(change);
+    const report = compareRecordInputVersions(original, candidate);
+    assert.equal(report.status, 'hold');
+    assert.equal(report.comparableCells, 0);
+  }
+  assert.throws(() => compareRecordInputVersions(original, fixture()));
+  assert.throws(() => compareRecordInputVersions(original, { ...nextVersion(), productTree: original.productTree }));
+});
+
+test('reports each version’s unsuccessful and missing cells, never using them in a timing delta', () => {
+  const candidate = nextVersion();
+  candidate.cells.splice(5, 1);
+  const sample = candidate.cells[2].samples[0];
+  Object.assign(sample, { result:'timeout', confirmToSuccessMs:null, verifiedWrite:false });
+  const report = compareRecordInputVersions(fixture(), candidate);
+  assert.equal(report.status, 'hold');
+  assert.equal(report.comparableCells, 16);
+  assert.equal(report.cells[2].candidate.totals.outcomes.timeout, 1);
+  assert.ok(report.cells[2].reasons.includes('candidate_cell_held'));
+  assert.equal(report.cells[2].deltaFromBaseline, null);
+  assert.ok(report.cells[5].candidate.reasons.includes('missing_cell'));
+  assert.equal(report.cells[5].deltaFromBaseline, null);
+});
+
+test('a cold phase with no observations stays missing rather than becoming a measured zero', () => {
+  const baseline = fixture(), candidate = nextVersion();
+  for (const packet of [baseline, candidate]) {
+    for (const cell of packet.cells) cell.samples = cell.samples.filter(s => s.phase === 'warm');
+  }
+  const report = compareRecordInputVersions(baseline, candidate);
+  assert.equal(report.status, 'descriptive_only');
+  assert.equal(report.cells[0].deltaByPhase.cold, null);
+  assert.deepEqual(report.cells[0].deltaByPhase.warm, { scriptedInputP95Ms:0, saveP95Ms:0 });
+});
+
+test('cross-version CLI compares only strict synthetic evidence and never emits raw input', () => {
+  const path = fileURLToPath(new URL('../testing/record-input-matrix.mjs', import.meta.url));
+  const input = { baseline: fixture(), candidate: nextVersion() };
+  for (const [data, code] of [
+    [input, 0], [{ ...input, candidate: { ...input.candidate, cells: [] } }, 2],
+    [{ ...input, private: 'sensitive' }, 1],
+  ]) {
+    const result = spawnSync(process.execPath, [path, '--compare-versions'], { input: JSON.stringify(data), encoding:'utf8' });
     assert.equal(result.status, code);
     assert.doesNotMatch(result.stdout + result.stderr, /sensitive|private|F1/);
   }

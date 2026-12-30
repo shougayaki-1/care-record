@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AttendanceBoundaryComparison, type AttendanceBoundaryComparisonResult } from './AttendanceBoundaryComparison';
-import { syntheticComparisonFixture } from './syntheticComparisonFixture';
+import { syntheticComparisonFixture, syntheticV1V2Fixture } from './syntheticComparisonFixture';
 
 afterEach(cleanup);
 
@@ -62,4 +62,47 @@ describe('AttendanceBoundaryComparison', () => {
       expect(screen.queryByRole('table')).toBeNull();
     },
   );
+});
+
+// The V1 reference is a total only, even where its value equals a V2 candidate.
+describe('AttendanceBoundaryComparison synthetic V1/V2 examples', () => {
+  it.each([
+    ['T02', '2時間', '同じ合計（0分差）', '2時間', '2時間'],
+    ['T03', '4時間', '−2時間', '2時間', '2時間'],
+    ['T15', '44時間', '−40時間', '4時間', '6時間'],
+    ['T16', '44時間', '−40時間', '4時間', '4時間'],
+    ['zero', '0分', '同じ合計（0分差）', '0分', '0分'],
+  ] as const)('shows %s on the same synthetic input without claiming matching V1 time intervals', (kind, legacy, difference, ordinary, union) => {
+    render(<AttendanceBoundaryComparison {...syntheticV1V2Fixture(kind)} />);
+    const section = within(screen.getByRole('region', { name: '従来集計と候補の合計差' }));
+    expect(section.getByText(`従来集計の観測合計（分単位）：${legacy}`)).toBeTruthy();
+    expect(section.getAllByText(difference)).toHaveLength(2);
+    expect(section.getByText(/従来集計の対象区間は未照合です/)).toBeTruthy();
+    expect(section.getByText(/合計が一致しても対象区間の一致や正式切替を意味しません/)).toBeTruthy();
+    const withinRow = (table: HTMLElement, label: string) => within(within(table).getByRole('rowheader', { name: label }).closest('tr')!);
+    const primary = screen.getByRole('table', { name: '時間外の比較候補' });
+    expect(withinRow(primary, '比較用の時間外候補（D＋U）').getAllByText(ordinary)).toHaveLength(2);
+    const reference = screen.getByRole('table', { name: '重複確認のための参考値' });
+    expect(withinRow(reference, '日次と独立週次の和集合（D ∪ W）').getAllByText(union)).toHaveLength(2);
+  });
+
+  it('keeps the two-hour candidate intervals available separately from the observed total', () => {
+    render(<AttendanceBoundaryComparison {...syntheticV1V2Fixture('T03')} />);
+    const summary = screen.getByText('日次・週次の対象区間を確認（日本時間）');
+    const details = summary.closest('details')!;
+    expect(details.open).toBe(false);
+    details.open = true;
+    for (const label of ['候補A：始業週', '候補B：暦週分割']) {
+      const region = within(screen.getByRole('region', { name: label }));
+      expect(region.getByText('比較用の時間外候補（D＋U）')).toBeTruthy();
+      expect(region.getAllByText('2026/12/14 18:00:00 〜 2026/12/14 20:00:00').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('shows no observed totals or difference whenever the V2 fixture is held', () => {
+    render(<AttendanceBoundaryComparison result={syntheticComparisonFixture('held')} syntheticLegacyTotalMinutes={240} />);
+    expect(screen.getByRole('status').textContent).toContain('比較保留');
+    expect(screen.queryByRole('region', { name: '従来集計と候補の合計差' })).toBeNull();
+    expect(screen.queryByText(/4時間/)).toBeNull();
+  });
 });

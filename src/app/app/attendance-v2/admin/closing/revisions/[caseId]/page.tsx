@@ -3,26 +3,13 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
-import { reviewWorkedDuration } from '../../../../initial-reviews/reviewPresentation';
+import { ApprovedCorrectionReadback } from '../ApprovedCorrectionReadback';
 import { prepareMonthReopen, reopenAttendanceMonth, type ReopenOutcome } from '../../../../manualRevisionServer';
 import { ReopenAttendanceForm } from '../MonthRevisionForms';
 import { recloseMonth, ref } from '../../../../manualRevisionContract';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const root = '/app/attendance-v2/admin/closing/revisions';
-const confirmedDuration = (seconds: number) => seconds === 0 ? '確認済みの非勤務（0時間0分）' : reviewWorkedDuration(seconds);
-function difference(subject: string, delta: number) {
-  return delta === 0 ? subject + 'に増減はありません。'
-    : subject + 'の差：' + reviewWorkedDuration(Math.abs(delta)) + (delta > 0 ? '増加' : '減少');
-}
-function approvedChange({ workDate, oldSeconds, newSeconds }: { workDate: string; oldSeconds: number; newSeconds: number }) {
-  return <>
-    <Typography>承認済みの訂正：<time dateTime={workDate}>{workDate}</time></Typography>
-    <Typography>旧確定：{confirmedDuration(oldSeconds)} → 訂正承認後：{confirmedDuration(newSeconds)}</Typography>
-    <Typography variant="body1" fontWeight="bold">{difference('訂正日の実働', newSeconds - oldSeconds)}</Typography>
-  </>;
-}
-
 export default async function AttendanceReopen({ params, searchParams }: Readonly<{
   params: Promise<{ caseId: string }>; searchParams?: Promise<{ month?: string | string[]; after?: string | string[] }>;
 }>) {
@@ -51,16 +38,7 @@ export default async function AttendanceReopen({ params, searchParams }: Readonl
     <Typography>対象事業所：{ticket.view.officeLabel}</Typography>
     <Typography>対象職員：{ticket.view.workerLabel}</Typography>
     <Typography>対象月（日本時間）：{ticket.view.periodStart.slice(0, 7)}</Typography>
-    {'changes' in ticket.view ? <>
-      <Typography component="h2" variant="subtitle1">承認済みの訂正 {ticket.view.changes.length}日分</Typography>
-      <Stack component="ul" role="list" aria-label="訂正日ごとの実働" spacing={1.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
-        {ticket.view.changes.map(change => <Stack component="li" key={change.workDate} spacing={0.5}
-          sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>{approvedChange(change)}</Stack>)}
-      </Stack>
-      <Typography fontWeight="bold">{difference('訂正日全体の実働',
-        ticket.view.changes.reduce((sum, change) => sum + change.newSeconds - change.oldSeconds, 0))}</Typography>
-      <Typography>上記の全{ticket.view.changes.length}日分を確認してから、まとめてこの月の締めを解除してください。一部の日だけを選ぶことはできません。</Typography>
-    </> : approvedChange(ticket.view)}
+    <ApprovedCorrectionReadback view={ticket.view} />
     <Alert severity="info">勤怠の締めだけを解除します。旧確定版、既に発行した給与の出力、請求の状態は変更しません。</Alert>
   </>;
   return <PageLayout><InnerPageHeader title="勤怠の締めを解除" titleComponent="h1" /><PageBody maxWidth="sm">

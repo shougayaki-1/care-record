@@ -7,6 +7,7 @@ import type { ActionResult } from '@/types/actionResult';
 import { readActionResult } from '@/utils/actionResult';
 import { useManualExitWarning } from '../../../../useManualExitWarning';
 import { deadline, secondsLabel } from '../../closePresentation';
+import { MonthCloseTicketSummary } from '../../MonthCloseReviewSummary';
 import type { BatchReadback, BatchReceipt, MonthBatchView } from './monthCloseBatch';
 
 const outcome = {
@@ -134,6 +135,7 @@ export function MonthCloseBatchPanel({ view, inboxHref, action, readbackAction }
             </>}
           </> : <>
             <Typography role="status">担当確認票{view.rows.length}件のうち、確定対象{ready}件、保留{view.rows.length - ready}件です。</Typography>
+            <MonthCloseTicketSummary rows={view.rows} />
             <Typography variant="body2">この月の担当票のうち、現在有効なものだけを表示しています。未確認はゼロにせず、保留した票は個別に確認してください。給与の確定・出力は行いません。</Typography>
           </>}
         {!pending && !checking && view.rows.map((row, index) => {
