@@ -22,7 +22,7 @@ node scripts/testing/record-input-matrix.mjs < "$SYNTHETIC_PACKET"
 node scripts/testing/record-input-matrix.mjs --stage-one < "$SYNTHETIC_COMPARISON"
 ```
 
-入力は `{ "first": 初回パケット, "repeat": null }`。終了3の `remeasure` になった場合だけ、超えた条件と対になる OFF を同じ件数で1回ずつ再測定し、そのパケットを `repeat` に指定する。初回は保持し、再測定の OFF との比較で再び超えたら終了2の `hold` とする。全条件が成立すれば終了0の `pass`。旧版との比較、実機、承認、集計遅延時の確認は別証跡とする。
+入力は `{ "first": 初回パケット, "repeat": null }`。終了3の `remeasure` になった場合だけ、超えた条件と対になる OFF を同じ件数で1回ずつ再測定し、そのパケットを `repeat` に指定する。初回は保持し、再測定の OFF との比較で再び超えたら終了2の `hold` とする。再測定を提出した時点で、対象条件または対になる OFF が欠けている場合も `hold` とし、3回目の測定を求めない。全条件が成立すれば終了0の `pass`。旧版との比較、実機、承認、集計遅延時の確認は別証跡とする。
 
 ## 入力契約
 

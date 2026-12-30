@@ -235,15 +235,14 @@ export function decideStageOneSave(first, repeat = null) {
         const matches = cell => cell.scenario === scenario && cell.device === device && cell.mode === mode;
         const a = first.cells.find(matches);
         const b = repeat.cells.find(matches);
-        if (b) {
-          secondRun = assess(again, i);
-          if (a.fixtureHash !== b.fixtureHash || a.environmentHash !== b.environmentHash
-            || a.samples.length !== b.samples.length
-            || a.samples.some((s, j) => s.phase !== b.samples[j].phase || controls(s) !== controls(b.samples[j]))) {
-            secondRun = { status: 'hold', reasons: ['different_repeat_conditions'] };
-          }
-          status = secondRun.status === 'pass' ? 'pass' : 'hold';
+        // The summary has a slot for every condition, even a missing one.
+        secondRun = assess(again, i);
+        if (b && (a.fixtureHash !== b.fixtureHash || a.environmentHash !== b.environmentHash
+          || a.samples.length !== b.samples.length
+          || a.samples.some((s, j) => s.phase !== b.samples[j].phase || controls(s) !== controls(b.samples[j])))) {
+          secondRun = { status: 'hold', reasons: ['different_repeat_conditions'] };
         }
+        status = secondRun.status === 'pass' ? 'pass' : 'hold';
       }
     }
     return { scenario, device, mode, status, firstRun, secondRun };
