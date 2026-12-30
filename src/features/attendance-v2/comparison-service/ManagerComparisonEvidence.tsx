@@ -145,6 +145,17 @@ export function ManagerComparisonEvidence({ view }: Readonly<{
         <EmptyState title="比較を保留しています" description={notes[view.reason]} />
       ) : (
         <Stack spacing={2} sx={{ mt: 1.5 }}>
+          {view.warnings && <Stack spacing={1} role="status">
+            {view.warnings.overlap > 0 && <Typography color="warning.main">
+              業務の重複が{duration(view.warnings.overlap)}あります。実働は一度だけ計上し、配賦は保留しています。
+            </Typography>}
+            {view.warnings.interrupted > 0 && <Typography color="warning.main">
+              休憩中の業務{duration(view.warnings.interrupted)}は実働に含めました。休憩の中断を確認してください。
+            </Typography>}
+            {view.warnings.shortages.map(({ day, seconds }) => <Typography key={day} color="warning.main">
+              {time.format(day * 1000).split(' ')[0]}の確認済み休憩が{duration(seconds)}不足しています。実働からは差し引いていません。
+            </Typography>)}
+          </Stack>}
           <LegacyReference reference={view.referenceComparison} />
           {view.intervals.length === 0 ? (
             <EmptyState title="確認対象の区間はありません" description="確認済みの対象範囲の結果です。" />

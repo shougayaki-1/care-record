@@ -101,3 +101,14 @@ it('groups the existing correction link with a fresh, returned initial review', 
   expect(panel.getByRole('link', { name: '提出後の訂正を確認' }).getAttribute('href')).toBe(revisionHref);
   expect(screen.getByRole('link', { name: '対象日の審査一覧へ' }).getAttribute('href')).toBe(daily);
 });
+
+describe('manual break review', () => {
+  it.each([true, false])('T34 warns without reducing work (editable %s)', async editable => {
+    const { SubmittedIntervals } = await import('./SubmittedIntervals');
+    render(<SubmittedIntervals record={{ workDate: '2026-12-14',
+      intervals: [{ kind: 'work', from: '09:00:00', until: '19:00:00' }] }}
+      onEdit={editable ? vi.fn() : undefined} />);
+    expect(screen.getByRole('status').textContent).toContain('1時間0分不足');
+    expect(screen.getByText(/09:00:00 ～ 19:00:00/)).toBeTruthy();
+  });
+});
