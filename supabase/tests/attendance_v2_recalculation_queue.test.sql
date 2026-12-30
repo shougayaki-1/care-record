@@ -33,14 +33,25 @@ select ok((select bool_and(pg_temp.step(w,'observed',(j->>'lease')::uuid)->>'sta
 select private.attendance_v2_capture_actual_change('manual-revision','455-batch-'||n,
  pg_temp.k(1),pg_temp.k(21),pg_temp.k(41),pg_temp.k(61),'2028-01-30',1) from generate_series(1,50) n;
 select is(pg_temp.step(61,'inspect')->>'status','stale','adjacent-week source has changed without any job delivery');
+select is(pg_temp.step(61,'sweep')->>'status','running','sweep preserves the live lease after the first burst');
+select is(pg_temp.step(61,'claim',null,30000)->>'status','running','receipt changes do not open a second execution slot');
+select private.attendance_v2_capture_actual_change('manual-revision','455-newer',
+ pg_temp.k(1),pg_temp.k(21),pg_temp.k(41),pg_temp.k(61),'2028-02-12',1);
+select is(pg_temp.step(61,'failed',pg_catalog.gen_random_uuid(),1)->>'status','stale','unrelated completion cannot release the slot');
+select is(pg_temp.step(61,'claim',null,30000)->>'status','running','more receipts coalesce behind the same lease');
+select is((select count(*)::int from private.attendance_v2_recalc_events e join targets t on t.id=e.target_id
+ where t.w=61),2,'the original queue and running lease are the only events until acknowledgement');
 select is(pg_temp.step(61,'observed',(select (j->>'lease')::uuid from leases where w=61))->>'status','stale',
  'old calculation cannot complete against a changed receipt set');
 select ok((select bool_and(pg_temp.step(w,'sweep')->>'status'='observed') from targets where w<>61),
  'nine observations remain current');
-select is(pg_temp.step(61,'sweep')->>'status','queued','50 changes are coalesced');
+select is(pg_temp.step(61,'sweep')->>'status','queued','only the latest basis is waiting after stale completion');
 select is((select count(*)::int from private.attendance_v2_recalc_events where status='queued'),11,
  'no additional enqueue per receipt or duplicate sweep');
 create temp table retry as select pg_temp.step(61,'claim',null,30000) j;
+select is((select j->>'basis' from retry),
+ (select private.attendance_v2_recalc_basis(x)->>'pin' from private.attendance_v2_recalc_targets x
+   join targets t on t.id=x.target_id where t.w=61),'the new owner claims the latest complete snapshot');
 select is(pg_temp.step(61,'failed',(select (j->>'lease')::uuid from retry),2)->>'status','failed','transient work failure persists');
 select pg_sleep(0.005);
 create temp table crashed as select pg_temp.step(61,'claim',null,2) j;
@@ -78,6 +89,18 @@ create temp table unresolved as select pg_temp.step(61,'claim',null,30000) j;
 select is(pg_temp.step(61,'held',(select (j->>'lease')::uuid from unresolved))->>'status','held','incomplete input is not a transient failure');
 select is(pg_temp.step(61,'claim',null,30000)->>'status','held','delivery alone does not clear missing evidence');
 select is(pg_temp.step(61,'sweep')->>'status','queued','periodic sweep revisits coverage');
+create temp table abandoned as select pg_temp.step(61,'claim',null,2) j;
+select private.attendance_v2_capture_actual_change('manual-revision','455-after-abandon',
+ pg_temp.k(1),pg_temp.k(21),pg_temp.k(41),pg_temp.k(61),'2028-02-13',1);
+select pg_sleep(0.005);
+create temp table reassigned as select pg_temp.step(61,'claim',null,30000) j;
+select ok((select a.j->>'status'='claimed' and b.j->>'status'='claimed'
+  and a.j->>'basis'<>b.j->>'basis' and b.j->>'attempt'='1' from abandoned a,reassigned b),
+ 'expiry unlocks a changed basis even if the original worker never returns');
+select is(pg_temp.step(61,'observed',(select (j->>'lease')::uuid from abandoned))->>'status','stale',
+ 'a delayed acknowledgement cannot replace the new execution');
+select is(pg_temp.step(61,'observed',(select (j->>'lease')::uuid from reassigned))->>'status','observed',
+ 'the replacement alone may complete');
 select is(private.attendance_v2_recalc_sweep(pg_temp.k(1),null,10)->>'count','0','an empty catalog is not a fabricated seal');
 select ok((select count(*)=2 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
  where oid in ('private.attendance_v2_recalc_targets'::regclass,'private.attendance_v2_recalc_events'::regclass)),
