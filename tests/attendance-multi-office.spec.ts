@@ -12,7 +12,7 @@ function fixture(org: string, sql: string, reviewer?: string) {
     || !/^care-record-e2e-[0-9a-f]{10}$/.test(project) || !/^Org [a-f0-9]{8}$/.test(org)
     || new URL(process.env.E2E_SUPABASE_TARGET_URL!).hostname !== '127.0.0.1') throw new Error('Local fixture only');
   return execFileSync('docker', ['exec', '-i', 'supabase_db_' + project, 'psql', '-U', 'postgres',
-    '-d', 'postgres', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-v', 'org=' + org, ...(reviewer ? ['-v', 'reviewer_org=' + reviewer] : [])], {
+    '-d', 'postgres', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-v', 'org=' + org, ...(reviewer ? ['-v', 'reviewer_org=' + reviewer, '-v', 'delegate_read=true'] : [])], {
     input: `begin;
       select o.id as office,m.user_id as operator from public.organizations o
       join public.organization_members m on m.organization_id=o.id and m.role='owner'
