@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
-import { fixture } from './ownPublication';
+import { fixture, nativeVisit } from './ownPublication';
 
 test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
 test('延長15分の理由を保存し、再読しても原本の提供時間を保つ', async ({ page }) => {
   test.slow();
   const user = generateUser();
   await setupNewOrg(page, user);
-  const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-own-publication.psql', 'utf8'),
-    ['-v', 'purpose=visit_extension', '-v', 'measures={3600,900}']);
+  const pair = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8')
+    + nativeVisit(60) + readFileSync('scripts/testing/extension.psql', 'utf8'), ['-v', 'purpose=visit_comparison']);
+  expect(pair).toMatch(/^[a-f0-9-]{36}\/[a-f0-9-]{36}$/);
+  const ticket = pair!.split('/')[0];
   await page.goto('/app/attendance-v2/me/visit-extension/' + ticket);
   await expect(page.getByText('延長時間 0時間15分0秒')).toBeVisible();
   await page.getByRole('button', { name: '記録作成', exact: true }).click();

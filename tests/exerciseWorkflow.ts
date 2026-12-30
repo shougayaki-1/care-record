@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
-import { fixture } from './ownPublication';
+import { fixture, nativeVisit } from './ownPublication';
 
 export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   purpose: string, label: string, submit: string, expected: string,
@@ -12,6 +12,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await setupNewOrg(other, reviewer);
   const ticket = fixture(owner.orgName,
     readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8') +
+    (issue === 290 ? nativeVisit(90) : '') +
     readFileSync('scripts/testing/request-' + issue + '.psql', 'utf8') + "\nselect :'ticket';",
     ['-v', 'extra_seconds=' + (scenario === 'excess' ? 60 : 0), '-v', 'purpose=' + purpose, '-v', 'reviewer_org=' + reviewer.orgName]);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);

@@ -1,0 +1,37 @@
+-- Reopen the verified native visit through the regular report functions.
+-- Caller supplies the comparison ticket and visit length. No attendance
+-- submission or background reconciliation is permitted inside this fixture.
+select c.organization_id as v_org,c.actor_id as v_actor,c.effective_day as v_day,
+ r.id as v_report,r.approved_by as v_checker,r.current_version as v_version,
+ r.client_id as v_client,g.staff_id as v_staff,
+ gen_random_uuid() as s_submit,gen_random_uuid() as s_confirm,gen_random_uuid() as change_id
+ from private.attendance_v2_workflow_cases c
+ join private.attendance_v2_visit_comparison_requests x using(source_version)
+ join public.record_versions v on v.id=x.provision_revision and v.organization_id=c.organization_id
+ join public.reports r on r.id=v.resource_id and r.status='approved'
+ join private.attendance_v2_self_read_grants g on g.organization_id=c.organization_id and g.actor_id=c.actor_id and g.grant_version=c.grant_version
+ where c.organization_id=:'office' and c.ticket=:'ticket' \gset
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select gen_random_uuid()::text,s,u::uuid,now(),now()+interval '1 hour'
+ from (values (:'s_submit',:'v_actor'),(:'s_confirm',:'v_checker')) t(s,u);
+select jsonb_build_object('sub',:'v_actor','role','authenticated','session_id',:'s_submit')::text as v_author,
+ jsonb_build_object('sub',:'v_checker','role','authenticated','session_id',:'s_confirm')::text as v_approver \gset
+set local role authenticated;
+select set_config('request.jwt.claims',:'v_approver',true) is not null as configured \gset
+select public.transition_reports_authorized(:'v_org',array[:'v_report'::uuid],'remand');
+select set_config('request.jwt.claims',:'v_author',true) is not null as configured \gset
+select public.save_report_versioned(
+ p_organization_id=>:'v_org',p_report_id=>:'v_report',p_client_id=>:'v_client',p_shift_id=>null,p_segment_id=>null,
+ p_start_at=>(:'v_day'::date+time '09:00') at time zone 'Asia/Tokyo',
+ p_end_at=>(:'v_day'::date+time '09:00'+make_interval(mins=>:revised_minutes)) at time zone 'Asia/Tokyo',
+ p_status=>'pending',p_values=>'{"note":"合成の訪問・変更後"}',p_expected_version=>:v_version,
+ p_idempotency_key=>:'change_id',p_session_id=>:'s_submit',
+ p_actual_staffs=>jsonb_build_array(jsonb_build_object('staff_id',:'v_staff'::uuid))) as revised_report \gset
+reset role;
+select set_config('care_record.skip_version','off',true) is not null as configured \gset
+set local role authenticated;
+select set_config('request.jwt.claims',:'v_approver',true) is not null as configured \gset
+select public.transition_reports_authorized(:'v_org',array[:'v_report'::uuid],'approve');
+reset role;
+select set_config('request.jwt.claims','{}',true) is not null as configured \gset
+select (extract(epoch from end_at-start_at)/60)::int from public.reports where id=:'v_report' and status='approved';

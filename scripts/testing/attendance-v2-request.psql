@@ -54,6 +54,6 @@ insert into private.attendance_v2_workflow_cases(ticket,organization_id,employer
  (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(83)),
  private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(53),pg_temp.k(13)),
  private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(55),pg_temp.k(15)),
- g.grant_version,o.state_version,a.version,gen_random_uuid(),:'source_id',:'purpose',pg_temp.today(),now()+interval '15 minutes'
+ g.grant_version,o.state_version,a.version,gen_random_uuid(),:'source_id',:'purpose',pg_temp.today()-case when :'purpose'='visit_comparison' then 2 else 0 end,now()+interval '15 minutes'
  from private.attendance_v2_self_read_grants g join private.attendance_v2_office_controls o using(organization_id)
  join private.attendance_v2_identity_revisions a on a.entity_id=pg_temp.k(85) where o.organization_id=pg_temp.k(1);
