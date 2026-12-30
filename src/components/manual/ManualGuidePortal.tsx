@@ -237,7 +237,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
             </Typography>
           </Box>
           {readingContext ? (
-            <ManualHelpPanel key={readingContext} screenId={readingContext} catalog={publicManualHelpCatalog}>
+            <ManualHelpPanel key={detail.guide.id} screenId={readingContext} catalog={publicManualHelpCatalog}>
               {lesson}
             </ManualHelpPanel>
           ) : lesson}
@@ -328,9 +328,19 @@ function GuideDetail({ guide, stepId, headingRef }: {
 
 const publicReadingScreens = new Set(['history.list', 'internal-work.history', 'shifts.my', 'reports.list', 'layout.navigation', 'manual.index']);
 
-const practiceActions: Record<string, Record<number, string>> = {
-  past: { 1: '絞り込みをリセット', 2: '期間を指定', 3: '検索', 4: '詳細' },
-  shift: { 1: 'リスト表示', 2: '記録を確認', 3: '詳細' },
+const recordDetail = '記録の詳細：11月18日 10:00〜11:00・記録サンプル・訪問時間60分';
+const practiceActions: Record<string, Record<number, { label: string; before: string; after: string }>> = {
+  past: {
+    1: { label: '絞り込みをリセット', before: '提供記録の検索条件：今月・担当者指定あり', after: '検索条件を解除しました。開始日は今月1日です。' },
+    2: { label: '期間を指定', before: '練習では11月分を探します。', after: '検索期間：2026年11月1日〜30日' },
+    3: { label: '検索', before: '11月1日〜30日・利用者全員・全ステータス', after: '検索結果1件：11月18日 10:00・記録サンプル' },
+    4: { label: '詳細', before: '検索結果1件：11月18日 10:00・記録サンプル', after: recordDetail },
+  },
+  shift: {
+    1: { label: 'リスト表示', before: '11月のシフト・カレンダー表示', after: '予定一覧：11月18日 10:00・記録あり' },
+    2: { label: '記録を確認', before: '予定一覧：11月18日 10:00・記録あり', after: 'シフト内の記録：11月18日 10:00・記録サンプル' },
+    3: { label: '詳細', before: 'シフト内の記録：11月18日 10:00・記録サンプル', after: recordDetail },
+  },
 };
 
 const practiceGuideCount = guides.filter(guide => guide.steps.some(step => getReadOnlyDrillStep(guide.id, step.id) || practiceActions[guide.id]?.[step.id])).length;
@@ -348,11 +358,9 @@ function PracticeStep({ guideId, stepId, nextId }: { guideId: string; stepId: nu
       <Stack spacing={1.5}>
         <Typography fontWeight={700}>練習用の画面です。実際の記録は変わりません。</Typography>
         <Typography color="text.secondary" variant="body2">
-          {guideId === 'past'
-            ? stepId < 3 ? '提供記録の検索条件を設定します。練習では11月分を探します。' : '練習用の一覧：11月18日・記録サンプル'
-            : '練習用の予定：11月18日 10:00・記録サンプル'}
+          {done ? action.after : action.before}
         </Typography>
-        {isPeriod && (
+        {isPeriod && !done && (
           <>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
               <AppTextField label="開始日" type="date" value={from} onChange={event => { setFrom(event.target.value); setError(false); }} size="small" slotProps={{ inputLabel: { shrink: true } }} />
@@ -366,7 +374,7 @@ function PracticeStep({ guideId, stepId, nextId }: { guideId: string; stepId: nu
             <AppButton onClick={() => {
               if (isPeriod && (from !== '2026-11-01' || to !== '2026-11-30')) { setError(true); return; }
               setDone(true);
-            }}>{action}</AppButton>
+            }}>{action.label}</AppButton>
           )}
           {done && nextId !== undefined && (
             <AppButton href={hashHref(guideId, nextId)} variant="outlined" intent="secondary">次の練習</AppButton>

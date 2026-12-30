@@ -48,9 +48,10 @@ const index = manualArticles.map(article => ({
 export function searchManualArticles(query: string, audience = ''): ManualArticle[] {
   const terms = query.trim().split(/\s+/u).map(normalizeManualQuery).filter(Boolean);
   const whole = normalizeManualQuery(query);
-  if (!whole) return [];
+  if (!whole && !audience) return [];
   return index.flatMap(({ article, title, aliases, subtitle }, position) => {
     if (audience && article.audience !== '全員' && !article.audience.split('・').includes(audience)) return [];
+    if (!whole) return [{ article, score: 1, position }];
     const score = title === whole ? 6 : aliases.includes(whole) ? 5 : title.includes(whole) ? 4
       : aliases.some(alias => alias.includes(whole)) ? 3 : subtitle.includes(whole) ? 2
       : terms.length > 1 && terms.every(term => [title, subtitle, ...aliases].some(text => text.includes(term))) ? 1 : 0;

@@ -168,3 +168,38 @@ test('the final reading step reports reading only and returns to the reader, wit
   fireEvent.click(panel.getByRole('button', { name: '読み終える' }));
   assert.equal(document.activeElement, panel.getByRole('button', { name: '一手順ずつ読む' }));
 });
+
+test('audience-only article results retain index order and unrelated steps do not combine', () => {
+  assert.deepEqual(searchManualArticles('　', 'オーナー'),
+    manualArticles.filter(a => a.audience === '全員' || a.audience.split('・').includes('オーナー')));
+  assert.equal(searchManual('終了日 詳細').some(hit => hit.guide.id === 'past'), false);
+});
+
+test('practice reveals the selected synthetic search result or detail only after the action', () => {
+  for (const [hash, action, result] of [
+    ['#past/3', '検索', /検索結果1件：11月18日/],
+    ['#past/4', '詳細', /記録の詳細：11月18日/],
+    ['#shift/2', '記録を確認', /シフト内の記録：11月18日/],
+    ['#shift/3', '詳細', /記録の詳細：11月18日/],
+  ]) {
+    const view = render(h(ManualGuidePortal, { hash, hidden: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'この手順を練習する' }));
+    assert.equal(screen.queryByText(result), null);
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    assert.ok(screen.getByText(result));
+    view.unmount();
+  }
+});
+
+test('moving between lessons on the same screen discards panel search and selection', () => {
+  const page = hash => h(ManualGuidePortal, { hash, hidden: false });
+  const view = render(page('#shift-month/1'));
+  fireEvent.click(screen.getByRole('button', { name: '操作ガイド' }));
+  const panel = () => within(screen.getByRole('complementary'));
+  fireEvent.change(panel().getByRole('textbox'), { target: { value: '先月' } });
+  fireEvent.click(panel().getByRole('button', { name: /先月の提供記録を探すの手順を読む/ }));
+  view.rerender(page('#shift-view/1'));
+  assert.equal(screen.queryByRole('complementary'), null);
+  fireEvent.click(screen.getByRole('button', { name: '操作ガイド' }));
+  assert.equal(panel().getByRole('textbox').value, '');
+});

@@ -160,7 +160,10 @@ export function searchManual(query: string, context?: { screenId?: string }): Ma
         const specific = steps.find(step => containsAll([...titles, step.name, ...step.aliases, step.description])
           && terms.some(term => [step.name, ...step.aliases].some(field => field.includes(term))));
         if (specific) { score = 5; matched = specific; }
-        else if (containsAll([...titles, ...descriptions, ...steps.flatMap(step => [step.name, ...step.aliases, step.description])])) score = 3;
+        else {
+          const match = steps.find(step => containsAll([...titles, step.name, ...step.aliases, step.description]));
+          if (match) { score = 3; matched = match; }
+        }
       }
     }
     return score ? [{ guide, stepId: matched.step.id, excerpt: matched.step.description, score, position }] : [];
