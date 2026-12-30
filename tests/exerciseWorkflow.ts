@@ -10,9 +10,11 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   const reviewer = generateUser();
   await setupNewOrg(page, owner);
   await setupNewOrg(other, reviewer);
+  const customLeave = issue === 299 && scenario === 'source';
+  const request = readFileSync('scripts/testing/request-' + issue + '.psql', 'utf8');
   const ticket = fixture(owner.orgName,
     readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8') +
-    readFileSync('scripts/testing/request-' + issue + '.psql', 'utf8') + "\nselect :'ticket';",
+    (customLeave ? request.replace("'statutory'", "'custom'") : request) + "\nselect :'ticket';",
     ['-v', 'extra_seconds=' + (scenario === 'excess' ? 60 : 0), '-v', 'purpose=' + purpose, '-v', 'reviewer_org=' + reviewer.orgName]);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
   const task = '/app/attendance-v2/workflow/' + ticket;
@@ -42,7 +44,15 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     await expect(page.getByText(/訪問\s+85\s+200円/)).toBeVisible();
     await expect(page.getByText(/夜勤\s+4\s+8000円/)).toBeVisible();
   }
-  if (issue === 299) await expect(page.getByText(/繰越 2日/)).toBeVisible();
+  if (issue === 299) {
+    await expect(page.getByText(/繰越 2日/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: customLeave ? '独自休暇の取得計画' : '年次有給休暇の取得計画' })).toBeVisible();
+    await page.getByLabel('追加で取得したい日数（全日）').fill('2');
+    await expect(page.getByText('取得後の見込み残数 2日')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('4日', { exact: true })).toBeVisible();
+    await expect(page.getByText('取得後の見込み残数 2日')).toHaveCount(0);
+  }
   if (issue === 300) {
     await expect(page.getByText(/単月\s+基準超過/)).toBeVisible();
     await expect(page.getByText(scenario === 'excess' ? /2か月平均\s+基準超過/ : /2か月平均\s+基準内/)).toBeVisible();
