@@ -551,6 +551,17 @@ describe('independent payroll source verification, synthetic server boundary', (
     expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
     expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
   });
+  it('separates verified adjacent days from resealed days and checks the entire calculation window',async()=>{
+    const previous={workedSeconds:36000,grossYen:17540,adjacentDays:['2026-07-01','2026-07-05']};
+    const revised={...card(),kind:'adjustment' as const,previous};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({adjacentDays:previous.adjacentDays,secondsDifference:0,yenDifference:0});
+    for(const adjacentDays of [[],['2026-06-30'],['2026-07-06'],['2026-07-01','2026-07-01'],['2026-07-02','2026-07-01']]){
+      expect(await handler({...revised,previous:{...previous,adjacentDays}}).web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...revised,previous:{...previous,changedDay:periodStart}}).web.read(caseId)).toBeNull();
+    expect(await handler({...card('issue'),kind:'adjustment',previous}).web.read(caseId)).toBeNull();
+  });
   it('keeps all multi-day dates in the same month and off the issuance and retrieval stages',async()=>{
     const last='2026-06-30';
     const previous={workedSeconds:36000,grossYen:17140,changedDays:[periodStart,last]};
