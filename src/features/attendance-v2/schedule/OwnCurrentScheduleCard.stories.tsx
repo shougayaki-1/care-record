@@ -59,3 +59,18 @@ export const DayFromConfirmedSchedule: Story = {
     await expect(canvas.queryByRole('link')).toBeNull();
   },
 };
+
+export const GapBeforePublishedPlan: Story = {
+  args: { date: '2028-02-29', view: { ...empty, segments: [
+    { status: 'current-plan', startAt: '2028-02-28T13:00:00.000000Z', endAt: '2028-02-28T16:30:00.000000Z' },
+    { status: 'cancelled', startAt: '2028-02-28T18:00:00.000000Z', endAt: '2028-02-28T21:00:00.000000Z' },
+    { status: 'current-plan', startAt: '2028-02-28T23:00:00.000000Z', endAt: '2028-02-29T02:00:00.000000Z' },
+  ] } },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const summary = canvas.getByText('この日に始まる予定の直前の空き時間');
+    await userEvent.click(summary);
+    const details = within(summary.parentElement!);
+    await expect(details.getByRole('listitem')).toHaveTextContent('6時間30分');
+  },
+};

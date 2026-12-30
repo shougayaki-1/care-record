@@ -59,3 +59,21 @@ describe('own current schedule calendar display', () => {
     expect(screen.getByText(/勤務や予定が存在しないことを示すものではありません/)).toBeTruthy();
   });
 });
+
+it('shows the interval before a plan on the selected day without counting cancelled or nested rows as work', () => {
+  const span = (startAt: string, endAt: string, status: OwnCurrentScheduleSegment['status'] = 'current-plan') =>
+    ({ status, startAt, endAt });
+  const view = { ...empty, segments: [
+    span('2028-02-26T13:00:00.000000Z', '2028-02-26T17:00:00.900000Z'), // 22:00 to 02:00:00.9 JST
+    span('2028-02-26T16:45:00.000000Z', '2028-02-26T17:00:00.000000Z'), // nested
+    span('2028-02-26T17:01:00.000000Z', '2028-02-26T22:59:59.000000Z', 'cancelled'),
+    span('2028-02-26T23:00:01.000000Z', '2028-02-26T23:30:00.000000Z'),
+  ] };
+  const { rerender } = render(<OwnCurrentScheduleCard view={view} date="2028-02-27" />);
+  const details = screen.getByText('この日に始まる予定の直前の空き時間').closest('details')!;
+  expect(details.textContent).toContain('6時間0.1秒');
+  expect(details.textContent).toContain('実際の休息時間や勤務間隔の基準を満たすかは判定していません');
+  expect(details.querySelectorAll('li')).toHaveLength(1);
+  rerender(<OwnCurrentScheduleCard view={view} />);
+  expect(screen.queryByText('この日に始まる予定の直前の空き時間')).toBeNull();
+});

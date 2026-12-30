@@ -2,6 +2,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { EmptyState, SectionCard } from '@/components/ui/Layout';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { projectOwnVisibleScheduleDays, type OwnScheduleDay } from './projectOwnVisibleScheduleDays';
+import { formatPlanGap, gapsBeforePlansOnDay } from './visiblePlanGaps';
 import type { OwnCurrentScheduleWindow } from './ownCurrentSchedule';
 
 const time = new Intl.DateTimeFormat('ja-JP', {
@@ -59,21 +60,44 @@ function ShiftGroup({ title, cancelled, days, hideLinks }: Readonly<{
   );
 }
 
-function visibleDays(view: OwnCurrentScheduleWindow, date?: string) {
-  if (view.status === 'unavailable') return null;
-  if (!date) return projectOwnVisibleScheduleDays(view);
-  // Compare half-open intervals at the wire's microsecond precision, including overnight shifts.
+type MonthDays = NonNullable<ReturnType<typeof projectOwnVisibleScheduleDays>>;
+
+function visibleDays(month: MonthDays | null, date?: string) {
+  if (!date || !month) return month;
+  // Compare the unrounded wire times, including visible overnight segments.
   const midnight = Date.parse(date + 'T00:00:00+09:00');
   const boundary = (ms: number) => new Date(ms).toISOString().replace('.000Z', '.000000Z');
   const start = boundary(midnight);
   const end = boundary(midnight + 86_400_000);
-  return projectOwnVisibleScheduleDays({
-    ...view, segments: view.segments.filter(segment => segment.startAt < end && segment.endAt > start),
+  const intersecting = (days: readonly OwnScheduleDay[]) => days.flatMap(day => {
+    const segments = day.segments.filter(segment => segment.startAt < end && segment.endAt > start);
+    return segments.length ? [{ ...day, segments }] : [];
   });
+  return { current: intersecting(month.current), cancelled: intersecting(month.cancelled) };
+}
+
+function VisiblePlanGapDetails({ month, date }: Readonly<{ month: MonthDays; date: string }>) {
+  // Use all visible month segments for the previous endpoint, never a neighboring
+  // month read or only the plans which overlap this day.
+  const gaps = gapsBeforePlansOnDay(month.current, date);
+  return <Box component="details" sx={{ mt: 1 }}>
+    <Box component="summary" sx={{ cursor: 'pointer', minHeight: 44, py: 1 }}>この日に始まる予定の直前の空き時間</Box>
+    {gaps.length ? <Stack component="ul" spacing={1} sx={{ my: 0, pl: 2.5 }}>
+      {gaps.map(gap => <Typography component="li" variant="body2" key={gap.nextStart}>
+        <time dateTime={gap.previousEnd}>{labelTimestamp(gap.previousEnd)}</time>
+        {' 〜 '}<time dateTime={gap.nextStart}>{labelTimestamp(gap.nextStart)}</time>
+        {'：'}{formatPlanGap(gap.microseconds)}
+      </Typography>)}
+    </Stack> : <Typography variant="body2">この月の表示範囲では、空き時間の両端を確認できる組み合わせがありません。</Typography>}
+    <Typography variant="body2" color="text.secondary">
+      表示中の現行予定だけを比べています。取消済みの予定は含みません。実際の休息時間や勤務間隔の基準を満たすかは判定していません。
+    </Typography>
+  </Box>;
 }
 
 export function OwnCurrentScheduleCard({ view, date }: Readonly<{ view: OwnCurrentScheduleWindow; date?: string }>) {
-  const days = visibleDays(view, date);
+  const month = view.status === 'visible-current-plan' ? projectOwnVisibleScheduleDays(view) : null;
+  const days = visibleDays(month, date);
   return (
     <SectionCard role="region" aria-label="現時点の勤務予定">
       <Typography component="h2" variant="h6">現時点の勤務予定</Typography>
@@ -94,6 +118,7 @@ export function OwnCurrentScheduleCard({ view, date }: Readonly<{ view: OwnCurre
         <>
           <ShiftGroup title="現行の予定" days={days.current} hideLinks={!!date} />
           <ShiftGroup title="取消済み" cancelled days={days.cancelled} hideLinks={!!date} />
+          {date && days.current.length > 0 && month && <VisiblePlanGapDetails month={month} date={date} />}
         </>
       )}
     </SectionCard>
