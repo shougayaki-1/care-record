@@ -10,3 +10,7 @@
 - 結果は確認候補の有無または未評価と勤怠不変のみ。座標を受け取る項目はなく、距離、場所、理由、識別子や例外の詳細も返さず、ログ出力しない。
 
 [合成テスト](../src/features/attendance-v2/punch-review/punchRangeReview.test.ts) の半径や距離は例示値で、事業所の既定値ではない。[受入台帳](attendance-v2-acceptance-register.md) X05 の開示認可、X09 の原本保存・再送をこの判定で証明しない。実接続には目的・契機・保存範囲・保持期間・開示先の確認、本人への説明、許可と失効の再照合、既存監査への接続が必要。切戻しはこの変更を取り消し、既存の中立判定を残す。
+
+## 合成状態表示部品（製品未接続）
+
+[打刻の確認候補](../src/features/attendance-v2/punch-review/NeutralPunchReviewReadback.tsx) は、既存の中立判定から既に得られた3種類の状態のみ表示する。未評価、追加確認の提案なし、確認候補ありは勤務の承認・違反なし・違反確定と読み替えない。判定の入力、取得や設定、距離、位置情報の拒否理由等は扱わない。固定合成値でのみ利用する[Storybook](../src/features/attendance-v2/punch-review/NeutralPunchReviewReadback.stories.tsx) と表示試験を追加した。製品への接続・実際の取得・開示・設定操作・X05受入は未実施で、初期OFFに変更はない。切戻しは表示部品・テスト・本節を取り消すだけで、既存の中立判定は残る。
