@@ -3057,6 +3057,16 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_own_extension_proposal: {
+        Args: {
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+          p_reason?: string
+        }
+        Returns: Json
+      }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
         Returns: Json
@@ -3876,6 +3886,10 @@ export type Database = {
           p_include_payroll?: boolean
           p_organization_id: string
         }
+        Returns: Json
+      }
+      list_attendance_v2_own_comparisons: {
+        Args: { p_grant: number; p_mode: number; p_org: string }
         Returns: Json
       }
       list_attendance_v2_payroll_item_master_cases: {
