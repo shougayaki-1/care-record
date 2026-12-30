@@ -6,7 +6,7 @@ type Ref = { ref: string; version: string };
 type Scope = { employer: string; worker: string; payrollContract: string; period: string; closeRevision: string };
 type Evidence = { line: GrossPayComponentInput; approval: Ref; units: readonly Ref[] };
 type Admission = { scope: Scope; readOwn: boolean; publishPay: boolean; session: string; grant: string; source: Ref;
-  required: readonly { id: string; approval: Ref }[] };
+  required: readonly Evidence[] };
 type Read = { scope: Scope; sources: readonly Ref[]; complete: boolean; lines: readonly Evidence[] };
 type Provider = { current(): Promise<Admission | null>; load(scope: Scope): Promise<Read | null> };
 const hidden = { status: 'unavailable' } as const;
@@ -18,15 +18,16 @@ export async function readOwnGrossComparison(provider: Provider) {
   try {
     const a = structuredClone(await provider.current());
     if (!a || a.readOwn !== true || a.publishPay !== true || !a.session.trim() || !a.grant.trim()
+      || !['employer','worker','payrollContract','period','closeRevision'].every(k => Object.hasOwn(a.scope, k))
       || !valid(a.source) || !Object.values(a.scope).every(x => x.trim()) || !a.required.length) return hidden;
     const data = structuredClone(await provider.load({ ...a.scope }));
     if (!data || data.complete !== true || !isDeepStrictEqual(a.scope, data.scope)
       || !isDeepStrictEqual(data.sources, [a.source]) || data.lines.length !== a.required.length) return hidden;
-    const approvals = new Map(a.required.map(r => [r.id, r.approval]));
+    const approvals = new Map(a.required.map(r => [r.line.id, r]));
     if (approvals.size !== a.required.length) return hidden;
     const counted = new Set<string>();
     for (const { line, approval, units } of data.lines) {
-      if (!valid(approval) || !isDeepStrictEqual(approval, approvals.get(line.id))) return hidden;
+      if (!valid(approval) || !isDeepStrictEqual({ line, approval, units }, approvals.get(line.id))) return hidden;
       const q = line.kind === 'calculated' ? line.quantity : null;
       if (q && (q.unit === 'visit' || q.unit === 'shift')) {
         if (q.value !== units.length) return hidden;
