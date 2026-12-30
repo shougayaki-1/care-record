@@ -84,3 +84,44 @@ try {
   a.child.stdin.end(); b.child.stdin.end();
   await Promise.all([a.done, b.done]);
 }
+
+// Exercise the receipt commit between a lease owner's initial read and
+// its final check. Only the GitHub-only fixture guarded above is used.
+const target = sql(`SELECT private.attendance_v2_recalc_register(
+  '${org}','${employer}','${office}','${worker}','payroll-period',
+  '2028-02-01','2028-03-01','2028-01-29','2028-03-05','time');`);
+assert.match(target, /^[0-9a-f-]{36}$/);
+const claim = () => JSON.parse(sql(`SELECT private.attendance_v2_recalc_step('${target}','claim',null,null,60000);`));
+const leased = claim();
+assert.equal(leased.status, 'claimed');
+assert.equal(leased.basis, pin());
+const finish = lease => `SELECT private.attendance_v2_recalc_step('${target}','observed','${lease}')->>'status';`;
+const writerName = `455-change-${tag}`, finisherName = `455-finish-${tag}`;
+const writer = session(writerName), finisher = session(finisherName);
+try {
+  writer.child.stdin.write(`BEGIN; ${receipt(randomUUID())} SELECT '455_NEXT_HELD';\n`);
+  await waitFor(() => writer.output().includes('455_NEXT_HELD'), 'second receipt did not acquire the lock');
+  finisher.child.stdin.end(`BEGIN; ${finish(leased.lease)} COMMIT;\n`);
+  await waitFor(() => sql(`SELECT count(*) FROM pg_stat_activity f CROSS JOIN pg_stat_activity w
+    WHERE f.application_name='${finisherName}' AND w.application_name='${writerName}'
+      AND f.wait_event_type='Lock' AND w.pid=ANY(pg_blocking_pids(f.pid));`) === '1',
+  'completion did not wait on the receipt writer');
+  writer.child.stdin.end('COMMIT;\n');
+  assert.equal(await writer.done, 0, 'receipt commit failed');
+  assert.equal(await finisher.done, 0, 'completion failed');
+  assert.equal(finisher.output().trim(), 'stale');
+  assert.equal(sql(`SELECT status FROM private.attendance_v2_recalc_events WHERE target_id='${target}'
+    ORDER BY revision DESC LIMIT 1;`), 'queued');
+  const latest = claim();
+  assert.equal(latest.status, 'claimed');
+  assert.notEqual(latest.lease, leased.lease);
+  assert.notEqual(latest.basis, leased.basis);
+  assert.equal(latest.basis, pin());
+  assert.equal(sql(finish(leased.lease)), 'stale');
+  assert.equal(claim().status, 'running');
+  assert.equal(sql(finish(latest.lease)), 'observed');
+  console.log('PASS #455 receipt race: stale completion released its lease and only the fresh basis completed');
+} finally {
+  writer.child.stdin.end(); finisher.child.stdin.end();
+  await Promise.all([writer.done, finisher.done]);
+}
