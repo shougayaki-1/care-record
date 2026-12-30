@@ -3792,6 +3792,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_duty_orders: {
+        Args: { p_day: string; p_org: string }
+        Returns: Json
+      }
       list_attendance_v2_identity_onboarding: {
         Args: { p_organization_id: string; p_purpose: string }
         Returns: Json
@@ -4750,6 +4754,16 @@ export type Database = {
           p_issuance_id: string
           p_organization_id: string
           p_request_id: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_duty_order: {
+        Args: {
+          p_action: string
+          p_expected_revision: number
+          p_order: string
+          p_org: string
+          p_request: string
         }
         Returns: Json
       }

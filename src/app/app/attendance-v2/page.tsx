@@ -120,6 +120,7 @@ export default async function AttendanceV2EntryPage() {
               <Typography component="h3" variant="subtitle1">自分の勤務入力</Typography>
               <Typography color="text.secondary">対象日を選び、勤務を手入力するか提出状況を確認できます。</Typography>
               <AppButton href={MANUAL_DAY_ENTRY} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
+              <AppButton variant="text" href="/app/attendance-v2/duty-orders">自己承認の事前指定を確認</AppButton>
             </PageSection>
           )}
           {ownCorrection && (
@@ -188,6 +189,7 @@ export default async function AttendanceV2EntryPage() {
               <Typography component="h3" variant="subtitle1">日別の本人提出の確認・審査</Typography>
               <Typography color="text.secondary" variant="body2" mb={1.5}>勤務日を指定して、担当範囲の本人提出を確認します。</Typography>
               <AppButton href={INITIAL_REVIEW_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>日別の提出確認・審査を開く</AppButton>
+              <AppButton variant="text" href="/app/attendance-v2/duty-orders">事前決裁・一次承認を確認</AppButton>
             </PageSection>
           )}
           </> } : null,
