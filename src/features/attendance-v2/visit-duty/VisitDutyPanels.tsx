@@ -563,6 +563,11 @@ export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:S
  // authorized GET can supply the next current record or exception state.
  const snapshot=<><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
   {view.current?<RecordCard record={view.current}/>:<Alert severity="info">この日の勤務全体はまだ申告されていません。勤務なしとはみなしません。</Alert>}
+  {view.current?.status==='pending'&&!view.current.complete&&view.source.status==='observed'
+    &&view.current.intervals.length>0&&view.current.intervals.length===view.source.intervals.length
+    &&view.current.intervals.every((row,i)=>row.category==='service'&&row.startSecond===view.source.intervals[i].startSecond
+      &&row.endSecond===view.source.intervals[i].endSecond)&&
+    <AppButton variant="outlined" href={ownPath+'/estimate?date='+view.workDate}>実働と推定時間を分けて確認</AppButton>}
   {view.previousConfirmed&&<RecordCard historical record={view.previousConfirmed}/>}
  </>;
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>

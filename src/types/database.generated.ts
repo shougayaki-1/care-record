@@ -4765,6 +4765,19 @@ export type Database = {
         }
         Returns: Json
       }
+      review_attendance_v2_duty_estimate: {
+        Args: {
+          p_action: string
+          p_begin?: number
+          p_day: string
+          p_expected?: string
+          p_finish?: number
+          p_only_gap?: boolean
+          p_org: string
+          p_request?: string
+        }
+        Returns: Json
+      }
       review_attendance_v2_external_work_day: {
         Args: {
           p_declaration_id: string
