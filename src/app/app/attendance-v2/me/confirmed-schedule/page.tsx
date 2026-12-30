@@ -72,7 +72,8 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
         <Alert severity="info" role="status">この日の確定版は未登録です。「予定なし」の確定や取消とは異なります。</Alert>
       </Stack>}
       {!date && selected.dates.length === 0 && <Alert severity="info" role="status">この月の勤務予定に確定版は未登録です。「予定なし」の確定とは異なります。</Alert>}
-      {changed.length > 0 && <Stack spacing={1} component="nav" aria-label="最初の確定版から変更のある日">
+      {changed.length > 0 && <Stack spacing={1} component="nav" aria-label="最初の確定版から変更のある日"
+        id="changed-days" tabIndex={-1} sx={{ scrollMarginTop: 10 }}>
         <Typography component="p" variant="subtitle1">最初の確定版から変更のある日（{changed.length}日）</Typography>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
           {changed.map(({ day, label }) => <AppButton key={day} variant="outlined" intent="secondary"
@@ -82,7 +83,7 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
         </Stack>
       </Stack>}
       {reconfirmed.length > 0 && <Box component="details">
-        <Box component="summary" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44 }}>
+        <Box component="summary" id="matching-days" sx={{ cursor: 'pointer', py: 1.5, minHeight: 44, scrollMarginTop: 10 }}>
           確定版が更新され、初版と最新の予定が同じ日（{reconfirmed.length}日）
         </Box>
         <Stack spacing={1} component="nav" aria-label="確定版が更新され、初版と最新の予定が同じ日">
@@ -138,6 +139,10 @@ export default async function OwnConfirmedSchedulePage({ searchParams }: Readonl
             この日の実働の内訳を確認
           </AppButton>
           {adjacentChanges(d.day)}
+          {d.changes && <AppButton variant="text" intent="secondary" sx={{ minHeight: 44, alignSelf: 'flex-start' }}
+            href={d.changes.changed ? '#changed-days' : '#matching-days'}>
+            {d.changes.changed ? '変更日の一覧に戻る' : '初版と最新が同じ日の一覧に戻る'}
+          </AppButton>}
         </Stack>
       </SectionCard>)}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>

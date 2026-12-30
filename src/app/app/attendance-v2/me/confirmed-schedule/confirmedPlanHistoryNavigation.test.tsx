@@ -39,6 +39,15 @@ it('indexes two matching confirmed endpoints separately from changed plans, irre
   ]);
   const changes = within(screen.getByRole('navigation', { name: '最初の確定版から変更のある日' }));
   expect(changes.getAllByRole('link').map(el => el.getAttribute('href'))).toEqual(['#schedule-2027-01-03']);
+  const matchingReturns = screen.getAllByRole('link', { name: '初版と最新が同じ日の一覧に戻る' });
+  expect(matchingReturns).toHaveLength(2);
+  for (const link of matchingReturns) {
+    expect(document.querySelector(link.getAttribute('href')!)).toBe(summary);
+  }
+  const changedReturn = screen.getByRole('link', { name: '変更日の一覧に戻る' });
+  const changedIndex = screen.getByRole('navigation', { name: '最初の確定版から変更のある日' });
+  expect(document.querySelector(changedReturn.getAttribute('href')!)).toBe(changedIndex);
+  expect(changedIndex.getAttribute('tabindex')).toBe('-1');
   for (const link of matching.getAllByRole('link')) {
     expect(document.querySelector(link.getAttribute('href')!)?.tagName).toBe('H2');
   }
@@ -51,4 +60,5 @@ it('shows neither history index nor links when the only visible day has a single
   render(await readPage());
   expect(screen.queryByRole('navigation', { name: '確定版が更新され、初版と最新の予定が同じ日' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: '最初の確定版から変更のある日' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /一覧に戻る/ })).toBeNull();
 });
