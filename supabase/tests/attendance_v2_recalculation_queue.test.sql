@@ -105,5 +105,22 @@ select is(private.attendance_v2_recalc_sweep(pg_temp.k(1),null,10)->>'count','0'
 select ok((select count(*)=2 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class
  where oid in ('private.attendance_v2_recalc_targets'::regclass,'private.attendance_v2_recalc_events'::regclass)),
  'both streams enforce RLS');
+select ok(not exists (
+ select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where has_function_privilege(r,'private.attendance_v2_recalc_dispatch(uuid,bigint,uuid,integer)','execute')
+), 'internal dispatch has no application or import privileges');
+create function pg_temp.dispatch(size int, generation bigint default null) returns jsonb language sql volatile as $$
+ select private.attendance_v2_recalc_dispatch(organization_id,coalesce(generation,state_version),null,size)
+ from private.attendance_v2_office_controls where organization_id=pg_temp.k(1)
+$$;
+select ok(pg_temp.dispatch(20) @> '{"status":"scanned","count":0,"after":null,"due":[]}',
+ 'metadata-only targets are not dispatchable as sealed cases');
+select ok(pg_temp.dispatch(0)=pg_temp.dispatch(21) and pg_temp.dispatch(0)='{"status":"unavailable"}',
+ 'oversized and empty dispatch pages rejected');
+select is(pg_temp.dispatch(1,1)->>'status','unavailable','cannot replay an earlier generation');
+update private.attendance_v2_office_controls set mode='normal-stop' where organization_id=pg_temp.k(1);
+select is(pg_temp.dispatch(1)->>'status','unavailable','normal stop blocks scanning');
+update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=pg_temp.k(1);
+select is(pg_temp.dispatch(1)->>'status','unavailable','emergency stop blocks scanning');
 select * from finish();
 rollback;

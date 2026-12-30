@@ -72,12 +72,16 @@ async function check(ports: Ports, job: Claim): Promise<Disposition> {
 
 // One asynchronous unit per affected closed month, using the complete
 // adjacent-week and premium-month window. No incremental overtime arithmetic.
-export async function runOrdinaryRecalculation(ports: Ports): Promise<Observation> {
+export async function runOrdinaryRecalculation(
+  ports: Ports, expected?: DispatchTarget & { modeVersion: number },
+): Promise<Observation> {
   let retries = 0, lagMs = 0;
   const result = (status: Observation['status']): Observation => ({ status, retries, lagMs });
   try {
     const admission = await ports.authority('admit');
     if (!allowed(admission, 'admit')) return result('unavailable');
+    if (expected && (admission?.modeVersion !== expected.modeVersion
+      || admission.resultVersion !== expected.sealVersion)) return result('unavailable');
     const raw = await ports.claim();
     const claim = claimSchema.safeParse(raw);
     if (!claim.success) {
@@ -85,6 +89,7 @@ export async function runOrdinaryRecalculation(ports: Ports): Promise<Observatio
         ? 'idle' : 'unavailable');
     }
     const job = Object.freeze(claim.data);
+    if (expected && (job.caseId !== expected.caseId || job.effect !== expected.effect)) return result('stale');
     retries = job.attempt - 1;
     lagMs = job.lagMs;
     if (!allowed(admission, 'admit', job) || !allowed(await ports.authority('execute'), 'execute', job)) {
@@ -104,5 +109,78 @@ export async function runOrdinaryRecalculation(ports: Ports): Promise<Observatio
     // An ambiguous delivery or commit is recovered by lease expiry/sweep.
     // Never turn an unknown commit into a duplicate write.
     return result('unavailable');
+  }
+}
+
+const counter = z.number().int().nonnegative().safe();
+const dispatchTarget = claimSchema.pick({ caseId: true, effect: true, sealVersion: true })
+  .extend({ targetId: z.uuid() });
+const pageSchema = z.strictObject({
+  status: z.literal('scanned'), modeVersion: version, after: z.uuid().nullable(),
+  count: counter.max(20), pending: counter, failed: counter, unavailable: counter, candidates: counter,
+  maxLagMs: counter, due: z.array(dispatchTarget).max(40),
+});
+type DispatchTarget = Readonly<z.infer<typeof dispatchTarget>>;
+type Batch = Readonly<{ modeVersion: number; after: string | null; size: number }>;
+type Service = {
+  // The adapter owns the organization scope. The page is private and
+  // must commit before the first independent lease is requested.
+  admission: () => Promise<ResolvedAttendanceAccess | null>;
+  scan: (request: Batch) => Promise<unknown>;
+  open: (target: DispatchTarget) => Promise<Ports>;
+};
+
+function validPage(page: z.infer<typeof pageSchema>, { modeVersion, after, size }: Batch) {
+  if (page.modeVersion !== modeVersion || page.count > size
+    || (page.after !== null) !== (page.count === size)
+    || (after && page.after && page.after <= after)
+    || page.candidates + page.unavailable + page.failed + page.pending !== 2 * page.count
+    || page.due.length > page.pending + page.failed) return false;
+  const ids = new Set<string>();
+  const effects = new Set<string>();
+  for (const { caseId, effect, targetId } of page.due) {
+    const key = caseId + '/' + effect;
+    if (ids.has(targetId) || effects.has(key) || (after && caseId <= after)
+      || (page.after && caseId > page.after)) return false;
+    ids.add(targetId);
+    effects.add(key);
+  }
+  return true;
+}
+
+// One bounded, resumable page for the scheduled comparison with current
+// sources. A sweep never attests that any target is safe for formal use.
+export async function reconcileOrdinaryPage(service: Service, request: Batch) {
+  const unavailable = { status: 'unavailable' } as const;
+  const batch = Object.freeze({ ...request });
+  if (!version.safeParse(batch.modeVersion).success || !z.uuid().nullable().safeParse(batch.after).success
+    || !Number.isInteger(batch.size) || batch.size < 1 || batch.size > 20) return unavailable;
+  try {
+    const admission = await service.admission();
+    if (!allowed(admission, 'admit') || admission?.modeVersion !== batch.modeVersion) return unavailable;
+    const parsed = pageSchema.safeParse(await service.scan(batch));
+    if (!parsed.success || !validPage(parsed.data, batch)) return unavailable;
+    const { count, pending, failed, unavailable: incomplete, candidates, after, due, maxLagMs } = parsed.data;
+    const results = { candidate: 0, stale: 0, unavailable: 0, held: 0, failed: 0, idle: 0 };
+    let retries = 0, lagMs = maxLagMs;
+    for (const item of due) {
+      try {
+        const ports = await service.open(Object.freeze(item));
+        const outcome = await runOrdinaryRecalculation(ports, { ...item, modeVersion: batch.modeVersion });
+        results[outcome.status]++;
+        retries += outcome.retries;
+        lagMs = Math.max(lagMs, outcome.lagMs);
+      } catch {
+        // An independent case can continue. A later scan rediscovers the
+        // missed delivery, including a lease left behind on disconnect.
+        results.unavailable++;
+      }
+    }
+    return {
+      status: 'scanned' as const, after, before: { count, candidates, incomplete, pending, failed },
+      attempted: due.length, results, lagMs, retries,
+    };
+  } catch {
+    return unavailable;
   }
 }

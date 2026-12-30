@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { runOrdinaryRecalculation } from '@/lib/attendance/recalculation/ordinaryRecalculation';
+import { reconcileOrdinaryPage, runOrdinaryRecalculation } from '@/lib/attendance/recalculation/ordinaryRecalculation';
 import { calculateOrdinaryCandidate } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import { describe, expect, it, vi } from 'vitest';
 import { requiredOrdinaryWindow, type OrdinaryCalculationFrame } from '../ordinary-calculation/calculateOrdinaryCandidate';
@@ -928,5 +928,75 @@ describe('isolated ordinary recalculation #455', () => {
     s.job.sealVersion++;
     expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
     expect(s.finish).toHaveBeenCalledTimes(1);
+  });
+  const request = { modeVersion: 2, after: null, size: 1 };
+  function pageFixture() {
+    const time = service(), payroll = service('payroll');
+    const targets = [
+      { caseId, effect: 'time', sealVersion: 1, targetId: workspace.actorId },
+      { caseId, effect: 'payroll', sealVersion: 1, targetId: workspace.sessionId },
+    ];
+    const page = { status: 'scanned', modeVersion: 2, after: caseId, count: 1, pending: 2, failed: 0,
+      candidates: 0, unavailable: 0, maxLagMs: 12, due: targets };
+    return {
+      time, payroll, page, admission: vi.fn(() => time.active('admit')), scan: vi.fn(async () => page),
+      open: vi.fn(async ({ effect }: { effect: string }) => effect === 'time' ? time : payroll),
+    };
+  }
+  it('drives each due target once and returns counters without private targets or frames', async () => {
+    const p = pageFixture();
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({
+      status: 'scanned', after: caseId, before: { count: 1, candidates: 0, incomplete: 0, pending: 2, failed: 0 },
+      attempted: 2, results: { candidate: 2, stale: 0, unavailable: 0, held: 0, failed: 0, idle: 0 }, lagMs: 40, retries: 4,
+    });
+    expect(p.open).toHaveBeenCalledTimes(2);
+    expect(p.time.finish).toHaveBeenCalledTimes(1);
+    expect(p.payroll.finish).toHaveBeenCalledTimes(1);
+  });
+  it('keeps independent targets working on failed delivery and leaves the interrupted one for a later sweep', async () => {
+    const p = pageFixture();
+    p.open.mockRejectedValueOnce(new Error('private'));
+    expect(await reconcileOrdinaryPage(p, request)).toMatchObject({ results: { candidate: 1, unavailable: 1 } });
+    expect(p.time.claim).not.toHaveBeenCalled();
+    expect(p.payroll.finish).toHaveBeenCalledTimes(1);
+  });
+  it('checks the original generation and seal before attempting to consume an old page', async () => {
+    const p = pageFixture();
+    const allowed = await p.time.active('admit');
+    if (!allowed) throw Error('Expected active job');
+    p.time.authority.mockResolvedValueOnce({ ...allowed, modeVersion: 3 });
+    p.page.due[1].sealVersion++;
+    expect(await reconcileOrdinaryPage(p, request)).toMatchObject({ results: { unavailable: 2 } });
+    expect(p.time.claim).not.toHaveBeenCalled();
+    expect(p.payroll.claim).not.toHaveBeenCalled();
+  });
+  it('refuses a different effect or case after a lease race', async () => {
+    const p = pageFixture();
+    p.time.job.effect = 'payroll';
+    p.payroll.job.caseId = organizationId;
+    expect(await reconcileOrdinaryPage(p, request)).toMatchObject({ results: { stale: 2 } });
+    expect(p.time.read).not.toHaveBeenCalled();
+    expect(p.payroll.finish).not.toHaveBeenCalled();
+  });
+  it('declines a stopped or out-of-range scan without opening it', async () => {
+    const p = pageFixture();
+    p.admission.mockResolvedValueOnce(null);
+    for (const size of [1, 0, 21, 0.5]) {
+      expect(await reconcileOrdinaryPage(p, { ...request, size })).toEqual({ status: 'unavailable' });
+    }
+    expect(p.scan).not.toHaveBeenCalled();
+  });
+  it('rejects duplicate targets, duplicate effects, stale and non-advancing cursors before consuming a page', async () => {
+    const p = pageFixture();
+    p.page.due[1].targetId = p.page.due[0].targetId;
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({ status: 'unavailable' });
+    p.page.due[1].targetId = workspace.sessionId;
+    p.page.due[1].effect = 'time';
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({ status: 'unavailable' });
+    p.page.due[1].effect = 'payroll';
+    expect(await reconcileOrdinaryPage(p, { ...request, after: caseId })).toEqual({ status: 'unavailable' });
+    p.page.modeVersion++;
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({ status: 'unavailable' });
+    expect(p.open).not.toHaveBeenCalled();
   });
 });

@@ -8,7 +8,9 @@ const monthKey = z.string().length(7).regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).refi
 const onMonth = z.strictObject({ month: monthKey });
 const version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const admission = z.strictObject({ month: monthKey, modeVersion: version, grantVersion: version });
-const closure = z.strictObject({ month: monthKey, state: z.enum([
+const recalculation = z.enum(['queued', 'running', 'failed', 'retry', 'candidate', 'incomplete', 'busy', 'conflict', 'changed', 'unknown']);
+export type RecalculationStatus = z.infer<typeof recalculation>;
+const closure = z.strictObject({ month: monthKey, recalculation: recalculation.optional(), state: z.enum([
   'period-in-progress', 'not-confirmed', 'unavailable', 'retained-unverified', 'reopened', 'current',
 ]) });
 
@@ -40,11 +42,12 @@ export async function readOwnMonthClosure(query: unknown, now: Date, ports: OwnM
       || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
 
     let input: unknown;
+    let readFailed = false;
     try {
       input = await ports.readStatus({ p_organization_id: workspace.organizationId, p_period_start: month.period.startDate,
         p_mode_version: initial.data.modeVersion, p_grant_version: initial.data.grantVersion });
     } catch {
-      // An unavailable read does not show whether the month was ever closed.
+      readFailed = true;
     }
 
     if (!ports.permitted()) return null;
@@ -59,7 +62,8 @@ export async function readOwnMonthClosure(query: unknown, now: Date, ports: OwnM
 
     const result = closure.safeParse(input);
     const state: OwnMonthClosureState = result.success && month.month === result.data.month ? result.data.state : 'unavailable';
-    return { month: { ...month, ...adjacent }, state, canReturnToDashboard: dashboard === 'available' };
+    const progress = result.success && state === 'current' ? result.data.recalculation : undefined;
+    return { month: { ...month, ...adjacent }, state, progress, readFailed, canReturnToDashboard: dashboard === 'available' };
   } catch {
     return null;
   }
