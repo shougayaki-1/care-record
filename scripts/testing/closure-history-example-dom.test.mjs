@@ -32,7 +32,8 @@ async function choose(stage) {
   await act(() => radio.click());
   assert.equal(radio.checked, true);
 }
-const props = { month: '2026-06', label: '2026年6月', state: 'reopened', adjacent: { previousMonth: '2026-05', nextMonth: '2026-07' } };
+const props = { month: '2026-06', label: '2026年6月', state: 'reopened', canReturnToDashboard: true,
+  adjacent: { previousMonth: '2026-05', nextMonth: '2026-07' } };
 async function render(overrides = {}) { await act(() => root.render(createElement(view, { ...props, ...overrides }))); }
 
 test('navigates by existing month only and does not confuse the live status with the closed fictional examples', async () => {
@@ -71,6 +72,9 @@ test('navigates by existing month only and does not confuse the live status with
   assert.doesNotMatch(mount.textContent, /8時間|0時間/);
 });
 test('does not expose unsupported month bounds or carry a stale actual status', async () => {
+  await render({ canReturnToDashboard: false, adjacent: { previousMonth: null, nextMonth: null } });
+  assert.equal(go('同じ月のマイ勤怠へ戻る'), undefined);
+  assert.equal(go('同じ月の実働を開く'), '/app/attendance-v2/me/actuals?month=2026-06');
   await render({ month: '9999-11', label: '9999年11月', state: 'period-in-progress', adjacent: { previousMonth: '9999-10', nextMonth: '9999-12' } });
   assert.equal(go('次の月'), undefined);
   assert.match(mount.querySelector('[role=alert]').textContent, /終了する前/);
