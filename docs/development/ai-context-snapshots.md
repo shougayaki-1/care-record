@@ -30,6 +30,18 @@ node collect_code.js --split-only
 
 判定はパスと参照のみです。2つの一時ディレクトリ下の18追跡パスについて、DBイメージ指定1件と、生成キャッシュ／リンク状態の候補17件を区別しています。マーカーは復元Runbookから、リンク状態は隔離認可fixtureの「有無」検査から参照されます。リポジトリ外のCLI利用状況、現場ごとのローカル参照、各候補の本文は確認していません。このため、追跡解除、履歴の書換え、既存の一時ファイルの削除は行いません。
 
+### CLIを整理する前の参照確認（main `f1aa3e39`）
+
+本数はGitの追跡パスだけで再確認した値で、CLIファイルの本文は不要です。[対象パスの正本](../../scripts/ci/supabase-cli-temp-paths.mjs)の17候補を、確認先の異なる2群に分けます。
+
+| 対象 | 件数 | 参照確認と判断 |
+| --- | ---: | --- |
+| `project-ref`、`linked-project.json`、`pooler-url` | 6（各2ディレクトリ） | [使い捨てfixture](../../scripts/db/disposable-auth-fixture.mjs)と[勤怠cohort](../../scripts/db/attendance-v2-cohort-gate01.mjs)は**指定した作業先**で同名ファイルの存在を検査する。リポジトリの6ファイルを直接必要とするという意味でも、どのcheckoutからも消してよいという意味でもない。 |
+| CLI・サービスの版とmigration情報 | 11 | 2ディレクトリの `cli-latest`、`gotrue-version`、`rest-version`、`storage-migration`、`storage-version` に、**入れ子側のみ** `postgres-version` を加えたもの。ローカル利用中のCLI・外部ジョブの参照はGit内の検索では判定できない。 |
+| 直下の `supabase/.temp/postgres-version` | 1（候補外） | [復元手順](../audit-cutover-runbook.md)が使うDBイメージ指定。同名の入れ子側と区別し、必ず維持する。 |
+
+**切替は保留。** 各checkoutの利用者・CI外のジョブによる利用と、[既存手順](../development.md)での私有の控え・復元可否を確認してから、別差分で17候補だけを検討します。ファイル名一覧や控えの検査が通っただけでは解除しません。今回確認した旧SQL44件、監査経路、Git履歴は対象外です。
+
 ## ローカルworktreeの容量保全（#324）
 
 多数の個別worktreeに同じ依存の物理コピーが増えることを避ける。既存の

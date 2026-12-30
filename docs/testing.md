@@ -213,6 +213,17 @@ node scripts/ci/summarize-ci-evidence.mjs "$EXPECTED_HEAD" RUN.json JOB_PAGES.js
 
 `firstAttemptCreatedToFinalMs` は初回のみのrun作成→最終job終了。再実行・最終jobなし・skipなら `null` です。`jobCreatedToStart` は実測できたjobの作成→開始の最近順位p50/p90/最大（未観測件数は別）、`observedJobWallMsSum` は開始→終了が分かるjobの和です。skipを0秒の観測として含めず、失敗・取消も成功へ置き換えません。最終判定前に完了した最も遅いjobはDAGのクリティカルパスの証明ではなく、runner時間の和も課金額ではありません。失敗・取消・再試行は成功初回の基準と別集計にします。
 
+**PR作成から完了までを測る場合（#395）**は同じコマンドの末尾に `PR.json` を追加します。[PRのメタデータ](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request)の `id`、`number`、`head.sha`、`base.repo.full_name`、`created_at` だけで足ります。`RUN.json` には同じ実行の `pull_requests`（各 `id`、`number`、`head.sha`）も残します。PR本文・タイトル・ログは不要です。
+
+| 出力 | 時間の意味 |
+| --- | --- |
+| `firstAttemptCreatedToFinalMs` | run作成 → 最終job終了。CI以外の開発期間は含まない。 |
+| `pullRequest.firstAttemptPrCreatedToFinalMs` | PR作成 → 最終job終了。Draftの待機やコミット追加までの時間も含み、runnerが遅いことを意味しない。 |
+
+追加の値は、対象リポジトリ・PR・headがrun自身の参照と一意に一致するときだけ出ます。runのPR参照が無い既存記録では `association: "missing"` と `null`、複数候補・矛盾にはエラーを返し、同じSHAの別PRから補完しません。再実行や最終jobの未観測・skipも時間は `null`。失敗の時間を成功サンプルに数えないでください。従来の3引数の出力は変わりません。群ごとの集計では、各PRの最終headの初回だけを代表に、必須／速報・対象job・runner・cache・fixtureの条件を揃え、失敗／取消／情報不足は件数を別に記録します。
+
+例：[既存Draft #545 の必須CI](https://github.com/shougayaki-1/care-record/actions/runs/51283154513)（初回、14ジョブ）ではrun作成→最終job終了が **7分42秒**、PR作成→同じ終了点が **2時間51分46秒**。異なる時計を引き算してCI短縮効果とは扱えません。1件の観測でP90や高速化の採否も判断しません。
+
 原因調査では各jobに任意で `steps`（`number`・`name`・`status`・`conclusion` のみ）を残せます。
 失敗jobごとに、失敗を観測した最小のステップ番号と、runnerセットアップ／秘密検査の既知ステップ／
 その他の種別を表示します。ステップ名やログ本文は出力しません。ステップが欠落・重複・非完了なら
