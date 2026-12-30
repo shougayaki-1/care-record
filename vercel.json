@@ -81,6 +81,7 @@
       "codex/issue-289-outside-intervals": false,
       "codex/issue-293-initial-review-intervals": false,
       "codex/issue-284-history-return": false,
+      "codex/issue-288-multi-office-actual": false,
       "codex/issue-288-intervals-readback": false,
       "codex/issue-296-calendar-result": false,
       "codex/issue-572-declaration-review": false,
