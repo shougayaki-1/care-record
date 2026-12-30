@@ -2912,6 +2912,15 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      apply_attendance_v2_authority_review: {
+        Args: {
+          p_decision: string
+          p_org: string
+          p_proof: string
+          p_review: string
+        }
+        Returns: string
+      }
       apply_attendance_v2_external_payroll_result: {
         Args: {
           p_expected_pin: string
@@ -3057,6 +3066,23 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_connector_choices: {
+        Args: { p_choice: string; p_org: string; p_permit: string }
+        Returns: Json
+      }
+      attendance_v2_former_desk: {
+        Args: { p_action?: string; p_day?: string; p_desk?: string }
+        Returns: Json
+      }
+      attendance_v2_leave_terms: {
+        Args: {
+          p_action: string
+          p_label: string
+          p_org: string
+          p_ticket: string
+        }
+        Returns: Json
+      }
       attendance_v2_own_extension_proposal: {
         Args: {
           p_decision: string
@@ -3111,6 +3137,10 @@ export type Database = {
           p_reason: string
           p_time: number
         }
+        Returns: Json
+      }
+      attendance_v2_visit_exception: {
+        Args: { p_action: string; p_day: string; p_input: Json; p_org: string }
         Returns: Json
       }
       attendance_v2_workflow: {
@@ -3219,6 +3249,16 @@ export type Database = {
           p_organization_id: string
           p_proof: string
           p_proposal_id: string
+          p_review_id: string
+        }
+        Returns: string
+      }
+      confirm_attendance_v2_identity_impact: {
+        Args: {
+          p_case_id: string
+          p_organization_id: string
+          p_pin: string
+          p_reauth_token: string
           p_review_id: string
         }
         Returns: string
@@ -3758,6 +3798,10 @@ export type Database = {
         Args: { p_attempt: string; p_organization: string; p_report: string }
         Returns: string
       }
+      has_attendance_v2_total_access: {
+        Args: { p_org: string }
+        Returns: boolean
+      }
       is_org_admin: { Args: { _org_id: string }; Returns: boolean }
       is_org_member: { Args: { _org_id: string }; Returns: boolean }
       is_super_admin: { Args: never; Returns: boolean }
@@ -3816,6 +3860,14 @@ export type Database = {
           p_entry_only?: boolean
           p_organization_id: string
         }
+        Returns: Json
+      }
+      list_attendance_v2_authority_reviews: {
+        Args: { p_org: string }
+        Returns: Json
+      }
+      list_attendance_v2_duty_orders: {
+        Args: { p_day: string; p_org: string }
         Returns: Json
       }
       list_attendance_v2_identity_onboarding: {
@@ -3934,6 +3986,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_review_deadlines: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       list_attendance_v2_rule_history: {
         Args: {
           p_after_version?: number
@@ -4030,6 +4086,15 @@ export type Database = {
       }
       load_report_autosave_authorized: {
         Args: { p_draft_key: string; p_organization_id: string }
+        Returns: Json
+      }
+      manage_attendance_v2_work_limit: {
+        Args: {
+          p_action: string
+          p_input: Json
+          p_org: string
+          p_ticket: string
+        }
         Returns: Json
       }
       mark_google_calendar_sync_result: {
@@ -4319,6 +4384,10 @@ export type Database = {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
+      read_attendance_v2_group_total: {
+        Args: { p_operation: string; p_org: string; p_release: string }
+        Returns: Json
+      }
       read_attendance_v2_holiday_calendar: {
         Args: {
           p_organization_id: string
@@ -4329,6 +4398,10 @@ export type Database = {
       }
       read_attendance_v2_holiday_calendar_admission: {
         Args: { p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_identity_impact: {
+        Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_manual_grant_decision: {
@@ -4373,6 +4446,10 @@ export type Database = {
       }
       read_attendance_v2_multirate_offer: {
         Args: { p_offer_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_multirate_visit_basis: {
+        Args: { p_close_case_id: string; p_organization_id: string }
         Returns: Json
       }
       read_attendance_v2_nonwork_case: {
@@ -4489,6 +4566,15 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_own_month_progress: {
+        Args: {
+          p_grant_version: number
+          p_mode_version: number
+          p_organization_id: string
+          p_period_start: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_own_visit_duty_day: {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
@@ -4548,6 +4634,16 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_punch_correction: {
+        Args: {
+          p_day: string
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_punch_day: {
         Args: {
           p_decision: string
@@ -4560,6 +4656,14 @@ export type Database = {
       read_attendance_v2_punch_permit: {
         Args: { p_grant: number; p_mode: number; p_org: string }
         Returns: string
+      }
+      read_attendance_v2_rule_history_evidence: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_rule_version: number
+        }
+        Returns: Json
       }
       read_attendance_v2_rule_history_version: {
         Args: {
@@ -4660,6 +4764,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_visit_revision: {
+        Args: { p_day: string; p_org: string }
+        Returns: Json
+      }
       read_attendance_v2_worker_binding_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
@@ -4679,6 +4787,14 @@ export type Database = {
       }
       read_audit_verification_snapshot: {
         Args: { p_cursor?: Json; p_run: string }
+        Returns: Json
+      }
+      read_mcp_attendance_review: {
+        Args: {
+          p_organization_id: string
+          p_purpose: string
+          p_resource_id: string
+        }
         Returns: Json
       }
       read_report_image_machine_recovery_intent: { Args: never; Returns: Json }
@@ -4779,6 +4895,20 @@ export type Database = {
         Args: { p_case: string; p_day: string; p_org: string }
         Returns: boolean
       }
+      request_attendance_v2_punch_correction: {
+        Args: {
+          p_day: string
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+          p_pin: string
+          p_reason: string
+          p_request: string
+          p_until_second: number
+        }
+        Returns: boolean
+      }
       request_own_account_deletion:
         | { Args: { p_retention_basis: string }; Returns: undefined }
         | {
@@ -4824,6 +4954,29 @@ export type Database = {
           p_issuance_id: string
           p_organization_id: string
           p_request_id: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_duty_estimate: {
+        Args: {
+          p_action: string
+          p_begin?: number
+          p_day: string
+          p_expected?: string
+          p_finish?: number
+          p_only_gap?: boolean
+          p_org: string
+          p_request?: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_duty_order: {
+        Args: {
+          p_action: string
+          p_expected_revision: number
+          p_order: string
+          p_org: string
+          p_request: string
         }
         Returns: Json
       }
@@ -4879,12 +5032,35 @@ export type Database = {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
       }
+      review_attendance_v2_rate_documents: {
+        Args: {
+          p_action: string
+          p_heads: number[]
+          p_org: string
+          p_pins: string[]
+          p_resources: string[]
+        }
+        Returns: Json
+      }
       review_attendance_v2_setup_initial_responsible: {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
       }
       review_attendance_v2_setup_mode_decision: {
         Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_attendance_v2_terminal_punch: {
+        Args: {
+          p_action: string
+          p_decision: string
+          p_event?: string
+          p_grant: number
+          p_kind?: string
+          p_mode: number
+          p_org: string
+          p_token?: string
+        }
         Returns: Json
       }
       review_attendance_v2_visit_duty_day: {
@@ -4898,6 +5074,25 @@ export type Database = {
           p_reason?: string
           p_request_id: string
           p_work_date: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_visit_gate: {
+        Args: {
+          p_action: string
+          p_day: string
+          p_input: Json
+          p_org: string
+          p_ticket: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_visit_punch: {
+        Args: {
+          p_action: string
+          p_day: string
+          p_expected?: string
+          p_org: string
         }
         Returns: Json
       }

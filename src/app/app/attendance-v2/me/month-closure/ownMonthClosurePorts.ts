@@ -16,7 +16,8 @@ export const ownMonthClosurePorts: OwnMonthClosurePorts = {
     if (!permitted()) return null;
     const db = await createSessionClient();
     if (!permitted()) return null;
-    const { data, error } = await db.rpc('read_attendance_v2_own_month_closure_status', request);
-    return error || !permitted() ? null : data;
+    const { data, error } = await db.rpc('read_attendance_v2_own_month_progress', request);
+    if (error) throw new Error('Month progress unavailable');
+    return permitted() ? data : null;
   },
 };

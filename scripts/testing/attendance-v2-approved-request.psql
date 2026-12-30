@@ -1,0 +1,13 @@
+-- Used only in the dedicated local Playwright fixture, under a savepoint.
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select 'approved'||pg_temp.k(i),'approved'||pg_temp.k(i),pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(12,15) i;
+create function pg_temp.sign_in(i int) returns text language sql volatile as $$
+ select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.k(i),'role','authenticated','session_id','approved'||pg_temp.k(i))::text,true)
+$$;
+select pg_temp.sign_in(15) as login \gset
+select public.attendance_v2_workflow(:'office',:'ticket','submit') as first_step \gset
+select pg_temp.sign_in(13) as login \gset
+select public.attendance_v2_workflow(:'office',:'ticket','approve') as second_step \gset
+select pg_temp.sign_in(15) as login \gset

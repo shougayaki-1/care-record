@@ -51,3 +51,48 @@ describe('actual ordinary candidate reading gates',()=>{
     expect(await ordinaryCalculationReader(q).read(caseId)).toBeNull();
   });
 });
+
+describe('A04 / T53 separate source failure and scope denial',()=>{
+  const summary = {periodStart:base.periodStart,periodEndExclusive:base.periodEndExclusive};
+  it.each(['first','second'])('read failure on the %s pass cannot become a zero or a usable receipt', async pass=>{
+    const p=ports();
+    if(pass==='second')p.read.mockResolvedValueOnce(held);
+    p.read.mockRejectedValue(new Error('private database fault'));
+    const r=ordinaryCalculationReader(p);
+    expect(await r.readPage(caseId)).toEqual({issue:'read-failed',...summary});
+    expect(p.list).toHaveBeenCalledTimes(2);
+    expect(await r.readReceipt(caseId)).toBeNull();
+    expect(await r.read(caseId)).toBeNull();
+  });
+  it('stale and contradictory reads have different outcomes',async()=>{
+    const p=ports();
+    p.read.mockResolvedValueOnce(held).mockResolvedValueOnce({...held,framePin:'c'.repeat(64)});
+    const r=ordinaryCalculationReader(p);
+    expect(await r.readPage(caseId)).toEqual({issue:'stale',...summary});
+    p.read.mockResolvedValueOnce({...held,reason:'unsupported'});
+    expect(await r.readPage(caseId)).toEqual({issue:'contradictory',...summary});
+  });
+  it('never discloses a denial and does not reclassify it as a failed lookup',async()=>{
+    for(const output of [null,{status:'denied'},{status:'denied',reason:'x'}]){
+      const p={...ports(),read:vi.fn(async()=>output)};
+      expect(await ordinaryCalculationReader(p).readPage(caseId)).toBeNull();
+      expect(p.list).not.toHaveBeenCalled();
+    }
+  });
+  it.each(['session','case','during','mode','list'])('drops a pending diagnostic when %s is unavailable',async field=>{
+    const p=ports();
+    p.read.mockRejectedValueOnce(new Error());
+    if(field==='session')p.readWorkspace.mockResolvedValueOnce(workspace).mockResolvedValue({...workspace,sessionId:caseId});
+    if(field==='case')p.list.mockResolvedValue({...listed,cases:[{...listed.cases[0],caseId:workspace.actorId}]});
+    if(field==='during')p.list.mockResolvedValueOnce(listed).mockResolvedValueOnce({...listed,cases:[]});
+    if(field==='mode')p.permitted.mockReturnValueOnce(true).mockReturnValue(false);
+    if(field==='list')p.list.mockRejectedValueOnce(new Error());
+    expect(await ordinaryCalculationReader(p).readPage(caseId)).toBeNull();
+  });
+  it('expires the worklist when the earliest entry expires',async()=>{
+    const p=ports();
+    const earlier='2095-12-31T01:02:03+09:00';
+    p.list.mockResolvedValue({...listed,cases:[...listed.cases,{...listed.cases[0],caseId:workspace.actorId,expiresAt:earlier}]});
+    expect((await ordinaryCalculationReader(p).list())?.deadline).toBe(Date.parse(earlier));
+  });
+});

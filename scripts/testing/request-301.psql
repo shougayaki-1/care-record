@@ -5,3 +5,65 @@ insert into private.attendance_v2_gross_sources
  select :'ticket'::uuid,pg_temp.k(i+299),'visit',i,pg_temp.today()-((i-1)%28) from generate_series(1,85) i;
 insert into private.attendance_v2_gross_sources
  select :'ticket'::uuid,pg_temp.k(i+399),'night',i,pg_temp.today()-i from generate_series(1,4) i;
+-- Independent observation, read only on the approved web disclosure.
+insert into private.attendance_v2_statement_observations(
+ ticket,source_version,disclosure_id,close_revision,basis_id,decision_id,result,observed_at)
+ select ticket,:'source_id',disclosure_id,close_revision,gen_random_uuid(),gen_random_uuid(),
+   case when :{?settled} then 'confirmed' else 'pending' end,now()
+ from private.attendance_v2_pay_visibility where ticket=:'ticket';
+-- X10. The six-component packet uses the same exact resolver and units
+-- as attendance_v2_multirate_candidate.test.sql. No external data.
+create function pg_temp.gross_master() returns jsonb language sql stable as $$
+ select jsonb_build_object('items',jsonb_agg(jsonb_build_object('itemId',pg_temp.k(i+210),'kind',k,'label',l,'valuationUnit',u,
+ 'creditTreatment','none','stackingMode',case when k='base-pay' then 'not-applicable' else 'coexist' end) order by i),
+ 'rounding',jsonb_build_object('amountMode','none','timeMode','none','stage','final-total')) from
+ (values(1,'base-pay','基本給','month'),(2,'allowance','資格','fixed'),(3,'allowance','訪問','visit'),
+ (4,'base-pay','時間外の合成単価','hour'),(5,'allowance','夜勤','shift'),(6,'allowance','通勤（賃金）','fixed')) x(i,k,l,u)
+$$;
+create function pg_temp.terms_for(day_of_work date,duty text) returns jsonb language sql stable as $$
+ select jsonb_build_object('duty',duty,'office','synthetic-office','client','authorized-client','qualification','authorized',
+  'role','field','employment','employed','weekday',extract(isodow from day_of_work)::text,'timeBand','assigned',
+  'experience','prior-service-verified','tenure','threshold-verified')
+$$;
+create function pg_temp.line_fact(i int,num int,duty text,d date,u text,q int,v text,original uuid)
+returns jsonb language sql stable as $$
+ select jsonb_build_object('id',pg_temp.k(num),'itemId',pg_temp.k(210+i),'kind',case when q is null then 'supplied' else 'calculated' end,
+ 'quantity',q,'amountYen',v,'unit',u,'conditions',pg_temp.terms_for(d,duty),'workDate',d,
+ 'sourceOrigin',case when u='hour' then 'native-interval' else 'attested-material' end,
+ 'sourceRef',case when u='hour' then encode(extensions.digest(original::text,'sha256'),'hex') else original::text end,
+ 'sourceVersion',case when u='hour' then encode(extensions.digest(pg_temp.k(201)::text,'sha256'),'hex') else pg_temp.k(201)::text end,
+ 'fromSecond',case when u='hour' then extract(epoch from (d+time '09:00') at time zone 'Asia/Tokyo')::bigint end,
+ 'untilSecond',case when u='hour' then extract(epoch from (d+time '19:00') at time zone 'Asia/Tokyo')::bigint end)
+$$;
+create function pg_temp.line_rule(i int,num int,u text,v text,layer int,priority int,conditions jsonb)
+returns jsonb language sql stable as $$
+ select jsonb_build_object('id',pg_temp.k(220+num),'itemId',pg_temp.k(210+i),'unit',u,'rateYen',v,
+ 'layer',layer,'priority',priority,'conditions',conditions,'version',pg_temp.k(240+num),
+ 'effectiveFrom',pg_temp.today()-30,'effectiveUntil',pg_temp.today()+1)
+$$;
+with rules as (
+ select jsonb_build_array(
+ pg_temp.line_rule(1,1,'month','220000',0,1,'{}'),
+ pg_temp.line_rule(3,2,'visit','170',0,2,'{}'),
+ pg_temp.line_rule(3,3,'visit','180',2,1,'{"duty":"visit"}'),
+ pg_temp.line_rule(5,4,'shift','8000',1,4,'{"qualification":"authorized"}'),
+ pg_temp.line_rule(4,5,'hour','1875',3,1,'{"duty":"lead"}'),
+ pg_temp.line_rule(4,6,'hour','1500',3,2,'{"duty":"support"}'))
+ || jsonb_agg(pg_temp.line_rule(3,7+i,'visit','200',2,3,pg_temp.terms_for(pg_temp.today()-i,'visit')) order by i) packet
+ from generate_series(0,6)i
+), facts as (
+ select jsonb_build_array(pg_temp.line_fact(1,260,'base',pg_temp.today(),'month',1,null,pg_temp.k(270)),
+ pg_temp.line_fact(2,261,'skill',pg_temp.today(),'fixed',null,'10000',pg_temp.k(271)),
+ pg_temp.line_fact(4,262,'lead',pg_temp.today()-2,'hour',36000,null,pg_temp.k(272)),
+ pg_temp.line_fact(4,263,'support',pg_temp.today()-2,'hour',36000,null,pg_temp.k(273)),
+ pg_temp.line_fact(6,264,'travel',pg_temp.today(),'fixed',null,'8400',pg_temp.k(274)))
+ || jsonb_agg(case when category='visit' then pg_temp.line_fact(3,occurrence+299,'visit',work_date,'visit',1,null,fact_id)
+ else pg_temp.line_fact(5,occurrence+399,'night',work_date,'shift',1,null,fact_id) end order by category,occurrence) packet
+ from private.attendance_v2_gross_sources where ticket=:'ticket'
+)
+insert into private.attendance_v2_gross_line_basis(ticket,disclosure_id,basis_id,close_revision,rate_revision,master_revision,
+ master_number,period_start,period_end,master,packet,components)
+ select ticket,disclosure_id,gen_random_uuid(),close_revision,rate_revision,gen_random_uuid(),7,pg_temp.today()-30,pg_temp.today()+1,
+ pg_temp.gross_master(),jsonb_build_object('version','multi-rate-v1','overlapMode','high-rate','contractSchedule','[]'::jsonb,
+ 'rules',rules.packet,'facts',facts.packet),array(select pg_temp.k(i+210) from generate_series(1,6)i)
+ from private.attendance_v2_pay_visibility cross join rules cross join facts where ticket=:'ticket';

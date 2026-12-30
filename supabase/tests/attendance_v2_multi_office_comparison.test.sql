@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public,extensions;
-select plan(15);
+select plan(23);
 select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','mcp_import']) x
  where has_table_privilege(x,'private.attendance_v2_multi_office_days','SELECT,INSERT,UPDATE,DELETE')
  or exists(select from pg_proc p where p.pronamespace='private'::regnamespace and p.proname like 'attendance_v2_%multi_office%'
@@ -34,5 +34,25 @@ select is(public.read_attendance_v2_multi_office_totals(gen_random_uuid(),gen_ra
 select ok((select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in
  ('private.attendance_v2_multi_office_permits'::regclass,'private.attendance_v2_multi_office_revocations'::regclass)),
  'RLS forced on decisions');
+select is(private.attendance_v2_multi_office_visit(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
+ 1,1,'2026-12-14',1,clock_timestamp()),null::jsonb,'unknown assignments cannot supply a service interval');
+select is(private.attendance_v2_local_visit_scope(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
+ 1,1,'2026-12-14',1,clock_timestamp()),null::jsonb,'no implicit office scope');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='private.attendance_v2_duty_estimates'::regclass),
+ 'partial estimate runs under forced RLS');
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r where
+ has_table_privilege(r,'private.attendance_v2_duty_estimates','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+ or has_function_privilege(r,'private.attendance_v2_duty_estimate_baseline(uuid,date)','EXECUTE')
+ or has_function_privilege(r,'private.attendance_v2_local_visit_scope(uuid,uuid,uuid,uuid,bigint,bigint,date,bigint,timestamptz)','EXECUTE')),
+ 'no direct access to estimates or authority');
+select ok(not exists(select from unnest(array['anon','service_role','mcp_import']) r where
+ has_function_privilege(r,'public.review_attendance_v2_duty_estimate(uuid,date,text,text,uuid,integer,integer,boolean)','EXECUTE'))
+ and has_function_privilege('authenticated','public.review_attendance_v2_duty_estimate(uuid,date,text,text,uuid,integer,integer,boolean)','EXECUTE'),
+ 'estimate API restricted to authenticated browser sessions');
+select is(public.review_attendance_v2_duty_estimate(gen_random_uuid(),'2026-12-14','read'),null::jsonb,'no session, no estimate');
+select is(public.review_attendance_v2_duty_estimate(gen_random_uuid(),'2026-12-14','record',repeat('1',64),
+ gen_random_uuid(),54000,61200,true),null::jsonb,'a request alone cannot create a two-hour forecast');
+select throws_ok('update private.attendance_v2_duty_estimates set start_second=1 where false','55000',
+ 'attendance privilege evidence is append-only','withdrawal does not overwrite the original estimate');
 select * from finish();
 rollback;

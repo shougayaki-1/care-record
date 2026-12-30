@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Stack, Typography } from '@/components/ui/mui';
 import { checkMonthlyLimits } from '@/features/attendance-v2/work-gap/workLimits';
+import { renderLimitFollowup } from '../../../workflow/LimitFollowup';
 import { readEvidence } from '../../evidence';
 
 const term = z.strictObject({
@@ -22,5 +23,6 @@ export async function monthlyEvidence(decision: string) {
     <Typography>単月　{verdict(limits.singleExceeded)}</Typography>
     {limits.rolling.map(x => <Typography key={x.months}>{x.months}か月平均　{verdict(x.exceeded)}</Typography>)}
     <Typography>休日を含めた確認用の指標です。未取得の月はゼロに換算しません。</Typography>
+    {await renderLimitFollowup(decision)}
   </Stack>;
 }

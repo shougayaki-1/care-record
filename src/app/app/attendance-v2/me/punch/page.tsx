@@ -1,3 +1,9 @@
+import { isAttendanceV2CorrectionPermitted } from '@/features/attendance-v2/correction-review/correctionServer';
+import { ClockCorrectionPanel } from './ClockCorrectionPanel';
+import { readClockCorrection } from './clockCorrection';
+import { randomUUID } from 'node:crypto';
+import { confirmTerminal, terminalRoute } from './terminal';
+import { TerminalPanel } from './TerminalPanel';
 import { notFound, redirect } from 'next/navigation';
 import { AppButton, AppTextField, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { withSafeError } from '@/utils/errors';
@@ -11,13 +17,21 @@ import { PunchPanel } from './PunchPanel';
 export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' } as const;
 
-export default async function OwnPunch() {
+export default async function OwnPunch({ searchParams }: Readonly<{
+  searchParams: Promise<{ correction?: string | string[] }>;
+}>) {
   const admission = await punchAdmission().catch(() => null);
   if (!admission) notFound();
+  const route = await terminalRoute(admission).catch(() => null);
+  if (!route) notFound();
+  const event = randomUUID();
   const day = await ownPunchDay(admission).catch(() => null);
   if (!day) notFound();
   const { scope } = admission;
   const requests = await punchRecovery(scope).catch(() => null);
+  const correctionDate = (await searchParams).correction;
+  const correction = requests && correctionDate
+    ? await readClockCorrection(scope, correctionDate).catch(() => null) : null;
   const visitDate = (await visitDutyReader.readNavigation())?.ownDate;
   if ((await punchAdmission().catch(() => null))?.scope !== scope) notFound();
   const labels = { clock_in: '出勤', clock_out: '退勤', break_start: '休憩開始', break_end: '休憩終了' };
@@ -26,6 +40,13 @@ export default async function OwnPunch() {
     'use server';
     const saved = await withSafeError('requestPunchRecovery', () => punchRecovery(scope, form));
     if (!saved) notFound();
+    redirect('/app/attendance-v2/me/punch');
+  }
+  async function shared(_state: 'idle' | 'held', form: FormData): Promise<'idle' | 'held'> {
+    'use server';
+    const accepted = await withSafeError('confirmTerminalPunch', () => confirmTerminal(scope, event, form))
+      .catch(() => false);
+    if (!accepted) return 'held';
     redirect('/app/attendance-v2/me/punch');
   }
   async function sync(input: unknown) {
@@ -37,7 +58,8 @@ export default async function OwnPunch() {
   return <PageLayout>
     <InnerPageHeader title="自分の打刻" titleComponent="h1" />
     <PageBody maxWidth="sm"><SectionCard>
-      <PunchPanel key={scope} journal={local ? scope : undefined} sync={sync} />
+      {route === 'shared' ? <TerminalPanel key={event} submit={shared} />
+        : <PunchPanel key={scope} journal={local ? scope : undefined} sync={sync} />}
     </SectionCard>
       {day.message && <Typography>{day.message}</Typography>}
       <PunchSyncReadback view={day.view} />
@@ -46,6 +68,8 @@ export default async function OwnPunch() {
         <Typography>申告対象日の準備・業務移動・記録作成は勤務申告に区間を追加できます。打刻の時刻は変更されません。</Typography>
         <AppButton href={VISIT_DUTY_OWN_PATH + '?date=' + visitDate}>{visitDate} の勤務申告を開く</AppButton>
       </Stack></SectionCard>}
+      {requests && isAttendanceV2CorrectionPermitted() &&
+        <ClockCorrectionPanel scope={scope} view={correction} requested={!!correctionDate} />}
       {requests && <SectionCard><Stack spacing={2}>
         <Typography component="h2" variant="h6">打刻の確認申請</Typography>
         <Typography>担当者の確認待ちとして保存します。打刻原本と実働の集計は変わりません。</Typography>

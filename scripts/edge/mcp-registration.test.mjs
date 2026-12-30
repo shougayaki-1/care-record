@@ -26,7 +26,7 @@ test('Edge entry registers the existing MCP tool contract (synthetic SDK)', asyn
   const oldDeno = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
   Object.defineProperty(globalThis, 'Deno', { configurable: true, value: Object.freeze({
     env: { get: name => {
-      assert.equal(name, 'APP_ORIGIN');
+      if (name === 'CARE_RECORD_ATTENDANCE_V2_ENABLED') return undefined; assert.equal(name, 'APP_ORIGIN');
       return undefined;
     } },
     serve: candidate => {

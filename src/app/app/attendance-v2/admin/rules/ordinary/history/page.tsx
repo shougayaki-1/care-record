@@ -22,7 +22,9 @@ function Detail({v}:Readonly<{v:RuleHistoryDetail}>){
  <PageSection><Stack spacing={1}>
   <Typography component="h2" variant="h6">{v.workerLabel}／{v.officeLabel}</Typography>
   <Typography>版：{v.version}　対象期間：{v.effectiveFrom} から {v.effectiveUntil} の前日まで</Typography>
-  <Typography>独立確定日時：{fmt.format(new Date(v.confirmedAt))}</Typography>
+  <Typography>根拠の登録日時　<time dateTime={v.registeredAt}>{fmt.format(new Date(v.registeredAt))}</time></Typography>
+  <Typography>提案日時　<time dateTime={v.proposedAt}>{fmt.format(new Date(v.proposedAt))}</time></Typography>
+  <Typography>独立確定日時　<time dateTime={v.confirmedAt}>{fmt.format(new Date(v.confirmedAt))}</time></Typography>
   <Alert severity={v.current?'success':'info'}>{v.current?'現在の対象期間の採用版です。':v.publishedHead?'確定済みの記録ですが、現在の採用条件を確認できません。':'過去の確定記録です。現在の採用版ではありません。'}</Alert>
   {v.previousVersion!==null&&<Typography variant="body2">前の版：{v.previousVersion}</Typography>}
   <Typography>通常の勤務時間制度／週起算日：{weekdays[s.weekStartsOn]}曜日</Typography>

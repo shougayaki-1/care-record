@@ -16,6 +16,8 @@ const heldReply=z.strictObject({status:z.literal('held'),caseId:id,periodStart:d
   .refine(x=>x.periodStart<x.periodEndExclusive);
 const readyReply=z.strictObject({status:z.literal('ready'),expiresAt:expiry,frame:ordinaryCalculationFrameSchema});
 const readReply=z.union([heldReply,readyReply]);
+type ReadIssue = 'read-failed' | 'stale' | 'contradictory';
+type Observation = { reason: ReadIssue; workspace: string };
 type Workspace=z.infer<typeof workspaceSchema>;
 type Case=z.infer<typeof caseCard>;
 export type OrdinaryCalculationCase=Omit<Case,'expiresAt'>;
@@ -44,17 +46,29 @@ export function ordinaryCalculationReader(p:Ports){
       const second=listReply.safeParse(await p.list(w.organizationId));
       if(!second.success||JSON.stringify(second.data)!==JSON.stringify(first.data)
         ||!await same(w)||!p.permitted()||!second.data.cases.every(c=>live(c.expiresAt)))return null;
-      return {workspace:pinWorkspace(w),deadline:Math.max(...second.data.cases.map(c=>Date.parse(c.expiresAt))),
+      return {workspace:pinWorkspace(w),deadline:Math.min(...second.data.cases.map(c=>Date.parse(c.expiresAt))),
         cases:second.data.cases.map(visible)};
     }catch{return null;}
   }
-  async function readReceipt(caseId:string, beforeFinal?: BeforeTimeRecheck):Promise<{view:OrdinaryCalculationView;workspace:string;deadline:number}|null>{
+  async function readReceipt(caseId:string, beforeFinal?: BeforeTimeRecheck, observe?: (issue: Observation) => void):Promise<{view:OrdinaryCalculationView;workspace:string;deadline:number}|null>{
     if(!p.permitted()||!id.safeParse(caseId).success)return null;
     try{
       const w=await workspace();if(!w)return null;
-      const first=readReply.safeParse(await p.read(w.organizationId,caseId));
-      if(!first.success||!live(first.data.expiresAt)||!await same(w))return null;
-      const a=first.data;
+      const attempt = async () => {
+        // A denial is opaque. Only a known read fault or inconsistent data may
+        // yield a notice. Neither is an admission to the calculation.
+        const mark = (reason: ReadIssue) => observe?.({ reason, workspace: pinWorkspace(w) });
+        let raw: unknown;
+        try { raw = await p.read(w.organizationId,caseId); }
+        catch { mark('read-failed'); return null; }
+        if (raw === null || raw === undefined || (typeof raw === 'object' && 'status' in raw && raw.status === 'denied')) return null;
+        const parsed = readReply.safeParse(raw);
+        if (!parsed.success) { mark('contradictory'); return null; }
+        return parsed.data;
+      };
+      const current = await attempt();
+      if(!current||!live(current.expiresAt)||!await same(w))return null;
+      const a=current;
       if((a.status==='held'?a.caseId:a.frame.caseId)!==caseId)return null;
       // Run the existing arithmetic only on the exact first authenticated
       // native projection; discard every output if any subsequent pin drifts.
@@ -69,14 +83,32 @@ export function ordinaryCalculationReader(p:Ports){
           frame => a.status === 'ready' && JSON.stringify(a.frame) === JSON.stringify(frame));
         if (!await same(w) || !live(a.expiresAt)) return null;
       }
-      const final=readReply.safeParse(await p.read(w.organizationId,caseId));
-      if(!final.success||JSON.stringify(final.data)!==JSON.stringify(a)||!await same(w)
-        ||!p.permitted()||!live(final.data.expiresAt))return null;
-      return {view:result,workspace:pinWorkspace(w),deadline:Date.parse(final.data.expiresAt)};
+      const final=await attempt();
+      if(!final||!await same(w)||!p.permitted()||!live(a.expiresAt)||!live(final.expiresAt))return null;
+      if(JSON.stringify(final)!==JSON.stringify(a)){
+        if ((final.status==='held'?final.caseId:final.frame.caseId) === caseId) {
+          observe?.({reason:'stale',workspace:pinWorkspace(w)});
+        }
+        return null;
+      }
+      return {view:result,workspace:pinWorkspace(w),deadline:Date.parse(final.expiresAt)};
     }catch{return null;}
   }
   async function read(caseId:string):Promise<OrdinaryCalculationView|null>{
     return (await readReceipt(caseId))?.view??null;
   }
-  return {list,read,readReceipt};
+  // The diagnostic projection is only for this page. It can never be reused
+  // as a navigation, payroll, approval or cross-screen receipt.
+  async function readPage(caseId: string) {
+    const notices: Observation[] = [];
+    const receipt = await readReceipt(caseId, undefined, issue => notices.push(issue));
+    if (receipt) return receipt;
+    const issue = notices[0];
+    if (!issue || !p.permitted()) return null;
+    const admitted = await list();
+    const card = admitted?.cases.find(c => c.caseId === caseId);
+    if (!admitted || !card || admitted.workspace !== issue.workspace || admitted.deadline <= Date.now() || !p.permitted()) return null;
+    return { issue: issue.reason, periodStart: card.periodStart, periodEndExclusive: card.periodEndExclusive };
+  }
+  return {list,read,readReceipt,readPage};
 }

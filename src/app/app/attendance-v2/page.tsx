@@ -1,3 +1,5 @@
+import { authorityPath, readAuthorityReviews } from './admin/permissions/authority/authority';
+import { canReadGroupTotal } from './group-total/readGroupTotal';
 import { workflowLinks } from './workflow/access';
 import { multiOfficeInbox } from './admin/permissions/multi-office/inbox';
 import { punchAdmission } from "./me/punch/punchWeb";
@@ -84,8 +86,12 @@ export default async function AttendanceV2EntryPage() {
   const reviews = await multiOfficeInbox().catch(() => null);
   const assignments = await workflowLinks().catch(() => null);
   const newReview=Boolean(assignments||reviews||section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
+  const [groupTotal, authority] = await Promise.all([
+    canReadGroupTotal(),
+    readAuthorityReviews().then(r => !!r?.items.length).catch(() => false),
+  ]);
   const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !groupTotal && !authority && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
 
   // Display only independently admitted routes. A missing/hidden entry is
   // not proof of incomplete setup or permission to reveal a held result.
@@ -93,9 +99,9 @@ export default async function AttendanceV2EntryPage() {
   const notices = entry.kind === 'available' && entry.selfCurrent ? await ownComparisonLinks().catch(() => null) : null;
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
-  const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
+  const preparationStage=Boolean(authority||ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
   const reviewStage=Boolean(assignments||reviews||revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
-  const calculationStage=Boolean(section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
+  const calculationStage=Boolean(groupTotal||section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
   const comparisonStage=entry.kind==='available'&&entry.settings!=='unavailable';
   return (
     <PageLayout>
@@ -131,6 +137,7 @@ export default async function AttendanceV2EntryPage() {
               <Typography component="h3" variant="subtitle1">自分の勤務入力</Typography>
               <Typography color="text.secondary">対象日を選び、勤務を手入力するか提出状況を確認できます。</Typography>
               <AppButton href={MANUAL_DAY_ENTRY} sx={{ minHeight:{ xs:44,sm:40 } }}>自分の勤務入力を開く</AppButton>
+              <AppButton variant="text" href="/app/attendance-v2/duty-orders">自己承認の事前指定を確認</AppButton>
             </PageSection>
           )}
           {ownCorrection && (
@@ -201,6 +208,7 @@ export default async function AttendanceV2EntryPage() {
               <Typography component="h3" variant="subtitle1">日別の本人提出の確認・審査</Typography>
               <Typography color="text.secondary" variant="body2" mb={1.5}>勤務日を指定して、担当範囲の本人提出を確認します。</Typography>
               <AppButton href={INITIAL_REVIEW_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>日別の提出確認・審査を開く</AppButton>
+              <AppButton variant="text" href="/app/attendance-v2/duty-orders">事前決裁・一次承認を確認</AppButton>
             </PageSection>
           )}
           </> } : null,
@@ -214,6 +222,9 @@ export default async function AttendanceV2EntryPage() {
             <Typography component="h3" variant="subtitle1">通常勤務の支給額候補</Typography>
             <Typography color="text.secondary">給与契約ごとの候補と不足の内訳を、専用閲覧権限の範囲で確認します。給与確定・出力・支払は行いません。</Typography>
             <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>支給額候補を開く</AppButton>
+          </PageSection>}
+          {groupTotal && <PageSection component="section">
+            <AppButton href="/app/attendance-v2/group-total" sx={{ minHeight: 44 }}>公開された労働時間の集計を照会</AppButton>
           </PageSection>}
           {payrollMonth && (
             <PageSection component="section">
@@ -229,6 +240,9 @@ export default async function AttendanceV2EntryPage() {
             </PageSection>
           </> } : null,
           preparationStage ? { title: '設定・勤務の準備', description: '設定担当の方は、作業先と対象期間を確認してから、担当する設定や予定を開いてください。入口の表示だけでは設定完了や確定を意味しません。', content: <>
+          {authority && <PageSection component="section">
+            <AppButton href={authorityPath} sx={{ minHeight: 44 }}>権限委任と責任者の管理</AppButton>
+          </PageSection>}
           {ordinaryApproval && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">勤怠の権限・設定の確認</Typography>

@@ -18,7 +18,7 @@ const sessionId = 'a2910000-0000-4000-8000-000000000003';
 const month = '2026-06';
 const proof = { month, modeVersion: 7011, grantVersion: 9022 };
 const admissionRpc = 'read_attendance_v2_self_verified_actuals_admission';
-const statusRpc = 'read_attendance_v2_own_month_closure_status';
+const statusRpc = 'read_attendance_v2_own_month_progress';
 const contextRpc = 'read_attendance_v2_self_context';
 const dashboard = { organizationId, actorId, staffId: 'a2910000-0000-4000-8000-000000000004',
   mode: 'formal', projection: 'current', modeVersion: proof.modeVersion, grantVersion: 9001 };
@@ -172,6 +172,33 @@ describe('own month closure from My Attendance', () => {
     fakes.profile.mockResolvedValueOnce(reply({ last_organization_id: 'a2910000-0000-4000-8000-000000000009' }));
     await expect(OwnMonthClosurePage(props())).rejects.toThrow('synthetic_not_found');
     expect(fakes.rpc.mock.calls.filter(([name]) => name === contextRpc)).toHaveLength(1);
+  });
+
+  it.each([
+    ['queued', '再計算を待っています'], ['running', '再計算しています'], ['failed', '再計算に失敗'],
+    ['changed', '情報が変わった'], ['conflict', '計算範囲が重なって'], ['incomplete', '根拠を照合できない'],
+    ['candidate', '再計算候補ができました'], ['retry', '再試行を待って'], ['busy', '更新中'],
+  ])('keeps the original seal visible and separates the %s state', async (recalculation, text) => {
+    results({ month, state: 'current', recalculation });
+    render(await OwnMonthClosurePage(props()));
+    expect(screen.getByText('現在の勤怠の締めを確認できました')).toBeTruthy();
+    const description = screen.getByRole('status', { name: '対象月の再計算' }).textContent;
+    expect(description).toContain(text);
+    expect(description).toContain('締め記録は保存されています');
+    expect(description).not.toMatch(/給与|金額|支給|権限|0時間/);
+  });
+
+  it('distinguishes an unavailable transport from missing attendance, after the final admission', async () => {
+    fakes.rpc.mockResolvedValueOnce(reply(proof)).mockResolvedValueOnce({ data: null, error: { message: 'private' } });
+    for (const data of [previous, next, dashboard, dashboard, proof]) fakes.rpc.mockResolvedValueOnce(reply(data));
+    const { container } = render(await OwnMonthClosurePage(props()));
+    expect(screen.getByText(/締め情報を取得できませんでした/)).toBeTruthy();
+    expect(container.innerHTML).not.toMatch(/private|0時間|締めを確認できました/);
+  });
+
+  it('discards both observations on a change of grant', async () => {
+    results({ month, state: 'current', recalculation: 'failed' }, { ...proof, grantVersion: 9033 });
+    await expect(OwnMonthClosurePage(props())).rejects.toThrow('synthetic_not_found');
   });
 
   it('does not call the status endpoint if no exact full-month permission was issued', async () => {

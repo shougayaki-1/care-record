@@ -32,6 +32,54 @@ const token=z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 type Workspace=z.infer<typeof workspaceSchema>;
 type Offer=z.infer<typeof offerSchema>;
 export type MultirateCandidate=z.infer<typeof resultSchema>;
+const reconciliation = z.strictObject({
+ status: z.literal('ready'), caseId: id, expiresAt: expiry, valuePin: pin, comparisonPin: pin,
+ closeVersion: z.number().int().safe().positive(), formalPayroll: z.literal(false),
+ totals: z.strictObject({
+  visits: z.number().int().min(1).max(256), otherIncluded: exact, visitIncluded: exact,
+  included: exact, excluded: exact, expenses: exact,
+ }),
+});
+export type MonthlyVisitBasis = z.infer<typeof reconciliation>['totals'];
+type ExactMoney = z.infer<typeof exact>;
+
+function addsUp(lines: readonly ExactMoney[], total: ExactMoney) {
+ // Same exact sub-yen units as the confirmed multirate packet. Reject any
+ // denominator that cannot be represented instead of rounding it here.
+ const scale = BigInt('3600000000000000000000');
+ const units = (amount: ExactMoney) => {
+  const n = BigInt(amount.numerator) * scale;
+  const d = BigInt(amount.denominator);
+  return n % d === BigInt(0) ? n / d : null;
+ };
+ let sum = BigInt(0);
+ for (const line of lines) {
+  const n = units(line);
+  if (n === null) return false;
+  sum += n;
+ }
+ return sum === units(total);
+}
+
+function matchBasis(input: unknown, current: MultirateCandidate) {
+ const parsed = reconciliation.safeParse(input);
+ if (!parsed.success) return null;
+ const data = parsed.data;
+ if (!live(data) || data.caseId !== current.caseId || data.closeVersion !== current.closeVersion
+  || data.valuePin !== current.valuePin) return null;
+ const v = data.totals;
+ const lines = current.candidate.lines.filter(line => line.unit === 'visit');
+ if (v.visits !== lines.length || lines.some(line => line.sourceOrigin !== 'native-visit-claim'
+  || line.quantityOrigin !== 'confirmed-native-visit-claim' || !line.selected || line.quantity !== 1
+  || line.kind !== 'allowance' || line.sourceKind !== 'calculated')
+  || new Set(lines.map(line => line.sourceRef)).size !== lines.length
+  || !addsUp(lines.map(line => line.exactYen), v.visitIncluded)
+  || !addsUp([v.otherIncluded, v.visitIncluded], v.included)
+  || !addsUp([v.included, v.excluded], current.candidate.exactGross)
+  || !addsUp([v.expenses], current.candidate.exactExpenses)) return null;
+ return data;
+}
+
 type Line=z.infer<typeof baseLine>|z.infer<typeof nativeLine>;
 type Gross=Offer['candidate']|z.infer<typeof resultSchema>['candidate'];
 export type MultirateActionOutcome={status:'held'|'unknown'|'proposed'|'confirmed'};
@@ -48,6 +96,7 @@ function view(g:Gross,baselines:Offer['contractBaselines']) {
 export type MultirateView=ReturnType<typeof view>;
 export type MultiratePorts=Readonly<{
  permitted:()=>boolean;workspace:()=>Promise<unknown>;
+ visitBasis?:(organizationId:string,caseId:string)=>Promise<unknown>;
  list:(organizationId:string)=>Promise<unknown>;offer:(organizationId:string,offerId:string)=>Promise<unknown>;candidate:(organizationId:string,caseId:string)=>Promise<unknown>;probe:(organizationId:string,caseId:string)=>Promise<unknown>;
  proof:(password:string,scope:{organizationId:string;decisionId:string;reviewId:string})=>Promise<{token:string}>;
  submit:(organizationId:string,offerId:string,actionId:string,stage:'propose'|'confirm',proof:string)=>Promise<unknown>;
@@ -73,6 +122,19 @@ export function multirateReader(p:MultiratePorts){
    if(!a.success||a.data.caseId!==caseId||!live(a.data)||!await same(w))return null;
    const guard:ClaimScopeGuard={expectedWorkspace:pinWorkspace(w),lost:null,primaryEnabled:p.permitted};
    const checked=visits?await readVisitReview(a.data,visits,guard):null;
+   let basis: z.infer<typeof reconciliation> | null = null;
+   if (visits?.query.coverage === 'month' && checked && !guard.lost && p.visitBasis
+    && checked.deadline > Date.now() && visits.enabled() && p.permitted()) {
+    if (!await same(w)) return null;
+    try {
+     const first = matchBasis(await p.visitBasis(w.organizationId,caseId),a.data);
+     if (!await same(w)) return null;
+     if (first && visits.enabled() && p.permitted() && live(first)) {
+      const last = matchBasis(await p.visitBasis(w.organizationId,caseId),a.data);
+      if (last && digest(first) === digest(last)) basis = last;
+     }
+    } catch { basis = null; }
+   }
    // Losing the independent #303 read must not suppress the confirmed
    // #301 candidate. A changed principal always invalidates both reads.
    if(guard.lost==='scope'||!live(a.data)||!p.permitted()||(visits&&!await same(w)))return null;
@@ -81,7 +143,8 @@ export function multirateReader(p:MultiratePorts){
    const visitReview=checked&&!guard.lost&&visits?.enabled()&&checked.deadline>Date.now()?checked:null;
    return {view:view(b.data.candidate,b.data.contractBaselines),periodFrom:b.data.periodFrom,periodUntil:b.data.periodUntil,
     closeVersion:b.data.closeVersion,masterReference:shortRef(b.data.masterVersion),sourceReference:shortRef(b.data.sourceSelectionVersion),
-    workspace:pinWorkspace(w),deadline:Date.parse(b.data.expiresAt),visitReview};
+    workspace:pinWorkspace(w),deadline:Date.parse(b.data.expiresAt),visitReview,
+    monthly:visitReview&&basis&&live(basis)?{totals:basis.totals,deadline:Date.parse(basis.expiresAt)}:null};
   }catch{return null;}
  }
  async function submit(action:MultiratePin,form:FormData):Promise<MultirateActionOutcome>{

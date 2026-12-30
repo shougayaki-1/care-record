@@ -10,6 +10,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+export const Recalculating: Story = { args: { progress: 'running' } };
+export const RetryNeeded: Story = { args: { progress: 'failed' } };
 export const Confirmed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

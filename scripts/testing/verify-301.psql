@@ -1,0 +1,36 @@
+select plan(15);
+select ok((select evidence->'settlement'->>'status'='pending' and (evidence->'settlement')-array['status','day']='{}'::jsonb
+ from private.attendance_v2_workflow_evidence where ticket=:'ticket'),'published with payment still pending');
+select ok(not exists(select from (values ('authenticated'),('anon'),('mcp_import'),('service_role')) q(n)
+ where has_table_privilege(n,'private.attendance_v2_statement_observations','select,insert,update,delete,truncate')),
+ 'no direct access to the independent status observation');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='private.attendance_v2_statement_observations'::regclass),
+ 'independent observation uses forced RLS');
+select ok((select evidence->'selection' @> '{"master":7,"mode":"high-rate","discarded":1,"wages":306150,"expenses":0}'::jsonb
+ from private.attendance_v2_workflow_evidence where ticket=:'ticket'),'X10 exact calculation and selection');
+select is((select count(*) from private.attendance_v2_workflow_evidence e cross join lateral jsonb_array_elements(e.evidence->'selection'->'entries') l
+ where ticket=:'ticket' and l->>'item'='3' and jsonb_array_length(l->'conditions')=10 and l->>'candidates'='3'
+ and l->>'priority'='3' and l->>'layer'='2' and l->>'yen'='200'),85::bigint,'85 x three competing rules; priority within layer, ten predicates');
+select is((select count(*) from private.attendance_v2_workflow_evidence e cross join lateral jsonb_array_elements(e.evidence->'selection'->'entries') l
+ where ticket=:'ticket' and l->>'supplied'='true'),2::bigint,'external confirmed amounts distinguished');
+select is((select count(*) from private.attendance_v2_workflow_evidence e cross join lateral jsonb_array_elements(e.evidence->'selection'->'entries') l
+ where ticket=:'ticket' and l->>'item'='4' and l->>'seconds'='36000' and l->>'yen'='18750'),1::bigint,'overlap selected exactly once');
+select ok((select evidence::text !~ '(synthetic-office|authorized-client|sourceRef|sourceVersion|factId|ruleRef|ruleVersion|[a-f0-9]{8}-[a-f0-9]{4}-)'
+ from private.attendance_v2_workflow_evidence where ticket=:'ticket'),'no client, identity, raw IDs or competing amounts');
+select ok((select private.attendance_v2_resolve_multirate(
+ jsonb_set(packet,'{rules}',packet->'rules'||pg_temp.line_rule(3,16,'visit','201',2,3,pg_temp.terms_for(pg_temp.today(),'visit'))),
+ master,period_start,period_end) is null from private.attendance_v2_gross_line_basis where ticket=:'ticket'),'tied conflicting rate held');
+select ok((select private.attendance_v2_resolve_multirate(packet#-'{facts,9,conditions,client}',master,period_start,period_end) is null
+ from private.attendance_v2_gross_line_basis where ticket=:'ticket'),'missing client condition no fallback');
+select ok((select private.attendance_v2_resolve_multirate(jsonb_set(packet,'{overlapMode}','"manager-review"'),master,period_start,period_end) is null
+ from private.attendance_v2_gross_line_basis where ticket=:'ticket'),'unresolved overlap held');
+select ok((select private.attendance_v2_resolve_multirate(packet,jsonb_set(master,'{rounding,timeMode}','"daily"'),period_start,period_end) is null
+ from private.attendance_v2_gross_line_basis where ticket=:'ticket'),'daily rounding forbidden');
+select ok((select private.attendance_v2_resolve_multirate(packet,jsonb_set(master,'{rounding,stage}','"intermediate"'),period_start,period_end) is null
+ from private.attendance_v2_gross_line_basis where ticket=:'ticket'),'no intermediate rounding');
+select ok(not exists(select from (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(n)
+ where has_table_privilege(n,'private.attendance_v2_gross_line_basis','select,insert,update,delete,truncate')
+ or has_function_privilege(n,'private.attendance_v2_gross_line_choices(uuid)','execute')),'no direct access');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='private.attendance_v2_gross_line_basis'::regclass),
+ 'rates use forced RLS');
+select * from finish(true);

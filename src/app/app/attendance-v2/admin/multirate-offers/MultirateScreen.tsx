@@ -2,14 +2,14 @@
 import {useActionState} from 'react';
 import {AppButton,AppTextField,PageBody,PageHeader,PageLayout,PageSection} from '@/components/ui';
 import {Alert,Box,Stack,Typography} from '@/components/ui/mui';
-import type {MultirateActionOutcome,MultirateView} from '@/features/attendance-v2/multirate/multirateReader';
+import type {MultirateActionOutcome,MultirateView,MonthlyVisitBasis} from '@/features/attendance-v2/multirate/multirateReader';
 import type {VisitReview} from '@/features/attendance-v2/multirate/visitReview';
 const labels={
  'attested-material':'独立確認資料の数量・金額', 'native-interval':'確定実働の区間と確認資料',
  'native-visit-claim':'確認済み訪問の経済項目', 'native-duty-occurrence':'確定勤務単位と確認資料',
 };
 const money=(x:{numerator:string;denominator:string})=>x.denominator==='1'?`${x.numerator.replace(/\B(?=(?:\d{3})+(?!\d))/gu,',')} 円`:`${x.numerator} / ${x.denominator} 円（原精度）`;
-type Visits = Readonly<{ casePath:string; review:VisitReview|null; selected:boolean }>;
+type Visits = Readonly<{ casePath:string; review:VisitReview|null; selected:boolean; monthly?:MonthlyVisitBasis|null }>;
 const visitHolds = {
  'source-version':'確定した勤怠の出典と現在の資料が一致しません。',
  'source-selection':'現在の内部算定元を確認できません。',
@@ -24,7 +24,7 @@ function visitHref(casePath:string, after:string|null, claimId?:string) {
 }
 
 function VisitReviewPanel({visits,lines}:Readonly<{visits:Visits;lines:MultirateView['lines']}>) {
- const {casePath,review,selected}=visits;
+ const {casePath,review,selected,monthly}=visits;
  const check=review?.comparison;
  const line=check?lines[check.index]:null;
  const nextIndex=check&&review?review.choices.findIndex(choice=>choice.index===check.index)+1:0;
@@ -32,6 +32,16 @@ function VisitReviewPanel({visits,lines}:Readonly<{visits:Visits;lines:Multirate
  return <PageSection component="section"><Stack id="visit-review" tabIndex={-1} spacing={1} sx={{overflowWrap:'anywhere'}}>
   <Typography component="h2" variant="h6">訪問手当の照合</Typography>
   <Typography variant="body2">変動項目の一覧を20件ずつ照合します。受付が一致した訪問だけを選べます。個別候補を支給額に重ねて加算しません。</Typography>
+  {monthly?<Stack spacing={0.5}>
+   <Typography component="h3" variant="subtitle1">割増基礎に含める月額</Typography>
+   <Typography>訪問手当 {monthly.visits} 件　{money(monthly.visitIncluded)}</Typography>
+   <Typography>その他の算入額　{money(monthly.otherIncluded)}</Typography>
+   <Typography fontWeight="bold">算入額の合計　{money(monthly.included)}</Typography>
+   <Typography>除外する賃金　{money(monthly.excluded)}</Typography>
+   <Typography>別精算の経費　{money(monthly.expenses)}</Typography>
+   <Typography variant="body2">勤務月の全訪問と承認済みの資料を照合しました。算入額は円処理前の内訳です。時間単価への換算や支給は行いません。</Typography>
+  </Stack>:monthly===null?<Alert severity="warning" role="status">月全体の照合を保留しました。訪問の承認状況と適用単価、閲覧権限を確認してください。</Alert>
+   :null}
   {review&&check?.status==='ready'&&line?<Stack spacing={1}>
    <Typography component="h3" variant="subtitle1">{line.date}　{line.label}（明細 {check.index+1}）</Typography>
    <Typography>複数単価の明細　1件 × {line.rateYen} 円 ＝ {money(line.exactYen)}</Typography>
@@ -44,6 +54,9 @@ function VisitReviewPanel({visits,lines}:Readonly<{visits:Visits;lines:Multirate
   </Stack>:check?.status==='held'?<Alert severity="warning" role="status">明細 {check.index+1} の照合を保留しています。{visitHolds[check.reason]}</Alert>
    :selected||!review?<Alert severity="warning" role="status">現在の資料で個別候補を照合できません。複数単価の支給額候補はそのまま確認できます。</Alert>
    :!review.choices.length?<Typography role="status">この範囲に照合できる訪問はありません。</Typography>:null}
+  {review&&monthly===undefined&&<AppButton intent="secondary" variant="outlined"
+   sx={{minWidth:0,px:1,whiteSpace:'normal',overflowWrap:'anywhere'}}
+   href={casePath+'/multirate?coverage=month#visit-review'}>月全体の算入額を照合</AppButton>}
   {next&&review&&<AppButton variant="outlined" intent="secondary" href={visitHref(casePath,review.after,next.claimId)}>
    {check?'次の訪問を照合':'先頭の訪問を照合'}
   </AppButton>}
