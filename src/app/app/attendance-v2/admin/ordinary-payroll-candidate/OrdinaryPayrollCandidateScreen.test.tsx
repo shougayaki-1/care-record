@@ -39,6 +39,19 @@ describe('payroll candidate exact synthetic read-only presentation',()=>{
   expect(html).not.toContain('外部結果の金額や正式な採用');expect(html).not.toContain('<form');
   expect(html).toContain(fractionalReason);
  });
+ it('links every available evidence area by stable section IDs even when the amount is only an external-source comparison',()=>{
+  const view={...base,status:'internal-comparison' as const,sourceKind:'external-confirmed' as const,reviewState:'internal-comparison-only' as const};
+  const html=render(<OrdinaryPayrollCandidateScreen view={view}/>);
+  for(const section of ['candidate-worked','candidate-premiums','candidate-allowances','candidate-total']){
+   expect(html).toContain('href="#'+section+'"');
+   expect(html).toContain('id="'+section+'"');
+  }
+  expect(html).toContain('aria-label="支給額候補の根拠内を移動"');
+  expect(html).toContain('照合用の内部計算');
+  const held=render(<OrdinaryPayrollCandidateScreen view={{status:'held',reason:'actual',periodStart,periodEndExclusive}}/>);
+  expect(held).not.toContain('支給額候補の根拠内を移動');
+  expect(held).not.toContain('id="candidate-worked"');
+ });
  it('keeps an exact internal amount visible while separately holding verification for a fractional total',()=>{
   const view={...base,status:'candidate' as const,sourceKind:'internal' as const,reviewState:'no-shortfall-in-supported-scope' as const};
   for(const proposedGross of [amount('1601','1440'),amount('3202','2880'),amount('9007199254740993','2')]){
