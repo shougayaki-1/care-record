@@ -1,3 +1,4 @@
+import { outlook } from '../hourlyOutlook';
 import { RateDecisions } from '../RateDecisions';
 import { selection, reconciles } from '../rateSelection';
 import { matchesReleasedLines } from '../grossEvidence';
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' } as const;
 const schema = z.strictObject({
   selection: selection.optional(),
+  outlook: outlook.optional(),
   settlement: z.strictObject({ status: z.enum(['confirmed', 'pending']), day: z.iso.date() }).optional(),
   close: z.number().int().positive(), rate: z.number().int().positive(),
   records: z.array(z.strictObject({ category: z.enum(['visit','night']), day: z.iso.date(), no: z.number().int().positive() })).max(2000),

@@ -46,3 +46,20 @@ test('複数単価の条件不足、同順位の競合、原精度の維持', as
     ['-v', 'purpose=gross_lines']);
   expect(reply).toBe('checked');
 });
+
+test('決裁前に本人給与を停止・再開した場合も、旧許可での見込みを開示しない', async ({ page }) => {
+  const owner = generateUser();
+  await setupNewOrg(page, owner);
+  const request = ['attendance-v2-request', 'request-301'].map(name =>
+    readFileSync('scripts/testing/' + name + '.psql', 'utf8')).join('\n');
+  const sql = [request, `insert into private.attendance_v2_own_payroll_visibility(organization_id,basis_id,enabled)
+ values(:'office',gen_random_uuid(),false),(:'office',gen_random_uuid(),true);`,
+    readFileSync('scripts/testing/attendance-v2-approved-request.psql', 'utf8'), `select plan(2);
+select ok((select not (evidence ? 'outlook') and evidence ? 'selection'
+  from private.attendance_v2_workflow_evidence where ticket=:'ticket'),'independent statement only after reactivation');
+select is((select count(*) from public.audit_events where action_type='attendance_v2.outlook.publish'
+  and resource_id=:'ticket'),0::bigint,'stale release was never issued');
+select * from finish(true);`].join('\n');
+  expect(fixture(owner.orgName, "savepoint checks;\n" + sql + "\nrollback to checks; select 'checked';",
+    ['-v', 'purpose=gross_lines'])).toBe('checked');
+});

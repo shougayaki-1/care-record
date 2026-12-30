@@ -67,3 +67,25 @@ insert into private.attendance_v2_gross_line_basis(ticket,disclosure_id,basis_id
  pg_temp.gross_master(),jsonb_build_object('version','multi-rate-v1','overlapMode','high-rate','contractSchedule','[]'::jsonb,
  'rules',rules.packet,'facts',facts.packet),array(select pg_temp.k(i+210) from generate_series(1,6)i)
  from private.attendance_v2_pay_visibility cross join rules cross join facts where ticket=:'ticket';
+
+-- #306. The approved hourly outlook and the X10 fixed-pay statement are
+-- separate comparisons. 9*8h+7h worked. Include elapsed, partial, and
+-- duplicate plans. Only 6*8h+5.5h are outstanding.
+insert into private.attendance_v2_own_payroll_visibility(organization_id,basis_id,enabled)
+ values(:'office',gen_random_uuid(),true) returning basis_id as outlook_activation \gset
+with times as (
+ select range_agg(int8range(i*86400+32400,i*86400+case when i=9 then 57600 else 61200 end))
+          filter(where i<10) as actual,
+        range_agg(int8range(i*86400+32400,i*86400+case when i=20 then 52200 else 61200 end))
+          + int8multirange(int8range(15*86400+32400,15*86400+46800)) as planned
+ from generate_series(0,20) i
+)
+insert into private.attendance_v2_hourly_outlooks(
+ ticket,source_version,disclosure_id,organization_id,employer_id,worker_id,assignment_version,
+ close_revision,rate_revision,basis_id,activation_id,actual_revision,schedule_revision,hourly_revision,allowance_revision,
+ period_start,period_end,as_of,cutoff_second,actual,planned,hourly_yen,allowance_yen)
+ select c.ticket,c.source_version,v.disclosure_id,c.organization_id,c.employer_id,c.worker_id,c.assignment_version,
+ v.close_revision,v.rate_revision,gen_random_uuid(),:'outlook_activation',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
+ c.effective_day-14,c.effective_day+14,c.effective_day,0,times.actual,times.planned,1600,18000
+ from private.attendance_v2_pay_visibility v join private.attendance_v2_workflow_cases c using(ticket)
+ cross join times where c.ticket=:'ticket';

@@ -45,6 +45,14 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await page.locator('a[href="' + result + '"]').click();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
   if (issue === 301) {
+    const forecast = page.getByRole('region', { name: /控除前の見込み.*230,000円/ });
+    await expect(forecast.getByText(/実績\s+79時間0分\s+126,400円/)).toBeVisible();
+    await expect(forecast.getByText(/残りの予定\s+53時間30分\s+85,600円/)).toBeVisible();
+    await expect(forecast.getByText(/手当\s+18,000円/)).toBeVisible();
+    expect(await forecast.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await other.goto(result);
+    await expect(other.getByText(/230,000円|126,400円|306,150円/)).toHaveCount(0);
+    await other.goto(task);
     if (scenario === 'payroll-off') {
       for (const [label, id] of [['基本給','base'], ['資格手当','qualification'], ['訪問手当','visit'],
         ['時間外手当','overtime'], ['夜勤手当','night'], ['交通費','travel']]) {
@@ -59,6 +67,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
           values(:'office',gen_random_uuid(),:'enabled'::boolean);`, ['-v', 'enabled=' + enabled]);
         await page.goto(result);
         await expect(page.getByText(expected, { exact: true })).toHaveCount(0);
+        await expect(page.getByText(/230,000円|126,400円/)).toHaveCount(0);
         await page.goto(result + '/evidence');
         await expect(page.locator('#visit')).toHaveCount(0);
         await page.goto(home);
@@ -135,6 +144,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     await expect(page.getByText('締め第3版・単価第2版')).toHaveCount(0);
     await expect(page.getByText(/明細の公開状況|支給の照合状況/)).toHaveCount(0);
     await page.goto(result);
+    await expect(page.getByText(/230,000円|126,400円/)).toHaveCount(0);
   }
   await expect(page.getByText(expected, { exact: true })).toHaveCount(0);
   expect(fixture(owner.orgName, `select count(*) from private.attendance_v2_workflow_cases c
