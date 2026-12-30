@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { CloseCasePanel } from './CloseCasePanel';
 import type { CloseCaseView } from './closeCaseWeb';
 import { closeNavigation } from './closeNavigation';
+import { ApprovedCorrectionReadback } from './revisions/ApprovedCorrectionReadback';
 
 const view: CloseCaseView = {
   status: 'incomplete', workerLabel: '合成職員', officeLabel: '合成事業所', expiresAt: '2099-07-01T00:00:00Z',
@@ -101,5 +103,52 @@ export const MissingDayAtZoom: Story = {
       root.style.fontSize = initial;
       group.style.width = '';
     }
+  },
+};
+
+export const ReviewMonthlyWorkflow: Story = {
+  name: '未確認日から締め後の算定候補・訂正の確認へ（固定合成例を切替）',
+  render: function Example() {
+    const [step, setStep] = useState<'before' | 'after' | 'correction'>('before');
+    const cursor = '00000000-0000-4000-8000-000000000002';
+    const preflight = closeNavigation(id, view, { month: '2028-02', after: cursor, checkDay: selected }, 'synthetic', null, null,
+      { day: selected, initial: 1, correction: 0, hasMore: false });
+    const receipt = { workspace: 'synthetic', deadline: 4070908800000, view: { periodStart: '2028-02-01', periodEndExclusive: '2028-03-01' } };
+    const readback = closeNavigation(id, { status: 'finalized' }, { month: '2028-02', after: cursor }, 'synthetic', receipt, receipt, undefined);
+    return <>
+      <p>架空の表示例。実際の締め操作・通信は行いません。</p>
+      <button type="button" onClick={() => setStep('after')}>締め済みの合成表示例に切り替える</button>
+      <button type="button" onClick={() => setStep('correction')}>訂正の合成表示例に切り替える</button>
+      {step === 'correction' ? <ApprovedCorrectionReadback view={{ changes: [
+        { workDate: '2028-02-02', oldSeconds: 3600, newSeconds: 7200 },
+        { workDate: '2028-02-29', oldSeconds: 3600, newSeconds: 0 },
+      ] }} /> : <CloseCasePanel key={step} lane="month" view={step === 'before' ? view : { status: 'finalized' }}
+        navigation={step === 'before' ? preflight : readback} inboxHref="/app/attendance-v2/admin/closing/inbox" />}
+    </>;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const counts = within(canvas.getByRole('region', { name: '日別確認の内訳' }));
+    await expect(counts.getByText('27日')).toBeVisible();
+    await expect(counts.getByText('2日')).toBeVisible();
+    await expect(canvas.getByText('確認済み実働合計：未確定')).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'この日の担当審査を開く' })).toHaveAttribute('href',
+      '/app/attendance-v2/initial-reviews/workbench?month=2028-02&workDate=2028-02-02&closing=' + id + '&closingAfter=00000000-0000-4000-8000-000000000002');
+    await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: '締め済みの合成表示例に切り替える' }));
+    await expect(canvas.getByText(/対象月は締め済みです/)).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'この案件の時間候補を確認' })).toHaveAttribute('href', '/app/attendance-v2/admin/ordinary-calculation/' + id);
+    await expect(canvas.getByRole('link', { name: 'この案件の支給額候補を確認' })).toHaveAttribute('href', '/app/attendance-v2/admin/ordinary-payroll-candidate/' + id);
+    await expect(canvas.getByRole('heading', { name: '締め後の訂正を確認' })).toBeVisible();
+    await expect(canvas.getByRole('link', { name: '締め解除・締め直し一覧へ' })).toHaveAttribute('href',
+      '/app/attendance-v2/admin/closing/revisions?month=2028-02&after=00000000-0000-4000-8000-000000000002');
+    await expect(canvas.queryByRole('region', { name: '日別確認の内訳' })).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: '訂正の合成表示例に切り替える' }));
+    const changes = within(canvas.getByRole('region', { name: '担当票の承認済み訂正' }));
+    await expect(changes.getByRole('heading', { name: '承認済みの訂正 2日分' })).toBeVisible();
+    await expect(changes.getByText(/訂正日全体の実働に増減はありません/)).toBeVisible();
+    await expect(changes.getByText(/全ての過去の締め・訂正履歴や現在の月合計ではありません/)).toBeVisible();
+    await expect(changes.getByText(/訂正承認後：確認済みの非勤務/)).toBeVisible();
+    await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
   },
 };

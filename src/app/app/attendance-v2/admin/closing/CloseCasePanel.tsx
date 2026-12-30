@@ -6,6 +6,7 @@ import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import type { CloseCaseView, CloseLane, CloseOutcome } from './closeCaseWeb';
 import type { CloseNavigation } from './closeNavigation';
 import { secondsLabel } from './closePresentation';
+import { MonthCloseDaySummary } from './MonthCloseReviewSummary';
 import { CandidateRecheck } from '../ordinary-calculation/CandidateRecheck';
 import type { CandidateRecheckAction } from '../ordinary-calculation/candidateRecheckServer';
 
@@ -47,6 +48,7 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
               {'days' in view && <>
                 <Typography>対象月（日本時間）：{view.periodStart.slice(0, 7)}</Typography>
                 <Typography>確認済み実働合計：{view.confirmedWorkedSeconds === null ? '未確定' : secondsLabel(view.confirmedWorkedSeconds)}</Typography>
+                <MonthCloseDaySummary days={view.days} />
                 <MonthlyChecks key={view.periodStart + view.status} view={view} navigation={navigation} />
                 <Typography variant="body2">勤怠のみを締めます。給与計算・出力は行いません。</Typography>
               </>}
@@ -55,9 +57,10 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
               : outcome === 'confirmed' ? <Alert severity="success" role="status">{lane === 'nonwork' ? 'この日の非勤務確認を記録しました。' : '対象月の勤怠締めを記録しました。'}</Alert>
               : view.status === 'finalized' ? <CandidateRecheck recheckAction={recheckAction}>
                 <Alert severity="info" role="status">対象月は締め済みです。今回の操作による確定かは確認できません。</Alert>
+                {(navigation?.timeHref || navigation?.amountHref) && <Typography component="h2" variant="subtitle1">締め後の算定候補</Typography>}
                 {navigation?.timeHref&&<AppButton href={navigation.timeHref} variant="outlined">この案件の時間候補を確認</AppButton>}
                 {navigation?.amountHref&&<AppButton href={navigation.amountHref} variant="outlined">この案件の支給額候補を確認</AppButton>}
-                {navigation&&<Typography variant="body2">算定候補の確認と正式給与・支払・出力は別です。</Typography>}
+                {navigation&&<Typography variant="body2">算定候補の確認と正式給与・支払・出力は別です。候補を確認できない場合も、締め済みの表示から金額や支払状況を推定しません。</Typography>}
               </CandidateRecheck>
               : view.status === 'confirmed' ? <Alert severity="info" role="status">この日の非勤務確認は記録済みです。今回の操作による記録かは確認できません。</Alert>
               : outcome === 'unknown' ? <Alert severity="warning">結果を確認できません。同じ操作を再送せず、ページを読み直して記録の状態を確認してください。</Alert>
@@ -77,7 +80,13 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
             {!pending && returnHref && <AppButton href={returnHref} variant="outlined" sx={{ minHeight: 44 }}>
               担当の確認票一覧に戻る
             </AppButton>}
-            {navigation&&<AppButton href={navigation.listHref} variant="text">締め解除・締め直し一覧へ</AppButton>}
+            {navigation && <>
+              {!pending && outcome === 'idle' && view.status === 'finalized' && <Stack spacing={0.5}>
+                <Typography component="h2" variant="subtitle1">締め後の訂正を確認</Typography>
+                <Typography variant="body2">承認済みの訂正がある場合、対象月の締め解除・締め直しの担当一覧で確認します。対象職員の案件があるとは限りません。</Typography>
+              </Stack>}
+              <AppButton href={navigation.listHref} variant="text">締め解除・締め直し一覧へ</AppButton>
+            </>}
           </Stack>
         </SectionCard>
       </PageBody>
