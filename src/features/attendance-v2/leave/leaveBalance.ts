@@ -72,6 +72,9 @@ type LeaveBalance =
     unit: LeaveScope['unit'];
     availableUnits: number;
     expiredUnusedUnits: number;
+    // Portion of today's available balance sharing the earliest explicit expiry.
+    // This is not a future balance forecast or a statutory leave-taking deadline.
+    nextExpiry: Readonly<{ unavailableFromJst: string; remainingUnits: number }> | null;
     appliedMovementIds: readonly string[];
     opening?: Readonly<{ ledgerRevision: string; evidenceRef: string; units: number }>;
   }>;
@@ -219,15 +222,26 @@ function replayPeriod(instantMs: number, expected: LeaveScope, snapshot: LeaveSn
 
   let available = 0;
   let expired = 0;
+  let nextExpiry: { unavailableFromJst: string; remainingUnits: number } | null = null;
   for (const { grant, remaining } of lots.values()) {
     if (grant.availableFromJst > date) continue;
     if (expiresBy(grant, date)) expired += remaining;
-    else available += remaining;
+    else {
+      available += remaining;
+      if (remaining > 0 && grant.expiry.kind === 'expires') {
+        const { unavailableFromJst } = grant.expiry;
+        if (!nextExpiry || unavailableFromJst < nextExpiry.unavailableFromJst) {
+          nextExpiry = { unavailableFromJst, remainingUnits: remaining };
+        } else if (unavailableFromJst === nextExpiry.unavailableFromJst) {
+          nextExpiry.remainingUnits += remaining;
+        }
+      }
+    }
     if (!Number.isSafeInteger(available) || !Number.isSafeInteger(expired)) return hold('unrepresentable_total');
   }
   return {
     status: 'calculated', asOfDateJst: date, policyRevision: expected.policyRevision, ledgerRevision: expected.ledgerRevision,
-    unit: expected.unit, availableUnits: available, expiredUnusedUnits: expired,
+    unit: expected.unit, availableUnits: available, expiredUnusedUnits: expired, nextExpiry,
     appliedMovementIds: movements.map(movement => movement.id),
     ...(opening ? { opening } : {}),
   };

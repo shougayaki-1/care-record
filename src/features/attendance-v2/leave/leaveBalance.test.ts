@@ -34,6 +34,7 @@ describe('leave balance (#299, only supplied adjudicated evidence)', () => {
     const approved = { ...ready, movements: [use, { ...use }] };
     expect(balance(approved)).toEqual({
       status: 'calculated', asOfDateJst: '2027-02-15', availableUnits: 8, expiredUnusedUnits: 0,
+      nextExpiry: { unavailableFromJst: '2027-04-01', remainingUnits: 8 },
       ledgerRevision: 'ledger-1', policyRevision: 'policy-1', unit: 'half_day', appliedMovementIds: ['use-1'],
     });
   });
@@ -230,6 +231,7 @@ describe('closed leave ledger carryover (#299)', () => {
     const input = { ...current, grants: [fresh], movements: [debit, { ...debit }] };
     expect(opening(input)).toEqual({
       status: 'calculated', asOfDateJst: '2027-03-01', availableUnits: 16, expiredUnusedUnits: 0,
+      nextExpiry: { unavailableFromJst: '2027-04-01', remainingUnits: 6 },
       unit: 'half_day', ledgerRevision: 'ledger-2', policyRevision: 'policy-1', appliedMovementIds: ['use-2'],
       opening: { ledgerRevision: 'ledger-1', evidenceRef: 'adjudicated-transfer', units: 8 },
     });
@@ -275,4 +277,21 @@ describe('closed leave ledger carryover (#299)', () => {
       { ...debit, effectiveDateJst: '2027-02-28' }, { ...cancel, effectiveDateJst: '2027-03-02' },
     ]) expect(balance({ ...current, movements: [movement] }, '2027-03-02', next)).toMatchObject({ status: 'held' });
   });
+});
+
+it('groups the earliest explicit expiry across just the currently available positive balances', () => {
+  const lot = ready.grants[0];
+  const otherLot = { ...lot, id: 'earlier', units: 7 };
+  const month = { ...ready, grants: [
+    { ...lot, id: 'not-open', availableFromJst: '2027-03-01', expiry: { kind: 'expires', unavailableFromJst: '2027-03-15' } as const },
+    { ...lot, id: 'already-expired', expiry: { kind: 'expires', unavailableFromJst: '2027-02-15' } as const },
+    { ...lot, id: 'forever', expiry: { kind: 'no_expiry' } as const },
+    lot, otherLot,
+    { ...lot, id: 'later', expiry: { kind: 'expires', unavailableFromJst: '2027-05-01' } as const },
+  ], movements: [use, use] };
+  expect(balance(month)).toMatchObject({ status: 'calculated', availableUnits: 35, expiredUnusedUnits: 10,
+    nextExpiry: { unavailableFromJst: '2027-04-01', remainingUnits: 15 } });
+  expect(balance({ ...month, movements: [use, cancel] })).toMatchObject({ availableUnits: 37,
+    nextExpiry: { unavailableFromJst: '2027-04-01', remainingUnits: 17 } });
+  expect(balance({ ...ready, coverage: { state: 'incomplete' } })).not.toHaveProperty('nextExpiry');
 });

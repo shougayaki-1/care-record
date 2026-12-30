@@ -6,6 +6,7 @@ import { confirmedStatutory } from '@/features/attendance-v2/holidays/holidayCal
 import { OWN_HOLIDAY_CALENDAR, readOwnHolidayCalendar } from './ownHolidayCalendar';
 import { ownHolidayCalendarPorts } from './ownHolidayCalendarPorts';
 import { OwnHolidayDays } from './OwnHolidayDays';
+import { holidayClasses, readHolidayFilter } from './holidayDayFilters';
 
 const jst = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' });
 
@@ -19,7 +20,7 @@ export default async function OwnHolidayCalendarPage({ searchParams }: Readonly<
   const p = await searchParams;
   const result = await readOwnHolidayCalendar(ownHolidayCalendarPorts, p?.month);
   if (!result || !ownHolidayCalendarPorts.permitted()) notFound();
-  const filter = p?.filter === 'adjusted' || p?.filter === 'statutory' || p?.filter === 'missing' ? p.filter : 'all';
+  const filter = readHolidayFilter(p?.filter);
   // The self projection masks counterpart dates. Count only admitted roles, never pair by time.
   const originals = result.days.filter(h => h.adjustment?.role === 'original').length;
   const replacements = result.days.filter(h => h.adjustment?.role === 'replacement').length;
@@ -41,11 +42,7 @@ export default async function OwnHolidayCalendarPage({ searchParams }: Readonly<
       <OwnHolidayDays key={result.selected.month + filter} initialFilter={filter} days={result.days.map(h => {
         const statutory = h.row !== null && confirmedStatutory(h.row, h.adjustment);
         return {
-          day: h.day, statutory,
-          classification: h.row ? [
-            statutory && '法定休日', h.row.scheduledHoliday && '所定休日',
-            h.row.publicHoliday && '祝日', h.row.officeHoliday && '事業所休日', h.row.specialPremiumDay && '特別割増日',
-          ].filter(Boolean).join(' / ') || 'すべて非該当' : '未確定',
+          day: h.day, classes: holidayClasses(h.row, statutory),
           adjustment: h.adjustment
             ? (h.adjustment.kind === 'predesignated_substitute' ? '事前振替' : '事後代休')
               + (h.adjustment.role === 'original' ? '（原日）' : '（変更先）')

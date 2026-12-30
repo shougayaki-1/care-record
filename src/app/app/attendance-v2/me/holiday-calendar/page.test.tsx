@@ -129,3 +129,22 @@ it.each([{ filter: 'constructor' }, { filter: ['adjusted', 'missing'] }])('ignor
   expect(screen.getByRole('button', { name: '全日（28日）' }).getAttribute('aria-pressed')).toBe('true');
   expect(document.querySelector('input[name="filter"]')).toBeNull();
 });
+
+it('restores the chosen class and preserves overlapping holiday labels without inferring statutory status', async () => {
+  ports.read.mockResolvedValue({ ...reply, days: days.map((day, i) => day.row ? {
+    ...day, adjustment: null, row: { ...day.row, statutoryHoliday: false, scheduledHoliday: i < 2,
+      publicHoliday: i === 0, officeHoliday: i === 1, specialPremiumDay: i === 0 },
+  } : day) });
+  render(await OwnHolidayCalendarPage({ searchParams: Promise.resolve({ month, filter: 'public' }) }));
+  const button = screen.getByRole('button', { name: '祝日（1日）' });
+  expect(button.closest('details')?.open).toBe(true);
+  expect(button.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getAllByRole('heading', { level: 3 }).map(el => el.textContent)).toEqual([dates[0]]);
+  expect(screen.getByText('所定休日 / 祝日 / 特別割増日')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /の実働を確認/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '事業所休日（1日）' }));
+  expect(screen.getByText('所定休日 / 事業所休日')).toBeTruthy();
+  const form = screen.getByRole('button', { name: '対象月を開く' }).closest('form')!;
+  expect(new FormData(form).get('filter')).toBe('office');
+  expect(ports.read).toHaveBeenCalledTimes(2);
+});
