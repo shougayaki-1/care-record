@@ -1,5 +1,5 @@
 import { EmptyState, SectionCard } from '@/components/ui/Layout';
-import { Stack, Typography } from '@/components/ui/mui';
+import { Box, Stack, Typography } from '@/components/ui/mui';
 import type { OwnVisitReference, VisitReferenceSpan } from './ownVisitReference';
 
 const heldMessage = {
@@ -23,6 +23,13 @@ function duration(value: number): string {
 
 export function formatVisitSpan(start: number, end: number) {
   return clock(start) + '〜' + clock(end) + '（' + duration(end - start) + '）';
+}
+
+// The projection has already combined adjacent/overlapping ranges. Never sum raw visit lengths.
+function intervalSummary(spans: readonly VisitReferenceSpan[]): string {
+  return spans.length > 1
+    ? `：${spans.length}区間・計${duration(spans.reduce((sum, [from, to]) => sum + to - from, 0))}`
+    : '';
 }
 
 function SpanList({ spans }: { spans: readonly VisitReferenceSpan[] }) {
@@ -60,19 +67,26 @@ export function OwnVisitReferencePanel({ view }: { view: OwnVisitReference }) {
               <>
                 <Stack spacing={1}>
                   <Typography component="h3" variant="subtitle1">承認が確認できた提供時間帯</Typography>
-                  <SpanList spans={view.visits} />
-                  <Typography color="text.secondary">重複を除いた提供記録の時間（参考）：{duration(view.documentedSeconds)}</Typography>
+                  <Typography>重複を除いた提供記録の時間（参考）：{duration(view.documentedSeconds)}</Typography>
+                  {view.visits.length <= 4 ? <SpanList spans={view.visits} /> : (
+                    <Box key={view.workDate} component="details">
+                      <Box component="summary" sx={{ cursor: 'pointer', py: 1, minHeight: 44 }}>
+                        提供記録{view.visits.length}件の時間帯
+                      </Box>
+                      <SpanList spans={view.visits} />
+                    </Box>
+                  )}
                 </Stack>
                 {view.overlaps.length > 0 && (
                   <Stack spacing={1}>
-                    <Typography component="h3" variant="subtitle1">提供記録が重なる時間帯</Typography>
+                    <Typography component="h3" variant="subtitle1">提供記録が重なる時間帯{intervalSummary(view.overlaps)}</Typography>
                     <SpanList spans={view.overlaps} />
-                    <Typography color="text.secondary">二重登録や勤務の重複と断定せず、確認時の目安にしてください。</Typography>
+                    <Typography color="text.secondary">重なる時間は上の提供時間に含まれます。二重登録とは限りません。</Typography>
                   </Stack>
                 )}
                 {!view.incomplete && (
                   <Stack spacing={1}>
-                    <Typography component="h3" variant="subtitle1">表示した記録の間隔（未分類）</Typography>
+                    <Typography component="h3" variant="subtitle1">表示した記録の間隔（未分類）{intervalSummary(view.gaps)}</Typography>
                     {view.gaps.length > 0
                       ? <SpanList spans={view.gaps} />
                       : <Typography color="text.secondary">表示中の記録には、比較できる間隔がありません。</Typography>}
