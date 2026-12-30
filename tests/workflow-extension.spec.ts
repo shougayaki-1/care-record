@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { generateUser, setupNewOrg } from './helpers';
+import { generateUser, registerClient, setupNewOrg } from './helpers';
 import { fixture } from './ownPublication';
 
 test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
@@ -40,6 +40,9 @@ for (const [button, result, destination] of [
     try {
       const worker = generateUser(), reviewer = generateUser();
       await setupNewOrg(page, worker);
+      const client = '確認中 合成利用者';
+      await registerClient(page, client);
+      await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
       await setupNewOrg(other, reviewer);
       const ids = fixture(worker.orgName, readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8')
         + readFileSync('scripts/testing/extension.psql', 'utf8'),
@@ -60,6 +63,21 @@ for (const [button, result, destination] of [
         where c.organization_id=:'office' and l.ticket=:'ticket' and l.decision_id=:'decision'
           and not exists(select from private.attendance_v2_workflow_applied where ticket=l.ticket);`,
       ['-v', 'ticket=' + ticket, '-v', 'decision=' + decision])).toBe(destination);
+      await page.goto('/app/record');
+      await page.getByText(client + ' 様', { exact: true }).click();
+      await expect(page).toHaveURL(url => /\/app\/record\/[^/]+$/.test(url.pathname));
+      const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      await page.getByLabel('開始日時', { exact: true }).fill(day + 'T09:00');
+      await page.getByLabel('終了日時', { exact: true }).fill(day + 'T10:00');
+      await page.getByLabel('サービス提供').fill('1');
+      await page.getByLabel('移動', { exact: true }).fill('0.5');
+      await page.getByLabel('精算額').fill('0');
+      await page.getByRole('button', { name: '送信', exact: true }).click();
+      await page.getByRole('button', { name: '送信する', exact: true }).click();
+      await expect(page.getByText('記録を送信しました', { exact: true })).toBeVisible();
+      await page.goto('/app/attendance-v2/me/visit-extension/' + decision);
+      await expect(page.getByText(/勤怠の確定を保留/)).toBeVisible();
+      await expect(page.getByText('提供時間 1時間0分0秒')).toBeVisible();
     } finally { await other.close(); }
   });
 }
