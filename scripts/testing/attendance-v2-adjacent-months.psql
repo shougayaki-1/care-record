@@ -1,5 +1,8 @@
 -- #281 / #292. Two signed, non-payment adjustments for one synthetic worker.
 -- Use the March and April adjustment verification IDs, never an employee ID.
+-- Load all migrations at 5600dc75783380911b81f0d58046fb8c1a34f169 (#803),
+-- including #796 (20261230052900 and 20261230091501), before creating the
+-- synthetic March / April cases. The evidence-only branch lacks these helpers.
 \set ON_ERROR_STOP on
 \getenv isolated E2E_TEST_ENV
 begin read only;
