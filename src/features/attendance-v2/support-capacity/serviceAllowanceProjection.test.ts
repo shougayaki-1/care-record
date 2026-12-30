@@ -1,3 +1,4 @@
+import { reconcileVisit, proposeExtension } from './reconcileVisit';
 import { describe, expect, it } from 'vitest';
 import {
   projectServiceAllowance,
@@ -282,5 +283,28 @@ describe('projectServiceAllowance', () => {
     expect(projectServiceAllowance(pin, { ...forecastInput, visits: [{
       ...realized, confirmedOfficeBurden: { ...realized.confirmedOfficeBurden, seconds: 5_401 },
     }] }).confirmedOfficeBurden).toEqual({ state: 'held', reason: 'unknown_quantity' });
+  });
+});
+
+describe('#290 approved visit versions', () => {
+  const source = { visitId: realized.visitId, visitRevision: realized.sourceRevision,
+    reconciliationRevision: firstReconciliation.reconciliationRevision, provisionRevision: firstReconciliation.provisionRevision,
+    claimRevision: firstReconciliation.claimRevision, workRevision: verifiedWork.workRevision };
+  const ledger = { ...forecastInput, allowanceSeconds: 3600, visits: [{ ...realized, verifiedWork }, planned] };
+  it('X01 reconciles one visit while keeping the remaining forecast', () => {
+    expect(reconcileVisit(pin, ledger, source)).toMatchObject({ confirmedWorkSeconds: 6300, confirmedOfficeBurdenSeconds: 1800,
+      confirmedBillableSeconds: 3600, providedSeconds: 5400, forecast: { value: { excessSeconds: 2400 } } });
+    expect(reconcileVisit(pin, { ...ledger, visits: [{ ...realized, verifiedWork, confirmedOfficeBurden: null }] }, source))
+      .toMatchObject({ confirmedOfficeBurdenSeconds: null, attendanceReview: 'hold', provisionSubmission: 'unchanged' });
+    for (const field of Object.keys(source))
+      expect(reconcileVisit(pin, ledger, { ...source, [field]: 'old' }).status).toBe('held');
+  });
+  it('X02 separates a 15 minute task from a correction without changing the original', () => {
+    const original = structuredClone(source);
+    expect(proposeExtension(source, original, 900, 'ancillary_work')).toMatchObject({ action: 'ancillary_candidate', extraSeconds: 900 });
+    expect(proposeExtension(source, original, 900, 'service_extension_or_error')).toMatchObject({
+      action: 'record_correction_candidate', provisionSubmission: 'unchanged' });
+    expect(proposeExtension(source, { ...original, workRevision: 'new' }, 900, 'other').status).toBe('held');
+    expect(source).toEqual(original);
   });
 });
