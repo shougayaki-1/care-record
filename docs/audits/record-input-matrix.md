@@ -83,3 +83,5 @@ node scripts/testing/record-input-matrix.mjs --compare-versions < "$SYNTHETIC_VE
 - 別枠の `MATRIX_DRAFT_QUEUE=true` は通常例の下書きと提出。比較側は #455 の時間の取得中断と給与の一時失敗を保ったまま20件を保存し、再取得後に両受付の観測完了を確認する。比較用の受付には締め・給与候補は作らない。正式モードの締め済み合成例と50訂正は [別の照合](../attendance-v2-trusted-recalculation-writer.md) とする。
 
 台帳の単体検査は `node --import tsx --test tests/stage-one/ledger-check.ts scripts/ci/record-input-matrix.test.mjs`。
+
+保存p95は送信確認ボタンのクリックまたはタップの開始から、成功通知の描画をブラウザーのフレーム単位で観測するまでを測る。50msの閾値を評価できるように、段階的に待ち時間が延びるアサーションは計測の後に行う。成功通知の文字列を再確認し、別途、実際の保存版・監査も照合する。以前の5件の参考値は同条件のOFFに代用しない。

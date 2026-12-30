@@ -58,6 +58,19 @@ test('stage one | ' + scenario + ' | ' + mode, async ({ page, isMobile, browser 
     const pending: string[] = [];
     const card = page.getByText(beneficiary + ' 様', { exact: true });
     const saved = page.getByText('記録を送信しました', { exact: true });
+    // A 50 ms comparison needs a finer clock than the backoff of expect().
+    // Keep the exact-text assertion as a separate check outside this interval.
+    async function successFrame(message: string, start: number) {
+      const visible = await page.waitForFunction(text => Array.from(document.querySelectorAll('[role="alert"]')).some(node => {
+        if (node.textContent?.trim() !== text) return false;
+        const box = node.getBoundingClientRect();
+        const css = getComputedStyle(node);
+        return box.width > 0 && box.height > 0 && css.visibility === 'visible' && Number(css.opacity) > 0;
+      }), message, { polling: 'raf', timeout: 15_000 });
+      const elapsed = Math.round(performance.now() - start);
+      await visible.dispose();
+      return elapsed;
+    }
     for (const [index, day] of plan.days.entries()) {
       stage = 'start';
       await expect(page).toHaveURL(/\/app\/record$/);
@@ -101,8 +114,8 @@ test('stage one | ' + scenario + ' | ' + mode, async ({ page, isMobile, browser 
         stage = 'draft';
         const startDraft = performance.now();
         await activate(page.getByRole('button', { name: '下書き', exact: true }));
+        draftMs.push(await successFrame('下書きを保存しました', startDraft));
         await expect(page.getByText('下書きを保存しました', { exact: true })).toBeVisible();
-        draftMs.push(Math.round(performance.now() - startDraft));
         await expect(page).toHaveURL(url => !!url.searchParams.get('reportId'));
         await expect(page.getByRole('button', { name: '送信', exact: true })).toBeEnabled();
         await expect(page.getByText('下書きを保存しました', { exact: true })).toBeHidden();
@@ -115,8 +128,8 @@ test('stage one | ' + scenario + ' | ' + mode, async ({ page, isMobile, browser 
       stage = 'submit';
       const start = performance.now();
       await activate(confirm);
+      const elapsed = await successFrame('記録を送信しました', start);
       await expect(saved).toBeVisible();
-      const elapsed = Math.round(performance.now() - start);
       row.activations = activations;
       row.confirmations = confirmations;
       await expect(page).toHaveURL(/\/app\/record$/);
