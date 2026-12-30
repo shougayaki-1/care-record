@@ -165,6 +165,31 @@ describe('summarizeMonthlyStatistics', () => {
 });
 
 describe('buildShiftVarianceRows', () => {
+  it('orders by instant and preserves insertion order for ties across row types and explicit offsets (#330)', () => {
+    const report = (id: string, start_at: string, end_at: string) => ({
+      id, start_at, end_at, status: 'approved', client_id: 'c', clients: null,
+      report_values: [{ data: { service_time: 1 } }],
+    });
+    // Unplanned reports with explicit hours can retain their original offset
+    // when outside the selected month. String order alone would misorder them.
+    const before = report('before', '2026-06-30T21:00:00+09:00', '2026-06-30T22:00:00+09:00');
+    const after = report('after', '2026-06-30T13:00:00Z', '2026-06-30T14:00:00Z');
+    const tie = report('same', '2026-07-01T00:00:00+09:00', '2026-07-01T01:00:00+09:00');
+    const shifts = ['b', 'a'].map(id => ({
+      id, start_at: '2026-06-30T14:00:00Z', end_at: '2026-06-30T16:00:00Z',
+      client_id: 'c', clients: null, shift_staffs: [], report_shifts: [],
+    }));
+    const rows = buildShiftVarianceRows({
+      targetMonth: '2026-07', rawShiftsWithLinks: shifts, rawReports: [after, tie, before],
+    });
+    expect(rows.map(({ id }) => id)).toEqual([
+      'unplanned-report-before', 'unplanned-report-after', 'shift-b', 'shift-a', 'unplanned-report-same',
+    ]);
+    expect(rows.map(({ startAt }) => startAt)).toEqual([
+      before.start_at, after.start_at, ...Array(3).fill('2026-06-30T15:00:00.000Z'),
+    ]);
+    expect(shifts.map(({ id }) => id)).toEqual(['b', 'a']);
+  });
   it.each([
     [false, 'staff-2', '同名', true],
     [true, 'staff-2', '同名', true],

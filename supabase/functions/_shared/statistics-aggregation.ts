@@ -213,6 +213,39 @@ export function isSlotClipped(
     || clipped.end_at !== new Date(endAt).toISOString();
 }
 
+// JS Date only carries milliseconds; preserve the remaining database precision
+// for the label and ordering only, never feed it into the existing hour totals.
+function submillisecondTail(value: string): string {
+  return /\.\d{3}(\d{1,3})(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1].replace(/0+$/, '') ?? '';
+}
+
+function statisticsDetailRange(
+  start: string, end: string, clipped: ReturnType<typeof clipSlotToMonth>, monthStart: Date, monthEnd: Date,
+) {
+  if (!clipped) {
+    // A declared record can have a real sub-ms slice in the selected month even
+    // when the millisecond-based hours calculation has no representable slot.
+    // Clamp its *display* endpoints, not its quantity or premium input.
+    const startBoundary = monthStart.getTime();
+    const startMs = Date.parse(start), endMs = Date.parse(end);
+    if (startMs < startBoundary && endMs === startBoundary && submillisecondTail(end)) {
+      return { startAt: new Date(startBoundary).toISOString(), endAt: end, isMonthClipped: true };
+    }
+    return { startAt: start, endAt: end, isMonthClipped: false };
+  }
+  const sameStartMs = clipped.start_at === new Date(start).toISOString();
+  const sameEndMs = clipped.end_at === new Date(end).toISOString();
+  // An end 1 µs *past* midnight shares the boundary's JS millisecond but was clipped.
+  const endTail = sameEndMs ? submillisecondTail(end) : '';
+  const cutEnd = Boolean(endTail && new Date(clipped.end_at).getTime() === monthEnd.getTime());
+  const startTail = sameStartMs ? submillisecondTail(start) : '';
+  return {
+    startAt: startTail ? clipped.start_at.slice(0, -1) + startTail + 'Z' : clipped.start_at,
+    endAt: endTail && !cutEnd ? clipped.end_at.slice(0, -1) + endTail + 'Z' : clipped.end_at,
+    isMonthClipped: !sameStartMs || !sameEndMs || cutEnd,
+  };
+}
+
 export function getReportHours(
   dataObj: ReportValuesData | null,
   startAt: string,
@@ -249,8 +282,12 @@ export function getReportHelperNames(
 
 export function namesDiffer(planned: string[], actual: string[]): boolean {
   if (actual.length === 0) return false;
-  const normalize = (values: string[]) => Array.from(new Set(values.filter(Boolean))).sort().join('|');
-  return normalize(planned) !== normalize(actual);
+  // Names are opaque display values. A delimiter can also occur in one name.
+  const plannedSet = new Set(planned.filter(Boolean));
+  const actualSet = new Set(actual.filter(Boolean));
+  if (plannedSet.size !== actualSet.size) return true;
+  for (const name of actualSet) if (!plannedSet.has(name)) return true;
+  return false;
 }
 
 function staffAssignmentsDiffer(
@@ -449,6 +486,9 @@ export function aggregateByTab({
       : null;
 
     const statsMap = new Map<string, AggregatedRow>();
+    // Unconfigured/disabled types still retain their zero-valued output columns.
+    // Do not build staff time-slot indexes that have no enabled consumer.
+    const hasEnabledPremium = targetTabIndex === 0 && premiumTypes.some(type => type.is_enabled);
     const staffShiftsMap: Record<string, Array<{ start_at: string; end_at: string }>> = {};
     const staffReportsMap: Record<string, Array<{ start_at: string; end_at: string }>> = {};
     const detailItemsPerStaff: Record<string, StaffDetailItem[]> = {};
@@ -494,7 +534,7 @@ export function aggregateByTab({
       start_at: string,
       end_at: string,
     ) => {
-      if (!name) return;
+      if (!hasEnabledPremium || !name) return;
       (map[name] ??= []).push({ start_at, end_at });
     };
     const addDetailItem = (name: string, item: StaffDetailItem) => {
@@ -526,11 +566,9 @@ export function aggregateByTab({
           clientId: shift.client_id,
           shiftId: shift.id,
           ...(slot.segmentId && { segmentId: slot.segmentId }),
-          startAt: clipped?.start_at ?? slot.start_at,
-          endAt: clipped?.end_at ?? slot.end_at,
+          ...statisticsDetailRange(slot.start_at, slot.end_at, clipped, monthStart, monthEnd),
           hours,
           status: shift.status,
-          isMonthClipped: isSlotClipped(slot.start_at, slot.end_at, clipped),
         };
         const detailPrefix = `planned-${shift.id}${slot.segmentId ? `-segment-${slot.segmentId}` : ''}`;
 
@@ -622,11 +660,9 @@ export function aggregateByTab({
           clientId: report.client_id,
           shiftId: linkedShiftId,
           reportId: report.id,
-          startAt: clipped?.start_at ?? report.start_at,
-          endAt: clipped?.end_at ?? report.end_at,
+          ...statisticsDetailRange(report.start_at, report.end_at, clipped, monthStart, monthEnd),
           hours: actualHours,
           status: report.status,
-          isMonthClipped: isSlotClipped(report.start_at, report.end_at, clipped),
         });
       };
       const fallbackName = Array.isArray(report.helper) ? report.helper[0]?.name : report.helper?.name;
@@ -711,8 +747,8 @@ export function aggregateByTab({
     if (targetTabIndex === 0) {
       for (const [staffName, row] of statsMap) {
         if (row.staffIdentity === 'unresolved' || row.staffPlanHeld) continue;
-        const planned = aggregatePremiumMinutes(premiumTypes, staffShiftsMap[staffName] ?? []);
-        const actual = aggregatePremiumMinutes(premiumTypes, staffReportsMap[staffName] ?? []);
+        const planned = hasEnabledPremium ? aggregatePremiumMinutes(premiumTypes, staffShiftsMap[staffName] ?? []) : {};
+        const actual = hasEnabledPremium ? aggregatePremiumMinutes(premiumTypes, staffReportsMap[staffName] ?? []) : {};
         premiumComparisonPerStaff[staffName] = {};
         for (const type of premiumTypes) {
           const plannedMinutes = planned[type.id] ?? 0;
@@ -825,15 +861,13 @@ export function buildShiftVarianceRows({
             && plannedServiceTypeName
             && actualServiceTypeName !== plannedServiceTypeName
           ),
-          startAt: clippedSegment.start_at,
-          endAt: clippedSegment.end_at,
+          ...statisticsDetailRange(segment.start_at, segment.end_at, clippedSegment, monthStart, monthEnd),
           plannedH,
           actualH,
           diffH,
           reportId: firstReport?.id ?? null,
           isUnplanned: false,
           isLegacyReport: false,
-          isMonthClipped: isSlotClipped(segment.start_at, segment.end_at, clippedSegment),
         }];
       });
     }
@@ -885,15 +919,13 @@ export function buildShiftVarianceRows({
       hasStaffMismatch: staffAssignmentsDiffer(shift.shift_staffs, firstReport?.report_actual_staffs, fallbackStaffNames, actualStaffNames),
       actualServiceTypeName: firstReport?.actual_service_type?.name ?? null,
       hasServiceTypeMismatch: false,
-      startAt: clippedShift.start_at,
-      endAt: clippedShift.end_at,
+      ...statisticsDetailRange(shift.start_at, shift.end_at, clippedShift, monthStart, monthEnd),
       plannedH,
       actualH,
       diffH,
       reportId: firstReport?.id ?? null,
       isUnplanned: false,
       isLegacyReport: false,
-      isMonthClipped: isSlotClipped(shift.start_at, shift.end_at, clippedShift),
     }];
   });
 
@@ -934,19 +966,28 @@ export function buildShiftVarianceRows({
       hasStaffMismatch: false,
       actualServiceTypeName: report.actual_service_type?.name ?? null,
       hasServiceTypeMismatch: false,
-      startAt: clippedReport?.start_at ?? report.start_at,
-      endAt: clippedReport?.end_at ?? report.end_at,
+      ...statisticsDetailRange(report.start_at, report.end_at, clippedReport, monthStart, monthEnd),
       plannedH: null,
       actualH,
       diffH: actualH,
       reportId: report.id,
       isUnplanned: true,
       isLegacyReport: (report.report_shifts ?? []).length > 0,
-      isMonthClipped: isSlotClipped(report.start_at, report.end_at, clippedReport),
     });
   });
 
-  return rows.sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
+  if (rows.length < 2) return rows;
+  // Keep stable instant order (including unplanned rows with explicit offsets)
+  // without reparsing two timestamps on every sort comparison.
+  return rows
+    .map(row => ({ row, start: Date.parse(row.startAt), tail: Number(submillisecondTail(row.startAt).padEnd(3, '0')) }))
+    .sort((a, b) => a.start === b.start ? a.tail - b.tail : a.start - b.start)
+    .map(({ row }) => row);
+}
+
+// Preserve the existing quoting for ordinary names and plain column headings.
+function statisticsCsvText(value: string, alwaysQuote = false): string {
+  return alwaysQuote || /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
 export function buildStatisticsCsv(
@@ -968,9 +1009,9 @@ export function buildStatisticsCsv(
     '差異(h)',
     `${getReportStatusLabel('pending')}件数`,
     `${getReportStatusLabel('remanded')}件数`,
-    ...premiumHeaders,
+    ...premiumHeaders.map(heading => statisticsCsvText(heading)),
   ];
-  const csvRows = rows.map((row) => {
+  const csvLines = rows.map((row) => {
     const premiumCells = tabIndex === 0
       ? premiumTypes.flatMap((type) => {
         const premium = premiumComparisonPerStaff[row.name]?.[type.id]
@@ -983,7 +1024,7 @@ export function buildStatisticsCsv(
       })
       : [];
     return [
-      `"${row.name}"`,
+      statisticsCsvText(row.name, true),
       row.plannedHours.toFixed(2),
       row.actualHours.toFixed(2),
       row.serviceHours.toFixed(2),
@@ -993,8 +1034,8 @@ export function buildStatisticsCsv(
       row.statusCounts.pending,
       row.statusCounts.remanded,
       ...premiumCells,
-    ];
+    ].join(',');
   });
 
-  return '\uFEFF' + [header.join(','), ...csvRows.map((row) => row.join(','))].join('\n');
+  return '\uFEFF' + [header.join(','), ...csvLines].join('\n');
 }

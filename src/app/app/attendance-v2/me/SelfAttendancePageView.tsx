@@ -4,6 +4,7 @@ import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/L
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import { ApplicationFilterProvider } from '@/features/attendance-v2/self-service/SelfApplicationList';
 import { ReturnedApplicationSummary, SelfAttendanceDashboard } from '@/features/attendance-v2/self-service/SelfAttendanceDashboard';
+import { ownDayLinks, summarizeOwnLeave } from './ownMonthPresentation';
 import { resolveSelfAttendanceSourceDay } from './selfAttendanceMonth';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
 import { SelfAttendanceFreshReadForm } from './SelfAttendanceFreshReadForm';
@@ -15,6 +16,8 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
   refreshSourceDate?: string | null;
 }) {
   const { previousMonth, nextMonth, label, month } = page.month;
+  const leave = page.view.state === 'ready' ? summarizeOwnLeave(page.view.applications, page.view.snapshotAt) : null;
+  const leaveHref = `${pathname}?view=leave&month=${month}`;
   const actualsDate = page.verifiedMonthEntry === true && page.sourceDay && page.sourceDay.state !== 'choose'
     ? resolveSelfAttendanceSourceDay(page.sourceDay.workDate, page.month.period) : null;
   return (
@@ -63,7 +66,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
           {page.view.state === 'ready' && page.sourceDay && (
             <SectionCard component="section" aria-labelledby="my-attendance-source-title">
               <Stack spacing={1.5}>
-                <Typography component="h2" variant="h6" id="my-attendance-source-title">勤務の出典</Typography>
+                <Typography component="h2" variant="h6" id="my-attendance-source-title" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>勤務の出典</Typography>
                 <Typography color="text.secondary">対象月の勤務日を1日選んで、その日の出典の確認状況を表示します。</Typography>
                 <Stack component="form" action={pathname} method="get" direction={{ xs: 'column', sm: 'row' }}
                   spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
@@ -94,17 +97,39 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
                   </Box>
                 )}
                 {actualsDate && (
-                  <AppButton intent="secondary" variant="outlined"
-                    href={`${pathname}/actuals?month=${month}&date=${actualsDate}#verified-actuals-selected-title`}
-                    sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>
-                    {actualsDate} の実働を確認
-                  </AppButton>
+                  <Stack component="nav" aria-label="選択した日の予定と実働" direction={{ xs: 'column', sm: 'row' }}
+                    spacing={1} useFlexGap flexWrap="wrap">
+                    <AppButton intent="secondary" variant="outlined" href={ownDayLinks(actualsDate).actual} sx={{ minHeight: 44 }}>
+                      {actualsDate} の実働を確認
+                    </AppButton>
+                    <AppButton intent="secondary" variant="outlined" href={ownDayLinks(actualsDate).confirmed} sx={{ minHeight: 44 }}>
+                      {actualsDate} の確定予定・版を確認
+                    </AppButton>
+                  </Stack>
                 )}
               </Stack>
             </SectionCard>
           )}
-          {page.view.state === 'ready' && <AppButton variant="outlined" href={`${pathname}?view=leave&month=${month}`}
-            sx={{ alignSelf: 'flex-start', minHeight: 44 }}>休暇申請の確認</AppButton>}
+          {leave && (
+            <SectionCard component="section" aria-labelledby="my-leave-title">
+              <Stack spacing={1}>
+                <Typography component="h2" variant="h6" id="my-leave-title" tabIndex={-1} sx={{ scrollMarginTop: 12 }}>
+                  この月の休暇申請
+                </Typography>
+                <Typography variant="body2">{leave.total === 0 ? 'この月の確認済み一覧に休暇申請はありません。' :
+                  `申請${leave.total}件のうち、確認待ち${leave.pending}件・差戻し${leave.returned}件`}</Typography>
+                <Stack component="nav" aria-label="休暇申請の確認先" direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap flexWrap="wrap">
+                  <AppButton variant="outlined" intent="secondary" href={leaveHref} sx={{ minHeight: 44 }}>休暇申請の確認</AppButton>
+                  {leave.returned > 0 && <AppButton variant="text" intent="secondary" href={leaveHref + '#leave-returned'} sx={{ minHeight: 44 }}>
+                    差戻しの休暇申請を確認
+                  </AppButton>}
+                  {leave.overdue > 0 && <AppButton variant="text" intent="secondary" href={leaveHref + '#leave-overdue'} sx={{ minHeight: 44 }}>
+                    取得時点で対応期限を過ぎた{leave.overdue}件を確認
+                  </AppButton>}
+                </Stack>
+              </Stack>
+            </SectionCard>
+          )}
           <SelfAttendanceDashboard view={page.view} />
         </Stack>
       </PageBody>

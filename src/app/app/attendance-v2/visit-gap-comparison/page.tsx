@@ -6,6 +6,7 @@ import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/
 import { formatVerifiedSeconds } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { visitDutyCategoryLabels, type VisitDutyInterval } from '@/features/attendance-v2/visit-duty/visitDutyContract';
 import { formatVisitSpan, OwnVisitReferencePanel } from '@/features/attendance-v2/gap-review/OwnVisitReferencePanel';
+import { ConfirmedGapTotals } from '@/features/attendance-v2/gap-review/ConfirmedGapTotals';
 import { VisitComparisonDate } from './VisitComparisonDate';
 import { visitMonthPath } from './month/visitMonth';
 import { ownVisitReferencePorts } from './ownVisitReferencePorts';
@@ -112,6 +113,7 @@ export default async function OwnVisitGapComparisonPage(props: { searchParams: P
                     <Typography variant="body2" color="text.secondary">
                       独立確認済みの勤務申告を、上の提供記録の間隔に合わせて表示しています。休憩は勤務時間に含めません。
                     </Typography>
+                    <ConfirmedGapTotals gaps={page.comparison.gaps} />
                     {page.comparison.gaps.map(gap => (
                       <Stack key={gap.start} spacing={0.5}>
                         <Typography component="h4" variant="subtitle2">{formatVisitSpan(gap.start, gap.end)}</Typography>

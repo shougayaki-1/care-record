@@ -29,14 +29,12 @@ describe('statistics display calendar (#279)', () => {
 });
 
 describe('statistics detail formatter reuse (#330)', () => {
-  it('keeps the existing labels without a Date locale lookup for every field', () => {
+  it('keeps minute-only labels compact and preserves seconds when present without per-field locale setup', () => {
     const values = [
       '2026-12-31T14:59:59.999Z', '2026-12-31T15:00:00.000Z',
       '2027-01-01T01:30:00+09:00', '2028-02-29T15:00:00.000Z', '', 'not-a-time',
     ];
-    const expected = values.map(value => new Date(value).toLocaleString('ja-JP', {
-      timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    }));
+    const expected = ['12/31 23:59:59.999', '1/1 00:00', '1/1 01:30', '3/1 00:00', 'Invalid Date', 'Invalid Date'];
     const localeLookup = vi.spyOn(Date.prototype, 'toLocaleString');
     try {
       expect(values.map(formatDetailDateTime)).toEqual(expected);
