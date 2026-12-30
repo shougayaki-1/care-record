@@ -33,7 +33,7 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
   let handle;
   const priorDeno = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
   Object.defineProperty(globalThis, 'Deno', { configurable: true, value: Object.freeze({
-    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return undefined; } },
+    env: { get: key => { if (key === 'CARE_RECORD_ATTENDANCE_V2_ENABLED') return undefined; assert.equal(key, 'APP_ORIGIN'); return undefined; } },
     serve: handler => { assert.equal(handle, undefined); handle = handler; },
   }) });
   t.after(() => {

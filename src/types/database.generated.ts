@@ -3057,6 +3057,10 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_connector_choices: {
+        Args: { p_choice: string; p_org: string; p_permit: string }
+        Returns: Json
+      }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
         Returns: Json
@@ -4609,6 +4613,14 @@ export type Database = {
       }
       read_audit_verification_snapshot: {
         Args: { p_cursor?: Json; p_run: string }
+        Returns: Json
+      }
+      read_mcp_attendance_review: {
+        Args: {
+          p_organization_id: string
+          p_purpose: string
+          p_resource_id: string
+        }
         Returns: Json
       }
       read_report_image_machine_recovery_intent: { Args: never; Returns: Json }
