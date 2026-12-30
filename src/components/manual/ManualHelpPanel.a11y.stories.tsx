@@ -1,7 +1,7 @@
 import { CacheProvider } from '@emotion/react';
-import createCache from '@emotion/cache';
+import createCache, { type EmotionCache } from '@emotion/cache';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { AppTextField } from '@/components/ui';
@@ -49,32 +49,21 @@ function Harness() {
   );
 }
 
-function FrameContent({ document }: { document: Document }) {
-  const [cache] = useState(() => createCache({ key: 'manual-a11y', container: document.head }));
-  return createPortal(<CacheProvider value={cache}><ThemeProvider theme={theme}>
-    <CssBaseline /><Harness />
-  </ThemeProvider></CacheProvider>, document.body);
-}
-
 function Fixture() {
-  // Use the initial same-origin document. A srcDoc navigation can replace
-  // the portal target between React's commit and the start of play().
-  const [target, setTarget] = useState<Document | null>(null);
-  const attach = useCallback((frame: HTMLIFrameElement | null) => {
-    const doc = frame?.contentDocument;
-    if (doc) {
-      doc.documentElement.lang = 'ja';
-      doc.title = '静的ガイドの読みやすさ';
-      setTarget(doc);
-    }
-  }, []);
+  const [portal, setPortal] = useState<{ document: Document; cache: EmotionCache }>();
   return <>
     <iframe
-      ref={attach}
       title="静的ガイドの読みやすさ"
+      srcDoc="<!doctype html><html lang='ja'><body></body></html>"
       style={{ width: 1280, height: 720, border: 0, display: 'block' }}
+      onLoad={(event) => {
+        const document = event.currentTarget.contentDocument;
+        if (document) setPortal({ document, cache: createCache({ key: 'manual-accessibility', container: document.head }) });
+      }}
     />
-    {target && <FrameContent document={target} />}
+    {portal && createPortal(<CacheProvider value={portal.cache}><ThemeProvider theme={theme}>
+      <CssBaseline /><Harness />
+    </ThemeProvider></CacheProvider>, portal.document.body)}
   </>;
 }
 
