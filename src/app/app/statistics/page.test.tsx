@@ -158,9 +158,12 @@ describe('statistics CSV UI snapshot', () => {
 
     it('releases each CSV URL after the click without refetching or changing the file', async () => {
         mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A'));
+        aggregateCalls.mockClear();
         render(<StatisticsPage />);
         await screen.findAllByText('職員A');
         await waitFor(() => expect(exportButton().disabled).toBe(false));
+        const displayedCalls = aggregateCalls.mock.calls.length;
+        expect(displayedCalls).toBeGreaterThan(0);
         clickExport();
         clickExport();
 
@@ -175,6 +178,7 @@ describe('statistics CSV UI snapshot', () => {
         for (const cleanupDownload of afterDownload) cleanupDownload();
         expect(objectUrls.size).toBe(0);
         expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
+        expect(aggregateCalls).toHaveBeenCalledTimes(displayedCalls);
     });
 
     it('does not export another tab until its displayed rows catch up, then keeps exact CSV format', async () => {
