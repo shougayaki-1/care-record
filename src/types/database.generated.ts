@@ -3101,6 +3101,10 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_visit_exception: {
+        Args: { p_action: string; p_day: string; p_input: Json; p_org: string }
+        Returns: Json
+      }
       attendance_v2_workflow: {
         Args: { p_action: string; p_org: string; p_ticket: string }
         Returns: Json
@@ -4627,6 +4631,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_visit_revision: {
+        Args: { p_day: string; p_org: string }
+        Returns: Json
+      }
       read_attendance_v2_worker_binding_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json
@@ -4852,6 +4860,16 @@ export type Database = {
           p_reason?: string
           p_request_id: string
           p_work_date: string
+        }
+        Returns: Json
+      }
+      review_attendance_v2_visit_gate: {
+        Args: {
+          p_action: string
+          p_day: string
+          p_input: Json
+          p_org: string
+          p_ticket: string
         }
         Returns: Json
       }

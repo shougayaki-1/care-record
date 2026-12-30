@@ -1,3 +1,5 @@
+import { readGatesForReview } from '@/features/attendance-v2/visit-duty/visitGate';
+import { VisitGateReview } from '@/features/attendance-v2/visit-duty/VisitGateControls';
 import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
@@ -20,6 +22,7 @@ export default async function AdminVisitDutyPage({searchParams}:Readonly<{search
   return <AdminVisitDutyPanel workDate={first.workDate} tasks={[]} restartOnly/>;
  }
  if(!admitted||!visitDutyEnabled())notFound();
+ const gates=after?[]:await readGatesForReview(admitted.workDate).catch(()=>[]);
  const tasks=admitted.tasks.map(({view,pin})=>{
   async function review(command:VisitDutyReviewCommand){
    'use server';
@@ -28,5 +31,5 @@ export default async function AdminVisitDutyPage({searchParams}:Readonly<{search
   }
   return {key:randomUUID(),view,review:pin?review:undefined};
  });
- return <AdminVisitDutyPanel workDate={admitted.workDate} tasks={tasks} continued={!!after} next={admitted.next}/>;
+ return <AdminVisitDutyPanel workDate={admitted.workDate} tasks={tasks} gates={gates.map(g=><VisitGateReview key={randomUUID()} {...g}/>)} continued={!!after} next={admitted.next}/>;
 }
