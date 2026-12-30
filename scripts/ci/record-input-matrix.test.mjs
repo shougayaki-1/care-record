@@ -255,6 +255,28 @@ test('a repeat is a new matched pair; an exceedance twice holds without averagin
   assert.throws(() => decideStageOneSave(p, repeat));
 });
 
+test('an incomplete single repeat holds instead of requesting a third measurement', () => {
+  const first = fixture();
+  for (const i of [1,2]) first.cells[i].samples.forEach(s => { s.confirmToSuccessMs = 200; });
+  assert.equal(decideStageOneSave(first).status, 'remeasure');
+  const path = fileURLToPath(new URL('../testing/record-input-matrix.mjs', import.meta.url));
+  for (const present of [[], [0], [0,1], [1,2], [3,4,5]]) {
+    const repeat = fixture();
+    repeat.cells = present.map(i => repeat.cells[i]);
+    const result = decideStageOneSave(first, repeat);
+    assert.equal(result.status, 'hold');
+    assert.ok(result.cells.every(c => c.status !== 'remeasure'));
+    if (!present.includes(2)) assert.ok(result.cells[2].secondRun.reasons.includes('missing_cell'));
+    if (!present.includes(0)) assert.ok(result.cells[1].secondRun.reasons.includes('off_unavailable'));
+    if (present.includes(0) && present.includes(1)) assert.equal(result.cells[1].status, 'pass');
+    const cli = spawnSync(process.execPath, [path, '--stage-one'], {
+      input: JSON.stringify({ first, repeat }), encoding: 'utf8',
+    });
+    assert.equal(cli.status, 2);
+    assert.deepEqual(JSON.parse(cli.stdout), result);
+  }
+});
+
 test('a repeat cannot cure added inputs, failed writes, or an incomplete initial matrix', () => {
   const p = fixture();
   p.cells[1].samples[0].requiredFields.push('F7');
