@@ -2,7 +2,7 @@ import type { PunchSyncLedger } from './offlinePunchReconciliation';
 
 type Phase = PunchSyncLedger['entries'][number]['phase'];
 export type PunchSyncReadbackRow = Readonly<{
-  kind: 'clock_in' | 'clock_out';
+  kind: 'clock_in' | 'clock_out' | 'break_start' | 'break_end';
   occurredAt: string | null;
   receivedAt: string | null;
   phase: Phase;
@@ -18,7 +18,7 @@ const jst = new Intl.DateTimeFormat('ja-JP', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
-function timestamp(ms: number): string | null {
+export function timestamp(ms: number): string | null {
   if (!Number.isSafeInteger(ms) || ms < 0 || !Number.isFinite(new Date(ms).getTime())) return null;
   const base = jst.format(ms);
   return ms % 1000 === 0 ? base : `${base}.${String(ms % 1000).padStart(3, '0')}`;

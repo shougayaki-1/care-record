@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { punchKind, readPunchDay } from '@/features/attendance-v2/punch-sync/punchDay';
 import { z } from 'zod';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { readAttendanceV2SelfContext } from '@/features/attendance-v2/access/selfReadContext';
@@ -7,7 +8,7 @@ import { createSessionClient } from '@/utils/supabase/auth';
 import { readSelfAttendanceActiveWorkspace } from '../readSelfAttendanceWorkspace';
 
 const event = z.strictObject({
-  eventId: z.uuid(), kind: z.enum(['clock_in', 'clock_out']), occurredAtMs: z.number().int().nonnegative().max(253402300799999),
+  eventId: z.uuid(), kind: punchKind, occurredAtMs: z.number().int().nonnegative().max(253402300799999),
 });
 const receipt = z.strictObject({
   originalRecordId: z.uuid(), syncedAtMs: z.number().int().nonnegative(),
@@ -43,4 +44,11 @@ export async function submitPunch(scope: string, input: unknown) {
   const result = receipt.safeParse(data);
   if (error || !result.success || (await punchAdmission())?.scope !== scope) return null;
   return { syncedAtMs: result.data.syncedAtMs, clockReview: result.data.clockReview };
+}
+
+export async function ownPunchDay(admission: NonNullable<Awaited<ReturnType<typeof punchAdmission>>>) {
+  const client = await createSessionClient();
+  const { data, error } = await client.rpc('read_attendance_v2_punch_day', admission.args);
+  if ((await punchAdmission())?.scope !== admission.scope) return null;
+  return readPunchDay(error ? null : data);
 }

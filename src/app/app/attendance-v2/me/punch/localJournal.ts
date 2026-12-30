@@ -1,7 +1,7 @@
 // Disposable local E2E only. One outstanding synthetic event per session.
 import { restorePendingPunch } from '@/features/attendance-v2/punch-sync/restorePendingPunch';
 
-export type Punch = { eventId: string; kind: 'clock_in' | 'clock_out'; occurredAtMs: number };
+export type Punch = { eventId: string; kind: 'clock_in' | 'clock_out' | 'break_start' | 'break_end'; occurredAtMs: number };
 type Envelope = { iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer; expires: number; key: CryptoKey };
 
 async function store(scope: string, change?: Envelope | null): Promise<Envelope | undefined> {

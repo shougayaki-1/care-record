@@ -1,0 +1,5 @@
+insert into private.attendance_v2_work_limit_sources
+ select :'source_id'::uuid,pg_temp.k(201),pg_temp.k(202),pg_temp.k(203),'{[28800,54000)}','{[46800,61200)}',36000,90 from generate_series(1,2) on conflict(source_version) do nothing;
+-- Compare independently calculated SQL values with the TypeScript projection.
+select decision_id from private.attendance_v2_published_comparisons
+ where decision_id=:'release_id' and measures=:'measures'::bigint[];

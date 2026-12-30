@@ -3826,6 +3826,10 @@ export type Database = {
         }
         Returns: Json
       }
+      list_attendance_v2_multi_office_tasks: {
+        Args: { p_org: string }
+        Returns: Json
+      }
       list_attendance_v2_multirate_offers: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -4527,6 +4531,15 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_punch_day: {
+        Args: {
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_punch_permit: {
         Args: { p_grant: number; p_mode: number; p_org: string }
         Returns: string
@@ -4814,6 +4827,15 @@ export type Database = {
           p_review_id: string
         }
         Returns: boolean
+      }
+      review_attendance_v2_multi_office: {
+        Args: {
+          p_action: string
+          p_expected: string
+          p_org: string
+          p_task: string
+        }
+        Returns: Json
       }
       review_attendance_v2_office_settings_grant: {
         Args: { p_case_id: string; p_org_id: string }

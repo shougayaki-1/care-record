@@ -45,6 +45,14 @@ test('圏外の出勤を暗号化して再読し、オンラインで一度だ�
     join public.audit_events a on a.resource_id=r.receipt_id::text and a.organization_id=r.organization_id
     where r.organization_id=:'office' and r.actor_id=:'operator' and r.kind='clock_in'
       and a.action_type='attendance_v2.punch.accept';`)).toBe('1');
+  await expect(page.getByText('退勤の打刻待ち')).toBeVisible();
+  for (const label of ['休憩開始', '休憩終了', '退勤']) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.getByText(/本日の打刻集計/)).toBeVisible();
+  await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(4);
   fixture(user.orgName, "update private.attendance_v2_punch_permits set revoked_at=now() where organization_id=:'office';");
   await page.reload();
   await expect(punch).toHaveCount(0);

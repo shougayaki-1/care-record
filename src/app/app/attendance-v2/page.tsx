@@ -1,3 +1,4 @@
+import { multiOfficeInbox } from './admin/permissions/multi-office/inbox';
 import { punchAdmission } from "./me/punch/punchWeb";
 import { notFound } from 'next/navigation';
 import { ownComparisonLinks } from './me/ownComparisonLinks';
@@ -79,7 +80,8 @@ export default async function AttendanceV2EntryPage() {
   const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
   const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory||hasDecision(section11.payrollValueEvidence));
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
-  const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
+  const reviews = await multiOfficeInbox().catch(() => null);
+  const newReview=Boolean(reviews||section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
   const canOpenInitialReview = manualReview.state !== 'denied';
   if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
 
@@ -90,7 +92,7 @@ export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
   const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
-  const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
+  const reviewStage=Boolean(reviews||revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
   const calculationStage=Boolean(section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
   const comparisonStage=entry.kind==='available'&&entry.settings!=='unavailable';
   return (
@@ -159,6 +161,7 @@ export default async function AttendanceV2EntryPage() {
           )}
           </> } : null,
           reviewStage ? { title: '審査・締め', description: '審査担当の方は、対象の日付と案件を確認してから操作してください。審査と確定は別の処理です。', content: <>
+          {reviews}
           {section11.assignedClose && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">非勤務・初回月締めの担当確認票</Typography>

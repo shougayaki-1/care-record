@@ -4,6 +4,8 @@ import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import AttendanceV2EntryPage from './page';
 
+vi.mock('./admin/permissions/multi-office/inbox', () => ({ multiOfficeInbox: async () => null }));
+
 const fake=vi.hoisted(()=>({
   entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
   reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),additional:vi.fn(),
