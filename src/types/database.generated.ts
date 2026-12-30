@@ -4513,6 +4513,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_punch_permit: {
+        Args: { p_grant: number; p_mode: number; p_org: string }
+        Returns: string
+      }
       read_attendance_v2_rule_history_version: {
         Args: {
           p_grant_version: number
@@ -5037,6 +5041,18 @@ export type Database = {
           p_source_file_name: string
         }
         Returns: string
+      }
+      sync_attendance_v2_punch: {
+        Args: {
+          p_decision: string
+          p_event: string
+          p_grant: number
+          p_kind: string
+          p_mode: number
+          p_occurred_ms: number
+          p_org: string
+        }
+        Returns: Json
       }
       transfer_owner_atomic: {
         Args: {

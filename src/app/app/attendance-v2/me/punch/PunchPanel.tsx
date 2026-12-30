@@ -1,0 +1,54 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AppButton } from '@/components/ui';
+import { Stack, Typography } from '@/components/ui/mui';
+import type { Punch } from './localJournal';
+
+type Props = {
+  journal?: string;
+  sync: (punch: Punch) => Promise<{ syncedAtMs: number; clockReview: string | null } | null>;
+};
+
+export function PunchPanel({ journal, sync }: Props) {
+  const [pending, setPending] = useState<Punch | null>(null);
+  const [busy, setBusy] = useState(Boolean(journal));
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!journal) return;
+    let current = true;
+    import('./localJournal').then(module => module.resume(journal)).then(saved => {
+      if (current) { setPending(saved); setBusy(false); }
+    }).catch(() => { if (current) setStatus('未送信の打刻を確認できません。'); });
+    return () => { current = false; };
+  }, [journal]);
+
+  async function send(kind: Punch['kind']) {
+    if (busy) return;
+    setBusy(true);
+    setStatus('');
+    const punch = pending ?? { eventId: crypto.randomUUID(), kind, occurredAtMs: Date.now() };
+    try {
+      if (journal && !pending) await (await import('./localJournal')).save(journal, punch);
+      setPending(punch);
+      const receipt = navigator.onLine ? await sync(punch) : null;
+      if (!receipt) { setStatus('受付を確認できません。通信と権限を確認して再送してください。'); return; }
+      if (journal) await (await import('./localJournal')).clearPending(journal);
+      setPending(null);
+      const time = new Date(receipt.syncedAtMs).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+      setStatus((kind === 'clock_in' ? '出勤' : '退勤') + 'を受け付けました。同期日時（日本時間）' + time
+        + (receipt.clockReview ? '。端末の時刻を確認してください。' : ''));
+    } catch {
+      setStatus('受付を確認できません。未送信の打刻を確認してください。');
+    } finally { setBusy(false); }
+  }
+  return <Stack spacing={2}>
+    <Typography>端末の時刻を記録します。位置情報は取得しません。</Typography>
+    {pending ? <AppButton disabled={busy} onClick={() => send(pending.kind)}>未送信の打刻を再送</AppButton>
+      : <Stack direction="row" spacing={2}>
+        <AppButton disabled={busy} onClick={() => send('clock_in')}>出勤</AppButton>
+        <AppButton disabled={busy} onClick={() => send('clock_out')}>退勤</AppButton>
+      </Stack>}
+    <Typography role="status">{status}</Typography>
+  </Stack>;
+}
