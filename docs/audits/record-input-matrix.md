@@ -11,8 +11,18 @@ node scripts/testing/record-input-matrix.mjs < "$SYNTHETIC_PACKET"
 ```
 
 - 終了2の `hold` は未測定・条件不一致・不成功などを含む。部分的な計測なら、取得済みのセルだけを渡す。欠けたセルは未測定として表示し、失敗件数には加えない。
-- 終了0の `descriptive_only` は全18条件で記述比較が可能という意味に限る。p95悪化の合否、件数の十分性、事業所設定や証跡の真正性を判定しない。20件は提案値で、許容幅は未合意。旧測定の3起動・5入力を一律の必須数にしない。
+- 終了0の `descriptive_only` は全18条件で記述比較が可能という意味に限る。p95悪化の合否、件数の十分性、事業所設定や証跡の真正性を判定しない。旧測定の3起動・5入力を一律の必須数にしない。
 - 終了1は形式不正。追加のキー、重複セル、4 MiBを超える入力などを拒否する。エラー時に入力を出力しない。
+
+## 第一段階の合否
+
+2026年12月30日の合意により、同じケース・端末の OFF に対して p95 の増加が **OFF の10%と50msの大きい方を超える** ときだけ再測定する。境界と同じなら許容内。測定は1条件20件以上で、操作数・必須項目の増加は0。環境・版・順序・cold/warm・入力操作を合わせる。件数不足や失敗・結果不明・読戻し未確認は、速度の再測定で解消できない。
+
+```sh
+node scripts/testing/record-input-matrix.mjs --stage-one < "$SYNTHETIC_COMPARISON"
+```
+
+入力は `{ "first": 初回パケット, "repeat": null }`。終了3の `remeasure` になった場合だけ、超えた条件と対になる OFF を同じ件数で1回ずつ再測定し、そのパケットを `repeat` に指定する。初回は保持し、再測定の OFF との比較で再び超えたら終了2の `hold` とする。全条件が成立すれば終了0の `pass`。旧版との比較、実機、承認、集計遅延時の確認は別証跡とする。
 
 ## 入力契約
 
@@ -59,3 +69,17 @@ node scripts/testing/record-input-matrix.mjs --compare-versions < "$SYNTHETIC_VE
 - 比較可能でも終了0の `descriptive_only` のみ。正式な時間悪化幅、反復回数、採否は未確定。18条件が揃わない場合は終了2、一致しないセルや無効入力の説明を保全して同条件で再測定する。
 
 これは既存の合成計測値の比較ツールであり、製品処理やE2E起動、DB接続、実運用の性能計測を追加しない。旧証跡を形式だけ整えて測定済みとすることもない。
+
+## 2026年12月30日 第一段階の専用E2E
+
+通常のE2Eからは発見されない [専用設定](../../playwright.stage-one.config.ts) を使う。対象は新しい使い捨てVM内のローカルSupabaseだけ。既存の組織や開発用DBを指定しない。外部連携とAI取込を無効にし、通常の [ローカルランナー](../../scripts/e2e/run-local.mjs) と同じURL書換え・ビルド条件を使う。既存サーバーは再利用しない。DBに対する追加は対象の合成組織に限り、#285の [既存のDB試験](../../supabase/tests/attendance_v2_scoped_setting_versions.test.sql) と同じ初期状態・本人閲覧許可、別枠試験での #455 の比較用受付。招待・登録・提供記録と一括承認はWebの通常操作で、登録担当と提供担当は別アカウントとする。
+
+- `MATRIX_AUTHORIZED=synthetic-stage-one` と専用の `MATRIX_PROJECT`、`MATRIX_WORKDIR`、新規の `MATRIX_OUTPUT` と各起動専用の `MATRIX_COUNTERS` が必要。Dockerは一時領域にある検証用ゲストのソケットだけを許す。日時は `MATRIX_MONTH=2026-12` の1〜20日の連続した20訪問、Asia/Tokyo。毎回新しい2人の組織を画面で準備し、サーバーを起動し直す。
+- `MATRIX_SCENARIO` は standard、direct、allowance_shortfall。`MATRIX_MODE` は off、comparison、stopped。画面取得前に実際の組織・所属・名簿と本人閲覧許可を照合する。補助スイッチ `CARE_RECORD_ATTENDANCE_V2_ENABLED` はOFFで false、比較・通常停止で true。新規組織と担当・利用者・権限を用意した直後の1件目を cold、同じ組織での2〜20件目を warm とする。端末は chromium と mobile-chrome を指定する。1回につき1条件のみ。
+- 例の実行コマンドは `npx --no-install playwright test --config=playwright.stage-one.config.ts --project=chromium --workers=1 --retries=0`。計測結果を別のディレクトリに保全し、同じ出力ファイルへの上書きは拒否する。結果不明の操作を再送しない。
+- [合成台帳](../../tests/stage-one/ledger.ts) の経路は出発地・訪問先・帰着地で区別する。直行直帰は自宅→訪問先→自宅。X01 は各訪問に独立した残枠60分、承認請求60分、消費60分、事業所負担30分、提供終了後の別記録15分を用意する。提供時間や精算額から経路や請求を推測しない。提供担当と異なる承認者を台帳に結び、送信時の実版と、承認者が画面で一括承認した後の同じ保存版を検査する。承認するのは合成提供記録。経路・請求・枠は合意済みの検証用入力で、外部正本の認証・請求の承認操作は含まない。
+- 対象はテンプレートの追加必須がない1担当の記録。必須条件は有効な開始・終了日時、担当者、サービス提供、担当者別の有効な精算額。移動時間は任意で入力する。画面の送信確認から成功通知までを測る。照合処理と一覧への復帰はこの区間外。送信結果は保存版・本人・担当・組織・日時・入力値・同じセッションの業務監査で検証する。
+- V2の呼出しは当該操作中のブラウザーの Action とRPC、テストサーバーの送信RPC、同じ組織の実働・依存・設定・出典変更の受領差を確認する。アクション名・送信RPCはV1保存の観測を必須にする。識別子・本文・パス・認証情報は出力しない。
+- 別枠の `MATRIX_DRAFT_QUEUE=true` は通常例の下書きと提出。比較側は #455 の時間の取得中断と給与の一時失敗を保ったまま20件を保存し、再取得後に両受付の観測完了を確認する。比較用の受付には締め・給与候補は作らない。正式モードの締め済み合成例と50訂正は [別の照合](../attendance-v2-trusted-recalculation-writer.md) とする。
+
+台帳の単体検査は `node --import tsx --test tests/stage-one/ledger-check.ts scripts/ci/record-input-matrix.test.mjs`。
