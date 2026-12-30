@@ -1,0 +1,7 @@
+insert into private.attendance_v2_gross_lines_requests
+ select :'source_id'::uuid,pg_temp.k(201),pg_temp.k(202),220000,10000,array(select pg_temp.k(x) from generate_series(300,384) x),200,36000,1875,array(select pg_temp.k(x) from generate_series(400,403) x),8000,8400 from generate_series(1,2) on conflict(source_version) do nothing;
+insert into private.attendance_v2_pay_visibility values(:'ticket',pg_temp.k(201),pg_temp.k(202),gen_random_uuid(),3,2);
+insert into private.attendance_v2_gross_sources
+ select :'ticket'::uuid,pg_temp.k(i+299),'visit',i,pg_temp.today()-((i-1)%28) from generate_series(1,85) i;
+insert into private.attendance_v2_gross_sources
+ select :'ticket'::uuid,pg_temp.k(i+399),'night',i,pg_temp.today()-i from generate_series(1,4) i;

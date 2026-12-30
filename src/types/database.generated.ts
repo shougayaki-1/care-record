@@ -3091,6 +3091,10 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_workflow: {
+        Args: { p_action: string; p_org: string; p_ticket: string }
+        Returns: Json
+      }
       attest_report_image_machine: {
         Args: { p_reservation: string; p_sha: string; p_size: number }
         Returns: boolean
@@ -3927,6 +3931,7 @@ export type Database = {
         Args: { p_after_id?: string; p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_workflow: { Args: { p_org: string }; Returns: Json }
       list_mcp_approval_queue: {
         Args: {
           p_end: string
@@ -4614,6 +4619,15 @@ export type Database = {
       }
       read_attendance_v2_worker_binding_case: {
         Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_workflow_evidence: {
+        Args: {
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+        }
         Returns: Json
       }
       read_audit_archive: {
