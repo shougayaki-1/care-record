@@ -55,3 +55,16 @@ it.each(['confirmed', 'held', 'lost'] as const)('prevents repeat confirmation an
   expect(screen.getByRole('link', {name: '現在の暦を読み直す'}).getAttribute('href')).toBe(readback);
   expect(action).toHaveBeenCalledTimes(1);
 });
+
+it('compares independent periods without adding any field to the submission', () => {
+  const action = vi.fn();
+  render(<HolidayCalendarCard view={view} range={range} action={action} readback={readback}/>);
+  fireEvent.click(screen.getByRole('button', { name: /休日数を比較/ }));
+  fireEvent.change(screen.getByLabelText('給与期間の初日'), { target: { value: range.from } });
+  fireEvent.change(screen.getByLabelText('給与期間の終了翌日'), { target: { value: range.until } });
+  fireEvent.change(screen.getByLabelText('4週の初日'), { target: { value: range.from } });
+  expect(screen.getByText('候補の法定休日は0日です。')).toBeTruthy();
+  expect(screen.getByText(/候補を保留中。対象日が表示範囲に/)).toBeTruthy();
+  expect(screen.getByLabelText('4週の初日').closest('form')).toBeNull();
+  expect(action).not.toHaveBeenCalled();
+});
