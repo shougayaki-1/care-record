@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public,extensions;
-select plan(44);
+select plan(56);
 -- pgTAP owns transaction-local state in the fixture owner. RPC arguments
 -- are still evaluated under the selected runtime role before the assertion.
 create function pg_temp.bootstrap_is(got anyelement,wanted anyelement,description text) returns text
@@ -115,7 +115,7 @@ insert into private.attendance_v2_identity_onboarding_issues(intent_id,organizat
 values(pg_temp.ov(102),pg_temp.ov(1),pg_temp.ov(5),pg_temp.ov(100),clock_timestamp());
 select pg_catalog.set_config('test.bootstrap.mode',pg_temp.omode()::text,true);
 -- Production never seeds handoffs. This fixture uses the actual maintenance
--- admission function; the synthetic recovery path below is marked fixture only.
+-- admission function; recovery requires its own fresh evidence and authority.
 create function pg_temp.bootstrap_handoff(p_action text,p_target int,p_binding bigint,p_id int,p_basis int,p_review_basis int)
 returns private.attendance_v2_privilege_bootstrap_intakes language sql as $$
   select row(pg_temp.ov(p_id),pg_temp.ov(1),pg_temp.ov(118),10001,'formal',p_action,p_binding,case when p_action='recover' then (select max(version) from private.attendance_v2_privilege_events where kind='responsible') end,pg_temp.omode(),pg_temp.ov(104),
@@ -282,13 +282,46 @@ select pg_temp.oactor(14);
 select pg_temp.bootstrap_ok(not public.check_attendance_v2_office_settings_privilege(pg_temp.ov(1)),'designated responsible person did not receive office read privilege');
 reset role;
 
+-- A23: one remaining designation. A V1 archive is not a departure.
+create function pg_temp.departure_versions() returns jsonb language sql stable as $$
+ select jsonb_agg(version order by version) from private.attendance_v2_identity_live_revisions(pg_temp.ov(5),pg_temp.ov(54),clock_timestamp())
+ where kind<>'employer' and (effective_until is null or effective_until>pg_temp.od())
+$$;
+create function pg_temp.departure(versions jsonb,first_former date default pg_temp.od()) returns boolean language sql volatile as $$
+ select private.record_attendance_v2_responsible_departure(pg_temp.ov(1),pg_temp.ov(5),pg_temp.omode(),
+   (select max(version) from private.attendance_v2_privilege_events where kind='responsible'),
+   pg_temp.ov(34),versions,first_former,private.attendance_v2_ordinary_reviewer_pin(pg_temp.ov(1),pg_temp.ov(5),clock_timestamp(),true),
+   pg_temp.ov(603),clock_timestamp()+interval '15 minutes')
+$$;
+select pg_temp.bootstrap_ok(not exists(select from (values('authenticated'),('service_role'),('anon'),('mcp_import')) a(role_name)
+  where has_function_privilege(role_name,'private.admit_attendance_v2_later_recovery(private.attendance_v2_privilege_bootstrap_intakes)','EXECUTE')
+     or has_function_privilege(role_name,'private.record_attendance_v2_responsible_departure(uuid,uuid,bigint,bigint,uuid,jsonb,date,jsonb,uuid,timestamptz)','EXECUTE')),
+  'the application cannot sign an exit or admit a recovery');
+select pg_temp.bootstrap_ok(not pg_temp.departure(pg_temp.departure_versions()),'active staff cannot be ended through the archived staff intake');
+update public.staffs set archived_at=clock_timestamp() where id=pg_temp.ov(34);
+select pg_temp.bootstrap_ok(not private.attendance_v2_privilege_bootstrap_available(pg_temp.ov(1),pg_temp.ov(5),'recover',
+  (select max(version) from private.attendance_v2_privilege_events where kind='responsible'),clock_timestamp()),
+  'V1 archive alone is not a signed loss of authority');
+select pg_temp.bootstrap_ok(not pg_temp.departure('[]'::jsonb) and not pg_temp.departure(pg_temp.departure_versions(),pg_temp.od()-1),
+ 'incomplete contract inventory and backdating cannot retire a person');
+select pg_catalog.set_config('test.bootstrap.exit',pg_temp.departure_versions()::text,true);
+select pg_temp.bootstrap_ok(pg_temp.departure(current_setting('test.bootstrap.exit')::jsonb),'independently approved departure advances the four pinned sources');
+select pg_temp.bootstrap_ok(not pg_temp.departure(current_setting('test.bootstrap.exit')::jsonb)
+  and (select count(*) from private.attendance_v2_identity_revisions where approval_basis_id=pg_temp.ov(603))=4
+  and (select count(*) from public.audit_events where action_type='attendance_v2.privilege.departure' and request_id=pg_temp.ov(603)::text)=1,
+  'original sources retained, no repeat and one audit receipt');
+update public.staffs set archived_at=null where id=pg_temp.ov(34);
+select pg_temp.bootstrap_ok(private.resolve_attendance_v2_identity_person(pg_temp.ov(5),pg_temp.ov(54),pg_temp.ov(14)) is null
+  and not exists(select from private.attendance_v2_identity_former_grants where staff_id=pg_temp.ov(54)),
+ 'V1 restoration revives neither business authority nor former payroll access');
+
 -- Loss of the original responsible person's own account freshness does not
 -- resurrect old rights. Recovery must bind the existing office, independently.
 insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,
   effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
-select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,effective_until,now()-interval '1 minute',
-  now()-interval '30 seconds',pg_temp.ov(13),pg_temp.ov(88),version
-from private.attendance_v2_identity_revisions where kind='account' and actor_id=pg_temp.ov(14);
+select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,effective_until,clock_timestamp(),
+  clock_timestamp(),pg_temp.ov(13),pg_temp.ov(88),version
+from private.attendance_v2_identity_revisions where kind='account' and actor_id=pg_temp.ov(14) and approval_basis_id=pg_temp.ov(603);
 select private.provision_attendance_v2_onboarding_operator(pg_temp.ov(1),pg_temp.ov(11),pg_temp.ov(21),'privilege-recovery','register',
   pg_temp.ov(107),pg_temp.ov(90),pg_catalog.clock_timestamp()+interval '1 hour',
   (select max(version) from private.attendance_v2_onboarding_operator_attestations where actor_id=pg_temp.ov(11)));
@@ -299,10 +332,17 @@ select pg_catalog.set_config('test.bootstrap.binding',(select version::text from
 select pg_temp.bootstrap_ok(private.admit_attendance_v2_privilege_bootstrap_intake(pg_temp.bootstrap_handoff(
   'recover',15,current_setting('test.bootstrap.binding')::bigint,121,113,114)) is null,
   'ordinary admission cannot fabricate a later independent recovery source');
--- Fixture-only preconditions for validating the final 535 recovery veto
--- while fresh original provenance remains available. Not a maintenance step.
-insert into private.attendance_v2_privilege_bootstrap_intakes
-  select (pg_temp.bootstrap_handoff('recover',15,current_setting('test.bootstrap.binding')::bigint,121,113,114)).*;
+select pg_temp.bootstrap_ok(private.admit_attendance_v2_later_recovery(pg_temp.bootstrap_handoff(
+  'recover',15,null,121,113,114)) is null,'no recovery without the exact current office binding');
+select pg_temp.bootstrap_ok(private.admit_attendance_v2_later_recovery(pg_temp.bootstrap_handoff(
+  'recover',15,current_setting('test.bootstrap.binding')::bigint,121,112,113)) is null,
+  'the original review evidence cannot be substituted as the new primary source');
+select pg_temp.bootstrap_is(private.admit_attendance_v2_later_recovery(pg_temp.bootstrap_handoff(
+  'recover',15,current_setting('test.bootstrap.binding')::bigint,121,113,114)),pg_temp.ov(121),
+  'new current employer proof and fresh two-person evidence admit the independent recovery');
+select pg_temp.bootstrap_ok(private.admit_attendance_v2_later_recovery(pg_temp.bootstrap_handoff(
+  'recover',15,current_setting('test.bootstrap.binding')::bigint,121,113,114)) is null,
+  'duplicate intake is refused');
 
 set local role authenticated;
 select pg_temp.oactor(11);
@@ -324,6 +364,25 @@ reset role;
 select pg_temp.oactor(13);
 select pg_catalog.set_config('test.bootstrap.legal_review',public.review_attendance_v2_privilege_office_decision(pg_temp.ov(1),pg_temp.bdecision())::text,true);
 select pg_temp.bproof(7,13,'attendance_v2_privilege_decision',pg_temp.bdecision(),(current_setting('test.bootstrap.legal_review')::jsonb->'review'->>'reviewId')::uuid);
+-- Exercise the positive path using a subtransaction before the late veto.
+-- Roll it back so both branches see exactly the same proof and inventory.
+create function pg_temp.try_recovery() returns boolean language plpgsql as $$
+declare answer text;
+begin
+ begin
+  answer:=public.apply_attendance_v2_privilege_office_decision(pg_temp.ov(1),pg_temp.bdecision(),
+    (current_setting('test.bootstrap.legal_review')::jsonb->'review'->>'reviewId')::uuid,pg_temp.btoken(7))->>'status';
+  if answer is distinct from 'applied'
+    or (select count(*) from private.attendance_v2_privilege_events where kind='responsible')<>2
+    or not exists(select from private.attendance_v2_privilege_events
+       where decision_id=pg_temp.bdecision() and holder_actor_id=pg_temp.ov(15) and kind='responsible' and active)
+    or exists(select from private.attendance_v2_privilege_events where kind<>'responsible')
+  then return false;end if;
+  raise exception using errcode='CR510';
+ exception when sqlstate 'CR510' then return true;
+ end;
+end $$;
+select pg_temp.bootstrap_ok(pg_temp.try_recovery(),'legal signature appoints exactly one new holder with no extra grant');
 select pg_temp.bootstrap_ok(private.revoke_attendance_v2_onboarding_operator(pg_temp.ov(1),pg_temp.ov(12),
   (select max(version) from private.attendance_v2_onboarding_operator_attestations where actor_id=pg_temp.ov(12)),pg_temp.ov(115)),
   'the approved human reviewer loses its attestation before legal activation');

@@ -2912,6 +2912,15 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      apply_attendance_v2_authority_review: {
+        Args: {
+          p_decision: string
+          p_org: string
+          p_proof: string
+          p_review: string
+        }
+        Returns: string
+      }
       apply_attendance_v2_external_payroll_result: {
         Args: {
           p_expected_pin: string
@@ -3732,6 +3741,10 @@ export type Database = {
         Args: { p_attempt: string; p_organization: string; p_report: string }
         Returns: string
       }
+      has_attendance_v2_total_access: {
+        Args: { p_org: string }
+        Returns: boolean
+      }
       is_org_admin: { Args: { _org_id: string }; Returns: boolean }
       is_org_member: { Args: { _org_id: string }; Returns: boolean }
       is_super_admin: { Args: never; Returns: boolean }
@@ -3790,6 +3803,10 @@ export type Database = {
           p_entry_only?: boolean
           p_organization_id: string
         }
+        Returns: Json
+      }
+      list_attendance_v2_authority_reviews: {
+        Args: { p_org: string }
         Returns: Json
       }
       list_attendance_v2_identity_onboarding: {
@@ -4282,6 +4299,10 @@ export type Database = {
       }
       read_attendance_v2_external_work_review_day: {
         Args: { p_organization_id: string; p_work_date: string }
+        Returns: Json
+      }
+      read_attendance_v2_group_total: {
+        Args: { p_operation: string; p_org: string; p_release: string }
         Returns: Json
       }
       read_attendance_v2_holiday_calendar: {

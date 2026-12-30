@@ -1,3 +1,5 @@
+import { authorityPath, readAuthorityReviews } from './admin/permissions/authority/authority';
+import { canReadGroupTotal } from './group-total/readGroupTotal';
 import { notFound } from 'next/navigation';
 import { EntryScopes } from './EntryScopes';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
@@ -78,15 +80,19 @@ export default async function AttendanceV2EntryPage() {
   const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory||hasDecision(section11.payrollValueEvidence));
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
   const newReview=Boolean(section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
+  const [groupTotal, authority] = await Promise.all([
+    canReadGroupTotal(),
+    readAuthorityReviews().then(r => !!r?.items.length).catch(() => false),
+  ]);
   const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
+  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !groupTotal && !authority && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
 
   // Display only independently admitted routes. A missing/hidden entry is
   // not proof of incomplete setup or permission to reveal a held result.
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
-  const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
+  const preparationStage=Boolean(authority||ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
   const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
-  const calculationStage=Boolean(section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
+  const calculationStage=Boolean(groupTotal||section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
   const comparisonStage=entry.kind==='available'&&entry.settings!=='unavailable';
   return (
     <PageLayout>
@@ -202,6 +208,9 @@ export default async function AttendanceV2EntryPage() {
             <Typography color="text.secondary">給与契約ごとの候補と不足の内訳を、専用閲覧権限の範囲で確認します。給与確定・出力・支払は行いません。</Typography>
             <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} sx={{ minHeight:{ xs:44,sm:40 } }}>支給額候補を開く</AppButton>
           </PageSection>}
+          {groupTotal && <PageSection component="section">
+            <AppButton href="/app/attendance-v2/group-total" sx={{ minHeight: 44 }}>公開された労働時間の集計を照会</AppButton>
+          </PageSection>}
           {payrollMonth && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">通常勤務の給与検証</Typography>
@@ -216,6 +225,9 @@ export default async function AttendanceV2EntryPage() {
             </PageSection>
           </> } : null,
           preparationStage ? { title: '設定・勤務の準備', description: '設定担当の方は、作業先と対象期間を確認してから、担当する設定や予定を開いてください。入口の表示だけでは設定完了や確定を意味しません。', content: <>
+          {authority && <PageSection component="section">
+            <AppButton href={authorityPath} sx={{ minHeight: 44 }}>権限委任と責任者の管理</AppButton>
+          </PageSection>}
           {ordinaryApproval && (
             <PageSection component="section">
               <Typography component="h3" variant="subtitle1">勤怠の権限・設定の確認</Typography>

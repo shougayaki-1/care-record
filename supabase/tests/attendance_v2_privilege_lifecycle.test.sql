@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(47);
+select plan(75);
 
 create function pg_temp.vi(i int) returns uuid language sql immutable
 as $$select ('15100000-7800-4000-8000-'||pg_catalog.lpad(i::text,12,'0'))::uuid$$;
@@ -60,9 +60,9 @@ from pg_catalog.generate_series(11,15) i cross join lateral(values('staff',i+40,
 insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,staff_id,
   assignment_version,employment_version,payroll_version,scope_basis_id,valid_from,valid_until,active)
 select pg_temp.vi(111),pg_temp.vi(1),pg_temp.vi(5),pg_temp.vi(6),'worker',pg_temp.vi(55),
-  (select version from private.attendance_v2_identity_revisions where kind='assignment'),
-  (select version from private.attendance_v2_identity_revisions where kind='employment'),
-  (select version from private.attendance_v2_identity_revisions where kind='payroll'),
+  (select version from private.attendance_v2_identity_revisions where employer_id=pg_temp.vi(5) and kind='assignment'),
+  (select version from private.attendance_v2_identity_revisions where employer_id=pg_temp.vi(5) and kind='employment'),
+  (select version from private.attendance_v2_identity_revisions where employer_id=pg_temp.vi(5) and kind='payroll'),
   pg_temp.vi(184),pg_temp.vday()-1,pg_temp.vday()+20,true;
 
 create function pg_temp.vchange(i integer, r integer, command text, k text, a integer, t integer, en boolean,
@@ -87,6 +87,19 @@ begin
     (aproof->>'accountVersion')::bigint,(aproof->>'actorAuthorityVersion')::bigint,null,pg_temp.vbind(),inventory,pg_temp.vi(r),pg_temp.vi(t),pg_temp.vi(t+40),pg_temp.vi(t+10),
     (tproof->>'accountVersion')::bigint,(tproof->>'actorAuthorityVersion')::bigint,null,subj,op,rel,pg_temp.vi(185),pg_temp.vday(),now()-interval '2 minutes',now()-interval '1 minutes',
     now()+interval '5 minutes','fixture only');
+  if k='envelope' then
+    if op is not null then
+      insert into private.attendance_v2_privilege_directives values(pg_temp.vi(i),basis,prior,rats,pg_temp.vmode(),
+        pg_temp.vday(),pg_temp.vday()+8,pg_temp.vday(),pg_temp.vday()+8);
+    end if;
+    insert into private.attendance_v2_authority_reviews(review_id,decision_id,employer_label,office_label,
+      recipient_label,subject_label,mode_version,responsible_from,responsible_until,prior_responsible)
+    values(pg_temp.vi(i+1000),pg_temp.vi(i),'合成雇用主','合成事業所','合成担当者',
+      case when op is not null then '対象職員の合成氏名' end,pg_temp.vmode(),
+      case when op is null then pg_temp.vday() end,case when op is null then pg_temp.vday()+8 end,
+      case when op is null then prior end);
+    return i;
+  end if;
   if k in ('delegation','grant','ratification') then
     insert into private.attendance_v2_privilege_directives values(pg_temp.vi(i),basis,prior,rats,pg_temp.vmode(),
       pg_temp.vday(),pg_temp.vday()+8,pg_temp.vday(),pg_temp.vday()+8);
@@ -111,6 +124,68 @@ begin
 end $$;
 
 select lives_ok($$select pg_temp.vchange(120,141,'initial','responsible',11,12,true,null,null)$$,'explicit first employer responsibility');
+-- #510: own decisions require a second prior employer decision and a live single-person web session.
+
+insert into public.organization_members(organization_id,user_id,role)
+select pg_temp.vi(1),pg_temp.vi(i),'member' from generate_series(11,15) i;
+-- The original lifecycle fixture and identity histories are shared with
+-- the local browser test. An envelope does not itself issue an event.
+
+insert into public.profiles(id,name,last_organization_id)
+ select pg_temp.vi(i),'合成担当者',pg_temp.vi(1) from generate_series(11,15) i
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
+select is(pg_temp.vchange(450,451,'delegate','envelope',12,13,true,'attendance-approve','other',pg_temp.vevent(141)),
+ 450::bigint,'independent delegation instruction');
+select ok(public.list_attendance_v2_authority_reviews(pg_temp.vi(1))->0 @>
+ jsonb_build_object('decision',pg_temp.vi(450),'review',pg_temp.vi(1450),'action','delegate','operation','attendance-approve',
+   'binding',pg_temp.vbind(),'relation','other','basis',pg_temp.vevent(141)),'one pinned review');
+select is(public.apply_attendance_v2_authority_review(pg_temp.vi(1),pg_temp.vi(450),pg_temp.vi(1450),null),'held','fresh proof required');
+select is(public.apply_attendance_v2_authority_review(pg_temp.vi(1),pg_temp.vi(450),pg_temp.vi(1451),'wrong'),'held','review mismatch');
+select is(pg_temp.vevent(451),null::bigint,'reading and invalid proofs do not apply');
+select is(public.list_attendance_v2_authority_reviews(pg_temp.vi(2)),'[]'::jsonb,'other tenant denied');
+select ok(pg_temp.vactor(13) is not null and private.attendance_v2_authority_card(pg_temp.vi(1),pg_temp.vi(1450)) is null,
+  'recipient cannot exercise own delegation');
+select is(pg_temp.vchange(452,141,'replace','envelope',12,13,true,null,null,null,pg_temp.vevent(141),null,pg_temp.vevent(141)),
+ 452::bigint,'successor is a separate decision');
+select ok(private.attendance_v2_authority_card(pg_temp.vi(1),pg_temp.vi(1452)) @> '{"action":"replace","subject":null}'::jsonb,
+  'current holder sees only the reviewed succession');
+select is(pg_temp.vchange(453,454,'recover','envelope',11,13,true,null,null,null,null,null,pg_temp.vevent(141)),
+ 453::bigint,'a recovery request can be presented for review');
+select is(private.attendance_v2_authority_card(pg_temp.vi(1),pg_temp.vi(1453)),null::jsonb,
+  'no recovery while a responsible person remains');
+select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(n)
+  where has_table_privilege(n,'private.attendance_v2_authority_reviews','select,insert,update,delete,truncate')
+  or has_function_privilege(n,'private.attendance_v2_authority_card(uuid,uuid)','execute')
+  or (n<>'authenticated' and (has_function_privilege(n,'public.apply_attendance_v2_authority_review(uuid,uuid,uuid,text)','execute')
+   or has_function_privilege(n,'public.list_attendance_v2_authority_reviews(uuid)','execute')))), 'no service, connector or direct authority path');
+select lives_ok($$select pg_temp.vchange(601,701,'issue','grant',12,15,true,'attendance-approve','own',pg_temp.vevent(141))$$,'own operation independently granted');
+create function pg_temp.own_proof(o int default 1,x int default 702,d integer default 0,t timestamptz default clock_timestamp())
+returns jsonb language sql volatile as $$
+ select private.attendance_v2_self_approval_policy(pg_temp.vi(o),pg_temp.vi(5),pg_temp.vi(55),pg_temp.vbind(),
+   pg_temp.vevent(701),pg_temp.vevent(x),pg_temp.vday()+d,pg_temp.vmode(),t)
+$$;
+select pg_temp.vactor(15) as signed \gset
+select is(pg_temp.own_proof(),null::jsonb,'a grant alone never authorizes own approval');
+select lives_ok($$select pg_temp.vchange(602,702,'exception','exception',12,15,true,'attendance-approve','own',pg_temp.vevent(141))$$,'independent prior, scoped exception');
+select is(pg_temp.own_proof(),null::jsonb,'issuer cannot act in their place');
+select pg_temp.vactor(15) as signed \gset
+select ok(pg_temp.own_proof() @> jsonb_build_object('reasonDecisionId',pg_temp.vi(602),'issuerVersion',pg_temp.vevent(141),
+ 'operation','attendance-approve','from',pg_temp.vday(),'until',pg_temp.vday()+8),'exact prior reason, operation and validity, with independent issuer');
+select is(pg_temp.own_proof(1,702,0,now()-interval '1 day'),null::jsonb,'no retroactive exception');
+select is(pg_temp.own_proof(1,702,8),null::jsonb,'period end excluded');
+select is(pg_temp.own_proof(2),null::jsonb,'organization binding is exact');
+select is(pg_temp.own_proof(1,701),null::jsonb,'a second use of the grant is not an exception');
+select is(pg_temp.vread(15,1,'attendance-approve','own',null,8,null,701),null::jsonb,'ordinary/bulk candidate stays closed');
+select set_config('request.jwt.claims',(auth.jwt()||jsonb_build_object('client_id',pg_temp.vi(523)))::text,true) as signed \gset
+select is(pg_temp.own_proof(),null::jsonb,'OAuth connector cannot consume the exception');
+select pg_temp.vactor(14) as signed \gset
+select is(pg_temp.own_proof(),null::jsonb,'different account cannot use a named exception');
+select lives_ok($$select pg_temp.vchange(603,702,'revoke-exception','exception',12,15,false,'attendance-approve','own',
+  pg_temp.vevent(141),pg_temp.vevent(702))$$,'withdraw exception without erasing the decision');
+select pg_temp.vactor(15) as signed \gset
+select is(pg_temp.own_proof(),null::jsonb,'revoked, even with an active grant');
+select ok(not has_function_privilege('authenticated','private.attendance_v2_self_approval_policy(uuid,uuid,uuid,bigint,bigint,bigint,date,bigint,timestamptz)','execute'),
+  'cannot call from PostgREST directly');
 select throws_ok($$select pg_temp.vchange(121,151,'initial','responsible',11,13,true,null,null)$$,
   '23514','attendance privilege transition unavailable','second initial grant cannot replace existing responsibility');
 select throws_ok($$select pg_temp.vchange(133,161,'issue','grant',12,14,true,
@@ -254,7 +329,12 @@ select lives_ok($$select pg_temp.vchange(131,145,'recover','responsible',11,13,t
   null,null,null,pg_temp.vevent(141))$$,'independent last-responsible recovery accepts only the current inventory head');
 select ok(pg_temp.vread(13,1,'attendance-approve','other') is null and pg_temp.vread(14,1,'attendance-approve','other') is null,
   'recovery gives no use privilege and does not revive old payroll or attendance grants');
-select is((select pg_catalog.count(*) from public.audit_events where resource_type='attendance_v2_privilege'),9::bigint,
+select is((select array_agg(a.action_type order by a.request_id) from public.audit_events a
+ where resource_type='attendance_v2_privilege' and a.request_id in(pg_temp.vi(601)::text,pg_temp.vi(602)::text,pg_temp.vi(603)::text)
+ and a.outcome='success' and a.actor_id=pg_temp.vi(12) and not (a.details ? 'reason')),
+ array['attendance_v2.privilege.issue','attendance_v2.privilege.exception','attendance_v2.privilege.revoke-exception'],
+ 'one audit per grant, exception and withdrawal without copying the reason');
+select is((select pg_catalog.count(*) from public.audit_events where resource_type='attendance_v2_privilege'),12::bigint,
   'successful changes produce atomic audit, rejected changes leave no audit event');
 select * from finish();
 rollback;
