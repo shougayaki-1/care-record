@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AppButton } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
@@ -11,6 +12,7 @@ type Props = {
 };
 
 export function PunchPanel({ journal, sync }: Props) {
+  const router = useRouter();
   const [pending, setPending] = useState<Punch | null>(null);
   const [busy, setBusy] = useState(Boolean(journal));
   const [status, setStatus] = useState('');
@@ -36,7 +38,8 @@ export function PunchPanel({ journal, sync }: Props) {
       if (journal) await (await import('./localJournal')).clearPending(journal);
       setPending(null);
       const time = new Date(receipt.syncedAtMs).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
-      setStatus((kind === 'clock_in' ? '出勤' : '退勤') + 'を受け付けました。同期日時（日本時間）' + time
+      router.refresh();
+      setStatus({ clock_in: '出勤', clock_out: '退勤', break_start: '休憩開始', break_end: '休憩終了' }[kind] + 'を受け付けました。同期日時（日本時間）' + time
         + (receipt.clockReview ? '。端末の時刻を確認してください。' : ''));
     } catch {
       setStatus('受付を確認できません。未送信の打刻を確認してください。');
@@ -45,8 +48,10 @@ export function PunchPanel({ journal, sync }: Props) {
   return <Stack spacing={2}>
     <Typography>端末の時刻を記録します。位置情報は取得しません。</Typography>
     {pending ? <AppButton disabled={busy} onClick={() => send(pending.kind)}>未送信の打刻を再送</AppButton>
-      : <Stack direction="row" spacing={2}>
+      : <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
         <AppButton disabled={busy} onClick={() => send('clock_in')}>出勤</AppButton>
+        <AppButton disabled={busy} onClick={() => send('break_start')}>休憩開始</AppButton>
+        <AppButton disabled={busy} onClick={() => send('break_end')}>休憩終了</AppButton>
         <AppButton disabled={busy} onClick={() => send('clock_out')}>退勤</AppButton>
       </Stack>}
     <Typography role="status">{status}</Typography>

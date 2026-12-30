@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation';
 import { InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { withSafeError } from '@/utils/errors';
-import { punchAdmission, submitPunch } from './punchWeb';
+import { Typography } from '@/components/ui/mui';
+import { PunchSyncReadback } from '@/features/attendance-v2/punch-sync/PunchSyncReadback';
+import { ownPunchDay, punchAdmission, submitPunch } from './punchWeb';
 import { PunchPanel } from './PunchPanel';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +12,8 @@ export const metadata = { robots: { index: false, follow: false }, referrer: 'no
 export default async function OwnPunch() {
   const admission = await punchAdmission().catch(() => null);
   if (!admission) notFound();
+  const day = await ownPunchDay(admission).catch(() => null);
+  if (!day) notFound();
   const { scope } = admission;
   async function sync(input: unknown) {
     'use server';
@@ -21,6 +25,9 @@ export default async function OwnPunch() {
     <InnerPageHeader title="自分の打刻" titleComponent="h1" />
     <PageBody maxWidth="sm"><SectionCard>
       <PunchPanel key={scope} journal={local ? scope : undefined} sync={sync} />
-    </SectionCard></PageBody>
+    </SectionCard>
+      {day.message && <Typography>{day.message}</Typography>}
+      <PunchSyncReadback view={day.view} />
+    </PageBody>
   </PageLayout>;
 }

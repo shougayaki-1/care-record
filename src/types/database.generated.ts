@@ -4500,6 +4500,15 @@ export type Database = {
         Args: { p_case_id: string; p_org_id: string }
         Returns: Json
       }
+      read_attendance_v2_punch_day: {
+        Args: {
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_punch_permit: {
         Args: { p_grant: number; p_mode: number; p_org: string }
         Returns: string

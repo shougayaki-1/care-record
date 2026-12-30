@@ -5,7 +5,7 @@ const key = z.string().min(1).max(160).refine(v => v.trim() === v);
 const pending = z.strictObject({
   scope: z.strictObject({ workspaceId: key, workerId: key }),
   entries: z.array(z.strictObject({
-    punch: z.strictObject({ eventId: key, kind: z.enum(['clock_in','clock_out']), occurredAtMs: z.number().int().nonnegative() }),
+    punch: z.strictObject({ eventId: key, kind: z.enum(['clock_in','clock_out','break_start','break_end']), occurredAtMs: z.number().int().nonnegative() }),
     phase: z.enum(['queued','retryable','in_flight','review_required']),
     attempt: z.number().int().nonnegative(),
   })),
