@@ -1,5 +1,6 @@
 import { punchAdmission } from "./me/punch/punchWeb";
 import { notFound } from 'next/navigation';
+import { ownComparisonLinks } from './me/ownComparisonLinks';
 import { EntryScopes } from './EntryScopes';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
@@ -85,6 +86,8 @@ export default async function AttendanceV2EntryPage() {
   // Display only independently admitted routes. A missing/hidden entry is
   // not proof of incomplete setup or permission to reveal a held result.
   const canPunch = entry.kind === 'available' && entry.selfCurrent && await punchAdmission().catch(() => null);
+  const notices = entry.kind === 'available' && entry.selfCurrent ? await ownComparisonLinks().catch(() => null) : null;
+  if (!isAttendanceV2RuntimePermitted()) notFound();
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
   const preparationStage=Boolean(ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
   const reviewStage=Boolean(revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
@@ -100,6 +103,7 @@ export default async function AttendanceV2EntryPage() {
             : '自分の勤務について、確認したい内容に合う入口を選んでください。', content: <>
           {entry.kind === 'available' && entry.selfCurrent && (
             <PageSection component="section">
+              {notices}
               <Typography component="h3" variant="subtitle1">自分の勤怠・申請</Typography>
               <Typography color="text.secondary" variant="body2" mb={1.5}>勤務予定や申請の状況を確認する画面です。確認済みの実働は表示していません。</Typography>
               <Stack component="nav" aria-label="自分の勤怠"

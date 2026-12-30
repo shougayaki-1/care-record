@@ -31,7 +31,10 @@ export async function verifyPublication(page: Page, issue: number, purpose: stri
   const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-own-publication.psql', 'utf8'),
     ['-v', 'purpose=' + purpose, '-v', 'measures={' + measures.join(',') + '}']);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
-  await page.goto('/app/attendance-v2/me/' + purpose.replaceAll('_', '-') + '/' + ticket);
+  await page.goto('/app/attendance-v2');
+  const link = page.getByRole('link', { name: title });
+  await expect(link).toHaveAttribute('href', '/app/attendance-v2/me/' + purpose.replaceAll('_', '-') + '/' + ticket);
+  await link.click();
   const heading = page.getByRole('heading', { name: title });
   await expect(heading).toBeVisible();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
