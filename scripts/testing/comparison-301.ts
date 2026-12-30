@@ -28,7 +28,7 @@ async function publish() {
     const line = r.lines.find(row => row.component === name);
     if (!line) throw Error('missing');
     if (line.amount.denominator !== '1') throw Error('unrounded');
-    return [...(line.quantity ? [line.quantity.value] : []), Number(line.amount.numerator)];
+    return [...(line.quantity ? [line.quantity.value, Number(line.rateYen)] : []), Number(line.amount.numerator)];
   });
   console.log(JSON.stringify([...values, Number(r.exactTotalYen.numerator)]));
 }
