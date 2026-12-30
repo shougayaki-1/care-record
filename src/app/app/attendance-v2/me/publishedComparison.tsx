@@ -40,7 +40,8 @@ function format(value: number, unit: Unit) {
 }
 
 export async function publishedComparison(decision: string, purpose: string, title: string, note: string,
-  fields: readonly [string, Unit][], consistent: (values: number[]) => boolean) {
+  fields: readonly [string, Unit][], consistent: (values: number[]) => boolean,
+  explanation?: (values: number[]) => React.ReactNode) {
   const row = await read(decision, purpose).catch(() => null);
   if (!row || row.measures.length !== fields.length || !consistent(row.measures)) notFound();
   return <PageLayout>
@@ -53,6 +54,7 @@ export async function publishedComparison(decision: string, purpose: string, tit
           <Typography component="dd" sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{format(row.measures[i], unit)}</Typography>
         </Stack>)}
       </Stack>
+      {explanation?.(row.measures)}
       <Typography variant="body2">{note}</Typography>
     </Stack></SectionCard></PageBody>
   </PageLayout>;

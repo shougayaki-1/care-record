@@ -1,0 +1,4 @@
+insert into private.attendance_v2_leave_effect_requests
+ select :'source_id'::uuid,pg_temp.k(201),pg_temp.k(202),pg_temp.k(203),pg_temp.k(204),10,0,28800,28800 from generate_series(1,2) on conflict(source_version) do nothing;
+insert into private.attendance_v2_leave_lots values(:'ticket',pg_temp.k(202),gen_random_uuid(),'statutory',
+ 4,8,2,pg_temp.today()-30,pg_temp.today()+100,pg_temp.today()+60);
