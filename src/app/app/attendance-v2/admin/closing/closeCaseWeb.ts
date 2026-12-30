@@ -35,6 +35,7 @@ export type CloseCasePorts = {
   permitted: () => boolean;
   workspace: () => Promise<unknown>;
   read: (lane: CloseLane, scope: Input) => Promise<unknown>;
+  totals?: (scope: Input) => Promise<unknown>;
   proof: (password: string, scope: Readonly<{ organizationId: string; decisionId: string; reviewId: string }>) => Promise<unknown>;
   confirm: (lane: CloseLane, scope: Input & { reviewId: string; proof: string; revision: string | null }) => Promise<unknown>;
 };
@@ -123,6 +124,24 @@ export async function prepareCloseCase(lane: CloseLane, caseId: string, ports: C
           days: t.days, missingDays: t.missingDays, confirmedWorkedSeconds: t.confirmedWorkedSeconds };
     return { view, pin: result.pin };
   } catch { return null; }
+}
+
+const totals = z.array(z.strictObject({
+  day: date, workedSeconds: z.number().int().positive().max(86400),
+})).min(1).max(31);
+
+export async function readMultiOfficeTotals(pin: CloseCasePin, view: CloseCaseView, ports: CloseCasePorts) {
+  if (pin.lane !== 'month' || !('periodStart' in view) || !ports.totals || !ports.permitted()) return;
+  try {
+    const current = workspace.safeParse(await ports.workspace());
+    if (!current.success || workspaceVersion(current.data) !== pin.expectedWorkspace || !ports.permitted()) return;
+    const result = totals.safeParse(await ports.totals({ organizationId: current.data.organizationId, caseId: pin.caseId }));
+    if (!result.success || !ports.permitted() || result.data.some(({ day }, i, rows) =>
+      day < view.periodStart || day >= view.periodEndExclusive || (i > 0 && day <= rows[i - 1].day))) return;
+    const final = workspace.safeParse(await ports.workspace());
+    if (final.success && workspaceVersion(final.data) === pin.expectedWorkspace && ports.permitted()
+      && Date.parse(view.expiresAt) > Date.now()) return result.data;
+  } catch { return; }
 }
 
 export async function confirmCloseCase(pin: CloseCasePin, previous: CloseOutcome, form: FormData, ports: CloseCasePorts): Promise<CloseOutcome> {

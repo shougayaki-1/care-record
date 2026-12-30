@@ -152,3 +152,12 @@ export const ReviewMonthlyWorkflow: Story = {
     await expect(canvas.queryByLabelText(/現在のパスワード/)).toBeNull();
   },
 };
+
+export const MultiOffice: Story = {
+  args: { multiOffice: [{ day: '2028-02-01', workedSeconds: 32400 }, { day: '2028-02-03', workedSeconds: 28800 }] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('heading', { name: '複数事業所の通算実働（参考）' })).toBeVisible();
+    await expect(canvas.getByText('確認済み実働合計：未確定')).toBeVisible();
+  },
+};

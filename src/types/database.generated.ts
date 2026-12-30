@@ -4328,6 +4328,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_multi_office_totals: {
+        Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
       read_attendance_v2_multirate_candidate: {
         Args: { p_close_case_id: string; p_organization_id: string }
         Returns: Json
@@ -4498,6 +4502,15 @@ export type Database = {
       }
       read_attendance_v2_privilege_bootstrap_setup: {
         Args: { p_case_id: string; p_org_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_published_comparison: {
+        Args: {
+          p_decision: string
+          p_grant: number
+          p_mode: number
+          p_org: string
+        }
         Returns: Json
       }
       read_attendance_v2_rule_history_version: {

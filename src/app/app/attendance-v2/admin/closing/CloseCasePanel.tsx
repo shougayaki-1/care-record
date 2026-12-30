@@ -14,13 +14,14 @@ type Result = Readonly<{ outcome: CloseOutcome; inboxHref?: string }>;
 type Props = {
   lane: CloseLane;
   view: CloseCaseView;
+  multiOffice?: readonly { day: string; workedSeconds: number }[];
   navigation?:CloseNavigation;
   nonworkReadbackHref?: string;
   inboxHref?: string;
   action?: (previous: CloseOutcome, form: FormData) => Promise<Result>;
   recheckAction?: CandidateRecheckAction;
 };
-export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, inboxHref, action, recheckAction }: Readonly<Props>) {
+export function CloseCasePanel({ lane, view, multiOffice, navigation, nonworkReadbackHref, inboxHref, action, recheckAction }: Readonly<Props>) {
   const [result, submit, pending] = useActionState<Result, FormData>(async (previous, form) => {
     if (previous.outcome !== 'idle' || !action) return previous;
     try { return await action(previous.outcome, form); } catch { return { outcome: 'unknown' }; }
@@ -48,6 +49,13 @@ export function CloseCasePanel({ lane, view, navigation, nonworkReadbackHref, in
               {'days' in view && <>
                 <Typography>対象月（日本時間）：{view.periodStart.slice(0, 7)}</Typography>
                 <Typography>確認済み実働合計：{view.confirmedWorkedSeconds === null ? '未確定' : secondsLabel(view.confirmedWorkedSeconds)}</Typography>
+                {multiOffice?.length ? <Stack spacing={0.5}>
+                  <Typography component="h2" variant="subtitle1">複数事業所の通算実働（参考）</Typography>
+                  <Typography variant="body2">閲覧を許可された日のみ表示します。重複時間は一度だけ数え、この事業所の締めには加算しません。</Typography>
+                  {multiOffice.map(row => <Typography key={row.day}>
+                    <time dateTime={row.day}>{row.day}</time>　{secondsLabel(row.workedSeconds)}
+                  </Typography>)}
+                </Stack> : null}
                 <MonthCloseDaySummary days={view.days} />
                 <MonthlyChecks key={view.periodStart + view.status} view={view} navigation={navigation} />
                 <Typography variant="body2">勤怠のみを締めます。給与計算・出力は行いません。</Typography>
