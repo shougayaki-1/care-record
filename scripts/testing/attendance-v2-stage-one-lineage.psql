@@ -1,0 +1,123 @@
+-- #281. Isolated synthetic K / F only. After receiving both CSVs, pass
+-- -v example=K (or F) -v verification_id=<the issued adjustment>.
+-- No identifiers, credentials, participant details or CSV bodies in output.
+\set ON_ERROR_STOP on
+\getenv isolated E2E_TEST_ENV
+begin read only;
+select set_config('qa.isolated', :'isolated', true),
+       set_config('qa.example', :'example', true) as example,
+       set_config('qa.verification', :'verification_id', true) as verification \gset
+do $qa$
+declare
+  sample text := current_setting('qa.example');
+  manual boolean := sample = 'K';
+  first_day date := case when manual then date '2028-05-01' else date '2027-09-01' end;
+  tip uuid := current_setting('qa.verification')::uuid;
+  ids uuid[];
+  f private.attendance_v2_payroll_verifications%rowtype;
+  offer private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  seal private.attendance_v2_month_close_artifacts%rowtype;
+  old_seal private.attendance_v2_month_close_artifacts%rowtype;
+  reopening private.attendance_v2_month_reopen_events%rowtype;
+  close_case private.attendance_v2_month_close_cases%rowtype;
+  snap jsonb; doc jsonb; changes jsonb; pair jsonb; before_day jsonb; after_day jsonb;
+  prior_id uuid; final_id uuid; checked_at timestamptz := clock_timestamp();
+  expected_yen int; expected_seconds int; expected_daily int; expected_night int;
+  prior_seconds int; prior_yen int; idx int;
+begin
+  if current_setting('qa.isolated') <> 'true' or sample not in ('K','F') then
+    raise exception 'expected isolated K or F';
+  end if;
+  ids := private.attendance_v2_verification_ancestors(tip);
+  if cardinality(ids) is distinct from 2 or ids[1] is distinct from tip then
+    raise exception 'need original and its first issued adjustment';
+  end if;
+  for i in reverse 2..1 loop
+    select * into strict f from private.attendance_v2_payroll_verifications where verification_id = ids[i];
+    select * into strict offer from private.attendance_v2_payroll_ordinary_value_offers where offer_id = f.value_version;
+    select * into strict seal from private.attendance_v2_month_close_artifacts a
+      where a.case_id = f.close_case_id and a.result_version = offer.close_result_version
+        and (a.organization_id,a.employer_id,a.office_id,a.worker_id,a.period_start,a.period_end_exclusive)
+          = (f.organization_id,f.employer_id,f.office_id,f.staff_id,first_day,f.period_end);
+    select r.snapshot,d.event_id into strict snap,final_id
+      from private.attendance_v2_payroll_verification_events r
+      join private.attendance_v2_payroll_verification_events d using (verification_id)
+      where r.verification_id = f.verification_id and r.stage = 'review' and d.stage = 'finalize';
+    if not exists (
+      select 1 from private.attendance_v2_payroll_verification_events e
+      where e.verification_id=f.verification_id
+      having count(distinct e.stage)=5 and count(distinct e.person_id)=5
+    ) or private.attendance_v2_verification_issued_step(f,offer,snap,final_id,checked_at) is not true
+      or private.attendance_v2_verification_lineage(offer,f.previous_id) is distinct from f.lineage
+      or private.attendance_v2_verification_material_pins(f.verification_id,f.previous_id) is null
+      or private.attendance_v2_verification_archived_money(snap->'value') is distinct from snap->'money'
+      or snap->'value'->'basis'->'closed'->'days' is distinct from seal.days
+      or snap->'frame'->'sealVersion' is distinct from to_jsonb(seal.result_version)
+    then raise exception 'incomplete issuance chain'; end if;
+    expected_seconds := case when manual then case when i=2 then 64800 else 68400 end else 28800 end;
+    expected_daily := case when manual then case when i=2 then 7200 else 10800 end else 0 end;
+    expected_night := case when not manual and i=1 then 3600 else 0 end;
+    expected_yen := (expected_seconds*1600+(expected_daily+expected_night)*400)/3600+1000;
+    if (snap->'amount' @> jsonb_build_object('workedSeconds',expected_seconds,'dailySeconds',expected_daily,
+      'additionalWeeklySeconds',0,'nightSeconds',expected_night,'grossYen',expected_yen,'allowanceYen',1000)) is not true
+    then raise exception 'unexpected time or amount'; end if;
+    doc := private.attendance_v2_verification_output(snap,final_id)->'document';
+    if i=2 then
+      if (doc @> jsonb_build_object('recordId',final_id,'workedSeconds',expected_seconds,'grossYen',expected_yen)) is not true
+      then raise exception 'unexpected initial export'; end if;
+      prior_id := final_id; prior_seconds := expected_seconds; prior_yen := expected_yen; old_seal := seal;
+    elsif (doc @> jsonb_build_object('documentKind','ordinary-adjustment-nonpayment-v1',
+        'priorRecordId',prior_id,'revisedRecordId',final_id,'workedSecondsDifference',expected_seconds-prior_seconds,
+        'grossYenDifference',expected_yen-prior_yen)) is not true or doc ?| array['recordId','workedSeconds','grossYen']
+    then raise exception 'unexpected adjustment export'; end if;
+  end loop;
+
+  select * into strict close_case from private.attendance_v2_month_close_cases where case_id=old_seal.case_id;
+  select e.* into strict reopening from private.attendance_v2_month_reopen_events e
+    join private.attendance_v2_month_reseal_links l on l.reopen_reference=e.reference_id
+    where e.prior_result_version=old_seal.result_version and l.result_version=seal.result_version;
+  changes := private.attendance_v2_reseal_changes(old_seal.days,seal.days);
+  if jsonb_array_length(changes) is distinct from (case when manual then 2 else 1 end)
+    or private.attendance_v2_reseal_changes_match(changes,reopening) is not true
+  then raise exception 'incomplete month changes'; end if;
+  for pair,idx in select x.v,x.n from jsonb_array_elements(changes) with ordinality x(v,n) loop
+    before_day := pair->'previous'; after_day := pair->'current';
+    if private.attendance_v2_reseal_decision(close_case,pair,old_seal.sealed_at) is null
+      or (after_day->>'day')::date is distinct from first_day+(case when manual then idx-1 else 5 end)
+      or (before_day->>'confirmedWorkedSeconds')::int is distinct from (case when manual and idx=1 then 36000 else 28800 end)
+      or (after_day->>'confirmedWorkedSeconds')::int is distinct from (case when not manual then 28800 when idx=1 then 32400 else 36000 end)
+    then raise exception 'unexpected changed day or decision'; end if;
+    if manual then
+      if not exists (
+        select 1 from private.attendance_v2_manual_initial_submissions s
+        join private.attendance_v2_manual_initial_reviews r on r.source_revision=s.revision
+        join private.attendance_v2_manual_revision_events t on (t.initial_revision,t.initial_review_version)=(s.revision,r.version)
+        join private.attendance_v2_manual_revision_events a on a.previous_version=t.version
+        where s.revision=(before_day->>'sourceRevision')::bigint and r.version=(before_day->>'approvedRevision')::bigint
+          and t.version=(after_day->>'sourceRevision')::bigint and a.version=(after_day->>'approvedRevision')::bigint
+          and s.actor_id<>r.actor_id and r.state='approved' and t.actor_id=s.actor_id and a.actor_id<>s.actor_id
+          and t.action='submit' and a.action='approve' and r.decided_at<=old_seal.sealed_at
+          and old_seal.sealed_at<=t.recorded_at and t.recorded_at<=a.recorded_at and a.recorded_at<=reopening.reopened_at
+      ) then raise exception 'missing independent manual approvals'; end if;
+    else
+      if not exists (
+        select 1 from private.attendance_v2_visit_duty_declarations s
+        join private.attendance_v2_visit_duty_reviews r on r.declaration_id=s.declaration_id
+        join private.attendance_v2_visit_duty_declarations t on t.previous_id=s.declaration_id
+        join private.attendance_v2_visit_duty_reviews b on b.declaration_id=t.declaration_id
+        join private.attendance_v2_visit_duty_declarations d on d.previous_id=t.declaration_id
+        join private.attendance_v2_visit_duty_reviews a on a.declaration_id=d.declaration_id
+        where s.revision=(before_day->>'sourceRevision')::bigint and r.revision=(before_day->>'approvedRevision')::bigint
+          and d.revision=(after_day->>'sourceRevision')::bigint and a.revision=(after_day->>'approvedRevision')::bigint
+          and (r.outcome,b.outcome,a.outcome)=('confirmed','returned','confirmed')
+          and s.actor_id=t.actor_id and s.actor_id=d.actor_id and s.actor_id not in (r.actor_id,b.actor_id,a.actor_id)
+          and r.recorded_at<=old_seal.sealed_at and old_seal.sealed_at<=t.recorded_at and t.recorded_at<=b.recorded_at
+          and b.recorded_at<=d.recorded_at and d.recorded_at<=a.recorded_at and a.recorded_at<=reopening.reopened_at
+      ) then raise exception 'missing independent visit return and resubmission'; end if;
+    end if;
+    raise notice '% day % source % review % => source % review %',sample,idx,
+      before_day->'sourceRevision',before_day->'approvedRevision',after_day->'sourceRevision',after_day->'approvedRevision';
+  end loop;
+  raise notice '% verified seals % => % with independently issued adjustment',sample,old_seal.result_version,seal.result_version;
+end $qa$;
+rollback;
