@@ -1,3 +1,5 @@
+import { permitsAggregateDisclosure, type AggregateDisclosure } from './aggregateDisclosure';
+
 /**
  * #281 §9 / #285 policy over facts resolved by a trusted application boundary.
  * Do not construct these facts from client payloads or infer them from legacy roles.
@@ -35,6 +37,7 @@ type Target = Readonly<{
   // Independent affirmative facts; employer identity does not confer visibility.
   employerLinkVerified?: boolean;
   aggregateScopeGranted?: boolean;
+  disclosure?: AggregateDisclosure;
   aggregateProjection?: 'minimum-totals' | 'contains-detail';
 }>;
 
@@ -109,7 +112,7 @@ export function evaluateAttendanceAccess(request: ResolvedAttendanceAccess): Att
 
   if (capability === 'view-employer-total') {
     if (target.employerLinkVerified !== true || target.aggregateScopeGranted !== true) return deny('scope');
-    if (target.aggregateProjection !== 'minimum-totals') return deny('projection');
+    if (target.aggregateProjection !== 'minimum-totals' || !permitsAggregateDisclosure(target.disclosure, request.resultVersion)) return deny('projection');
   } else if (target.sameOffice !== true) {
     return deny('scope');
   }

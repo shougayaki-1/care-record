@@ -128,6 +128,8 @@ describe('#285 read-only attendance entry point, not connected to an application
     const officeFacts = { tenantMatches: true, sameOffice: false, isSelf: false } as const;
     const verified = {
       ...officeFacts, employerLinkVerified: true, aggregateScopeGranted: true, aggregateProjection: 'minimum-totals',
+      disclosure: { resultVersion: 12, minimumGroupSize: 3, fixedSelection: true, history: 'complete-all-channels',
+        current: { releaseKey: 'fixed', members: ['a','b','c'] }, previous: [] },
     } as const;
     await expect(checkAttendanceReadAccess(aggregate, async () => evidence(aggregate, { target: verified }))).resolves.toEqual({
       status: 'policy-passes', projection: 'minimum-totals',
@@ -145,5 +147,28 @@ describe('#285 read-only attendance entry point, not connected to an application
       await expect(checkAttendanceReadAccess(ordinary, async () => evidence(ordinary, { resultVersion: version })))
         .resolves.toEqual(unavailable);
     }
+  });
+});
+
+describe.each(['web', 'api', 'mcp'] as const)('A07/A08/A27 %s aggregate read', channel => {
+  const selection = { ...ordinary, scopeKey: 'approved-total', channel, capability: 'view-employer-total' } as const;
+  const current = { releaseKey: 'pinned', members: ['a', 'b', 'c'] };
+  const proof = { resultVersion: 12, minimumGroupSize: 3, fixedSelection: true, history: 'complete-all-channels',
+    current, previous: [{ ...current, members: ['c','a','b'] }] } as const;
+  type Disclosure = NonNullable<Evidence['target']['disclosure']>;
+  const read = (disclosure?: Disclosure) => checkAttendanceReadAccess(selection, async () => evidence(selection, {
+    target: { sameOffice: false, tenantMatches: true, isSelf: false, employerLinkVerified: true,
+      aggregateScopeGranted: true, aggregateProjection: 'minimum-totals', disclosure },
+  }));
+  it('admits a pinned replay without returning members and rejects differing cuts across channels', async () => {
+    await expect(read(proof)).resolves.toStrictEqual({ status: 'policy-passes', projection: 'minimum-totals' });
+    await expect(read()).resolves.toStrictEqual(unavailable);
+    for (const change of [{ fixedSelection: false }, { history: 'unknown' }, { resultVersion: 11 },
+      { minimumGroupSize: 1 }, { current: { ...current, members: ['a', 'b'] } },
+      { current: { ...current, members: ['a', 'a', 'b'] } },
+      { previous: [{ ...current, members: ['a','b','d'] }] },
+      { previous: [{ ...current, releaseKey: 'another-measure' }] },
+      { previous: [{ releaseKey: 'other-channel', members: ['a','b','c','d'] }] },
+    ] as const) await expect(read({ ...proof, ...change })).resolves.toStrictEqual(unavailable);
   });
 });
