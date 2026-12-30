@@ -25,9 +25,10 @@ const copy: Record<CorrectionOutcome, string> = {
 const decisions = { pending: '訂正の承認待ち', approved: '承認済み', remanded: '差し戻し', withdrawn: '訂正取下げ済み' } as const;
 const actionLabel = { approve: 'この訂正版を承認', remand: 'この訂正版を差し戻す', withdraw: 'この訂正申請を取り下げる' } as const;
 
-export function ManualCorrectionPanel({ view, action, href, back, returnHref, actualsHref, backLabel = '元の勤務へ戻る' }: Readonly<{
+export function ManualCorrectionPanel({ view, action, href, back, returnHref, actualsHref, initialReviewHref, backLabel = '元の勤務へ戻る' }: Readonly<{
   view: ManualCorrectionView; action: CorrectionAction; href: string; back: string; backLabel?: string; returnHref?: string;
   actualsHref?: string;
+  initialReviewHref?: string;
 }>) {
   const [selected, setSelected] = useState<ReviewAction | null>(null);
   const [reason, setReason] = useState('');
@@ -126,6 +127,28 @@ export function ManualCorrectionPanel({ view, action, href, back, returnHref, ac
           </Stack>
         </Stack></Box>}
       </>}
+      {initialReviewHref && initialReviewHref !== back && view.workerLabel && !view.heldForReseal && !warning && outcome !== 'sending' &&
+        (outcome === 'approved' || outcome === 'remanded' || (!outcome && (view.state === 'approved' || view.state === 'remanded'))) && (
+        <SectionCard component="section" aria-label="元の本人提出と訂正の確認">
+          <Stack spacing={1}>
+            <Typography component="h2" variant="subtitle1">元の本人提出と訂正</Typography>
+            <Typography variant="body2">
+              {outcome === 'approved' || outcome === 'remanded'
+                ? '操作の受付結果を表示しています。最新の訂正状態は下の再確認から読み直してください。'
+                : view.state === 'approved'
+                  ? 'この訂正版の承認済み状態です。元の提出は別の画面で確認できます。'
+                  : 'この訂正版を差し戻した状態です。本人からの新たな訂正があれば、最新状態の再確認で確認します。'}
+            </Typography>
+            <AppButton href={initialReviewHref} variant="outlined" sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'flex-start' } }}>
+              元の本人提出の確認へ戻る
+            </AppButton>
+          </Stack>
+        </SectionCard>
+      )}
+      {initialReviewHref && initialReviewHref !== back && view.workerLabel && !outcome && view.state === 'pending' && !view.heldForReseal && (
+        <AppButton href={initialReviewHref} variant="text" intent="secondary"
+          sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'flex-start' } }}>元の本人提出の確認へ戻る</AppButton>
+      )}
       {outcome !== 'sending' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <AppButton href={href} variant="outlined">現在の訂正状況を確認</AppButton>
         {actualsHref && <AppButton href={actualsHref} variant="outlined">この日の実働と日超過を確認</AppButton>}

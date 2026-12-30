@@ -92,3 +92,12 @@ it('retains invalid pasted reasons, explains why remand is disabled and sends on
   await screen.findByRole('status');
   expect(submit).toHaveBeenCalledExactlyOnceWith({ action: 'remand', reason });
 });
+
+it('groups the existing correction link with a fresh, returned initial review', () => {
+  const revisionHref = readback.replace('?returnDate', '/revision?returnDate');
+  render(<ManualInitialReviewView record={{ ...record, decisionState: 'remanded' }} readbackHref={readback} revisionHref={revisionHref} />);
+  const panel = within(screen.getByRole('region', { name: '提出後の訂正の確認' }));
+  expect(panel.getByText(/差し戻した後の訂正内容や確認結果/)).toBeTruthy();
+  expect(panel.getByRole('link', { name: '提出後の訂正を確認' }).getAttribute('href')).toBe(revisionHref);
+  expect(screen.getByRole('link', { name: '対象日の審査一覧へ' }).getAttribute('href')).toBe(daily);
+});
