@@ -100,7 +100,7 @@ function Evidence({ candidate, label }: { candidate: Candidate; label: string })
     <Box component="section" aria-label={label} sx={{ minWidth: 0, flex: 1 }}>
       <Typography component="h4" variant="subtitle2">{label}</Typography>
       <Box component="dl" sx={{ m: 0 }}>
-        {([primaryMeasures[0], primaryMeasures[1], ...referenceMeasures] as const).map(({ key, title }) => (
+        {([...primaryMeasures, ...referenceMeasures] as const).map(({ key, title }) => (
           <Box key={key} sx={{ mt: 1 }}>
             <Typography component="dt" variant="body2" fontWeight="bold">{title}</Typography>
             <Box component="dd" sx={{ m: 0 }}>
@@ -121,9 +121,39 @@ function Evidence({ candidate, label }: { candidate: Candidate; label: string })
   );
 }
 
-// Read-only view for synthetic #283 comparisons; no data fetching, calculation, or adoption action.
-// Even a complete comparison is not a V1 comparison, a legal determination, or a payroll amount.
-export function AttendanceBoundaryComparison({ result }: { result: AttendanceBoundaryComparisonResult }) {
+// Totals are presentation-only; a minute-level V1 observation does not contain
+// the V1 time intervals or a verified attribution. Do not infer either from it.
+function LegacyTotalComparison({ result, syntheticLegacyTotalMinutes }: {
+  result: Available;
+  syntheticLegacyTotalMinutes?: number;
+}) {
+  if (syntheticLegacyTotalMinutes === undefined) return null;
+  return (
+    <Box component="section" aria-label="従来集計と候補の合計差">
+      <Typography component="h3" variant="subtitle1">従来集計と候補の合計差</Typography>
+      <Typography variant="body2">従来集計の観測合計（分単位）：{formatDuration(syntheticLegacyTotalMinutes * 60)}</Typography>
+      <ComparisonTable label="候補から従来集計を引いた差" firstColumn="比較項目">
+        <TableRow>
+          <TableCell component="th" scope="row">時間外候補（D＋U）</TableCell>
+          {(['startedWeek', 'calendarWeek'] as const).map((lane) => {
+            const difference = result[lane].ordinaryOvertimeCandidate.seconds - syntheticLegacyTotalMinutes * 60;
+            return <TableCell key={lane}>{difference === 0
+              ? '同じ合計（0分差）'
+              : `${difference > 0 ? '+' : '−'}${formatDuration(Math.abs(difference))}`}</TableCell>;
+          })}
+        </TableRow>
+      </ComparisonTable>
+      <Typography variant="body2">差は候補から従来集計を引いた値です。従来集計の対象区間は未照合です。合計が一致しても対象区間の一致や正式切替を意味しません。</Typography>
+    </Box>
+  );
+}
+
+// Read-only view for synthetic #283 comparisons. No data fetching, workload
+// calculation, V1 interval inference, adoption action or legal determination.
+export function AttendanceBoundaryComparison({ result, syntheticLegacyTotalMinutes }: {
+  result: AttendanceBoundaryComparisonResult;
+  syntheticLegacyTotalMinutes?: number;
+}) {
   const changedAssignment = result.status === 'comparison-only'
     ? result.dutyParts.filter((part) => part.kind === 'work' && part.startedWeekStartSecond !== part.calendarWeekStartSecond)
     : [];
@@ -134,7 +164,7 @@ export function AttendanceBoundaryComparison({ result }: { result: AttendanceBou
         <Typography component="h2" variant="h6">週境界の時間外比較（合成データ）</Typography>
         <Typography variant="body2">
           候補Aは連続勤務を始業週にまとめ、候補Bは日本時間の暦週境界で分けます。
-          どちらも比較用です。従来集計との照合は含みません。正式な勤怠・給与計算には使えません。
+          どちらも比較用です。{syntheticLegacyTotalMinutes === undefined && '従来集計との照合は含みません。'}正式な勤怠・給与計算には使えません。
         </Typography>
         {result.status === 'incomplete' ? (
           <EmptyState title="比較保留" description={`${reasons[result.reason]} 比較値は表示しません。`} />
@@ -149,6 +179,7 @@ export function AttendanceBoundaryComparison({ result }: { result: AttendanceBou
               下の参考値は足し合わせないでください。
             </Typography>
             <Measures result={result} rows={referenceMeasures} label="重複確認のための参考値" />
+            <LegacyTotalComparison result={result} syntheticLegacyTotalMinutes={syntheticLegacyTotalMinutes} />
 
             <Box component="section" aria-label="週帰属が異なる実働区間">
               <Typography component="h3" variant="subtitle1">週帰属が異なる実働区間</Typography>

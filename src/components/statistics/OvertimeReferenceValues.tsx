@@ -3,7 +3,7 @@ import type { LaborPremiumType } from '@/utils/laborPremium';
 import type { OvertimeReferenceMinutes } from '@/utils/overtimeReferenceDisplay';
 
 const OVERTIME_REFERENCE_NOTICE =
-  '日次と週次は片方の基準だけで集計した参考値です。時間が重なる場合があるため、足し合わせないでください。CSVは従来の集計です。';
+  '日次・週次は独立した参考値です。重なる場合があるため、足し合わせないでください。CSVは従来の集計です。勤怠V2との照合や正式な給与算定ではありません。';
 
 function formatMinutes(minutes: number): string {
   const hours = Math.floor(minutes / 60);
@@ -13,11 +13,12 @@ function formatMinutes(minutes: number): string {
 
 export function OvertimeReferenceValues({ values }: { values: OvertimeReferenceMinutes }) {
   return (
-    <Stack spacing={0.25} sx={{ mt: 0.5 }}>
-      <Typography variant="caption" color="text.secondary">
+    <Stack spacing={0.25} sx={{ mt: 1, minWidth: 0, borderTop: 1, borderColor: 'divider', pt: 0.5 }}>
+      <Typography variant="caption" color="text.secondary">参考値（合算不可）</Typography>
+      <Typography variant="body2">
         日次のみ：予定{formatMinutes(values.daily.planned)} ／ 実績{formatMinutes(values.daily.actual)}
       </Typography>
-      <Typography variant="caption" color="text.secondary">
+      <Typography variant="body2">
         週次のみ：予定{formatMinutes(values.weekly.planned)} ／ 実績{formatMinutes(values.weekly.actual)}
       </Typography>
     </Stack>
@@ -34,13 +35,18 @@ export function OvertimeReferenceSummary({
   return (
     <Box component="section" aria-label="時間外の参考集計" sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
       <Typography variant="subtitle2" fontWeight="bold">時間外の参考集計</Typography>
-      <Typography variant="caption" color="text.secondary">{OVERTIME_REFERENCE_NOTICE}</Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 2 }} sx={{ mt: 1 }}>
+      <Typography variant="body2" color="text.secondary">{OVERTIME_REFERENCE_NOTICE}</Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 1, sm: 2 }} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
         {premiumTypes.map(type => {
           const values = totals.get(type.id);
           return values ? (
             <Box key={type.id}>
               <Typography variant="body2" fontWeight="bold">{type.name}</Typography>
+              {type.overtime_daily_threshold_hours != null && type.overtime_weekly_threshold_hours != null && (
+                <Typography variant="body2" color="text.secondary">
+                  設定値：1日{type.overtime_daily_threshold_hours}時間 ／ 1週{type.overtime_weekly_threshold_hours}時間
+                </Typography>
+              )}
               <OvertimeReferenceValues values={values} />
             </Box>
           ) : null;
