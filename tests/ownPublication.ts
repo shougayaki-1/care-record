@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
 
-function fixture(org: string, sql: string, args: string[] = []) {
+export function fixture(org: string, sql: string, args: string[] = []) {
   const project = process.env.E2E_LOCAL_PROJECT ?? '';
   if (process.env.APP_ENV !== 'test' || process.env.E2E_TEST_ENV !== 'true'
     || !/^care-record-e2e-[0-9a-f]{10}$/.test(project) || !/^Org [a-f0-9]{8}$/.test(org)
