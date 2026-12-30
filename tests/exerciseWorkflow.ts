@@ -5,7 +5,7 @@ import { fixture } from './ownPublication';
 
 export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   purpose: string, label: string, submit: string, expected: string,
-  scenario?: 'excess' | 'revoke' | 'source') {
+  scenario?: 'excess' | 'revoke' | 'source' | 'payroll-off') {
   const owner = generateUser();
   const reviewer = generateUser();
   await setupNewOrg(page, owner);
@@ -37,6 +37,28 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await page.locator('a[href="' + result + '"]').click();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
   if (issue === 301) {
+    if (scenario === 'payroll-off') {
+      for (const [label, id] of [['基本給','base'], ['資格手当','qualification'], ['訪問手当','visit'],
+        ['時間外手当','overtime'], ['夜勤手当','night'], ['交通費','travel']]) {
+        await page.getByText(label + 'の根拠', { exact: true }).click();
+        await page.getByRole('link', { name: label + 'の適用版と出典' }).click();
+        await expect(page.locator('#' + id)).toBeVisible();
+        await page.goto(result);
+        await expect(page.getByText(expected, { exact: true })).toBeVisible();
+      }
+      for (const enabled of [false, true]) {
+        fixture(owner.orgName, `insert into private.attendance_v2_own_payroll_visibility(organization_id,basis_id,enabled)
+          values(:'office',gen_random_uuid(),:'enabled'::boolean);`, ['-v', 'enabled=' + enabled]);
+        await page.goto(result);
+        await expect(page.getByText(expected, { exact: true })).toHaveCount(0);
+        await page.goto(result + '/evidence');
+        await expect(page.locator('#visit')).toHaveCount(0);
+        await page.goto(home);
+        await expect(page.getByRole('heading', { name: '勤怠V2', exact: true })).toBeVisible();
+        await expect(page.locator('a[href="' + result + '"]')).toHaveCount(0);
+      }
+      return;
+    }
     if (scenario === 'source') {
       await page.getByText('訪問手当の根拠', { exact: true }).click();
       await page.getByRole('link', { name: '訪問手当の適用版と出典' }).click();
