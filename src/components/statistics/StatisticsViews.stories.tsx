@@ -77,6 +77,9 @@ export const SeparateOvertimeReferences: Story = {
     for (const reference of referenceTexts) await expect(canvas.getAllByText(reference)).toHaveLength(3);
     await expect(within(canvas.getByRole('region', { name: '時間外の参考集計' })).getByText(/足し合わせないでください/)).toBeVisible();
     await expect(canvas.getAllByText(/従来集計/)).toHaveLength(2);
+    await expect(canvas.getAllByText('参考値（合算不可）')).toHaveLength(3);
+    await expect(canvas.getByText('設定値：1日8時間 ／ 1週40時間')).toBeVisible();
+    await expect(canvas.getByText(/勤怠V2との照合や正式な給与算定ではありません/)).toBeVisible();
     for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
       await expect(canvas.getAllByText(value)).toHaveLength(2);
     }

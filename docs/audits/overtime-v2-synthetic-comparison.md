@@ -49,3 +49,38 @@ separate CI workflow is added.
   remain separate. No #241 closure or launch is implied by this PR.
 - There is no production switch or migration to roll back. Removing this
   test-only change would leave V1 and ongoing calculations unchanged.
+
+## #283: reference-display follow-up (ordinary UI and synthetic stories)
+
+The **V1** statistics panel labels each per-staff daily/weekly reference as
+not additive and shows its supplied thresholds in the overview. The current
+report data, V1 CSV and APIs are untouched; the panels are not a V2 result or
+formal payroll figure.
+
+The existing development-only `Attendance/WeekBoundaryComparison` stories now
+include V1 minute-level observed totals from identical synthetic work slots and
+V2 candidates computed by the unchanged comparison helper. The synthetic view
+does not invent V1 intervals. For T02, T03, T15, T16 and complete empty data,
+the V1 observed total and both V2 candidates can be read together; candidate
+intervals, D, U and independent W/overlap/union remain distinct. Difference is
+shown as V2 candidate minus V1 observed total; even zero difference is not a
+claim that the V1 intervals agree. An incomplete comparison hides its totals.
+
+| Case | V1 observed total (minutes) | V2 candidate (minutes; A and B here agree) | D/W reference union (minutes) |
+| --- | ---: | ---: | ---: |
+| T02 one 10h shift | 120 | 120 | 120 |
+| T03 two 5h shifts | 240 | 120 | 120 |
+| T15 BAAAAC | 2640 | 240 | 360 |
+| T16 AAAACB | 2640 | 240 | 240 |
+| Complete empty | 0 | 0 | 0 |
+
+The T15/T16 fixtures use a complete synthetic week starting Sunday,
+2026-12-13; daily 8h and weekly 40h are the selected fixture conditions.
+The legacy totals preserve the known V1 combined behavior: the examples do not
+propose a correction to the V1 calculator or a legal policy. T03's gap is not
+inferred to be a confirmed break. T02/T03 maintain 120 V2 minutes, while their
+computed V1 observation differs. Remaining issue acceptance includes a real
+approved source, authoritative coverage and intervals, cause classification,
+V1 CSV/API comparison, end-to-end integration and official transition approval.
+None is implied by these stories; the manager comparison route and any data or
+permission providers, including the V2 feature switch, are unchanged.
