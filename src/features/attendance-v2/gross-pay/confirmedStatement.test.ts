@@ -16,7 +16,7 @@ function fixture() {
   const lines = components.map((line,i) => ({ line, approval: ref('approval-' + i),
     units: Array.from({ length: i === 2 ? 85 : i === 4 ? 4 : 0 }, (_,j) => ref('unit-' + j)) }));
   const access = { scope, readOwn: true, publishPay: true, session: 'session', grant: 'grant', source: ref('internal'),
-    required: lines.map(x => ({ id: x.line.id, approval: x.approval })) };
+    required: structuredClone(lines) };
   const data = { scope, complete: true, sources: [access.source], lines };
   return { access, data, current: vi.fn(async () => access), load: vi.fn(async () => data) };
 }
@@ -26,6 +26,7 @@ it('X10 verifies 85 visits, 4 shifts and exact time-based overtime without leaki
   expect(result).toMatchObject({ status: 'comparison-only', exactTotalYen: { numerator: '306150', denominator: '1' } });
   expect(JSON.stringify(result)).not.toContain('source-');
   f.data.lines[2].units[84] = ref('unit-0');
+  f.access.required = structuredClone(f.data.lines);
   expect(await readOwnGrossComparison(f)).toEqual({ status: 'unavailable' });
 });
 it('withholds pay when disabled, revoked, incomplete or multiple sources compete', async () => {
@@ -41,4 +42,15 @@ it('withholds pay when disabled, revoked, incomplete or multiple sources compete
   f.data.sources.pop();
   f.data.lines.pop();
   expect(await readOwnGrossComparison(f)).toEqual({ status: 'unavailable' });
+});
+
+it('rejects substitutions under unchanged line and approval identifiers', async () => {
+  const f = fixture();
+  f.data.lines[2].units[84].version = 'changed';
+  expect(await readOwnGrossComparison(f)).toEqual({ status: 'unavailable' });
+  const changed = fixture();
+  const overtime = changed.data.lines[3].line;
+  if (overtime.kind !== 'calculated' || !overtime.rate) throw Error();
+  changed.data.lines[3].line = { ...overtime, rate: { ...overtime.rate, yen: '2000' } };
+  expect(await readOwnGrossComparison(changed)).toEqual({ status: 'unavailable' });
 });
