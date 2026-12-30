@@ -1,0 +1,5 @@
+insert into private.attendance_v2_leave_effect_sources
+ select :'source_id'::uuid,pg_temp.k(201),pg_temp.k(202),pg_temp.k(203),pg_temp.k(204),10,0,28800,28800 from generate_series(1,2) on conflict(source_version) do nothing;
+-- Compare independently calculated SQL values with the TypeScript projection.
+select decision_id from private.attendance_v2_published_comparisons
+ where decision_id=:'release_id' and measures=:'measures'::bigint[];

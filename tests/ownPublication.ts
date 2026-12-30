@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
 
-function fixture(org: string, sql: string, args: string[] = []) {
+export function fixture(org: string, sql: string, args: string[] = []) {
   const project = process.env.E2E_LOCAL_PROJECT ?? '';
   if (process.env.APP_ENV !== 'test' || process.env.E2E_TEST_ENV !== 'true'
     || !/^care-record-e2e-[0-9a-f]{10}$/.test(project) || !/^Org [a-f0-9]{8}$/.test(org)
@@ -21,15 +21,17 @@ function fixture(org: string, sql: string, args: string[] = []) {
   }).trim().split('\n').at(-1);
 }
 
-export async function verifyPublication(page: Page, issue: number, purpose: string, title: string, expected: string) {
+export async function verifyPublication(page: Page, issue: number, purpose: string, title: string, expected: string,
+  inspect?: () => Promise<void>) {
   const user = generateUser();
   await setupNewOrg(page, user);
   const measures: unknown = JSON.parse(execFileSync(process.execPath,
     ['--conditions=react-server', '--import', 'tsx', 'scripts/testing/comparison-' + issue + '.ts'], { encoding: 'utf8' }));
   if (!Array.isArray(measures) || !measures.length || !measures.every(v => Number.isSafeInteger(v) && v >= 0))
     throw new Error('Invalid comparison');
-  const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-own-publication.psql', 'utf8'),
-    ['-v', 'purpose=' + purpose, '-v', 'measures={' + measures.join(',') + '}']);
+  const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-own-publication.psql', 'utf8')
+    + readFileSync('scripts/testing/ledger-' + issue + '.psql', 'utf8'),
+    ['-v', 'use_ledger=true', '-v', 'purpose=' + purpose, '-v', 'measures={' + measures.join(',') + '}']);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
   await page.goto('/app/attendance-v2');
   const link = page.getByRole('link', { name: title });
@@ -38,8 +40,9 @@ export async function verifyPublication(page: Page, issue: number, purpose: stri
   const heading = page.getByRole('heading', { name: title });
   await expect(heading).toBeVisible();
   await expect(page.getByText(expected, { exact: true })).toBeVisible();
-  const audit = fixture(user.orgName, `insert into private.attendance_v2_comparison_withdrawals(decision_id)
-    select decision_id from private.attendance_v2_published_comparisons where organization_id=:'office';
+  await inspect?.();
+  const audit = fixture(user.orgName, `insert into private.attendance_v2_comparison_cancellations(source_version,cancellation_basis)
+    select source_version,gen_random_uuid() from private.attendance_v2_comparison_intakes where organization_id=:'office';
     select count(*) from public.audit_events where organization_id=:'office'
       and action_type='attendance_v2.comparison.publish';`);
   expect(audit).toBe('1');
