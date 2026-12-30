@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-287-rate-proposal": false,
       "dots/issue-155-http-scope-gaps-20261229": false,
       "dots/report-detail-page-return-20261229": false,
       "dots/708-v2-targeted-ci-plan-20261229": false,
