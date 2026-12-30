@@ -153,3 +153,24 @@ export const ReturnedApplications: Story = {
     await expect(canvas.getByText(/差戻し・要対応/)).toHaveTextContent('休暇');
   },
 };
+
+export const ScheduleToDaySource: Story = {
+  name: '勤務予定の開始日から申告と承認結果確認へ',
+  args: { page: { state: 'visible', month, verifiedMonthEntry: true,
+    sourceDay: { state: 'manual-ready', workDate: '2026-12-24' }, view: {
+      state: 'ready', period: month.period, snapshotAt: '2026-12-22T00:00:00Z',
+      attendance: { state: 'unavailable' }, applications: [], upcoming: [
+        { key: 'example-shift', startAt: '2026-12-23T15:00:00Z', endAt: '2026-12-24T01:00:00Z', state: 'scheduled' },
+      ],
+    } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('link', { name: '2026-12-24（予定の開始日）の勤務の出典を確認' })).toHaveAttribute('href',
+      '/app/attendance-v2/me?month=2026-12&sourceDate=2026-12-24#my-attendance-source-title');
+    await expect(canvas.getByRole('link', { name: 'この日の勤務を手入力' })).toHaveAttribute('href', '/app/attendance-v2/me/manual/2026-12-24');
+    await expect(canvas.getByRole('link', { name: '2026-12-24 の実働を確認' })).toHaveAttribute('href',
+      '/app/attendance-v2/me/actuals?month=2026-12&date=2026-12-24#verified-actuals-selected-title');
+    await expect(canvas.getByRole('link', { name: '2026-12-24 の現在の勤務予定を確認' })).toHaveAttribute('href',
+      '/app/attendance-v2/current-schedule?month=2026-12&date=2026-12-24');
+  },
+};

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { AppButton } from '@/components/ui/AppButton';
 import { ApplicationJump, SelfApplicationList } from './SelfApplicationList';
 
 import { Alert, Box, Card, CardContent, Stack, Typography } from '@/components/ui/mui';
@@ -105,7 +106,10 @@ export function ReturnedApplicationSummary({ view }: { view: SelfAttendanceView 
   );
 }
 
-export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) {
+export function SelfAttendanceDashboard({ view, shiftStartDayLink }: {
+  view: SelfAttendanceView;
+  shiftStartDayLink?: (startAt: string) => { day: string; href: string } | null;
+}) {
   const id = useId();
   return (
     <Stack component="section" aria-labelledby={`${id}-title`} spacing={2}>
@@ -143,11 +147,16 @@ export function SelfAttendanceDashboard({ view }: { view: SelfAttendanceView }) 
                 <Typography component="h3" variant="h6" id={`${id}-shifts`}>勤務予定・変更</Typography>
                 {view.upcoming.length ? (
                   <Stack component="ul" spacing={1} sx={{ my: 1, pl: 3 }}>
-                    {view.upcoming.map(shift => (
-                      <Typography component="li" key={shift.key} sx={{ overflowWrap: 'anywhere' }}>
-                        <Timestamp iso={shift.startAt} />{' ～ '}<Timestamp iso={shift.endAt} />{' ／ '}{shiftStatus[shift.state]}
-                      </Typography>
-                    ))}
+                    {view.upcoming.map(shift => {
+                      const link = shiftStartDayLink?.(shift.startAt);
+                      return <Box component="li" key={shift.key} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                        <Typography><Timestamp iso={shift.startAt} />{' ～ '}<Timestamp iso={shift.endAt} />{' ／ '}{shiftStatus[shift.state]}</Typography>
+                        {link && <AppButton variant="text" intent="secondary" href={link.href}
+                          aria-label={`${link.day}（予定の開始日）の勤務の出典を確認`} sx={{ minHeight: 44 }}>
+                          開始日の勤務の出典を確認
+                        </AppButton>}
+                      </Box>;
+                    })}
                   </Stack>
                 ) : <Typography>表示する勤務予定・変更はありません。</Typography>}
               </CardContent>

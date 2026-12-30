@@ -51,10 +51,58 @@ describe('/app/attendance-v2/settings read-only route', () => {
     expect(html).toContain('href="/app/attendance-v2/settings?date=2026-12-21"');
     expect(html).toContain('href="/app/attendance-v2/settings?date=2026-12-23"');
     expect(html).toContain('href="/app/attendance-v2/settings"');
+    expect(html).toContain('aria-label="勤務予定のルール・勤務先：直近の開始前日 2025-12-31 を照会"');
+    expect(html).toContain('href="/app/attendance-v2/settings?date=2025-12-31"');
+    expect(html).toContain('aria-label="勤務予定のルール・勤務先：直近の適用終了日 2027-01-01 を照会"');
+    expect(html).toContain('href="/app/attendance-v2/settings?date=2027-01-01"');
+    expect(html).toContain('過去の正式な設定版や規程の改定履歴を照会するものではありません。');
     expect(html).toMatch(/値を表示：.*1.*件／比較値なし：.*0.*件／保留：.*1/);
     expect(html).not.toContain('比較値がない項目は、担当者に適用日と比較用の設定を確認してください。');
     expect(html).toContain('この設定値は表示対象外です。');
     expect(html).not.toContain('保存する');
+  });
+  it('offers at most the nearest two effective boundaries per visible item, and does not treat same value periods as a revision', async () => {
+    const date = '2028-03-02';
+    mocked.read.mockResolvedValue({ kind:'ready',date,rows:[{
+      key:'勤務予定のルール',axisLabel:'勤務先',value:'無効',source:[
+        { layer:'グループ',from:'2028-01-01',until:null },
+        { layer:'グループ',from:'2028-03-01',until:'2028-07-01' },
+        { layer:'グループ',from:'2028-02-03',until:'2028-04-01' },
+      ],
+    }] });
+    const page = await AttendanceV2SettingComparisonPage({ searchParams:Promise.resolve({ date }) });
+    const html = renderToStaticMarkup(<ThemeProvider theme={createTheme()}>{page}</ThemeProvider>);
+    expect(html).toContain('比較値：無効');
+    expect(html).toContain('href="/app/attendance-v2/settings?date=2028-02-29"');
+    expect(html).toContain('href="/app/attendance-v2/settings?date=2028-04-01"');
+    expect(html).not.toContain('href="/app/attendance-v2/settings?date=2028-07-01"');
+    expect(html.match(/aria-label="勤務予定のルール・勤務先：直近の/g)).toHaveLength(2);
+    expect(html).toContain('同じ値が続く場合もあります。');
+    expect(mocked.read).toHaveBeenCalledExactlyOnceWith(date);
+
+    const previous='2028-02-29';
+    mocked.read.mockResolvedValue({kind:'ready',date:previous,rows:[{
+      key:'勤務予定のルール',axisLabel:'勤務先',held:'この日の設定値を確認できません。',
+    }]});
+    const earlierPage=await AttendanceV2SettingComparisonPage({searchParams:Promise.resolve({date:previous})});
+    const earlierHtml=renderToStaticMarkup(<ThemeProvider theme={createTheme()}>{earlierPage}</ThemeProvider>);
+    expect(mocked.read).toHaveBeenLastCalledWith(previous);
+    expect(earlierHtml).not.toContain('比較値：無効');
+    expect(earlierHtml).toContain('この日の設定値を確認できません。');
+  });
+  it('leaves held and unbounded rows without unproven effective-boundary links', async () => {
+    const date='2026-12-22';
+    mocked.read.mockResolvedValue({kind:'ready',date,rows:[
+      { key:'比較設定',axisLabel:'勤務先',held:'この日の設定値を確認できません。' },
+      { key:'勤怠の表示',axisLabel:'勤務先',value:'0',source:[{layer:'法人共通',from:'0001-01-01',until:null}] },
+    ]});
+    const page = await AttendanceV2SettingComparisonPage({ searchParams:Promise.resolve({ date }) });
+    const html = renderToStaticMarkup(<ThemeProvider theme={createTheme()}>{page}</ThemeProvider>);
+    expect(html).toContain('比較値：0');
+    expect(html).toContain('終了日なし');
+    expect(html).not.toContain('aria-label="勤怠の表示・勤務先：直近の');
+    expect(html).not.toContain('aria-label="比較設定・勤務先：直近の');
+    expect(html).not.toContain('href="/app/attendance-v2/settings?date=0000');
   });
   it('separates verified missing comparison values from uncertainty and explicit zero or disabled values', async () => {
     const date = '2026-12-22';

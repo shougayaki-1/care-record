@@ -1,5 +1,7 @@
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
+import type { SelfAttendanceMonth } from '../selfAttendanceMonth';
+import { ClosureHistoryExample } from './ClosureHistoryPanel';
 import type { OwnMonthClosureState } from './readOwnMonthClosure';
 
 const content: Record<OwnMonthClosureState, { title: string; description: string }> = {
@@ -17,7 +19,11 @@ const content: Record<OwnMonthClosureState, { title: string; description: string
     description: '対象月の承認済み実働と確認済みの非勤務日を締め記録と照合しました。' },
 };
 
-export function OwnMonthClosureView({ month, label, state }: { month: string; label: string; state: OwnMonthClosureState }) {
+const path = '/app/attendance-v2/me/month-closure';
+type AdjacentMonths = Pick<SelfAttendanceMonth, 'previousMonth' | 'nextMonth'>;
+export function OwnMonthClosureView({ month, label, state, adjacent }: {
+  month: string; label: string; state: OwnMonthClosureState; adjacent: AdjacentMonths;
+}) {
   const message = content[state];
   const severity = state === 'current' ? 'success' : state === 'period-in-progress' || state === 'not-confirmed' ? 'info' : 'warning';
   return <PageLayout>
@@ -25,11 +31,21 @@ export function OwnMonthClosureView({ month, label, state }: { month: string; la
       <PageHeader title="自分の月締めの状態" description="選んだ月について、勤怠の締め記録を確認します。" />
       <PageSection component="section">
         <Stack spacing={2}>
-          <Typography component="h2" variant="subtitle1">対象月：{label}</Typography>
+          <Stack component="nav" aria-label="月締めの対象月" direction="row"
+            alignItems="center" spacing={1} justifyContent="space-between" useFlexGap flexWrap="wrap">
+            {adjacent.previousMonth && <AppButton href={path + '?month=' + adjacent.previousMonth}
+              variant="text" intent="secondary" sx={{ minHeight: 44 }}>前の月</AppButton>}
+            <Typography component="h2" variant="subtitle1">対象月：{label}</Typography>
+            {adjacent.nextMonth && adjacent.nextMonth <= '9999-11' && <AppButton href={path + '?month=' + adjacent.nextMonth}
+              variant="text" intent="secondary" sx={{ minHeight: 44 }}>次の月</AppButton>}
+          </Stack>
           <Alert severity={severity}>
             <Typography component="h3" variant="subtitle2">{message.title}</Typography>
             <Typography variant="body2">{message.description}</Typography>
           </Alert>
+          {(state === 'reopened' || state === 'retained-unverified') && (
+            <Typography variant="body2">実働の表示と前回の締めは別です。以前の締めの版番号・日別内訳・実働との差は、この画面では取得していません。</Typography>
+          )}
           <Typography variant="body2" color="text.secondary">ここで表示するのは勤怠の状態です。給与や請求の確定を示しません。</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <AppButton href={`/app/attendance-v2/me/month-closure?month=${month}`} sx={{ minHeight: { xs: 44, sm: 40 } }}>
@@ -39,6 +55,9 @@ export function OwnMonthClosureView({ month, label, state }: { month: string; la
               同じ月の実働を開く
             </AppButton>
           </Stack>
+          <AppButton href={'/app/attendance-v2/me?month=' + month} variant="text" intent="secondary"
+            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44 }}>同じ月のマイ勤怠へ戻る</AppButton>
+          <ClosureHistoryExample key={month} />
         </Stack>
       </PageSection>
     </PageBody>

@@ -1,17 +1,14 @@
 import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { readSelfMonthFreshness } from './readSelfMonthFreshness';
+import { AggregateFreshnessNotice } from '@/features/attendance-v2/aggregate-freshness/AggregateFreshnessNotice';
+import { sourceFreshnessPresentation } from '@/features/attendance-v2/aggregate-freshness/aggregateFreshnessPresentation';
 
 export const dynamic = 'force-dynamic';
 
 const pathname = '/app/attendance-v2/me/freshness';
-const message = {
-  unchanged: '確認中に表示元の変更はありませんでした。',
-  changed: '確認中に表示元が更新されました。再読み込みして確認してください。',
-  unavailable: '現在、表示元の状態を確認できません。',
-} as const;
 
 export default async function SelfAttendanceFreshnessPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -30,8 +27,7 @@ export default async function SelfAttendanceFreshnessPage(props: {
         <PageSection component="section">
           <Stack spacing={2}>
             <Typography component="h2" variant="subtitle1">対象月：{month.label}</Typography>
-            <Alert severity={state === 'unchanged' ? 'info' : 'warning'}>{message[state]}</Alert>
-            <Typography variant="body2">実働の承認状況や給与の確定を示すものではありません。</Typography>
+            <AggregateFreshnessNotice view={sourceFreshnessPresentation(state)} />
             <Stack component="nav" aria-label="表示状態を確認する対象月" direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
               {month.previousMonth && <AppButton href={`${pathname}?month=${month.previousMonth}`} variant="text">前の月</AppButton>}
               {month.nextMonth && <AppButton href={`${pathname}?month=${month.nextMonth}`} variant="text">次の月</AppButton>}
