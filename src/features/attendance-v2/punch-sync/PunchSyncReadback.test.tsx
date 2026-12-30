@@ -1,6 +1,9 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { PunchSyncReadback } from './PunchSyncReadback';
+
+afterEach(cleanup);
 
 describe('punch sync readback presentation', () => {
   it('distinguishes a missing snapshot, an empty snapshot, and an uncertain outcome', () => {

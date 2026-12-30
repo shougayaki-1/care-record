@@ -1,6 +1,9 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { NeutralPunchReviewReadback } from './NeutralPunchReviewReadback';
+
+afterEach(cleanup);
 
 describe('neutral review readback presentation', () => {
   it('does not present an absent assessment or absent suggestion as an approval', () => {
