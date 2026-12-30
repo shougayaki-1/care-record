@@ -4500,6 +4500,14 @@ export type Database = {
         Args: { p_case_id: string; p_org_id: string }
         Returns: Json
       }
+      read_attendance_v2_rule_history_evidence: {
+        Args: {
+          p_grant_version: number
+          p_organization_id: string
+          p_rule_version: number
+        }
+        Returns: Json
+      }
       read_attendance_v2_rule_history_version: {
         Args: {
           p_grant_version: number

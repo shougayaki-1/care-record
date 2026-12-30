@@ -78,7 +78,8 @@ export async function readPersistedAttendanceSettingComparison(
     if(!isAttendanceV2RuntimePermitted()) return off;
     const initial=await db.rpc('read_attendance_v2_setting_comparison_value',args);
     if(!isAttendanceV2RuntimePermitted()) return off;
-    if(initial.error||initial.data===null) return unauthorized;
+    if(initial.error) return initial.error.code==='42501' ? unauthorized : unreadable;
+    if(initial.data===null) return unauthorized;
     const decoded=comparison.safeParse(initial.data);
     if(!decoded.success) return unreadable;
     const value=decoded.data;
@@ -97,7 +98,8 @@ export async function readPersistedAttendanceSettingComparison(
     if(!isAttendanceV2RuntimePermitted()) return off;
     const fresh=await freshDb.rpc('read_attendance_v2_setting_comparison_head',args);
     if(!isAttendanceV2RuntimePermitted()) return off;
-    if(fresh.error) return unauthorized;
+    if(fresh.error) return fresh.error.code==='42501' ? unauthorized : unreadable;
+    if(fresh.data===null) return unauthorized;
     const reread=headSchema.safeParse(fresh.data);
     if(!reread.success||!sameHead(value.head,reread.data)) return stale;
     return value.state==='comparison-only' ? { status:'comparison-only',value:value.value,origins:value.origins }
