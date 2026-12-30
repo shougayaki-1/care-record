@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Suspense } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ review: vi.fn(), confirm: vi.fn() }));
 vi.mock('@/app/actions/mcpReportTransitionBatch', () => ({ getMcpReportTransitionBatchReview: mocks.review, confirmMcpReportTransitionBatch: mocks.confirm }));
@@ -48,7 +48,8 @@ async function loseResponse() {
   await renderPage();
   fireEvent.click(submit());
   const lookup = await screen.findByRole('button', { name: '処理結果を確認' });
-  expect(document.activeElement).toBe(lookup);
+  // The lookup button mounts before the phase effect transfers focus.
+  await waitFor(() => expect(document.activeElement).toBe(lookup));
   expect(screen.queryByText(/private/)).toBeNull();
   noSubmit();
   expect(mocks.confirm).toHaveBeenCalledExactlyOnceWith('batch');
@@ -84,7 +85,7 @@ it('keeps failed reads read-only and requires a fresh click after matching pendi
   expect(await screen.findByText(/管理者/)).toBeTruthy();
   noSubmit();
   const retry = screen.getByRole('button', { name: '処理結果を確認' });
-  expect(document.activeElement).toBe(retry);
+  await waitFor(() => expect(document.activeElement).toBe(retry));
   fireEvent.click(retry);
   expect(await screen.findByText(/未処理です/)).toBeTruthy();
   expect(screen.getByText(/日付を確認/)).toBeTruthy();
