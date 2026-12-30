@@ -4006,6 +4006,15 @@ export type Database = {
         Args: { p_draft_key: string; p_organization_id: string }
         Returns: Json
       }
+      manage_attendance_v2_work_limit: {
+        Args: {
+          p_action: string
+          p_input: Json
+          p_org: string
+          p_ticket: string
+        }
+        Returns: Json
+      }
       mark_google_calendar_sync_result: {
         Args: { p_failed: boolean; p_org_id: string }
         Returns: undefined

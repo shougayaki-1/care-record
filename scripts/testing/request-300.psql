@@ -8,3 +8,13 @@ insert into private.attendance_v2_limit_periods values(:'ticket',pg_temp.k(203),
 insert into private.attendance_v2_limit_months
  select :'ticket'::uuid,(date_trunc('month',pg_temp.today()::timestamp)-i*interval '1 month')::date,
  case when i=0 then 288000 else 216000+:extra_seconds end,case when i=0 then 72000 else 0 end from generate_series(0,1) i;
+insert into private.attendance_v2_limit_rules
+ values(:'ticket',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),39600,36000,5,6,4,3,
+   pg_temp.today()-30,pg_temp.today(),true,(date_trunc('month',pg_temp.today()::timestamp)-interval '11 months')::date,
+   1800000,true,3,3,gen_random_uuid());
+insert into private.attendance_v2_shift_alternatives
+ select :'ticket'::uuid,i,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
+  array[pg_temp.k(321)],array[pg_temp.k(case when i=1 then 320 else 321 end)],
+  array[pg_temp.k(331)],array[pg_temp.k(case when i=2 then 330 else 331 end)],
+  case when i=3 then '{[32401,36000)}'::int8multirange else '{[32400,36000)}' end,
+  '{[32400,36000)}'::int8multirange,i<>4,now()+interval '15 minutes' from generate_series(1,5)i;

@@ -48,6 +48,20 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     await expect(page.getByText(scenario === 'excess' ? /2か月平均\s+基準超過/ : /2か月平均\s+基準内/)).toBeVisible();
     if (scenario === 'excess') await expect(page.getByText('11時間0分0秒', { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/3か月平均\s+期間不足/)).toBeVisible();
+    await expect(page.getByRole('button', { name: '面談の案内を記録' })).toHaveCount(0);
+    await expect(other.getByRole('button', { name: '自主目標を変更' })).toHaveCount(0);
+    for (const step of ['面談の案内', '勤務の見直し', '対応完了']) {
+      await other.getByRole('button', { name: step + 'を記録' }).click();
+      await expect(other.getByText(new RegExp('^' + step + '\\s'))).toBeVisible();
+    }
+    await other.reload();
+    await expect(other.getByText(/^対応完了\s/)).toBeVisible();
+    await page.getByLabel(/自主通知の割合/).fill('80');
+    await page.getByRole('button', { name: '自主目標を変更' }).click();
+    await expect(page.getByText(/現在の目標.*通知 80%/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/現在の目標.*通知 80%/)).toBeVisible();
+    await expect(page.getByText(/^対応完了\s/)).toHaveCount(0);
   }
   if (scenario === 'source') {
     expect(fixture(owner.orgName, readFileSync('scripts/testing/attendance-v2-workflow-change.psql', 'utf8'))).toBe('1');
