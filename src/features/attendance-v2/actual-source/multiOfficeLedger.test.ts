@@ -62,6 +62,8 @@ function setup() {
     actor: { active: true, officeMembership: true, grants: ['recalculate', 'view-employer-total'] },
     target: { tenantMatches: true, sameOffice: operation === 'recalculate', isSelf: false, employerLinkVerified: true,
       aggregateScopeGranted: state.allowRead, aggregateProjection: 'minimum-totals' },
+    workerTotal: operation === 'view-employer-total' ? { actorId: id(9), scope: target,
+      grantVersion: state.grant, resultVersion: state.generation } : undefined,
     authorizedAssignments: operation === 'recalculate' ? permits : undefined,
   }));
   const boundary: MultiOfficeBoundary<Tx> = {
@@ -182,6 +184,19 @@ describe('#288 authorized multi-office comparison', () => {
     state.generation++;
     expect(await refresh()).toEqual(denied);
     expect(journal()).toHaveLength(1);
+  });
+
+  it('requires the current worker-specific total receipt before disclosing any amount', async () => {
+    const { refresh, read, authority } = setup();
+    await refresh();
+    const original = await authority(target, 'view-employer-total');
+    if (!original?.workerTotal) throw Error();
+    for (const workerTotal of [undefined, { ...original.workerTotal, actorId: id(77) },
+      { ...original.workerTotal, scope: { ...target, staffId: id(77) } },
+      { ...original.workerTotal, grantVersion: 77 }, { ...original.workerTotal, resultVersion: 77 }]) {
+      authority.mockResolvedValueOnce({ ...original, workerTotal });
+      expect(await read()).toEqual(denied);
+    }
   });
 
   it('stays off and suppresses internal errors', async () => {
