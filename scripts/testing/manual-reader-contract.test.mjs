@@ -186,7 +186,7 @@ test('practice reveals the selected synthetic search result or detail only after
     fireEvent.click(screen.getByRole('button', { name: 'この手順を練習する' }));
     assert.equal(screen.queryByText(result), null);
     fireEvent.click(screen.getByRole('button', { name: action }));
-    assert.ok(screen.getByText(result));
+    assert.match(screen.getByRole('status').textContent, result);
     view.unmount();
   }
 });

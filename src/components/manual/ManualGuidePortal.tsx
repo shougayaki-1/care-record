@@ -357,9 +357,7 @@ function PracticeStep({ guideId, stepId, nextId }: { guideId: string; stepId: nu
     <Paper variant="outlined" sx={{ bgcolor: 'background.subtle', p: 2 }}>
       <Stack spacing={1.5}>
         <Typography fontWeight={700}>練習用の画面です。実際の記録は変わりません。</Typography>
-        <Typography color="text.secondary" variant="body2">
-          {done ? action.after : action.before}
-        </Typography>
+        {!done && <Typography color="text.secondary" variant="body2">{action.before}</Typography>}
         {isPeriod && !done && (
           <>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -384,8 +382,8 @@ function PracticeStep({ guideId, stepId, nextId }: { guideId: string; stepId: nu
           }}>最初から</AppButton>
         </Stack>
         {error && <Typography role="alert">練習の開始日と終了日を確認してください。</Typography>}
-        <Typography role="status" variant="body2" color="text.secondary">
-          {done ? 'この手順の練習操作を確認しました。' : ''}
+        <Typography role="status" aria-atomic="true" variant="body2" color="text.secondary">
+          {done ? action.after + ' この手順の練習操作を確認しました。' : ''}
         </Typography>
       </Stack>
     </Paper>
