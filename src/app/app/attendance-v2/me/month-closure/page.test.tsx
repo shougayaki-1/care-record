@@ -19,10 +19,15 @@ const month = '2026-06';
 const proof = { month, modeVersion: 7011, grantVersion: 9022 };
 const admissionRpc = 'read_attendance_v2_self_verified_actuals_admission';
 const statusRpc = 'read_attendance_v2_own_month_closure_status';
+const contextRpc = 'read_attendance_v2_self_context';
+const dashboard = { organizationId, actorId, staffId: 'a2910000-0000-4000-8000-000000000004',
+  mode: 'formal', projection: 'current', modeVersion: proof.modeVersion, grantVersion: 9001 };
+const previous = { ...proof, month: '2026-05', grantVersion: 7340 };
+const next = { ...proof, month: '2026-07', grantVersion: 7370 };
 const reply = (data: unknown) => ({ data, error: null });
 const props = (search: Record<string, string | string[] | undefined> = { month }) => ({ searchParams: Promise.resolve(search) });
-function results(view: unknown, after: unknown = proof) {
-  fakes.rpc.mockResolvedValueOnce(reply(proof)).mockResolvedValueOnce(reply(view)).mockResolvedValueOnce(reply(after));
+function results(view: unknown, after: unknown = proof, neighbors: unknown[] = [previous, next], contexts: unknown[] = [dashboard, dashboard]) {
+  for (const data of [proof, view, ...neighbors, ...contexts, after]) fakes.rpc.mockResolvedValueOnce(reply(data));
 }
 
 beforeEach(() => {
@@ -74,6 +79,10 @@ describe('own month closure from My Attendance', () => {
     expect(screen.getByRole('heading', { name: label })).toBeTruthy();
     expect(screen.getByRole('link', { name: '同じ月の実働を開く' }).getAttribute('href'))
       .toBe(`/app/attendance-v2/me/actuals?month=${month}`);
+    expect(screen.getByRole('link', { name: '同じ月のマイ勤怠へ戻る' }).getAttribute('href'))
+      .toBe(`/app/attendance-v2/me?month=${month}`);
+    expect(screen.getByRole('link', { name: '前の月' }).getAttribute('href')).toBe('/app/attendance-v2/me/month-closure?month=2026-05');
+    expect(screen.getByRole('link', { name: '次の月' }).getAttribute('href')).toBe('/app/attendance-v2/me/month-closure?month=2026-07');
     expect(screen.getByText(/給与や請求の確定を示しません/)).toBeTruthy();
     for (const hidden of [actorId, sessionId, organizationId, String(proof.modeVersion), String(proof.grantVersion), '0時間']) {
       expect(container.innerHTML).not.toContain(hidden);
@@ -81,9 +90,55 @@ describe('own month closure from My Attendance', () => {
     const scope = { p_organization_id: organizationId, p_period_start: month + '-01' };
     expect(fakes.rpc.mock.calls).toEqual([
       [admissionRpc, scope], [statusRpc, { ...scope, p_mode_version: proof.modeVersion, p_grant_version: proof.grantVersion }],
+      [admissionRpc, { ...scope, p_period_start: '2026-05-01' }],
+      [admissionRpc, { ...scope, p_period_start: '2026-07-01' }],
+      [contextRpc, { p_organization_id: organizationId, p_projection: 'current' }],
+      [contextRpc, { p_organization_id: organizationId, p_projection: 'current' }],
       [admissionRpc, scope],
     ]);
   });
+
+  it.each([null, next, { ...previous, modeVersion: 7012 }, { ...previous, extra: true }])(
+    'hides just the previous link without exact independent month admission: %j', async prior => {
+      results({ month, state: 'current' }, proof, [prior, next]);
+      render(await OwnMonthClosurePage(props()));
+      expect(screen.queryByRole('link', { name: '前の月' })).toBeNull();
+      expect(screen.getByRole('link', { name: '次の月' })).toBeTruthy();
+    });
+
+  it('keeps the current status and allowed previous link on a failed next-month read and no dashboard', async () => {
+    fakes.rpc.mockResolvedValueOnce(reply(proof)).mockResolvedValueOnce(reply({ month, state: 'current' }))
+      .mockResolvedValueOnce(reply(previous)).mockRejectedValueOnce(new Error('temporarily unavailable'))
+      .mockResolvedValueOnce(reply(null)).mockResolvedValueOnce(reply(proof));
+    render(await OwnMonthClosurePage(props()));
+    expect(screen.getByRole('heading', { name: '現在の勤怠の締めを確認できました' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '前の月' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '次の月' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '同じ月のマイ勤怠へ戻る' })).toBeNull();
+    expect(screen.getByRole('link', { name: '同じ月の実働を開く' })).toBeTruthy();
+  });
+
+  it.each([
+    [{ ...dashboard, modeVersion: 7012 }],
+    [dashboard, { ...dashboard, grantVersion: 9002 }],
+    [dashboard, { ...dashboard, staffId: 'a2910000-0000-4000-8000-000000000009' }],
+  ])('requires a stable independent current dashboard grant', async (...contexts) => {
+    results({ month, state: 'current' }, proof, [null, null], contexts);
+    render(await OwnMonthClosurePage(props()));
+    expect(screen.queryByRole('link', { name: '同じ月のマイ勤怠へ戻る' })).toBeNull();
+    expect(screen.getByRole('link', { name: '再読み込み' })).toBeTruthy();
+  });
+
+  it.each([['1000-01', '1000-02-01'], ['9999-11', '9999-10-01']])(
+    'only probes representable months at %s', async (selected, neighbor) => {
+      const current = { ...proof, month: selected };
+      for (const data of [current, { month: selected, state: 'unavailable' }, null, null, current]) {
+        fakes.rpc.mockResolvedValueOnce(reply(data));
+      }
+      render(await OwnMonthClosurePage(props({ month: selected })));
+      expect(fakes.rpc.mock.calls.filter(([name]) => name === admissionRpc).map(([, p]) => p.p_period_start))
+        .toEqual([selected + '-01', neighbor, selected + '-01']);
+    });
 
   it.each([null, { month: '2026-07', state: 'current' }, { month, state: 'current', staffId: actorId }, { month, state: 0 }])(
     'does not infer a closure, amount or absence from a malformed result', async view => {
@@ -100,10 +155,23 @@ describe('own month closure from My Attendance', () => {
     });
 
   it('hides a previously admitted result if the session changes before the final reply', async () => {
-    results({ month, state: 'current' });
-    fakes.actor.mockResolvedValueOnce({ id: actorId, sessionId }).mockResolvedValueOnce({ id: actorId, sessionId })
-      .mockResolvedValueOnce({ id: actorId, sessionId: 'a2910000-0000-4000-8000-000000000009' });
+    for (const data of [proof, { month, state: 'current' }, previous, next, dashboard, dashboard]) {
+      fakes.rpc.mockResolvedValueOnce(reply(data));
+    }
+    fakes.rpc.mockImplementationOnce(async () => {
+      fakes.actor.mockResolvedValueOnce({ id: actorId, sessionId: 'a2910000-0000-4000-8000-000000000009' });
+      return reply(proof);
+    });
     await expect(OwnMonthClosurePage(props())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.rpc).toHaveBeenLastCalledWith(admissionRpc, { p_organization_id: organizationId, p_period_start: month + '-01' });
+  });
+
+  it('does not reuse a private status after a transient workspace change during dashboard navigation', async () => {
+    results({ month, state: 'current' });
+    for (let i = 0; i < 3; i++) fakes.profile.mockResolvedValueOnce(reply({ last_organization_id: organizationId }));
+    fakes.profile.mockResolvedValueOnce(reply({ last_organization_id: 'a2910000-0000-4000-8000-000000000009' }));
+    await expect(OwnMonthClosurePage(props())).rejects.toThrow('synthetic_not_found');
+    expect(fakes.rpc.mock.calls.filter(([name]) => name === contextRpc)).toHaveLength(1);
   });
 
   it('does not call the status endpoint if no exact full-month permission was issued', async () => {

@@ -139,3 +139,20 @@ it('discards the reason and password when the same case is read with a new corre
   expect((button() as HTMLButtonElement).disabled).toBe(true);
   expect(api.reopenAttendanceMonth).not.toHaveBeenCalled();
 });
+
+it('asks for a recovery reason and shows that the month is still open after review', async () => {
+  const { periodStart, workerLabel, officeLabel, canReauthenticateWithPassword, workDate, oldSeconds, newSeconds } = view;
+  api.prepareMonthReopen.mockResolvedValue({ ...ticket, view: {
+    periodStart, workerLabel, officeLabel, canReauthenticateWithPassword, recovery: true, changes: [{ workDate, oldSeconds, newSeconds }],
+  } });
+  api.reopenAttendanceMonth.mockResolvedValue('recovered');
+  render(await page());
+  expect(screen.getByText(/提供記録が変わりました/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /勤怠の締めを解除/ })).toBeNull();
+  change(/再確認の理由/, '合成の提供記録と全日を照合');
+  change(/現在のパスワード/, 'synthetic');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '本人確認して全変更を再確認' })));
+  expect(screen.getByRole('status').textContent).toContain('まだ締めていません');
+  expect(screen.queryByLabelText(/現在のパスワード/)).toBeNull();
+  expect(api.reopenAttendanceMonth).toHaveBeenCalledTimes(1);
+});

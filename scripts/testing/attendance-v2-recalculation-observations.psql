@@ -1,0 +1,80 @@
+-- #455. Read-only acceptance on the disposable K/F fixture. Pass example=K
+-- and the last verification_id, or example=F and the last same-seal issue.
+\set ON_ERROR_STOP on
+\getenv isolated E2E_TEST_ENV
+begin read only;
+select set_config('qa.isolated', :'isolated', true),
+       set_config('qa.example', :'example', true) as example,
+       set_config('qa.verification', :'verification_id', true) as verification \gset
+do $qa$
+declare
+  f private.attendance_v2_payroll_verifications%rowtype;
+  sample text := current_setting('qa.example');
+  entry uuid; who uuid; t private.attendance_v2_recalc_targets%rowtype;
+  active private.attendance_v2_recalc_events%rowtype;
+  last_edit timestamptz; first_edit timestamptz; captures int; edits int; n int := 0;
+begin
+  if current_setting('qa.isolated') is distinct from 'true' or sample not in ('K','F') then
+    raise exception 'expected isolated K or F';
+  end if;
+  select * into strict f from private.attendance_v2_payroll_verifications
+    where verification_id=current_setting('qa.verification')::uuid
+      and period_start=(case sample when 'K' then date '2028-05-01' else date '2027-09-01' end);
+  for t in select * from private.attendance_v2_recalc_targets x
+    where (x.organization_id,x.employer_id,x.office_id,x.worker_id,x.case_id,x.period_start,x.period_until)=
+      (f.organization_id,f.employer_id,f.office_id,f.staff_id,f.close_case_id,f.period_start,f.period_end) loop
+    n:=n+1;
+    if t.window_until-t.window_start<>35 or not exists(
+      select 1 from private.attendance_v2_recalc_events e
+       where e.target_id=t.target_id order by e.revision desc limit 1
+    ) then raise exception 'missing dependency coverage'; end if;
+    select * into strict active from private.attendance_v2_recalc_events e
+      where e.target_id=t.target_id order by e.revision desc limit 1;
+    if active.status<>'candidate' or active.digest is null or active.recorded_at<active.pending_since
+      or not exists(select 1 from private.attendance_v2_recalc_events e
+        where e.target_id=t.target_id and e.revision=active.revision-1 and e.basis=active.basis
+          and e.status='running' and active.recorded_at<e.retry_at and e.attempt=active.attempt)
+    then raise exception 'missing completed comparison'; end if;
+    raise notice '% % latest candidate, attempts %, lag % ms',sample,t.effect,active.attempt,
+      floor(extract(epoch from active.recorded_at-active.pending_since)*1000);
+  end loop;
+  if n<>2 then raise exception 'expected time and payroll'; end if;
+  if sample='K' then
+    if not exists(
+      select 1 from private.attendance_v2_payroll_verifications p
+        join private.attendance_v2_recalc_targets x on x.case_id=p.close_case_id and x.effect='time'
+        join private.attendance_v2_recalc_events failed on failed.target_id=x.target_id and failed.status='failed'
+        join private.attendance_v2_recalc_events retry on retry.target_id=x.target_id and retry.revision=failed.revision+1
+        join private.attendance_v2_recalc_events done on done.target_id=x.target_id and done.revision=retry.revision+1
+        where p.verification_id=f.previous_id and p.organization_id=f.organization_id
+          and (retry.status,done.status)=('running','candidate') and retry.recorded_at>=failed.retry_at
+          and failed.basis=retry.basis and retry.basis=done.basis and failed.attempt+1=retry.attempt
+    ) then raise exception 'missing recovery from interruption'; end if;
+    raise notice 'K prior calculation recovered on the same basis';
+  else
+    select distinct r.id,r.helper_id into strict entry,who from public.reports r
+      join public.report_actual_staffs rs on rs.report_id=r.id
+      join private.attendance_v2_identity_revisions a on a.legacy_staff_id=rs.staff_id
+      where (a.organization_id,a.employer_id,a.staff_id,a.kind,a.state)=
+        (f.organization_id,f.employer_id,f.staff_id,'assignment','approved')
+        and r.start_at=timestamptz '2027-10-01 09:00+09' and r.end_at=timestamptz '2027-10-01 10:00+09'
+        and r.status='approved' and r.approved_by<>r.helper_id;
+    select count(distinct v.version_number),min(v.created_at),max(v.created_at) into captures,first_edit,last_edit
+      from public.record_versions v where v.resource_id=entry and v.organization_id=f.organization_id
+        and v.actor_id=who and v.resource_type='report' and v.session_id is not null and v.version_number between 1 and 51;
+    select count(*) into edits from public.audit_events a where a.organization_id=f.organization_id
+      and a.resource_id=entry::text and a.actor_id=who and a.session_id is not null
+      and a.action_type='report.pending' and a.outcome='success';
+    if captures<>51 or edits<>50 or not exists(
+        select 1 from private.attendance_v2_recalc_targets x
+          join private.attendance_v2_recalc_events r on r.target_id=x.target_id and r.status='running'
+          join private.attendance_v2_recalc_events q on q.target_id=x.target_id and q.revision=r.revision+1
+        where x.case_id=f.close_case_id and x.effect='time' and r.recorded_at<=first_edit
+          and last_edit<r.retry_at and q.status='queued' and q.recorded_at>=last_edit and q.basis<>r.basis
+          and not exists(select 1 from private.attendance_v2_recalc_events c
+            where c.target_id=x.target_id and c.status='candidate' and c.basis=r.basis)
+    ) then raise exception 'missing V1 revisions or coalesced replacement'; end if;
+    raise notice 'F % original versions retained, % audited edits held behind one running calculation',captures,edits;
+  end if;
+end $qa$;
+rollback;

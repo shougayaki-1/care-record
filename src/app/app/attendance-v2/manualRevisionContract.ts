@@ -76,9 +76,13 @@ const changeFields = { workDate: true, approvalVersion: true, oldSeconds: true, 
 const multiReopen = singleReopen.omit(changeFields).extend({
   changes: z.array(singleReopen.pick(changeFields)).min(2).max(31),
 });
+const recovery = singleReopen.omit(changeFields).extend({
+  recovery: z.literal(true),
+  changes: z.array(singleReopen.pick(changeFields)).min(1).max(31),
+});
 // One decision covers exactly the ordered set of independent approvals.
 // Never sort, deduplicate or project one day out of a mixed response.
-export const reopenTicket = z.union([singleReopen, multiReopen]).refine(value => {
+export const reopenTicket = z.union([singleReopen, multiReopen, recovery]).refine(value => {
   const month = value.periodStart.slice(0, 7);
   if (!('changes' in value)) return value.workDate.startsWith(month);
   const { changes } = value;
@@ -86,8 +90,9 @@ export const reopenTicket = z.union([singleReopen, multiReopen]).refine(value =>
     && changes.every((c, i) => c.workDate.startsWith(month) && (i === 0 || c.workDate > changes[i - 1].workDate));
 });
 export const recloseQueue = z.strictObject({ status: z.literal('ready'), cases: z.array(z.strictObject({
-  caseId: uuid, operation: z.enum(['reopen', 'reclose']), workerLabel: label, officeLabel: label,
+  caseId: uuid, operation: z.enum(['reopen', 'recover', 'reclose']), workerLabel: label, officeLabel: label,
 })).max(20), nextCaseId: uuid.nullable() }).refine(value => new Set(value.cases.map(c => c.caseId)).size === value.cases.length);
 export const preparedReseal = z.strictObject({ status: z.literal('prepared'), caseId: uuid });
 export const reopened = z.strictObject({ status: z.literal('reopened'), referenceId: uuid });
+export const recovered = z.strictObject({ status: z.literal('recovered'), referenceId: uuid });
 export const ref = uuid;

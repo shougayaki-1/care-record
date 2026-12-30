@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { runOrdinaryRecalculation } from '@/lib/attendance/recalculation/ordinaryRecalculation';
+import { calculateOrdinaryCandidate } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import { describe, expect, it, vi } from 'vitest';
 import { requiredOrdinaryWindow, type OrdinaryCalculationFrame } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import {
@@ -551,6 +553,17 @@ describe('independent payroll source verification, synthetic server boundary', (
     expect(await p.web.dispatch(receipt.pin,requestId,passwordForm())).toEqual({status:'reviewed'});
     expect(p.apply.mock.calls).toEqual([[{caseId,organizationId,stage:'review',pin,token,requestId}]]);
   });
+  it('separates verified adjacent days from resealed days and checks the entire calculation window',async()=>{
+    const previous={workedSeconds:36000,grossYen:17540,adjacentDays:['2026-07-01','2026-07-05']};
+    const revised={...card(),kind:'adjustment' as const,previous};
+    expect((await handler(revised).web.read(caseId))?.action.correction)
+      .toEqual({adjacentDays:previous.adjacentDays,secondsDifference:0,yenDifference:0});
+    for(const adjacentDays of [[],['2026-06-30'],['2026-07-06'],['2026-07-01','2026-07-01'],['2026-07-02','2026-07-01']]){
+      expect(await handler({...revised,previous:{...previous,adjacentDays}}).web.read(caseId)).toBeNull();
+    }
+    expect(await handler({...revised,previous:{...previous,changedDay:periodStart}}).web.read(caseId)).toBeNull();
+    expect(await handler({...card('issue'),kind:'adjustment',previous}).web.read(caseId)).toBeNull();
+  });
   it('keeps all multi-day dates in the same month and off the issuance and retrieval stages',async()=>{
     const last='2026-06-30';
     const previous={workedSeconds:36000,grossYen:17140,changedDays:[periodStart,last]};
@@ -794,5 +807,82 @@ describe('independent payroll source verification, synthetic server boundary', (
         expect(verificationCsv(bound,{...gross,document:{...document,...change}})).toBeNull();
       }
     }
+  });
+});
+
+describe('isolated ordinary recalculation #455', () => {
+  type Ports = Parameters<typeof runOrdinaryRecalculation>[0];
+  function service(effect: 'time' | 'payroll' = 'time') {
+    const active: Ports['authority'] = async phase => ({
+      channel: 'job', capability: 'recalculate', mode: 'formal', modeVersion: 2, resultVersion: 1,
+      actor: { active: true, officeMembership: true, grants: ['recalculate'] },
+      target: { tenantMatches: true, sameOffice: true, isSelf: false },
+      stage: phase === 'admit' ? { phase } : { phase, expectedModeVersion: 2, expectedResultVersion: 1 },
+    });
+    const input = ready();
+    const job = { status: 'claimed', lease: organizationId, caseId, effect, basis: pin,
+      modeVersion: 2, sealVersion: 1, attempt: 3, lagMs: 40, formalRecalculation: 'not-attested' };
+    const observed = effect === 'time' ? { status: 'ready', expiresAt, frame: input.frame } : input;
+    return {
+      active, input, job, authority: vi.fn(active), claim: vi.fn(async () => job),
+      read: vi.fn<Ports['read']>(async () => observed),
+      finish: vi.fn<Ports['finish']>(async (_, decision) => ({ status: decision.status })),
+    };
+  }
+  it.each(['time', 'payroll'] as const)('matches all full calculation fields after 50 changes for %s', async effect => {
+    const s = service(effect);
+    const { frame: f, money: m } = s.input;
+    for (let i=1; i<=50; i++) {
+      const d = f.actualDays[0];
+      d.sourcePin = i.toString(16).padStart(64, '0');
+      d.duties[0].dutyVersion = '1:' + i;
+      d.duties[0].span.endSecond++;
+      d.duties[0].evidence[0].endSecond++;
+      d.workedSeconds++; f.sealedWorkedSeconds++;
+    }
+    const full = effect === 'time' ? calculateOrdinaryCandidate(f) : calculateOrdinaryPayrollCandidate(f, m);
+    const digest = createHash('sha256').update(JSON.stringify([
+      'ordinary-v1', effect, pin, f.framePin, effect === 'time' ? null : pin, full,
+    ])).digest('hex');
+    expect(await runOrdinaryRecalculation(s)).toEqual({ status: 'candidate', retries: 2, lagMs: 40 });
+    expect(s.finish).toHaveBeenCalledWith(s.job, { status: 'candidate', digest });
+    expect(s.finish).toHaveBeenCalledTimes(1);
+    expect(s.read).toHaveBeenCalledTimes(2);
+  });
+  it.each(['admit','execute','commit'] as const)('requires current authority at %s', async phase => {
+    const s = service();
+    s.authority.mockImplementation(async current => current === phase ? null : s.active(current));
+    expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
+    expect(s.finish).not.toHaveBeenCalled();
+    if (phase !== 'commit') expect(s.read).not.toHaveBeenCalled();
+  });
+  it('holds an adjacent change even when the total and seal stay the same', async () => {
+    const s = service('payroll');
+    s.read.mockResolvedValueOnce(s.input).mockImplementationOnce(async () => {
+      s.input.frame.actualDays.at(-1)!.sourcePin = 'b'.repeat(64);
+      return s.input;
+    });
+    expect((await runOrdinaryRecalculation(s)).status).toBe('held');
+    expect(s.finish).toHaveBeenCalledWith(s.job, { status: 'held' });
+  });
+  it('distinguishes transient read failure from held evidence, without exception details', async () => {
+    const s = service();
+    s.read.mockRejectedValueOnce(new Error('private'));
+    expect(await runOrdinaryRecalculation(s)).toEqual({ status: 'failed', retries: 2, lagMs: 40 });
+    expect(s.finish).toHaveBeenCalledWith(s.job, { status: 'failed' });
+  });
+  it('never retries a commit whose disposition is unknown', async () => {
+    const s = service();
+    s.finish.mockRejectedValueOnce(new Error('private'));
+    expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
+    expect(s.finish).toHaveBeenCalledTimes(1);
+  });
+  it('does not trust an outdated lease or a changed seal', async () => {
+    const s = service();
+    s.finish.mockResolvedValueOnce({ status: 'stale' });
+    expect((await runOrdinaryRecalculation(s)).status).toBe('stale');
+    s.job.sealVersion++;
+    expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
+    expect(s.finish).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,96 @@
+-- #292. Dedicated synthetic F, after six reviews. Pass the last verification
+-- UUID via psql -v verification_id=... . No participant or document IDs in output.
+\set ON_ERROR_STOP on
+\getenv isolated E2E_TEST_ENV
+begin read only;
+select set_config('qa.isolated', :'isolated', true),
+       set_config('qa.verification', :'verification_id', true) as verification \gset
+do $qa$
+declare
+  ids uuid[];
+  f private.attendance_v2_payroll_verifications%rowtype;
+  v private.attendance_v2_payroll_ordinary_value_offers%rowtype;
+  seal private.attendance_v2_month_close_artifacts%rowtype;
+  original private.attendance_v2_month_close_artifacts%rowtype;
+  recovery private.attendance_v2_reopen_recoveries%rowtype;
+  reopening private.attendance_v2_month_reopen_events%rowtype;
+  last_issued uuid; final_id uuid; last_gross int; gross int; stages int; prior_value uuid;
+  snap jsonb; doc jsonb; previous_frame jsonb; changes jsonb; expected_date date;
+  issued boolean; checked_at timestamptz := clock_timestamp();
+begin
+  if current_setting('qa.isolated') is distinct from 'true' then
+    raise exception 'isolated F only';
+  end if;
+  ids := private.attendance_v2_verification_ancestors(current_setting('qa.verification')::uuid);
+  if cardinality(ids) is distinct from 6 then raise exception 'expected six retained revisions'; end if;
+  for i in reverse 6..1 loop
+    select * into strict f from private.attendance_v2_payroll_verifications where verification_id=ids[i];
+    select * into strict v from private.attendance_v2_payroll_ordinary_value_offers where offer_id=f.value_version;
+    select * into strict seal from private.attendance_v2_month_close_artifacts a
+      where a.case_id=f.close_case_id and a.result_version=v.close_result_version
+        and (a.organization_id,a.employer_id,a.office_id,a.worker_id,a.period_start,a.period_end_exclusive)
+          =(f.organization_id,f.employer_id,f.office_id,f.staff_id,date '2027-09-01',date '2027-10-01');
+    select r.snapshot,d.event_id into strict snap,final_id
+      from private.attendance_v2_payroll_verification_events r
+      join private.attendance_v2_payroll_verification_events d using (verification_id)
+      where r.verification_id=f.verification_id and r.stage='review' and d.stage='finalize';
+    issued := i<>2;
+    stages := case when issued then 5 else 2 end;
+    gross := case when i=5 then 14200 else 13800 end;
+    if not exists (
+        select 1 from private.attendance_v2_payroll_verification_events e
+        where e.verification_id=f.verification_id
+        having count(*)=stages and count(distinct e.stage)=stages and count(distinct e.person_id)=stages
+      ) or private.attendance_v2_verification_history_step(f,v,snap,final_id,checked_at,issued) is not true
+      -- The online resolver locks the live office scope. Verify the archived
+      -- edges independently so that subsequent changes cannot alter this result.
+      or v.expected_previous is distinct from prior_value
+      or (i<6 and (f.lineage->>'priorRecordId')::uuid is distinct from last_issued)
+      or (i<6 and (f.lineage->>'priorGrossYen')::int is distinct from last_gross)
+      or snap#>'{value,basis,closed,days}' is distinct from seal.days
+      or (snap->'amount' @> jsonb_build_object('workedSeconds',28800,'grossYen',gross)) is not true
+    then raise exception 'incomplete verification at %',7-i; end if;
+    doc := private.attendance_v2_verification_output(snap,final_id)->'document';
+    if i=6 then
+      if (doc @> jsonb_build_object('recordId',final_id,'workedSeconds',28800,'grossYen',gross)) is not true
+        then raise exception 'first issue mismatch'; end if;
+    elsif (doc @> jsonb_build_object('documentKind','ordinary-adjustment-nonpayment-v1',
+        'priorRecordId',last_issued,'revisedRecordId',final_id,'workedSecondsDifference',0,
+        'grossYenDifference',gross-last_gross)) is not true
+    then raise exception 'wrong last issuance or difference at %',7-i; end if;
+    if issued then last_issued := final_id; last_gross := gross; end if;
+    if i=5 then original := seal;
+    elsif i=4 then
+      select e.* into strict reopening from private.attendance_v2_month_reopen_events e
+        join private.attendance_v2_month_reseal_links l on l.reopen_reference=e.reference_id
+        where e.prior_result_version=original.result_version and l.result_version=seal.result_version;
+      select * into strict recovery from private.attendance_v2_reopen_recoveries
+        where reopen_reference=reopening.reference_id;
+      changes := private.attendance_v2_reseal_changes(original.days,seal.days);
+      if private.attendance_v2_reseal_changes_match(changes,reopening) is not true
+        or f.lineage->'changedDays' is distinct from '["2027-09-06","2027-09-07"]'::jsonb
+        or (select count(distinct s.work_date) from private.attendance_v2_reopen_visit_steps s
+          join private.attendance_v2_visit_duty_declarations d on d.revision=s.source_revision
+          join private.attendance_v2_visit_duty_reviews a on a.declaration_id=d.declaration_id
+          where s.reopen_reference=reopening.reference_id and d.actor_id<>a.actor_id and a.outcome='confirmed'
+            and reopening.reopened_at<=d.recorded_at and d.recorded_at<=a.recorded_at
+            and a.recorded_at<=recovery.recorded_at and recovery.recorded_at<=seal.sealed_at)<>2
+        or (select count(*) from public.audit_events a where a.organization_id=recovery.organization_id
+          and a.actor_id=recovery.actor_id and a.request_id=recovery.decision_id::text and a.session_id is not null
+          and a.action_type='attendance_v2.month_close.recovery_approved' and a.outcome='success'
+          and a.details->'changedDayCount'='2'::jsonb and a.details->'recoveryVersion'=to_jsonb(recovery.version))<>1
+      then raise exception 'incomplete independent approvals or recovery receipt'; end if;
+      original := seal;
+    elsif i<4 then
+      expected_date := case when i=3 then date '2027-10-01' else date '2027-10-02' end;
+      if seal is distinct from original
+        or f.lineage->'adjacentDays' is distinct from jsonb_build_array(expected_date)
+        or private.attendance_v2_adjacent_changes(previous_frame,snap->'frame') is distinct from
+          jsonb_build_object('adjacentDays',jsonb_build_array(expected_date),'adjacentPin',f.lineage->'adjacentPin')
+      then raise exception 'same seal or adjacent change mismatch at %',7-i; end if;
+    end if;
+    previous_frame := snap->'frame'; prior_value := v.offer_id;
+    raise notice 'F review %, seal %, stages %, amount %, issued %',7-i,seal.result_version,stages,gross,issued;
+  end loop;
+end $qa$;
+rollback;

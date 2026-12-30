@@ -1,6 +1,6 @@
 import { parseSelfVerifiedActuals, type SelfVerifiedDay } from '@/features/attendance-v2/self-actuals/selfVerifiedActuals';
 import { compareManualDay, type ManualDailyComparison } from '@/features/attendance-v2/self-actuals/manualDailyComparison';
-import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay } from '../selfAttendanceMonth';
+import { resolveSelfAttendanceMonth, resolveSelfAttendanceSourceDay, type SelfAttendanceMonth } from '../selfAttendanceMonth';
 
 type Workspace = Readonly<{ actorId: string; organizationId: string; sessionId: string }>;
 type Admission = Readonly<{ month: string; modeVersion: number; grantVersion: number }>;
@@ -67,6 +67,25 @@ export async function readSelfVerifiedMonthEntry(
   } catch { return false; }
 }
 
+// Check only admission for each adjacent month. Callers must recheck the
+// selected month's admission and workspace after these independent reads.
+export async function readSelfVerifiedAdjacentMonths(
+  month: SelfAttendanceMonth, organizationId: string, modeVersion: number,
+  ports: Pick<SelfVerifiedActualsPorts, 'permitted' | 'readAdmission'>,
+) {
+  async function canNavigate(neighbor: string | null) {
+    if (!neighbor || neighbor > '9999-11' || !ports.permitted()) return null;
+    try {
+      const adjacent = parseAdmission(await ports.readAdmission(organizationId, neighbor + '-01'));
+      return adjacent?.month === neighbor && adjacent.modeVersion === modeVersion ? neighbor : null;
+    } catch {
+      return null;
+    }
+  }
+  const [previousMonth, nextMonth] = await Promise.all([canNavigate(month.previousMonth), canNavigate(month.nextMonth)]);
+  return { previousMonth, nextMonth };
+}
+
 export async function readSelfVerifiedActualsPage(
   search: Readonly<Record<string, string | string[] | undefined>>, now: Date, ports: SelfVerifiedActualsPorts,
 ) {
@@ -96,18 +115,6 @@ export async function readSelfVerifiedActualsPage(
     const result = parseSelfVerifiedActuals(data, { month: month.month, ...month.period, selectedDate });
     if (!result) return null;
 
-    // A valid admission for this month does not imply any neighboring month.
-    // Probe the same read-only admission (not the neighbor's personal data)
-    // for each exact month. Keep the currently viewed scope pinned afterward.
-    const canNavigate = async (neighbor: string | null): Promise<string | null> => {
-      if (!neighbor || neighbor > '9999-11' || !ports.permitted()) return null;
-      try {
-        const adjacent = parseAdmission(await ports.readAdmission(workspace.organizationId, neighbor + '-01'));
-        return adjacent?.month === neighbor && adjacent.modeVersion === admitted.modeVersion ? neighbor : null;
-      } catch {
-        return null;
-      }
-    };
     // Never fetch a declaration here. The dedicated navigation reader independently
     // admits one exact day, which may differ from the day selected in this month.
     const selected = result.days.find(day => day.date === selectedDate);
@@ -137,9 +144,7 @@ export async function readSelfVerifiedActualsPage(
       if (!ports.permitted() || entry === 'scope-changed') return null;
       if (entry === 'available') correctionDate = selected.date;
     }
-    const [previousMonth, nextMonth] = await Promise.all([
-      canNavigate(month.previousMonth), canNavigate(month.nextMonth),
-    ]);
+    const adjacent = await readSelfVerifiedAdjacentMonths(month, workspace.organizationId, admitted.modeVersion, ports);
     let dailyComparison: ManualDailyComparison | null | undefined;
     if (manual && ports.readManualDaily) {
       if (!ports.permitted() || !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
@@ -147,7 +152,7 @@ export async function readSelfVerifiedActualsPage(
     }
     if (!ports.permitted() || !sameAdmission(admitted, parseAdmission(await ports.readAdmission(workspace.organizationId, month.period.startDate))) ||
         !sameWorkspace(workspace, await ports.readWorkspace()) || !ports.permitted()) return null;
-    return { month: { ...month, previousMonth, nextMonth }, result, visitDutyDate, correctionDate, dailyComparison };
+    return { month: { ...month, ...adjacent }, result, visitDutyDate, correctionDate, dailyComparison };
   } catch {
     return null;
   }

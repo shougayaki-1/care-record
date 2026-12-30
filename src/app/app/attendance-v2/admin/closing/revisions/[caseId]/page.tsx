@@ -17,6 +17,7 @@ export default async function AttendanceReopen({ params, searchParams }: Readonl
   const page = await prepareMonthReopen(caseId);
   if (!page) notFound();
   const ticket = page.status === 'ready' ? page : null;
+  const recovery = ticket?.view.recovery === true;
   // Navigation context is not an authorization pin. The list RPC will
   // independently recheck the cursor, month and current exact role.
   const search = await searchParams ?? {};
@@ -39,14 +40,16 @@ export default async function AttendanceReopen({ params, searchParams }: Readonl
     <Typography>対象職員：{ticket.view.workerLabel}</Typography>
     <Typography>対象月（日本時間）：{ticket.view.periodStart.slice(0, 7)}</Typography>
     <ApprovedCorrectionReadback view={ticket.view} />
-    <Alert severity="info">勤怠の締めだけを解除します。旧確定版、既に発行した給与の出力、請求の状態は変更しません。</Alert>
+    <Alert severity="info">{recovery
+      ? '締めの解除中に提供記録が変わりました。旧確定版からの変更をすべて確認してください。確認後も、締め直すまでは保留です。旧版と発行済みの出力は残ります。'
+      : '勤怠の締めだけを解除します。旧確定版、既に発行した給与の出力、請求の状態は変更しません。'}</Alert>
   </>;
-  return <PageLayout><InnerPageHeader title="勤怠の締めを解除" titleComponent="h1" /><PageBody maxWidth="sm">
+  return <PageLayout><InnerPageHeader title={recovery ? '締め解除後の変更を再確認' : '勤怠の締めを解除'} titleComponent="h1" /><PageBody maxWidth="sm">
     <Stack spacing={2}>
       {ticket ? <SectionCard><Stack spacing={1.5}>
         {ticket.view.canReauthenticateWithPassword
-          ? <ReopenAttendanceForm key={randomUUID()} confirm={confirm} href={href}>{summary}</ReopenAttendanceForm>
-          : <>{summary}<Alert severity="warning">このアカウントでは、解除に必要な本人確認を利用できません。</Alert></>}
+          ? <ReopenAttendanceForm key={randomUUID()} confirm={confirm} href={href} recovery={recovery}>{summary}</ReopenAttendanceForm>
+          : <>{summary}<Alert severity="warning">このアカウントでは、{recovery ? '変更の再確認' : '解除'}に必要な本人確認を利用できません。</Alert></>}
       </Stack></SectionCard> : <Alert severity="info" role="status">{page.status === 'reopened'
         ? 'この月の勤怠は解除済みです。以前の締めの記録は保全されています。'
         : 'この締めは現在解除できません。最新の状態を一覧で確認してください。'}</Alert>}

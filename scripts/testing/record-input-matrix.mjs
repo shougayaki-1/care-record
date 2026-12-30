@@ -204,10 +204,61 @@ export function compareRecordInputVersions(baseline, candidate) {
   };
 }
 
+// #282 first-stage decision. Retain the descriptive and cross-version
+// contracts. A repeat is paired with its own OFF, never pooled or averaged.
+export function decideStageOneSave(first, repeat = null) {
+  const initial = summarizeRecordInput(first);
+  const again = repeat === null ? null : summarizeRecordInput(repeat);
+  if (again) {
+    check(['productCommit', 'productTree', 'testCommit', 'runnerHash'].every(k => first[k] === repeat[k]));
+  }
+  function assess(report, index) {
+    const cell = report.cells[index];
+    const off = report.cells.find(row => row.scenario === cell.scenario && row.device === cell.device && row.mode === 'off');
+    const reasons = [...cell.reasons];
+    if (cell.totals.save.n < 20 || off.totals.save.n < 20) reasons.push('insufficient_samples');
+    if (reasons.length) return { status: 'hold', reasons };
+    const baselineMs = off.totals.save.p95Ms;
+    const observedMs = cell.totals.save.p95Ms;
+    const deltaMs = observedMs - baselineMs;
+    // Durations are whole milliseconds. Equality at either threshold passes.
+    return { status: deltaMs > 50 && 10n * BigInt(deltaMs) > BigInt(baselineMs) ? 'exceeded' : 'pass',
+      n: cell.totals.save.n, baselineMs, observedMs, deltaMs, toleranceMs: Math.max(50, baselineMs / 10) };
+  }
+  const cells = initial.cells.map(({ scenario, device, mode }, i) => {
+    const firstRun = assess(initial, i);
+    let status = firstRun.status;
+    let secondRun = null;
+    if (status === 'exceeded') {
+      status = 'remeasure';
+      if (again) {
+        const matches = cell => cell.scenario === scenario && cell.device === device && cell.mode === mode;
+        const a = first.cells.find(matches);
+        const b = repeat.cells.find(matches);
+        if (b) {
+          secondRun = assess(again, i);
+          if (a.fixtureHash !== b.fixtureHash || a.environmentHash !== b.environmentHash
+            || a.samples.length !== b.samples.length
+            || a.samples.some((s, j) => s.phase !== b.samples[j].phase || controls(s) !== controls(b.samples[j]))) {
+            secondRun = { status: 'hold', reasons: ['different_repeat_conditions'] };
+          }
+          status = secondRun.status === 'pass' ? 'pass' : 'hold';
+        }
+      }
+    }
+    return { scenario, device, mode, status, firstRun, secondRun };
+  });
+  const status = cells.some(c => c.status === 'hold') ? 'hold'
+    : cells.some(c => c.status === 'remeasure') ? 'remeasure' : 'pass';
+  return { productCommit: first.productCommit, productTree: first.productTree, testCommit: first.testCommit,
+    runnerHash: first.runnerHash, status, cells };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const compareVersions = process.argv.length === 3 && process.argv[2] === '--compare-versions';
-    check(process.argv.length === 2 || compareVersions);
+    const stageOne = process.argv.length === 3 && process.argv[2] === '--stage-one';
+    check(process.argv.length === 2 || compareVersions || stageOne);
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -217,11 +268,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (compareVersions) exact(input, ['baseline', 'candidate']);
-    const report = compareVersions
+    if (stageOne) exact(input, ['first', 'repeat']);
+    const report = stageOne ? decideStageOneSave(input.first, input.repeat) : compareVersions
       ? compareRecordInputVersions(input.baseline, input.candidate)
       : summarizeRecordInput(input);
     console.log(JSON.stringify(report, null, 2));
     if (report.status === 'hold') process.exitCode = 2;
+    if (report.status === 'remeasure') process.exitCode = 3;
   } catch {
     console.error('Invalid synthetic record-input evidence. See docs/audits/record-input-matrix.md.');
     process.exitCode = 1;
