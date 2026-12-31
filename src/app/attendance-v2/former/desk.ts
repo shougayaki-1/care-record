@@ -8,6 +8,7 @@ const session = z.object({ id: z.uuid(), sessionId: z.uuid() });
 type Session = z.infer<typeof session>;
 const admission = z.strictObject({
   correctionOpen: z.boolean(),
+  readOnly: z.literal(true).optional(),
   statements: z.array(z.strictObject({
     from: z.iso.date(), through: z.iso.date(), lastDay: z.iso.date(),
     gross: z.int().positive(), rate: z.int().positive(), seconds: z.int().positive(),

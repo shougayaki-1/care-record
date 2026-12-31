@@ -1,3 +1,4 @@
+import { readStoppedHistory } from './admin/formal-mode/operationsServer';
 import { QueueReadNotice } from './QueueReadNotice';
 import { authorityPath, readAuthorityReviews } from './admin/permissions/authority/authority';
 import { canReadGroupTotal } from './group-total/readGroupTotal';
@@ -69,6 +70,16 @@ function DecisionStageText({state,selectedLabel}:Readonly<{state:DecisionPhases;
 }
 export default async function AttendanceV2EntryPage() {
   if (!isAttendanceV2RuntimePermitted()) notFound();
+  const history = await readStoppedHistory().catch(() => null);
+  if (!isAttendanceV2RuntimePermitted()) notFound();
+  if (history) return <PageLayout><PageBody maxWidth={760}>
+    <PageHeader title="自分の月締め履歴" description="勤怠V2は通常停止中です。停止前に締めた月の履歴だけを表示しています。" />
+    <PageSection><Stack spacing={1}>
+      {history.data.map(row => <Typography key={row.month}>
+        {row.month.slice(0, 7)}　{row.reopened ? '締め解除済み' : '締め記録あり'}
+      </Typography>)}
+    </Stack></PageSection>
+  </PageBody></PageLayout>;
   const legacyReads = Promise.all([
     readAuthorizedAttendanceV2Entry(),
     readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),

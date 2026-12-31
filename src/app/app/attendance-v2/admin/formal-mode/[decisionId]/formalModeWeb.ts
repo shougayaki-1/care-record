@@ -1,17 +1,20 @@
 import 'server-only';
 import { z } from 'zod';
+import { isTransitionValid, mode, operation, targetMode } from '../operation';
 
 const id=z.uuid();
 const version=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const paper=z.strictObject({decisionId:id,reviewId:id,organizationLabel:z.string().trim().min(1).max(120)
-  .refine(s=>!/[\p{Cc}\p{Cf}]/u.test(s)),action:z.enum(['activate','stop']),expectedModeVersion:version,
-expiresAt:z.iso.datetime({offset:true}),canReauthenticateWithPassword:z.boolean()});
+  .refine(s=>!/[\p{Cc}\p{Cf}]/u.test(s)),action:operation,expectedModeVersion:version,
+previousMode:mode,effectiveFrom:z.iso.date().nullable(),
+expiresAt:z.iso.datetime({offset:true}),canReauthenticateWithPassword:z.boolean()})
+  .refine(row=>isTransitionValid(row.previousMode,row.action,row.effectiveFrom));
 const workspace=z.strictObject({organizationId:id,actorId:id,sessionId:z.string().min(1).max(512)});
 const response=z.discriminatedUnion('status',[
   z.strictObject({status:z.enum(['denied','held'])}),
   z.strictObject({status:z.literal('ready'),review:paper}),
   z.strictObject({status:z.literal('confirmed'),reviewId:id}),
-  z.strictObject({status:z.literal('applied'),reviewId:id,modeVersion:version,mode:z.enum(['formal','normal-stop'])}),
+  z.strictObject({status:z.literal('applied'),reviewId:id,modeVersion:version,mode:mode.exclude(['off'])}),
 ]);
 type Active=z.infer<typeof workspace>;
 type Paper=z.infer<typeof paper>;
@@ -19,9 +22,9 @@ type Ref=Readonly<{organizationId:string;decisionId:string}>;
 export type FormalModeLane='review'|'apply';
 type Pin=Readonly<{ref:Ref;active:Active;lane:FormalModeLane;review:Paper}>;
 export type FormalModeOutcome=Readonly<{status:'denied'|'held'|'unknown'|'confirmed'}>|
-  Readonly<{status:'applied'; mode:'formal'|'normal-stop'}>;
+  Readonly<{status:'applied'; mode:'formal'|'normal-stop'|'emergency-stop'}>;
 export type FormalModeView=FormalModeOutcome|Readonly<{status:'ready';lane:FormalModeLane;review:Readonly<
-  Pick<Paper,'organizationLabel'|'action'|'expectedModeVersion'|'expiresAt'|'canReauthenticateWithPassword'>>}>;
+  Pick<Paper,'organizationLabel'|'action'|'previousMode'|'effectiveFrom'|'expectedModeVersion'|'expiresAt'|'canReauthenticateWithPassword'>>}>;
 type Ports=Readonly<{
   permitted:()=>boolean;workspace:()=>Promise<unknown>;
   read:(ref:Ref,lane:FormalModeLane)=>Promise<unknown>;
@@ -48,8 +51,8 @@ export function formalModeWeb(ports:Ports) {
       if (lane==='apply' && row.status==='applied') return {view:{status:'applied',mode:row.mode}};
       if (row.status!=='ready' || row.review.decisionId!==ref.decisionId) return deny;
       if (Date.parse(row.review.expiresAt)<=Date.now()) return {view:{status:'held'}};
-      const {organizationLabel,action,expectedModeVersion,expiresAt,canReauthenticateWithPassword}=row.review;
-      return {view:{status:'ready',lane,review:{organizationLabel,action,expectedModeVersion,expiresAt,canReauthenticateWithPassword}},
+      const {organizationLabel,action,previousMode,effectiveFrom,expectedModeVersion,expiresAt,canReauthenticateWithPassword}=row.review;
+      return {view:{status:'ready',lane,review:{organizationLabel,action,previousMode,effectiveFrom,expectedModeVersion,expiresAt,canReauthenticateWithPassword}},
         pin:{ref,active:active.data,lane,review:row.review}};
     } catch {return deny;}
   }
@@ -76,7 +79,7 @@ export function formalModeWeb(ports:Ports) {
       if (row.status==='denied' || row.status==='held') return {status:row.status};
       if (lane==='review' && row.status==='confirmed' && row.reviewId===review.reviewId) return {status:'confirmed'};
       if (lane==='apply' && row.status==='applied' && row.reviewId===review.reviewId && row.modeVersion>review.expectedModeVersion
-        && row.mode===(review.action==='activate'?'formal':'normal-stop')) return {status:'applied',mode:row.mode};
+        && row.mode===targetMode[review.action]) return {status:'applied',mode:row.mode};
       return {status:'unknown'};
     } catch {return {status:invoked?'unknown':'held'};}
   }

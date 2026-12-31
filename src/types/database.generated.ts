@@ -4401,6 +4401,10 @@ export type Database = {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
       }
+      read_attendance_v2_formal_mode_inbox: {
+        Args: { p_org_id: string }
+        Returns: Json
+      }
       read_attendance_v2_group_total: {
         Args: { p_operation: string; p_org: string; p_release: string }
         Returns: Json
@@ -4763,6 +4767,10 @@ export type Database = {
           p_organization_id: string
           p_selection: number
         }
+        Returns: Json
+      }
+      read_attendance_v2_stopped_history: {
+        Args: { p_org_id: string }
         Returns: Json
       }
       read_attendance_v2_visit_duty_navigation: {

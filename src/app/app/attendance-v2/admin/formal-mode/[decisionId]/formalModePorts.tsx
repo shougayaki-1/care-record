@@ -6,7 +6,7 @@ import { readSelfAttendanceActiveWorkspace } from '../../../me/readSelfAttendanc
 import { formalModeWeb,type FormalModeLane } from './formalModeWeb';
 import { FormalModeScreen,type FormalModeAction } from './FormalModeScreen';
 
-function permitted() {return process.env.CARE_RECORD_ATTENDANCE_V2_FORMAL_MODE_CONTROL_ENABLED==='true';}
+import { controlsEnabled as permitted } from '../operationsServer';
 type SessionClient=Awaited<ReturnType<typeof createSessionClient>>;
 type RpcCall=(client:SessionClient)=>PromiseLike<{data:unknown;error:unknown}>;
 async function invoke(call:RpcCall) {
