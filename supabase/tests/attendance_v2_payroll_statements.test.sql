@@ -132,5 +132,8 @@ select is(pg_temp.leave_item(1),null::jsonb,'no rounding of a fractional item');
 select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r
  where has_function_privilege(r,'private.attendance_v2_interval_leave_item(private.attendance_v2_statement_terms,jsonb,jsonb,bigint[],bigint)','EXECUTE')),
  'no runtime role can calculate a leave item directly');
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where has_function_privilege(r,'private.attendance_v2_statement_value_chain(private.attendance_v2_statement_terms,private.attendance_v2_payroll_source_offers,jsonb,uuid,uuid,timestamptz)','EXECUTE')),
+ 'only the statement calculation may follow protected material confirmations');
 select * from finish();
 rollback;
