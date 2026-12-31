@@ -42,11 +42,10 @@ test('実績7時間を通常提出・承認して本人と担当者に未消化�
     await page.getByRole('button', { name: '未承認として提出' }).click();
     await expect(page.getByText(/未承認として提出しました/)).toBeVisible();
     await other.goto('/app/attendance-v2/initial-reviews?workDate=' + day);
-    await other.getByRole('link', { name: '初回提出の一括承認を確認' }).click();
-    await other.getByRole('checkbox', { name: /Synthetic original/ }).check();
-    await other.getByRole('button', { name: '選択した1件を確認' }).click();
-    await other.getByRole('button', { name: '1件を承認' }).click();
-    await expect(other.getByText('承認しました。', { exact: true })).toBeVisible();
+    await other.getByRole('link', { name: '審査を開く' }).click();
+    await other.getByRole('button', { name: 'この勤務を承認' }).click();
+    await other.getByRole('button', { name: '承認を確定' }).click();
+    await expect(other.getByText(/この提出を承認しました/)).toBeVisible();
     await page.goto('/app/attendance-v2');
     await expect(page.getByText('勤務目標の90%に到達')).toBeVisible();
     await page.getByRole('link', { name: '勤務目標と上限を確認' }).click();
