@@ -20,11 +20,13 @@ async function settings(page: Page, mode: string, path = '/app/settings') {
   await expect(page.getByRole('heading', { name: '現在の状態 ' + mode, exact: true })).toBeVisible();
 }
 
-async function internalWork(page: Page, day: string, hour: number) {
+async function internalWork(page: Page, day: string, hour: number, staff: string) {
   const name = '運用設定試験の会議 ' + hour;
   await page.goto('/app/internal-work');
   await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '内勤を記録', exact: true });
+  await dialog.getByRole('combobox', { name: /担当スタッフ/ }).click();
+  await page.getByRole('option', { name: staff, exact: true }).click();
   await dialog.getByLabel('件名').fill(name);
   await dialog.getByLabel('開始日時').fill(day + 'T' + hour + ':00');
   await dialog.getByLabel('終了日時').fill(day + 'T' + (hour + 1) + ':00');
@@ -55,7 +57,7 @@ test('通常の事業所設定で一括開始・通常停止・緊急停止・�
       select pg_temp.od();`, ['-v', 'reviewer_org=' + other.orgName]);
     if (!day || !/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error('Missing synthetic day');
     await settings(page, 'OFF');
-    await internalWork(page, day, 10);
+    await internalWork(page, day, 10, owner.name);
     for (const [action, from, to, label] of [
       ['activate', 'OFF', '正式運用', '正式運用の開始'],
       ['stop', '正式運用', '通常停止', '通常停止'],
@@ -81,7 +83,7 @@ test('通常の事業所設定で一括開始・通常停止・緊急停止・�
       await page.getByRole('link', { name: '現在の利用設定を確認' }).click();
       await expect(page.getByRole('heading', { name: '現在の状態 ' + to, exact: true })).toBeVisible();
       await expect(page.getByText('利用開始日 ' + day)).toBeVisible();
-      if (action === 'emergency') await internalWork(page, day, 11);
+      if (action === 'emergency') await internalWork(page, day, 11, owner.name);
     }
     await page.goto('/app/history');
     await expect(page.locator('[data-record-key^="internal:"]')).toHaveCount(2);
