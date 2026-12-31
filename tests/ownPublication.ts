@@ -8,7 +8,7 @@ export function nativeVisit(minutes: 60 | 90) {
   return '\\set visit_minutes ' + minutes + '\n' + readFileSync('scripts/testing/visit-origin-290.psql', 'utf8');
 }
 
-export function fixture(org: string, sql: string, args: string[] = []) {
+export function fixture(org: string, sql: string, args: string[] = [], timeout = 20000) {
   const project = process.env.E2E_LOCAL_PROJECT ?? '';
   if (process.env.APP_ENV !== 'test' || process.env.E2E_TEST_ENV !== 'true'
     || !/^care-record-e2e-[0-9a-f]{10}$/.test(project) || !/^Org [a-f0-9]{8}$/.test(org)
@@ -22,7 +22,7 @@ export function fixture(org: string, sql: string, args: string[] = []) {
       where o.name=:'org' \\gset
       ${sql}
       commit;`,
-    encoding: 'utf8', timeout: 20000, stdio: ['pipe', 'pipe', 'pipe'],
+    encoding: 'utf8', timeout, stdio: ['pipe', 'pipe', 'pipe'],
   }).trim().split('\n').at(-1);
 }
 

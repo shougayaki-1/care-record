@@ -15,7 +15,7 @@ describe('formal ordinary calculation read-only synthetic presentation',()=>{
  it('exact admitted list routes to the actual current sealed case and separate attendance root',()=>{
   const rendered=render(<OrdinaryCalculationList cases={[{caseId:id,workerLabel:'合成職員',periodStart,periodEndExclusive}]}/>);
   expect(rendered).toContain('/app/attendance-v2/admin/ordinary-calculation/'+id);
-  expect(rendered).toContain('合成職員');expect(rendered).toContain('勤怠V2へ戻る');
+  expect(rendered).toContain('合成職員');expect(rendered).toContain('勤怠・給与に戻る');
   expect(rendered).toContain('仮条件による試算とも別');
   expect(rendered).not.toContain('<form');expect(rendered).not.toContain('type="submit"');
  });

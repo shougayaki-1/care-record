@@ -31,7 +31,7 @@ export function CloseCasePanel({ lane, view, request, multiOffice, navigation, n
   const returnHref = outcome === 'idle' ? inboxHref : result.inboxHref;
   return (
     <PageLayout>
-      <InnerPageHeader title={lane === 'nonwork' ? '勤怠V2：非勤務の確認' : '勤怠V2：月次集計・締め'} titleComponent="h1" />
+      <InnerPageHeader title={lane === 'nonwork' ? '非勤務の確認' : '月次集計・締め'} titleComponent="h1" />
       <PageBody maxWidth="sm">
         <SectionCard>
           <Stack spacing={2}>

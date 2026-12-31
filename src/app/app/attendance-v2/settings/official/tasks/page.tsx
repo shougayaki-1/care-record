@@ -32,6 +32,6 @@ export default async function OfficeSourceTasksPage({searchParams}:Readonly<{sea
  })}
  {result?.next?<AppButton href={officeSourceTaskPageUrl(result.next)}>次の担当案件へ</AppButton>:null}
  {after!==null?<AppButton variant="text" href={officeSourceTaskInboxPath}>最初の一覧へ</AppButton>:null}
- <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
+ <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

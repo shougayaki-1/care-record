@@ -1,5 +1,7 @@
+import { writeFileSync } from 'node:fs';
 import { test, expect, type Locator } from '@playwright/test';
 import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
+import { sampleModes, saveEndFrame, startSample } from './recordSaveSampling';
 
 async function checkActions(actions: Locator) {
   await expect(actions).toBeVisible();
@@ -51,8 +53,9 @@ test('通常記録で共通ヘッダーと狭幅フォームを利用する', as
 test.describe('提供記録入力の暫定ベースライン', () => {
   test.use({ timezoneId: 'Asia/Tokyo' });
 
-  test('通常提供記録の新規入力から送信までを計測する (#282)', async ({ page, isMobile }, testInfo) => {
-    test.slow();
+  for (const mode of sampleModes()) test('通常提供記録の新規入力から送信までを計測する (#282)' + (mode ? ' ' + mode : ''), async ({ page, isMobile }, testInfo) => {
+    if (mode) test.setTimeout(300_000);
+    else test.slow();
     const timezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(timezone).toBe('Asia/Tokyo');
     const user = generateUser();
@@ -61,12 +64,13 @@ test.describe('提供記録入力の暫定ベースライン', () => {
     await registerStaff(page, user.name, user.email);
     await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
     await registerClient(page, client);
+    const sample = mode ? startSample(user.orgName, mode) : null;
     await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
     await clickMenu(page, '記録を作成');
     await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
 
-    // Use yesterday in the app's timezone. The five disjoint synthetic visits
-    // share one client and one default staff, but never reuse the same interval.
+    // Default: five nonoverlapping visits yesterday. Opt in to replay
+    // the 20 standard visits from the stage-one plan in each chosen mode.
     const today = new Date();
     const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
     const date = new Intl.DateTimeFormat('sv-SE', {
@@ -77,7 +81,7 @@ test.describe('提供記録入力の暫定ベースライン', () => {
     const clientCard = page.getByText(`${client} 様`, { exact: true });
     const saved = page.getByText('記録を送信しました', { exact: true });
     const samples = [];
-    for (let visit = 0; visit < 5; visit += 1) {
+    for (let visit = 0; visit < (sample?.plan.days.length ?? 5); visit += 1) {
       await expect(clientCard).toBeVisible();
       // Do not let a notification from an earlier sample count as this write.
       await expect(saved).toBeHidden();
@@ -101,8 +105,8 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       await expect(page.getByLabel('開始日時', { exact: true })).toBeEditable();
       const formReady = performance.now();
       const clock = (hour: number) => `${date}T${String(hour).padStart(2, '0')}:00`;
-      await fill(page.getByLabel('開始日時', { exact: true }), clock(8 + visit));
-      await fill(page.getByLabel('終了日時', { exact: true }), clock(9 + visit));
+      await fill(page.getByLabel('開始日時', { exact: true }), sample ? sample.plan.days[visit] + 'T' + sample.plan.input.start : clock(8 + visit));
+      await fill(page.getByLabel('終了日時', { exact: true }), sample ? sample.plan.days[visit] + 'T' + sample.plan.input.end : clock(9 + visit));
       await fill(page.getByLabel('サービス提供'), '1');
       await fill(page.getByLabel('移動', { exact: true }), '0.5');
       await fill(page.getByLabel('精算額'), '0');
@@ -112,11 +116,14 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       await expect(confirmSend).toBeVisible();
       const saveStart = performance.now();
       await activate(confirmSend);
+      const frame = sample ? await saveEndFrame(page) : undefined;
       await expect(saved).toBeVisible();
-      const saveEnd = performance.now();
+      const saveEnd = frame ?? performance.now();
       await expect(page).toHaveURL(listUrl);
       expect({ activations, fills }).toEqual({ activations: 3, fills: 5 });
+      sample?.verify(visit);
       samples.push({
+        ...(sample && { verifiedWrite: true, phase: visit === 0 ? 'cold' : 'warm' }),
         activations,
         scriptedFieldFills: fills,
         listToFormReadyMs: Math.round(formReady - entryStart),
@@ -127,11 +134,11 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       });
     }
 
-    // Observational numbers only. Nearest-rank p95 at n=5 is the maximum;
-    // no CI threshold and no claim about human typing or production latency.
+    // Nearest-rank p95. No CI threshold. This is synthetic timing only.
     const orderedSaves = samples.map(sample => sample.confirmToSuccessMs).sort((a, b) => a - b);
     const measurement = {
       schemaVersion: 2,
+      ...(sample && { mode, timer: 'raf', input: sample.plan.input, days: sample.plan.days }),
       scenario: 'synthetic standard visit, current implementation',
       project: testInfo.project.name,
       viewport: page.viewportSize(),
@@ -141,6 +148,7 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       samples,
       descriptiveSaveP95Ms: orderedSaves[Math.ceil(orderedSaves.length * 0.95) - 1],
     };
+    if (sample) writeFileSync(testInfo.outputPath('record-' + mode + '.json'), JSON.stringify(measurement));
     console.log(`[record-baseline] ${JSON.stringify(measurement)}`);
     await testInfo.attach('record-input-baseline', {
       body: JSON.stringify(measurement, null, 2),

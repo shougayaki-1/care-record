@@ -1,0 +1,47 @@
+-- Two independent month closes, including all adjacent days. Only the
+-- selected period is paid in this synthetic calculation. No live payment.
+select set_config('request.jwt.claims','{}',true);
+update auth.users set encrypted_password='fixture-marker-not-a-password'
+ where id in (select pg_temp.k(i) from generate_series(16,20) i) and coalesce(encrypted_password,'')='';
+select private.attendance_v2_period_tick(8);
+select status,missing_days,worked_seconds from private.attendance_v2_period_observations o
+ join private.attendance_v2_contract_periods p using(period_id) where p.mandate_id=pg_temp.k(170);
+select set_config('test.selected_month',:'ticket',true);
+do $$
+declare i int; person int; step text; case_id uuid:=current_setting('test.selected_month')::uuid;
+ card jsonb; response jsonb; token text; shown jsonb; pricing text; target date; stop_day date; expected int;
+begin
+ select first_period_start,first_period_end,calculation into strict target,stop_day,pricing
+ from private.attendance_v2_statement_terms where mandate_id=pg_temp.k(170);
+ -- The second month includes exactly the first 15 dates. In the
+ -- second example each approved duty earns an additional 100 yen.
+ expected:=case when pricing='multirate' then (stop_day-target-15)*1600+15*1900
+                else (stop_day-target)*1500 end;
+ if not exists(select from private.attendance_v2_period_observations o join private.attendance_v2_contract_periods p using(period_id)
+    where p.mandate_id=pg_temp.k(170) and o.status='current' and o.worked_seconds=(stop_day-target)*3600)
+    then raise exception 'Payroll period is not current'; end if;
+ for i in 1..6 loop
+   person:=(array[16,16,17,18,19,20])[i];
+   step:=(array['prepare','review','finalize','release','issue','retrieve'])[i];
+   perform pg_temp.sign_in(person);
+   card:=public.read_attendance_v2_statement(pg_temp.k(1),case_id);
+   if card->>'stage' is distinct from step or (card#>>'{detail,gross}')::int is distinct from expected
+      or (card#>>'{detail,worked}')::int is distinct from (stop_day-target)*3600
+      or (card#>>'{detail,start}')::date is distinct from target or (card#>>'{detail,end}')::date is distinct from stop_day
+      then raise exception 'Incorrect interval calculation %',step;end if;
+   token:=case when card->>'reviewId' is not null then
+     pg_temp.proof_301(person,(card->>'decisionId')::uuid,(card->>'reviewId')::uuid) else '' end;
+   response:=public.apply_attendance_v2_statement(pg_temp.k(1),case_id,step,card->>'pin',gen_random_uuid(),token);
+   if response->>'status' is distinct from (case when step='retrieve' then 'retrieved' else 'recorded' end)
+     then raise exception 'Interval stage failed %',step;end if;
+ end loop;
+ perform pg_temp.sign_in(15);
+ shown:=public.read_attendance_v2_own_statement(pg_temp.k(1),
+   (select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(1)),
+   (select grant_version from private.attendance_v2_self_read_grants where organization_id=pg_temp.k(1)),target);
+ if shown is distinct from public.read_attendance_v2_own_statement(pg_temp.k(1),
+   (select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(1)),
+   (select grant_version from private.attendance_v2_self_read_grants where organization_id=pg_temp.k(1)),date_trunc('month',target::timestamp)::date)
+   or shown is distinct from card->'detail' then raise exception 'Employee interval did not match';end if;
+end$$;
+select 'checked';

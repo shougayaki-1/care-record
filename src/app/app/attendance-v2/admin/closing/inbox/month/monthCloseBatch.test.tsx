@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssignedClose } from '../closeInbox';
 import { prepareMonthCloseBatch, confirmMonthCloseBatch, readMonthCloseBatch } from './monthCloseBatch';
 import Page from './page';
+import { confirmNonwork, prepareNonwork } from '../nonwork/nonworkBatch';
 
 const m = vi.hoisted(() => ({ workspace: vi.fn(), rpc: vi.fn(), proof: vi.fn(), seal: vi.fn() }));
 vi.mock('../../../../me/readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: m.workspace }));
@@ -73,8 +74,8 @@ beforeEach(() => {
   });
   m.rpc.mockImplementation(async (name, args) => {
     if (args.p_organization_id !== workspace.organizationId) return ok(null);
-    if (name === reading) return ok(tickets.get(args.p_case_id));
-    if (name === writing) return ok(await m.seal(args));
+    if (name === reading || name === 'read_attendance_v2_nonwork_case') return ok(tickets.get(args.p_case_id));
+    if (name === writing || name === 'confirm_attendance_v2_nonwork_case') return ok(await m.seal(args));
     if (name !== listing || !items.length) return ok(null);
     if (args.p_entry_only) return ok({ status: 'available', lane: items[0].lane, caseId: items[0].caseId, expiresAt });
     const after = args.p_after_case_id
@@ -147,7 +148,7 @@ describe('assigned first monthly closes', () => {
     provision(3);
     const initial = m.rpc.getMockImplementation()!;
     m.rpc.mockImplementation(async (name, args) => {
-      if (name === reading) items = items.filter(i => i.caseId !== id(1));
+      if (name === reading || name === 'read_attendance_v2_nonwork_case') items = items.filter(i => i.caseId !== id(1));
       return initial(name, args);
     });
     expect(await prepareMonthCloseBatch(query)).toBeNull();
@@ -444,3 +445,28 @@ it.runIf(process.env.CLOSE_TIMING === '1').each(['normal', 'conflict', 'interrup
     console.info(JSON.stringify({ scenario, samples, response: receipt.rows, current: back?.rows }));
   },
 );
+
+it('非勤務は確認済み資料の日だけを一括処理し、根拠の失効・未取得をゼロにしない', async () => {
+  items = [1,2,3,4].map(n => ({ ...assigned(n), lane: 'nonwork', target: month + '-0' + n }));
+  tickets.clear();
+  for (const [index, { caseId, workerLabel, officeLabel, target }] of items.slice(0,3).entries()) {
+    tickets.set(caseId, { status: 'ready', caseId, workerLabel, officeLabel, expiresAt,
+      workDate: target, reviewId: id(index + 1200), kind: 'confirmed-no-work', canReauthenticateWithPassword: true });
+  }
+  const prepared = await prepareNonwork(query);
+  if (!prepared) throw new Error('missing preview');
+  expect(prepared.rows[3].label).toBe('個別確認');
+  tickets.delete(id(2));
+  m.seal.mockImplementation(async scope => {
+    items = items.filter(v => v.caseId !== scope.p_case_id);
+    tickets.set(scope.p_case_id, { status: 'confirmed' });
+    return true;
+  });
+  const input = new FormData();
+  input.set('consent', 'nonwork');
+  input.set('password', '合成入力');
+  expect(await confirmNonwork(prepared.plan, input)).toEqual(['confirmed', 'held', 'confirmed', 'held']);
+  await confirmNonwork(prepared.plan, input);
+  expect(m.seal).toHaveBeenCalledTimes(2);
+  expect(m.proof).toHaveBeenCalledTimes(2);
+});

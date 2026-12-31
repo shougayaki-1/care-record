@@ -101,7 +101,7 @@ function StageDetails({ view }: { view: View }) {
 export function IdentityStagePanel({ view, confirmAction, readReceiptAction }: {
   view: View; confirmAction?: ConfirmAction; readReceiptAction?: ReceiptAction;
 }) {
-  return <Layout title="勤怠V2：追加職員の本人確認">
+  return <Layout title="追加職員の本人確認">
     {view.state === 'ready' && confirmAction && readReceiptAction
       ? <StageForm view={view} action={confirmAction} read={readReceiptAction} />
       : <>
@@ -119,7 +119,7 @@ export function IdentityPreparePanel({ prepareAction }: { prepareAction: Prepare
     catch { return { state: 'unknown' }; }
   }, { state: 'idle' });
 
-  return <Layout title="勤怠V2：追加職員の本人確認を準備">
+  return <Layout title="追加職員の本人確認を準備">
     <SectionCard><Stack spacing={2}>
       <Typography variant="h6" component="h2">雇用主側の署名者専用</Typography>
       {state.state === 'prepared' ? <Alert severity="success" role="status">

@@ -127,7 +127,7 @@ export async function prepareCloseCase(lane: CloseLane, caseId: string, ports: C
 }
 
 const totals = z.array(z.strictObject({
-  day: date, workedSeconds: z.number().int().positive().max(86400),
+  day: date, workedSeconds: z.number().int().nonnegative().max(86400),
 })).min(1).max(31);
 
 export async function readMultiOfficeTotals(pin: CloseCasePin, view: CloseCaseView, ports: CloseCasePorts) {

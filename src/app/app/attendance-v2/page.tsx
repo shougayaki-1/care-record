@@ -1,8 +1,7 @@
+import { readAttendanceHome, hasDecision, type DecisionPhases } from './readHome';
+import { statementSetupPath } from './admin/ordinary-payroll-candidate/settings/statementSetup';
 import { QueueReadNotice } from './QueueReadNotice';
-import { authorityPath, readAuthorityReviews } from './admin/permissions/authority/authority';
-import { canReadGroupTotal } from './group-total/readGroupTotal';
-import { workflowLinks } from './workflow/access';
-import { multiOfficeInbox } from './admin/permissions/multi-office/inbox';
+import { authorityPath } from './admin/permissions/authority/authority';
 import { punchAdmission } from "./me/punch/punchWeb";
 import { notFound } from 'next/navigation';
 import { ownComparisonLinks } from './me/ownComparisonLinks';
@@ -10,13 +9,9 @@ import { EntryScopes } from './EntryScopes';
 import { AppButton, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
-import { MONTH_REVISION_ENTRY_PATH, readMonthRevisionEntry } from './admin/closing/monthRevisionEntryWeb';
-import { monthRevisionEntryPorts } from './admin/closing/monthRevisionEntryPorts';
+import { MONTH_REVISION_ENTRY_PATH } from './admin/closing/monthRevisionEntryWeb';
 import { closeInboxPath } from './admin/closing/inbox/closeInbox';
-import { ordinaryApprovalInboxHandler } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxPorts';
 import { ORDINARY_APPROVAL_INBOX_PATH } from './admin/permissions/ordinary-approval/ordinaryApprovalInboxWeb';
-import { manualInitialReviewPorts } from './initial-reviews/manualInitialReviewPorts';
-import { manualReviewTodayJst, readManualReviewQueue } from './initial-reviews/manualInitialReviewWeb';
 import { INITIAL_REVIEW_PATH } from './initial-reviews/reviewPresentation';
 import { pendingReviewPath } from './initial-reviews/workbench/pendingReviewWeb';
 import { identityTaskInboxPath } from './admin/identity/additional/tasks/identityTaskInbox';
@@ -26,7 +21,7 @@ import { officeGrantTaskInboxPath } from './admin/permissions/office/tasks/offic
 import { setupTaskInboxPath } from './admin/setup-tasks/setupTaskInbox';
 import { SCHEDULE_WORKBENCH } from './admin/schedules/scheduleWorkbench';
 import { ORDINARY_PAYROLL_TASK_PATH } from '@/features/attendance-v2/ordinary-payroll/ordinaryPayrollTasksWeb';
-import { readAdditionalRootEntries, type RootTaskPhase } from './rootAdditionalEntryWeb';
+import { type RootTaskPhase } from './rootAdditionalEntryWeb';
 import { workerBindingPath } from './admin/permissions/worker-bindings/workerBindingWeb';
 import { ORDINARY_RULE_PATH } from './admin/rules/ordinary/ordinaryRuleWeb';
 import { HOLIDAY_CALENDAR_WORKBENCH } from './admin/holiday-calendar/holidayCalendarWorkbench';
@@ -40,13 +35,9 @@ import { ORDINARY_PAYROLL_CANDIDATE_PATH } from './admin/ordinary-payroll-candid
 import { PAYROLL_VALUE_PATH } from './admin/ordinary-payroll-value/payrollValueWeb';
 import { ALLOCATION_CLAIM_PATH } from './allocation-claims/allocationClaimWeb';
 import { ALLOCATION_VALUE_POLICY_PATH } from './admin/allocation-value-policy/allocationValueWeb';
-import { additionalRootEntryPorts } from './rootAdditionalEntryPorts';
-import { readAuthorizedAttendanceV2Entry } from './readAuthorizedEntry';
-import { readOwnCorrectionEntry } from './manualRevisionServer';
-import { MANUAL_DAY_ENTRY, resolveColdManualDayEntry } from './me/manual/coldManualDayEntry';
-import { manualOwnEntryPorts } from './me/manual/manualOwnEntryPorts';
-import { readSelfVerifiedActualsEntry } from './me/actuals/selfVerifiedActualsWeb';
-import { selfVerifiedActualsPorts } from './me/actuals/selfVerifiedActualsPorts';
+import { MANUAL_DAY_ENTRY } from './me/manual/coldManualDayEntry';
+
+import { WorkWarningSummary } from './work-limits/WorkWarnings';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,8 +50,6 @@ function RootTaskPhases({phases}:Readonly<{phases:readonly RootTaskPhase[]}>) {
     現在の担当一覧（先頭ページ）の処理段階：{phases.map(phase=>taskPhaseLabels[phase]).join('／')}
   </Typography>;
 }
-type DecisionPhases=Readonly<{propose:boolean;confirm:boolean;selected?:boolean}>;
-function hasDecision(v:DecisionPhases){return v.propose||v.confirm||v.selected===true;}
 function DecisionStageText({state,selectedLabel}:Readonly<{state:DecisionPhases;selectedLabel?:string}>){
   const labels=[state.propose?'提案できる案件':null,state.confirm?'独立確認待ちの案件':null,state.selected===true?selectedLabel:null].filter(Boolean);
   return labels.length?<Typography variant="body2" color="text.secondary">
@@ -68,48 +57,38 @@ function DecisionStageText({state,selectedLabel}:Readonly<{state:DecisionPhases;
   </Typography>:null;
 }
 export default async function AttendanceV2EntryPage() {
-  if (!isAttendanceV2RuntimePermitted()) notFound();
-  const legacyReads = Promise.all([
-    readAuthorizedAttendanceV2Entry(),
-    readManualReviewQueue(manualReviewTodayJst(), manualInitialReviewPorts),
-    resolveColdManualDayEntry(undefined, manualOwnEntryPorts),
-    ordinaryApprovalInboxHandler.read(),
-    readSelfVerifiedActualsEntry(selfVerifiedActualsPorts),
-    readMonthRevisionEntry(monthRevisionEntryPorts),
-    readOwnCorrectionEntry(),
-  ]);
-  const additional=await readAdditionalRootEntries(additionalRootEntryPorts,legacyReads.then(()=>undefined,()=>undefined));
-  const [entry, manualReview, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection]=await legacyReads;
+  const home = await readAttendanceHome();
+  if (!home || !isAttendanceV2RuntimePermitted()) notFound();
+  const { history } = home;
+  if (history) return <PageLayout><PageBody maxWidth={760}>
+    <PageHeader title="自分の月締め履歴" description="勤怠・給与は通常停止中です。停止前に締めた月の履歴だけを表示しています。" />
+    <PageSection><Stack spacing={1}>
+      {history.data.map(row => <Typography key={row.month}>
+        {row.month.slice(0, 7)}　{row.reopened ? '締め解除済み' : '締め記録あり'}
+      </Typography>)}
+    </Stack></PageSection>
+  </PageBody></PageLayout>;
+  const { entry, manualDay, ordinaryApproval, selfActuals, revisionMonth, ownCorrection, additional,
+    hasSource, hasItem, hasRule, newPrep, newOwn, reviews, assignments, warnings,
+    groupTotal, authority, salarySetup, canOpenInitialReview } = home;
   const {identity,setup,officeSource,officePrepare,officeGrant,taskPhases,scheduleDay,pendingMonth:pendingReviewMonth,payrollMonth,section11}=additional;
-  const hasSource=hasDecision(section11.payrollSource),hasItem=hasDecision(section11.payrollItemMaster),hasRule=hasDecision(section11.ordinaryRule);
-  const newPrep=Boolean(section11.workerBinding.length||hasRule||section11.calendarRange||hasSource||hasItem||section11.ordinaryRuleHistory||hasDecision(section11.payrollValueEvidence));
-  const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
-  const reviews = await multiOfficeInbox().catch(() => null);
-  const assignments = await workflowLinks().catch(() => null);
-  const newReview=Boolean(assignments||reviews||section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
-  const [groupTotal, authority] = await Promise.all([
-    canReadGroupTotal(),
-    readAuthorityReviews().then(r => !!r?.items.length).catch(() => false),
-  ]);
-  const canOpenInitialReview = manualReview.state !== 'denied';
-  if (!isAttendanceV2RuntimePermitted() || (entry.kind === 'hidden' && !groupTotal && !authority && !canOpenInitialReview && manualDay.state !== 'choose' && !ordinaryApproval && !selfActuals && !revisionMonth && !ownCorrection && !pendingReviewMonth && !identity && !setup && !officeSource && !officePrepare && !officeGrant && !scheduleDay && !payrollMonth && !newPrep && !newOwn && !newReview && !section11.allocationClaims && !section11.allocationValuePolicies)) notFound();
-
   // Display only independently admitted routes. A missing/hidden entry is
   // not proof of incomplete setup or permission to reveal a held result.
   const canPunch = entry.kind === 'available' && entry.selfCurrent && await punchAdmission().catch(() => null);
   const notices = entry.kind === 'available' && entry.selfCurrent ? await ownComparisonLinks().catch(() => null) : null;
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const ownStage=(entry.kind==='available'&&(entry.selfCurrent||entry.selfComparison))||selfActuals||manualDay.state==='choose'||ownCorrection||newOwn;
-  const preparationStage=Boolean(authority||ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
+  const preparationStage=Boolean(salarySetup||authority||ordinaryApproval||identity||setup||officeSource||officePrepare||officeGrant||scheduleDay||newPrep);
   const reviewStage=Boolean(assignments||reviews||revisionMonth||pendingReviewMonth||canOpenInitialReview||section11.externalAdminDay||section11.visitDutyAdminDay||section11.assignedClose);
   const calculationStage=Boolean(groupTotal||section11.calculationCandidate||section11.payrollCandidate||payrollMonth);
   const comparisonStage=entry.kind==='available'&&entry.settings!=='unavailable';
   return (
     <PageLayout>
       <PageBody maxWidth={760}>
-        <PageHeader title="勤怠V2" description="現在選択している作業先で確認できた担当権限に応じ、目的別の入口を表示します。表示されない業務の状態や権限はここでは判断できません。" />
+        <PageHeader title="勤怠・給与" description="現在の作業先で担当できる業務を表示しています。" />
         {/* Do not create a role-specific stage or imply a held queue exists. This home was independently admitted above. */}
         {(!assignments || !reviews) && <QueueReadNotice />}
+        <WorkWarningSummary rows={warnings} />
         <EntryScopes stages={[
           ownStage ? { title: '本人の勤怠', description: manualDay.state === 'choose' && ownCorrection
             ? '初めて提出する日は「自分の勤務入力」、提出済みの勤務を直す日は「自分の勤怠の訂正」を選んでください。'
@@ -243,6 +222,9 @@ export default async function AttendanceV2EntryPage() {
             </PageSection>
           </> } : null,
           preparationStage ? { title: '設定・勤務の準備', description: '設定担当の方は、作業先と対象期間を確認してから、担当する設定や予定を開いてください。入口の表示だけでは設定完了や確定を意味しません。', content: <>
+          {salarySetup && <PageSection component="section">
+            <AppButton href={statementSetupPath} sx={{ minHeight: 44 }}>給与契約と初回期間を確認</AppButton>
+          </PageSection>}
           {authority && <PageSection component="section">
             <AppButton href={authorityPath} sx={{ minHeight: 44 }}>権限委任と責任者の管理</AppButton>
           </PageSection>}

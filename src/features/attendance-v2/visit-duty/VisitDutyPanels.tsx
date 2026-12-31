@@ -4,12 +4,12 @@ import { useAttendanceMenu } from '../AttendanceMenuBoundary';
 import { useEffect,useId,useRef,useState } from 'react';
 import { AppButton,AppDialog,AppTextField,DateTimeField,PageBody,PageHeader,PageLayout,PageSection,SectionCard } from '@/components/ui';
 import { Alert,Box,Checkbox,FormControlLabel,MenuItem,Stack,Typography } from '@/components/ui/mui';
-import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDutyClock,visitDutyCategoryLabels,
- visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
+import { contiguousDuty,internalQuantityMatches,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDutyClock,visitDutyCategoryLabels,
+ extensionReason,visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
 import { formatVerifiedSeconds } from '../self-actuals/selfVerifiedActuals';
-import { visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
+import { initialDutyFromRecords,visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
 import { explainVisitDutyExceptions,visitDutyDiscontinuities,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
 type Appeal=(input:VisitDutySubmitCommand)=>Promise<boolean>;
@@ -55,6 +55,13 @@ function SourceCard({source}:Readonly<{source:VisitDutyVisibleSource}>){
  return <PageSection component="section"><Stack spacing={1.5}>
   <Typography component="h2" variant="h6">提供記録で確認できた時間帯（参考）</Typography>
   <Typography color="text.secondary" variant="body2">提供記録だけでは、移動・内勤・待機・休憩などを含む勤務全体を確定できません。重複する提供時間も足しません。</Typography>
+  {source.internal&&<>
+   <Typography component="h3" variant="subtitle1">内勤記録の時間帯と申告量</Typography>
+   {source.internal.map((r,i)=><Typography key={i}>{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}　{formatVerifiedSeconds(r.declaredSeconds)}</Typography>)}
+   {source.internal.some(r=>!internalQuantityMatches(r.endSecond-r.startSecond,r.declaredSeconds))
+    ?<Alert severity="warning">内勤の時刻と申告量が異なります。実際の勤務と休憩の内訳を確認してください。申告量と合わない場合は原本の訂正が必要です。</Alert>
+    :<Typography variant="body2">提供と内勤が重なる時間は実働に一度だけ含めます。空白は勤務にも休憩にも含めません。</Typography>}
+  </>}
   {source.status==='partial'&&<Alert severity="warning">提供記録の根拠に確認できない部分があります。この申告だけで実働を確定できません。</Alert>}
   {source.intervals.length?<Box component="ul" sx={{m:0,pl:2.5}}>
     {source.intervals.map((r,i)=><Typography component="li" key={i}>{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}（日本時間）</Typography>)}
@@ -184,7 +191,16 @@ function Outcome({value,workDate,admin=false,jump}:Readonly<{jump?:ReviewJump;va
   {admin?'この日の確認案件を再読み込み':'現在の状態を確認する'}
  </AppButton></Stack>;
 }
-type Row=Readonly<{key:number;category:VisitDutyCategory;from:string;until:string}>;
+type Row=Readonly<{key:number;category:VisitDutyCategory;from:string;until:string;reason?:'extension'|'error'|'other'}>;
+const changeLabels={extension:'提供時間の延長',error:'提供終了時刻の記録誤り',other:'その他・担当者へ確認'};
+function extendedVisit(source:VisitDutyVisibleSource,r:VisitDutyInterval|undefined){
+ if(source.status!=='observed'||!r||r.category!=='service'||r.endSecond>=86400)return null;
+ const candidates=source.intervals.filter(x=>x.startSecond===r.startSecond);
+ if(candidates.length!==1||r.endSecond<=candidates[0].endSecond)return null;
+ const originalEnd=candidates[0].endSecond;
+ if(source.intervals.some(x=>x!==candidates[0]&&x.startSecond<r.endSecond&&x.endSecond>originalEnd))return null;
+ return {startSecond:r.startSecond,endSecond:r.endSecond,originalEnd};
+}
 const blank:Row={key:0,category:'service',from:'',until:''};
 function toRows(rows:readonly VisitDutyInterval[]):Row[]{return rows.map((r,key)=>({key,category:r.category,from:formatVisitDutyClock(r.startSecond),until:formatVisitDutyClock(r.endSecond)}));}
 function parseRows(rows:readonly Row[]):VisitDutyInterval[]|null{
@@ -309,7 +325,8 @@ function SplitIntervalDialog({index,interval,onClose,onSplit}:Readonly<{
 }
 function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Submit;appeal?:Appeal;children:React.ReactNode}>){
  const {current,source,workDate}=view;
- const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
+ const suggested=!current&&!view.previousConfirmed?initialDutyFromRecords(source):[];
+ const initialRows=current?.intervals.length?toRows(current.intervals):suggested.length?toRows(suggested):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
  const [undo,setUndo]=useState<{
   operation:'削除'|'分割'|'並べ替え'|'一括転記';before:Row[];after:Row[];index:number;anchor:number;
@@ -319,7 +336,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
  const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|'requested'|null>(null);
- const baseline=current?.intervals.length?toRows(current.intervals):[blank];
+ const baseline=initialRows;
  useAttendanceMenu(result===null&&(complete||dialog||kind!==(current?.kind??'work')
   ||rows.length!==baseline.length||rows.some((row,index)=>{
    const original=baseline[index];
@@ -391,7 +408,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
   const key=rows[index].key;
   replaceIntervals('削除',index,rows.filter(row=>row.key!==key),neighbor.key);
  }
- function update(key:number,change:Partial<Omit<Row,'key'>>){editRows(r=>r.map(x=>x.key===key?{...x,...change}:x));}
+ function update(key:number,change:Partial<Omit<Row,'key'>>){editRows(r=>r.map(x=>x.key===key?{...x,reason:undefined,...change}:x));}
  // Original row keys survive inserts and removals. Never refill a cleared prior declaration.
  function acceptsReference(key:number){return key>=(current?.intervals.length??0);}
  function copyReference(key:number,selected:string){
@@ -404,6 +421,10 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
   // The copied values are a candidate, never attestation of the whole day.
   setFocusTarget({key});
  }
+ const changes=rows.flatMap((r,i)=>{
+  const visit=extendedVisit(source,ordered?.[i]);
+  return !appeal&&r.reason&&visit?[{...visit,reason:r.reason}]:[];
+ });
  const references=source.intervals;
  const canCopyAll=!current&&!view.previousConfirmed&&source.status==='observed'
   &&rows.length===1&&rows[0].category==='service'&&!rows[0].from&&!rows[0].until
@@ -460,7 +481,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
    catch{setResult('unknown');}
    return;
   }
-  try{setResult(safeOutcome(await submit({...declaration,requestId:globalThis.crypto.randomUUID()}),['submitted','held','changed','denied','unknown']));}
+  try{setResult(safeOutcome(await submit({...declaration,...(changes.length?{extensions:changes}:{}),requestId:globalThis.crypto.randomUUID()}),['submitted','held','changed','denied','unknown']));}
   catch{setResult('unknown');}
  }
  if(result==='requested')return <Alert severity="success">例外申請を送りました。許可後に対象日を開き、内容を確認して提出してください。勤務申告はまだ提出されていません。</Alert>;
@@ -475,6 +496,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
    <MenuItem value="work">勤務・休憩の区間を申告</MenuItem><MenuItem value="no-work">勤務なしと明示して申告</MenuItem>
   </AppTextField>
   {kind==='work'&&<>
+   {suggested.length>0&&!dirty&&<Alert severity="info">内勤記録と提供記録から勤務区間を入力しました。実際の勤務と照合してください。</Alert>}
    {source.intervals.length>0&&rows.some(row=>acceptsReference(row.key))&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
    {canCopyAll&&<Stack spacing={0.5}>
     <Typography variant="body2">参考区間ごとに提供サービスの行を作ります。訪問の間は空白のままです。</Typography>
@@ -484,6 +506,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
     const gap=draftGap(ordered,i);
     const canSplitGap=gap&&ordered&&ordered[i+1].startSecond-ordered[i].endSecond>1;
     const error=attempt?errors[i]:undefined;
+    const extended=extendedVisit(source,ordered?.[i]);
     return <SectionCard key={r.key}><Box component="fieldset" sx={{border:0,m:0,p:0,minWidth:0}}>
     <Typography component="legend" variant="subtitle1">区間 {i+1}</Typography>
     <Stack spacing={1.5}>
@@ -507,6 +530,20 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
        kind="time" label={`区間 ${i+1} 終了`} value={r.until==='24:00:00'?'':r.until} disabled={r.until==='24:00:00'} required={r.until!=='24:00:00'} onChange={e=>update(r.key,{until:e.target.value})} slotProps={{htmlInput:{step:1}}}/>
      </Stack>
      <FormControlLabel control={<Checkbox checked={r.until==='24:00:00'} onChange={(_,checked)=>update(r.key,{until:checked?'24:00:00':''})}/>} label="終了は24:00（翌日の0:00）"/>
+     {extended&&<AppTextField select value={r.reason??''} label={`区間 ${i+1} の延長理由`}
+       helperText={`${formatVisitDutyClock(extended.originalEnd)}以降の${formatVerifiedSeconds(extended.endSecond-extended.originalEnd)}です。提供記録は自動変更しません。`}
+       onChange={event=>{
+        const value=event.target.value;
+        if(value==='internal'&&rows.length<maxVisitDutyIntervals){
+         const key=next.current++,boundary=formatVisitDutyClock(extended.originalEnd);
+         replaceIntervals('分割',i,[...rows.slice(0,i),{...r,until:boundary,reason:undefined},
+          {key,category:'internal',from:boundary,until:r.until},...rows.slice(i+1)],key);
+        }else update(r.key,{reason:extensionReason.safeParse(value).data});
+       }}>
+       <MenuItem value="">未確認のまま申告</MenuItem>
+       <MenuItem value="internal" disabled={rows.length>=maxVisitDutyIntervals}>記録作成などの付随業務（内勤を追加）</MenuItem>
+       {!appeal&&Object.entries(changeLabels).map(([value,label])=><MenuItem key={value} value={value}>{label}</MenuItem>)}
+     </AppTextField>}
      {undo?.anchor===r.key&&undo.after===rows&&<Stack spacing={0.5}>
       <Typography role="status" variant="body2">{undo.operation==='一括転記'?'参考時刻を提供サービスの各行に転記しました。':undo.operation==='並べ替え'?'区間を開始時刻順に並べ替えました。':`区間 ${undo.index+1} を${undo.operation}しました。`}次の区間編集まで取り消せます。</Typography>
       <AppButton type="button" variant="outlined" onClick={restoreIntervals}>直前の{undo.operation}を取り消す</AppButton>
@@ -542,7 +579,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
    <AppButton type="button" variant="outlined" onClick={sortByStart}>開始時刻順に並べ替える</AppButton>
   </Stack>}
   {overlap&&<Alert severity="warning">重複する申告があります。この矛盾は部分申告のまま保存できますが、勤務時間として足したり独立確認済み化したりしません。</Alert>}
-  {kind==='no-work'&&source.intervals.length>0&&<Alert severity="warning">提供記録があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
+  {kind==='no-work'&&(source.intervals.length>0||!!source.internal?.length)&&<Alert severity="warning">{source.internal?'内勤記録':'提供記録'}があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
   {complete&&declaration&&!referenceCovered&&<Alert severity="warning">提供記録の根拠と申告の照合が完了していません。独立確認済み化できない状態です。</Alert>}
   {attempt&&!declaration&&!outOfOrder&&<Alert severity="warning">区間の開始・終了、時刻順、勤務区分を確認してください。全区間を確認した場合は最初と最後を勤務にし、途中の重複や空白を解消してください。部分申告の場合は矛盾や空白を残せます。</Alert>}
   <AppButton type="button" onClick={preview}>申告内容を確認</AppButton>
@@ -552,6 +589,10 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
    <Stack spacing={1.5}>
     <Typography fontWeight="bold">勤務日：{workDate}（日本時間）</Typography>
     <Typography>{kind==='no-work'?'勤務なし（本人の明示申告）':'勤務・休憩の区間'}</Typography>
+    {changes.map(x=><Typography key={x.startSecond}>
+     {formatVisitDutyClock(x.originalEnd)}→{formatVisitDutyClock(x.endSecond)}　{changeLabels[x.reason]}
+     {x.reason!=='other'&&'の訂正案を担当者へ提出します。'}
+    </Typography>)}
     {current?.status==='returned'&&declaration?<ReturnedPreview current={current} rows={rows} draft={declaration}/>:
      declaration?.intervals.map((r,i)=><Typography key={i}>{intervalLabel(r)}</Typography>)}
     <Typography>{complete?'全区間確認あり':'部分申告・未確認あり'}</Typography>
@@ -565,11 +606,12 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
   </AppDialog>
  </Stack></PageSection></>;
 }
-export function OwnVisitDutyPanel({view,submit,appeal,permit,revision}:Readonly<{
- view:OwnView;revision?:Readonly<{state:'review'|'equivalent'|'current';approved:number;provisional:number|null}>|null;submit?:Submit;appeal?:Appeal;permit?:React.ReactNode}>){
+export function OwnVisitDutyPanel({view,submit,appeal,permit,revision,corrections}:Readonly<{
+ view:OwnView;corrections?:React.ReactNode;revision?:Readonly<{state:'review'|'equivalent'|'current';approved:number;provisional:number|null}>|null;submit?:Submit;appeal?:Appeal;permit?:React.ReactNode}>){
  // A completed write invalidates the displayed daily snapshot. Only a new
  // authorized GET can supply the next current record or exception state.
  const snapshot=<>
+  {corrections}
   {revision?.state==='equivalent'&&<Alert severity="info">提供記録の訂正による勤務時間・担当の変更はありません。勤怠の再承認は不要です。</Alert>}
   {revision?.state==='review'&&<Alert severity="warning">
    提供記録の変更により再確認が必要です。旧承認は{formatVerifiedSeconds(revision.approved)}、
@@ -592,7 +634,7 @@ export function OwnVisitDutyPanel({view,submit,appeal,permit,revision}:Readonly<
    <>{snapshot}<Alert severity="info">{view.heldForReseal
     ? 'この月は訂正の確認か再締めが必要です。提供記録の承認状況や出典設定、提出済みの訂正について担当者にご確認ください。'
     : '現在は閲覧のみ可能です。'}</Alert></>}
-  <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+  <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
 function ReviewCard({view,review,workDate,headingId,onStart,jump,outside,batchResult}:Readonly<{
@@ -849,6 +891,6 @@ export function AdminVisitDutyPanel({workDate,tasks,continued,next,restartOnly,g
    <DailyReviewList key={workDate+tasks[0].key} workDate={workDate} tasks={tasks}/>}
   {next&&<AppButton href={first+'&after='+next} variant="outlined">この日の続きの申告を開く</AppButton>}
   {(continued||restartOnly)&&<AppButton href={first} variant="outlined" intent="secondary">この日の先頭から読み直す</AppButton>}
-  <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+  <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

@@ -40,7 +40,7 @@ export default async function DiscoverRevisionMonths({ searchParams }: Readonly<
           variant="outlined">続きの担当月を確認</AppButton>}
       </Stack>
       <AppButton href={listPath} variant="outlined">対象月を指定して確認</AppButton>
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

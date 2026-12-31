@@ -1,3 +1,5 @@
+import { readVisitCorrections } from '@/features/attendance-v2/visit-duty/visitReconciliation';
+import { VisitCorrectionPanel } from '@/features/attendance-v2/visit-duty/VisitReconciliationPanels';
 import { readGateForWorker, readVisitRevision } from '@/features/attendance-v2/visit-duty/visitGate';
 import { PermittedVisit } from '@/features/attendance-v2/visit-duty/VisitGateControls';
 import type { Metadata } from 'next';
@@ -25,6 +27,7 @@ export default async function OwnVisitDutyPage({searchParams}:Readonly<{searchPa
   admitted=checked;
  }
  const pin=admitted.pin;
+ const corrections=pin&&admitted.view.current&&['pending','stale'].includes(admitted.view.current.status)?await readVisitCorrections(pin).catch(()=>[]):[];
  const gate=pin?await readGateForWorker(pin).catch(()=>null):null;
  const link=pin&&admitted.view.source.status==='observed'&&admitted.view.source.intervals.length?await readLinkedPunch(pin).catch(()=>null):null;
  async function connect(){
@@ -38,7 +41,7 @@ export default async function OwnVisitDutyPage({searchParams}:Readonly<{searchPa
   return visitDutyReader.submit(pin,command);
  }
  // Never reuse a locally edited old scope during a fresh authenticated read.
- const panel=<OwnVisitDutyPanel revision={revision} view={admitted.view} appeal={gate?.request} permit={gate?.permit?<PermittedVisit {...gate.permit}/>:undefined} submit={pin?submit:undefined}/>;
+ const panel=<OwnVisitDutyPanel corrections={corrections.map(item=><VisitCorrectionPanel key={randomUUID()} {...item}/>)} revision={revision} view={admitted.view} appeal={gate?.request} permit={gate?.permit?<PermittedVisit {...gate.permit}/>:undefined} submit={pin?submit:undefined}/>;
  return <AttendanceMenuBoundary key={randomUUID()} subject="訪問勤務">
   {link?<><SectionCard><Stack spacing={1}>
     <Typography component="h2" variant="h6">訪問と出勤打刻</Typography>

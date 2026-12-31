@@ -28,7 +28,7 @@ export default async function OwnExternalWorkPage({searchParams}:Readonly<{searc
           <OwnExternalWorkHistory current={receipt.current} previous={receipt.previousConfirmed}/>
         </ExternalWorkOwnForm>
       </ExternalWorkDateSelector>
-      <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="outlined">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

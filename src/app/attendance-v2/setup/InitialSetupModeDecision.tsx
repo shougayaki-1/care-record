@@ -30,7 +30,7 @@ function SetupModeLayout({ decision, result, children }: Readonly<{
   const operation = modeAction[decision.action];
   return (
     <PageLayout component="main" sx={{ minHeight: '100dvh', height: 'auto' }}>
-      <InnerPageHeader title="勤怠V2の初期設定" titleComponent="h1" />
+      <InnerPageHeader title="勤怠の初期設定" titleComponent="h1" />
       <PageBody maxWidth="sm">
         {result === 'started' ? <Alert severity="success" role="status">初期設定専用の状態に変更しました。通常運用は開始していません。</Alert>
           : result === 'finished' ? <Alert severity="success" role="status">初期設定を終了しました。登録内容は保持し、通常運用は開始していません。</Alert>

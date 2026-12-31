@@ -80,7 +80,7 @@ export default async function InitialPendingWorkbench({searchParams}:Readonly<{
         </Stack>
         {found&&query.workDate&&<AppButton href={INITIAL_REVIEW_PATH+'?workDate='+query.workDate} variant="outlined">日別の提出履歴を確認</AppButton>}
       </PendingReviewPeriod>
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

@@ -17,5 +17,5 @@ export default async function WorkerBindingTasksPage({searchParams}:Readonly<{se
  <Typography>{t.officeLabel}／{t.workerLabel}</Typography><Typography>有効期間：{t.from} から {t.until} の前日まで</Typography>
  <AppButton href={workerBindingCasePath(t.caseId)}>確認内容を開く</AppButton></Stack></PageSection>)}
  {result?.next?<AppButton href={workerBindingPagePath(result.next)}>次の担当案件へ</AppButton>:null}{after!==null?<AppButton href={workerBindingPath} variant="text">最初の一覧へ</AppButton>:null}
- <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton></Stack></PageBody></PageLayout>;
+ <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton></Stack></PageBody></PageLayout>;
 }

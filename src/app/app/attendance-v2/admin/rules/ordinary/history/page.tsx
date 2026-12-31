@@ -109,6 +109,6 @@ export default async function RuleHistoryPage({searchParams}:Readonly<{searchPar
  if(!ruleHistoryPorts.permitted())notFound();
  return <PageLayout><PageBody maxWidth={820}><PageHeader title="勤務規則版の確認履歴" description="現在の専用閲覧権限の範囲で、確定した規則版と過去の根拠を確認します。"/><Stack spacing={2}>
  {body}<AppButton intent="secondary" variant="outlined" href={RULE_HISTORY_PATH}>閲覧範囲一覧へ戻る</AppButton>
- <AppButton intent="secondary" variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
+ <AppButton intent="secondary" variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

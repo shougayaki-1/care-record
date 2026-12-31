@@ -19,7 +19,7 @@ export function AllocationValuePolicyList({tasks,nextCursor}:Readonly<{tasks:rea
  <Stack spacing={2}><Alert severity="info">{explanation}</Alert>
  {tasks.map(card=><PageSection component="section" key={card.caseId}><Stack spacing={1}><Summary card={card}/><AppButton href={path+'/'+card.caseId}>根拠を開く</AppButton></Stack></PageSection>)}
  {nextCursor&&<AppButton href={path+'?after='+nextCursor} variant="outlined">次の担当案件</AppButton>}
- <AppButton href={path} variant="text">最初の一覧</AppButton><AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+ <AppButton href={path} variant="text">最初の一覧</AppButton><AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
 type Action=(form:FormData)=>Promise<PolicyReply>;

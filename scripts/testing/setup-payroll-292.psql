@@ -1,0 +1,102 @@
+-- Disposable identity onboarding and existing office designation.
+-- Independent platform personnel are not members of the target employer.
+select set_config('request.jwt.claims','{}',true);
+insert into auth.users(id,aud,role,created_at,updated_at)
+select pg_temp.k(i),'authenticated','authenticated',now(),now() from generate_series(401,402) i;
+insert into public.staffs(id,organization_id,user_id,name) values(pg_temp.k(32),pg_temp.k(1),pg_temp.k(12),'Synthetic operator');
+insert into public.profiles(id,name,last_organization_id)
+ select pg_temp.k(i),'Synthetic setup '||i,pg_temp.k(1) from generate_series(12,13) i
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+ actor_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select kind,pg_temp.k(id),pg_temp.k(5),pg_temp.k(52),pg_temp.k(org),pg_temp.k(legacy),null,pg_temp.k(contract),
+ 'approved',pg_temp.today()-100,pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183)
+from (values ('employment',72,null::int,null::int,null::int),('assignment',82,1,32,72)) r(kind,id,org,legacy,contract);
+insert into private.attendance_v2_identity_setup_issuers(designation_id,organization_id,employer_id,operator_actor_id,operator_staff_id,
+  operator_assignment_version,operator_account_version,operator_authority_version,reviewer_actor_id,reviewer_staff_id,reviewer_assignment_version,
+  reviewer_account_version,reviewer_authority_version,authority_basis_id,recorded_at,valid_from,valid_until)
+values(pg_temp.k(409),pg_temp.k(1),pg_temp.k(5),pg_temp.k(13),pg_temp.k(53),
+  (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(83) and kind='assignment'),
+  (select version from private.attendance_v2_identity_revisions where actor_id=pg_temp.k(13) and kind='account'),
+  (private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(53),pg_temp.k(13))->>'actorAuthorityVersion')::bigint,
+  pg_temp.k(12),pg_temp.k(52),
+  (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(82) and kind='assignment'),
+  (select version from private.attendance_v2_identity_revisions where actor_id=pg_temp.k(12) and kind='account'),
+  (private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(52),pg_temp.k(12))->>'actorAuthorityVersion')::bigint,
+  pg_temp.k(420),now()-interval '1 hour',pg_temp.today()-1,pg_temp.today()+8);
+select private.provision_attendance_v2_onboarding_operator(pg_temp.k(1),pg_temp.k(401),pg_temp.k(403),'identity-initial','register',
+  pg_temp.k(412),pg_temp.k(405),pg_catalog.clock_timestamp()+interval '1 hour',null);
+select private.provision_attendance_v2_onboarding_operator(pg_temp.k(1),pg_temp.k(402),pg_temp.k(404),'identity-initial','review',
+  pg_temp.k(413),pg_temp.k(405),pg_catalog.clock_timestamp()+interval '1 hour',null);
+-- Immutable protected-source and completed-issuance fixture: tested via
+-- real 207 admission separately. Distinct identity and privilege checkers
+-- have different narrowly scoped attestations.
+insert into private.attendance_v2_identity_onboarding_sources(source_id,source_version,organization_id,case_code,registration_actor_id,registration_identity_id,
+  registration_attestation_id,registration_version,draft,
+  source_issuer_identity_id,source_kind,document_ref,document_fingerprint,checked_by_actor_id,checked_by_identity_id,
+  checked_attestation_id,checked_attestation_version,independent_review_basis_id,checked_at,expires_at,recorded_by_role)
+select pg_temp.k(410),10001+:mv,pg_temp.k(1),'FIXTURE-208',pg_temp.k(401),pg_temp.k(403),operator.attestation_id,operator.version,
+  jsonb_build_object('employerSignerActorId',pg_temp.k(13),'employerSignerHumanIdentityId',pg_temp.k(23)),
+  pg_temp.k(23),'employer-reviewed-identity-and-employment',pg_temp.k(411),private.attendance_v2_month_close_hash(to_jsonb(gen_random_uuid())),pg_temp.k(402),pg_temp.k(404),
+  reviewer.attestation_id,reviewer.version,pg_temp.k(414),pg_catalog.clock_timestamp(),now()+interval '1 hour',session_user
+  from private.attendance_v2_onboarding_operator_attestations reviewer
+  cross join private.attendance_v2_onboarding_operator_attestations operator
+  where reviewer.actor_id=pg_temp.k(402) and operator.actor_id=pg_temp.k(401);
+insert into private.attendance_v2_identity_onboarding_intents(intent_id,review_id,organization_id,registration_actor_id,
+  registration_identity_id,registration_attestation_id,registration_version,setup_version,draft,source_id,source_version,
+  source_epochs,recorded_at,expires_at)
+select pg_temp.k(407),pg_temp.k(408),pg_temp.k(1),pg_temp.k(401),pg_temp.k(403),a.attestation_id,a.version,:mv,
+  s.draft,s.source_id,s.source_version,'{}',clock_timestamp(),now()+interval '1 hour'
+from private.attendance_v2_onboarding_operator_attestations a
+cross join private.attendance_v2_identity_onboarding_sources s
+where a.actor_id=pg_temp.k(401) and s.source_id=pg_temp.k(410);
+insert into private.attendance_v2_identity_onboarding_reviews(intent_id,review_actor_id,review_identity_id,review_attestation_id,
+  review_version,reviewed_at,independent_basis_id)
+select pg_temp.k(407),pg_temp.k(402),pg_temp.k(404),attestation_id,version,clock_timestamp(),pg_temp.k(414)
+from private.attendance_v2_onboarding_operator_attestations where actor_id=pg_temp.k(402);
+insert into private.attendance_v2_identity_onboarding_issues(intent_id,organization_id,employer_id,designation_id,registered_at)
+values(pg_temp.k(407),pg_temp.k(1),pg_temp.k(5),pg_temp.k(409),clock_timestamp());
+insert into private.attendance_v2_privilege_bootstrap_intakes
+ values(pg_temp.k(415),pg_temp.k(1),pg_temp.k(410),10001+:mv,'formal','initial',:ob,null,:mv,pg_temp.k(6),
+ pg_temp.k(53),pg_temp.k(13),pg_temp.k(52),pg_temp.k(12),'{}','{}',
+ pg_temp.k(401),pg_temp.k(403),pg_temp.k(412),1,pg_temp.k(402),pg_temp.k(404),pg_temp.k(413),2,pg_temp.k(416),pg_temp.k(417),
+ 'Synthetic','勤務先','設定者',pg_temp.today()+15,default,now(),now()+interval '10 minutes');
+insert into private.attendance_v2_privilege_bootstrap_cases
+ select pg_temp.k(418),pg_temp.k(419),pg_temp.k(415),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),:ob,'formal',pg_temp.k(410),
+ 10001+:mv,:mv,null,'initial',pg_temp.k(401),pg_temp.k(403),pg_temp.k(412),1,
+ pg_temp.k(13),pg_temp.k(53),pg_temp.k(23),1,1,1,null,pg_temp.k(12),pg_temp.k(52),pg_temp.k(22),1,1,1,null,
+ pg_temp.k(416),'Synthetic','勤務先','設定者',pg_temp.today(),pg_temp.today()+15,now(),now()+interval '10 minutes';
+insert into private.attendance_v2_privilege_bootstrap_confirmations
+ values(pg_temp.k(418),pg_temp.k(402),pg_temp.k(404),pg_temp.k(413),2,pg_temp.k(417),now());
+insert into private.attendance_v2_privilege_bootstrap_registrations
+ values(pg_temp.k(418),pg_temp.k(120),pg_temp.k(401),:ob,now());
+select (pg_temp.today()-interval '1 month')::date as start_day,
+ ((pg_temp.today()-interval '1 month')+interval '1 month')::date as end_day \gset
+select private.record_attendance_v2_ordinary_payroll_setup(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),:av,:ev,
+ :'start_day',:'end_day',pg_temp.today()+15,pg_temp.today()+8,1500,:responsible,pg_temp.k(13),pg_temp.statement_roles(),
+ '勤務先',pg_temp.k(156),pg_temp.k(157),pg_temp.k(158),private.attendance_v2_month_close_hash(to_jsonb(pg_temp.k(159))),
+ least(clock_timestamp()+interval '10 minutes',((pg_temp.today()+1)::timestamp at time zone 'Asia/Tokyo')-interval '1 second')) as setup \gset
+-- Local auth-only marker on synthetic accounts that have no password.
+update auth.users set encrypted_password='fixture-marker-not-a-password'
+ where id in (pg_temp.k(12),pg_temp.k(13)) and coalesce(encrypted_password,'')='';
+select reviewer_ref as rr,operator_ref as opr from private.attendance_v2_ordinary_payroll_setup_cases where decision_id=:'setup' \gset
+create function pg_temp.proof_292(i int,p_id uuid,p_ref uuid,p_mode bigint) returns text language plpgsql as $$
+declare token text:=replace(replace(trim(trailing '=' from encode(extensions.gen_random_bytes(32),'base64')),'/','_'),'+','-');
+begin
+ insert into public.reauth_grants(user_id,auth_session_id,purpose,token_hash,expires_at,attendance_v2_organization_id,
+   attendance_v2_decision_id,attendance_v2_review_id,attendance_v2_mode_version)
+ values(pg_temp.k(i),pg_temp.k(400+i)::text,'attendance_v2_ordinary_payroll_setup_decision',
+   encode(extensions.digest(token,'sha256'),'hex'),clock_timestamp()+interval '2 minutes',pg_temp.k(1),p_id,p_ref,p_mode);
+ return token;
+end$$;
+select pg_temp.sign_in(13);
+select public.confirm_attendance_v2_ordinary_payroll_setup(pg_temp.k(1),:'setup',:'rr',
+ pg_temp.proof_292(13,:'setup',:'rr',:mv))->>'status' as confirmed;
+select pg_temp.sign_in(12);
+select public.register_attendance_v2_ordinary_payroll_setup(pg_temp.k(1),:'setup',:'opr',
+ pg_temp.proof_292(12,:'setup',:'opr',:mv))->>'status' as registered;
+select r.payroll_version as payroll,r.binding_version as pb,e.entity_id as payroll_contract
+ from private.attendance_v2_ordinary_payroll_setup_receipts r
+ join private.attendance_v2_identity_revisions e on e.version=r.payroll_version
+ where decision_id=:'setup' \gset
+select set_config('request.jwt.claims','{}',true);

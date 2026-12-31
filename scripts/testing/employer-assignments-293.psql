@@ -1,0 +1,114 @@
+-- Local synthetic contract only. Append to the ordinary #301 month.
+insert into fixture_keys select i,gen_random_uuid() from generate_series(901,980) i;
+select (:'end_day'::date-1) as second_day \gset
+insert into public.organizations(id,name) values(pg_temp.k(2),'Synthetic second workplace');
+insert into public.organization_members(organization_id,user_id,role)
+ select pg_temp.k(2),pg_temp.k(i),'member' from generate_series(11,15) i;
+insert into public.staffs(id,organization_id,user_id,name)
+ values(pg_temp.k(967),pg_temp.k(2),pg_temp.k(15),'Second workplace');
+insert into private.attendance_v2_office_controls(organization_id,mode)
+ values(pg_temp.k(2),'formal') returning state_version as mv2 \gset
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+ employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+ values('assignment',pg_temp.k(86),pg_temp.k(5),pg_temp.k(55),pg_temp.k(2),pg_temp.k(967),pg_temp.k(75),
+ 'approved',:'second_day',pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183))
+ returning version as av2 \gset
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,
+ staff_id,assignment_version,employment_version,scope_basis_id,valid_from,valid_until,active)
+ values(pg_temp.k(112),pg_temp.k(2),pg_temp.k(5),pg_temp.k(7),'worker',pg_temp.k(55),:av2,:ev,
+ pg_temp.k(186),:'second_day',pg_temp.today()+20,true) returning version as wb2 \gset
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,
+ scope_basis_id,valid_from,valid_until,active)
+ values(pg_temp.k(252),pg_temp.k(2),pg_temp.k(5),pg_temp.k(7),'office-settings',pg_temp.k(262),
+ pg_temp.today()-90,pg_temp.today()+20,true) returning version as ob2 \gset
+select pg_temp.issue(902,11,12,null,null,2) as second_authority \gset
+select pg_temp.issue(903,12,15,'attendance-submit-own-initial',:second_authority,2) as second_submit \gset
+insert into offices values(2,pg_temp.k(2),:mv2,:ob2,pg_temp.k(7),:wb2,:second_submit,:second_authority,:'second_day');
+
+insert into private.attendance_v2_office_source_decisions(
+ decision_id,review_id,organization_id,employer_id,office_id,binding_version,grant_version,mode_version,
+ action_actor_id,office_label,approver_version,approver_actor_id,approver_person_id,approval_basis_id,rule_revision_id,
+ source_selection,effective_from,effective_until,evidence_checked_at,recorded_at,expires_at)
+select pg_temp.k(270+j),gen_random_uuid(),org,pg_temp.k(5),office,ob,issuer,mode_pin,
+ pg_temp.k(12),'Synthetic',grant_pin,pg_temp.k(13),pg_temp.k(23),gen_random_uuid(),gen_random_uuid(),
+ 'manual',day,pg_temp.today()+1,now(),now(),now()+interval '10 minutes' from offices where j=2;
+insert into private.attendance_v2_office_source_revisions(organization_id,employer_id,office_id,decision_id,
+ source_selection,effective_from,effective_until,recorded_at)
+select org,pg_temp.k(5),office,pg_temp.k(270+j),'manual',day,pg_temp.today()+1,now() from offices where j=2;
+insert into private.attendance_v2_manual_grant_cases(decision_id,organization_id,employer_id,office_id,office_binding_version,
+ worker_id,legacy_staff_id,target_actor_id,responsible_version,responsible_actor_id,signer_actor_id,signer_proof,target_pins,
+ action_kind,scope_from,scope_until,mode_version,office_label,worker_label,source_evidence_id,source_fingerprint,reason,recorded_at,expires_at)
+select pg_temp.k(903),org,pg_temp.k(5),office,ob,pg_temp.k(55),pg_temp.k(967),pg_temp.k(15),issuer,pg_temp.k(12),
+ pg_temp.k(13),'{}','{}','issue',day,pg_temp.today()+8,mode_pin,'Office','Worker',pg_temp.k(923),
+ repeat('a',64),'Synthetic',now()-interval '2 minutes',now()+interval '10 minutes' from offices where j=2;
+insert into private.attendance_v2_manual_grant_reviews
+select pg_temp.k(903),pg_temp.k(13),now()-interval '1 minute' from offices where j=2;
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,office_label,scope_from,
+ scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select pg_temp.k(300+j),org,pg_temp.k(5),office,mode_pin,issuer,pg_temp.k(12),pg_temp.k(13),'{}','ordinary-one-stage',
+ 'issue',ob,'Synthetic',day,pg_temp.today()+1,day,pg_temp.today()+1,gen_random_uuid(),repeat('b',64),'Synthetic',
+ now(),now()+interval '10 minutes' from offices where j=2;
+insert into private.attendance_v2_ordinary_approval_confirmations select pg_temp.k(300+j),pg_temp.k(13),now() from offices where j=2;
+insert into private.attendance_v2_ordinary_approval_policies(case_id,organization_id,employer_id,office_id,mode_version,
+ binding_version,scope_from,scope_until,valid_from,valid_until,recorded_at)
+select pg_temp.k(300+j),org,pg_temp.k(5),office,mode_pin,ob,day,pg_temp.today()+1,day,pg_temp.today()+1,now() from offices where j=2;
+
+
+insert into public.staffs(id,organization_id,user_id,name) values(pg_temp.k(968),pg_temp.k(2),pg_temp.k(13),'Reviewer B');
+insert into public.organization_members(organization_id,user_id,role) values(pg_temp.k(2),pg_temp.k(16),'member');
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+ employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+ values('assignment',pg_temp.k(969),pg_temp.k(5),pg_temp.k(53),pg_temp.k(2),pg_temp.k(968),pg_temp.k(73),
+ 'approved',:'second_day',pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183));
+select pg_temp.issue(904,12,13,'attendance-view-detail',:second_authority,2) as detail2 \gset
+select pg_temp.issue(905,12,13,'attendance-approve',:second_authority,2) as review2 \gset
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,worker_id,worker_person_id,
+ target_actor_id,target_staff_id,target_pin,target_assignment_version,office_label,worker_label,target_label,scope_from,
+ scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select d.decision_id,d.organization_id,d.employer_id,pg_temp.k(7),:mv2,:second_authority,pg_temp.k(12),pg_temp.k(16),
+ jsonb_build_object('identity',private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(56),pg_temp.k(16))),
+ d.operation,'issue',d.binding_version,pg_temp.k(55),pg_temp.k(25),d.target_actor_id,d.target_staff_id,
+ private.resolve_attendance_v2_identity_person(pg_temp.k(5),d.target_staff_id,d.target_actor_id),
+ (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(969)),'勤務先','Synthetic original','Synthetic reviewer',
+ :'second_day'::date,pg_temp.today()+8,pg_temp.today(),pg_temp.today()+8,d.independent_source_id,repeat('b',64),d.reason,
+ d.recorded_at,d.expires_at from private.attendance_v2_privilege_decisions d where d.decision_id in (pg_temp.k(904),pg_temp.k(905));
+insert into private.attendance_v2_ordinary_approval_confirmations
+ select case_id,reviewer_actor_id,now()-interval '1 minute' from private.attendance_v2_ordinary_approval_cases where case_id in (pg_temp.k(904),pg_temp.k(905));
+
+-- Worker submits to each office.
+update public.profiles set last_organization_id=pg_temp.k(2) where id in (pg_temp.k(13),pg_temp.k(15));
+insert into private.attendance_v2_self_read_grants(organization_id,actor_id,membership_id,staff_id)
+select pg_temp.k(2),pg_temp.k(15),id,pg_temp.k(967) from public.organization_members
+ where organization_id=pg_temp.k(2) and user_id=pg_temp.k(15);
+create function pg_temp.secondary(d date,h int,n int) returns text language plpgsql as $$
+declare
+ p jsonb; start_at bigint:=extract(epoch from (d+time '00:00') at time zone 'Asia/Tokyo')::bigint+h*3600;
+ finish_at bigint:=start_at+n*3600; oid uuid:=pg_temp.k(2); sub jsonb; verify jsonb;
+begin
+ perform pg_temp.sign_in(15);
+ p:=public.read_attendance_v2_manual_initial_day(oid,d);
+ if p->>'status' is distinct from 'ready' then return 'no submit '||coalesce(p->>'status','null');end if;
+ sub:= public.submit_attendance_v2_manual_initial_day(oid,d,(p->>'modeVersion')::bigint,(p->>'grantVersion')::bigint,
+  (p->>'bindingVersion')::bigint,(p->>'selectionRevision')::bigint,(p->>'selectionHeadVersion')::bigint,gen_random_uuid(),
+  jsonb_build_array(jsonb_build_object('kind','work','startSecond',start_at,'endSecond',finish_at)),true);
+ if sub->>'status' is distinct from 'submitted' then return 'submit '||coalesce(sub->>'status','null');end if;
+ perform pg_temp.sign_in(13);
+ verify:=public.read_attendance_v2_manual_review_day(oid,(sub->>'receiptId')::uuid);
+ if verify->>'status' is distinct from 'ready' then return 'review '||coalesce(verify->>'status','null');end if;
+ verify:=public.write_attendance_v2_manual_review_day(oid,(sub->>'receiptId')::uuid,(verify->>'sourceRevision')::bigint,
+   (verify->>'viewGrantVersion')::bigint,(verify->>'approveGrantVersion')::bigint,(verify->>'modeVersion')::bigint,
+   (verify->>'policyVersion')::bigint,gen_random_uuid(),'approve');
+ return verify->>'status';
+end $$;
+select pg_temp.secondary(:'second_day'::date+i,case when i=0 and :overlap then 12 else 14 end,
+ case when i=0 and :overlap then 5 else 4 end) from generate_series(0,:'d2'::date-:'second_day'::date-1)i;
+update public.profiles set last_organization_id=pg_temp.k(1) where id in (pg_temp.k(13),pg_temp.k(15));
+insert into private.attendance_v2_combined_payroll
+ select mandate_id,organization_id,:payroll,array[:av,:av2]::bigint[],array[:mv,:mv2]::bigint[],array[:responsible,:second_authority]::bigint[],gen_random_uuid(),
+ gen_random_uuid(),:'d1'::date,:'d2'::date,valid_until,clock_timestamp()
+ from private.attendance_v2_statement_terms where mandate_id=pg_temp.k(170);
+select private.attendance_v2_employer_day(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),
+ :av,:ev,:'second_day'::date+i,:mv,true)->>'workedSeconds'
+ from generate_series(0,:'d2'::date-:'second_day'::date-1)i;

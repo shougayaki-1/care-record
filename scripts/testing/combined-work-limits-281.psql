@@ -1,0 +1,78 @@
+-- #281 Q09. Append to the dedicated two-office fixture with the last two
+-- days of the previous month. Never seed a warning, movement or forecast.
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+values(pg_temp.k(14)::text,pg_temp.k(414)::text,pg_temp.k(14),now(),now()+interval '1 hour');
+insert into public.profiles(id,name,last_organization_id) values(pg_temp.k(15),'Staff',pg_temp.k(1))
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
+insert into private.attendance_v2_self_read_grants(organization_id,actor_id,membership_id,staff_id)
+select pg_temp.k(1),pg_temp.k(15),id,pg_temp.k(35) from public.organization_members where organization_id=pg_temp.k(1) and user_id=pg_temp.k(15);
+insert into private.attendance_v2_work_agreements(agreement_id,organization_id,employer_id,worker_id,binding_version,
+ mode_version,evidence,approved_by,approved_at,active,period_from,period_until,target_seconds,maximum_run)
+select gen_random_uuid(),org,pg_temp.k(5),pg_temp.k(55),wb,mode_pin,gen_random_uuid(),pg_temp.k(12),clock_timestamp(),
+ true,day,day+2,72000,1 from offices where j=1;
+insert into public.staffs(id,organization_id,user_id,name)
+ values(pg_temp.k(470),pg_temp.k(1),pg_temp.k(14),'Synthetic disclosure');
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+  employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select kind,pg_temp.k(id),pg_temp.k(5),pg_temp.k(54),pg_temp.k(org),pg_temp.k(legacy),pg_temp.k(contract),
+  'approved',pg_temp.today()-100,pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183)
+from (values ('employment',471,null::int,null::int,null::int),('assignment',472,1,470,471)) y(kind,id,org,legacy,contract);
+select pg_temp.sign_in(14);
+do $$
+declare r private.attendance_v2_work_agreements; org uuid:=pg_temp.k(1); close_id uuid;
+ totals jsonb; decision uuid;
+begin
+ select * into strict r from private.attendance_v2_work_agreements where organization_id=org;
+ select case_id into strict close_id from private.attendance_v2_month_close_cases where organization_id=org;
+ if private.attendance_v2_measure_work_agreement(r,pg_temp.today())->>'actual' is distinct from '61200'
+   or private.attendance_v2_limit_local_audience(r,pg_temp.k(14),true) is null
+   or private.attendance_v2_limit_audience(r,pg_temp.k(14),false) is not null
+   or public.read_attendance_v2_work_warnings(org) is distinct from '[]'::jsonb
+   then raise exception 'detail grant cannot read the combined warning';end if;
+ perform pg_temp.sign_in(15);
+ if private.attendance_v2_limit_local_audience(r,pg_temp.k(15),true) is null
+   or private.attendance_v2_limit_audience(r,pg_temp.k(15),false) is not null
+   or public.read_attendance_v2_work_warnings(org) is distinct from '[]'::jsonb
+   then raise exception 'self access cannot substitute for combined authority';end if;
+ perform pg_temp.sign_in(14);
+ for i in 0..1 loop
+   insert into private.attendance_v2_multi_office_permits
+     select gen_random_uuid(),close_id,d.version,now()+interval '5 minutes'
+     from private.attendance_v2_multi_office_days d where d.organization_id=org and d.work_date=r.period_from+i
+     returning decision_id into strict decision;
+   if i=0 and public.read_attendance_v2_work_warnings(org) is distinct from '[]'::jsonb then
+     raise exception 'a permit for one day cannot authorize two days';end if;
+ end loop;
+ if exists(select from public.notifications where organization_id=org and event_type='attendance.limit')
+    or private.attendance_v2_limit_audience(r,pg_temp.k(14),false) is not null then
+   raise exception 'no background combined disclosure';end if;
+ totals:=public.read_attendance_v2_work_warnings(org);
+ if totals#>>'{0,actual}' is distinct from '61200' or totals#>>'{0,serious}' is distinct from 'true'
+   or totals->0?'grantPin' or
+   (select count(*) from public.notifications where organization_id=org and event_type='attendance.limit')<>1
+   then raise exception 'expected the authorized 17 hours and one local reminder';end if;
+ -- Previous combined time contributes to average2. Two daily permits
+ -- for this period cannot stand in for the referenced month.
+ r.opening_basis:=gen_random_uuid();r.approved_at:=clock_timestamp();r.general_limits:=true;
+ r.previous_combined:=array[0];
+ if private.attendance_v2_limit_audience(r,pg_temp.k(14),true) is not null then
+   raise exception 'no permit for opening history';end if;
+ select * into strict r from private.attendance_v2_work_agreements where organization_id=org;
+ insert into private.attendance_v2_multi_office_revocations(decision_id) values(decision);
+ if public.read_attendance_v2_work_warnings(org) is distinct from '[]'::jsonb
+   or private.attendance_v2_measure_work_agreement(r,pg_temp.today())->>'actual' is distinct from '61200'
+   then raise exception 'withdrawal must stop display without changing calculations';end if;
+ -- A narrower agreement may still use a signed opening outside the period.
+ -- Check the reference horizon itself, including empty and incomplete history.
+ r.opening_basis:=gen_random_uuid();r.approved_at:=clock_timestamp();r.general_limits:=true;
+ r.previous_combined:=array[0,null,0];
+ if private.attendance_v2_limit_reference_start(r) is distinct from (r.period_from-interval '1 month')::date
+   then raise exception 'incomplete rolling history';end if;
+ r.annual_from:=r.period_from-200;r.annual_cap:=100000;r.year_overtime:=0;
+ if private.attendance_v2_limit_reference_start(r) is distinct from r.annual_from
+   then raise exception 'year to date';end if;
+ r.year_overtime:=null;r.general_limits:=false;
+ if private.attendance_v2_limit_reference_start(r) is distinct from r.period_from
+   then raise exception 'unrelated history';end if;
+end $$;
+select 'checked';

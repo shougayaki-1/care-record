@@ -15,7 +15,7 @@ const summary = {
 it('renders an isolated, review-only view without any regular navigation or action', () => {
   render(<InitialSetupCaseView outcome="ready" summary={summary} />);
   expect(screen.getByRole('main')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: '勤怠V2の初期設定' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '勤怠の初期設定' })).toBeTruthy();
   expect(screen.getByText(/登録担当者とは別の人/)).toBeTruthy();
   expect(screen.getByText(summary.subjectLabel)).toBeTruthy();
   expect(screen.getByText(/2027\/01\/01 0:29:15/).getAttribute('datetime')).toBe(summary.deadlineAt);

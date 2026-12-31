@@ -22,7 +22,7 @@ export function PayrollItemMasterList({tasks}:Readonly<{tasks:readonly PayrollIt
  return <PageLayout><InnerPageHeader title="支給項目マスターの担当案件" titleComponent="h1"/><PageBody maxWidth="md"><Stack spacing={2}>
   <Alert severity="info">{warning}</Alert>
   {tasks.map(v=><SectionCard key={v.caseId}><Stack spacing={2}>{details(v)}<AppButton href={path+'/'+v.caseId}>対象案件を開く</AppButton></Stack></SectionCard>)}
-  <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>
+  <AppButton href="/app/attendance-v2" variant="outlined">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
 export type PayrollItemMasterAction=(form:FormData)=>Promise<PayrollItemMasterReply>;

@@ -41,7 +41,7 @@ export default async function AttendanceV2SettingComparisonPage(
   return (
     <PageLayout>
       <PageBody maxWidth={760}>
-        <PageHeader title="勤怠V2 設定照会" description="比較用の読み取り専用画面です。設定変更、正式計算、給与には反映しません。" />
+        <PageHeader title="勤怠 設定照会" description="比較用の読み取り専用画面です。設定変更、正式計算、給与には反映しません。" />
         <Stack spacing={2}>
           <PageSection>
             <Box component="form" method="get" aria-label="適用日で検索"

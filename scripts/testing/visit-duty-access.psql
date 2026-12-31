@@ -1,0 +1,102 @@
+-- Disposable E2E prerequisites for visit-duty: approved #212 provision,
+-- independent worker bindings and scoped #510 grants. No new attendance,
+-- proposal, reconciliation, claim or confirmation is made by this fixture.
+insert into public.profiles(id,name,last_organization_id) values(pg_temp.k(13),'Reviewer',pg_temp.k(1))
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
+update public.organization_roles set permissions='{"records":{"view":"all","approve":"all"},"management":{"reports":true}}'
+ where organization_id=pg_temp.k(1) and id=pg_temp.k(302);
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select pg_temp.k(i)::text,pg_temp.k(400+i)::text,pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(11,15) i;
+create function pg_temp.sign_in(i int) returns void language sql volatile as $$
+ select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.k(i),'role','authenticated',
+    'session_id',pg_temp.k(400+i)::text)::text,true)
+$$;
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,staff_id,
+  assignment_version,employment_version,scope_basis_id,valid_from,valid_until,active)
+select pg_temp.k(111),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),'worker',pg_temp.k(55),
+  (select version from private.attendance_v2_identity_revisions where kind='assignment' and entity_id=pg_temp.k(85)),
+  (select version from private.attendance_v2_identity_revisions where kind='employment' and entity_id=pg_temp.k(75)),
+  pg_temp.k(184),pg_temp.today()-90,pg_temp.today()+20,true;
+
+create function pg_temp.issue(i int,a int,t int,op text,basis bigint) returns bigint language plpgsql as $$
+declare
+  issuer jsonb; holder jsonb; grant_id bigint; subject uuid; relation_name text;
+  binding bigint:=(select version from private.attendance_v2_privilege_bindings where binding_id=pg_temp.k(case when op is null then 112 else 111 end));
+begin
+  perform pg_temp.sign_in(a);
+  issuer:=private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(a+40),pg_temp.k(a));
+  holder:=private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(t+40),pg_temp.k(t));
+  if op is not null then subject:=pg_temp.k(25); relation_name:=case when t=15 then 'own' else 'other' end; end if;
+  insert into private.attendance_v2_privilege_decisions(decision_id,organization_id,employer_id,action,actor_id,actor_staff_id,
+    actor_person_id,actor_account_version,actor_authority_version,binding_version,target_record_id,target_actor_id,
+    target_staff_id,target_person_id,target_account_version,target_authority_version,subject_person_id,operation,relation,
+    independent_source_id,authorization_date,recorded_at,available_at,expires_at,reason)
+  values(pg_temp.k(i),pg_temp.k(1),pg_temp.k(5),case when op is null then 'initial' else 'issue' end,pg_temp.k(a),pg_temp.k(a+40),
+    pg_temp.k(a+10),(issuer->>'accountVersion')::bigint,(issuer->>'actorAuthorityVersion')::bigint,binding,pg_temp.k(i+10),pg_temp.k(t),
+    pg_temp.k(t+40),pg_temp.k(t+10),(holder->>'accountVersion')::bigint,(holder->>'actorAuthorityVersion')::bigint,subject,op,relation_name,
+    pg_temp.k(i+20),pg_temp.today(),now()-interval '2 minutes',now()-interval '1 minute',now()+interval '5 minutes','Synthetic');
+  insert into private.attendance_v2_privilege_events(record_id,organization_id,employer_id,kind,active,decision_id,holder_actor_id,
+    holder_person_id,holder_staff_id,holder_account_version,holder_authority_version,subject_person_id,operation,relation,binding_version,
+    scope_from,scope_until,valid_from,valid_until,issued_by_person_id,basis_version,mode_version)
+  values(pg_temp.k(i+10),pg_temp.k(1),pg_temp.k(5),case when op is null then 'responsible' else 'grant' end,true,pg_temp.k(i),pg_temp.k(t),
+    pg_temp.k(t+10),pg_temp.k(t+40),(holder->>'accountVersion')::bigint,(holder->>'actorAuthorityVersion')::bigint,
+    subject,op,relation_name,binding,pg_temp.today()-80,pg_temp.today()+8,pg_temp.today(),pg_temp.today()+8,pg_temp.k(a+10),basis,
+    (select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(1))) returning version into grant_id;
+  return grant_id;
+end $$;
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,
+ scope_basis_id,valid_from,valid_until,active)
+values(pg_temp.k(112),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),'office-settings',pg_temp.k(185),pg_temp.today()-90,pg_temp.today()+20,true);
+select pg_temp.issue(120,11,12,null,null) as responsible \gset
+select pg_temp.issue(121,12,15,'attendance-visit-duty-view-own',:responsible) as own_view \gset
+select pg_temp.issue(122,12,15,'attendance-visit-duty-submit-own',:responsible) as own_submit \gset
+select pg_temp.issue(123,12,13,'attendance-visit-duty-confirm',:responsible) as duty_confirm \gset
+select state_version mode_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(1) \gset
+insert into private.attendance_v2_office_source_decisions(
+ decision_id,review_id,organization_id,employer_id,office_id,binding_version,grant_version,mode_version,
+ action_actor_id,office_label,approver_version,approver_actor_id,approver_person_id,approval_basis_id,rule_revision_id,
+ source_selection,effective_from,effective_until,evidence_checked_at,recorded_at,expires_at)
+select pg_temp.k(271),gen_random_uuid(),organization_id,employer_id,office_id,version,:responsible,:mode_version,
+ pg_temp.k(12),'Synthetic',:duty_confirm,pg_temp.k(13),pg_temp.k(23),gen_random_uuid(),gen_random_uuid(),
+ 'care_records',pg_temp.today()-15,pg_temp.today()+1,now(),now(),now()+interval '10 minutes'
+from private.attendance_v2_privilege_bindings where binding_id=pg_temp.k(112);
+insert into private.attendance_v2_office_source_revisions(organization_id,employer_id,office_id,decision_id,
+ source_selection,effective_from,effective_until,recorded_at)
+values(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(271),'care_records',pg_temp.today()-15,pg_temp.today()+1,now());
+insert into private.attendance_v2_worker_binding_cases(case_id,organization_id,employer_id,office_id,mode_version,issuer_version,
+ issuer_actor_id,issuer_person_id,reviewer_actor_id,reviewer_pin,worker_id,worker_person_id,worker_actor_id,worker_account_pin,
+ assignment_version,employment_version,employment_contract_id,action,binding_id,valid_from,valid_until,source_basis_id,fingerprint,
+ reason,recorded_at,expires_at)
+select pg_temp.k(205),organization_id,employer_id,office_id,:mode_version,:responsible,pg_temp.k(12),pg_temp.k(22),pg_temp.k(14),
+ jsonb_build_object('identity',jsonb_build_object('personId',pg_temp.k(24))),staff_id,pg_temp.k(25),pg_temp.k(15),
+ private.attendance_v2_independent_worker_pin(organization_id,employer_id,staff_id,pg_temp.k(15),valid_from,valid_until,clock_timestamp())->'accountPin',
+ assignment_version,employment_version,pg_temp.k(75),'issue',binding_id,valid_from,valid_until,scope_basis_id,private.attendance_v2_month_close_hash(to_jsonb(gen_random_uuid())),
+ 'Synthetic',now()-interval '5 minutes',now()+interval '5 minutes'
+from private.attendance_v2_privilege_bindings where binding_id=pg_temp.k(111);
+insert into private.attendance_v2_worker_binding_case_confirmations values(pg_temp.k(205),pg_temp.k(14),now()-interval '4 minutes');
+insert into private.attendance_v2_worker_binding_case_applications
+ select pg_temp.k(205),version,pg_temp.k(12),now()-interval '3 minutes' from private.attendance_v2_privilege_bindings where binding_id=pg_temp.k(111);
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,worker_id,worker_person_id,
+ target_actor_id,target_staff_id,target_pin,target_assignment_version,office_label,worker_label,target_label,scope_from,
+ scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select d.decision_id,g.organization_id,g.employer_id,pg_temp.k(6),g.mode_version,:responsible,d.actor_id,pg_temp.k(14),
+ jsonb_build_object('identity',jsonb_build_object('personId',pg_temp.k(24))),g.operation,'issue',g.binding_version,pg_temp.k(55),
+ g.subject_person_id,g.holder_actor_id,g.holder_staff_id,private.resolve_attendance_v2_identity_person(g.employer_id,g.holder_staff_id,g.holder_actor_id),
+ (select version from private.attendance_v2_identity_revisions where kind='assignment' and staff_id=g.holder_staff_id),
+ 'Office','Synthetic original','Target',g.scope_from,g.scope_until,g.valid_from,g.valid_until,d.independent_source_id,
+ private.attendance_v2_month_close_hash(to_jsonb(g.version)),d.reason,d.recorded_at,d.expires_at
+from private.attendance_v2_privilege_events g join private.attendance_v2_privilege_decisions d using(decision_id)
+where g.version in (:own_view,:own_submit,:duty_confirm);
+insert into private.attendance_v2_ordinary_approval_confirmations
+ select case_id,reviewer_actor_id,now()-interval '1 minute' from private.attendance_v2_ordinary_approval_cases where organization_id=pg_temp.k(1);
+insert into private.attendance_v2_ordinary_offers(organization_id,employer_id,office_id,issuer_version,issuer_actor_id,reviewer_pin,
+ mode_version,binding_version,operation,action,target_actor_id,target_staff_id,scope_from,scope_until,valid_from,valid_until,evidence_id,
+ independent_basis_id,document_reference,fingerprint,reason,admitted_at,expires_at)
+select organization_id,employer_id,office_id,issuer_version,issuer_actor_id,reviewer_pin,mode_version,binding_version,operation,action,
+ target_actor_id,target_staff_id,scope_from,scope_until,valid_from,valid_until,evidence_id,gen_random_uuid(),evidence_id::text,fingerprint,
+ reason,recorded_at,expires_at from private.attendance_v2_ordinary_approval_cases where organization_id=pg_temp.k(1);
+insert into private.attendance_v2_ordinary_offer_starts
+ select x.offer_id,c.case_id,c.recorded_at from private.attendance_v2_ordinary_offers x join private.attendance_v2_ordinary_approval_cases c
+ using(evidence_id) where c.organization_id=pg_temp.k(1);
+select :'work_day';

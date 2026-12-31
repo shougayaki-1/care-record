@@ -21,7 +21,7 @@ export const Register: Story = {
   },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await expect(view.getByRole('heading', { name: '勤怠V2の本人紐付けを登録' })).toBeVisible();
+    await expect(view.getByRole('heading', { name: '勤怠の本人紐付けを登録' })).toBeVisible();
     await expect(view.getByText(/の前日まで/)).toBeVisible();
     await userEvent.type(view.getByLabelText(/^現在のパスワード/), 'example');
     await userEvent.click(view.getByRole('button', { name: '本人確認して本人紐付けを反映' }));

@@ -9,6 +9,7 @@ vi.mock('../access', () => ({
   purposes: { leave_effect: { title: '全日休暇', labels: [], submit: '申請' } },
 }));
 vi.mock('../LeaveTerms', () => ({ renderLeaveTerms: m.terms }));
+vi.mock('../LeaveRequest', () => ({ renderLeaveRequest: m.terms }));
 vi.mock('../LimitFollowup', () => ({ renderLimitFollowup: vi.fn() }));
 afterEach(cleanup);
 const row = { phase: 'submit', purpose: 'leave_effect', day: '2026-12-31', own: false, pin: 'synthetic' };
@@ -32,4 +33,17 @@ it('条件未収録の承認済み履歴でも取消は妨げない', async () =
   await renderPage();
   expect((screen.getByRole('button', {name: '承認を取り消す'}) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it.each([true, false])('消化済みの再確認は再承認と取消を明示し、根拠の再照合結果 %s を守る', async canApprove => {
+  m.open.mockResolvedValue({ ...row, leaveRequest: true });
+  m.terms.mockResolvedValue({ canApprove, reserved: true, content: <p>元の承認</p> });
+  await renderPage();
+  const renew = screen.getByRole('button', { name: '再承認して反映' }) as HTMLButtonElement;
+  const release = screen.getByRole('button', { name: '元の承認を取り消す' }) as HTMLButtonElement;
+  expect(renew.value).toBe('renew-approval');
+  expect(renew.disabled).toBe(!canApprove);
+  expect(release.value).toBe('cancel-approval');
+  expect(release.disabled).toBe(false);
+  expect(screen.queryByRole('button', { name: '承認しない' })).toBeNull();
 });

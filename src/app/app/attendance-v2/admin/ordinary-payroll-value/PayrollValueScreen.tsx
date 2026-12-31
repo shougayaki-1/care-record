@@ -33,7 +33,7 @@ export function PayrollValueList({tasks}:Readonly<{tasks:readonly PayrollValueCa
         {summary(task)}
         <AppButton href={path+'/'+task.caseId}>根拠の担当案件を開く</AppButton>
       </Stack></PageSection>)}
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

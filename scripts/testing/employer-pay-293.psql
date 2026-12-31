@@ -1,0 +1,83 @@
+-- The last day combines 09-14 and 14-18 or 12-17. All other days in
+-- the pay period have one confirmed hour. No run uses a production tenant.
+update auth.users set encrypted_password='fixture-marker-not-a-password'
+ where id in (pg_temp.k(16),pg_temp.k(17),pg_temp.k(18)) and coalesce(encrypted_password,'')='';
+do $$
+declare
+ c uuid:=current_setting('test.employer_case')::uuid;
+ is_overlap boolean:=current_setting('test.employer_overlap')::boolean;
+ t private.attendance_v2_statement_terms; d private.attendance_v2_multi_office_days;
+ shown jsonb; i int; person int; step text; card jsonb; response jsonb; token text; self_mode bigint; self_grant bigint;
+ n int; overtime int; gross int;
+ period_id_293 uuid; before_pin text; elapsed text; scan_result text;
+begin
+ select * into strict t from private.attendance_v2_statement_terms where mandate_id=pg_temp.k(170);
+ select * into strict d from private.attendance_v2_multi_office_days where organization_id=pg_temp.k(1)
+   and work_date=t.first_period_end-1 and worker_id=pg_temp.k(55);
+ if d.worked_seconds<>(case when is_overlap then 28800 else 32400 end)
+    or (select sum((a#>>'{actual,workedSeconds}')::int) from jsonb_array_elements(d.sources) a)
+      is distinct from (case when is_overlap then 36000 else 32400 end)
+ then raise exception 'Lost office totals or counted overlap twice';end if;
+ n:=(t.first_period_end-t.first_period_start-1)*3600+d.worked_seconds;
+ overtime:=greatest(0,d.worked_seconds-28800);
+ gross:=n/3600*1500+overtime/3600*375;
+ if is_overlap then
+   if public.read_attendance_v2_statement(pg_temp.k(1),c)->'detail' is not null
+     then raise exception 'Unresolved overlap must hold money';end if;
+   insert into private.attendance_v2_combined_allocations
+    values(t.mandate_id,pg_temp.k(1),d.version,gen_random_uuid(),gen_random_uuid(),clock_timestamp());
+ end if;
+ for i in 1..6 loop
+   person:=(array[16,16,17,18,19,20])[i];
+   step:=(array['prepare','review','finalize','release','issue','retrieve'])[i];
+   perform pg_temp.sign_in(person);
+   card:=public.read_attendance_v2_statement(pg_temp.k(1),c);
+   if card->>'stage' is distinct from step or (card#>>'{detail,gross}')::int is distinct from gross
+      or (card#>>'{detail,worked}')::int is distinct from n or (card#>>'{detail,daily}')::int is distinct from overtime
+      or card::text like '%'||pg_temp.k(2)::text||'%' or card::text like '%startSecond%'
+      then raise exception 'Unexpected employer statement %',step;end if;
+   token:=case when card->>'reviewId' is not null then
+     pg_temp.proof_301(person,(card->>'decisionId')::uuid,(card->>'reviewId')::uuid) else '' end;
+   response:=public.apply_attendance_v2_statement(pg_temp.k(1),c,step,card->>'pin',gen_random_uuid(),token);
+   if response->>'status' is distinct from (case when step='retrieve' then 'retrieved' else 'recorded' end)
+     then raise exception 'Failed employer stage %',step;end if;
+ end loop;
+ perform pg_temp.sign_in(15);
+ select state_version into strict self_mode from private.attendance_v2_office_controls where organization_id=pg_temp.k(1);
+ select grant_version into strict self_grant from private.attendance_v2_self_read_grants where organization_id=pg_temp.k(1);
+ shown:=public.read_attendance_v2_own_statement(pg_temp.k(1),self_mode,self_grant,t.first_period_start);
+ if shown is distinct from card->'detail' then raise exception 'Private statement mismatch';end if;
+ -- A fresh, authorized observation must not survive withdrawal as
+ -- "current" simply because no underlying working seconds were edited.
+ perform set_config('request.jwt.claims','{}',true);
+ period_id_293:=private.attendance_v2_register_contract_period(t.mandate_id,t.first_period_start);
+ scan_result:=private.attendance_v2_run_period(period_id_293);
+ if scan_result is null or scan_result not in ('changed','current') then
+    raise exception 'Missing first scan';end if;
+ select o.input_pin,o.actual_pin into strict before_pin,elapsed from private.attendance_v2_period_observations o
+  where o.period_id=period_id_293 and o.status='current' and o.worked_seconds=n order by o.revision desc limit 1;
+ perform pg_temp.sign_in(16);
+ if public.read_attendance_v2_period_progress(pg_temp.k(1),c)->>'status' is distinct from 'current'
+  then raise exception 'Expected a current observation';end if;
+ insert into private.attendance_v2_combined_withdrawals(mandate_id,organization_id) values(t.mandate_id,pg_temp.k(1));
+ if public.read_attendance_v2_period_progress(pg_temp.k(1),c)->>'status' is distinct from 'incomplete'
+  then raise exception 'Stale progress before scheduled check';end if;
+ perform set_config('request.jwt.claims','{}',true);
+ scan_result:=private.attendance_v2_run_period(period_id_293);
+ if scan_result is distinct from 'changed' or not exists(
+     select from private.attendance_v2_period_observations o where o.period_id=period_id_293
+       and o.input_pin<>before_pin and o.actual_pin=elapsed and o.worked_seconds=n and o.status in ('difference','incomplete'))
+   then raise exception 'Expected an authority change without a work revision';end if;
+ perform pg_temp.sign_in(16);
+ if public.read_attendance_v2_period_progress(pg_temp.k(1),c)->>'status' is distinct from 'incomplete'
+  then raise exception 'Stale progress after scheduled check';end if;
+ perform pg_temp.sign_in(15);
+ if public.read_attendance_v2_own_statement(pg_temp.k(1),self_mode,self_grant,t.first_period_start) is not null
+   then raise exception 'Stale authorization';end if;
+ perform pg_temp.sign_in(16);
+ if public.read_attendance_v2_statement(pg_temp.k(1),c)->'detail' is not null
+    or (select count(*) from private.attendance_v2_statements where organization_id=pg_temp.k(1))<>1
+    or (select snapshot->'detail' from private.attendance_v2_statements where organization_id=pg_temp.k(1)) is distinct from shown
+   then raise exception 'Historical result changed';end if;
+end$$;
+select 'checked';

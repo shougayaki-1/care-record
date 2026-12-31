@@ -75,3 +75,63 @@ for (const filename of ['internal_work_idempotency', 'internal_work_idempotency_
     retry.close();
   }
 }
+
+// #282/#283. Reuse the first dedicated #47 organization and its live session.
+// A real #455 receipt holds the organization lock. Confirm contention on that
+// exact lock before AND after the authenticated source writes have committed.
+const org = '47000000-0000-4000-8000-000000000011';
+const staff = '47000000-0000-4000-8000-000000000021';
+const client = '47000000-0000-4000-8000-000000000081';
+query(`INSERT INTO public.clients(id,organization_id,name) VALUES ('${client}','${org}','Synthetic #282');
+  INSERT INTO private.attendance_v2_office_controls(organization_id,mode) VALUES ('${org}','formal');`);
+const source = session('ci-282-receipt');
+const waiter = session('ci-282-waiter');
+const waiting = () => query(`SELECT count(*) FROM pg_stat_activity w CROSS JOIN pg_stat_activity s
+  WHERE s.application_name='ci-282-receipt' AND w.application_name='ci-282-waiter'
+    AND w.wait_event_type='Lock' AND s.pid=ANY(pg_blocking_pids(w.pid));`) === '1';
+let pending;
+try {
+  await source.execute(`BEGIN; SELECT private.attendance_v2_capture_actual_change('manual-revision',
+    gen_random_uuid()::text,'${org}',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'2026-10-05',state_version)
+    FROM private.attendance_v2_office_controls WHERE organization_id='${org}' AND mode='formal';`);
+  pending = waiter.execute(`SELECT private.attendance_v2_dependency_lock('${org}');`);
+  pending.catch(() => {});
+  const deadline = Date.now() + 5_000;
+  while (!waiting()) {
+    if (Date.now() > deadline) throw new Error('Same-organization dependency did not wait on the receipt');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  const save = `SELECT
+    public.save_report_versioned(
+      p_organization_id=>'${org}',p_report_id=>NULL,p_client_id=>'${client}',p_shift_id=>NULL,p_segment_id=>NULL,
+      p_start_at=>'2026-10-05 09:00+09',p_end_at=>'2026-10-05 10:00+09',p_status=>'pending',
+      p_values=>'{"service_time":1}',p_expected_version=>0,p_idempotency_key=>'47000000-0000-4000-8000-000000000082',
+      p_session_id=>'issue47-session-1',p_actual_staffs=>'[{"staff_id":"${staff}"}]') AS visit,
+    public.save_internal_work_idempotent('${org}','${staff}','47000000-0000-4000-8000-000000000083',
+      'Meeting','meeting','2026-10-05 11:00+09','2026-10-05 12:00+09',1,'') AS meeting`;
+  const result = query(`BEGIN; SET LOCAL lock_timeout='1s'; SET LOCAL ROLE authenticated;
+    SELECT set_config('request.jwt.claims',
+      '{"sub":"47000000-0000-4000-8000-000000000001","role":"authenticated","session_id":"issue47-session-1"}',true);
+    CREATE TEMP TABLE first_save AS ${save};
+    CREATE TEMP TABLE replay AS ${save};
+    COMMIT;
+    SELECT count(*) FROM first_save a CROSS JOIN replay b
+      JOIN public.reports r ON r.id=(b.visit->>'recordId')::uuid
+      JOIN public.record_versions v ON v.resource_id=r.id AND v.id=r.current_revision_id
+      JOIN public.internal_work_records i ON i.id=(b.meeting->>'id')::uuid
+      WHERE r.client_id='${client}' AND r.status='pending' AND v.id=(a.visit->>'revisionId')::uuid
+        AND (i.organization_id,i.staff_id,i.work_hours)=('${org}','${staff}',1)
+        AND (a.visit->>'recordId',a.meeting->>'id')=(b.visit->>'recordId',b.meeting->>'id')
+        AND (a.visit->>'replayed',a.meeting->>'replayed',b.visit->>'replayed',b.meeting->>'replayed')=('false','false','true','true')
+        AND (SELECT count(*) FROM public.audit_events WHERE organization_id='${org}' AND action_type='report.create' AND resource_id=r.id::text)=1
+        AND (SELECT count(*) FROM public.audit_events WHERE organization_id='${org}' AND action_type='internal_work.create' AND resource_id=i.id::text)=1;`);
+  assert.equal(result.split(/\r?\n/).at(-1), '1', 'source versions, replay or audit mismatch');
+  assert.ok(waiting(), 'receipt was released before source verification');
+  await source.execute('ROLLBACK;');
+  await pending;
+  console.log('PASS #282: versioned visit and internal work committed and replayed during #455 contention');
+} finally {
+  source.close();
+  await pending?.catch(() => {});
+  waiter.close();
+}

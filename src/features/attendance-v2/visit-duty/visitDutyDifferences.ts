@@ -1,4 +1,4 @@
-import { contiguousDuty, type VisitDutyDeclaration, type VisitDutyInterval, type VisitDutySpan } from './visitDutyContract';
+import { contiguousDuty, internalQuantityMatches,maxVisitDutyIntervals, type VisitDutyDeclaration, type VisitDutyInterval, type VisitDutySpan } from './visitDutyContract';
 import type { VisitDutyVisibleRecord, VisitDutyVisibleSource } from './visitDutyWeb';
 
 /** Subtract sorted, possibly overlapping half-open spans. The caller chooses
@@ -51,4 +51,19 @@ export function visitDutyConflictDetails(
   const outsideWork = visits.flatMap(visit => uncoveredVisitDutySpans(visit, work));
   const outsideVisits = service.flatMap(row => uncoveredVisitDutySpans(row, visits));
   return outsideWork.length || outsideVisits.length ? { outsideWork, outsideVisits } : null;
+}
+
+// Preserve both original observations for review. Only the editable draft
+// removes overlap. A gap stays empty and a discrepancy requires a breakdown.
+export function initialDutyFromRecords(source: VisitDutyVisibleSource): VisitDutyInterval[] {
+  if (source.status !== 'observed' || !source.internal?.length ||
+      source.internal.some(r => !internalQuantityMatches(r.endSecond-r.startSecond,r.declaredSeconds))) return [];
+  const visits = union(source.intervals);
+  const internal = union([...source.internal].sort((a, b) => a.startSecond - b.startSecond));
+  const draft: VisitDutyInterval[] = [
+    ...visits.map(span => ({ ...span, kind: 'work' as const, category: 'service' as const })),
+    ...internal.flatMap(span => uncoveredVisitDutySpans(span, visits))
+      .map(span => ({ ...span, kind: 'work' as const, category: 'internal' as const })),
+  ].sort((a, b) => a.startSecond - b.startSecond);
+  return draft.length <= maxVisitDutyIntervals ? draft : [];
 }

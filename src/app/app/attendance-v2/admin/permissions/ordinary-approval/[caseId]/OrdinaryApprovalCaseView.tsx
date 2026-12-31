@@ -79,7 +79,7 @@ export function OrdinaryApprovalCaseView({ initialOutcome, view, action }: Reado
   const verb = view?.operation === 'ordinary-one-stage' ? '登録'
     : view?.action === 'revoke-grant' ? '失効' : '付与';
   return <PageLayout>
-    <InnerPageHeader title="勤怠V2の審査権限・承認設定" titleComponent="h1" />
+    <InnerPageHeader title="勤怠の審査権限・承認設定" titleComponent="h1" />
     <PageBody maxWidth="sm">
       {result === 'confirmed' || result === 'applied' ? <Alert severity="success" role="status">{confirmed[result]}</Alert>
         : result !== 'ready' || !view ? <Alert severity="warning" role="alert">{blocked[result === 'ready' ? 'held' : result]}</Alert>

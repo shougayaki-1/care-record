@@ -46,7 +46,7 @@ export function OfficePrivilegeDecisionPanel({ review, outcome, actions }: Reado
   const isDelegation = review?.action === 'delegate' || review?.action === 'revoke-delegation';
   return (
     <PageLayout>
-      <InnerPageHeader title="勤怠V2の専用権限設定" titleComponent="h1" />
+      <InnerPageHeader title="勤怠の専用権限設定" titleComponent="h1" />
       <PageBody maxWidth="sm">
         {outcome === 'applied' ? (
           <Alert severity="success" role="status">確認した設定を反映しました。個人の勤怠・給与の閲覧、試算、正式出力は変更していません。</Alert>

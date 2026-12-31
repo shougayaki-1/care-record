@@ -47,7 +47,7 @@ export function IdentityOnboardingCaseList({ cases }: Readonly<{
   cases: readonly Readonly<{ candidate: IdentityOnboardingCaseListView; startAction?: StartAction }>[];
 }>) {
   return <PageLayout component="main" sx={{ minHeight: '100dvh', height: 'auto' }}>
-    <InnerPageHeader title="勤怠V2の本人・雇用関係 初期設定" titleComponent="h1" />
+    <InnerPageHeader title="勤怠の本人・雇用関係 初期設定" titleComponent="h1" />
     <PageBody maxWidth="sm">
       <Stack spacing={2}>
         <Typography color="text.secondary">手元の承認済みの確認票と、ここに表示されるコードを照合してください。この画面で新たな本人確認の根拠を入力することはできません。</Typography>
@@ -65,7 +65,7 @@ export function IdentityOnboardingCaseList({ cases }: Readonly<{
 
 function DetailLayout({ view, action }: Readonly<{ view: IdentityOnboardingDetailView; action: React.ReactNode }>) {
   return <PageLayout component="main" sx={{ minHeight: '100dvh', height: 'auto' }}>
-    <InnerPageHeader title="勤怠V2の本人・雇用関係 初期設定" titleComponent="h1" />
+    <InnerPageHeader title="勤怠の本人・雇用関係 初期設定" titleComponent="h1" />
     <PageBody maxWidth="sm">
       <Stack spacing={2}>
         <SectionCard>

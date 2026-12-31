@@ -61,7 +61,7 @@ export default async function AttendanceResealQueue({ searchParams }: Readonly<{
           {queue?.nextCaseId && <AppButton href={href + '&after=' + encodeURIComponent(queue.nextCaseId)} variant="outlined">続きの担当案件を確認</AppButton>}
         </Stack>
       </RevisionQueue>
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

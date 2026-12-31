@@ -1,0 +1,27 @@
+-- Dedicated synthetic payroll and independently selected source / master.
+-- No fabricated attendance, closing results, queue state or issuance.
+insert into private.attendance_v2_payroll_source_offers values(pg_temp.k(160),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),
+ pg_temp.k(55),:pb,:payroll,:'payroll_contract',:mv,:'start_day',:'end_day','internal',pg_temp.k(161),
+ private.attendance_v2_month_close_hash(to_jsonb(pg_temp.k(162))),pg_temp.k(163),null,null,:propose,:confirm,
+ pg_temp.k(13),pg_temp.k(14),pg_temp.k(23),pg_temp.k(24),default,default,now()-interval '2 minutes',now()+interval '15 minutes');
+insert into private.attendance_v2_payroll_source_evidence_keys values(pg_temp.k(161),pg_temp.k(160),'source'),(pg_temp.k(163),pg_temp.k(160),'independent');
+insert into private.attendance_v2_payroll_source_proposals values(pg_temp.k(160),pg_temp.k(13),pg_temp.k(23),:propose,now()-interval '1 minute');
+insert into private.attendance_v2_payroll_source_selections values(pg_temp.k(160),null,pg_temp.k(14),pg_temp.k(24),:confirm,now());
+insert into private.attendance_v2_payroll_item_master_offers values(pg_temp.k(164),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),
+ pg_temp.k(55),:pb,:payroll,:'payroll_contract',:mv,:'start_day',:'end_day',
+ jsonb_build_array(jsonb_build_object('itemId',pg_temp.k(165),'kind','base-pay','basisRef',gen_random_uuid(),'label','基本時給',
+ 'sourceRef',gen_random_uuid(),'economicKey',gen_random_uuid(),'basisTreatment','include','creditRef',null,'creditTreatment','none',
+ 'rateRuleRef',(select source_id from private.attendance_v2_ordinary_payroll_rates where payroll_version=:payroll),'stackingMode','not-applicable','stackingGroup',null,'stackingOrder',null,'valuationUnit','hour')),
+ '{"amountBasisId":null,"amountMode":"none","amountRuleRef":null,"stage":"final-total","timeMode":"none"}',
+ pg_temp.k(166),private.attendance_v2_month_close_hash(to_jsonb(pg_temp.k(167))),pg_temp.k(168),pg_temp.k(169),null,
+ :propose,:confirm,pg_temp.k(13),pg_temp.k(14),pg_temp.k(23),pg_temp.k(24),default,default,now()-interval '2 minutes',now()+interval '15 minutes');
+insert into private.attendance_v2_payroll_item_master_evidence_keys values(pg_temp.k(166),pg_temp.k(164),'source'),
+ (pg_temp.k(168),pg_temp.k(164),'independent'),(pg_temp.k(169),pg_temp.k(164),'policy');
+insert into private.attendance_v2_payroll_item_master_proposals values(pg_temp.k(164),pg_temp.k(13),pg_temp.k(23),:propose,now()-interval '1 minute');
+insert into private.attendance_v2_payroll_item_master_selections values(pg_temp.k(164),null,pg_temp.k(14),pg_temp.k(24),:confirm,now());
+select set_config('request.jwt.claims','{}',true);
+insert into private.attendance_v2_statement_terms(mandate_id,organization_id,source_id,master_id,first_period_start,first_period_end,
+ setup_id,actors,policy_source,independent_basis,fingerprint,calculation,leave_policy,valid_until)
+ values(pg_temp.k(170),pg_temp.k(1),pg_temp.k(160),pg_temp.k(164),:'start_day',:'end_day',:'setup',
+ array(select pg_temp.k(i) from generate_series(16,20) i),gen_random_uuid(),gen_random_uuid(),
+ private.attendance_v2_month_close_hash(to_jsonb(pg_temp.k(171))),'ordinary','hold',now()+interval '1 hour');

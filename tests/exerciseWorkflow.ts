@@ -79,7 +79,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
         await page.goto(result + '/evidence');
         await expect(page.locator('#visit')).toHaveCount(0);
         await page.goto(home);
-        await expect(page.getByRole('heading', { name: '勤怠V2', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: '勤怠・給与', exact: true })).toBeVisible();
         await expect(page.locator('a[href="' + result + '"]')).toHaveCount(0);
       }
       return;
