@@ -101,6 +101,44 @@ begin
    exception when check_violation then
      if sqlerrm<>'attendance_v2_agreement_excess' then raise;end if;
    end;
+   -- Construct the predecessor from the older mode in this disposable
+   -- fixture. A previously attested annual breach must not block a zero
+   -- work cancellation after resuming under the current mode.
+   declare
+     old_p private.attendance_v2_schedule_proposals;
+     old_v private.attendance_v2_schedule_versions;
+     older uuid:=gen_random_uuid(); cancelled uuid:=gen_random_uuid(); native jsonb;
+   begin
+     select p.* into strict old_p from private.attendance_v2_schedule_proposals p
+       join private.attendance_v2_schedule_versions v using(proposal_id)
+       where p.organization_id=org and p.work_date=pg_temp.today() order by v.version desc limit 1;
+     select * into strict old_v from private.attendance_v2_schedule_versions where proposal_id=old_p.proposal_id;
+     insert into private.attendance_v2_schedule_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,worker_person_id,
+       work_date,binding_version,office_binding_version,mode_version,proposer_grant_version,proposer_actor_id,proposer_person_id,
+       previous_proposal_id,source_snapshot,source_pin,proposed_at,expires_at)
+     values(older,old_p.organization_id,old_p.employer_id,old_p.office_id,old_p.worker_id,old_p.worker_person_id,
+       old_p.work_date,old_p.binding_version,old_p.office_binding_version,old_p.mode_version-1,old_p.proposer_grant_version,
+       old_p.proposer_actor_id,old_p.proposer_person_id,old_p.proposal_id,old_p.source_snapshot,old_p.source_pin,now(),now()+interval '5 minutes');
+     insert into private.attendance_v2_schedule_versions(proposal_id,reviewer_grant_version,reviewer_actor_id,reviewer_person_id,confirmed_at)
+       values(older,old_v.reviewer_grant_version,old_v.reviewer_actor_id,old_v.reviewer_person_id,now());
+     r.version:=nextval('private.attendance_v2_gate_version');r.evidence:=gen_random_uuid();r.approved_at:=clock_timestamp();
+     r.annual_from:=r.period_from-7;r.annual_cap:=3600;r.year_overtime:=7200;
+     insert into private.attendance_v2_work_agreements select (r).*;
+     update public.shifts set status='cancelled' where id=pg_temp.k(311);
+     native:=private.attendance_v2_schedule_source_canonical(org,pg_temp.k(35),pg_temp.today(),false);
+     if native->>'kind' is distinct from 'cancelled' then raise exception 'native cancellation not found';end if;
+     insert into private.attendance_v2_schedule_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,worker_person_id,
+       work_date,binding_version,office_binding_version,mode_version,proposer_grant_version,proposer_actor_id,proposer_person_id,
+       previous_proposal_id,source_snapshot,source_pin,proposed_at,expires_at)
+     values(cancelled,old_p.organization_id,old_p.employer_id,old_p.office_id,old_p.worker_id,old_p.worker_person_id,
+       old_p.work_date,old_p.binding_version,old_p.office_binding_version,old_p.mode_version,old_p.proposer_grant_version,
+       old_p.proposer_actor_id,old_p.proposer_person_id,older,native,private.attendance_v2_schedule_digest(native),now(),now()+interval '5 minutes');
+     insert into private.attendance_v2_schedule_versions(proposal_id,reviewer_grant_version,reviewer_actor_id,reviewer_person_id,confirmed_at)
+       values(cancelled,old_v.reviewer_grant_version,old_v.reviewer_actor_id,old_v.reviewer_person_id,now());
+     if private.attendance_v2_measure_work_agreement(r,pg_temp.today())#>>'{checks,annual}' is distinct from 'true'
+       or private.attendance_v2_measure_work_agreement(r,pg_temp.today(),pg_temp.today())#>>'{checks,annual}' is not null
+       then raise exception 'cancellation did not exercise old-mode comparison';end if;
+   end;
    raise exception 'incremental correction verified';
  exception when raise_exception then
    if sqlerrm<>'incremental correction verified' then raise;end if;

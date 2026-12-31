@@ -407,3 +407,35 @@ begin
    'risk',issues,'serious',control or actual_over or cardinality(issues)>0,
    'hold',control and r.hold_excess,'incomplete',held or not complete or checked='{}');
 end $$;
+
+create or replace function private.attendance_v2_check_agreed_schedule()
+returns trigger language plpgsql volatile security invoker set search_path='' as $$
+declare p private.attendance_v2_schedule_proposals;r private.attendance_v2_work_agreements;
+ today date:=(clock_timestamp() at time zone 'Asia/Tokyo')::date;after_plan jsonb;without_plan jsonb;
+begin
+ select * into strict p from private.attendance_v2_schedule_proposals where proposal_id=new.proposal_id;
+ if p.work_date<today or p.source_snapshot->>'kind'='no-schedule' then return new;end if;
+ -- The signed native cancellation has no published interval. It cannot
+ -- contribute work, even if the predecessor belongs to a stopped mode.
+ if p.source_snapshot->>'kind'='cancelled' and
+    private.attendance_v2_schedule_projection(p.source_snapshot)->'intervals'='[]'::jsonb
+ then return new;end if;
+ for r in select * from private.attendance_v2_work_agreements a where
+   (a.organization_id,a.employer_id,a.worker_id,a.binding_version,a.mode_version)
+    =(p.organization_id,p.employer_id,p.worker_id,p.binding_version,p.mode_version)
+    and a.hold_excess and a.active and p.work_date>=a.period_from and p.work_date<a.period_until loop
+   after_plan:=private.attendance_v2_measure_work_agreement(r,today);
+   if after_plan->>'hold'='true' then
+     without_plan:=private.attendance_v2_measure_work_agreement(r,today,p.work_date);
+     if exists(select from jsonb_each(after_plan->'checks') x where x.value='true'
+         and without_plan->'checks'->x.key is distinct from 'true'::jsonb)
+       or (after_plan->>'overtime')::int>(without_plan->>'overtime')::int and exists(
+           select from jsonb_each(after_plan->'checks') x where x.value='true' and x.key in ('annual','monthly','frequency','procedure'))
+       or (after_plan->>'holiday')::int+(after_plan->>'overtime')::int>
+           (without_plan->>'holiday')::int+(without_plan->>'overtime')::int and exists(
+           select from jsonb_each(after_plan->'checks') x where x.value='true' and (x.key='combined' or x.key like 'average%'))
+       then raise check_violation using message='attendance_v2_agreement_excess';end if;
+   end if;
+ end loop;
+ return new;
+end $$;
