@@ -70,7 +70,7 @@ insert into private.attendance_v2_worker_binding_cases(case_id,organization_id,e
 select pg_temp.k(205),organization_id,employer_id,office_id,:mode_version,:responsible,pg_temp.k(12),pg_temp.k(22),pg_temp.k(14),
  jsonb_build_object('identity',jsonb_build_object('personId',pg_temp.k(24))),staff_id,pg_temp.k(25),pg_temp.k(15),
  private.attendance_v2_independent_worker_pin(organization_id,employer_id,staff_id,pg_temp.k(15),valid_from,valid_until,clock_timestamp())->'accountPin',
- assignment_version,employment_version,pg_temp.k(75),'issue',binding_id,valid_from,valid_until,scope_basis_id,repeat('a',64),
+ assignment_version,employment_version,pg_temp.k(75),'issue',binding_id,valid_from,valid_until,scope_basis_id,private.attendance_v2_month_close_hash(to_jsonb(gen_random_uuid())),
  'Synthetic',now()-interval '5 minutes',now()+interval '5 minutes'
 from private.attendance_v2_privilege_bindings where binding_id=pg_temp.k(111);
 insert into private.attendance_v2_worker_binding_case_confirmations values(pg_temp.k(205),pg_temp.k(14),now()-interval '4 minutes');

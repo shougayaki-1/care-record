@@ -4696,6 +4696,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      read_attendance_v2_period_progress: {
+        Args: { p_case: string; p_org: string }
+        Returns: Json
+      }
       read_attendance_v2_privilege_bootstrap: {
         Args: { p_case_id: string; p_org_id: string }
         Returns: Json
@@ -4851,7 +4855,10 @@ export type Database = {
         Args: { p_day: string; p_org: string }
         Returns: Json
       }
-      read_attendance_v2_work_warnings: { Args: { p_org: string }; Returns: Json }
+      read_attendance_v2_work_warnings: {
+        Args: { p_org: string }
+        Returns: Json
+      }
       read_attendance_v2_worker_binding_case: {
         Args: { p_case_id: string; p_organization_id: string }
         Returns: Json

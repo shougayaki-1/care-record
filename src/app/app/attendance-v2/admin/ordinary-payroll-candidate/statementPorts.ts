@@ -1,4 +1,5 @@
 import 'server-only';
+import { periodProgress } from '@/features/attendance-v2/ordinary-payroll-candidate/periodProgress';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { sanitizeDbError } from '@/utils/errors';
 import { issueAttendanceV2PrivilegeDecisionReauth } from '@/utils/supabase/reauth';
@@ -33,11 +34,16 @@ export const statements = statementHandler({
   })),
 });
 
-export async function statementEntry(caseId: string) {
+export async function statementEntry(caseId: string, withProgress = false) {
   try {
     const actor = await verificationWorkspace(access);
     if (!actor) return null;
     const shown = await run(db => db.rpc('probe_attendance_v2_statement', { p_org: actor.organizationId, p_case: caseId }));
-    return shown === true && (await verificationWorkspace(access))?.key === actor.key && statementsEnabled() ? actor.key : null;
+    if (shown !== true) return null;
+    const progress = withProgress ? await run(db => db.rpc('read_attendance_v2_period_progress', {
+      p_org: actor.organizationId, p_case: caseId,
+    })).catch(() => null) : null;
+    return (await verificationWorkspace(access))?.key === actor.key && statementsEnabled()
+      ? { workspace: actor.key, progress: periodProgress(progress, Date.now()) } : null;
   } catch { return null; }
 }

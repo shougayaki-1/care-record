@@ -151,7 +151,7 @@ end$$;
 create function private.attendance_v2_visit_comparisons(p_org uuid,p_day date,p_grant bigint,p_write boolean)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare
- a jsonb;source jsonb;label text;v jsonb;refs jsonb;cards jsonb:='[]';legacy uuid;state text;work int;extra int;
+ a jsonb;source jsonb;label text;v jsonb;refs jsonb;cards jsonb:='[]'::jsonb;legacy uuid;state text;work int;extra int;
  d private.attendance_v2_visit_duty_declarations%rowtype;c private.attendance_v2_visit_claims%rowtype;
  e private.attendance_v2_visit_extensions%rowtype;review uuid;midnight bigint;services int4multirange;duties int4multirange;
 begin
@@ -207,7 +207,7 @@ end$$;
 create function public.attendance_v2_visit_reconciliation(p_org uuid,p_day date,p_action text,p_input jsonb)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
- g bigint;item jsonb;cards jsonb:='[]';v jsonb;request uuid;r public.reports%rowtype;new_id uuid;
+ g bigint;item jsonb;cards jsonb:='[]'::jsonb;v jsonb;request uuid;r public.reports%rowtype;new_id uuid;
  billed int;burden int;reason text;last_id uuid;last_version bigint;
 begin
  if auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
@@ -279,7 +279,7 @@ create function public.attendance_v2_visit_correction(p_org uuid,p_day date,p_ac
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
  a jsonb;s jsonb;d private.attendance_v2_visit_duty_declarations%rowtype;item record;r public.reports%rowtype;
- cards jsonb:='[]';pin text;request uuid;staffs jsonb;content jsonb;res jsonb;midnight timestamptz;
+ cards jsonb:='[]'::jsonb;pin text;request uuid;staffs jsonb;content jsonb;res jsonb;midnight timestamptz;
 begin
  if p_action is null or p_action not in ('list','submit') then return null;end if;
  a:=private.attendance_v2_visit_duty_own(p_org,p_day,'attendance-visit-duty-view-own',p_action='submit');

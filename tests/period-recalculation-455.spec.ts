@@ -4,6 +4,7 @@ import { generateUser, setupNewOrg } from './helpers';
 import { fixture } from './ownPublication';
 import { acceptedTerms, payrollSettings } from './payrollPeriod';
 
+test.use({ timezoneId: 'Asia/Tokyo' });
 test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠試験のみ');
 test('給与期の初回生成、失敗回復、通常の内勤保存から日次照合で差分だけを再計算', async ({ page }) => {
   test.slow();
@@ -15,6 +16,8 @@ test('給与期の初回生成、失敗回復、通常の内勤保存から日�
   await page.goto('/app/internal-work');
   await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
   const entry = page.getByRole('dialog', { name: '内勤を記録', exact: true });
+  await entry.getByRole('combobox', { name: /担当スタッフ/ }).click();
+  await page.getByRole('option', { name: 'Synthetic original', exact: true }).click();
   await entry.getByLabel('件名').fill('給与期間の社内研修');
   await entry.getByLabel('開始日時').fill(day + 'T10:00');
   await entry.getByLabel('終了日時').fill(day + 'T11:00');

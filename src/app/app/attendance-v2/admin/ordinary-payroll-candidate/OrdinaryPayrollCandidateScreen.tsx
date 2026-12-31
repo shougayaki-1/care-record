@@ -189,8 +189,8 @@ function Calculated({view}:Readonly<{view:Candidate}>){
   </Stack></PageSection>
  </>;
 }
-export function OrdinaryPayrollCandidateScreen({view,statementHref,allocationValuesHref,multirateHref,verification,externalVerification,reference,verificationReturn,directoryReturn}:Readonly<{
- view:OrdinaryPayrollCandidateView;statementHref?:string;allocationValuesHref?:string;multirateHref?:string;verification?:React.ReactNode;externalVerification?:React.ReactNode;reference?:string;
+export function OrdinaryPayrollCandidateScreen({view,statementHref,periodProgress,allocationValuesHref,multirateHref,verification,externalVerification,reference,verificationReturn,directoryReturn}:Readonly<{
+ view:OrdinaryPayrollCandidateView;statementHref?:string;periodProgress?:string;allocationValuesHref?:string;multirateHref?:string;verification?:React.ReactNode;externalVerification?:React.ReactNode;reference?:string;
  verificationReturn?:string;directoryReturn?:string;
 }>){
  // Check only the supplied gross. An individual line may be fractional
@@ -205,6 +205,7 @@ export function OrdinaryPayrollCandidateScreen({view,statementHref,allocationVal
    : '単一時給と確認済みの契約・支給項目・実働の根拠を用いた読み取り専用候補です。'}/>
   <Stack spacing={2}><Period from={view.periodStart} until={view.periodEndExclusive}/>
    {reference&&<Typography variant="body2">対象の照合番号 {reference}</Typography>}
+   {statementHref && periodProgress && <Typography role="status" variant="body2">{periodProgress}</Typography>}
    {statementHref&&<AppButton href={statementHref}>給与明細の作成・確認と公開</AppButton>}
    {view.status==='held'?<PageSection component="section"><Stack spacing={1}>
     <Typography component="h2" variant="h6">{statementHref?'単一時給の候補は保留中です':'支給額算定を保留しています'}</Typography>

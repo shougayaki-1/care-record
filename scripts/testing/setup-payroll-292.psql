@@ -37,7 +37,7 @@ insert into private.attendance_v2_identity_onboarding_sources(source_id,source_v
   checked_attestation_id,checked_attestation_version,independent_review_basis_id,checked_at,expires_at,recorded_by_role)
 select pg_temp.k(410),10001+:mv,pg_temp.k(1),'FIXTURE-208',pg_temp.k(401),pg_temp.k(403),operator.attestation_id,operator.version,
   jsonb_build_object('employerSignerActorId',pg_temp.k(13),'employerSignerHumanIdentityId',pg_temp.k(23)),
-  pg_temp.k(23),'employer-reviewed-identity-and-employment',pg_temp.k(411),repeat('a',64),pg_temp.k(402),pg_temp.k(404),
+  pg_temp.k(23),'employer-reviewed-identity-and-employment',pg_temp.k(411),private.attendance_v2_month_close_hash(to_jsonb(gen_random_uuid())),pg_temp.k(402),pg_temp.k(404),
   reviewer.attestation_id,reviewer.version,pg_temp.k(414),pg_catalog.clock_timestamp(),now()+interval '1 hour',session_user
   from private.attendance_v2_onboarding_operator_attestations reviewer
   cross join private.attendance_v2_onboarding_operator_attestations operator
