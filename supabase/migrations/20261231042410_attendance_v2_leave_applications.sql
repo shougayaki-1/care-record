@@ -383,7 +383,7 @@ create function public.attendance_v2_own_leave(
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare staff uuid; b private.attendance_v2_privilege_bindings; e private.attendance_v2_leave_entitlements;
  c private.attendance_v2_workflow_cases; a private.attendance_v2_leave_applications; grant_pair jsonb;
- facts jsonb; task jsonb; result jsonb; choices jsonb:='[]'; history jsonb:='[]';
+ facts jsonb; task jsonb; result jsonb; choices jsonb:='[]'::jsonb; history jsonb:='[]'::jsonb;
 begin
  if p_day is null or p_day not between date '1000-01-01' and date '9999-12-30'
    or auth.uid() is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
