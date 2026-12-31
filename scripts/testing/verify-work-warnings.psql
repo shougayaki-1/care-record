@@ -1,0 +1,127 @@
+select pg_temp.sign_in(15);
+select public.read_attendance_v2_work_warnings(pg_temp.k(1));
+select public.submit_attendance_v2_manual_initial_day(pg_temp.k(1),pg_temp.today()-1,:mv,:first_submit,:wb,
+ revision,revision,gen_random_uuid(),jsonb_build_array(jsonb_build_object('kind','work',
+ 'startSecond',first_second,'endSecond',first_second+25200)),true)
+ from private.attendance_v2_office_source_revisions x cross join lateral
+ (select extract(epoch from (pg_temp.today()-1+time '09:00') at time zone 'Asia/Tokyo')::bigint first_second) t
+ where x.organization_id=pg_temp.k(1);
+select pg_temp.sign_in(13);
+select public.list_attendance_v2_manual_review_queue(pg_temp.k(1),pg_temp.today()-1);
+select public.write_attendance_v2_manual_review_day(pg_temp.k(1),s.receipt_id,s.revision,:detail,:review,:mv,p.version,
+ gen_random_uuid(),'approve')
+ from private.attendance_v2_manual_initial_submissions s join private.attendance_v2_ordinary_approval_policies p using(organization_id)
+ where s.worker_id=pg_temp.k(55);
+select public.read_attendance_v2_work_warnings(pg_temp.k(1));
+select pg_temp.sign_in(15);
+select public.read_attendance_v2_work_warnings(pg_temp.k(1));
+do $$
+declare r private.attendance_v2_work_agreements;w jsonb;org uuid:=pg_temp.k(1);
+begin
+ select * into strict r from private.attendance_v2_work_agreements where organization_id=org;
+ w:=public.read_attendance_v2_work_warnings(org)->0;
+ if (w->>'actual',w->>'plan',w->>'reached',w->>'worker',w#>>'{checks,monthly}',w#>>'{checks,average2}')
+    is distinct from ('25200','7200','90',null,'false',null) then raise exception 'unexpected own forecast %',w;end if;
+ if public.read_attendance_v2_work_warnings(pg_temp.k(2)) is not null then raise exception 'workspace mismatch';end if;
+ perform pg_temp.sign_in(13);
+ if public.read_attendance_v2_work_warnings(org)#>>'{0,worker}' is distinct from 'Synthetic original' then raise exception 'reviewer';end if;
+ if exists(select from public.notifications where organization_id=org and event_type='attendance.limit') then raise exception 'ordinary target must stay in list';end if;
+ r.first_percent:=81;r.second_percent:=95;
+ if private.attendance_v2_measure_work_agreement(r,pg_temp.today())->>'reached' is distinct from '81' then raise exception 'adjustable';end if;
+ r.annual_from:=r.period_from-20;r.annual_cap:=150000;r.year_overtime:=145000;r.overtime_cap:=3600;
+ r.special_cap:=14400;r.special_count_limit:=2;r.year_special_count:=2;
+ w:=private.attendance_v2_agreement_checks(r,5400,7200,true);
+ if (w->>'annual',w->>'monthly',w->>'procedure',w->>'frequency') is distinct from ('true','false','true','true')
+   then raise exception 'annual and special';end if;
+ r.previous_combined:=array[288000,288000,288000,288000,288000];
+ if private.attendance_v2_agreement_checks(r,288000,72000,true)->>'combined' is distinct from 'true' then raise exception 'R08';end if;
+ for i in 2..6 loop
+   if private.attendance_v2_agreement_checks(r,288000,0,true)->>('average'||i) is distinct from 'false'
+     or private.attendance_v2_agreement_checks(r,288001,0,true)->>('average'||i) is distinct from 'true'
+     or private.attendance_v2_agreement_checks(r,288001,0,false)->>('average'||i) is not null
+     then raise exception 'R08 average %',i;end if;
+ end loop;
+end $$;
+-- Only fixture source inputs change. The live version must be held until a
+-- replacement shift is confirmed. An explicit agreement cap stops an
+-- excessive new forecast; an ordinary target warning does not.
+create function pg_temp.change_shift(hours int) returns void language plpgsql as $$
+declare source jsonb; prior private.attendance_v2_schedule_proposals; proposal uuid:=gen_random_uuid();
+begin
+ update public.shifts set end_at=start_at+make_interval(hours=>hours) where id=pg_temp.k(311);
+ update public.shift_segments set end_at=start_at+make_interval(hours=>hours) where id=pg_temp.k(321);
+ if public.read_attendance_v2_work_warnings(pg_temp.k(1))#>>'{0,reached}' is not null
+    then raise exception 'stale schedule';end if;
+ source:=private.attendance_v2_schedule_source_canonical(pg_temp.k(1),pg_temp.k(35),pg_temp.today(),false);
+ select p.* into strict prior from private.attendance_v2_schedule_proposals p join private.attendance_v2_schedule_versions v using(proposal_id)
+  where p.organization_id=pg_temp.k(1) and p.work_date=pg_temp.today() order by v.version desc limit 1;
+ insert into private.attendance_v2_schedule_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,worker_person_id,
+  work_date,binding_version,office_binding_version,mode_version,proposer_grant_version,proposer_actor_id,proposer_person_id,
+  previous_proposal_id,source_snapshot,source_pin,proposed_at,expires_at)
+ values(proposal,prior.organization_id,prior.employer_id,prior.office_id,prior.worker_id,prior.worker_person_id,prior.work_date,
+  prior.binding_version,prior.office_binding_version,prior.mode_version,prior.proposer_grant_version,prior.proposer_actor_id,
+  prior.proposer_person_id,prior.proposal_id,source,private.attendance_v2_schedule_digest(source),now(),now()+interval '5 minutes');
+ insert into private.attendance_v2_schedule_versions(proposal_id,reviewer_grant_version,reviewer_actor_id,reviewer_person_id,confirmed_at)
+  select proposal,reviewer_grant_version,reviewer_actor_id,reviewer_person_id,now()
+  from private.attendance_v2_schedule_versions where proposal_id=prior.proposal_id;
+end $$;
+do $$
+declare org uuid:=pg_temp.k(1);r private.attendance_v2_work_agreements; w jsonb;
+begin
+ perform pg_temp.change_shift(1);
+ if public.read_attendance_v2_work_warnings(org)#>>'{0,reached}' is distinct from '80' then raise exception 'expected 80';end if;
+ begin
+   perform pg_temp.change_shift(10);
+   raise exception 'should block excess';
+ exception when check_violation then
+   if sqlerrm<>'attendance_v2_agreement_excess' then raise;end if;
+ end;
+ if public.read_attendance_v2_work_warnings(org)#>>'{0,reached}' is distinct from '80' then raise exception 'rollback';end if;
+ select * into strict r from private.attendance_v2_work_agreements where organization_id=org;
+ r.version:=nextval('private.attendance_v2_gate_version');r.evidence:=gen_random_uuid();r.approved_at:=clock_timestamp();
+ r.hold_excess:=false;r.minimum_rest:=86400;r.maximum_run:=1;r.minimum_off:=1;
+ insert into private.attendance_v2_work_agreements select (r).*;
+ perform pg_temp.change_shift(10);
+ w:=public.read_attendance_v2_work_warnings(org)->0;
+ if (w->>'serious',w->>'hold',w->>'overtime',w#>>'{checks,monthly}',w->'risk')
+   is distinct from ('true','false','7200','true','["rest","run","days"]'::jsonb) then raise exception 'notify only %',w;end if;
+ perform pg_temp.sign_in(15);
+ perform public.read_attendance_v2_work_warnings(org);
+ perform public.read_attendance_v2_work_warnings(org);
+ if (select count(*) from public.notifications where organization_id=org and event_type='attendance.limit')<>2 then raise exception 'dedup';end if;
+ update private.attendance_v2_self_read_grants set revoked_at=clock_timestamp() where organization_id=org;
+ if public.read_attendance_v2_work_warnings(org) is distinct from '[]'::jsonb then raise exception 'revoked';end if;
+end $$;
+-- A serious warning does not prohibit genuine further work submissions.
+select public.submit_attendance_v2_manual_initial_day(pg_temp.k(1),pg_temp.today()-2,:mv,:first_submit,:wb,
+ revision,revision,gen_random_uuid(),jsonb_build_array(jsonb_build_object('kind','work',
+ 'startSecond',first_second,'endSecond',first_second+36000)),true)
+ from private.attendance_v2_office_source_revisions x cross join lateral
+ (select extract(epoch from (pg_temp.today()-2+time '08:00') at time zone 'Asia/Tokyo')::bigint first_second) t
+ where x.organization_id=pg_temp.k(1);
+do $$begin
+ if (select count(*) from private.attendance_v2_manual_initial_submissions where organization_id=pg_temp.k(1))<>2
+  or exists(select from private.attendance_v2_workflow_cases where organization_id=pg_temp.k(1))
+  then raise exception 'new submission or unintended case';end if;
+end $$;
+-- A new generation of a manager grant must not silently inherit a read.
+do $$
+declare g private.attendance_v2_privilege_events;d private.attendance_v2_privilege_decisions;
+begin
+ select * into strict g from private.attendance_v2_privilege_events where organization_id=pg_temp.k(1)
+   and holder_actor_id=pg_temp.k(13) and operation='attendance-view-detail';
+ select * into strict d from private.attendance_v2_privilege_decisions where decision_id=g.decision_id;
+ perform pg_temp.sign_in(12);
+ d.action:='revoke-grant';d.decision_id:=gen_random_uuid();d.independent_source_id:=gen_random_uuid();
+ d.recorded_at:=clock_timestamp();d.available_at:=d.recorded_at;d.expires_at:=d.recorded_at+interval '5 minutes';
+ insert into private.attendance_v2_privilege_decisions select (d).*;
+ insert into private.attendance_v2_privilege_directives values(d.decision_id,g.basis_version,
+    g.version,null,g.mode_version,g.scope_from,g.scope_until,g.valid_from,g.valid_until);
+ if private.attendance_v2_privilege_apply_directive(g.organization_id,d.decision_id) is null then raise check_violation;end if;
+ perform pg_temp.sign_in(13);
+ if public.read_attendance_v2_work_warnings(pg_temp.k(1)) is distinct from '[]'::jsonb
+   or exists(select from private.attendance_v2_work_agreements a where a.organization_id=pg_temp.k(1)
+        and private.attendance_v2_limit_audience(a,pg_temp.k(13),false) is not null)
+   then raise exception 'stale manager';end if;
+end $$;
+select 'checked';

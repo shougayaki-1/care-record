@@ -49,6 +49,9 @@ import { manualOwnEntryPorts } from './me/manual/manualOwnEntryPorts';
 import { readSelfVerifiedActualsEntry } from './me/actuals/selfVerifiedActualsWeb';
 import { selfVerifiedActualsPorts } from './me/actuals/selfVerifiedActualsPorts';
 
+import { readWorkWarnings } from './work-limits/read';
+import { WorkWarningSummary } from './work-limits/WorkWarnings';
+
 export const dynamic = 'force-dynamic';
 
 const taskPhaseLabels:Readonly<Record<RootTaskPhase,string>>={
@@ -87,7 +90,8 @@ export default async function AttendanceV2EntryPage() {
   const newOwn=Boolean(section11.externalOwnDay||section11.calendarOwnMonth||section11.visitDutyOwnDay);
   const reviews = await multiOfficeInbox().catch(() => null);
   const assignments = await workflowLinks().catch(() => null);
-  const newReview=Boolean(assignments||reviews||section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
+  const warnings = await readWorkWarnings().catch(() => []);
+  const newReview=Boolean(warnings.length || assignments||reviews||section11.externalAdminDay||section11.calculationCandidate||section11.visitDutyAdminDay||section11.payrollCandidate||section11.assignedClose);
   const [groupTotal, authority, salarySetup] = await Promise.all([
     canReadGroupTotal(),
     readAuthorityReviews().then(r => !!r?.items.length).catch(() => false),
@@ -112,6 +116,7 @@ export default async function AttendanceV2EntryPage() {
         <PageHeader title="勤怠V2" description="現在選択している作業先で確認できた担当権限に応じ、目的別の入口を表示します。表示されない業務の状態や権限はここでは判断できません。" />
         {/* Do not create a role-specific stage or imply a held queue exists. This home was independently admitted above. */}
         {(!assignments || !reviews) && <QueueReadNotice />}
+        <WorkWarningSummary rows={warnings} />
         <EntryScopes stages={[
           ownStage ? { title: '本人の勤怠', description: manualDay.state === 'choose' && ownCorrection
             ? '初めて提出する日は「自分の勤務入力」、提出済みの勤務を直す日は「自分の勤怠の訂正」を選んでください。'
