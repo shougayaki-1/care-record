@@ -77,5 +77,33 @@ select ok(not exists(select from pg_proc p cross join unnest(array['anon','authe
  where p.pronamespace='private'::regnamespace and p.proname like 'attendance_v2_statement_%' and has_function_privilege(r,p.oid,'execute')),
  'runtime roles cannot assume custody');
 select is((select count(*) from pg_trigger t where t.tgname='check_statement_overlap'),5::bigint,'shared exclusion across payment sources and verification methods');
+-- The certified calendar totals can each be rounded to 1. A payroll
+-- period containing just two fractional days rounds the combined amount
+-- once. Positive line selection remains tied to its own calendar.
+create function pg_temp.split_basis() returns jsonb language sql stable as $$
+ select jsonb_agg(jsonb_build_object('gross',jsonb_build_object(
+   'overlapMode','manager-review','roundingMode','confirmed-final-yen-ceiling','finalYen','1',
+   'lines',jsonb_build_array(jsonb_build_object('factId',pg_temp.mid(i),'itemId',pg_temp.mid(10),'selected',true,
+      'sourceRef','duty-'||i::text,'date',d,'unit','hour','quantity',3600,'sourceKind','calculated',
+      'sourceOrigin','native-interval','kind','base-pay','exactYen',jsonb_build_object('numerator','1','denominator','3')))))
+   order by i) from (values(1,'2027-01-31'),(2,'2027-02-01')) x(i,d)
+$$;
+create function pg_temp.combined(b jsonb) returns jsonb language sql stable as $$
+ select private.attendance_v2_statement_interval_gross(b,
+  '[{"periodStart":"2027-01-01","periodEndExclusive":"2027-02-01","actualDays":[{"workDate":"2027-01-31","workedSeconds":3600}]},
+    {"periodStart":"2027-02-01","periodEndExclusive":"2027-03-01","actualDays":[{"workDate":"2027-02-01","workedSeconds":3600}]}]',
+    '2027-01-31','2027-02-02')
+$$;
+select is(pg_temp.combined(pg_temp.split_basis())->>'finalYen','1','round once at payroll boundary');
+select is(pg_temp.combined(pg_temp.split_basis())->'exactGross','{"numerator":"2","denominator":"3"}'::jsonb,'retain exact fractions');
+select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{0,gross,lines,0,quantity}','3599')),null::jsonb,'an unpriced second must hold');
+select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{1,gross,lines,0,factId}',to_jsonb(pg_temp.mid(1)))),null::jsonb,'same signed fact twice');
+select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{1,gross,roundingMode}','"none"')),null::jsonb,'incompatible rounding basis');
+select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{1,gross,lines,0,sourceOrigin}','"attested-material"')),null::jsonb,'unconfirmed interval');
+select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{1,gross,lines,0,unit}','"month"')),null::jsonb,'no implicit monthly proration');
+select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{0,gross,lines,0,sourceKind}','"supplied"')),null::jsonb,'undated or supplied component held');
+select ok(not exists(select from pg_proc p cross join unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where p.pronamespace='private'::regnamespace and p.proname='attendance_v2_multirate_interval_snapshot' and has_function_privilege(r,p.oid,'execute')),
+ 'the paired interval calculator cannot be called by a browser');
 select * from finish();
 rollback;
