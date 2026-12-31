@@ -11,6 +11,9 @@ select ok((select relrowsecurity and relforcerowsecurity and not exists(
 select ok(not exists(select from (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
   cross join (values('private.attendance_v2_workflow_reviewer(private.attendance_v2_workflow_cases,timestamptz)'),
                     ('private.attendance_v2_reissue_plan(private.attendance_v2_workflow_cases)'),
+                    ('private.attendance_v2_reserved_leave(uuid)'),
+                    ('private.attendance_v2_leave_recovery_plan(private.attendance_v2_workflow_cases)'),
+                    ('private.reissue_attendance_v2_workflow(uuid,uuid)'),
                     ('public.reissue_attendance_v2_workflow(uuid,uuid)'),
                     ('public.list_attendance_v2_workflow_reissues(uuid)')) f(signature)
   where has_function_privilege(role_name,signature::regprocedure,'EXECUTE')

@@ -1,0 +1,56 @@
+-- Isolated SQL run after leaveSettings(). Prior authority and office
+-- state transitions are the fixture here (#311 tests their issuance).
+-- No approval, cancellation, application, movement or replacement is
+-- inserted outside the normal leave workflow.
+select pg_temp.sign_in(15);
+select public.attendance_v2_own_leave(pg_temp.k(1),:mv,:gv,pg_temp.today(),gen_random_uuid(),pg_temp.k(350),'day')->>'ticket' as original \gset
+select public.attendance_v2_own_leave(pg_temp.k(1),:mv,:gv,pg_temp.today()+1,gen_random_uuid(),pg_temp.k(350),'day')->>'ticket' as waiting \gset
+select pg_temp.sign_in(13);
+select public.attendance_v2_workflow(pg_temp.k(1),:'original','approve');
+select pg_temp.sign_in(15);
+update private.attendance_v2_office_controls set mode='normal-stop' where organization_id=pg_temp.k(1)
+ returning state_version as stopped \gset
+select 1 / (public.reissue_attendance_v2_workflow(pg_temp.k(1),:'waiting') is null)::int;
+insert into private.attendance_v2_formal_mode_decisions(organization_id,employer_id,office_id,action,expected_mode_version,
+    setup_finish_id,responsible_version,prior_activation_id,operator_actor_id,reviewer_actor_id,operator_proof,reviewer_proof,evidence_id,
+    document_fingerprint,recorded_at,expires_at,effective_from,previous_mode,resume_basis)
+ values(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),'resume',:stopped,null,:responsible,gen_random_uuid(),
+   pg_temp.k(12),pg_temp.k(14),'{}','{}',gen_random_uuid(),repeat('f',64),clock_timestamp(),now()+interval '10 minutes',
+   pg_temp.today(),'normal-stop',private.attendance_v2_resume_basis(pg_temp.k(1))) returning decision_id as resume_id,confirmation_review_id as confirmation \gset
+insert into private.attendance_v2_formal_mode_confirmations values(:'resume_id',pg_temp.k(14),:'confirmation',clock_timestamp());
+update private.attendance_v2_office_controls set mode='formal' where organization_id=pg_temp.k(1)
+ returning state_version as current_mode \gset
+insert into private.attendance_v2_formal_mode_applications values(:'resume_id',:current_mode,pg_temp.k(12),'formal',clock_timestamp());
+select 1 / (public.reissue_attendance_v2_workflow(pg_temp.k(1),:'waiting') is null)::int;
+select pg_temp.issue(361,12,13,'attendance-view-detail',:responsible) as fresh_view \gset
+select pg_temp.issue(362,12,13,'attendance-approve',:responsible) as fresh_approval \gset
+select pg_temp.sign_in(15);
+select 1 / (public.attendance_v2_own_leave(pg_temp.k(1),:current_mode,:gv,pg_temp.today())#>>'{recovery,ticket}' is not distinct from :'original')::int;
+select public.reissue_attendance_v2_workflow(pg_temp.k(1),:'original')->>'ticket' as review_again \gset
+select public.reissue_attendance_v2_workflow(pg_temp.k(1),:'waiting')->>'ticket' as submit_again \gset
+select pg_temp.sign_in(13);
+select set_config('qa.review_again',:'review_again',true),set_config('qa.submit_again',:'submit_again',true);
+do $$
+declare org uuid:=pg_temp.k(1); active uuid:=current_setting('qa.review_again')::uuid; waiting uuid:=current_setting('qa.submit_again')::uuid;
+  v jsonb; prior uuid;
+begin
+ select previous_ticket into strict prior from private.attendance_v2_workflow_reissues where ticket=active;
+ if public.attendance_v2_workflow(org,prior,'cancel') is not null
+   or public.attendance_v2_workflow(org,active,'reject') is not null
+   or public.attendance_v2_workflow(org,active,'approve') is not null
+   or private.attendance_v2_reserved_leave(active) is distinct from prior then raise exception 'old permission or implicit cancellation'; end if;
+ v:=public.read_attendance_v2_leave_application(org,active);
+ if v->>'reserved' is distinct from 'true' or v->>'remaining' is distinct from '1920' then raise exception 'reservation not retained';end if;
+ if public.attendance_v2_workflow(org,active,'cancel-approval')->>'phase' is distinct from 'reject'
+   then raise exception 'independent cancellation failed';end if;
+ if public.attendance_v2_workflow(org,active,'cancel-approval') is not null
+   or private.attendance_v2_reserved_leave(active) is not null then raise exception 'cancellation repeated';end if;
+ if public.attendance_v2_workflow(org,waiting,'reject')->>'phase' is distinct from 'reject'
+   then raise exception 'pending decision failed';end if;
+ if (select count(*) from private.attendance_v2_leave_movements where ticket=prior)<>2
+   or (select sum(balance_minutes) from private.attendance_v2_leave_movements where ticket=prior)<>0
+   or private.attendance_v2_leave_seconds(org,pg_temp.k(5),pg_temp.k(55),pg_temp.today())->>'payrollSeconds' is distinct from '0'
+   or private.attendance_v2_leave_seconds(org,pg_temp.k(5),pg_temp.k(55),pg_temp.today()+1)->>'payrollSeconds' is distinct from '0'
+   then raise exception 'ledger not balanced';end if;
+end $$;
+select 'checked';

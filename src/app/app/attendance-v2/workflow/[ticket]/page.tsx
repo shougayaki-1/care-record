@@ -18,6 +18,7 @@ export default async function Page({ params }: { params: Promise<{ ticket: strin
   const leaveTerms = row.leaveRequest
     ? await (await import('../LeaveRequest')).renderLeaveRequest(ticket, row).catch(() => null)
     : purpose === 'leave_effect' ? await renderLeaveTerms(ticket, pin) : null;
+  const reserved = !!leaveTerms && 'reserved' in leaveTerms && leaveTerms.reserved;
   const limits = purpose === 'work_limit' && phase === 'approve' ? await renderLimitFollowup(ticket, pin) : null;
   async function decide(form: FormData) {
     'use server';
@@ -50,8 +51,14 @@ export default async function Page({ params }: { params: Promise<{ ticket: strin
       <form action={decide}><Stack spacing={1}>
         {own && phase === 'draft' && <AppButton type="submit" name="choice" value="submit">{spec.submit}</AppButton>}
         {!own && (phase === 'submit' || phase === 'prepared') && <>
-          <AppButton type="submit" name="choice" value="approve" disabled={purpose === 'leave_effect' && !leaveTerms?.canApprove}>承認して反映</AppButton>
-          <AppButton type="submit" name="choice" value="reject" variant="outlined">承認しない</AppButton>
+          <AppButton type="submit" name="choice" value={reserved ? 'renew-approval' : 'approve'}
+            disabled={purpose === 'leave_effect' && !leaveTerms?.canApprove}>
+            {reserved ? '再承認して反映' : '承認して反映'}
+          </AppButton>
+          <AppButton type="submit" name="choice" value={reserved ? 'cancel-approval' : 'reject'} variant="outlined"
+            disabled={row.leaveRequest && !leaveTerms}>
+            {reserved ? '元の承認を取り消す' : '承認しない'}
+          </AppButton>
         </>}
         {!own && phase === 'approve' && <AppButton type="submit" name="choice" value="cancel" variant="outlined">
           承認を取り消す
