@@ -68,3 +68,13 @@ test('上限境界・予定変更・権限失効と実績受付の分離', async
   const sql = setup() + '\n' + readFileSync('scripts/testing/verify-work-warnings.psql', 'utf8');
   expect(fixture(owner.orgName, sql)).toBe('checked');
 });
+
+test('勤務目標の通算表示は全対象日の専用許可を要し、失効しても計算を維持する', async ({ page }) => {
+  const owner = generateUser();
+  await setupNewOrg(page, owner);
+  // Keep the two prior days inside #300's 31-day review window on every run.
+  const days = readFileSync('scripts/testing/attendance-v2-multi-office.psql', 'utf8')
+    .replace("interval '1 month')::date as day", "interval '2 days')::date as day");
+  const proof = readFileSync('scripts/testing/combined-work-limits-281.psql', 'utf8');
+  expect(fixture(owner.orgName, days + '\n' + proof)).toBe('checked');
+});

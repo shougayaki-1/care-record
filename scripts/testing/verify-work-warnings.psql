@@ -19,6 +19,8 @@ do $$
 declare r private.attendance_v2_work_agreements;w jsonb;org uuid:=pg_temp.k(1);
 begin
  select * into strict r from private.attendance_v2_work_agreements where organization_id=org;
+ if private.attendance_v2_limit_reference_start(r) is distinct from date_trunc('week',r.period_from::timestamp)::date
+   then raise exception 'ordinary opening week';end if;
  w:=public.read_attendance_v2_work_warnings(org)->0;
  if (w->>'actual',w->>'plan',w->>'reached',w->>'worker',w#>>'{checks,monthly}',w#>>'{checks,average2}')
     is distinct from ('25200','7200','90',null,'false',null) then raise exception 'unexpected own forecast %',w;end if;
