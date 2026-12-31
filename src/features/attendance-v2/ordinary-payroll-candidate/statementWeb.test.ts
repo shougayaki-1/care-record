@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { statementDetail, yenScale, type StatementCard, type StatementDetail } from './statement';
+import { statementCard, statementDetail, yenScale, type StatementCard, type StatementDetail } from './statement';
 import { statementHandler } from './statementWeb';
 
 const actor = { actorId: randomUUID(), organizationId: randomUUID(), sessionId: randomUUID() };
@@ -34,7 +34,7 @@ function setup(stage: StatementCard['stage'] = 'prepare') {
   const api = {
     permitted:vi.fn(() => true), multi:vi.fn(() => true), workspace:vi.fn(async () => actor),
     read:vi.fn(async () => card), proof:vi.fn(async () => ({ token })),
-    apply:vi.fn(async () => stage === 'retrieve' ? retrieved : {status:'recorded',stage,published:card.publish}),
+    apply:vi.fn(async ():Promise<unknown> => stage === 'retrieve' ? retrieved : {status:'recorded',stage,published:card.publish}),
   };
   const handler = statementHandler(api);
   const form = new FormData();
@@ -94,6 +94,38 @@ describe('approved salary statement', () => {
     api.read.mockClear();
     expect(await handler.read(caseId)).toBeNull();
     expect(api.read).not.toHaveBeenCalled();
+  });
+  it('keeps the prior amounts off the file officer card and writes only a signed difference',async () => {
+    const { api, card, handler, form } = setup('retrieve');
+    const priorRecordId = randomUUID(), revisedRecordId = randomUUID();
+    const documentKind = 'ordinary-adjustment-nonpayment-v1';
+    const row = [documentKind,priorRecordId,revisedRecordId,0,-200].join(',');
+    card.correction = { kind:'adjustment' };
+    expect(statementCard.safeParse(card).success).toBe(false);
+    card.summary = null;
+    card.outputPin = createHash('sha256').update(row).digest('hex');
+    expect(statementCard.safeParse({...card,correction:{...card.correction,
+      review:{previousGross:306350,previousSeconds:612000,baselineGross:306350,baselineSeconds:612000,days:[]}}}).success).toBe(false);
+    const read = await handler.read(caseId);
+    const result = {status:'retrieved',caseId,actionPin:card.pin,
+      document:{documentKind,priorRecordId,revisedRecordId,workedSecondsDifference:0,grossYenDifference:-200}};
+    api.apply.mockImplementationOnce(async () => result);
+    expect(await handler.submit(read!.binding,randomUUID(),form)).toEqual({
+      status:'download',recordId:revisedRecordId,
+      csv:'document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n'+row+'\r\n',
+    });
+    const changed = {...result,document:{...result.document,grossYenDifference:200}};
+    api.apply.mockImplementationOnce(async () => changed);
+    expect(await handler.submit(read!.binding,randomUUID(),form)).toEqual({status:'unknown'});
+  });
+  it('requires a comparison before re-finalization and never treats an archived version as current',() => {
+    const {card} = setup('finalize');
+    card.correction = { kind:'replacement' };
+    expect(statementCard.safeParse(card).success).toBe(false);
+    card.correction.review = {previousGross:306350, previousSeconds:612000,baselineGross:306350,baselineSeconds:612000, days:[]};
+    expect(statementCard.safeParse(card).success).toBe(true);
+    expect(statementCard.safeParse({...card,detail:{...card.detail,archived:true}}).success).toBe(false);
+    expect(statementDetail.safeParse({...detail,archived:true}).success).toBe(true);
   });
   it('checks issued CSV record ID, seal and original amount before releasing one row',async () => {
     const { api, handler, form, row, retrieved } = setup('retrieve');

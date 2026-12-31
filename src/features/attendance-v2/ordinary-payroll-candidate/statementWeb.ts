@@ -41,8 +41,8 @@ export function statementHandler(p: Ports) {
       const first = await observe(caseId);
       const latest = first && await observe(caseId, first.binding);
       if (!latest || !p.permitted() || latest.binding.deadline <= Date.now()) return null;
-      const { stage, progress, publish, canReauthenticateWithPassword, detail, worker } = latest.card;
-      return { detail, worker, binding: latest.binding, action: { stage, progress, publish, canReauthenticateWithPassword } };
+      const { stage, progress, publish, canReauthenticateWithPassword, detail, worker, correction } = latest.card;
+      return { detail, worker, binding: latest.binding, action: { stage, progress, publish, canReauthenticateWithPassword, correction } };
     } catch { return null; }
   }
 
@@ -76,10 +76,17 @@ export function statementHandler(p: Ports) {
       if (!await observe(binding.caseId, binding) || !p.permitted() || binding.deadline <= Date.now()) return unknown;
       const { seal, worked, gross, daily, weekly, over60 } = card.detail;
       const verified = verificationDownload({
-        stage: card.stage, progress: card.progress, kind: 'initial', pin: card.pin, outputPin: card.outputPin,
-        outputSummary: card.summary, candidate: { frame: { caseId: scope.caseId, sealVersion: seal } },
+        stage: card.stage, progress: card.progress, kind: card.correction?.kind ?? 'initial', pin: card.pin, outputPin: card.outputPin,
+        outputSummary: card.summary ?? undefined, candidate: { frame: { caseId: scope.caseId, sealVersion: seal } },
         amount: { workedSeconds: worked, grossYen: gross, dailySeconds: daily, additionalWeeklySeconds: weekly, over60Seconds: over60 },
       }, raw);
+      if (verified && card.correction?.kind === 'adjustment') {
+        const result = z.object({ document: z.object({
+          documentKind: z.literal('ordinary-adjustment-nonpayment-v1'), revisedRecordId: z.uuid(),
+        }) }).safeParse(raw);
+        return result.success
+          ? { status: 'download', csv: verified.csv, recordId: result.data.document.revisedRecordId } : unknown;
+      }
       return verified?.receipt
         ? { status: 'download', csv: verified.csv, recordId: verified.receipt.recordId } : unknown;
     } catch { return dispatched ? unknown : held; }

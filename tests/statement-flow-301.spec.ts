@@ -39,7 +39,7 @@ function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
 }
 
 test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成して本人公開し、確定CSVと突合する', async ({ page, browser }) => {
-  test.setTimeout(480_000);
+  test.setTimeout(600_000);
   const worker = generateUser();
   const actors = roles.map(() => generateUser());
   const pages: Page[] = [];
@@ -66,7 +66,7 @@ test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成し�
         await expect(review.getByText(item, { exact: true })).toBeVisible();
       }
       await review.getByText('訪問手当 17,000円', { exact: true }).click();
-      await expect(review.getByText('85件 × 200円', { exact: true })).toBeVisible();
+      await expect(review.getByText(/^\d{4}-\d{2}-\d{2}\s+85件 × 200円$/u)).toBeVisible();
     }
     const path = new URL(review.url()).pathname;
     expect(path).toBe(launch + '/admin/ordinary-payroll-candidate/' + id + '/statement');
@@ -116,5 +116,65 @@ test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成し�
        from private.attendance_v2_statements d join private.attendance_v2_statement_events e using(statement_id)
        where d.organization_id=:'office';`);
     expect(count).toBe('1|6|5|1');
+    if (!x10) return;
+    // A new protected quantity is admitted for review. No prior approval is
+    // reused to update a statement, and the original file remains intact.
+    const offer = fixture(worker.orgName, statementSql('correction'));
+    expect(offer).toMatch(/^[a-f0-9-]{36}$/);
+    for (const [i, button] of ['本人確認して提案', '本人確認して独立確認'].entries()) {
+      const actor = pages[i];
+      await actor.goto(launch + '/admin/multirate-offers/' + offer, wait);
+      await expect(actor.getByText(/数量 86（件）/)).toBeVisible(wait);
+      await actor.getByLabel('現在のパスワード').fill(actors[i].password);
+      await actor.getByRole('button', { name: button, exact: true }).click();
+      await expect(actor.getByText(/根拠の確認を記録しました。/)).toBeVisible(wait);
+    }
+    const revised = (owner: Page) => owner.getByRole('heading', { name: '控除前の総支給額 306,350円', exact: true });
+    await review.goto(path, wait);
+    await expect(revised(review)).toBeVisible(wait);
+    await expect(review.getByText(/発行版との差額 \+200円/)).toBeVisible();
+    await review.getByRole('button', { name: '訂正明細を作成' }).click();
+    await expect(review.getByText(/明細を作成しました。/)).toBeVisible(wait);
+    await page.reload(wait);
+    await expect(amount(page)).toBeVisible(wait);
+    await expect(page.getByText(/以前の公開版です。/)).toBeVisible();
+    await expect(revised(page)).toHaveCount(0);
+    for (const [i, button, done] of [
+      [0, '訂正内容と差額を確認', /算定根拠を確認しました。/],
+      [1, '旧確定版を解除して再確定', /総支給額を確定しました。/],
+      [2, '訂正版の発行を承認して本人に公開', /本人にこの明細を公開しました。/],
+    ] as const) {
+      const actor = pages[i];
+      await actor.goto(path, wait);
+      await expect(revised(actor)).toBeVisible(wait);
+      await actor.getByLabel('現在のパスワード').fill(actors[i].password);
+      await actor.getByRole('button', { name: button, exact: true }).click();
+      await expect(actor.getByText(done)).toBeVisible(wait);
+    }
+    await page.reload(wait);
+    await expect(revised(page)).toBeVisible(wait);
+    await expect(page.getByText(/以前の公開版です。/)).toHaveCount(0);
+    await issue.goto(path, wait);
+    await issue.getByRole('button', { name: '訂正版のCSVを発行' }).click(wait);
+    await expect(issue.getByText(/CSVを発行しました。/)).toBeVisible(wait);
+    await retrieve.goto(path, wait);
+    const adjustment = retrieve.waitForEvent('download', wait);
+    await retrieve.getByRole('button', { name: '訂正後のCSVを取得' }).click(wait);
+    const adjusted = await adjustment;
+    expect(adjusted.suggestedFilename()).toBe('care-record-adjustment.csv');
+    const incremental = readFileSync(await adjusted.path(),'utf8').trimEnd().split('\r\n');
+    expect(incremental).toHaveLength(2);
+    expect(incremental[0]).toBe('document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference');
+    const [format, before, after, ...delta] = incremental[1].split(',');
+    expect(format).toBe('ordinary-adjustment-nonpayment-v1');
+    expect(before).toBe(record);
+    expect(after).not.toBe(record);
+    expect(delta).toEqual(['0', '200']);
+    const history = fixture(worker.orgName,`
+      select count(distinct d.statement_id),count(e.event_id),count(distinct e.actor_id),count(e.publication),
+       count(*) filter(where e.stage='issue' and d.snapshot#>>'{lineage,kind}'='adjustment')
+      from private.attendance_v2_statements d join private.attendance_v2_statement_events e using(statement_id)
+      where d.organization_id=:'office';`);
+    expect(history).toBe('2|12|5|2|1');
   } finally { await Promise.all(pages.map(actor => actor.close())); }
 });

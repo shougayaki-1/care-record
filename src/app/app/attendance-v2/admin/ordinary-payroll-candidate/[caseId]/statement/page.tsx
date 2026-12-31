@@ -39,7 +39,7 @@ export default async function StatementPage({ params }: { params: Promise<{ case
       <Alert severity="info">承認済みの勤怠と給与設定から算定しました。支給や外部送信は行いません。</Alert>
       <StatementBreakdown detail={detail}/>
       <AppButton href={path + (detail.calculation === 'multirate' ? '/multirate' : '')} variant="outlined">元の実績と単価の適用根拠を確認</AppButton>
-      <StatementActionPanel key={request} action={action} submitAction={submitAction}/>
+      <StatementActionPanel key={request} action={action} worked={detail.worked} gross={detail.gross} submitAction={submitAction}/>
       <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="text">担当一覧に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
