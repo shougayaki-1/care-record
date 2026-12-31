@@ -165,6 +165,8 @@ manifest既存形式の `environment`・`sourceHead`（または `head`）・`pa
 | observed | 同一 `schemaVersion/environment/targetFingerprint/candidateSha`, `historyReadAt`（UTC）, `history`（昇順の `{version,name?,statementSha256?}` 全件。歴史行ではname及び文fingerprint必須。古い通常行で名称なしはnull）、`full` の場合は `dryRunAt` と `dryRun`（昇順の `{version,name}` 予定全件） |
 | trust register | `schemaVersion/environment/targetFingerprint`, `entries`（昇順の `{version,name,fileSha256,statementSha256,approvedAt,approvalEvidence,appliedEvidence}`）。`approvedAt` はUTC、approval/appliedの参照は制限付き。元ファイルは `${version}_${name}.sql`。 |
 
+時刻は末尾が `Z` のUTCで、小数秒は省略または1〜6桁。時系列はマイクロ秒まで比較する。桁数を合わせるために台帳原本や承認記録を書き換えない。
+
 SHA256は原本ファイルの正確なbytesと、正規の履歴に保存されている各文のUTF-8 bytes（配列順・各文を維持。再分割・再整形はしない）を使用する。`history` 検査のdirectoryは通常候補のファイル群のみ、`full` は実際のdry-runに使用した通常候補＋承認済み歴史原本のファイル群。既知台帳のSHA256は観測データと別の承認記録から指定し、同じ入力から都度計算して信用しない。観測時刻の前後関係と候補・環境を検査するが、validator単体では取得元の真正性・読み取り時刻の実在・記録内容の承認や最新性を保証できない。既存の担当確認と適用直前の再照合は維持する。
 
 成功時には `ok`、検査段階、通常適用済・既知歴史・新規予定の件数のみ、失敗時には `ok:false` と固定理由コードのみを出力する。失敗理由の詳細は制限付き記録内で調査する。旧履歴の不一致を通すために台帳を変更したり、適用済みの版を再実行/repairしたりしない。CIで行うのは合成入力のvalidator試験のみであり、本番の許可は得られない。

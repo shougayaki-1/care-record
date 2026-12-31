@@ -10,7 +10,17 @@ const isCommit = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(val
 const isVersion = value => typeof value === 'string' && /^\d{14}$/.test(value);
 const isName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
 const isEnv = value => value === 'staging' || value === 'production';
-const isoTime = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+// Validate calendar dates at whole-second precision. Compare fixed-width
+// UTC timestamps so Date.parse cannot discard the final three digits.
+// Only the comparison key is padded. Registry bytes remain untouched.
+function utcKey(value) {
+  const match = typeof value === 'string' && /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z$/.exec(value);
+  if (!match) return null;
+  const whole = match[1] + '.000Z';
+  const date = new Date(whole);
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== whole) return null;
+  return match[1] + '.' + (match[2] ?? '').padEnd(6, '0') + 'Z';
+}
 const equal = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
 const versions = rows => rows.map(row => row.version);
 const validStatements = list => Array.isArray(list) && list.length > 0 && list.every(isHash);
@@ -46,9 +56,13 @@ export function verifyReleaseHistory({ review, observed, registryBytes, expected
     requireCondition(isEnv(review.environment) && isCommit(review.candidateSha) && isHash(review.targetFingerprint), 'REVIEW_SCOPE');
     requireCondition(observed.environment === review.environment && registry.environment === review.environment && observed.targetFingerprint === review.targetFingerprint && registry.targetFingerprint === review.targetFingerprint && observed.candidateSha === review.candidateSha, 'SCOPE_MISMATCH');
     requireCondition(phase === 'history' || phase === 'full', 'ARGUMENTS');
-    requireCondition(isoTime(review.reviewedAt) && isoTime(observed.historyReadAt) && Date.parse(review.reviewedAt) <= Date.parse(observed.historyReadAt) && Date.parse(observed.historyReadAt) <= Date.now(), 'READBACK_ORDER');
+    const reviewed = utcKey(review.reviewedAt);
+    const read = utcKey(observed.historyReadAt);
+    const now = utcKey(new Date().toISOString());
+    requireCondition(reviewed && read && reviewed <= read && read <= now, 'READBACK_ORDER');
     if (phase === 'full') {
-      requireCondition(isoTime(observed.dryRunAt) && Date.parse(observed.historyReadAt) <= Date.parse(observed.dryRunAt) && Date.parse(observed.dryRunAt) <= Date.now(), 'READBACK_ORDER');
+      const dryRun = utcKey(observed.dryRunAt);
+      requireCondition(dryRun && read <= dryRun && dryRun <= now, 'READBACK_ORDER');
     }
     orderedRows(review.migrations, row => isName(row.name) && isHash(row.fileSha256), 'REVIEW_MIGRATION_ORDER');
     requireCondition(review.migrations.length > 0, 'REVIEW_MIGRATION_EMPTY');
@@ -57,7 +71,12 @@ export function verifyReleaseHistory({ review, observed, registryBytes, expected
     // require an exact name and ordered statement fingerprints below.
     orderedRows(observed.history, row => row.name === undefined || row.name === null || isName(row.name), 'REMOTE_HISTORY_ORDER');
     if (phase === 'full') orderedRows(observed.dryRun, row => isName(row.name), 'DRY_RUN_ORDER');
-    orderedRows(registry.entries, row => isName(row.name) && isHash(row.fileSha256) && validStatements(row.statementSha256) && isoTime(row.approvedAt) && Date.parse(row.approvedAt) <= Date.parse(observed.historyReadAt) && typeof row.approvalEvidence === 'string' && row.approvalEvidence.length > 0 && typeof row.appliedEvidence === 'string' && row.appliedEvidence.length > 0, 'REGISTRY_ENTRY');
+    orderedRows(registry.entries, row => {
+      const approved = utcKey(row.approvedAt);
+      return isName(row.name) && isHash(row.fileSha256) && validStatements(row.statementSha256) && approved && approved <= read
+        && typeof row.approvalEvidence === 'string' && row.approvalEvidence.length > 0
+        && typeof row.appliedEvidence === 'string' && row.appliedEvidence.length > 0;
+    }, 'REGISTRY_ENTRY');
 
     const regular = new Map(review.migrations.map(row => [row.version, row]));
     const historical = new Map(registry.entries.map(row => [row.version, row]));

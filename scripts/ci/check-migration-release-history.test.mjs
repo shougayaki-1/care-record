@@ -55,6 +55,37 @@ test('ordinary history and exact historical difference pass; only new versions p
   }
 });
 
+test('UTC microseconds preserve the exact approval, read and dry-run order and the registry pin', t => {
+  const input = fixture(t);
+  const timestamp = '2001-01-03T00:00:00';
+  const approval = suffix => {
+    const registry = structuredClone(input.registry);
+    registry.entries[0].approvedAt = timestamp + suffix;
+    const registryBytes = Buffer.from(JSON.stringify(registry));
+    return { ...input, registryBytes, expectedRegistryHash: sha(registryBytes) };
+  };
+  input.observed.historyReadAt = timestamp + '.123456Z';
+  input.observed.dryRunAt = timestamp + '.123457Z';
+  for (const suffix of ['Z', '.1Z', '.123Z', '.123455Z', '.123456Z']) {
+    const approved = approval(suffix);
+    assert.equal(verifyReleaseHistory(approved).ok, true);
+    assert.equal(verifyReleaseHistory({ ...approved, phase: 'history', releaseDir: input.cleanDir }).ok, true);
+  }
+  assertStopped(approval('.123457Z'), 'REGISTRY_ENTRY');
+  assertStopped({ ...approval('.123456Z'), expectedRegistryHash: input.expectedRegistryHash }, 'REGISTRY_DIGEST_MISMATCH');
+  const approved = approval('.123000Z');
+  assertStopped({ ...approved, review: { ...input.review, reviewedAt: timestamp + '.123457Z' } }, 'READBACK_ORDER');
+  assertStopped({ ...approved, observed: { ...input.observed, dryRunAt: timestamp + '.123455Z' } }, 'READBACK_ORDER');
+  input.observed.historyReadAt = timestamp + '.123Z';
+  assert.equal(verifyReleaseHistory(approved).ok, true);
+  for (const suffix of ['.123001Z', '.1230000Z', 'Z ', '.1+00:00', '.Z', '.12xZ']) {
+    assertStopped(approval(suffix), 'REGISTRY_ENTRY');
+  }
+  for (const value of ['2001-02-29T00:00:00Z', '2001-01-02T24:00:00Z', null]) {
+    assertStopped({ ...approved, review: { ...input.review, reviewedAt: value } }, 'READBACK_ORDER');
+  }
+});
+
 test('unknown, mismatched historical names or ordered statements fail closed', t => {
   const input = fixture(t);
   const original = structuredClone(input.observed.history);
