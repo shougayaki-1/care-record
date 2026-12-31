@@ -4,7 +4,7 @@
 状態：**設計・開発対象。第三段階の従前版は配備・CI合格済だが、新仕様の製品受入は未完。V2の利用状態は変更しない。**
 
 ## 16:50以降の確定設計（最優先）
-所有者はDotsを設計専任とし、枠復活後にCodex Persistentで実装する方針へ変更した。[確定実装設計](attendance-normal-update-codex-blueprint-20261231.md)、[120画面の分類](attendance-normal-update-route-map-20261231.md)、[Codexコピペ指示](attendance-normal-update-codex-persistent-prompt-20261231.md)を先に参照する。自己処理、提供・内勤正本、内勤通常承認の3決定を確定。以下は過去の計画と技術証跡として維持する。
+所有者はDotsを設計専任とし、枠復活後にCodex Persistentで実装する方針へ変更した。[確定実装設計](attendance-normal-update-codex-blueprint-20261231.md)、[120画面の分類](attendance-normal-update-route-map-20261231.md)、[Codexコピペ指示](attendance-normal-update-codex-persistent-prompt-20261231.md)を先に参照する。自己処理、提供・内勤正本、内勤通常承認、締日の翌日から給与確定の4決定を確定。独立レビュー6名の指摘を確定設計に反映。#573/#301の循環、#510と後続UIの着手待ち、同じポート・Issue重複所有も解消する。以下は過去の計画と技術証跡として維持する。
 
 ## 依存関係と実装順
 **2026-12-31 16:42 JST追補：** [#292/#301/#455の独立実装契約](attendance-normal-update-shared-contract-20261231.md)。既存の期間・根拠版・確定版・変更受領を共通契約として先に固定し、3担当は各々の合成fixtureで独立実装・受入、最終1本だけ統合。循環する実装依存は設けない。113ページの維持を目的にせず、不要な入口は後継受入・依存照合後に撤去。
