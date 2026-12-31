@@ -1,3 +1,4 @@
+import { unconfirmedReviewPage } from '../QueueReadNotice';
 import { notFound } from 'next/navigation';
 import { AppButton, AppTextField, PageBody, PageHeader, PageLayout, PageSection } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
@@ -24,8 +25,10 @@ export default async function DutyOrdersPage({ searchParams }: { searchParams: P
   const date = query.day ?? manualReviewTodayJst();
   const after = reviewPosition(query);
   const list = after === undefined ? null : await readDutyOrders(date, after).catch(() => null);
-  if (!isAttendanceV2RuntimePermitted() || (!list && after && after.id === null)) notFound();
+  if (!isAttendanceV2RuntimePermitted()) notFound();
   const route = '/app/attendance-v2/duty-orders';
+  if (!list || (!after?.id && !list.tasks.length)) return unconfirmedReviewPage(
+    reviewPageHref(route, firstReviewPage, date), after?.id ? reviewPageHref(route, previousRequest(query.from), date) : undefined);
   return <PageLayout><PageBody maxWidth={680}>
     <PageHeader title="事前決裁と一次承認" description="担当者として指定された案件を勤務日ごとに確認します。" />
     <Stack spacing={2}>
@@ -33,7 +36,6 @@ export default async function DutyOrdersPage({ searchParams }: { searchParams: P
         <AppTextField label="勤務日" name="day" type="date" defaultValue={date} required />
         <AppButton type="submit" variant="outlined">指定日を表示</AppButton>
       </Stack>
-      {!list && <Alert severity="warning">続きを確認できません。最初の一覧から確認してください。</Alert>}
       {list && !list.tasks.length && <Alert severity="info">{after?.id ? 'この方向に続きの案件はありません。' : 'この日に表示できる案件はありません。'}</Alert>}
       {list?.tasks.map(({ row, sign }) => <PageSection key={row.orderId} component="section">
         <Stack spacing={2}>

@@ -1,3 +1,4 @@
+import { QueueReadNotice } from './QueueReadNotice';
 import { authorityPath, readAuthorityReviews } from './admin/permissions/authority/authority';
 import { canReadGroupTotal } from './group-total/readGroupTotal';
 import { workflowLinks } from './workflow/access';
@@ -107,6 +108,8 @@ export default async function AttendanceV2EntryPage() {
     <PageLayout>
       <PageBody maxWidth={760}>
         <PageHeader title="勤怠V2" description="現在選択している作業先で確認できた担当権限に応じ、目的別の入口を表示します。表示されない業務の状態や権限はここでは判断できません。" />
+        {/* Do not create a role-specific stage or imply a held queue exists. This home was independently admitted above. */}
+        {(!assignments || !reviews) && <QueueReadNotice />}
         <EntryScopes stages={[
           ownStage ? { title: '本人の勤怠', description: manualDay.state === 'choose' && ownCorrection
             ? '初めて提出する日は「自分の勤務入力」、提出済みの勤務を直す日は「自分の勤怠の訂正」を選んでください。'

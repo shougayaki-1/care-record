@@ -5,8 +5,11 @@ import theme from '@/theme';
 import WorkflowList from './workflow/page';
 import MultiOfficeList from './admin/permissions/multi-office/page';
 import DutyList from './duty-orders/page';
+import { ownComparisonLinks } from './me/ownComparisonLinks';
 
-const ports = vi.hoisted(() => ({ rpc: vi.fn(), scope: vi.fn() }));
+const ports = vi.hoisted(() => ({ rpc: vi.fn(), scope: vi.fn(), entry:vi.fn(), self:vi.fn() }));
+vi.mock('./readAuthorizedEntry', () => ({readAuthorizedAttendanceV2Entry:ports.entry}));
+vi.mock('@/features/attendance-v2/access/selfReadContext', () => ({readAttendanceV2SelfContext:ports.self}));
 vi.mock('@/utils/supabase/auth', () => ({ createSessionClient: async () => ({ rpc: ports.rpc }) }));
 vi.mock('./me/readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: ports.scope }));
 vi.mock('@/features/attendance-v2/access/runtimeSwitch', () => ({ isAttendanceV2RuntimePermitted: () => true }));
@@ -16,7 +19,7 @@ const scope = { organizationId:id(100),actorId:id(101),sessionId:id(102) };
 const day = '2026-12-23';
 const render = (element: React.ReactNode) => renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
 
-beforeEach(() => { vi.resetAllMocks(); ports.scope.mockResolvedValue(scope); });
+beforeEach(() => { vi.resetAllMocks(); ports.scope.mockResolvedValue(scope); ports.entry.mockResolvedValue({kind:'available'}); });
 
 it('案件ページを開くと認可された番号だけから前後リンク・詳細リンクを表示する', async () => {
   ports.rpc.mockResolvedValue({ error:null, data:{
@@ -61,7 +64,7 @@ it('空の続きと認可失効を区別し、以前のページに戻れる', a
   expect(empty).toContain('/app/attendance-v2/workflow?after='+id(20));
   ports.rpc.mockResolvedValueOnce({error:null,data:null});
   const held = render(await WorkflowList(args));
-  expect(held).toContain('最初の一覧から確認してください');
+  expect(held).toContain('現在の一覧をすべて確認できていません。');
   expect(held).not.toContain('この方向に続きの案件はありません');
 });
 
@@ -70,5 +73,39 @@ it('一覧読込中にセッションが変わったら、取得した案件を�
   ports.scope.mockResolvedValueOnce(scope).mockResolvedValueOnce({...scope,sessionId:id(104)});
   const html=render(await MultiOfficeList({searchParams:Promise.resolve({after:id(10)})}));
   expect(html).not.toContain('/app/attendance-v2/admin/permissions/multi-office/'+id(11));
-  expect(html).toContain('最初の一覧から確認してください');
+  expect(html).toContain('現在の一覧をすべて確認できていません。');
+});
+
+it('既知の入口では0件と上限後未確定を同一表示し、案件の存在・件数を明かさない', async () => {
+  const first = {searchParams:Promise.resolve({})};
+  for (const route of [WorkflowList, MultiOfficeList, DutyList]) {
+    ports.rpc.mockResolvedValueOnce({error:null,data:null});
+    const held = render(await route(first));
+    ports.rpc.mockResolvedValueOnce({error:null,data:{rows:[],next:null,previous:null}});
+    expect(render(await route(first))).toEqual(held);
+    expect(held).toContain('現在の一覧をすべて確認できていません。');
+    expect(held).toContain('一覧を再確認');
+    for (const hidden of [id(120),'決裁待ち','勤怠の申請案件','この日に表示できる案件はありません','署名済み','第121件'])
+      expect(held).not.toContain(hidden);
+    ports.entry.mockResolvedValueOnce({kind:'hidden'});
+    ports.rpc.mockResolvedValueOnce({error:null,data:null});
+    await expect(route(first)).rejects.toThrow();
+  }
+});
+
+it('本人の既知の閲覧権限を再確認し、通知0件と読めない一覧の違いを表示しない', async () => {
+  const self = {status:'available-context',mode:'formal',actorId:scope.actorId,organizationId:scope.organizationId,
+    grantVersion:1,modeVersion:1,staffId:id(105)};
+  ports.self.mockResolvedValue(self);
+  ports.rpc.mockResolvedValueOnce({error:null,data:null});
+  const held=render(await ownComparisonLinks());
+  ports.rpc.mockResolvedValueOnce({error:null,data:[]});
+  expect(render(await ownComparisonLinks())).toEqual(held);
+  expect(held).toContain('お知らせを再確認');
+  expect(held).not.toContain(id(120));
+  ports.self.mockResolvedValueOnce(self).mockResolvedValueOnce({...self,organizationId:id(200)});
+  ports.rpc.mockResolvedValueOnce({error:null,data:null});
+  expect(await ownComparisonLinks()).toBeNull();
+  ports.self.mockResolvedValueOnce({...self,actorId:id(201)});
+  expect(await ownComparisonLinks()).toBeNull();
 });

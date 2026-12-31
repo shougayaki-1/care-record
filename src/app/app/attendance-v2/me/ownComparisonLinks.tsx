@@ -1,4 +1,5 @@
 import 'server-only';
+import { QueueReadNotice } from '../QueueReadNotice';
 import { z } from 'zod';
 import { AppButton } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
@@ -21,21 +22,33 @@ export async function ownComparisonLinks() {
   const actor = await readSelfAttendanceActiveWorkspace();
   if (!actor) return null;
   const own = await readAttendanceV2SelfContext({ organizationId: actor.organizationId, projection: 'current' });
-  if (own.status !== 'available-context' || own.mode !== 'formal' || own.actorId !== actor.actorId) return null;
-  const db = await createSessionClient();
+  if (own.status !== 'available-context' || own.mode !== 'formal' || own.actorId !== actor.actorId || own.organizationId !== actor.organizationId) return null;
   if (!isAttendanceV2RuntimePermitted()) return null;
-  const { data, error } = await db.rpc('list_attendance_v2_own_comparisons', {
-    p_org: actor.organizationId, p_mode: own.modeVersion, p_grant: own.grantVersion,
-  });
-  const result = inbox.safeParse(data);
-  if (error || !result.success) return null;
-  const links = result.data.filter(item => labels.has(item.purpose));
-  if (!links.length) return null;
+  let data: unknown = null;
+  try {
+    const db = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return null;
+    const result = await db.rpc('list_attendance_v2_own_comparisons', {
+      p_org: actor.organizationId, p_mode: own.modeVersion, p_grant: own.grantVersion,
+    });
+    if (!result.error) data = result.data;
+  } catch { /* No assertion about unread or missing notices. */ }
+  const parsed = inbox.safeParse(data);
+  const links = parsed.success ? parsed.data.filter(item => labels.has(item.purpose)) : [];
+  // Before showing any personalized recovery copy, re-admit the original
+  // self-read capability, not just the selected workspace.
+  if (!links.length) {
+    const proof = await readAttendanceV2SelfContext({ organizationId: actor.organizationId, projection: 'current' });
+    if (proof.status !== 'available-context' || proof.mode !== 'formal' || proof.actorId !== actor.actorId ||
+      proof.organizationId !== actor.organizationId || proof.grantVersion !== own.grantVersion ||
+      proof.modeVersion !== own.modeVersion || proof.staffId !== own.staffId) return null;
+  }
   const after = await readSelfAttendanceActiveWorkspace();
   if (!after || after.sessionId !== actor.sessionId || after.actorId !== actor.actorId
     || after.organizationId !== actor.organizationId || !isAttendanceV2RuntimePermitted()) return null;
   return <Stack spacing={1}>
     <Typography component="h3" variant="subtitle1">自分宛ての確認事項（最新10件）</Typography>
+    {!links.length && <QueueReadNotice personal />}
     {links.map(({ decision, day, purpose }) => <AppButton key={decision} variant="outlined"
       href={'/app/attendance-v2/me/' + purpose.replaceAll('_', '-') + '/' + decision}>
       {day}　{labels.get(purpose)}

@@ -92,6 +92,8 @@ describe('V2 navigation entry render',()=>{
     fake.additional.mockResolvedValue({...none,section11:{...noneSection11,assignedClose:true}});
     const html=await renderEntry();
     expect(html).toContain('href="/app/attendance-v2/admin/closing/inbox"');
+    expect(html).toContain('現在の一覧をすべて確認できていません。');
+    expect(html).toContain('一覧を再確認');
     expect(html).not.toContain('/app/attendance-v2/admin/closing/revisions');
     expect(html).not.toContain('/app/attendance-v2/initial-reviews');
     expect(html).not.toContain('/app/attendance-v2/payroll/');

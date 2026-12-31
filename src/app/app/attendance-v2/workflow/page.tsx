@@ -1,3 +1,4 @@
+import { unconfirmedReviewPage } from '../QueueReadNotice';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
@@ -16,11 +17,13 @@ export default async function ReviewList({ searchParams }: {
   const query = await searchParams;
   const after = reviewPosition(query);
   const list = after === undefined ? null : await workflowLinks(after).catch(() => null);
-  if (!isAttendanceV2RuntimePermitted() || (!list && after && after.id === null)) notFound();
+  if (!isAttendanceV2RuntimePermitted()) notFound();
+  if (list === null) return unconfirmedReviewPage(reviewInboxPath,
+    after?.id ? reviewPageHref(reviewInboxPath, previousRequest(query.from)) : undefined);
   return <PageLayout><PageBody maxWidth={680}>
     <PageHeader title="本人・担当の申請案件" />
     <Stack spacing={2}>
-      {list === false ? <Alert severity="info">この方向に続きの案件はありません。</Alert> : list ?? <Alert severity="info">現在表示できる案件を確認できません。最初の一覧から確認してください。</Alert>}
+      {list === false ? <Alert severity="info">この方向に続きの案件はありません。</Alert> : list}
       {!list && after?.id && <AppButton variant="text" href={reviewPageHref(reviewInboxPath, previousRequest(query.from))}>前に表示した一覧へ</AppButton>}
       {after?.id !== null && <AppButton variant="text" href={reviewPageHref(reviewInboxPath, firstReviewPage)}>最初の一覧へ</AppButton>}
       <AppButton variant="text" href="/app/attendance-v2">勤怠に戻る</AppButton>
