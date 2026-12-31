@@ -1,7 +1,12 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public,extensions;
-select plan(23);
+select plan(24);
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r where
+ has_function_privilege(r,'private.attendance_v2_limit_reference_start(private.attendance_v2_work_agreements)','EXECUTE')
+ or has_function_privilege(r,'private.attendance_v2_limit_local_audience(private.attendance_v2_work_agreements,uuid,boolean)','EXECUTE')
+ or has_function_privilege(r,'private.attendance_v2_limit_audience(private.attendance_v2_work_agreements,uuid,boolean)','EXECUTE')),
+ 'no direct access to warning audience, local grants or aggregation period');
 select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','mcp_import']) x
  where has_table_privilege(x,'private.attendance_v2_multi_office_days','SELECT,INSERT,UPDATE,DELETE')
  or exists(select from pg_proc p where p.pronamespace='private'::regnamespace and p.proname like 'attendance_v2_%multi_office%'
