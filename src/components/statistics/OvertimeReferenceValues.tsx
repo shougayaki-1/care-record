@@ -3,7 +3,7 @@ import type { LaborPremiumType } from '@/utils/laborPremium';
 import type { OvertimeReferenceMinutes } from '@/utils/overtimeReferenceDisplay';
 
 const OVERTIME_REFERENCE_NOTICE =
-  '日次・週次は独立した参考値です。重なる場合があるため、足し合わせないでください。CSVは従来の集計です。勤怠V2との照合や正式な給与算定ではありません。';
+  '日次と週次の参考値は重なることがあるため、足し合わせないでください。同じ日に複数の勤務があると、統計とCSVの時間外に同じ超過分が重複する場合があります。給与計算には使わないでください。';
 
 function formatMinutes(minutes: number): string {
   const hours = Math.floor(minutes / 60);

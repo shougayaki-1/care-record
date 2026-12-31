@@ -24,7 +24,7 @@ describe('V1 read-only overtime reference display', () => {
     render(<OvertimeReferenceSummary premiumTypes={[type]} totals={new Map([[type.id, values]])} />);
     const summary = within(screen.getByRole('region', { name: '時間外の参考集計' }));
     expect(summary.getByText('設定値：1日7.5時間 ／ 1週37.5時間')).toBeTruthy();
-    expect(summary.getByText(/CSVは従来の集計です。勤怠V2との照合や正式な給与算定ではありません/)).toBeTruthy();
+    expect(summary.getByText(/統計とCSVの時間外に同じ超過分が重複する場合があります。給与計算には使わないでください/)).toBeTruthy();
   });
 
   it('does not invent values or thresholds for an omitted reference type', () => {

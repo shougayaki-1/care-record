@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(80);
+select plan(84);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -78,6 +78,24 @@ create function pg_temp.payroll_check(entries jsonb) returns jsonb language sql 
  select private.attendance_v2_verify_payroll_amount(pg_temp.payroll_frame(entries),pg_temp.payroll_money())
 $$;
 
+-- #283. Use the full verification function, not a precomputed export row.
+-- T02 uninterrupted vs T03 split at 14:00 with an explicit one-hour break.
+select ok(pg_temp.payroll_check('{"14":[32400,68400]}') @>
+ '{"workedSeconds":36000,"dailySeconds":7200,"additionalWeeklySeconds":0,"grossYen":16800}',
+ 'T02 one ten-hour work interval');
+select ok(private.attendance_v2_verify_payroll_amount(
+ jsonb_set(pg_temp.payroll_frame('{"14":[32400,50400,54000,72000]}'),'{actualDays,15,sourceKind}','"visit-duty"'),
+ pg_temp.payroll_money()||'{"sourceFamily":"visit-included"}') @>
+ '{"workedSeconds":36000,"dailySeconds":7200,"additionalWeeklySeconds":0,"grossYen":16800}',
+ 'T03 two five-hour intervals consume the daily excess just once');
+select ok(pg_temp.payroll_check((select jsonb_object_agg(i,'[32400,43200,46800,64800]'::jsonb)
+ ||'{"14":[32400,43200,46800,72000],"19":[32400,39600]}' from generate_series(15,18) i)) @>
+ '{"workedSeconds":158400,"dailySeconds":7200,"additionalWeeklySeconds":7200,"grossYen":72000}',
+ 'T15 additional weekly excess excludes the Monday daily excess');
+select ok(pg_temp.payroll_check((select jsonb_object_agg(i,'[32400,43200,46800,64800]'::jsonb)
+ ||'{"18":[32400,39600],"19":[32400,43200,46800,72000]}' from generate_series(14,17) i)) @>
+ '{"workedSeconds":158400,"dailySeconds":7200,"additionalWeeklySeconds":7200,"grossYen":72000}',
+ 'T16 Saturday contains both excesses but no repeated pay');
 select ok(pg_temp.payroll_check('{"14":[32400,43200,46800,64800]}') @>
  '{"workedSeconds":28800,"dailySeconds":0,"nightSeconds":0,"grossYen":12800}','T08 excludes confirmed break');
 select ok(pg_temp.payroll_check('{"14":[46800,61200,64800,86400]}') @>
