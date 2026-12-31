@@ -15,7 +15,9 @@ export default async function Page({ params }: { params: Promise<{ ticket: strin
   if (!row) notFound();
   const { pin, purpose, phase, own } = row;
   const spec = purposes[purpose];
-  const leaveTerms = purpose === 'leave_effect' ? await renderLeaveTerms(ticket, pin) : null;
+  const leaveTerms = row.leaveRequest
+    ? await (await import('../LeaveRequest')).renderLeaveRequest(ticket, row).catch(() => null)
+    : purpose === 'leave_effect' ? await renderLeaveTerms(ticket, pin) : null;
   const limits = purpose === 'work_limit' && phase === 'approve' ? await renderLimitFollowup(ticket, pin) : null;
   async function decide(form: FormData) {
     'use server';
@@ -26,10 +28,11 @@ export default async function Page({ params }: { params: Promise<{ ticket: strin
     redirect('/app/attendance-v2/workflow/' + ticket);
   }
   return <PageLayout>
-    <InnerPageHeader title={spec.title} titleComponent="h1" />
+    <InnerPageHeader title={row.leaveRequest ? '休暇申請' : spec.title} titleComponent="h1" />
     <PageBody maxWidth="sm"><SectionCard><Stack spacing={2}>
       <Typography>{row.day}　案件 {ticket.slice(0, 8)}</Typography>
       <Typography role="status">{phases[phase]}</Typography>
+      {!row.leaveRequest && <>
       <Stack component="dl" spacing={1}>
         {spec.labels.map((label, i) => <Stack key={label} direction="row" justifyContent="space-between">
           <Typography component="dt">{label}</Typography>
@@ -38,10 +41,11 @@ export default async function Page({ params }: { params: Promise<{ ticket: strin
       </Stack>
       <Typography>承認後、本人に比較結果を公開します。正式な給与や請求は変更しません。</Typography>
       {purpose === 'leave_effect' && <Typography>全日1日を申請します。残数は承認時に半日単位で2減り、取消時に戻ります。</Typography>}
+      </>}
       {purpose === 'work_limit' && <Typography>通知基準に達した場合だけお知らせします。実績は引き続き入力できます。</Typography>}
       {leaveTerms?.content}
       {purpose === 'leave_effect' && !leaveTerms && (phase === 'draft' || phase === 'submit' || phase === 'prepared')
-        && <Alert severity="warning">全日休暇の適用条件を確認できないため、承認は保留です。</Alert>}
+        && <Alert severity="warning">{row.leaveRequest ? '休暇' : '全日休暇'}の適用条件を確認できないため、承認は保留です。</Alert>}
       {limits}
       <form action={decide}><Stack spacing={1}>
         {own && phase === 'draft' && <AppButton type="submit" name="choice" value="submit">{spec.submit}</AppButton>}

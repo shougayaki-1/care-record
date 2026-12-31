@@ -1,0 +1,55 @@
+-- Local synthetic DB, with the settings fixture. Do not pre-insert cases.
+do $$
+declare
+ org uuid:=pg_temp.k(1); d date:=pg_temp.today(); worker uuid:=pg_temp.k(55);
+ contract uuid:=pg_temp.k(350); mv bigint; gv bigint; ticket_id uuid; second_id uuid; reply jsonb; paid jsonb;
+begin
+ select state_version into strict mv from private.attendance_v2_office_controls where organization_id=org;
+ select grant_version into strict gv from private.attendance_v2_self_read_grants where organization_id=org;
+ perform pg_temp.sign_in(15);
+ if public.attendance_v2_own_leave(org,mv,gv,d+7)->'choices' is distinct from '[]'::jsonb
+   or public.attendance_v2_own_leave(org,mv,gv+1,d) is not null
+   or public.attendance_v2_own_leave(org,mv,gv,d,gen_random_uuid(),contract,'hour',540,570) is not null
+   or public.attendance_v2_own_leave(org,mv,gv,d,gen_random_uuid(),contract,'hour',480,540) is not null
+   or public.attendance_v2_own_leave(org,mv,gv,d+3,gen_random_uuid(),contract,'day') is not null
+   then raise exception 'invalid request escaped'; end if;
+ ticket_id:=(public.attendance_v2_own_leave(org,mv,gv,d,pg_temp.k(380),contract,'day')->>'ticket')::uuid;
+ if ticket_id is null
+    or public.attendance_v2_own_leave(org,mv,gv,d,pg_temp.k(380),contract,'day')->>'ticket' is distinct from ticket_id::text
+    or public.attendance_v2_own_leave(org,mv,gv,d,gen_random_uuid(),contract,'day') is not null
+    or public.attendance_v2_workflow(org,ticket_id,'approve') is not null
+    or public.read_attendance_v2_leave_application(org,ticket_id)->>'remaining' is distinct from '2400'
+    then raise exception 'idempotence or self-review failed'; end if;
+ perform pg_temp.sign_in(13);
+ if public.attendance_v2_own_leave(org,mv,gv,d) is not null
+    or public.attendance_v2_workflow(org,ticket_id,'approve')->>'phase' is distinct from 'approve'
+    or public.attendance_v2_workflow(org,ticket_id,'approve') is not null
+    then raise exception 'review failed'; end if;
+ paid:=private.attendance_v2_leave_seconds(org,pg_temp.k(5),worker,d);
+ if (paid->>'payrollSeconds',paid->>'scheduleSeconds',paid->>'fullDay') is distinct from ('28800','28800','true')
+    or public.read_attendance_v2_leave_application(org,ticket_id)->>'remaining' is distinct from '1920'
+    or public.attendance_v2_workflow(org,ticket_id,'cancel')->>'phase' is distinct from 'cancel'
+    or public.attendance_v2_workflow(org,ticket_id,'cancel') is not null
+    then raise exception 'posting or reversal failed'; end if;
+ if (select count(*) from private.attendance_v2_leave_movements m where m.ticket=ticket_id)<>2
+    or (select count(*) from private.attendance_v2_dependency_receipts r where r.organization_id=org and r.source_key like 'leave:%')<>3
+    then raise exception 'posting or receipt count failed'; end if;
+ perform pg_temp.sign_in(15);
+ if public.read_attendance_v2_leave_application(org,ticket_id)->>'remaining' is distinct from '2400'
+    or private.attendance_v2_leave_seconds(org,pg_temp.k(5),worker,d)->>'payrollSeconds' is distinct from '0'
+    then raise exception 'reversal readback failed'; end if;
+ ticket_id:=(public.attendance_v2_own_leave(org,mv,gv,d+1,pg_temp.k(381),contract,'am')->>'ticket')::uuid;
+ second_id:=(public.attendance_v2_own_leave(org,mv,gv,d+2,pg_temp.k(382),contract,'hour',660,720)->>'ticket')::uuid;
+ perform pg_temp.sign_in(13);
+ if public.attendance_v2_workflow(org,ticket_id,'approve')->>'phase' is distinct from 'approve'
+   or public.attendance_v2_workflow(org,second_id,'approve')->>'phase' is distinct from 'approve'
+   then raise exception 'future partial-day approval failed'; end if;
+ perform pg_temp.sign_in(15);
+ reply:=public.read_attendance_v2_leave_application(org,second_id);
+ if (reply->>'remaining',reply->>'hourly',reply->>'required',reply->>'paid') is distinct from ('2100','180','5','3600')
+   then raise exception 'partial-day balance failed'; end if;
+ update private.attendance_v2_self_read_grants set revoked_at=clock_timestamp() where organization_id=org;
+ if public.attendance_v2_own_leave(org,mv,gv,d) is not null or public.read_attendance_v2_leave_application(org,second_id) is not null
+   then raise exception 'revoked worker retained access'; end if;
+end $$;
+select 'checked';
