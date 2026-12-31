@@ -37,7 +37,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   await other.goto(home);
   await other.locator('a[href="' + task + '"]').click();
   if (issue === 299 && scenario === 'leave-rules-missing') {
-    await expect(other.getByRole('alert')).toContainText('全日休暇の適用条件を確認できない');
+    await expect(other.getByRole('alert').filter({ hasText: '全日休暇の適用条件を確認できないため、承認は保留です。' })).toBeVisible();
     await expect(other.getByRole('button', { name: '承認して反映' })).toBeDisabled();
     await expect(other.getByRole('button', { name: '承認しない' })).toBeEnabled();
     return;
