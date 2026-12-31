@@ -30,3 +30,21 @@ test('失効・取得期限と再取込・逆仕訳', async ({ page }) => {
     ['-v', 'purpose=leave_effect']);
   expect(reply).toBe('checked');
 });
+
+test('全日ルールがない申請は通常決裁できず残数・予定・給与候補を変えない', async ({ page, browser }) => {
+  test.slow();
+  const other = await browser.newPage();
+  try {
+    await exerciseWorkflow(page, other, 299, 'leave_effect', '全日休暇', 'この日の全日休暇を申請', '4日', 'leave-rules-missing');
+  } finally { await other.close(); }
+});
+
+test('条件欠損時の通常の承認RPCは決裁・転記・公開を一切確定しない', async ({ page }) => {
+  const worker = generateUser();
+  await setupNewOrg(page, worker);
+  const request = readFileSync('scripts/testing/attendance-v2-request.psql', 'utf8')
+    + '\n' + readFileSync('scripts/testing/request-299.psql', 'utf8');
+  const sql = readFileSync('scripts/testing/verify-299-missing-rule.psql', 'utf8');
+  expect(fixture(worker.orgName, 'savepoint missing;\n' + request + '\n' + sql
+    + "\nrollback to missing; select 'checked';", ['-v', 'purpose=leave_effect', '-v', 'omit_leave_rules=true'])).toBe('checked');
+});

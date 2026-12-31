@@ -1,4 +1,5 @@
 import 'server-only';
+import { departureSecond } from './correctionInput';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isAttendanceV2CorrectionPermitted } from '@/features/attendance-v2/correction-review/correctionServer';
@@ -47,12 +48,12 @@ export async function requestClockCorrection(scope: string, date: string, pin: s
     || !/^[a-f0-9]{64}$/u.test(pin) || form.getAll('end').length !== 1 || form.getAll('reason').length !== 1) return false;
   const end = form.get('end');
   const reason = z.string().trim().min(1).max(500).safeParse(form.get('reason'));
-  if (typeof end !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/u.test(end) || !reason.success) return false;
-  const [hours, minutes, secs = 0] = end.split(':').map(Number);
+  const until = departureSecond(date, end);
+  if (until === null || !reason.success) return false;
   const db = await createSessionClient();
   if (!isAttendanceV2CorrectionPermitted()) return false;
   const { data, error } = await db.rpc('request_attendance_v2_punch_correction', {
-    ...current.args, p_day: date, p_until_second: hours * 3600 + minutes * 60 + secs,
+    ...current.args, p_day: date, p_until_second: until,
     p_pin: pin, p_request: randomUUID(), p_reason: reason.data,
   });
   return !error && data === true && (await punchAdmission())?.scope === scope && isAttendanceV2CorrectionPermitted();

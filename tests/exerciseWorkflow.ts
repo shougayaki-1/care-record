@@ -5,7 +5,7 @@ import { fixture, nativeVisit } from './ownPublication';
 
 export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   purpose: string, label: string, submit: string, expected: string,
-  scenario?: 'excess' | 'revoke' | 'source' | 'payroll-off') {
+  scenario?: 'excess' | 'revoke' | 'source' | 'payroll-off' | 'leave-rules-missing') {
   const owner = generateUser();
   const reviewer = generateUser();
   await setupNewOrg(page, owner);
@@ -17,6 +17,7 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
     (issue === 290 ? nativeVisit(90) : '') +
     (customLeave ? request.replace("'statutory'", "'custom'") : request) + "\nselect :'ticket';",
     ['-v', 'extra_seconds=' + (scenario === 'excess' ? 60 : 0), '-v', 'purpose=' + purpose, '-v', 'reviewer_org=' + reviewer.orgName,
+      ...(scenario === 'leave-rules-missing' ? ['-v', 'omit_leave_rules=true'] : []),
       ...(issue === 301 && scenario === 'source' ? ['-v', 'settled=true'] : [])]);
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
   const task = '/app/attendance-v2/workflow/' + ticket;
@@ -35,6 +36,12 @@ export async function exerciseWorkflow(page: Page, other: Page, issue: number,
   }
   await other.goto(home);
   await other.locator('a[href="' + task + '"]').click();
+  if (issue === 299 && scenario === 'leave-rules-missing') {
+    await expect(other.getByRole('alert')).toContainText('全日休暇の適用条件を確認できない');
+    await expect(other.getByRole('button', { name: '承認して反映' })).toBeDisabled();
+    await expect(other.getByRole('button', { name: '承認しない' })).toBeEnabled();
+    return;
+  }
   if (customLeave) {
     await other.getByLabel('独自休暇の名称').fill('合成研修休暇');
     await other.getByRole('button', { name: '独自休暇を作成' }).click();

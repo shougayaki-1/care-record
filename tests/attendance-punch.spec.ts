@@ -92,13 +92,23 @@ test('圏外タブ終了後に同じ本人が再開し、再送を二度受け�
   await page.goto(path);
   await restored.goto(path);
   for (const tab of [page, restored]) await expect(tab.getByText('未送信の打刻を再送')).toBeVisible();
-  for (const tab of [page, restored]) {
-    await tab.getByText('未送信の打刻を再送').click();
-    await expect(tab.getByText(/出勤を受け付けました/)).toBeVisible();
-  }
+  // Both tabs resumed A. The first now sends A and records a different
+  // offline event B before the second tab receives A's idempotent receipt.
+  await page.getByText('未送信の打刻を再送').click();
+  await expect(page.getByText(/出勤を受け付けました/)).toBeVisible();
+  await context.setOffline(true);
+  try {
+    await page.getByRole('button', { name: '休憩開始', exact: true }).click();
+    await expect(page.getByRole('button', { name: '未送信の打刻を再送' })).toBeEnabled();
+  } finally { await context.setOffline(false); }
+  await restored.getByText('未送信の打刻を再送').click();
+  await expect(restored.getByText(/出勤を受け付けました/)).toBeVisible();
   await restored.close();
   await page.reload();
   await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: '未送信の打刻を再送' }).click();
+  await expect(page.getByText(/休憩開始を受け付けました/)).toBeVisible();
+  await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(2);
   await page.getByText('打刻を忘れたとき').click();
   const prior = new Date(Date.now() + 9 * 3600000 - 60000).toISOString().slice(0, 16);
   await page.getByLabel(/実際の日時/).fill(prior);
@@ -108,7 +118,7 @@ test('圏外タブ終了後に同じ本人が再開し、再送を二度受け�
   await page.getByRole('button', { name: '二重打刻を申請' }).click();
   await expect(page.getByText(/二重打刻（確認待ち）/)).toBeVisible();
   await page.reload();
-  await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('受付応答あり', { exact: true })).toHaveCount(2);
   expect(fixture(user.orgName, `select count(*) from public.audit_events
     where organization_id=:'office' and action_type='attendance_v2.punch.request';`)).toBe('2');
 });
@@ -279,6 +289,7 @@ test('元の8時間30分を保ち、退勤の増減を審査前に反映し、�
       select (pg_temp.today()-1)::text||'|'||pg_temp.k(323)::text;`);
     const [date, key] = caseInfo?.split('|') ?? [];
     expect(key).toMatch(/^[a-f0-9-]{36}$/);
+    expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const own = '/app/attendance-v2/me/punch?correction=' + date;
     const path = '/app/attendance-v2/review/' + key;
     await page.goto(own);
@@ -287,7 +298,7 @@ test('元の8時間30分を保ち、退勤の増減を審査前に反映し、�
     for (const [end, estimated, previous] of [
       ['18:30', '8時間30分', '未承認'], ['19:00', '9時間0分', '8時間30分'], ['17:00', '7時間0分', '9時間0分'],
     ]) {
-      await page.getByLabel('訂正する退勤時刻（日本時間）').fill(end);
+      await page.getByLabel('訂正する退勤日時（日本時間）').fill(date + 'T' + end);
       const reason = '合成記録の退勤時刻を照合 ' + end;
       await page.getByLabel('退勤時刻の確認理由').fill(reason);
       await page.getByRole('button', { name: '退勤時刻の確認を申請' }).click();
@@ -306,6 +317,19 @@ test('元の8時間30分を保ち、退勤の増減を審査前に反映し、�
     expect(fixture(worker.orgName, `select count(*) from private.attendance_v2_punch_receipts where organization_id=:'office';`)).toBe('4');
     expect(fixture(worker.orgName, `select count(*) from public.audit_events
       where organization_id=:'office' and action_type like 'attendance_v2.correction.%';`)).toBe('6');
+    // A later work interval begins at a nonzero millisecond. No departure
+    // available in this whole-second form would project to exact seconds.
+    fixture(worker.orgName, `
+      select private.attendance_v2_store_punch(p.organization_id,p.employer_id,p.office_id,p.worker_id,p.actor_id,p.assignment_version,p.mode_version,
+       gen_random_uuid(),v.kind,extract(epoch from (d.work_date::timestamp at time zone 'Asia/Tokyo'))::bigint*1000+v.ms)
+       from private.attendance_v2_punch_permits p join private.attendance_v2_punch_correction_days d using(decision_id) cross join
+       (values ('clock_in',72000123),('clock_out',75600000)) v(kind,ms)
+       where p.organization_id=:'office';`);
+    await page.reload();
+    await expect(page.getByText(/訂正後の実働を秒単位で正確に表せません/)).toBeVisible();
+    await expect(page.getByLabel('訂正する退勤日時（日本時間）')).toHaveCount(0);
+    await expect(page.getByText(/日付と正しい退勤時刻を担当者にお知らせください/)).toBeVisible();
+    await expect(page.getByText('承認済み実働　7時間0分')).toBeVisible();
     fixture(worker.orgName, `update private.attendance_v2_punch_recovery_grants set revoked_at=clock_timestamp()
       where decision_id in (select decision_id from private.attendance_v2_punch_permits where organization_id=:'office');`);
     await page.reload();

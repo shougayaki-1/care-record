@@ -61,7 +61,7 @@ export async function renderLeaveTerms(ticket: string, expected?: string) {
     if (!created) notFound();
     redirect('/app/attendance-v2/workflow/' + ticket);
   }
-  return <Stack spacing={1}>
+  return { canApprove: row.fullDay === true && row.label !== null, content: <Stack spacing={1}>
     <Typography variant="subtitle1" component="h3">{row.label ?? '独自休暇'}の適用条件</Typography>
     <Typography>全日 {text(row.fullDay)}　半日 {text(row.halfDay)}　時間単位 {text(row.hourly)}</Typography>
     {'status' in row ? <>
@@ -70,6 +70,7 @@ export async function renderLeaveTerms(ticket: string, expected?: string) {
         <AppTextField label="独自休暇の名称" name="label" required slotProps={{ htmlInput: { maxLength: 48 } }} />
         <AppButton type="submit">独自休暇を作成</AppButton>
       </Stack></form>}
+      {row.label === null && !row.canName && <Alert severity="warning">休暇の種類が未確定です。担当者に確認してください。</Alert>}
       {!row.fullDay && <Alert severity="warning">全日取得の根拠がそろうまで承認できません。</Alert>}
     </> : <>
       {row.requiredLeft !== null && <Typography>期限 {row.due} までの必要取得残数 {row.requiredLeft / 2}日</Typography>}
@@ -78,5 +79,5 @@ export async function renderLeaveTerms(ticket: string, expected?: string) {
         （{row.feasible ? '残数内' : '要確認'}）</Typography>
       <Typography>{row.native ? '承認済み予定と給与契約を照合済み' : '予定・給与の比較用'}。実働への加算はありません。</Typography>
     </>}
-  </Stack>;
+  </Stack> };
 }

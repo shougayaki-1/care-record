@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AppButton } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
-import type { Punch } from './localJournal';
+import type { Punch, Pending } from './localJournal';
 
 type Props = {
   journal?: string;
@@ -13,7 +13,7 @@ type Props = {
 
 export function PunchPanel({ journal, sync }: Props) {
   const router = useRouter();
-  const [pending, setPending] = useState<Punch | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(Boolean(journal));
   const [status, setStatus] = useState('');
   useEffect(() => {
@@ -29,14 +29,15 @@ export function PunchPanel({ journal, sync }: Props) {
     if (busy) return;
     setBusy(true);
     setStatus('');
-    const punch = pending ?? { eventId: crypto.randomUUID(), kind, occurredAtMs: Date.now() };
+    const punch = pending?.punch ?? { eventId: crypto.randomUUID(), kind, occurredAtMs: Date.now() };
     try {
-      if (journal && !pending) await (await import('./localJournal')).save(journal, punch);
-      setPending(punch);
+      const local = journal ? await import('./localJournal') : null;
+      const version = pending?.version ?? (local && journal ? await local.save(journal, punch) : undefined);
+      setPending({ punch, version });
       const receipt = navigator.onLine ? await sync(punch) : null;
       if (!receipt) { setStatus('受付を確認できません。通信と権限を確認して再送してください。'); return; }
-      if (journal) await (await import('./localJournal')).clearPending(journal);
-      setPending(null);
+      if (local && journal && version) await local.clearPending(journal, version);
+      setPending(local && journal ? await local.resume(journal) : null);
       const time = new Date(receipt.syncedAtMs).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
       router.refresh();
       setStatus({ clock_in: '出勤', clock_out: '退勤', break_start: '休憩開始', break_end: '休憩終了' }[kind] + 'を受け付けました。同期日時（日本時間）' + time
@@ -47,7 +48,7 @@ export function PunchPanel({ journal, sync }: Props) {
   }
   return <Stack spacing={2}>
     <Typography>端末の時刻を記録します。位置情報は取得しません。</Typography>
-    {pending ? <AppButton disabled={busy} onClick={() => send(pending.kind)}>未送信の打刻を再送</AppButton>
+    {pending ? <AppButton disabled={busy} onClick={() => send(pending.punch.kind)}>未送信の打刻を再送</AppButton>
       : <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
         <AppButton disabled={busy} onClick={() => send('clock_in')}>出勤</AppButton>
         <AppButton disabled={busy} onClick={() => send('break_start')}>休憩開始</AppButton>

@@ -69,7 +69,9 @@ export default async function OwnPunch({ searchParams }: Readonly<{
         <AppButton href={VISIT_DUTY_OWN_PATH + '?date=' + visitDate}>{visitDate} の勤務申告を開く</AppButton>
       </Stack></SectionCard>}
       {requests && isAttendanceV2CorrectionPermitted() &&
-        <ClockCorrectionPanel scope={scope} view={correction} requested={!!correctionDate} />}
+        <ClockCorrectionPanel scope={scope} view={correction} requested={!!correctionDate}
+          recoveryRow={day.view.state === 'snapshot' ? day.view.rows.findIndex((row, i) =>
+            row.kind === 'clock_out' && day.times[i] === correction?.originalUntil) : -1} />}
       {requests && <SectionCard><Stack spacing={2}>
         <Typography component="h2" variant="h6">打刻の確認申請</Typography>
         <Typography>担当者の確認待ちとして保存します。打刻原本と実働の集計は変わりません。</Typography>
@@ -83,7 +85,7 @@ export default async function OwnPunch({ searchParams }: Readonly<{
           </Stack></form>
         </details>
         {day.view.state === 'snapshot' && day.view.rows.map((row, index) =>
-          <details key={index}><summary>{row.occurredAt} {labels[row.kind]}を確認</summary>
+          <details key={index} id={'punch-recovery-' + index}><summary>{row.occurredAt} {labels[row.kind]}を確認</summary>
             <form action={recover}><Stack spacing={1}>
               <input type="hidden" name="kind" value={row.kind} />
               <input type="hidden" name="time" value={day.times[index]} />

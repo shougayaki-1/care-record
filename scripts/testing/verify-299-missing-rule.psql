@@ -1,0 +1,27 @@
+-- Dedicated synthetic fixture only. Ordinary submit/approve with the
+-- assigned actors; the failed approval must not emit successful effects.
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select 'review'||pg_temp.k(i),'review'||pg_temp.k(i),pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(12,15) i;
+create function pg_temp.sign_in(i int) returns text language sql volatile as $$
+ select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.k(i),'role','authenticated','session_id','review'||pg_temp.k(i))::text,true)
+$$;
+do $$
+declare c private.attendance_v2_workflow_cases%rowtype; outcome jsonb; failed_constraint text;
+begin
+ select * into strict c from private.attendance_v2_workflow_cases where organization_id=pg_temp.k(1);
+ perform pg_temp.sign_in(15);
+ outcome:=public.attendance_v2_workflow(c.organization_id,c.ticket,'submit');
+ if outcome->>'phase' is distinct from 'submit' then raise exception 'submission not reached'; end if;
+ perform pg_temp.sign_in(13);
+ begin
+   perform public.attendance_v2_workflow(c.organization_id,c.ticket,'approve');
+ exception when check_violation then get stacked diagnostics failed_constraint=constraint_name;
+ end;
+ if failed_constraint is distinct from 'attendance_v2_leave_workflow_rules_required'
+   or exists(select 1 from private.attendance_v2_workflow_events where ticket=c.ticket and action='approve')
+   or exists(select 1 from private.attendance_v2_workflow_applied where ticket=c.ticket)
+   or exists(select 1 from private.attendance_v2_leave_postings where source_version=c.source_version)
+   or exists(select 1 from private.attendance_v2_published_comparisons where decision_id=c.ticket)
+   then raise exception 'approval did not remain held'; end if;
+end $$;
+select 'checked';

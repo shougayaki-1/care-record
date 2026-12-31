@@ -1,3 +1,4 @@
+import { canRepresentDeparture } from './correctionInput';
 import { refresh } from 'next/cache';
 import { AppButton, AppTextField, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
@@ -21,11 +22,14 @@ function clock(ms: number) {
   return new Date(ms + 32400000).toISOString().slice(11, 23).replace(/\.000$/u, '');
 }
 
-export function ClockCorrectionPanel({ scope, view, requested }: {
-  scope: string; view: ClockCorrection | null; requested: boolean;
+export function ClockCorrectionPanel({ scope, view, requested, recoveryRow }: {
+  scope: string; view: ClockCorrection | null; requested: boolean; recoveryRow: number;
 }) {
   const date = view?.date;
   const pin = view?.pin;
+  // All available proposed departure times are on whole seconds. Only the
+  // original work-minus-departure offset determines representability.
+  const wholeSecondCandidate = view && canRepresentDeparture(view.originalMs, view.originalUntil);
   async function send(_state: 'idle' | 'held', form: FormData): Promise<'idle' | 'held'> {
     'use server';
     if (!date || !pin) return 'held';
@@ -52,9 +56,14 @@ export function ClockCorrectionPanel({ scope, view, requested }: {
       {view.requestedUntil !== null && <Typography>申請した退勤時刻　{clock(view.requestedUntil)}</Typography>}
       {view.reason && <Typography sx={{ overflowWrap: 'anywhere' }}>申請理由　{view.reason}</Typography>}
       {view.state === 'source-changed' && <Alert severity="warning">打刻が変わりました。現在の原本と過去の承認を担当者と確認してください。</Alert>}
-      {view.editable ? <>
+      {view.editable && !wholeSecondCandidate ? <Alert severity="warning">
+        打刻の端数により、訂正後の実働を秒単位で正確に表せません。原本を保持し、訂正は自動反映しません。
+        {recoveryRow >= 0
+          ? <>この退勤の<a href={'#punch-recovery-' + recoveryRow}>時刻誤りの確認申請</a>をお使いください。</>
+          : <>対象日は {view.date} です。日付と正しい退勤時刻を担当者にお知らせください。</>}
+      </Alert> : view.editable ? <>
         <Typography>当日の最後の退勤時刻を指定します。申請中は暫定実働に反映し、原本と承認済みの記録は残ります。</Typography>
-        <ClockCorrectionForm key={view.date + view.state} send={send} />
+        <ClockCorrectionForm key={view.date + view.state} date={view.date} send={send} />
       </> : <Typography>担当者の審査を待っています。審査中の時間は確定に使用しません。</Typography>}
     </> : requested && <Alert severity="warning">この日の訂正情報を確認できません。打刻の順序と対象日を確認してください。</Alert>}
   </Stack></SectionCard>;

@@ -2,7 +2,7 @@ import { renderLimitFollowup } from '../LimitFollowup';
 import { renderLeaveTerms } from '../LeaveTerms';
 import { notFound, redirect } from 'next/navigation';
 import { AppButton, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
-import { Stack, Typography } from '@/components/ui/mui';
+import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { withSafeError } from '@/utils/errors';
 import { openTask, phases, purposes } from '../access';
 
@@ -39,12 +39,14 @@ export default async function Page({ params }: { params: Promise<{ ticket: strin
       <Typography>承認後、本人に比較結果を公開します。正式な給与や請求は変更しません。</Typography>
       {purpose === 'leave_effect' && <Typography>全日1日を申請します。残数は承認時に半日単位で2減り、取消時に戻ります。</Typography>}
       {purpose === 'work_limit' && <Typography>通知基準に達した場合だけお知らせします。実績は引き続き入力できます。</Typography>}
-      {leaveTerms}
+      {leaveTerms?.content}
+      {purpose === 'leave_effect' && !leaveTerms && (phase === 'draft' || phase === 'submit' || phase === 'prepared')
+        && <Alert severity="warning">全日休暇の適用条件を確認できないため、承認は保留です。</Alert>}
       {limits}
       <form action={decide}><Stack spacing={1}>
         {own && phase === 'draft' && <AppButton type="submit" name="choice" value="submit">{spec.submit}</AppButton>}
         {!own && (phase === 'submit' || phase === 'prepared') && <>
-          <AppButton type="submit" name="choice" value="approve">承認して反映</AppButton>
+          <AppButton type="submit" name="choice" value="approve" disabled={purpose === 'leave_effect' && !leaveTerms?.canApprove}>承認して反映</AppButton>
           <AppButton type="submit" name="choice" value="reject" variant="outlined">承認しない</AppButton>
         </>}
         {!own && phase === 'approve' && <AppButton type="submit" name="choice" value="cancel" variant="outlined">
