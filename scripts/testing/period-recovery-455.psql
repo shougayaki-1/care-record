@@ -1,0 +1,41 @@
+-- One synthetic admission failure. Test the scheduler's persisted backoff
+-- without waiting on wall time or modifying any business record.
+create function pg_temp.fail_once_455() returns trigger language plpgsql as $$
+begin
+ if new.mandate_id=pg_temp.k(170) and current_setting('test.block_455',true)='yes' then
+  raise exception 'expected failure';
+ end if;
+ return new;
+end$$;
+create trigger synthetic_failure_455 before insert on private.attendance_v2_contract_periods
+ for each row execute function pg_temp.fail_once_455();
+do $$
+declare task uuid; v int; t timestamptz; k uuid:=pg_temp.k(170);
+begin
+ if exists(select from private.attendance_v2_privilege_events e join private.attendance_v2_ordinary_payroll_setup_receipts r
+      on e.version=any(r.grant_versions) where r.organization_id=pg_temp.k(1) and e.valid_from<pg_temp.today())
+    then raise exception 'backdated actor';end if;
+ perform set_config('test.block_455','yes',true);
+ perform private.attendance_v2_period_tick(8);
+ select next_at into strict t from private.attendance_v2_period_scans where mandate_id=k and failures=1 and outcome='failed';
+ if t<=clock_timestamp() then raise exception 'no backoff';end if;
+ perform set_config('test.block_455','no',true);
+ perform private.attendance_v2_period_tick(8);
+ if exists(select from private.attendance_v2_contract_periods where mandate_id=k) then raise exception 'early retry';end if;
+ update private.attendance_v2_period_scans set next_at=clock_timestamp() where mandate_id=k;
+ perform private.attendance_v2_period_tick(8);
+ select period_id into strict task from private.attendance_v2_contract_periods where mandate_id=k;
+ if private.attendance_v2_run_period(task)<>'current' or not exists(
+   select from private.attendance_v2_period_observations where period_id=task and revision=1
+    and status='incomplete' and worked_seconds is null and missing_days>0)
+ then raise exception 'invalid first observation';end if;
+ perform private.attendance_v2_capture_dependency_change('actual',gen_random_uuid()::text,pg_temp.k(1),
+   pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),pg_temp.today()-180,pg_temp.today()-179,'time');
+ if private.attendance_v2_run_period(task)<>'current' then raise exception 'irrelevant change';end if;
+ update private.attendance_v2_period_scans set next_at=clock_timestamp(),checked_cycle=pg_temp.today()-2 where mandate_id=k;
+ perform private.attendance_v2_period_tick(20);
+ select count(*) into v from private.attendance_v2_period_observations where period_id=task;
+ if v<>1 then raise exception 'duplicate';end if;
+end$$;
+drop trigger synthetic_failure_455 on private.attendance_v2_contract_periods;
+select (:'end_day'::date-1);
