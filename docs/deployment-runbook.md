@@ -59,6 +59,8 @@ Vercelでは、設定されたProduction BranchからProductionへ配備され�
 
 [DBリリース証跡テンプレート](templates/db-migration-release-evidence.md)を候補ごとにコピーして使います。空DBと既存DBアップグレードのCI、StagingとProductionそれぞれの履歴・dry-run、実適用と適用後の履歴を別々に記録します。CI成功やdry-run成功を、共有DBに適用済みの証拠として扱いません。候補SHAや対象migrationが変わった場合は、以前の照合を新候補に流用しません。環境の実内容を確認する操作と実適用は、それぞれ承認された範囲だけ行います。
 
+**歴史的な環境別差分がある場合は、履歴の取得後すぐに[事前照合](#承認済みの歴史差分の事前照合)で分類し、通常のdry-runより前に未知・不一致を止めます。** 既知差分を判断できても実適用の承認とはなりません。
+
 1. 新しいmigrationファイルを追加します。共有データベースに適用済みのmigrationを編集または削除しないでください。現在のアプリと候補アプリの両方で動作する追加的な変更を優先します。
 2. 上記の用途別命名に従う作業branchから開始します。CLIをStagingプロジェクトに接続し、migration履歴を確認します。次のコマンドを実行する前に、Supabase Dashboardで `$STAGING_PROJECT_REF` がStagingプロジェクトのrefと一致することを確認します。
 
@@ -94,6 +96,78 @@ Vercelでは、設定されたProduction BranchからProductionへ配備され�
 6. 古いcolumn、constraint、functionは、配備済みのすべてのアプリコードが使わなくなった後、別リリースで削除します。
 
 Production DBの変更が稼働中アプリと安全に共存できない場合は作業を止め、expand、migrate、switch、contractの各段階に分けてリリースします。適用済みmigrationファイルを書き換えて取り消そうとしないでください。
+
+### 承認済みの歴史差分の事前照合
+
+[#321](https://github.com/shougayaki-1/care-record/issues/321) の既存手順を維持し、[#823](https://github.com/shougayaki-1/care-record/issues/823) で既知の履歴と未知の不一致を早期に区別する。過去の個別承認済みのProduction限定変更2件は、以前の正規リリース（#708）のアクセス制限付き運用記録とcanonical原本を用いて、対象環境・承認・元版・元ファイル・文ごとのfingerprintを確認する。実番号・名称・原本・内部識別子・限定保管先はGit/公開PRに記載しない。
+
+1. リリース担当は制限付き運用記録の既知歴史台帳を取得する。登録・更新には過去の承認、対象環境、適用後確認、canonical原本の一致を一度レビューし、台帳のSHA256を別の承認記録に固定する。台帳の紛失・取得不能・根拠不明を空の台帳に置き換えない。歴史差分がないと確認した環境は、明示した空台帳を使う。
+2. 対象候補・環境・プロジェクトを確認した既存の許可済み読み取り手順から、最新のmigration履歴、特に歴史差分の名称及び保存された文の順序付きfingerprintを取得する。対象候補・取得時刻・環境識別を同じ記録に固定し、実値や文は制限付き保管する。通常の履歴照合だけで文fingerprintが取得できない場合は確認不足として停止する（秘密の取得・DB接続の追加承認を省略しない）。
+3. 下記validatorの `history` で**通常候補の現物ファイル**・既知台帳・canonical原本・現在履歴を照合する。既知の歴史差分は該当環境で既適用と分類し、前回と同等の承認済み歴史overlay手順が必要な場合のみ、その原本の完全一致を保った別の準備ディレクトリを用いる。既知版の再実行・履歴修復や共有DBの順序条件を無効化しない。
+4. 正規のdry-runを実施し、その同一準備ディレクトリと結果・履歴を `full` で照合する。予定はレビュー済みの新規通常migrationのみ、同順序でなければ停止する。対象、候補、履歴、準備ファイルが変われば必要な読み取りをやり直す。validatorは接続も適用も行わない。成功は承認、バックアップ鮮度、互換性、適用直前/直後確認、空DB・旧基準アップグレードCIの代替ではない。実際のDBを必要としないリリースでは接続しない。
+
+validatorはNode標準機能だけで実行できる。合成試験は `npm run test:ci-scope` が収集する。実際の入力ファイル/台帳/保管先・コマンドの生出力をPR/CIに置かない。
+
+```sh
+# 変数は、許可された制限付き運用記録の読取位置を指す。例示の値を環境へ登録しない。
+node scripts/ci/check-migration-release-history.mjs history "$REVIEW_JSON" "$OBSERVED_JSON" "$APPROVED_REGISTRY_JSON" "$APPROVED_REGISTRY_SHA256" "$CANONICAL_DIR" "$CLEAN_MIGRATIONS_DIR"
+# 同一対象・候補の実際のdry-runを得た後、実際に使用した準備directoryを照合:
+node scripts/ci/check-migration-release-history.mjs full "$REVIEW_JSON" "$OBSERVED_JSON" "$APPROVED_REGISTRY_JSON" "$APPROVED_REGISTRY_SHA256" "$CANONICAL_DIR" "$DRY_RUN_MIGRATIONS_DIR"
+```
+
+**既存captureの取り込み（推奨）**：既存の制限付きrelease manifest／履歴列とdry-run予定名を格納するJSON／名称・件数metadata／文positionとSHA256の収集結果を直接読み込み、上記の正規化JSONを別々に手書きしない。既存収集処理が、ファイル参照とSHA256、同じ候補・対象・観測時刻のcontextを持つ制限付きcapture descriptorを生成する。新規の認証・DB接続処理はvalidatorに設けない。review済みmanifestの `pending` は承認された新規予定、観測receiptの `pending` は現時点のdry-run予定（別の根拠）。観測用ファイルの生CLIログを渡さない。
+
+```sh
+node scripts/ci/check-migration-release-history.mjs capture history "$CAPTURE_DESCRIPTOR" "$APPROVED_REGISTRY_SHA256"
+node scripts/ci/check-migration-release-history.mjs capture full "$CAPTURE_DESCRIPTOR" "$APPROVED_REGISTRY_SHA256"
+```
+
+既存のcapture手順がdescriptorを出していない場合も、毎回手書きでJSONを作る必要はない。既存の候補/環境確認と、レビュー済み・取得済みの各証跡のファイル参照・取得時刻・digestをシェル変数から**一つのコマンド**で直接消費できる。`history` はdry-run時刻値を使わない。履歴や各行を再転記しない。descriptor対応・direct対応は同じ検証器であり、どちらか一方だけを使用する。
+
+```sh
+node scripts/ci/check-migration-release-history.mjs direct "$PHASE" \
+  "$ENVIRONMENT" "$CANDIDATE_SHA" "$VERIFIED_TARGET_SHA256" \
+  "$REVIEWED_AT_UTC" "$HISTORY_READ_AT_UTC" "$DRY_RUN_AT_UTC" \
+  "$REVIEWED_MANIFEST" "$REVIEWED_MANIFEST_SHA256" \
+  "$CAPTURED_HISTORY_AND_PLAN" "$CAPTURED_HISTORY_AND_PLAN_SHA256" \
+  "$CAPTURED_METADATA" "$CAPTURED_METADATA_SHA256" \
+  "$CAPTURED_STATEMENT_HASHES" "$CAPTURED_STATEMENT_HASHES_SHA256" \
+  "$APPROVED_REGISTRY_JSON" "$APPROVED_REGISTRY_SHA256" "$CANONICAL_DIR" "$CANDIDATE_MIGRATIONS_DIR"
+```
+
+capture descriptorの例（すべてプレースホルダー。実体は制限付き保存。`history` には通常候補directory、`full` には実際のdry-run directoryを指定する）：
+
+```json
+{
+  "context": {
+    "environment": "production",
+    "candidateSha": "<reviewed head SHA>",
+    "targetFingerprint": "<target SHA256>",
+    "reviewedAt": "<UTC>", "historyReadAt": "<UTC>", "dryRunAt": "<UTC>"
+  },
+  "manifest": {"path": "<reviewed migration path/SHA manifest>", "sha256": "<reviewed digest>"},
+  "receipt": {"path": "<history table and dry-run filenames JSON>", "sha256": "<captured digest>"},
+  "metadata": {"path": "<historical version/name/statement_count JSON>", "sha256": "<captured digest>"},
+  "fingerprints": {"path": "<historical version/statement_position/statement_sha256 JSON>", "sha256": "<captured digest>"},
+  "registryPath": "<fixed approved restricted registry>",
+  "canonicalDir": "<canonical originals>",
+  "releaseDir": "<clean candidate or actual dry-run directory>"
+}
+```
+
+manifest既存形式の `environment`・`sourceHead`（または `head`）・`paths: [{path,sha256}]`・`pending: [filename]`、receiptの `history: [[local_version,remote_version], ...]`（ない側は空文字列）、`pending: [filename]` を使う。歴史metadata/fingerprintはそれぞれ `rows`（版・名称・文数／版・1始まり文位置・文SHA）で、任意の表示順から文位置を復元し欠落・重複を拒否する。歴史差分がない環境では確認済みの空rowsを使う。個別のファイルは必ずdescriptorの記録SHAと一致させ、今回の読み取りがその候補・対象であると既存の運用記録から確認する。取得方法が異なる環境は無理に推測変換しない。台帳作成は正本・適用承認・対象bindingの独立確認を**登録時に一度**行い、以後は同じ版を機械照合する（未登録または現状不一致の場合の判断を省略しない）。
+
+**入力形式（schemaVersion: 1）**：既存のリリース証跡取得・候補manifest生成を再利用するアダプターは、その環境で承認された正規のmetadataから次の形へ自動変換する（担当者が多数の版・SHAを毎回転記しない）。サンプル/合成fixtureには実環境値を用いない。全版・順序・取得完全性を確認してから入力を作る。
+
+| 入力 | 必須フィールド |
+| --- | --- |
+| review | `schemaVersion`, `environment`（staging/production）, `targetFingerprint`（制限付き記録の同一プロジェクト識別のSHA256）, `candidateSha`（40桁）, `reviewedAt`（UTC）, `migrations`（昇順の `{version,name,fileSha256}` 全件）, `approvedNewVersions`（昇順のレビュー済新規版） |
+| observed | 同一 `schemaVersion/environment/targetFingerprint/candidateSha`, `historyReadAt`（UTC）, `history`（昇順の `{version,name?,statementSha256?}` 全件。歴史行ではname及び文fingerprint必須。古い通常行で名称なしはnull）、`full` の場合は `dryRunAt` と `dryRun`（昇順の `{version,name}` 予定全件） |
+| trust register | `schemaVersion/environment/targetFingerprint`, `entries`（昇順の `{version,name,fileSha256,statementSha256,approvedAt,approvalEvidence,appliedEvidence}`）。`approvedAt` はUTC、approval/appliedの参照は制限付き。元ファイルは `${version}_${name}.sql`。 |
+
+SHA256は原本ファイルの正確なbytesと、正規の履歴に保存されている各文のUTF-8 bytes（配列順・各文を維持。再分割・再整形はしない）を使用する。`history` 検査のdirectoryは通常候補のファイル群のみ、`full` は実際のdry-runに使用した通常候補＋承認済み歴史原本のファイル群。既知台帳のSHA256は観測データと別の承認記録から指定し、同じ入力から都度計算して信用しない。観測時刻の前後関係と候補・環境を検査するが、validator単体では取得元の真正性・読み取り時刻の実在・記録内容の承認や最新性を保証できない。既存の担当確認と適用直前の再照合は維持する。
+
+成功時には `ok`、検査段階、通常適用済・既知歴史・新規予定の件数のみ、失敗時には `ok:false` と固定理由コードのみを出力する。失敗理由の詳細は制限付き記録内で調査する。旧履歴の不一致を通すために台帳を変更したり、適用済みの版を再実行/repairしたりしない。CIで行うのは合成入力のvalidator試験のみであり、本番の許可は得られない。
 
 ## アプリケーションの切り戻しとデータベース復旧
 
