@@ -27,15 +27,17 @@ export default async function DutyOrdersPage({ searchParams }: { searchParams: P
   const list = after === undefined ? null : await readDutyOrders(date, after).catch(() => null);
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const route = '/app/attendance-v2/duty-orders';
+  const dateSelection = <Stack component="form" method="get" action={route}
+    direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+    <AppTextField label="勤務日" name="day" type="date" defaultValue={date} required />
+    <AppButton type="submit" variant="outlined">指定日を表示</AppButton>
+  </Stack>;
   if (!list || (!after?.id && !list.tasks.length)) return unconfirmedReviewPage(
-    reviewPageHref(route, firstReviewPage, date), after?.id ? reviewPageHref(route, previousRequest(query.from), date) : undefined);
+    reviewPageHref(route, firstReviewPage, date), after?.id ? reviewPageHref(route, previousRequest(query.from), date) : undefined, dateSelection);
   return <PageLayout><PageBody maxWidth={680}>
     <PageHeader title="事前決裁と一次承認" description="担当者として指定された案件を勤務日ごとに確認します。" />
     <Stack spacing={2}>
-      <Stack component="form" method="get" direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <AppTextField label="勤務日" name="day" type="date" defaultValue={date} required />
-        <AppButton type="submit" variant="outlined">指定日を表示</AppButton>
-      </Stack>
+      {dateSelection}
       {list && !list.tasks.length && <Alert severity="info">{after?.id ? 'この方向に続きの案件はありません。' : 'この日に表示できる案件はありません。'}</Alert>}
       {list?.tasks.map(({ row, sign }) => <PageSection key={row.orderId} component="section">
         <Stack spacing={2}>

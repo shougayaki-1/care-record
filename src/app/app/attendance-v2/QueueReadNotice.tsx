@@ -23,7 +23,7 @@ export function QueueReadNotice({ retry = home, personal = false }: { retry?: st
 // With no admitted case we cannot show a queue title, infer its existence or
 // turn the workspace selector into authorization. Show a neutral recovery page
 // only with independent, current entry admission in the same authenticated session.
-export async function unconfirmedReviewPage(retry: string, back?: string) {
+export async function unconfirmedReviewPage(retry: string, back?: string, filter?: React.ReactNode) {
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const before = await readSelfAttendanceActiveWorkspace();
   if (!before) notFound();
@@ -32,6 +32,6 @@ export async function unconfirmedReviewPage(retry: string, back?: string) {
   if (!isAttendanceV2RuntimePermitted() || entry?.kind !== 'available' || !after ||
     after.sessionId !== before.sessionId || after.actorId !== before.actorId || after.organizationId !== before.organizationId) notFound();
   return <PageLayout><PageBody maxWidth={680}><PageHeader title="勤怠の一覧" />
-    <QueueReadNotice retry={retry} />{back && <AppButton href={back} variant="text">前に表示した一覧へ</AppButton>}<AppButton href={home} variant="text">勤怠に戻る</AppButton>
+    {filter}<QueueReadNotice retry={retry} />{back && <AppButton href={back} variant="text">前に表示した一覧へ</AppButton>}<AppButton href={home} variant="text">勤怠に戻る</AppButton>
   </PageBody></PageLayout>;
 }

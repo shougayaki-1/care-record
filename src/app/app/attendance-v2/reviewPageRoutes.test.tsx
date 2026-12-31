@@ -109,3 +109,34 @@ it('本人の既知の閲覧権限を再確認し、通知0件と読めない一
   ports.self.mockResolvedValueOnce({...self,actorId:id(201)});
   expect(await ownComparisonLinks()).toBeNull();
 });
+
+it('未確定または0件の勤務日から、同じ日付選択で別日の案件へ進める', async () => {
+  const first = {searchParams:Promise.resolve({day})};
+  ports.rpc.mockResolvedValueOnce({error:null,data:null});
+  const held = render(await DutyList(first));
+  ports.rpc.mockResolvedValueOnce({error:null,data:{rows:[],next:null,previous:null}});
+  expect(render(await DutyList(first))).toEqual(held);
+  // Identify the ordinary date-selector GET (the other form retries the same day).
+  const form = [...held.matchAll(/<form[^>]*>[\s\S]*?<\/form>/gu)].map(match=>match[0])
+    .find(value=>value.includes('指定日を表示'));
+  expect(form).toBeDefined();
+  expect(form).toContain('method="get"');
+  expect(form).toContain('action="/app/attendance-v2/duty-orders"');
+  expect(form).toContain('name="day"');
+  expect(form).toContain('type="date"');
+  expect(form).toContain('value="'+day+'"');
+  expect(form).not.toMatch(/name="(?:after|before|from)"/);
+
+  const selected = '2026-12-24';
+  const startSecond = Date.parse(selected+'T09:00:00+09:00')/1000;
+  const card = {status:'ready',workDate:selected,strategy:'exceptions',worker:'別日の合成職員',sourceRevision:null,
+    intervals:[{kind:'work',startSecond,endSecond:startSecond+60}],workedSeconds:60,signed:false,policyVersion:1,
+    basis:id(80),expiresAt:'2027-01-01T00:00:00+09:00'};
+  ports.rpc.mockResolvedValueOnce({error:null,data:{rows:[{orderId:id(21),card}],previous:null,next:null}});
+  const destination = render(await DutyList({searchParams:Promise.resolve({day:selected})}));
+  expect(ports.rpc).toHaveBeenLastCalledWith('list_attendance_v2_duty_orders_page',
+    {p_org:scope.organizationId,p_day:selected,p_reverse:false});
+  expect(destination).toContain('別日の合成職員');
+  expect(destination).toContain('この内容を確認');
+  expect(ports.rpc.mock.calls.every(([name])=>name==='list_attendance_v2_duty_orders_page')).toBe(true);
+});
