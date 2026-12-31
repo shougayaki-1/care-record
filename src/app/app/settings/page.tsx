@@ -445,7 +445,7 @@ function SettingsContent() {
 
                     {tabIndex === 0 && settingsSectionsData?.formalModeOrgId === currentOrg.id && (
                         <AppButton href="/app/attendance-v2/admin/formal-mode" variant="outlined" sx={{ mb: 2 }}>
-                            勤怠V2の利用設定
+                            勤怠の利用設定
                         </AppButton>
                     )}
                     {tabIndex === 0 && (

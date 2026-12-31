@@ -55,7 +55,8 @@ test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成し�
     const amount = (owner: Page) => owner.getByRole('heading', { name: expected, exact: true });
     const [review, finalize, publish, issue, retrieve] = pages;
     const launch = '/app/attendance-v2';
-    await review.goto(launch, wait);
+    await review.goto('/app/profile', wait);
+    await review.getByRole('link', { name: '勤怠・給与', exact: true }).click(wait);
     await review.getByRole('link', { name: '支給額候補を開く' }).click(wait);
     await review.getByRole('link', { name: /候補と根拠を確認/ }).click(wait);
     await review.getByRole('link', { name: '給与明細の作成・確認と公開' }).click(wait);

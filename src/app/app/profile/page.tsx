@@ -1,6 +1,6 @@
 'use client';
 
-import { useOperationOrgId } from './OperationScope';
+import { useOperationScope } from './OperationScope';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -41,7 +41,7 @@ const MicrosoftLogo = () => (
 type UserIdentity = { provider: string; };
 
 export default function ProfilePage() {
-    const operationOrgId = useOperationOrgId();
+    const { operations: operationOrgId, attendance: attendanceOrgId } = useOperationScope();
     const { currentOrg, loading: wsLoading } = useWorkspace();
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -206,9 +206,12 @@ export default function ProfilePage() {
                     {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
 
                     <Stack spacing={3}>
+                        {attendanceOrgId && currentOrg?.id === attendanceOrgId && (
+                            <AppButton variant="outlined" href="/app/attendance-v2">勤怠・給与</AppButton>
+                        )}
                         {operationOrgId && currentOrg?.id === operationOrgId && (
                             <AppButton variant="outlined" href="/app/attendance-v2/admin/formal-mode">
-                                勤怠V2の利用設定
+                                勤怠の利用設定
                             </AppButton>
                         )}
                         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>

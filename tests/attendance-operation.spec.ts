@@ -16,7 +16,7 @@ function block(name: string) {
 
 async function settings(page: Page, mode: string, path = '/app/settings') {
   await page.goto(path);
-  await page.getByRole('link', { name: '勤怠V2の利用設定' }).click();
+  await page.getByRole('link', { name: '勤怠の利用設定' }).click();
   await expect(page.getByRole('heading', { name: '現在の状態 ' + mode, exact: true })).toBeVisible();
 }
 

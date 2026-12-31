@@ -2,7 +2,8 @@
 
 import { createContext, useContext } from 'react';
 
-export const OperationScope = createContext<string | null>(null);
-export function useOperationOrgId() {
+type Menu = Readonly<{ operations?: string; attendance?: string }>;
+export const OperationScope = createContext<Menu>({});
+export function useOperationScope() {
   return useContext(OperationScope);
 }

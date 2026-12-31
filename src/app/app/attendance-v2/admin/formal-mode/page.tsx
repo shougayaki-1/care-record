@@ -20,7 +20,7 @@ export default async function Page() {
   if (!result || !controlsEnabled()) notFound();
   const { mode, modeVersion, effectiveFrom, items } = result.data;
   return <PageLayout>
-    <InnerPageHeader title="勤怠V2の利用設定" titleComponent="h1" />
+    <InnerPageHeader title="勤怠の利用設定" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       <SectionCard><Stack spacing={1}>
         <Typography component="h2" variant="h6">現在の状態　{modeLabel[mode]}</Typography>
