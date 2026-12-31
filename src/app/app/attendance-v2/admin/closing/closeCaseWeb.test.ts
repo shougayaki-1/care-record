@@ -139,11 +139,17 @@ describe('multi-office comparison on an assigned ticket', () => {
     ports.workspace.mockResolvedValueOnce(scope).mockResolvedValueOnce({ ...scope, sessionId: reviewId });
     expect(await readMultiOfficeTotals(pin, view, ports)).toBeUndefined();
   });
+  it('shows a confirmed zero after the same disclosure decision as worked days', async () => {
+    const ports = make(month);
+    const { pin, view } = await pinned('month', ports);
+    const zero = { ...row, workedSeconds: 0 };
+    expect(await readMultiOfficeTotals(pin, view, { ...ports, totals: async () => [zero] })).toEqual([zero]);
+  });
   it('omits stale, duplicate, invalid or detailed responses', async () => {
     const ports = make(month);
     const { pin, view } = await pinned('month', ports);
     for (const data of [null, [], [row, row], [{ ...row, office: 'private' }], [{ ...row, day: '2099-05-31' }],
-      [{ ...row, workedSeconds: 86401 }]]) {
+      [{ ...row, workedSeconds: -1 }], [{ ...row, workedSeconds: 86401 }]]) {
       expect(await readMultiOfficeTotals(pin, view, { ...ports, totals: async () => data })).toBeUndefined();
     }
   });

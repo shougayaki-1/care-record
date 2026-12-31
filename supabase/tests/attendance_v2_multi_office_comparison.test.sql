@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public,extensions;
-select plan(23);
+select plan(31);
 select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','mcp_import']) x
  where has_table_privilege(x,'private.attendance_v2_multi_office_days','SELECT,INSERT,UPDATE,DELETE')
  or exists(select from pg_proc p where p.pronamespace='private'::regnamespace and p.proname like 'attendance_v2_%multi_office%'
@@ -54,5 +54,33 @@ select is(public.review_attendance_v2_duty_estimate(gen_random_uuid(),'2026-12-1
  gen_random_uuid(),54000,61200,true),null::jsonb,'a request alone cannot create a two-hour forecast');
 select throws_ok('update private.attendance_v2_duty_estimates set start_second=1 where false','55000',
  'attendance privilege evidence is append-only','withdrawal does not overwrite the original estimate');
+-- A gap is not an approved zero, even when all the other offices have
+-- verified intervals. #220 and #289 have distinct confirmation receipts.
+create function pg_temp.rest(o int) returns jsonb language sql as $$
+ select jsonb_build_object('office',md5('office'||o)::uuid,'receipt',md5('receipt'||o)::uuid,'origin','nonwork',
+   'actual',jsonb_build_object('workDate','2026-12-14','status','approved','assignmentVersion',o,'employmentVersion',5,
+    'approvalVersion',2,'selectionRevision',1,'selectionHeadVersion',1,'workedSeconds',0,'intervals','[]'::jsonb,
+    'explicitNonwork',true,'nonworkKind','confirmed-no-work'))
+$$;
+select is(private.attendance_v2_multi_office_seconds('2026-12-14',jsonb_build_array(pg_temp.sample(1,8,5),pg_temp.rest(2))),
+ 18000,'a verified day off at B is not a missing day');
+select is(private.attendance_v2_multi_office_seconds('2026-12-14',jsonb_build_array(pg_temp.rest(1),pg_temp.rest(2))),
+ 0,'all assignments require separate confirmation');
+select is(private.attendance_v2_multi_office_seconds('2026-12-14',jsonb_build_array(pg_temp.rest(1),pg_temp.rest(2)#-'{actual,approvalVersion}')),
+ null::int,'zero without approval is missing');
+select is(private.attendance_v2_multi_office_seconds('2026-12-14',jsonb_build_array(pg_temp.rest(1),pg_temp.rest(2)#-'{actual,explicitNonwork}')),
+ null::int,'zero without a nonwork flag is missing');
+select is(private.attendance_v2_multi_office_seconds('2026-12-15',jsonb_build_array(pg_temp.rest(1),pg_temp.rest(2))),
+ null::int,'another date cannot fill missing rest evidence');
+select is(private.attendance_v2_multi_office_seconds('2026-12-14',jsonb_build_array(pg_temp.rest(1),
+ jsonb_set(pg_temp.rest(2),'{actual,intervals}',pg_temp.sample(2,9,3)#>'{actual,intervals}'))),
+ null::int,'worked intervals cannot be hidden by a zero');
+select is(private.attendance_v2_multi_office_seconds('2026-12-14',jsonb_build_array(pg_temp.rest(1),jsonb_set(
+ pg_temp.rest(2)||jsonb_build_object('origin','care_records','sourcePin',repeat('b',64),'review',gen_random_uuid()),
+ '{actual}',(pg_temp.rest(2)->'actual')||'{"sourceRevision":4,"nonworkKind":"confirmed-visit-duty-no-work"}'))),
+ 0,'a confirmed visit no-work day carries review and source pins');
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ cross join pg_proc p where p.pronamespace='private'::regnamespace and p.proname='attendance_v2_nonwork_signer'
+ and has_function_privilege(r,p.oid,'EXECUTE')),'the exact secondary nonwork signer cannot be read directly');
 select * from finish();
 rollback;
