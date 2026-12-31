@@ -1,6 +1,6 @@
 # CareRecord 勤怠・給与 第三段階最終仕上げ：通常アップデート正本仕様（2026-12-31）
 
-**16:50以後の所有者決定・実装詳細**：[確定実装設計](attendance-normal-update-codex-blueprint-20261231.md)のD1–D3と担当変更を優先。Q68/69はDots設計・Codex実装へ更新。他のQは維持。
+**16:50以後の所有者決定・実装詳細**：[確定実装設計](attendance-normal-update-codex-blueprint-20261231.md)のD1–D4、第二回6名独立レビュー反映と担当変更を優先。Q68/69はDots設計・Codex実装へ更新。他のQは維持。
 
 - 状態：所有者の新仕様Q1〜Q87（**実装対象、未完了**）。旧実装の現在の運用手順を変えるものではない。全画面・RPC・権限・DB・自動処理の実装/受入後に切替。
 - 対象：shougayaki-1/care-record、親仕様 #281、基準main `8f1363cbe2aa4321b75bf9d4fcbf749d0d640b6d`、第三段階PR #825。
