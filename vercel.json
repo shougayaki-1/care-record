@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/821-stage2-review-candidate": false,
       "codex/issue-281-stage-two-acceptance": false,
       "codex/issue-286-own-payroll-consent": false,
       "codex/issue-287-rate-proposal": false,
