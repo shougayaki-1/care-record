@@ -47,7 +47,7 @@ export async function publishedComparison(decision: string, purpose: string, tit
   return <PageLayout>
     <InnerPageHeader title={title} titleComponent="h1" />
     <PageBody maxWidth="sm"><SectionCard><Stack spacing={2}>
-      <Typography>比較版の公開日（日本時間） <time dateTime={row.day}>{row.day}</time></Typography>
+      <Typography>対象日（日本時間） <time dateTime={row.day}>{row.day}</time></Typography>
       <Stack component="dl" spacing={1}>
         {fields.map(([name, unit], i) => <Stack key={name} direction="row" justifyContent="space-between" gap={2}>
           <Typography component="dt" color="text.secondary">{name}</Typography>
