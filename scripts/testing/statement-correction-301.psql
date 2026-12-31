@@ -1,0 +1,14 @@
+-- Correct a protected visit count on the dedicated X10 contract. Confirmer
+-- and proposer act in the browser. Never issue a statement or an approval.
+with revision as (
+ select o.*,jsonb_set(jsonb_set(o.packet,'{facts,2,quantity}','86'),
+   '{facts,2,sourceVersion}',to_jsonb(gen_random_uuid())) as body
+ from private.attendance_v2_statements d
+ join private.attendance_v2_statement_events e on e.statement_id=d.statement_id and e.stage='issue'
+ join private.attendance_v2_multirate_offers o on o.offer_id=(d.snapshot#>>'{value,version}')::uuid
+ where d.organization_id=:'office' and d.prior_id is null
+   and o.packet#>>'{facts,2,unit}'='visit' and o.packet#>>'{facts,2,quantity}'='85'
+)
+select private.admit_attendance_v2_multirate_offer(organization_id,close_case_id,binding_version,source_selection_id,
+ master_selection_id,body,private.attendance_v2_month_close_hash(body),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
+ offer_id,proposer_grant,confirmer_grant,clock_timestamp()+interval '10 minutes') from revision;

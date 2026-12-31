@@ -13,6 +13,7 @@ const item = z.strictObject({
 });
 
 export const statementDetail = z.strictObject({
+  archived: z.literal(true).optional(),
   start: z.iso.date(), end: z.iso.date(), seal: z.number().int().positive(),
   calculation: z.enum(['ordinary', 'multirate']), rounding: z.enum(['none', 'confirmed-final-yen-ceiling']),
   worked: seconds, leave: seconds, daily: seconds, weekly: seconds, over60: seconds,
@@ -52,19 +53,29 @@ export const statementCard = z.strictObject({
   worker: label, detail: statementDetail, deadline: z.iso.datetime({ offset: true }),
   pin, outputPin: pin.nullable(), decisionId: z.uuid().nullable(), reviewId: z.uuid().nullable(),
   canReauthenticateWithPassword: z.boolean(), publish: z.boolean(),
+  correction: z.strictObject({
+    kind: z.enum(['replacement','adjustment']),
+    review: z.strictObject({
+      previousGross: z.number().int().nonnegative(), previousSeconds: seconds,
+      baselineGross: z.number().int().nonnegative(), baselineSeconds: seconds,
+      days: z.array(z.iso.date()).max(160),
+    }).optional(),
+  }).optional(),
   summary: z.strictObject({ documentKind: z.literal('ordinary-calculation-nonpayment-v2'),
-    sealVersion: z.number().int().positive(), overtimeSeconds: seconds }),
+    sealVersion: z.number().int().positive(), overtimeSeconds: seconds }).nullable(),
 }).refine(c => {
   const pending = c.progress === 'pending';
   const proof = pending && ['review', 'finalize', 'release'].includes(c.stage);
+  if (c.detail.archived || (c.correction && !!c.correction.review !== !['issue','retrieve'].includes(c.stage))) return false;
   return proof === !!c.decisionId && proof === !!c.reviewId && (!proof || c.decisionId !== c.reviewId)
     && (proof || !c.canReauthenticateWithPassword)
     && (pending && c.stage === 'retrieve') === !!c.outputPin
     && (!c.publish || (pending && c.stage === 'release'))
-    && c.summary.sealVersion === c.detail.seal && c.summary.overtimeSeconds === c.detail.daily + c.detail.weekly;
+    && (c.correction?.kind === 'adjustment' ? c.summary === null :
+      c.summary?.sealVersion === c.detail.seal && c.summary.overtimeSeconds === c.detail.daily + c.detail.weekly);
 });
 export type StatementCard = z.infer<typeof statementCard>;
-export type StatementAction = Pick<StatementCard, 'stage' | 'progress' | 'publish' | 'canReauthenticateWithPassword'>;
+export type StatementAction = Pick<StatementCard, 'stage' | 'progress' | 'publish' | 'canReauthenticateWithPassword' | 'correction'>;
 export type StatementResult =
   | { status: 'held' | 'unknown' }
   | { status: 'recorded'; stage: StatementCard['stage']; published: boolean }
