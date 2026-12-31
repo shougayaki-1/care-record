@@ -147,3 +147,29 @@ node scripts/testing/record-input-matrix.mjs --compare-versions < "$SYNTHETIC_VE
 | 初回と再測定の入力 | `9cd7135b7318cb9cf58b6aec038bb62612852958ffd8ce1a1473cce51391d624` |
 | 基本18条件の判定 | `6adccda0f2add990169ab583878c8bc4ebfb16e8325fdf54538c5275841289e1` |
 | 下書きと送信の別枠判定 | `796b7912a6e0096b2ff97332210d9283857c78a3954f9deb337a6b13df8ba438` |
+
+## 第三段階の通常保存差分（2026-12-31 JST）
+
+#281 第12・13節、#282 改訂に合わせ、同じ Chromium で通常訪問の保存を比較した。基準は `838281a213fb512bbfd8e3a2a6f2ce67bcc19439`、統合候補は `3e8272258c122a48fff1734327362af5c04d9c75`。両方にこの変更の `tests/record-ui.spec.ts` と `tests/recordSaveSampling.ts` を同一内容で置いた。
+
+- ローカル専用 E2E の新規合成事業所で、各状態の設定版と本人閲覧付与を作成。第一段階の通常訪問計画（2026-11-01～20、毎日9～10時、提供1時間、移動0.5時間、精算額0円）を使用した。
+- 送信確定から成功通知が表示された描画フレームまでを計時。各送信後、日時・入力値・担当スタッフ・提出状態・現行版と同一セッションの監査・状態設定版をDBから別途照合した。保存p95は各20件の昇順19番目。判定は同じ版の OFF と比較し、悪化が50msとOFFの10%の両方を超える場合のみ、該当ペアを一度再測定する。
+- 専用ランナーで下記を順に実行する。`test-results/**/record-*.json` は次の実行前に退避する。対象を絞った再測定では `enabled` の代わりに `formal` または `normal-stop` を指定できる。
+
+```sh
+APP_ENV=test E2E_TEST_ENV=true E2E_PROJECT=chromium CARE_RECORD_ATTENDANCE_V2_ENABLED=false E2E_RECORD_SAVE_SAMPLE=off npm run test:e2e -- tests/record-ui.spec.ts
+APP_ENV=test E2E_TEST_ENV=true E2E_PROJECT=chromium CARE_RECORD_ATTENDANCE_V2_ENABLED=true E2E_RECORD_SAVE_SAMPLE=enabled npm run test:e2e -- tests/record-ui.spec.ts
+```
+
+| 版 | 状態 | 自動入力 p95 (ms) | 保存 中央値 / p95 (ms) | OFFからのp95差 (ms) |
+|---|---|---:|---:|---:|
+| 基準 | OFF | 67 | 118 / 129 | 基準 |
+| 基準 | 通常稼働 | 67 | 118 / 130 | +1 |
+| 基準 | 通常停止 | 67 | 115 / 124 | -5 |
+| 統合候補 | OFF | 69 | 121 / 134 | 基準 |
+| 統合候補 | 通常稼働 | 65 | 113 / 125 | -9 |
+| 統合候補 | 通常停止 | 62 | 114 / 119 | -15 |
+
+各版60件で全件3操作・5入力、原本と監査の照合に成功した。基準内のため再測定なし。既存フォーム・検証・保存アクション・標準テンプレートは両版で同一。合成結果6件を基準・候補、各 OFF・通常稼働・通常停止の順で保管した（SHA-256 `225d35b0604f27d1b7e782e2a00be3341bea2035d6ae8edd954ddb735dd03d7f`）。
+
+今回の対象は通常の提供記録送信。初回計測済みの別端末・別ケース、集計障害の実験、50訂正をこの表に含めない。正式な利用開始手続き、本番負荷、給与や配信の実行は対象外。
