@@ -27,7 +27,7 @@ const row = z.strictObject({
 });
 const details = row.extend({ figures: z.array(z.number().int().nonnegative()).max(16) });
 const tasks = z.array(row.extend({ ticket: z.uuid() })).max(20);
-const command = z.enum(['submit','approve','reject','cancel']);
+const command = z.enum(['submit','approve','reject','cancel','renew-approval','cancel-approval']);
 
 export async function openTask(ticket: string, change?: { pin: string; action: unknown }) {
   if (!isAttendanceV2RuntimePermitted()) return null;

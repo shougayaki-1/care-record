@@ -13,13 +13,14 @@ export const summary = z.strictObject({
 export type LeaveSummary = z.infer<typeof summary>;
 export const leaveView = z.strictObject({
   choices: z.array(summary.extend({ id: z.uuid() })).max(48),
+  recovery: z.strictObject({ ticket: z.uuid(), reserved: z.boolean() }).optional(),
   history: z.array(z.strictObject({ ticket: z.uuid(), phase })).max(30),
 });
 const clockMinute = z.int().min(0).max(1440);
 export const review = summary.extend({
   worker: z.string().trim().min(1).max(120), phase, unit: z.enum(['day','am','pm','hour']), start: clockMinute.nullable(), end: clockMinute.nullable(),
   charge: z.int().positive(), scheduled: z.int().positive().max(86400), paid: amount.max(86400),
-  current: z.boolean(),
+  current: z.boolean(), reserved: z.boolean().optional(),
 });
 
 function timeInput(form: FormData, field: string) {

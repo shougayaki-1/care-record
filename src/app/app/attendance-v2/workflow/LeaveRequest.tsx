@@ -20,9 +20,10 @@ export async function renderLeaveRequest(ticket: string, task: { pin: string; ph
   if (!after || pinWorkspace(after) !== task.pin || !isAttendanceV2RuntimePermitted()) return null;
   const item = result.data;
   const applied = item.phase === 'approve' && item.current;
-  return { canApprove: item.current, content: <Stack spacing={1.5}>
+  return { canApprove: item.current, reserved: item.reserved === true, content: <Stack spacing={1.5}>
     {!task.own && <Typography>申請者　{item.worker}</Typography>}
     <LeaveBalance value={item} />
+    {item.reserved && <Alert severity="info">以前の承認分は残数から差し引いたままです。再承認すると同じ取得量を一度だけ反映します。取り消すと元の付与枠に戻ります。</Alert>}
     <Typography>申請内容　{unitLabels[item.unit]}　{item.start !== null && item.end !== null ?
       asTime(item.start) + '〜' + asTime(item.end) : asDays(item.charge, item.dayMinutes)}</Typography>
     {!item.current && <Alert severity="warning">勤務予定、休日暦、実働または休暇の残数を再確認してください。</Alert>}
