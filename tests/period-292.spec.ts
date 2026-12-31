@@ -40,5 +40,29 @@ for (const multirate of [false, true]) {
       value, String.raw`select :'end_day' as start_day,:'last_d' as end_day \gset`, value,
       readFileSync('scripts/testing/interval-acceptance-292.psql', 'utf8')].join('\n');
     expect(fixture(worker.orgName, sql, [], 360_000)).toBe('checked');
+
+    // Full-payroll runs also exercise the employee's real session, month
+    // picker and the client contract for two seals, after the later receipt.
+    if (process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_CANDIDATE_ENABLED !== 'true'
+      || process.env.CARE_RECORD_ATTENDANCE_V2_PAYROLL_SOURCE_VERIFICATION_ENABLED !== 'true'
+      || process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_VERIFICATION_ENABLED !== 'true'
+      || process.env.CARE_RECORD_ATTENDANCE_V2_PAYROLL_VALUE_EVIDENCE_ENABLED !== 'true'
+      || (multirate && process.env.CARE_RECORD_ATTENDANCE_V2_MULTIRATE_CANDIDATE_ENABLED !== 'true')) return;
+    const wait = { timeout: 60_000 };
+    await page.goto('/app/profile', wait);
+    await page.getByRole('link', { name: '勤怠・給与', exact: true }).click(wait);
+    await page.getByRole('link', { name: '自分の給与明細' }).click(wait);
+    const picker = page.getByLabel('給与期間の開始月');
+    await expect(picker).toHaveValue(/^\d{4}-\d{2}$/, wait);
+    const month = await picker.inputValue();
+    const [year, index] = month.split('-').map(Number);
+    const days = new Date(Date.UTC(year, index, 0)).getUTCDate();
+    const expected = multirate ? (days - 15) * 1600 + 15 * 1900 : days * 1500;
+    const gross = page.getByRole('heading', { name: '控除前の総支給額 ' + expected.toLocaleString('ja-JP') + '円', exact: true });
+    await expect(gross).toBeVisible(wait);
+    await page.getByRole('button', { name: '明細を表示' }).click(wait);
+    await expect(page).toHaveURL(new RegExp('statements\\?month=' + month + '$'), wait);
+    await expect(page.getByText(month + '-16 から', { exact: false })).toBeVisible(wait);
+    await expect(gross).toBeVisible(wait);
   });
 }
