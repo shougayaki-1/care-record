@@ -1,0 +1,102 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { generateUser, setupNewOrg } from './helpers';
+import { fixture } from './ownPublication';
+import { payrollSettings } from './payrollPeriod';
+
+test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_SETUP_ENABLED !== 'true'
+  || process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_VERIFICATION_ENABLED !== 'true'
+  || process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_CANDIDATE_ENABLED !== 'true'
+  || process.env.CARE_RECORD_ATTENDANCE_V2_PAYROLL_SOURCE_VERIFICATION_ENABLED !== 'true'
+  || process.env.CARE_RECORD_ATTENDANCE_V2_PAYROLL_VALUE_EVIDENCE_ENABLED !== 'true', '給与明細の専用試験のみ');
+
+const roles = ['reviewer', 'finalizer', 'publisher', 'issuer', 'reader'];
+const wait = { timeout: 60_000 };
+
+function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
+  // Pick the latest month with at least six subsequent days for the
+  // adjoining week. Use the exact registered rate source for this contract.
+  const source = payrollSettings()
+    .replaceAll("(pg_temp.today()-interval '1 month')", "(date_trunc('month',(pg_temp.today()-6)::timestamp)-interval '1 month')")
+    .replace("'rateRuleRef',gen_random_uuid()",
+      "'rateRuleRef',(select source_id from private.attendance_v2_ordinary_payroll_rates where payroll_version=:payroll)");
+  const input = [source, ...['policy','month','value'].map(part =>
+    readFileSync('scripts/testing/statement-' + part + '-301.psql','utf8'))].join('\n');
+  const value = fixture(org, input, roles.flatMap((role, i) => ['-v','statement_' + role + '=' + actors[i].orgName]), 120_000);
+  expect(value).toMatch(/^[a-f0-9-]{36}\|(28|29|30|31)$/);
+  const [id, days] = value!.split('|');
+  return { id, seconds: Number(days) * 3600, gross: Number(days) * 1500 };
+}
+
+test('確認済みの勤務と時給から給与明細を作成して本人公開し、確定CSVと突合する', async ({ page, browser }) => {
+  test.setTimeout(480_000);
+  const worker = generateUser();
+  const actors = roles.map(() => generateUser());
+  const pages: Page[] = [];
+  try {
+    await setupNewOrg(page, worker);
+    for (const user of actors) {
+      const actor = await browser.newPage();
+      pages.push(actor);
+      await setupNewOrg(actor, user);
+    }
+    const { id, seconds, gross } = closeMonth(worker.orgName, actors);
+    const expected = '控除前の総支給額 ' + gross.toLocaleString('ja-JP') + '円';
+    const amount = (owner: Page) => owner.getByRole('heading', { name: expected, exact: true });
+    const [review, finalize, publish, issue, retrieve] = pages;
+    const launch = '/app/attendance-v2';
+    await review.goto(launch, wait);
+    await review.getByRole('link', { name: '支給額候補を開く' }).click(wait);
+    await review.getByRole('link', { name: /候補と根拠を確認/ }).click(wait);
+    await review.getByRole('link', { name: '給与明細の作成・確認と公開' }).click(wait);
+    await expect(amount(review)).toBeVisible(wait);
+    const path = new URL(review.url()).pathname;
+    expect(path).toBe(launch + '/admin/ordinary-payroll-candidate/' + id + '/statement');
+    await review.getByRole('button', { name: '明細を作成' }).click();
+    await expect(review.getByText(/明細を作成しました。/)).toBeVisible(wait);
+    await review.getByRole('button', { name: '状況を読み直す' }).click(wait);
+    for (const [i, button, done] of [
+      [0, '算定根拠を確認', /算定根拠を確認しました。/],
+      [1, '総支給額を確定', /総支給額を確定しました。/],
+      [2, 'CSV発行を承認して本人に公開', /本人にこの明細を公開しました。/],
+    ] as const) {
+      if (i === 2) {
+        await page.goto(launch, wait);
+        await expect(page.getByRole('link', { name: '自分の給与明細' })).toHaveCount(0);
+      }
+      const actor = [review, finalize, publish][i];
+      if (i !== 0) await actor.goto(path, wait);
+      await expect(amount(actor)).toBeVisible(wait);
+      await actor.getByLabel('現在のパスワード').fill(actors[i].password, wait);
+      await actor.getByRole('button', { name: button, exact: true }).click();
+      await expect(actor.getByText(done)).toBeVisible(wait);
+    }
+    await page.reload(wait);
+    await page.getByRole('link', { name: '自分の給与明細' }).click(wait);
+    await expect(amount(page)).toBeVisible(wait);
+    await page.getByRole('button', { name: '明細を表示' }).click(wait);
+    await expect(amount(page)).toBeVisible(wait);
+    await issue.goto(path, wait);
+    await issue.getByRole('button', { name: 'CSVを発行' }).click(wait);
+    await expect(issue.getByText(/CSVを発行しました。/)).toBeVisible(wait);
+    await retrieve.goto(path, wait);
+    const file = retrieve.waitForEvent('download', wait);
+    await retrieve.getByRole('button', { name: '発行済みCSVを取得' }).click(wait);
+    const download = await file;
+    expect(download.suggestedFilename()).toBe('care-record-statement.csv');
+    const csv = readFileSync(await download.path(), 'utf8').trimEnd().split('\r\n');
+    expect(csv).toHaveLength(2);
+    expect(csv[0]).toBe('document_kind,record_id,seal_version,worked_seconds,overtime_seconds,gross_yen');
+    const [kind, record, seal, ...cells] = csv[1].split(',');
+    expect(kind).toBe('ordinary-calculation-nonpayment-v2');
+    expect(record).toMatch(/^[a-f0-9-]{36}$/);
+    expect(seal).toMatch(/^[1-9]\d*$/);
+    expect(cells).toEqual([String(seconds), '0', String(gross)]);
+    await expect(retrieve.getByText('CSVを取得しました。確定明細ID ' + record)).toBeVisible(wait);
+    const count = fixture(worker.orgName,`
+      select count(distinct d.statement_id),count(e.event_id),count(distinct e.actor_id),count(e.publication)
+       from private.attendance_v2_statements d join private.attendance_v2_statement_events e using(statement_id)
+       where d.organization_id=:'office';`);
+    expect(count).toBe('1|6|5|1');
+  } finally { await Promise.all(pages.map(actor => actor.close())); }
+});

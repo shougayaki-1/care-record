@@ -1,0 +1,194 @@
+-- Local fixture only. Start with payrollSettings() and a selected policy
+-- offer. No actual, month close, approval of monetary amounts or slip is
+-- inserted. Exercise the ordinary business RPCs for each day and actor.
+select public.apply_attendance_v2_statement_offer(pg_temp.k(1),mandate_id,private.attendance_v2_statement_offer(pg_temp.k(1),mandate_id,false)->>'pin',pg_temp.proof_292(12,mandate_id,review_id,:mv)) from private.attendance_v2_statement_offers where organization_id=pg_temp.k(1);
+select pg_temp.issue(219,12,15,'attendance-submit-own-initial',:responsible) as first_submit \gset
+create temp table offices as select 1 as j,pg_temp.k(1) org,:mv mode_pin,:ob ob,pg_temp.k(6) office,:wb wb,:first_submit grant_pin,:responsible issuer,
+ (:'start_day'::date-10) as day;
+insert into private.attendance_v2_office_source_decisions(
+ decision_id,review_id,organization_id,employer_id,office_id,binding_version,grant_version,mode_version,
+ action_actor_id,office_label,approver_version,approver_actor_id,approver_person_id,approval_basis_id,rule_revision_id,
+ source_selection,effective_from,effective_until,evidence_checked_at,recorded_at,expires_at)
+select pg_temp.k(270+j),gen_random_uuid(),org,pg_temp.k(5),office,ob,issuer,mode_pin,
+ pg_temp.k(12),'Synthetic',grant_pin,pg_temp.k(13),pg_temp.k(23),gen_random_uuid(),gen_random_uuid(),
+ 'manual',day,pg_temp.today()+1,now(),now(),now()+interval '10 minutes' from offices;
+insert into private.attendance_v2_office_source_revisions(organization_id,employer_id,office_id,decision_id,
+ source_selection,effective_from,effective_until,recorded_at)
+select org,pg_temp.k(5),office,pg_temp.k(270+j),'manual',day,pg_temp.today()+1,now() from offices;
+insert into private.attendance_v2_manual_grant_cases(decision_id,organization_id,employer_id,office_id,office_binding_version,
+ worker_id,legacy_staff_id,target_actor_id,responsible_version,responsible_actor_id,signer_actor_id,signer_proof,target_pins,
+ action_kind,scope_from,scope_until,mode_version,office_label,worker_label,source_evidence_id,source_fingerprint,reason,recorded_at,expires_at)
+select pg_temp.k(220-j),org,pg_temp.k(5),office,ob,pg_temp.k(55),pg_temp.k(34+j),pg_temp.k(15),issuer,pg_temp.k(12),
+ pg_temp.k(13),'{}','{}','issue',pg_temp.today()-80,pg_temp.today()+8,mode_pin,'Office','Worker',pg_temp.k(240-j),
+ repeat('a',64),'Synthetic',now()-interval '2 minutes',now()+interval '10 minutes' from offices;
+insert into private.attendance_v2_manual_grant_reviews
+select pg_temp.k(220-j),pg_temp.k(13),now()-interval '1 minute' from offices;
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,office_label,scope_from,
+ scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select pg_temp.k(300+j),org,pg_temp.k(5),office,mode_pin,issuer,pg_temp.k(12),pg_temp.k(13),'{}','ordinary-one-stage',
+ 'issue',ob,'Synthetic',day,pg_temp.today()+1,day,pg_temp.today()+1,gen_random_uuid(),repeat('b',64),'Synthetic',
+ now(),now()+interval '10 minutes' from offices;
+insert into private.attendance_v2_ordinary_approval_confirmations select pg_temp.k(300+j),pg_temp.k(13),now() from offices;
+insert into private.attendance_v2_ordinary_approval_policies(case_id,organization_id,employer_id,office_id,mode_version,
+ binding_version,scope_from,scope_until,valid_from,valid_until,recorded_at)
+select pg_temp.k(300+j),org,pg_temp.k(5),office,mode_pin,ob,day,pg_temp.today()+1,day,pg_temp.today()+1,now() from offices;
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,worker_id,worker_person_id,
+ target_actor_id,target_staff_id,target_pin,target_assignment_version,office_label,worker_label,target_label,scope_from,
+ scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select d.decision_id,d.organization_id,d.employer_id,pg_temp.k(6),:mv,:responsible,pg_temp.k(12),pg_temp.k(16),
+ jsonb_build_object('identity',private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(56),pg_temp.k(16))),
+ d.operation,'issue',d.binding_version,pg_temp.k(55),pg_temp.k(25),d.target_actor_id,d.target_staff_id,
+ private.resolve_attendance_v2_identity_person(pg_temp.k(5),d.target_staff_id,d.target_actor_id),
+ (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(83)),'勤務先','Synthetic original','Synthetic reviewer',
+ pg_temp.today()-80,pg_temp.today()+8,pg_temp.today(),pg_temp.today()+8,d.independent_source_id,repeat('b',64),d.reason,
+ d.recorded_at,d.expires_at from private.attendance_v2_privilege_decisions d where d.decision_id in (pg_temp.k(121),pg_temp.k(124));
+insert into private.attendance_v2_ordinary_approval_confirmations
+ select case_id,reviewer_actor_id,now()-interval '1 minute' from private.attendance_v2_ordinary_approval_cases where case_id in (pg_temp.k(121),pg_temp.k(124));
+
+-- Dedicated local synthetic authority and approved calendar, not payroll decisions.
+-- Extra independent purpose grants for the registered actors, each anchored
+-- to the relevant worker or payroll assignment.
+insert into fixture_keys select i,gen_random_uuid() from generate_series(501,900) i;
+create temp table role_grants as
+ select 501+3*row_number() over ()::int n,i,op,case when i=13 then 16 else 13 end reviewer,
+ case when op like 'payroll-%' then :pb else :wb end pin,
+ case when op like 'payroll-%' then :'start_day'::date else pg_temp.today()-80 end d1,
+ case when op like 'payroll-%' then :'end_day'::date else pg_temp.today()+8 end d2
+ from (
+ select i,op from generate_series(16,20) i cross join unnest(array['payroll-ordinary-candidate-read','attendance-ordinary-calculation-read','attendance-external-work-view-confirmed']) op
+ union all values (15,'attendance-external-work-view-own'),(15,'attendance-external-work-submit-own'),(13,'attendance-external-work-confirm'),
+ (16,'payroll-ordinary-value-propose'),(17,'payroll-ordinary-value-confirm')) roles;
+insert into private.attendance_v2_privilege_decisions(decision_id,organization_id,employer_id,action,actor_id,actor_staff_id,
+ actor_person_id,actor_account_version,actor_authority_version,binding_version,target_record_id,target_actor_id,
+ target_staff_id,target_person_id,target_account_version,target_authority_version,subject_person_id,operation,relation,
+ independent_source_id,authorization_date,recorded_at,available_at,expires_at,reason)
+select pg_temp.k(n),pg_temp.k(1),pg_temp.k(5),'issue',pg_temp.k(12),pg_temp.k(52),pg_temp.k(22),
+ (issuer->>'accountVersion')::bigint,(issuer->>'actorAuthorityVersion')::bigint,pin,pg_temp.k(n+1),pg_temp.k(i),
+ pg_temp.k(i+40),pg_temp.k(i+10),(holder->>'accountVersion')::bigint,(holder->>'actorAuthorityVersion')::bigint,
+ pg_temp.k(25),op,case when i=15 then 'own' else 'other' end,
+ pg_temp.k(n+2),pg_temp.today(),now()-interval '2 minutes',now()-interval '1 minute',now()+interval '5 minutes','Synthetic'
+ from role_grants r
+ cross join lateral private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(52),pg_temp.k(12)) issuer
+ cross join lateral private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(i+40),pg_temp.k(i)) holder;
+insert into private.attendance_v2_privilege_events(record_id,organization_id,employer_id,kind,active,decision_id,holder_actor_id,
+ holder_person_id,holder_staff_id,holder_account_version,holder_authority_version,subject_person_id,operation,relation,binding_version,
+ scope_from,scope_until,valid_from,valid_until,issued_by_person_id,basis_version,mode_version)
+select d.target_record_id,d.organization_id,d.employer_id,'grant',true,d.decision_id,d.target_actor_id,d.target_person_id,d.target_staff_id,
+ d.target_account_version,d.target_authority_version,d.subject_person_id,d.operation,d.relation,d.binding_version,r.d1,r.d2,
+ pg_temp.today(),pg_temp.today()+8,pg_temp.k(22),:responsible,:mv
+ from private.attendance_v2_privilege_decisions d join role_grants r on d.decision_id=pg_temp.k(n);
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,worker_id,worker_person_id,
+ target_actor_id,target_staff_id,target_pin,target_assignment_version,office_label,worker_label,target_label,scope_from,
+ scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select d.decision_id,d.organization_id,d.employer_id,pg_temp.k(6),:mv,:responsible,pg_temp.k(12),pg_temp.k(r.reviewer),
+ jsonb_build_object('identity',private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(40+r.reviewer),pg_temp.k(r.reviewer))),
+ d.operation,'issue',d.binding_version,pg_temp.k(55),pg_temp.k(25),d.target_actor_id,d.target_staff_id,
+ private.resolve_attendance_v2_identity_person(pg_temp.k(5),d.target_staff_id,d.target_actor_id),
+ (select version from private.attendance_v2_identity_revisions where staff_id=d.target_staff_id and kind='assignment'),'勤務先','Synthetic original','Synthetic reviewer',
+ g.scope_from,g.scope_until,g.valid_from,g.valid_until,d.independent_source_id,repeat('b',64),d.reason,
+ d.recorded_at,d.expires_at from private.attendance_v2_privilege_decisions d join private.attendance_v2_privilege_events g using(decision_id) join role_grants r on g.decision_id=pg_temp.k(r.n);
+insert into private.attendance_v2_ordinary_approval_confirmations
+ select case_id,reviewer_actor_id,now()-interval '1 minute' from private.attendance_v2_ordinary_approval_cases where case_id in (select decision_id from private.attendance_v2_privilege_events g join role_grants r on g.decision_id=pg_temp.k(r.n));
+
+insert into private.attendance_v2_ordinary_offers
+ select case_id,organization_id,employer_id,office_id,issuer_version,issuer_actor_id,reviewer_pin,mode_version,
+ binding_version,operation,action,prior_version,target_actor_id,target_staff_id,scope_from,scope_until,valid_from,valid_until,
+ evidence_id,gen_random_uuid(),case_id::text,fingerprint,reason,recorded_at,expires_at
+ from private.attendance_v2_ordinary_approval_cases where case_id in (select decision_id from private.attendance_v2_privilege_events g join role_grants r on g.decision_id=pg_temp.k(r.n));
+insert into private.attendance_v2_ordinary_offer_starts
+ select offer_id,offer_id,admitted_at from private.attendance_v2_ordinary_offers where organization_id=pg_temp.k(1);
+
+create temp view purpose_grants as select g.version pin,r.op,r.i from private.attendance_v2_privilege_events g join role_grants r on g.decision_id=pg_temp.k(r.n);
+
+select (:'start_day'::date-((extract(dow from :'start_day'::date)::int-1+7)%7)) as d1,
+ (:'end_day'::date+((1-extract(dow from :'end_day'::date)::int+7)%7)) as d2 \gset
+insert into public.clients(id,organization_id,name) values(pg_temp.k(301),pg_temp.k(1),'合成の予定');
+insert into public.shifts(id,organization_id,client_id,start_at,end_at,status)
+ select pg_temp.k(610+i),pg_temp.k(1),pg_temp.k(301),(:'d1'::date+i+time '09:00') at time zone 'Asia/Tokyo',
+ (:'d1'::date+i+time '17:00') at time zone 'Asia/Tokyo','published' from generate_series(0,:'d2'::date-:'d1'::date-1) i;
+insert into public.shift_staffs(shift_id,staff_id) select pg_temp.k(610+i),pg_temp.k(35) from generate_series(0,:'d2'::date-:'d1'::date-1) i;
+insert into public.shift_segments(id,shift_id,start_at,end_at,sort_order)
+ select pg_temp.k(710+i),s.id,s.start_at,s.end_at,0 from generate_series(0,:'d2'::date-:'d1'::date-1) i join public.shifts s on s.id=pg_temp.k(610+i);
+insert into public.shift_segment_staffs(segment_id,staff_id) select pg_temp.k(710+i),pg_temp.k(35) from generate_series(0,:'d2'::date-:'d1'::date-1) i;
+insert into private.attendance_v2_schedule_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,worker_person_id,
+ work_date,binding_version,office_binding_version,mode_version,proposer_grant_version,proposer_actor_id,proposer_person_id,
+ source_snapshot,source_pin,proposed_at,expires_at)
+select pg_temp.k(810+i),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),pg_temp.k(25),:'d1'::date+i,
+ :wb,:ob,:mv,:propose,pg_temp.k(13),pg_temp.k(23),src,private.attendance_v2_schedule_digest(src),now(),now()+interval '5 minutes'
+ from generate_series(0,:'d2'::date-:'d1'::date-1) i cross join lateral
+ private.attendance_v2_schedule_source_canonical(pg_temp.k(1),pg_temp.k(35),:'d1'::date+i,false) src;
+insert into private.attendance_v2_schedule_versions(proposal_id,reviewer_grant_version,reviewer_actor_id,reviewer_person_id,confirmed_at)
+ select pg_temp.k(810+i),:confirm,pg_temp.k(14),pg_temp.k(24),now() from generate_series(0,:'d2'::date-:'d1'::date-1) i;
+insert into private.attendance_v2_holiday_calendar_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,
+ worker_person_id,employment_version,assignment_version,binding_version,mode_version,period_from,period_until,
+ proposer_grant_version,proposer_actor_id,proposer_person_id,previous_heads,rule_snapshot,days,adjustments,reason,registered_at,expires_at)
+select pg_temp.k(340),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),pg_temp.k(25),:ev,:av,:wb,:mv,
+ :'d1'::date,:'d2'::date,:propose_cal,pg_temp.k(13),pg_temp.k(23),'[]',
+ private.resolve_attendance_v2_ordinary_rule_version(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),:av,:ev,
+ :'d1'::date,:'d2'::date,:mv),
+ jsonb_agg(jsonb_build_object('day',:'d1'::date+i,'basis','rule_designation','evidenceRef','合成の勤務日',
+ 'statutoryHoliday',false,'scheduledHoliday',false,'publicHoliday',false,'officeHoliday',false,'specialPremiumDay',false)
+ order by i),'[]','合成勤務日',now(),now()+interval '5 minutes' from generate_series(0,:'d2'::date-:'d1'::date-1) i;
+insert into private.attendance_v2_holiday_calendar_versions(proposal_id,confirmer_grant_version,confirmer_actor_id,confirmer_person_id,confirmed_at)
+ values(pg_temp.k(340),:confirm_cal,pg_temp.k(14),pg_temp.k(24),now()) returning version as hv \gset
+insert into private.attendance_v2_holiday_calendar_days
+ select pg_temp.k(5),pg_temp.k(55),(e->>'day')::date,:hv,e
+ from private.attendance_v2_holiday_calendar_proposals p cross join lateral jsonb_array_elements(p.days) e where proposal_id=pg_temp.k(340);
+
+-- Work including both boundary weeks. The hourly test has no overtime,
+-- additional allowance or deduction. Confirm the separate external-work
+-- declarations with the dedicated protected grant.
+create function pg_temp.workday(d date) returns text language plpgsql as $$
+declare
+ p jsonb; start_at bigint:=extract(epoch from (d+time '09:00') at time zone 'Asia/Tokyo')::bigint;
+ finish_at bigint:=start_at+3600; oid uuid:=pg_temp.k(1); sub jsonb; verify jsonb;
+begin
+ perform pg_temp.sign_in(15);
+ p:=public.read_attendance_v2_manual_initial_day(oid,d);
+ if p->>'status' is distinct from 'ready' then return 'no submit '||coalesce(p->>'status','null');end if;
+ sub:= public.submit_attendance_v2_manual_initial_day(oid,d,(p->>'modeVersion')::bigint,(p->>'grantVersion')::bigint,
+  (p->>'bindingVersion')::bigint,(p->>'selectionRevision')::bigint,(p->>'selectionHeadVersion')::bigint,gen_random_uuid(),
+  jsonb_build_array(jsonb_build_object('kind','work','startSecond',start_at,'endSecond',finish_at)),true);
+ if sub->>'status' is distinct from 'submitted' then return 'submit '||coalesce(sub->>'status','null');end if;
+ perform pg_temp.sign_in(13);
+ verify:=public.read_attendance_v2_manual_review_day(oid,(sub->>'receiptId')::uuid);
+ if verify->>'status' is distinct from 'ready' then return 'review '||coalesce(verify->>'status','null');end if;
+ verify:=public.write_attendance_v2_manual_review_day(oid,(sub->>'receiptId')::uuid,(verify->>'sourceRevision')::bigint,
+   (verify->>'viewGrantVersion')::bigint,(verify->>'approveGrantVersion')::bigint,(verify->>'modeVersion')::bigint,
+   (verify->>'policyVersion')::bigint,gen_random_uuid(),'approve');
+ return verify->>'status';
+end $$;
+create function pg_temp.external(d date) returns text language plpgsql as $$
+declare s jsonb; r jsonb; auth bigint:=(select mode_version from private.attendance_v2_privilege_events where decision_id=pg_temp.k(121));
+begin
+ perform pg_temp.sign_in(15);
+ s:=public.submit_attendance_v2_external_work_day(pg_temp.k(1),d,
+ (select pin from purpose_grants where op='attendance-external-work-view-own'),
+ (select pin from purpose_grants where op='attendance-external-work-submit-own'),auth,null,gen_random_uuid(),'no-external-work','[]','initial');
+ if s->>'status' is distinct from 'submitted' then return 'external '||coalesce(s->>'status','null');end if;
+ perform pg_temp.sign_in(13);
+ r:=public.review_attendance_v2_external_work_day(pg_temp.k(1),d,(select pin from purpose_grants where op='attendance-external-work-confirm'),
+ auth,(s->>'id')::uuid,gen_random_uuid(),'confirmed',null);
+ return 'external-review '||coalesce(r->>'status','null');
+end $$;
+create temp table responses as
+ select pg_temp.workday(d) as internal,pg_temp.external(d) as external
+ from (select :'d1'::date+i d from generate_series(0,:'d2'::date-:'d1'::date-1) i) z;
+do $$ begin
+ if exists(select from responses where internal is distinct from 'confirmed' or external is distinct from 'external-review confirmed')
+ then raise exception 'Incomplete synthetic workday';end if;
+end $$;
+select pg_temp.issue(122,12,13,'attendance-finalize',:responsible) as finalize \gset
+create function pg_temp.proof_301(i int,p_id uuid,p_ref uuid) returns text language plpgsql as $$
+declare token text:=replace(replace(trim(trailing '=' from encode(extensions.gen_random_bytes(32),'base64')),'/','_'),'+','-');
+begin
+ insert into public.reauth_grants(user_id,auth_session_id,purpose,token_hash,expires_at,attendance_v2_organization_id,
+   attendance_v2_decision_id,attendance_v2_review_id)
+ values(pg_temp.k(i),pg_temp.k(400+i)::text,'attendance_v2_privilege_decision',
+   encode(extensions.digest(token,'sha256'),'hex'),clock_timestamp()+interval '2 minutes',pg_temp.k(1),p_id,p_ref);
+ return token;
+end$$;
+insert into private.attendance_v2_own_payroll_visibility(organization_id,basis_id,enabled) values(pg_temp.k(1),gen_random_uuid(),true);

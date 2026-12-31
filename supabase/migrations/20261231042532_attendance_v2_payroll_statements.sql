@@ -334,7 +334,7 @@ declare
  d1 date:=(ctx->>'periodStart')::date;d2 date:=(ctx->>'periodEndExclusive')::date;
  cid uuid:=(ctx->>'caseId')::uuid;time_frame jsonb;frame jsonb;candidate jsonb;source jsonb;master jsonb;
  deps jsonb;amount jsonb;lines jsonb;value_id uuid;evidence jsonb;leave_seconds bigint;gross jsonb;
- offer private.attendance_v2_multirate_offers;rule text;value_proof text;
+ offer private.attendance_v2_multirate_offers;rule text;value_proof text;observed jsonb;
 begin
  source:=private.resolve_attendance_v2_payroll_contract_source(s.organization_id,s.employer_id,s.office_id,s.staff_id,
    s.binding_version,s.payroll_version,s.contract_id,d1,d2,t.source_id);
@@ -343,17 +343,28 @@ begin
  if source->>'sourceKind' is distinct from 'internal' or master is null
    or private.attendance_v2_ordinary_rounding_projection(master,'internal') is null then return null;end if;
  rule:=master#>>'{rounding,amountMode}';
- time_frame:=private.attendance_v2_ordinary_calculation_frame(s.organization_id,cid);
- frame:=time_frame->'frame';
- if time_frame->>'status' is distinct from 'ready' or frame->'sealVersion' is distinct from ctx->'sealVersion'
+ if t.calculation='ordinary' then
+   -- #650 observes the complete time frame twice, on either side of
+   -- monetary resolution. Use that exact, already rechecked frame. Detect
+   -- any committed dependency racing this call, even in a boundary week.
+   -- The broad guard is transient. Only native exact ranges are stored.
+   observed:=private.attendance_v2_dependency_snapshot(s.organization_id,s.employer_id,s.office_id,s.staff_id,d1-37,d2+34,'payroll');
+   if observed->>'status' is distinct from 'observed' then return null;end if;
+   candidate:=public.read_attendance_v2_ordinary_payroll_candidate_case(s.organization_id,cid);
+   if candidate->>'status' is distinct from 'ready' then return null;end if;
+   frame:=candidate->'frame';
+ else
+   time_frame:=private.attendance_v2_ordinary_calculation_frame(s.organization_id,cid);
+   if time_frame->>'status' is distinct from 'ready' then return null;end if;
+   frame:=time_frame->'frame';
+ end if;
+ if frame->'sealVersion' is distinct from ctx->'sealVersion'
    or (frame->'caseId',frame->'periodStart',frame->'periodEndExclusive') is distinct from
      (ctx->'caseId',ctx->'periodStart',ctx->'periodEndExclusive') then return null;end if;
  deps:=private.attendance_v2_statement_dependencies(s,frame);
  if deps is null then return null;end if;
  leave_seconds:=(deps#>>'{leave,seconds}')::bigint;
  if t.calculation='ordinary' then
-   candidate:=public.read_attendance_v2_ordinary_payroll_candidate_case(s.organization_id,cid);
-   if candidate->>'status' is distinct from 'ready' or candidate->'frame' is distinct from frame then return null;end if;
    evidence:=private.resolve_attendance_v2_payroll_ordinary_value(s.organization_id,s.employer_id,s.office_id,s.staff_id,
      s.binding_version,s.payroll_version,s.contract_id,d1,d2,null);
    if (evidence#>'{basis,source}',evidence#>'{basis,master}',evidence->'closeCaseId',evidence->'closeResultVersion')
@@ -391,6 +402,7 @@ begin
  end if;
  if value_id is null or value_proof is null or amount is null or lines is null or jsonb_array_length(lines) not between 1 and 256
    or (amount->>'grossYen')::bigint not between 0 and 9007199254740991
+   or (observed is not null and private.attendance_v2_dependency_snapshot(s.organization_id,s.employer_id,s.office_id,s.staff_id,d1-37,d2+34,'payroll') is distinct from observed)
    or private.attendance_v2_statement_dependencies(s,frame) is distinct from deps
  then return null;end if;
  return jsonb_build_object('mandate',t.mandate_id,'participants',parties,'dependencies',deps,
