@@ -11,7 +11,7 @@ insert into private.attendance_v2_payroll_item_master_offers values(pg_temp.k(16
  pg_temp.k(55),:pb,:payroll,:'payroll_contract',:mv,:'start_day',:'end_day',
  jsonb_build_array(jsonb_build_object('itemId',pg_temp.k(165),'kind','base-pay','basisRef',gen_random_uuid(),'label','基本時給',
  'sourceRef',gen_random_uuid(),'economicKey',gen_random_uuid(),'basisTreatment','include','creditRef',null,'creditTreatment','none',
- 'rateRuleRef',gen_random_uuid(),'stackingMode','not-applicable','stackingGroup',null,'stackingOrder',null,'valuationUnit','hour')),
+ 'rateRuleRef',(select source_id from private.attendance_v2_ordinary_payroll_rates where payroll_version=:payroll),'stackingMode','not-applicable','stackingGroup',null,'stackingOrder',null,'valuationUnit','hour')),
  '{"amountBasisId":null,"amountMode":"none","amountRuleRef":null,"stage":"final-total","timeMode":"none"}',
  pg_temp.k(166),private.attendance_v2_month_close_hash(to_jsonb(pg_temp.k(167))),pg_temp.k(168),pg_temp.k(169),null,
  :propose,:confirm,pg_temp.k(13),pg_temp.k(14),pg_temp.k(23),pg_temp.k(24),default,default,now()-interval '2 minutes',now()+interval '15 minutes');

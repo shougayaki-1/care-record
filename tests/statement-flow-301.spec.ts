@@ -19,9 +19,7 @@ function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
   // Pick the latest month with at least six subsequent days for the
   // adjoining week. Use the exact registered rate source for this contract.
   let source = payrollSettings()
-    .replaceAll("(pg_temp.today()-interval '1 month')", "(date_trunc('month',(pg_temp.today()-6)::timestamp)-interval '1 month')")
-    .replace("'rateRuleRef',gen_random_uuid()",
-      "'rateRuleRef',(select source_id from private.attendance_v2_ordinary_payroll_rates where payroll_version=:payroll)");
+    .replaceAll("(pg_temp.today()-interval '1 month')", "(date_trunc('month',(pg_temp.today()-6)::timestamp)-interval '1 month')");
   let material = statementSql('value');
   if (x10) {
     const master = source.indexOf('insert into private.attendance_v2_payroll_item_master_offers');

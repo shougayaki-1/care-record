@@ -20,7 +20,7 @@ export default async function OwnStatementPage({ searchParams }: {
     <Stack spacing={2}>
       <form method="get" action="/app/attendance-v2/me/statements">
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-          <label>対象月　<input type="month" name="month" defaultValue={detail.start.slice(0,7)} required/></label>
+          <label>給与期間の開始月　<input type="month" name="month" defaultValue={detail.start.slice(0,7)} required/></label>
           <AppButton type="submit">明細を表示</AppButton>
         </Stack>
       </form>

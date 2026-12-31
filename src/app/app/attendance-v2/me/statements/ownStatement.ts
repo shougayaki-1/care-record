@@ -37,7 +37,9 @@ export async function statementMonth(request: Omit<Request, 'p_month'>) {
 
 async function releasedStatement(request: Required<Request>) {
   const parsed = statementDetail.safeParse(await read(request));
-  if (!parsed.success || parsed.data.start !== request.p_month || !enabled(parsed.data.calculation)) return null;
+  if (!parsed.success || (request.p_month.endsWith('-01')
+    ? parsed.data.start.slice(0, 7) !== request.p_month.slice(0, 7)
+    : parsed.data.start !== request.p_month) || !enabled(parsed.data.calculation)) return null;
   return parsed.data;
 }
 
