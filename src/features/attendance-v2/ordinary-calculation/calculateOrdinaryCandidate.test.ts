@@ -165,13 +165,13 @@ describe('December 2026 ordinary time and payroll candidates', () => {
   const span = (date: string, from: number, until: number) => ({
     startSecond: midnight(date) + from * hour, endSecond: midnight(date) + until * hour,
   });
-  function price(frame: OrdinaryCalculationFrame, grossYen: number) {
+  function price(frame: OrdinaryCalculationFrame, grossYen: number, sourceFamily: 'legacy-manual' | 'visit-included' = 'legacy-manual') {
     const parsed = ordinaryCalculationFrameSchema.parse(frame);
     expect(parsed.actualDays).toHaveLength(35);
     const time = calculateOrdinaryCandidate(parsed);
     expect(time).toMatchObject({ status: 'candidate', formalPayroll: false });
     const pay = calculateOrdinaryPayrollCandidate(parsed, {
-      sourceKind: 'internal', sourceFamily: 'legacy-manual', hourlyYen: '1600', roundingMode: 'none',
+      sourceKind: 'internal', sourceFamily, hourlyYen: '1600', roundingMode: 'none',
       statutory: [
         { category: 'ordinary-overtime', requiredBps: 2500, proposedBps: 2500 },
         { category: 'over60', requiredBps: 5000, proposedBps: 5000 },
@@ -186,6 +186,54 @@ describe('December 2026 ordinary time and payroll candidates', () => {
     });
     return { time, pay };
   }
+
+  it.each(['T02', 'T03', 'T04'])('%s prices one daily excess even when the day contains two visits', id => {
+    const f = december();
+    const date = '2026-12-14';
+    const end = id === 'T02' ? 19 : 20;
+    work(f, date, 9, end - 9, id === 'T02' ? undefined : 14);
+    const day = f.actualDays.find(d => d.workDate === date)!;
+    if (id === 'T03') {
+      day.sourceKind = 'visit-duty';
+      day.duties[0].evidence = [
+        { reference: 'first', kind: 'confirmed-attendance', ...span(date, 9, 14) },
+        { reference: 'rest', kind: 'confirmed-break', ...span(date, 14, 15) },
+        { reference: 'last', kind: 'confirmed-attendance', ...span(date, 15, 20) },
+      ];
+    }
+    const { time, pay } = price(f, 16800, id === 'T03' ? 'visit-included' : 'legacy-manual');
+    const daily = { seconds: 7200, intervals: [span(date, end - 2, end)] };
+    expect(time).toMatchObject({
+      worked: { seconds: 36000, intervals: id === 'T02' ? [span(date, 9, 19)] : [span(date, 9, 14), span(date, 15, 20)] },
+      daily, additionalWeekly: { seconds: 0, intervals: [] }, ordinaryOvertime: daily,
+    });
+    if (pay.status !== 'candidate') throw new Error('expected internal candidate');
+    expect(pay.statutory[0]).toMatchObject({ category: 'ordinary-overtime', seconds: 7200 });
+    if (id === 'T03') {
+      // Even a complete seal cannot silently turn the unknown hour into a break.
+      day.duties[0].evidence.splice(1, 1);
+      expect(calculateOrdinaryCandidate(f)).toMatchObject({ status: 'held', reason: 'actual' });
+    }
+  });
+
+  it.each([
+    { id: 'T15', hours: [10, 8, 8, 8, 8, 2], dailyDate: '2026-12-14', weeklyStart: 9 },
+    { id: 'T16', hours: [8, 8, 8, 8, 2, 10], dailyDate: '2026-12-19', weeklyStart: 16 },
+  ])('$id attributes daily and additional weekly excess to their own intervals', c => {
+    const f = december();
+    c.hours.forEach((hours, i) => {
+      const date = '2026-12-' + (14 + i);
+      if (hours === 2) work(f, date, 9, hours);
+      else work(f, date, 9, hours + 1, 12);
+    });
+    const { time } = price(f, 72000);
+    expect(time).toMatchObject({
+      worked: { seconds: 158400 },
+      daily: { seconds: 7200, intervals: [span(c.dailyDate, 18, 20)] },
+      additionalWeekly: { seconds: 7200, intervals: [span('2026-12-19', c.weeklyStart, c.weeklyStart + 2)] },
+      ordinaryOvertime: { seconds: 14400 },
+    });
+  });
 
   it.each([
     { id: 'T08', date: '2026-12-14', start: 9, end: 18, rest: 12, worked: 8, daily: 0, holiday: 0, night: 0, gross: 12800 },

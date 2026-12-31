@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readActionResult } from '@/utils/actionResult';
 import { ExpectedActionError } from '@/utils/errors';
 import { toStatisticsSource } from '@/utils/statisticsSource';
-import { buildShiftVarianceRows, buildStatisticsCsv } from '@/utils/statisticsAggregation';
+import { buildShiftVarianceRows, buildStatisticsCsv, summarizeStatisticsRows } from '@/utils/statisticsAggregation';
+import { summarizeKpiSource } from '@/utils/statisticsKpiSource';
 import { aggregateStatisticsForDisplay } from '@/utils/overtimeReferenceDisplay';
 import { compareStatisticsSnapshot } from '@/lib/statistics/statisticsSnapshotComparison';
 
@@ -326,7 +327,7 @@ describe('unconnected atomic candidate against the four-source V1 Action', () =>
 });
 
 describe('T49 legacy statistics contract across the V2 process switch (#311)', () => {
-  it('preserves both CSV files byte for byte and the full T03 Server Action response', async () => {
+  it('preserves both CSV files, the full T03 Server Action response and aggregate-only MCP totals', async () => {
     vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
     const premium = {
       id: 'standard-overtime', name: '時間外', is_enabled: true, rate: 0.25, calc_method: 'additive',
@@ -357,6 +358,18 @@ describe('T49 legacy statistics contract across the V2 process switch (#311)', (
       const source = toStatisticsSource(value);
       const display = aggregateStatisticsForDisplay({ ...source, targetMonth: '2026-12' });
       const byStaff = display.byStaff;
+      // MCP receives the authorized row projection, never a staff premium or payroll result.
+      const summary = summarizeKpiSource('2026-12', {
+        shifts: [], internal_work: [],
+        reports: reports.map(({ start_at, end_at, status, report_actual_staffs, report_values }) => ({
+          start_at, end_at, status, staff_count: report_actual_staffs.length, client_visible: true,
+          service_time: report_values.service_time, travel_time: report_values.travel_time,
+        })),
+      });
+      const hours = { plannedHours: 0, actualHours: 10, serviceHours: 10, travelHours: 0, internalHours: 0, pending: 0, remanded: 0 };
+      expect(summary).toStrictEqual({ month: '2026-12', byStaff: hours, byClient: hours });
+      expect(summary.byStaff).toStrictEqual(summarizeStatisticsRows(byStaff.data.rows));
+      expect(summary.byClient).toStrictEqual(summarizeStatisticsRows(display.byClient.data.rows));
       expect(byStaff.overtimeReference?.totals.get(premium.id)).toEqual({
         daily: { actual: 120, planned: 0 }, weekly: { actual: 0, planned: 0 },
       });
