@@ -84,7 +84,7 @@ export function OrdinaryCalculationList({cases}:Readonly<{cases:readonly Card[]}
           <Period from={c.periodStart} until={c.periodEndExclusive}/>
           <AppButton href={ORDINARY_CALCULATION_PATH+'/'+c.caseId}>算定候補と根拠を確認する</AppButton>
         </Stack></PageSection>)}
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

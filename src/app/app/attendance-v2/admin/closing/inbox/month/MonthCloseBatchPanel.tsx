@@ -171,7 +171,7 @@ export function MonthCloseBatchPanel({ view, inboxHref, action, readbackAction }
         </SectionCard>}
         {!pending && !checking && back && <AppButton href={back} variant="outlined" intent="secondary" aria-label="担当の確認票一覧に戻る"
           sx={{ minHeight: 44 }}>確認票一覧に戻る</AppButton>}
-        {!pending && <AppButton href="/app/attendance-v2" variant="text" intent="secondary">勤怠V2へ戻る</AppButton>}
+        {!pending && <AppButton href="/app/attendance-v2" variant="text" intent="secondary">勤怠・給与に戻る</AppButton>}
       </Stack>
     </PageBody>
   </PageLayout>;

@@ -31,7 +31,7 @@ describe('ordinary rule routes (synthetic SSR)',()=>{
   const rendered=html(await Page({searchParams:Promise.resolve({})}));
   expect(rendered).toContain('/app/attendance-v2/admin/rules/ordinary/'+caseId);
   expect(rendered).toContain('/app/attendance-v2/admin/rules/ordinary?after='+caseId);
-  expect(rendered).toContain('合成職員');expect(rendered).toContain('勤怠V2へ戻る');
+  expect(rendered).toContain('合成職員');expect(rendered).toContain('勤怠・給与に戻る');
  });
  it('case renders protected summary values, explicit pending dependencies, no evidence identifiers or write when password unavailable',async()=>{
   f.load.mockResolvedValue({view:{...task,canReauthenticateWithPassword:false},pin:{reviewId:'private-review-proof'}});

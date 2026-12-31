@@ -35,7 +35,7 @@ export function OrdinaryRuleList({tasks,next,continued}:Readonly<{tasks:readonly
         </Stack></PageSection>)}
       {next&&<AppButton href={path+'?after='+next}>次の担当案件へ</AppButton>}
       {continued&&<AppButton href={path} variant="outlined">最初の一覧へ</AppButton>}
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

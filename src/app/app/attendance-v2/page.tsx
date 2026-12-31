@@ -61,7 +61,7 @@ export default async function AttendanceV2EntryPage() {
   if (!home || !isAttendanceV2RuntimePermitted()) notFound();
   const { history } = home;
   if (history) return <PageLayout><PageBody maxWidth={760}>
-    <PageHeader title="自分の月締め履歴" description="勤怠V2は通常停止中です。停止前に締めた月の履歴だけを表示しています。" />
+    <PageHeader title="自分の月締め履歴" description="勤怠・給与は通常停止中です。停止前に締めた月の履歴だけを表示しています。" />
     <PageSection><Stack spacing={1}>
       {history.data.map(row => <Typography key={row.month}>
         {row.month.slice(0, 7)}　{row.reopened ? '締め解除済み' : '締め記録あり'}
@@ -85,7 +85,7 @@ export default async function AttendanceV2EntryPage() {
   return (
     <PageLayout>
       <PageBody maxWidth={760}>
-        <PageHeader title="勤怠V2" description="現在選択している作業先で確認できた担当権限に応じ、目的別の入口を表示します。表示されない業務の状態や権限はここでは判断できません。" />
+        <PageHeader title="勤怠・給与" description="現在の作業先で担当できる業務を表示しています。" />
         {/* Do not create a role-specific stage or imply a held queue exists. This home was independently admitted above. */}
         {(!assignments || !reviews) && <QueueReadNotice />}
         <WorkWarningSummary rows={warnings} />

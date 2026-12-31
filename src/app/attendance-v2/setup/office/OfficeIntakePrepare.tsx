@@ -22,7 +22,7 @@ export function OfficeIntakePrepare({ view, prepareAction }: Readonly<{
   }, 'ready');
   if (result !== 'ready' && result !== 'prepared') return <InitialSetupCaseView outcome={result} />;
   return <PageLayout component="main" sx={{ minHeight: '100dvh', height: 'auto' }}>
-    <InnerPageHeader title="勤怠V2の初期設定" titleComponent="h1" />
+    <InnerPageHeader title="勤怠の初期設定" titleComponent="h1" />
     <PageBody maxWidth="sm">
       {result === 'prepared' ? <Alert severity="success" role="status">確認案件を開始しました。別の人による確認が必要です。初期設定はまだ登録していません。</Alert>
         : <Stack spacing={2}>

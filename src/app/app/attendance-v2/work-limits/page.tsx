@@ -13,7 +13,7 @@ export default async function WorkLimits() {
     <PageBody maxWidth={760}>
       <PageHeader title="勤務目標と上限" description="昨日までの承認済み実績と今日以降の確定予定から集計します。勤務目標は調整の目安です。通知を読んでも要確認の項目は残ります。" />
       {rows.map((row,index) => <WorkWarningCard row={row} key={index} />)}
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </PageBody>
   </PageLayout>;
 }

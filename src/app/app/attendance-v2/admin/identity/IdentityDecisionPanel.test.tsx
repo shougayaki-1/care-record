@@ -13,7 +13,7 @@ const decision = {
 it('shows the approved person and the exact half-open JST period for confirmation', () => {
   const applyAction = vi.fn<() => Promise<IdentityDecisionOutcome>>();
   render(<IdentityDecisionPanel decision={decision} applyAction={applyAction} />);
-  expect(screen.getByRole('heading', { name: '勤怠V2の本人・配属設定' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '勤怠の本人・配属設定' })).toBeTruthy();
   expect(screen.getByText(decision.legacyStaffDisplay)).toBeTruthy();
   expect(screen.getByText(decision.effectiveFrom).getAttribute('datetime')).toBe(decision.effectiveFrom);
   expect(screen.getByText(decision.effectiveUntil).getAttribute('datetime')).toBe(decision.effectiveUntil);
@@ -26,7 +26,7 @@ it('shows the approved person and the exact half-open JST period for confirmatio
 it('keeps the label for a rebind separate and does not invent an end date', () => {
   const applyAction = vi.fn<() => Promise<IdentityDecisionOutcome>>();
   render(<IdentityDecisionPanel decision={{ ...decision, operation: 'rebind', effectiveUntil: null }} applyAction={applyAction} />);
-  expect(screen.getByRole('heading', { name: '勤怠V2の本人紐付けを変更' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '勤怠の本人紐付けを変更' })).toBeTruthy();
   expect(screen.getByText(/終了日なし/)).toBeTruthy();
 });
 

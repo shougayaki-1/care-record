@@ -11,7 +11,7 @@ const notice = {
   off: '指定された開始日の決裁を確認してから利用を開始します。',
   formal: '勤怠の利用には、業務ごとの有効な設定と専用権限が必要です。',
   'normal-stop': '権限のある過去の履歴だけを閲覧できます。新規の入力や集計は停止しています。',
-  'emergency-stop': '履歴の閲覧を含め、勤怠V2の業務を停止しています。',
+  'emergency-stop': '履歴の閲覧を含め、勤怠・給与の業務を停止しています。',
 };
 const clock = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'short' });
 

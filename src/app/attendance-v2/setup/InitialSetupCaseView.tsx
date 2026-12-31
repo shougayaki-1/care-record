@@ -55,7 +55,7 @@ export function InitialSetupCaseView({ outcome, summary, action, readOnlyReason 
   const notice = state !== 'ready' ? outcomeDetail[state] : null;
   return (
     <PageLayout component="main" sx={{ minHeight: '100dvh', height: 'auto' }}>
-      <InnerPageHeader title="勤怠V2の初期設定" titleComponent="h1" />
+      <InnerPageHeader title="勤怠の初期設定" titleComponent="h1" />
       <PageBody maxWidth="sm">
         {notice ? (
           <Alert severity={notice.severity} role={notice.severity === 'success' ? 'status' : 'alert'}>{notice.text}</Alert>

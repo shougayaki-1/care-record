@@ -634,7 +634,7 @@ export function OwnVisitDutyPanel({view,submit,appeal,permit,revision,correction
    <>{snapshot}<Alert severity="info">{view.heldForReseal
     ? 'この月は訂正の確認か再締めが必要です。提供記録の承認状況や出典設定、提出済みの訂正について担当者にご確認ください。'
     : '現在は閲覧のみ可能です。'}</Alert></>}
-  <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+  <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }
 function ReviewCard({view,review,workDate,headingId,onStart,jump,outside,batchResult}:Readonly<{
@@ -891,6 +891,6 @@ export function AdminVisitDutyPanel({workDate,tasks,continued,next,restartOnly,g
    <DailyReviewList key={workDate+tasks[0].key} workDate={workDate} tasks={tasks}/>}
   {next&&<AppButton href={first+'&after='+next} variant="outlined">この日の続きの申告を開く</AppButton>}
   {(continued||restartOnly)&&<AppButton href={first} variant="outlined" intent="secondary">この日の先頭から読み直す</AppButton>}
-  <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+  <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

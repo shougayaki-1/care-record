@@ -29,7 +29,7 @@ export default async function SetupTaskInboxPage({searchParams}:Readonly<{search
     </Stack></PageSection>)}
    {result?.next?<AppButton href={setupTaskPageUrl(result.next)}>次の担当案件へ</AppButton>:null}
    {after!==null?<AppButton variant="text" href={setupTaskInboxPath}>最初のページへ</AppButton>:null}
-   <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
+   <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
 }

@@ -89,7 +89,7 @@ function ClaimInbox({tasks,nextCursor,after}:InboxProps){
    </Stack></PageSection>)}
    {nextCursor&&<AppButton href={path+'?after='+nextCursor+hash} variant="outlined">次の担当案件</AppButton>}
    <AppButton href={path+hash} variant="text">担当一覧の最初に戻る</AppButton>
-   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+   <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
 }

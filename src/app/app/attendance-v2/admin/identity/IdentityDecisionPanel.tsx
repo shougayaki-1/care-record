@@ -15,7 +15,7 @@ export type IdentityDecisionOutcome = 'idle' | 'unavailable' | 'applied' | 'unkn
 
 type ApplyAction = (prior: IdentityDecisionOutcome, data: FormData) => Promise<IdentityDecisionOutcome>;
 
-const operationLabel = { register: '勤怠V2の本人紐付けを登録', rebind: '勤怠V2の本人紐付けを変更' } as const;
+const operationLabel = { register: '勤怠の本人紐付けを登録', rebind: '勤怠の本人紐付けを変更' } as const;
 
 function IdentityDecisionLayout({ decision, outcome, actions }: Readonly<{
   decision: IdentityDecisionView;
@@ -24,7 +24,7 @@ function IdentityDecisionLayout({ decision, outcome, actions }: Readonly<{
 }>) {
   return (
     <PageLayout>
-      <InnerPageHeader title="勤怠V2の本人・配属設定" titleComponent="h1" />
+      <InnerPageHeader title="勤怠の本人・配属設定" titleComponent="h1" />
       <PageBody maxWidth="sm">
         {outcome === 'applied' ? (
           <Alert severity="success" role="status">確認した本人紐付けを反映しました。専用権限はこの操作では付与されません。</Alert>

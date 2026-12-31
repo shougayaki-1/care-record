@@ -49,7 +49,7 @@ export default async function ScheduleWorkbenchPage({ searchParams }: Readonly<{
       })}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <AppButton href="/app/shifts/manage" variant="outlined">シフト管理を開く</AppButton>
-        <AppButton href="/app/attendance-v2" variant="text">勤怠V2に戻る</AppButton>
+        <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
       </Stack>
     </Stack>
   </PageBody></PageLayout>;

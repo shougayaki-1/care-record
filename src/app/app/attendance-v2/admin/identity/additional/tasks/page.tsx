@@ -38,7 +38,7 @@ export default async function IdentityTasksPage({ searchParams }: Readonly<{
     return <PageLayout><PageBody maxWidth={760}><PageHeader title="追加職員の担当案件" />
       <Stack spacing={2}><Alert severity="warning">現在の担当案件を確認できません。最初のページから確認してください。</Alert>
         <AppButton href={identityTaskInboxPath}>最初のページへ</AppButton>
-        <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton></Stack>
+        <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton></Stack>
     </PageBody></PageLayout>;
   }
   return <PageLayout><PageBody maxWidth={760}>
@@ -77,7 +77,7 @@ export default async function IdentityTasksPage({ searchParams }: Readonly<{
       {!current.tasks.length ? <Alert severity="info">現在表示できる続きの案件はありません。</Alert> : null}
       {current.next ? <AppButton href={identityTaskPageUrl(current.next)}>次の担当案件へ</AppButton> : null}
       {after ? <AppButton variant="text" href={identityTaskInboxPath}>最初のページへ</AppButton> : null}
-      <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
+      <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

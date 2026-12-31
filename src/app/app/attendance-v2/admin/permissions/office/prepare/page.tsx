@@ -33,6 +33,6 @@ export default async function OfficeGrantPreparationPage({searchParams}:Readonly
  {selection?.after?<AppButton variant="text" href={officeGrantDirectoryUrl(page.office.officeId)}>最初の職員一覧へ</AppButton>:null}
  </>}
  {selection?.officeId||!selection?<AppButton variant="text" href={officeGrantDirectoryPath}>事業所の選択へ戻る</AppButton>:null}
- <AppButton variant="text" href="/app/attendance-v2">勤怠V2へ戻る</AppButton>
+ <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
  </Stack></PageBody></PageLayout>;
 }

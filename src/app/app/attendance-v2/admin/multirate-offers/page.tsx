@@ -11,5 +11,5 @@ export default async function MultirateOfferList(){
    <Alert severity="info">保護資料を確認する担当に割り当てられた案件のみ表示します。明細の表示と確認には、別途給与候補と勤怠の閲覧権限が必要です。給与を確定しません。</Alert>
    {tasks.length===0&&<Alert severity="info">表示できる案件はありません。</Alert>}
    {tasks.map(t=><PageSection key={t.caseId}><Stack spacing={1}><Typography>{t.periodFrom} から {t.periodUntil} の前日まで</Typography><Typography>{t.stage==='propose'?'提案':'独立確認'}</Typography><AppButton href={`/app/attendance-v2/admin/multirate-offers/${t.caseId}`}>確認案件を開く</AppButton></Stack></PageSection>)}
-   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton></Stack></PageBody></PageLayout>;
+   <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton></Stack></PageBody></PageLayout>;
 }

@@ -62,7 +62,7 @@ export default async function CloseInboxPage({ searchParams }: Readonly<{
           })}
           {page?.next && <AppButton href={page.next} variant="outlined">続きの確認票を開く</AppButton>}
           <AppButton href={closeInboxPath} variant="outlined" intent="secondary">最初から読み直す</AppButton>
-          <AppButton href="/app/attendance-v2" variant="text" intent="secondary">勤怠V2へ戻る</AppButton>
+          <AppButton href="/app/attendance-v2" variant="text" intent="secondary">勤怠・給与に戻る</AppButton>
         </Stack>
       </PageBody>
     </PageLayout>

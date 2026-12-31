@@ -24,7 +24,7 @@ export function PayrollSourceList({tasks}:Readonly<{tasks:readonly PayrollSource
         {details(t)}
         <AppButton href={path+'/'+t.caseId}>対象案件を開く</AppButton>
       </Stack></SectionCard>)}
-      <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="outlined">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

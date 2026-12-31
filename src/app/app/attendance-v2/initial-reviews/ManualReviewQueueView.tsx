@@ -59,7 +59,7 @@ export function ManualReviewQueueView({ selectedDate, today, view }: Readonly<{
               </SectionCard>
             )}
           </ManualWorkDateResults>
-          <Box><AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton></Box>
+          <Box><AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton></Box>
         </Stack>
       </PageBody>
     </PageLayout>

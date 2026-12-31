@@ -43,6 +43,6 @@ export default async function HolidayCalendarPage({ searchParams }: Readonly<{
       return <HolidayCalendarCard key={pin?.cardPin ?? i} view={view} range={data.range} readback={readback}
         action={pin && (view.action !== 'confirm' || view.canReauthenticateWithPassword) ? send : undefined} />;
     })}
-    <AppButton href="/app/attendance-v2" variant="text">勤怠V2に戻る</AppButton>
+    <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
   </Stack></PageBody></PageLayout>;
 }

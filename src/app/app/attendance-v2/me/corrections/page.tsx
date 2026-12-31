@@ -29,7 +29,7 @@ export default async function OwnCorrectionDatePage({ searchParams }: Readonly<{
             {selected ? selected + ' の訂正を現在確認できません。勤務日と担当権限を確認してください。' : '正しい勤務日を入力してください。'}
           </Alert>}
       </ManualWorkDateResults>
-      <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

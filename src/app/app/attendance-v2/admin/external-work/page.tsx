@@ -39,7 +39,7 @@ export default async function ReviewExternalWorkPage({searchParams}:Readonly<{se
           </PageSection>};
         })}/>}
       </ExternalWorkDateSelector>
-      <AppButton href="/app/attendance-v2" variant="outlined">勤怠V2へ戻る</AppButton>
+      <AppButton href="/app/attendance-v2" variant="outlined">勤怠・給与に戻る</AppButton>
     </Stack>
   </PageBody></PageLayout>;
 }

@@ -15,7 +15,7 @@ export default async function AttendanceV2FormalOfficeSettingsPage({ searchParam
   if (result.status === 'denied' || !isAttendanceV2RuntimePermitted()) notFound();
   const shown = result.status === 'configured' || result.status === 'unconfigured' ? result : null;
   return <PageLayout><PageBody maxWidth={760}>
-    <PageHeader title="勤怠V2 正式事業所設定" description="勤務実績の出典を、選んだ適用日で確認できます。実績や給与はこの画面では確定しません。" />
+    <PageHeader title="勤怠 正式事業所設定" description="勤務実績の出典を、選んだ適用日で確認できます。実績や給与はこの画面では確定しません。" />
     <Stack spacing={2}>
       {shown && <AppButton href="/app/attendance-v2/settings/rates" variant="outlined">基本時給の改定案を確認</AppButton>}
       {shown && <PageSection>

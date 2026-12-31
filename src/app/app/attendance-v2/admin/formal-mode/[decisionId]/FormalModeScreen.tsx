@@ -8,9 +8,9 @@ import type { FormalModeOutcome, FormalModeView } from './formalModeWeb';
 export type FormalModeAction=(form:FormData)=>Promise<FormalModeOutcome>;
 const clock=new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tokyo'});
 const impact = {
-  activate:'指定の利用開始日を基準に、対象の事業所で勤怠V2の運用を開始します。',
+  activate:'指定の利用開始日を基準に、対象の事業所で勤怠・給与の運用を開始します。',
   stop:'権限のある履歴だけを閲覧できます。新しい入力や集計は停止します。',
-  emergency:'履歴の閲覧を含め、勤怠V2の業務をすべて停止します。',
+  emergency:'履歴の閲覧を含め、勤怠・給与の業務をすべて停止します。',
   resume:'既存の確定版を保持して再開します。停止前の処理は保留となり、専用権限の再設定が必要です。',
 };
 const warning={held:'確認・現在の運用状態・期限に不足があります。担当者に確認してください。',
@@ -22,7 +22,7 @@ export function FormalModeScreen({view,action}:Readonly<{view:FormalModeView;act
     try {return await action(form);} catch {return {status:'unknown'};}
   },null);
   const state=last??view;
-  return <PageLayout><InnerPageHeader title="勤怠V2の運用モード" titleComponent="h1" /><PageBody maxWidth="sm"><Stack spacing={2}>
+  return <PageLayout><InnerPageHeader title="勤怠・給与の運用モード" titleComponent="h1" /><PageBody maxWidth="sm"><Stack spacing={2}>
     <Alert severity="info">この手続きで設定値・専用権限・給与・CSV・外部連携を有効化することはありません。</Alert>
     {state.status==='confirmed'?<Alert severity="success" role="status">独立承認を記録しました。運用モードは変更していません。</Alert>:
       state.status==='applied'?<Alert severity="success" role="status">{modeLabel[state.mode]}への切替を記録しました。</Alert>:

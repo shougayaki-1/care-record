@@ -84,7 +84,7 @@ export function OrdinaryPayrollCandidateList({cases,previousCaseId,nextCaseId,ve
     {nextCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'?after='+nextCaseId} variant="outlined">次の担当案件</AppButton>}
     {previousCaseId&&<AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH} variant="text" intent="secondary" aria-label="担当一覧の先頭へ戻る">先頭へ戻る</AppButton>}
    </Stack>}
-   <AppButton href="/app/attendance-v2" variant="text">勤怠V2へ戻る</AppButton>
+   <AppButton href="/app/attendance-v2" variant="text">勤怠・給与に戻る</AppButton>
   </Stack>
  </PageBody></PageLayout>;
 }
