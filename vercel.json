@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "dots/care87-codex-plan-20261231": false,
       "dots/attendance-normal-update-revision-20261231": false,
       "codex/issue-281-stage-three-integration": false,
       "codex/issue-823-release-history-preflight": false,
