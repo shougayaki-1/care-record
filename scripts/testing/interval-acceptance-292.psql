@@ -9,11 +9,14 @@ select status,missing_days,worked_seconds from private.attendance_v2_period_obse
 select set_config('test.selected_month',:'ticket',true);
 do $$
 declare i int; person int; step text; case_id uuid:=current_setting('test.selected_month')::uuid;
- card jsonb; response jsonb; token text; shown jsonb; target date; stop_day date; expected int;
+ card jsonb; response jsonb; token text; shown jsonb; pricing text; target date; stop_day date; expected int;
 begin
- select first_period_start,first_period_end into strict target,stop_day
+ select first_period_start,first_period_end,calculation into strict target,stop_day,pricing
  from private.attendance_v2_statement_terms where mandate_id=pg_temp.k(170);
- expected:=(stop_day-target)*1500;
+ -- The second month includes exactly the first 15 dates. In the
+ -- second example each approved duty earns an additional 100 yen.
+ expected:=case when pricing='multirate' then (stop_day-target-15)*1600+15*1900
+                else (stop_day-target)*1500 end;
  if not exists(select from private.attendance_v2_period_observations o join private.attendance_v2_contract_periods p using(period_id)
     where p.mandate_id=pg_temp.k(170) and o.status='current' and o.worked_seconds=(stop_day-target)*3600)
     then raise exception 'Payroll period is not current'; end if;
@@ -40,5 +43,17 @@ begin
    (select state_version from private.attendance_v2_office_controls where organization_id=pg_temp.k(1)),
    (select grant_version from private.attendance_v2_self_read_grants where organization_id=pg_temp.k(1)),date_trunc('month',target::timestamp)::date)
    or shown is distinct from card->'detail' then raise exception 'Employee interval did not match';end if;
+end$$;
+-- Finalization changes the comparison reference once. A further scan
+-- of the same inputs records no work revision and no new payment.
+select set_config('request.jwt.claims','{}',true);
+do $$
+declare k uuid;
+begin
+ select period_id into strict k from private.attendance_v2_contract_periods where mandate_id=pg_temp.k(170);
+ if private.attendance_v2_run_period(k) is distinct from 'changed' then raise exception 'Missing finalized version'; end if;
+ if private.attendance_v2_run_period(k) is distinct from 'current'
+    or not exists(select from private.attendance_v2_period_observations where period_id=k and revision=2 and status='current')
+    then raise exception 'Duplicate or stale payroll observation'; end if;
 end$$;
 select 'checked';
