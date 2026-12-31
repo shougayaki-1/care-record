@@ -1,4 +1,4 @@
-import { contiguousDuty, maxVisitDutyIntervals, type VisitDutyDeclaration, type VisitDutyInterval, type VisitDutySpan } from './visitDutyContract';
+import { contiguousDuty, internalQuantityMatches,maxVisitDutyIntervals, type VisitDutyDeclaration, type VisitDutyInterval, type VisitDutySpan } from './visitDutyContract';
 import type { VisitDutyVisibleRecord, VisitDutyVisibleSource } from './visitDutyWeb';
 
 /** Subtract sorted, possibly overlapping half-open spans. The caller chooses
@@ -57,7 +57,7 @@ export function visitDutyConflictDetails(
 // removes overlap. A gap stays empty and a discrepancy requires a breakdown.
 export function initialDutyFromRecords(source: VisitDutyVisibleSource): VisitDutyInterval[] {
   if (source.status !== 'observed' || !source.internal?.length ||
-      source.internal.some(r => r.endSecond - r.startSecond !== r.declaredSeconds)) return [];
+      source.internal.some(r => !internalQuantityMatches(r.endSecond-r.startSecond,r.declaredSeconds))) return [];
   const visits = union(source.intervals);
   const internal = union([...source.internal].sort((a, b) => a.startSecond - b.startSecond));
   const draft: VisitDutyInterval[] = [

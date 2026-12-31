@@ -4,7 +4,7 @@ import { useAttendanceMenu } from '../AttendanceMenuBoundary';
 import { useEffect,useId,useRef,useState } from 'react';
 import { AppButton,AppDialog,AppTextField,DateTimeField,PageBody,PageHeader,PageLayout,PageSection,SectionCard } from '@/components/ui';
 import { Alert,Box,Checkbox,FormControlLabel,MenuItem,Stack,Typography } from '@/components/ui/mui';
-import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDutyClock,visitDutyCategoryLabels,
+import { contiguousDuty,internalQuantityMatches,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDutyClock,visitDutyCategoryLabels,
  extensionReason,visitDutyDeclaration,visitDutyReasonLabels,visitDutySourceCovered,visitDutyStatusLabels,visitDutyCategory,visitDutySpan,
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
@@ -58,7 +58,7 @@ function SourceCard({source}:Readonly<{source:VisitDutyVisibleSource}>){
   {source.internal&&<>
    <Typography component="h3" variant="subtitle1">内勤記録の時間帯と申告量</Typography>
    {source.internal.map((r,i)=><Typography key={i}>{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}　{formatVerifiedSeconds(r.declaredSeconds)}</Typography>)}
-   {source.internal.some(r=>r.endSecond-r.startSecond!==r.declaredSeconds)
+   {source.internal.some(r=>!internalQuantityMatches(r.endSecond-r.startSecond,r.declaredSeconds))
     ?<Alert severity="warning">内勤の時刻と申告量が異なります。実際の勤務と休憩の内訳を確認してください。申告量と合わない場合は原本の訂正が必要です。</Alert>
     :<Typography variant="body2">提供と内勤が重なる時間は実働に一度だけ含めます。空白は勤務にも休憩にも含めません。</Typography>}
   </>}

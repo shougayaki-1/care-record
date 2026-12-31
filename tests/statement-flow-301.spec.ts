@@ -134,6 +134,9 @@ test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成し�
       await actor.getByRole('button', { name: button, exact: true }).click();
       await expect(actor.getByText(/根拠の確認を記録しました。/)).toBeVisible(wait);
     }
+    // Approved successor material must not hide the released statement before its replacement exists.
+    await page.reload(wait);
+    await expect(amount(page)).toBeVisible(wait);
     const revised = (owner: Page) => owner.getByRole('heading', { name: '控除前の総支給額 306,350円', exact: true });
     await review.goto(path, wait);
     await expect(revised(review)).toBeVisible(wait);

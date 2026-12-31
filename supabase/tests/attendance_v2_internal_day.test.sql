@@ -57,5 +57,9 @@ create temp table before_change as select pg_temp.observed()->>'version' v;
 update public.internal_work_records set work_hours=0.5 where id=(select (result->>'id')::uuid from first_result);
 select isnt(pg_temp.observed()->>'version',(select v from before_change),'quantity-only correction changes source version');
 select is(pg_temp.matches('{"complete":true,"kind":"work","intervals":[{"kind":"work","category":"internal","startSecond":36000,"endSecond":39600}]}'),false,'mismatch is not silently rounded');
+-- 0.17 hours is the native rounded representation of 10 minutes.
+update public.internal_work_records set work_hours=0.17,end_at=start_at+interval '10 minutes' where id=(select (result->>'id')::uuid from first_result);
+select is(pg_temp.matches('{"complete":true,"kind":"work","intervals":[{"kind":"work","category":"internal","startSecond":36000,"endSecond":36600}]}'),true,'ten minute source uses native quantity precision');
+select is(pg_temp.matches('{"complete":true,"kind":"work","intervals":[{"kind":"work","category":"internal","startSecond":36000,"endSecond":36540}]}'),false,'actual one minute discrepancy still holds');
 select * from finish();
 rollback;

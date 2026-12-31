@@ -87,6 +87,24 @@ begin
  w:=public.read_attendance_v2_work_warnings(org)->0;
  if (w->>'serious',w->>'hold',w->>'overtime',w#>>'{checks,monthly}',w->'risk')
    is distinct from ('true','false','7200','true','["rest","run","days"]'::jsonb) then raise exception 'notify only %',w;end if;
+ -- With a newly applied hard cap the existing ten-hour forecast is
+ -- excessive. Shortening it to nine is allowed, but re-extending is not.
+ -- Roll this additional fixture case back to retain the notification test.
+ begin
+   r.version:=nextval('private.attendance_v2_gate_version');r.evidence:=gen_random_uuid();r.approved_at:=clock_timestamp();
+   r.hold_excess:=true;
+   insert into private.attendance_v2_work_agreements select (r).*;
+   perform pg_temp.change_shift(9);
+   begin
+     perform pg_temp.change_shift(10);
+     raise exception 'should block worsening excess';
+   exception when check_violation then
+     if sqlerrm<>'attendance_v2_agreement_excess' then raise;end if;
+   end;
+   raise exception 'incremental correction verified';
+ exception when raise_exception then
+   if sqlerrm<>'incremental correction verified' then raise;end if;
+ end;
  perform pg_temp.sign_in(15);
  perform public.read_attendance_v2_work_warnings(org);
  perform public.read_attendance_v2_work_warnings(org);

@@ -15,6 +15,13 @@ describe('内勤を含む勤務候補', () => {
     expect(visitDutySourceCovered(source, { kind: 'work', complete: true, intervals: intervals.slice(0,1) })).toBe(false);
     expect(source.internal?.[0].startSecond).toBe(39600);
   });
+  it('10分の小数時間0.17は原本精度で照合し、実働600秒を保持する', () => {
+    const short = { ...source, intervals: [], internal: [{ startSecond: 36000, endSecond: 36600, declaredSeconds: 612 }] };
+    const intervals = initialDutyFromRecords(short);
+    expect(intervals[0].endSecond - intervals[0].startSecond).toBe(600);
+    expect(visitDutySourceCovered(short,{kind:'work',complete:true,intervals})).toBe(true);
+    expect(visitDutySourceCovered(short,{kind:'work',complete:true,intervals:[{...intervals[0],endSecond:36540}]})).toBe(false);
+  });
   it('内勤のみでも非勤務にせず、量の不一致は本人の実態確認と独立確認へ', () => {
     const mismatch = { ...source, intervals: [], internal: [{ startSecond: 3600, endSecond: 14400, declaredSeconds: 7200 }] };
     expect(initialDutyFromRecords(mismatch)).toEqual([]);

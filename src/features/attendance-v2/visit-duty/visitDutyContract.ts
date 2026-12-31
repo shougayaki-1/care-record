@@ -93,6 +93,10 @@ export function formatVisitDutyClock(value:number):string{
  const f=(v:number)=>String(v).padStart(2,'0');
  return `${f(Math.floor(value/3600))}:${f(Math.floor(value%3600/60))}:${f(value%60)}`;
 }
+// Native work_hours is stored in hundredths of an hour (36 seconds).
+export function internalQuantityMatches(actualSeconds:number,declaredSeconds:number):boolean {
+ return Math.round(actualSeconds/36)*36===declaredSeconds;
+}
 export function visitDutySourceCovered(source:Pick<VisitDutySource,'status'|'intervals'|'internal'>,decl:VisitDutyDeclaration){
  if(source.status!=='observed'||!decl.complete)return false;
  if(decl.kind==='no-work')return source.intervals.length===0&&!source.internal?.length;
@@ -109,7 +113,7 @@ export function visitDutySourceCovered(source:Pick<VisitDutySource,'status'|'int
  };
  const work=decl.intervals.filter(r=>r.kind==='work');
  const service=decl.intervals.filter(r=>r.category==='service');
- const quantitiesMatch=source.internal?.every(span=>work.reduce((seconds,row)=>seconds+Math.max(0,
-  Math.min(row.endSecond,span.endSecond)-Math.max(row.startSecond,span.startSecond)),0)===span.declaredSeconds);
+ const quantitiesMatch=source.internal?.every(span=>internalQuantityMatches(work.reduce((seconds,row)=>seconds+Math.max(0,
+  Math.min(row.endSecond,span.endSecond)-Math.max(row.startSecond,span.startSecond)),0),span.declaredSeconds));
  return quantitiesMatch!==false&&source.intervals.every(visit=>within(visit,work))&&service.every(interval=>within(interval,source.intervals));
 }
