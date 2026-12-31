@@ -1,0 +1,53 @@
+-- Disposable local database, with leaveSettings() and 09:00-18:00 plans.
+-- Reuse #296's evidence verification, including the JST decision boundary.
+do $$
+declare
+ org uuid:=pg_temp.k(1); d date:=pg_temp.today()+1; scope jsonb; heads jsonb; days jsonb;
+ pairs jsonb; calendar bigint; report jsonb; ticket_id uuid;
+ p private.attendance_v2_holiday_calendar_proposals; agreement private.attendance_v2_work_agreements;
+begin
+ select * into strict p from private.attendance_v2_holiday_calendar_proposals where proposal_id=pg_temp.k(340);
+ scope:=jsonb_build_object('organization',org,'employer',p.employer_id,'office',p.office_id,'worker',p.worker_id,
+   'workerPerson',p.worker_person_id,'assignmentVersion',p.assignment_version,'employmentVersion',p.employment_version,
+   'modeVersion',p.mode_version);
+ heads:=private.attendance_v2_holiday_heads(scope,d,d+2);
+ days:=jsonb_set(p.days-0,'{0,statutoryHoliday}','true');
+ pairs:=private.attendance_v2_holiday_adjustment_evidence(scope,d,d+2,days,
+   jsonb_build_array(jsonb_build_object('kind','predesignated_substitute','originalDay',d,'replacementDay',d+1,
+     'evidenceRef','合成振替')),heads,now(),now());
+ if pairs is null then raise exception 'missing validated pair'; end if;
+ insert into private.attendance_v2_holiday_calendar_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,
+   worker_person_id,employment_version,assignment_version,binding_version,mode_version,period_from,period_until,
+   proposer_grant_version,proposer_actor_id,proposer_person_id,previous_heads,rule_snapshot,days,adjustments,reason,registered_at,expires_at)
+ values(pg_temp.k(341),org,p.employer_id,p.office_id,p.worker_id,p.worker_person_id,p.employment_version,p.assignment_version,
+   p.binding_version,p.mode_version,d,d+2,p.proposer_grant_version,p.proposer_actor_id,p.proposer_person_id,
+   private.attendance_v2_holiday_head_pin(heads),p.rule_snapshot,days,pairs,'合成振替',now(),now()+interval '5 minutes');
+ insert into private.attendance_v2_holiday_calendar_versions(proposal_id,confirmer_grant_version,confirmer_actor_id,confirmer_person_id,confirmed_at)
+ select pg_temp.k(341),v.confirmer_grant_version,v.confirmer_actor_id,v.confirmer_person_id,now()
+ from private.attendance_v2_holiday_calendar_versions v where v.proposal_id=p.proposal_id returning version into strict calendar;
+ insert into private.attendance_v2_holiday_calendar_days
+ select p.employer_id,p.worker_id,(x->>'day')::date,calendar,x from jsonb_array_elements(days) x;
+ insert into private.attendance_v2_work_agreements(agreement_id,organization_id,employer_id,worker_id,binding_version,
+   mode_version,evidence,approved_by,approved_at,active,period_from,period_until,target_seconds,overtime_cap,
+   opening_basis,week_regular,hold_excess)
+ values(pg_temp.k(402),org,p.employer_id,p.worker_id,p.binding_version,p.mode_version,gen_random_uuid(),pg_temp.k(12),
+   clock_timestamp(),true,d,d+2,36000,0,gen_random_uuid(),0,true) returning * into agreement;
+ report:=private.attendance_v2_measure_work_agreement(agreement,pg_temp.today());
+ if (report->>'plan',report->>'overtime',report->>'holiday',report->>'serious',report->>'hold',report->>'incomplete')
+   is distinct from ('64800','3600','32400','true','true','false')
+   then raise exception 'substituted workday did not trigger the overtime warning'; end if;
+ perform pg_temp.sign_in(15);
+ if public.attendance_v2_own_leave(org,p.mode_version,
+   (select grant_version from private.attendance_v2_self_read_grants where organization_id=org),
+   d+1,gen_random_uuid(),pg_temp.k(350),'day') is not null then raise exception 'replacement is a statutory holiday'; end if;
+ ticket_id:=(public.attendance_v2_own_leave(org,p.mode_version,
+   (select grant_version from private.attendance_v2_self_read_grants where organization_id=org),
+   d,gen_random_uuid(),pg_temp.k(350),'day')->>'ticket')::uuid;
+ perform pg_temp.sign_in(13);
+ if ticket_id is null or public.attendance_v2_workflow(org,ticket_id,'approve')->>'phase' is distinct from 'approve'
+   then raise exception 'substituted workday could not be approved for leave'; end if;
+ report:=private.attendance_v2_measure_work_agreement(agreement,pg_temp.today());
+ if (report->>'plan',report->>'overtime',report->>'holiday',report->>'hold') is distinct from ('32400','0','32400','false')
+   then raise exception 'approved leave should remove only ordinary work and overtime'; end if;
+end $$;
+select 'checked';
