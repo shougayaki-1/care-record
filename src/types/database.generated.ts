@@ -3862,6 +3862,16 @@ export type Database = {
         Args: { p_org_id: string }
         Returns: undefined
       }
+      list_attendance_payroll_account_permissions: {
+        Args: { p_org: string }
+        Returns: {
+          access_level: string
+          is_available: boolean
+          is_owner: boolean
+          membership_id: string
+          user_id: string
+        }[]
+      }
       list_attendance_v2_additional_identity_task_page: {
         Args: {
           p_after_id?: string
@@ -4405,6 +4415,10 @@ export type Database = {
           p_start: string
         }
         Returns: Json
+      }
+      read_attendance_payroll_account_permission: {
+        Args: { p_org: string }
+        Returns: string
       }
       read_attendance_v2_additional_identity_case: {
         Args: { p_case_id: string; p_organization_id: string; p_stage: string }
@@ -5297,6 +5311,15 @@ export type Database = {
           p_organization_id: string
         }
         Returns: Json
+      }
+      set_attendance_payroll_account_permission: {
+        Args: {
+          p_expected: string
+          p_membership: string
+          p_next: string
+          p_org: string
+        }
+        Returns: string
       }
       set_mcp_business_alert_preferences: {
         Args: {

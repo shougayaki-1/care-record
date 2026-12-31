@@ -10,6 +10,7 @@ vi.mock('@/hooks/useReauth', () => ({ useReauth: () => ({ requestReauth: mocks.r
 vi.mock('@/app/actions/authSecurity', () => ({ takeProviderReauthGrant: mocks.grant }));
 vi.mock('@/app/actions/organizationOwners', () => ({ addOrganizationOwner: mocks.add }));
 vi.mock('@/components/roles/RoleManagementPanel', () => ({ default: () => null }));
+vi.mock('./PayrollAccountPermissions', () => ({ PayrollAccountPermissions: () => <div>給与権限の設定</div> }));
 vi.mock('@mui/material/useMediaQuery', () => ({ default: () => false }));
 vi.mock('@/hooks/useFetchData', () => ({ useFetchData: () => ({ data, error: mocks.fetchError, loading: false, refetch: mocks.fetch }) }));
 vi.mock('@/app/actions/accounts', () => ({ createInvitation: mocks.invite, getAccountOverview: vi.fn(), getInviteStaffCandidates: vi.fn(), getOrgRoles: vi.fn(), updateMemberRoles: mocks.updateRoles, removeAccount: mocks.remove }));
@@ -255,4 +256,16 @@ it('keeps dangerous roles disabled for non-owners in invitation and role editing
   fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
   await openMemberMenu('権限を変更');
   expect((await screen.findByRole('button', { name: '危険なロール' })).getAttribute('aria-disabled')).toBe('true');
+});
+
+
+it('shows payroll permission administration to the current owner only', async () => {
+  const { unmount } = render(<AccountsPage />);
+  fireEvent.click(screen.getByRole('tab', { name: 'ロール管理' }));
+  expect(await screen.findByText('給与権限の設定')).toBeTruthy();
+  unmount();
+  mocks.workspace.mockReturnValue({ currentOrg: { id: org, role: 'member', effectivePermissions: FULL_PERMISSIONS }, loading: false });
+  render(<AccountsPage />);
+  fireEvent.click(screen.getByRole('tab', { name: 'ロール管理' }));
+  expect(screen.queryByText('給与権限の設定')).toBeNull();
 });

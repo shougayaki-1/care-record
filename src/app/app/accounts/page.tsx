@@ -12,6 +12,7 @@ import RoleManagementPanel from '@/components/roles/RoleManagementPanel';
 import { useFetchData } from '@/hooks/useFetchData';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { AccountOperations } from './AccountOperations';
+import { PayrollAccountPermissions } from './PayrollAccountPermissions';
 import type { AccountsData, AccountProfile } from './types';
 
 const initialAccountsData: AccountsData = { accountList: [], currentUserId: '', availableRoles: [], inviteStaffCandidates: [] };
@@ -75,6 +76,7 @@ export default function AccountsPage() {
       </Box>}
       {fetchError == null && <AccountOperations key={`${currentOrg.id}:${accountsData.currentUserId}`} currentOrg={currentOrg} data={accountsData} isFetching={isFetching} canManageAccounts={canManageAccounts} visible={activeTab === 'accounts'} onSuccess={fetchData} refreshWorkspace={refreshWorkspace} />}
       {activeTab === 'roles' && canManageRoles && <RoleManagementPanel embedded onRolesChanged={fetchData} />}
+      {activeTab === 'roles' && canManageRoles && currentOrg.role === 'owner' && fetchError == null && <PayrollAccountPermissions key={currentOrg.id} orgId={currentOrg.id} accounts={accountsData.accountList} />}
     </PageBody>
   </PageLayout>;
 }
