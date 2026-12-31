@@ -1,0 +1,75 @@
+-- Real #220 day decisions for a missing last workday here, the missing
+-- preceding workday there, and one holiday shared across both workplaces.
+create function pg_temp.approve_rest(j int,d date,holiday boolean) returns void language plpgsql as $$
+declare
+ id uuid; review_id uuid; org uuid:=pg_temp.k(j); token text;
+begin
+ update public.profiles set last_organization_id=org where profiles.id=pg_temp.k(13);
+ perform pg_temp.sign_in(13);
+ id:=private.record_attendance_v2_nonwork_case(org,pg_temp.k(5),pg_temp.k(5+j),pg_temp.k(55),
+    pg_temp.k(case j when 1 then 35 else 967 end),pg_temp.k(15),d,
+    case when holiday then 'confirmed-holiday' else 'confirmed-no-work' end,gen_random_uuid(),
+    private.attendance_v2_month_close_hash(to_jsonb(gen_random_uuid())),clock_timestamp()+interval '15 minutes');
+ perform pg_temp.sign_in(12);
+ if public.read_attendance_v2_nonwork_case(org,id) is not null then raise exception 'Wrong reviewer';end if;
+ perform pg_temp.sign_in(13);
+ review_id:=(public.read_attendance_v2_nonwork_case(org,id)->>'reviewId')::uuid;
+ if review_id is null then raise exception 'Missing nonwork approval at office %',j;end if;
+ if private.attendance_v2_multi_office_sources(pg_temp.k(1),pg_temp.k(5),pg_temp.k(55),d) is not null
+   then raise exception 'Unapproved rest contributed to elapsed time';end if;
+ token:=replace(replace(trim(trailing '=' from encode(extensions.gen_random_bytes(32),'base64')),'/','_'),'+','-');
+ insert into public.reauth_grants(user_id,auth_session_id,purpose,token_hash,expires_at,attendance_v2_organization_id,
+   attendance_v2_decision_id,attendance_v2_review_id)
+ values(pg_temp.k(13),pg_temp.k(413)::text,'attendance_v2_privilege_decision',
+   encode(extensions.digest(token,'sha256'),'hex'),clock_timestamp()+interval '2 minutes',org,id,review_id);
+ if public.confirm_attendance_v2_nonwork_case(org,id,review_id,token) is not true
+    then raise exception 'Nonwork confirmation failed at office %',j;end if;
+end$$;
+select pg_temp.approve_rest(2,:'second_day'::date,false);
+select pg_temp.approve_rest(2,:'second_day'::date+1,true);
+select pg_temp.approve_rest(1,:'second_day'::date+1,true);
+select pg_temp.approve_rest(2,:'second_day'::date+2,false);
+select pg_temp.approve_rest(1,:'second_day'::date+3,false);
+
+-- Approved custom leave covers its own office only. Do not create
+-- another nonwork ticket there. Ordinary paid-leave tests cover valuation.
+insert into private.attendance_v2_leave_entitlements(entitlement_id,organization_id,employer_id,worker_id,actor_id,binding_version,
+ payroll_version,policy_version,type_id,kind,label,hire_date,attendance_basis,grant_basis,request_mandate,approved_by,
+ approved_at,valid_from,expires,day_minutes,granted_minutes,carried_minutes,consumed_minutes,full_day,paid)
+values(pg_temp.k(350),pg_temp.k(1),pg_temp.k(5),pg_temp.k(55),pg_temp.k(15),:wb,:payroll,gen_random_uuid(),gen_random_uuid(),
+ 'custom','合成の無給休暇',pg_temp.today()-400,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),pg_temp.k(12),
+ now(),pg_temp.today()-80,pg_temp.today()+7,480,1920,0,0,true,false);
+select pg_temp.sign_in(15);
+select public.attendance_v2_own_leave(pg_temp.k(1),:mv,:gv,:'second_day'::date+2,gen_random_uuid(),pg_temp.k(350),'day');
+select pg_temp.sign_in(13);
+do $$
+declare t uuid; d date;
+begin
+ select ticket,effective_day into strict t,d from private.attendance_v2_workflow_cases
+    where organization_id=pg_temp.k(1) and purpose='leave_effect';
+ if private.attendance_v2_multi_office_sources(pg_temp.k(1),pg_temp.k(5),pg_temp.k(55),d) is not null
+   then raise exception 'Pending leave used to cover a gap';end if;
+ if public.attendance_v2_workflow(pg_temp.k(1),t,'approve')->>'phase' is distinct from 'approve'
+    or (private.attendance_v2_leave_seconds(pg_temp.k(1),pg_temp.k(5),pg_temp.k(55),d)->>'fullDay') is distinct from 'true'
+   then raise exception 'Unable to verify approved leave';end if;
+end$$;
+
+-- After mandate withdrawal.
+do $$
+declare c private.attendance_v2_nonwork_cases; v bigint;
+begin
+ select * into strict c from private.attendance_v2_nonwork_cases
+  where organization_id=pg_temp.k(2) and kind='confirmed-holiday';
+ select version into strict v from private.attendance_v2_multi_office_days
+  where organization_id=pg_temp.k(1) and worker_id=c.worker_id and work_date=c.work_date;
+ update public.profiles set last_organization_id=pg_temp.k(2) where profiles.id=pg_temp.k(13);
+ perform pg_temp.sign_in(13);
+ if public.read_attendance_v2_nonwork_case(c.organization_id,c.case_id) is not null
+   then raise exception 'Withdrawn mandate admitted a secondary reviewer';end if;
+ if private.attendance_v2_current_multi_office_seconds(pg_temp.k(1),c.employer_id,c.worker_id,c.work_date,v)
+      is distinct from 0 then raise exception 'Pay withdrawal changed elapsed facts';end if;
+ if private.withdraw_attendance_v2_nonwork_case(c.organization_id,c.case_id,gen_random_uuid()) is not true
+    or private.attendance_v2_current_multi_office_seconds(pg_temp.k(1),c.employer_id,c.worker_id,c.work_date,v) is not null
+    or not exists(select from private.attendance_v2_multi_office_days where version=v and worked_seconds=0)
+  then raise exception 'Withdrawn nonwork result was reused or destroyed';end if;
+end$$;

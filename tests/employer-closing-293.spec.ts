@@ -6,7 +6,7 @@ import { payrollSettings } from './payrollPeriod';
 
 test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の給与期間試験のみ');
 
-function closingSql(overlap: boolean) {
+function closingSql(overlap: boolean, rest = false) {
   const part = (name: string) => readFileSync('scripts/testing/statement-' + name + '-301.psql', 'utf8');
   const local = (name: string) => readFileSync('scripts/testing/employer-' + name + '-293.psql', 'utf8');
   const setup = payrollSettings()
@@ -34,8 +34,24 @@ function closingSql(overlap: boolean) {
        jsonb_build_object('amountYen',null,'creditBasisRef',null,'creditCategory',null,
        'eligibilityBasisId',gen_random_uuid(),'itemId',pg_temp.k(477),'method','category-rate','proposedBps',2500,
        'rateRuleRef',m.items#>'{1,rateRuleRef}','sourceRef',m.items#>'{1,sourceRef}'))) body`);
-  return [String.raw`\set overlap ${overlap}`, setup, policy, month.slice(0, submit), settings[0],
+  const original = [String.raw`\set overlap ${overlap}`, setup, policy, month.slice(0, submit), settings[0],
     month.slice(submit), settings[1], value, local('pay')].join('\n');
+  if (!rest) return original;
+  // Last four days: A1+B0, A0+B0, approved leave A+B0, A0+B4.
+  const decisions = readFileSync('scripts/testing/employer-rest-281.psql', 'utf8').split('-- After mandate withdrawal.');
+  if (decisions.length !== 2) throw new Error('Nonwork fixture changed');
+  return original
+    .replace("select (:'end_day'::date-1) as second_day", "select (:'end_day'::date-4) as second_day")
+    .replace('pg_temp.workday(d) as internal',
+      "case when d between :'second_day'::date+1 and :'second_day'::date+3 then 'awaiting-rest' else pg_temp.workday(d) end as internal")
+    .replace("internal is distinct from 'confirmed'", "coalesce(internal,'') not in ('confirmed','awaiting-rest')")
+    .replace("generate_series(0,:'d2'::date-:'second_day'::date-1)i", "generate_series(3,:'d2'::date-:'second_day'::date-1)i")
+    .replace('select private.attendance_v2_employer_day(', marker => [decisions[0], marker].join('\n'))
+    .replace("select 'checked';", marker => [decisions[1], marker].join('\n'))
+    .replace("day_key:=(d->>'periodEndExclusive')::date-1", "day_key:=(d->>'periodEndExclusive')::date-3")
+    .replace("n:=(day_key-(d->>'periodStart')::date+5)", "n:=(day_key-(d->>'periodStart')::date)")
+    .replace("'workedSeconds',32400", "'workedSeconds',0")
+    .replaceAll('else 32400 end', 'else 14400 end').replace('t.first_period_start-1)*3600', 't.first_period_start-3)*3600');
 }
 
 for (const overlap of [false, true]) {
@@ -47,3 +63,10 @@ for (const overlap of [false, true]) {
       expect(fixture(worker.orgName, closingSql(overlap), [], 360_000)).toBe('checked');
     });
 }
+
+test('片方の勤務と双方承認済みの休日を通算し、欠損の保留と公開明細を照合', async ({ page }) => {
+  test.setTimeout(420_000);
+  const worker = generateUser();
+  await setupNewOrg(page, worker);
+  expect(fixture(worker.orgName, closingSql(false, true), [], 360_000)).toBe('checked');
+});
