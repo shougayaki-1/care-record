@@ -1,6 +1,15 @@
 -- #301, local synthetic identity/authority prerequisites only. Reuse the
 -- payroll #455 fixture's scope and #231's existing explicit role selector.
 -- No statements, workflow cases, approvals or monetary results are seeded.
+\if :{?statement_reviewer}
+-- Map five independent signed-in local users for the browser rehearsal.
+update fixture_keys f set id=m.user_id
+ from (values (16,:'statement_reviewer'),(17,:'statement_finalizer'), (18,:'statement_publisher'),
+              (19,:'statement_issuer'),(20,:'statement_reader')) actors(n,org)
+ join public.organizations o on o.name=actors.org
+ join public.organization_members m on m.organization_id=o.id and m.role='owner'
+ where f.i=actors.n;
+\endif
 insert into auth.users(id,aud,role,created_at,updated_at)
  select pg_temp.k(i),'authenticated','authenticated',now(),now() from generate_series(16,20) i
  on conflict(id) do nothing;
