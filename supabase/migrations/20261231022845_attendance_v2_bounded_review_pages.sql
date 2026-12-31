@@ -8,8 +8,8 @@
 
 create function public.list_attendance_v2_duty_orders_page(p_org uuid,p_day date,p_after uuid default null,p_reverse boolean default false)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare r record;item jsonb;cards jsonb:='[]';first_id uuid;last_id uuid;back_id uuid;next_id uuid;seen int:=0;
-  deadline timestamptz:='infinity';anchor_employer uuid;
+declare r record;item jsonb;cards jsonb:='[]'::jsonb;first_id uuid;last_id uuid;back_id uuid;next_id uuid;seen int:=0;
+  deadline timestamptz:='infinity'::timestamptz;anchor_employer uuid;
 begin
   if p_day is null or private.is_session_active() is not true or p_org is null or p_reverse is null or (p_reverse and p_after is null) or auth.uid() is null or auth.role() is distinct from 'authenticated'
     or auth.jwt()->>'client_id' is not null or current_setting('transaction_isolation')<>'read committed'
@@ -61,8 +61,8 @@ grant execute on function public.list_attendance_v2_duty_orders_page(uuid,date,u
 
 create function public.list_attendance_v2_multi_office_tasks_page(p_org uuid,p_after uuid default null,p_reverse boolean default false)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare r record;item jsonb;cards jsonb:='[]';first_id uuid;last_id uuid;back_id uuid;next_id uuid;seen int:=0;
-  deadline timestamptz:='infinity';anchor_employer uuid;anchor_day date;
+declare r record;item jsonb;cards jsonb:='[]'::jsonb;first_id uuid;last_id uuid;back_id uuid;next_id uuid;seen int:=0;
+  deadline timestamptz:='infinity'::timestamptz;anchor_employer uuid;anchor_day date;
 begin
   if p_org is null or p_reverse is null or (p_reverse and p_after is null) or auth.uid() is null or auth.role() is distinct from 'authenticated'
     or auth.jwt()->>'client_id' is not null or current_setting('transaction_isolation')<>'read committed'
@@ -116,8 +116,8 @@ grant execute on function public.list_attendance_v2_multi_office_tasks_page(uuid
 
 create function public.list_attendance_v2_workflow_page(p_org uuid,p_after uuid default null,p_reverse boolean default false)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare r record;item jsonb;cards jsonb:='[]';first_id uuid;last_id uuid;back_id uuid;next_id uuid;seen int:=0;
-  deadline timestamptz:='infinity';
+declare r record;item jsonb;cards jsonb:='[]'::jsonb;first_id uuid;last_id uuid;back_id uuid;next_id uuid;seen int:=0;
+  deadline timestamptz:='infinity'::timestamptz;
 begin
   if p_org is null or p_reverse is null or (p_reverse and p_after is null) or auth.uid() is null or auth.role() is distinct from 'authenticated'
     or auth.jwt()->>'client_id' is not null or current_setting('transaction_isolation')<>'read committed'
