@@ -105,5 +105,32 @@ select is(pg_temp.combined(jsonb_set(pg_temp.split_basis(),'{0,gross,lines,0,sou
 select ok(not exists(select from pg_proc p cross join unnest(array['anon','authenticated','service_role','mcp_import']) r
  where p.pronamespace='private'::regnamespace and p.proname='attendance_v2_multirate_interval_snapshot' and has_function_privilege(r,p.oid,'execute')),
  'the paired interval calculator cannot be called by a browser');
+-- Two monthly paid leave items cover 1h + 2h. Only 90 minutes belong
+-- to the selected interval. The independent check uses identity, not name.
+create function pg_temp.leave_item(seconds bigint, item integer default 2, second_yen int default 3000,
+ allow_credit boolean default false) returns jsonb language sql stable as $$
+ with monthly as (
+  select jsonb_build_object('basis',jsonb_build_object('master',pg_temp.master()),
+    'packet',jsonb_build_object('values',jsonb_build_array(jsonb_build_object('itemId',pg_temp.mid(item))))) evidence,
+   jsonb_build_object('allowances',jsonb_build_array(jsonb_build_object('label','有給','amountYen',yen::text,
+     'stackingMode','coexist','stackingGroup',null,'creditCategory',case when allow_credit then 'over60' end)),
+     'expenses','[]'::jsonb) money, n
+  from (values(1,1500),(2,second_yen)) x(n,yen)
+ )
+ select private.attendance_v2_interval_leave_item(jsonb_populate_record(null::private.attendance_v2_statement_terms,
+   jsonb_build_object('calculation','ordinary','leave_policy','item','paid_leave_item',pg_temp.mid(2),'paid_leave_hourly_yen',1500)),
+   jsonb_agg(evidence order by n),jsonb_agg(money order by n),array[3600,7200]::bigint[],seconds)
+ from monthly
+$$;
+select is(pg_temp.leave_item(5400)->>'yen','2250','actual interval leave is paid once');
+select is(pg_temp.leave_item(0)->>'yen','0','leave outside the interval earns nothing here');
+select is(pg_temp.leave_item(10801),null::jsonb,'the interval cannot claim more than both months');
+select is(pg_temp.leave_item(5400,6),null::jsonb,'a different allowance cannot be apportioned as paid leave');
+select is(pg_temp.leave_item(5400,2,2999),null::jsonb,'second monthly amount must match the approved rate');
+select is(pg_temp.leave_item(5400,2,3000,true),null::jsonb,'a premium credit cannot be allocated twice');
+select is(pg_temp.leave_item(1),null::jsonb,'no rounding of a fractional item');
+select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where has_function_privilege(r,'private.attendance_v2_interval_leave_item(private.attendance_v2_statement_terms,jsonb,jsonb,bigint[],bigint)','EXECUTE')),
+ 'no runtime role can calculate a leave item directly');
 select * from finish();
 rollback;
