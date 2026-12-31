@@ -10,7 +10,7 @@ vi.mock('@/features/attendance-v2/access/runtimeSwitch',()=>({isAttendanceV2Runt
 vi.mock('@/utils/supabase/auth',()=>({createSessionClient:vi.fn()}));
 vi.mock('@/utils/supabase/reauth',()=>({issueAttendanceV2PrivilegeDecisionReauth:vi.fn()}));
 vi.mock('../../me/readSelfAttendanceWorkspace',()=>({readSelfAttendanceActiveWorkspace:mocks.workspace}));
-vi.mock('./closeCaseWeb',()=>({prepareCloseCase:mocks.prepare,confirmCloseCase:mocks.confirm}));
+vi.mock('./closeCaseWeb',()=>({prepareCloseCase:mocks.prepare,confirmCloseCase:mocks.confirm,readMultiOfficeTotals:vi.fn()}));
 vi.mock('./inbox/closeInbox',()=>({readCloseInboxEntry:mocks.inbox,closeInboxPath:'/app/attendance-v2/admin/closing/inbox'}));
 vi.mock('./CloseCasePanel',()=>({CloseCasePanel:()=>null}));
 vi.mock('@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb',()=>({ordinaryCalculationEnabled:mocks.timeEnabled,readOrdinaryCalculationReceipt:mocks.time}));

@@ -17,6 +17,7 @@ export function ManualReviewQueueView({ selectedDate, today, view }: Readonly<{
       <PageBody maxWidth="sm">
         <PageHeader title="本人提出の審査" description="勤務日を指定して、担当範囲の本人提出を確認します。" />
         <Stack spacing={2}>
+          <AppButton href={INITIAL_REVIEW_PATH + '/deadlines'} variant="outlined">確認期限と代替確認</AppButton>
           <ManualWorkDateResults selectedDate={selectedDate} action={INITIAL_REVIEW_PATH} mode="review" max={today}>
             {view.state !== 'choose' && <Typography variant="subtitle1">審査対象日：{selectedDate}（日本時間）</Typography>}
             {view.state === 'held' && <Alert severity="info" role="status">

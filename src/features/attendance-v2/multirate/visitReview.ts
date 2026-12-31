@@ -7,7 +7,8 @@ import type {
 import type { MultirateCandidate } from './multirateReader';
 
 const key = z.uuid().regex(/^[a-f0-9-]+$/u);
-export const visitReviewQuery = z.strictObject({ after: key.optional(), visit: key.optional() });
+export const visitReviewQuery = z.strictObject({ after: key.optional(), visit: key.optional(), coverage: z.literal('month').optional() })
+  .refine(q => !q.coverage || (!q.visit && !q.after));
 export type VisitReviewRequest = Readonly<{
   query: z.infer<typeof visitReviewQuery>;
   enabled: () => boolean;

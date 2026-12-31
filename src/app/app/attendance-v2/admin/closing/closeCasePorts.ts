@@ -17,6 +17,14 @@ export const closeCasePorts: CloseCasePorts = {
       : await client.rpc('read_attendance_v2_month_close_case', args);
     return !isAttendanceV2RuntimePermitted() || result.error ? null : result.data;
   },
+  async totals({ organizationId, caseId }) {
+    const client = await createSessionClient();
+    if (!isAttendanceV2RuntimePermitted()) return null;
+    const { data, error } = await client.rpc('read_attendance_v2_multi_office_totals', {
+      p_organization_id: organizationId, p_case_id: caseId,
+    });
+    return error || !isAttendanceV2RuntimePermitted() ? null : data;
+  },
   async proof(password, scope) {
     if (!isAttendanceV2RuntimePermitted()) return null;
     return (await issueAttendanceV2PrivilegeDecisionReauth(password, scope)).token;

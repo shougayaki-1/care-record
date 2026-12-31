@@ -1,0 +1,44 @@
+-- Run after the dedicated synthetic request and two independent workflow actors.
+select plan(22);
+create function pg_temp.lim(a text, payload jsonb default '{}'::jsonb)
+returns jsonb language sql volatile as $$
+ select public.manage_attendance_v2_work_limit(c.organization_id,c.ticket,a,payload)
+ from private.attendance_v2_workflow_cases c where c.organization_id=pg_temp.k(1)
+$$;
+select ok(pg_temp.lim('read') @> '{"canEdit":true,"next":null,"history":null,"seconds":36000,"threshold":90,
+ "worked":25200,"remaining":7200,"warn":true,"over":false,"shortRest":true,"longRun":true,"shortGap":true,
+ "annualExceeded":null,"specialExceeded":false}', 'month missing, no zero fill; overlap planned only once; three risk flags');
+select is((select (private.attendance_v2_limit_forecast(c,'{[54000,66600)}')->>'remaining')::int
+ from private.attendance_v2_workflow_cases c where ticket=:'ticket'),12600,'planned candidate deduplicated against actual and confirmed time');
+select ok((select (private.attendance_v2_limit_forecast(c,'{[54000,66600)}')->>'over')::boolean
+ from private.attendance_v2_workflow_cases c where ticket=:'ticket'),'10.5h exceeds 10h');
+select is(pg_temp.lim('contact',jsonb_build_object('request',gen_random_uuid())),null::jsonb,'no worker interview update');
+select is(pg_temp.lim('target',jsonb_build_object('request',gen_random_uuid(),'seconds',0,'threshold',80)),null::jsonb,'invalid zero target');
+select is(pg_temp.lim('target',jsonb_build_object('request',gen_random_uuid(),'seconds',30000,'threshold',101)),null::jsonb,'invalid alert percentage');
+select is(pg_temp.lim('target',jsonb_build_object('request',gen_random_uuid(),'seconds',30000,'threshold',80)),'{"status":"saved"}'::jsonb,'new personal target');
+select is(pg_temp.lim('target',jsonb_build_object('request',gen_random_uuid(),'seconds',30100,'threshold',80)),null::jsonb,'stale personal target refused');
+select ok(pg_temp.lim('read') @> '{"over":true,"seconds":30000,"worked":25200,"remaining":7200,"threshold":80}','no mutation of actual time');
+select pg_temp.sign_in(12) as login \gset
+select is(pg_temp.lim('read'),null::jsonb,'non reviewer denied');
+select pg_temp.sign_in(13) as login \gset
+select is(pg_temp.lim('target',jsonb_build_object('request',gen_random_uuid(),'seconds',12000,'threshold',90)),null::jsonb,'reviewer cannot change worker target');
+select is(pg_temp.lim('reviewed',jsonb_build_object('request',gen_random_uuid())),null::jsonb,'cannot skip care stages');
+select is(pg_temp.lim('contact',jsonb_build_object('request',gen_random_uuid())),'{"status":"saved"}'::jsonb,'interview recorded');
+select is(pg_temp.lim('follow-up',jsonb_build_object('request',gen_random_uuid())),null::jsonb,'stale follow-up refused');
+select is(pg_temp.lim('follow-up',jsonb_build_object('request',gen_random_uuid(),'version',pg_temp.lim('read')->'version')),
+ '{"status":"saved"}'::jsonb,'work change recorded');
+select is(pg_temp.lim('reviewed',jsonb_build_object('request',gen_random_uuid(),'version',pg_temp.lim('read')->'version')),
+ '{"status":"saved"}'::jsonb,'care case resolved');
+select is(jsonb_array_length(pg_temp.lim('read')->'history'),3,'reviewer sees immutable audit trail');
+select is((select count(*)::int from public.audit_events where resource_id=:'ticket' and action_type like 'attendance_v2.limit.%'),4,'exactly four successful writes audited');
+select pg_temp.sign_in(15) as login \gset
+select is(pg_temp.lim('read')->'history','null'::jsonb,'private health history not published with personal preferences');
+insert into private.attendance_v2_limit_months
+ select :'ticket'::uuid,(date_trunc('month',pg_temp.today()::timestamp)-i*interval '1 month')::date,
+ 180000,0 from generate_series(2,11) i;
+select is(pg_temp.lim('read')->>'annualExceeded','true','annual condition evaluated only with twelve months');
+insert into private.attendance_v2_workflow_revocations(ticket) values(:'ticket');
+select is(pg_temp.lim('read'),null::jsonb,'read after withdrawal refused');
+select is((select private.attendance_v2_limit_forecast(c,'{}') from private.attendance_v2_workflow_cases c
+ where c.ticket=:'ticket'),null::jsonb,'revoked control cannot clear a future shift');
+select * from finish(true);

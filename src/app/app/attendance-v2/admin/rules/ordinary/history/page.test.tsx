@@ -92,6 +92,8 @@ describe('rule history list and version navigation', () => {
   };
   const detail = {
     ...version, selectedAtAsOf: false, summary, special44Applicable: false,
+    registeredAt: '2026-06-20T04:45:00.123456Z', proposedAt: '2026-06-20T04:45:00.123457Z',
+    confirmedAt: '2026-07-01T00:00:00.000000Z',
     workerLabel: result.workerLabel, officeLabel: result.officeLabel, expiresAt: result.expiresAt,
     origins: Object.fromEntries([...Object.keys(summary), 'special44Applicable'].map(key =>
       [key, [{ layer: 'organization', rank: null, from: q.from, until: q.until }]])),
@@ -106,6 +108,16 @@ describe('rule history list and version navigation', () => {
     f.readWorkspace.mockResolvedValue(workspace);
     f.versions.mockResolvedValue({ ...result, state: 'applied', versions: [version] });
     f.version.mockResolvedValue(detail);
+  });
+
+  it.each([
+    { registeredAt: '2026-06-20T04:45:00.123458Z' },
+    { proposedAt: '2026-07-01T00:00:00.000001Z' },
+    { registeredAt: undefined },
+    { origins: { ...detail.origins, weekStartsOn: [{ layer: 'staff', rank: null, from: '2026-07-02', until: q.until }] } },
+  ])('refuses incomplete, reversed or out-of-scope evidence %#', async patch => {
+    f.version.mockResolvedValue({ ...detail, ...patch });
+    await expect(renderRoute({ grant: '4', version: '17' })).rejects.toThrow('synthetic notFound');
   });
 
   it('preserves JST and cursor for a round trip but resets both for the current period lookup', async () => {
@@ -127,6 +139,8 @@ describe('rule history list and version navigation', () => {
     expect(link).toBe(list + '&version=17');
     cleanup();
     await renderRoute(params(link!));
+    expect([...document.querySelectorAll('time')].map(t => t.dateTime))
+      .toEqual([detail.registeredAt, detail.proposedAt, detail.confirmedAt]);
     const backLink = href(back);
     expect(backLink).toBe(list);
     expect(screen.getByText('過去の確定記録です。現在の採用版ではありません。')).toBeTruthy();

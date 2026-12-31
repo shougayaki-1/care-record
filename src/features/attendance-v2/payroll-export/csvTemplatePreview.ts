@@ -112,7 +112,11 @@ export function inspectCanonicalPayrollCsvTemplate(input: unknown): LayoutResult
 
 const secondsPerUnit = { seconds: 1, minutes: 60, hours: 3600 } as const;
 
-function exactTime(seconds: number, unit: TimeUnit, places: number): string | null {
+// Shared by the authorized read-only comparison and the configured CSV
+// template. A cell that would discard precision must stay unavailable.
+export function exactPayrollCsvTime(seconds: number, unit: TimeUnit, places: number): string | null {
+  if (!Number.isSafeInteger(seconds) || seconds < 0 || !Number.isInteger(places) || places < 0 || places > 9
+    || (unit !== 'seconds' && unit !== 'minutes' && unit !== 'hours')) return null;
   const scaled = BigInt(seconds) * (BigInt(10) ** BigInt(places));
   const divisor = BigInt(secondsPerUnit[unit]);
   if (scaled % divisor !== BigInt(0)) return null;
@@ -135,7 +139,7 @@ export function formatCanonicalPayrollCsvPreview(templateInput: unknown, row: un
     if (column.source === 'record_id') cells.push(row.id);
     else if (column.source === 'gross_yen') cells.push(String(row.grossYen));
     else if (column.source === 'worked_time') {
-      const value = exactTime(row.workedSeconds, column.unit, column.decimalPlaces);
+      const value = exactPayrollCsvTime(row.workedSeconds, column.unit, column.decimalPlaces);
       if (value === null) return hold('inexact_time', index);
       cells.push(value);
     }

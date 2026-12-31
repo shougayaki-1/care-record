@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppButton,PageBody,PageHeader,PageLayout,PageSection } from '@/components/ui';
 import { Alert,Box,Stack,Typography } from '@/components/ui/mui';
+import { exactPayrollCsvTime } from '@/features/attendance-v2/payroll-export/csvTemplatePreview';
 import { finalYenCeilingDescription } from '@/features/attendance-v2/payroll-policy/amountRounding';
 import type { OrdinaryPayrollCandidateView } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
 
@@ -87,6 +88,28 @@ export function OrdinaryPayrollCandidateList({cases,previousCaseId,nextCaseId,ve
   </Stack>
  </PageBody></PageLayout>;
 }
+function PrecisionDetails({view}:Readonly<{view:Candidate}>){
+ const minutes=exactPayrollCsvTime(view.workedSeconds,'minutes',0);
+ const hours=exactPayrollCsvTime(view.workedSeconds,'hours',2);
+ return <details>
+  <summary>時間と金額の端数を確認</summary>
+  <Stack spacing={1} sx={{mt:1}}>
+   <Typography variant="body2">画面は時・分・秒まで表示し、給与計算には日ごとの秒数をそのまま合計して使います。</Typography>
+   <Box component="dl" sx={definitionGrid}>
+    <TextPair label="算定に使う秒数" value={groupInteger(String(view.workedSeconds))+' 秒'}/>
+    <TextPair label="外部出力例（整数分）" value={minutes===null?'秒が残るため保留':minutes+' 分'}/>
+    <TextPair label="外部出力例（時間・小数2桁）" value={hours===null?'小数2桁で表せないため保留':hours+' 時間'}/>
+   </Box>
+   <Typography variant="body2">出力例は時間形式の照合用です。実際の出力では指定された列の精度と確定済みの金額を別々に確認します。</Typography>
+   <Typography variant="body2">{view.status==='internal-comparison'
+    ? '内部の比較額は原精度のままです。外部の金額には内部の端数処理を適用しません。'
+    : view.finalGrossYen===undefined
+     ? '金額は原精度のままです。整数円で表せない総額は検証用CSVへの出力を保留します。'
+     : '金額は確認済みの月総額に1回だけ端数処理を適用します。検証用CSVでは再度丸めません。'}</Typography>
+  </Stack>
+ </details>;
+}
+
 function Calculated({view}:Readonly<{view:Candidate}>){
  const external=view.status==='internal-comparison';
  return <>
@@ -109,6 +132,7 @@ function Calculated({view}:Readonly<{view:Candidate}>){
     <TextPair label="基本給算定に使用した確認済み実働" value={durationText(view.workedSeconds)}/>
     <Pair label="基本給候補" amount={view.base}/>
    </Box>
+   <PrecisionDetails view={view}/>
   </Stack></PageSection>
   <PageSection component="section" tabIndex={-1} id="candidate-premiums"><Stack spacing={2}>
    <Typography component="h2" variant="h6">法定割増の必要額・設定候補・充当・不足</Typography>

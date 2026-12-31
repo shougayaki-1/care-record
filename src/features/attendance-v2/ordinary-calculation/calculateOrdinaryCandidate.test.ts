@@ -135,6 +135,16 @@ describe('ordinary candidate from complete approved sources',()=>{
     f.calendar.scheduleVersionPins=[{day:f.calendar.days[1].dateJst,version:23}];
     expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'schedule'});
   });
+  it.each([
+    {regime:'variable'}, {regime:'flex'}, {regime:'unknown'}, {regime:null}, {regime:undefined},
+    {dailyLimitSeconds:0}, {weeklyLimitSeconds:36000}, {monthlyOvertimePeriod:undefined},
+    {nightWindow:{startSecond:79201,endSecond:18000}}, {ruleVersion:0},
+  ])('holds an unsupported or incomplete rule even at the arithmetic entry point (%j)',change=>{
+    const f=fixture();
+    // Reflect the runtime value from a non-reader caller without widening the contract.
+    Object.assign(f.rule,change);
+    expect(calculateOrdinaryCandidate(f)).toMatchObject({status:'held',reason:'rule'});
+  });
   it('only the approved ordinary thresholds, explicit night band and pin are accepted',()=>{
     const f=fixture();
     expect(ordinaryCalculationFrameSchema.safeParse({...f,rule:{...f.rule,regime:'variable'}}).success).toBe(false);

@@ -15,7 +15,12 @@ async function invoke(call:(client:Client)=>PromiseLike<{data:unknown;error:unkn
   const client=await createSessionClient();
   if(!ordinaryCalculationEnabled())return null;
   const v=await call(client);
-  return v.error||!ordinaryCalculationEnabled()?null:v.data;
+  if(!ordinaryCalculationEnabled())return null;
+  if(v.error){
+    if(typeof v.error==='object' && 'code' in v.error && v.error.code==='42501')return null;
+    throw new Error('ordinary-read-unavailable');
+  }
+  return v.data;
 }
 type WorkspaceCheck = (current: Awaited<ReturnType<typeof readSelfAttendanceActiveWorkspace>>) => boolean;
 const readerFor = (check?: WorkspaceCheck) => ordinaryCalculationReader({
@@ -31,6 +36,10 @@ const reader = readerFor();
 export async function listOrdinaryCalculationCases(){
   const result=await reader.list();
   return result&&ordinaryCalculationEnabled()?result.cases:null;
+}
+export async function readOrdinaryCalculationPage(caseId: string) {
+  const result = await reader.readPage(caseId);
+  return result && ordinaryCalculationEnabled() && (!('deadline' in result) || result.deadline > Date.now()) ? result : null;
 }
 export async function readOrdinaryCalculationCase(caseId:string){return reader.read(caseId);}
 // Server-only admission receipt for cross-screen navigation.

@@ -8,6 +8,7 @@ import {
   type CalendarAdjustment, type CalendarDay, type CalendarHead, type CalendarRange,
 } from '@/features/attendance-v2/holidays/holidayCalendarContract';
 import type { HolidayCalendarCardView, HolidayCalendarOutcome } from './holidayCalendarWorkbench';
+import { HolidayPeriodCheck } from './HolidayPeriodCheck';
 
 type Action = (prior: HolidayCalendarOutcome, form: FormData) => Promise<HolidayCalendarOutcome>;
 type PickFlag = 'yes'|'no'|'';
@@ -127,6 +128,10 @@ export function HolidayCalendarCard({ view, range, action, readback }: Readonly<
       {view.adjustments?.map(adj => <Typography key={adj.originalDay} variant="body2">{adj.kind === 'predesignated_substitute' ? '事前振替（法定休日の移動）' : '事後代休（原日の法定休日は維持）'}：{adj.originalDay} → {adj.replacementDay} ／{adj.evidenceRef}</Typography>)}
       {!view.canReauthenticateWithPassword && <Alert severity="warning">独立確定にはパスワードによる本人確認が必要です。</Alert>}
     </>}
+    <HolidayPeriodCheck current={view.current} scheduleCurrent={view.scheduleStatus === 'current'}
+      proposed={view.action === 'confirm'
+        ? { range, days: view.days, adjustments: view.adjustments, reason: view.reason }
+        : proposal && open ? input : undefined} />
     {action && !open && <AppButton onClick={() => setOpen(true)}>{proposal ? '個人暦の候補を作成' : '独立確定の確認を開く'}</AppButton>}
     {action && open && <Stack component="form" action={dispatch} spacing={2} aria-label={proposal ? '個人暦の候補' : '個人暦の独立確定'}>
       <input type="hidden" name="intent" value={proposal ? 'propose' : 'confirm'} />

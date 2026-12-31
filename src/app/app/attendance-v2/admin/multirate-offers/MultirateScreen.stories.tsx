@@ -81,6 +81,10 @@ export const CompareVisit: Story = {
     await expect(evidence).toHaveFocus();
     await userEvent.tab();
     await expect(canvas.getByRole('link', { name: 'この明細に戻る' })).toHaveFocus();
+    await userEvent.tab();
+    const monthly = canvas.getByRole('link', { name: '月全体の算入額を照合' });
+    await expect(monthly).toHaveFocus();
+    await expect(monthly).toHaveAttribute('href', casePath + '/multirate?coverage=month#visit-review');
     await userEvent.click(canvas.getByText('明細の根拠・適用版'));
     await expect(canvas.getByText(/単価版の照合 000000000002/)).toBeVisible();
     await checkVisitWidths(canvasElement);
@@ -98,6 +102,34 @@ export const SourceHeld: Story = {
     await expect(canvas.queryByRole('link', { name: '個別候補の根拠へ' })).toBeNull();
     await expect(canvas.getByRole('link', { name: '最初の範囲に戻る' }))
       .toHaveAttribute('href', casePath + '/multirate#visit-review');
+    await checkVisitWidths(canvasElement);
+  },
+};
+
+const zero = { numerator: '0', denominator: '1' };
+
+export const MonthlyBasis: Story = {
+  name: '月の全訪問と算入額を照合',
+  args: { visits: { casePath, selected: false, review: { ...page, comparison: null },
+    monthly: { visits: 1, visitIncluded: amount, otherIncluded: zero, included: amount, excluded: zero, expenses: zero } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('heading', { name: '割増基礎に含める月額' })).toBeVisible();
+    await expect(canvas.getByText(/訪問手当\s+1 件\s+200 円/)).toBeVisible();
+    await expect(canvas.getByText(/算入額の合計\s+200 円/)).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: '月全体の算入額を照合' })).toBeNull();
+    await checkVisitWidths(canvasElement);
+  },
+};
+
+export const MonthlyHeld: Story = {
+  name: '月の照合のみ保留',
+  args: { visits: { casePath, selected: false, review: { ...page, comparison: null }, monthly: null } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toHaveTextContent('月全体の照合を保留しました');
+    await expect(canvas.queryByText(/算入額の合計/)).toBeNull();
+    await expect(canvas.getByText(/控除前総額（原精度）：200 円/)).toBeVisible();
     await checkVisitWidths(canvasElement);
   },
 };

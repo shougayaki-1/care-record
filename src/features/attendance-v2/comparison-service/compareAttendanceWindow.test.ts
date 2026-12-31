@@ -453,6 +453,10 @@ function approvedFixture(duties: readonly Duty[] = splitDay) {
     approvedDuties: duties.map(({ id, revision, span }) => ({
       dutyId: id, dutyVersion: revision, assignmentId: pin.assignmentId, employmentContractId: pin.employmentContractId,
       approvalState: 'all-required-approved' as const,
+      requiredStages: ['supervisor', 'final'],
+      decisions: ['supervisor', 'final'].map(stage => ({
+        stage, dutyId: id, dutyVersion: revision, decisionId: id + '-' + stage, state: 'approved' as const,
+      })),
       sources: [{ ...span, evidenceId: `evidence-${id}`, sourceRecordId: `record-${id}`,
         sourceRecordVersion: 'record-r1', approvalId: `approval-${id}`, approvalVersion: 'approval-r5',
         kind: 'confirmed-attendance' as const }],
@@ -648,5 +652,31 @@ describe('versioned source and attribution read at the real comparison boundary'
     });
     await expect(compareApprovedDutyWindow(selection, ports)).resolves.toEqual(unavailable);
     expect(ports.readApprovedSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+describe('A01 required decisions for the current duty', () => {
+  it('does not trust a completed summary while a required decision is absent, stale or reused', async () => {
+    const { ports, observed, approved } = approvedFixture();
+    const [first, second] = approved.approvedDuties;
+    const [a, b] = first.decisions;
+    for (const decisions of [[a], [b,a], [a,{ ...b, decisionId: a.decisionId }],
+      [a,{ ...b, dutyVersion: 'previous' }], [a,{ ...b, dutyId: second.dutyId }]]) {
+      const approvedDuties = [{ ...first, decisions }, second];
+      ports.readApprovalInventory.mockResolvedValueOnce({ ...approved, approvedDuties });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toStrictEqual(unavailable);
+    }
+    for (const state of ['pending','remanded','withdrawn'] as const) {
+      const approvedDuties = [{ ...first, decisions: [a, { ...b, state }] }, second];
+      ports.readApprovedSnapshot.mockResolvedValueOnce({ ...observed, approvedDuties });
+      await expect(compareApprovedDutyWindow(selection, ports)).resolves.toStrictEqual(unavailable);
+    }
+    ports.readApprovedSnapshot.mockResolvedValueOnce({ ...observed, approvedDuties: [
+      { ...first, decisions: [a, { ...b, decisionId: 'changed' }] }, second,
+    ] });
+    await expect(compareApprovedDutyWindow(selection, ports)).resolves.toStrictEqual(unavailable);
+    const complete = await compareApprovedDutyWindow(selection, ports);
+    expect(complete.status).toBe('comparison-only');
+    expect(JSON.stringify(complete)).not.toContain(b.decisionId);
   });
 });

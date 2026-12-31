@@ -1,0 +1,86 @@
+-- In a disposable local E2E database, from scripts/testing, psql -X -f verify-297.psql.
+\set ON_ERROR_STOP on
+\getenv is_e2e E2E_TEST_ENV
+\if :is_e2e
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select gen_random_uuid() as office,gen_random_uuid() as operator \gset
+insert into auth.users(id,aud,role,created_at,updated_at) values(:'operator','authenticated','authenticated',now(),now());
+insert into public.organizations(id,name) values(:'office','Synthetic clock timings');
+insert into public.organization_members(organization_id,user_id,role) values(:'office',:'operator','owner');
+
+\ir attendance-v2-punch.psql
+\ir attendance-v2-punch-correction.psql
+
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select pg_temp.k(330+i)::text,pg_temp.k(340+i)::text,pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(13,15) i;
+update public.profiles set last_organization_id=pg_temp.k(1) where id in (pg_temp.k(14),pg_temp.k(15),pg_temp.k(13));
+create function pg_temp.who(n int) returns void language plpgsql as $$
+begin perform set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.k(n),'role','authenticated','session_id',pg_temp.k(340+n))::text,true);end$$;
+create function pg_temp.collect_day() returns jsonb language sql as $$
+ select public.read_attendance_v2_punch_correction(organization_id,mode_version,grant_version,decision_id,pg_temp.today()-1)
+ from private.attendance_v2_punch_permits where organization_id=pg_temp.k(1)
+$$;
+create function pg_temp.ask(sec integer,key integer,original text default null) returns boolean language sql as $$
+ select public.request_attendance_v2_punch_correction(organization_id,mode_version,grant_version,decision_id,pg_temp.today()-1,
+ coalesce(original,pg_temp.collect_day()->>'pin'),sec,'合成退勤時刻の再照合',pg_temp.k(key))
+ from private.attendance_v2_punch_permits where organization_id=pg_temp.k(1)
+$$;
+create function pg_temp.decide(key integer,act text default 'approve') returns jsonb language sql as $$
+ select public.write_attendance_v2_correction(pg_temp.k(323),act,(d->>'expectedRevision')::bigint,(d->>'modeVersion')::bigint,
+  (d->>'controlVersion')::bigint,(d->>'assignmentVersion')::bigint,(d->>(act||'GrantVersion'))::bigint,
+  (d->>'viewGrantVersion')::bigint,pg_temp.k(key),null,case when act='remand' then '再確認' end)
+ from (select public.read_attendance_v2_correction(pg_temp.k(323),'review') d) q
+$$;
+select pg_temp.who(15);
+select plan(22);
+select is(count(public.sync_attendance_v2_punch(organization_id,mode_version,grant_version,decision_id,pg_temp.k(v.n),v.kind,
+ extract(epoch from ((pg_temp.today()-1)::timestamp at time zone 'Asia/Tokyo'))::bigint*1000+v.sec*1000)),4::bigint,'native receipts')
+ from private.attendance_v2_punch_permits cross join
+ (values (371,'clock_in',32400),(372,'break_start',43200),(373,'break_end',46800),(374,'clock_out',66600)) v(n,kind,sec)
+ where organization_id=pg_temp.k(1);
+select is(pg_temp.collect_day()->>'originalMs','30600000','8.5 h original');
+select ok(pg_temp.ask(66600,390),'submit original');
+select pg_temp.who(14);
+select is(pg_temp.decide(391)->>'status','confirmed','independent initial approval');
+select pg_temp.who(15);
+select ok(not pg_temp.ask(46800,392) and not pg_temp.ask(68400,393,repeat('1',64)),'end in break and invalid binding refused');
+select ok(pg_temp.ask(68400,394),'later departure submitted');
+select ok(pg_temp.collect_day() @> '{"state":"pending","provisionalMs":32400000,"originalMs":30600000,"approvedSeconds":30600,"editable":false}', '9h provisional alongside the approved 8.5h');
+select ok(not pg_temp.ask(61200,395) and pg_temp.decide(396) is null,'no overwrite of pending and no self approval');
+select pg_temp.who(13);
+select ok(pg_temp.collect_day() is null and public.read_attendance_v2_correction(pg_temp.k(323),'review') is null,'not visible to a different member');
+select pg_temp.who(14);
+select is(pg_temp.decide(397)->>'status','confirmed','9h independently approved');
+select pg_temp.who(15);
+select ok(pg_temp.ask(61200,398),'earlier departure submitted');
+select ok(pg_temp.collect_day() @> '{"state":"pending","provisionalMs":25200000,"originalMs":30600000,"approvedSeconds":32400}', '7h provisional, retains 9h and original');
+select pg_temp.who(14);
+select ok(public.read_attendance_v2_correction(pg_temp.k(323),'review') @> '{"proposedSeconds":25200,"previousApprovedSeconds":32400,"state":"pending"}','reviewer sees signed difference');
+savepoint before_source_change;
+select pg_temp.who(15);
+select ok(public.sync_attendance_v2_punch(organization_id,mode_version,grant_version,decision_id,pg_temp.k(400),'clock_in',
+ extract(epoch from ((pg_temp.today()-1)::timestamp at time zone 'Asia/Tokyo'))::bigint*1000+71000000) is not null,'later receipt')
+ from private.attendance_v2_punch_permits where organization_id=pg_temp.k(1);
+select pg_temp.who(14);
+select ok(public.read_attendance_v2_correction(pg_temp.k(323),'review')->>'approveGrantVersion' is null and pg_temp.decide(401) is null,'changed source blocks decision');
+select is(pg_temp.decide(402,'remand')->>'status','confirmed','independent remand remains possible');
+rollback to before_source_change;
+select is(pg_temp.decide(403)->>'status','confirmed','7h approved against original current set');
+select pg_temp.who(15);
+select ok(pg_temp.collect_day() @> '{"state":"approved","originalMs":30600000,"approvedSeconds":25200,"provisionalMs":25200000}', 'final readback');
+select is((select count(*) from private.attendance_v2_punch_receipts where organization_id=pg_temp.k(1)),4::bigint,'original remains intact');
+select is((select count(*) from private.attendance_v2_punch_correction_inputs where review_key=pg_temp.k(323)
+ and receipt_snapshot->>'workedMs'='30600000' and jsonb_array_length(receipt_snapshot->'events')=4),3::bigint,'separate versions retain all original events');
+select is((select count(*) from public.audit_events where organization_id=pg_temp.k(1) and action_type like 'attendance_v2.correction.%'),6::bigint,'three pairs of requests and approvals');
+update private.attendance_v2_punch_recovery_grants set revoked_at=now() where decision_id in
+ (select decision_id from private.attendance_v2_punch_correction_days where review_key=pg_temp.k(323));
+select ok(pg_temp.collect_day() is null and public.read_attendance_v2_correction(pg_temp.k(323),'own') is null,'revoke blocks direct access too');
+select * from finish();
+
+rollback;
+\else
+\echo 'isolated E2E only'
+\quit
+\endif

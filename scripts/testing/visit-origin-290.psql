@@ -1,0 +1,31 @@
+-- Only for a local disposable E2E organization. Use #212's native report and
+-- separate V1 approval. Neither the author nor the approver can set a total.
+insert into public.clients(id,organization_id,name) values(pg_temp.k(301),pg_temp.k(1),'合成の訪問照合先');
+insert into public.organization_roles(id,organization_id,name,permissions)
+ values(pg_temp.k(302),pg_temp.k(1),'合成の訪問審査','{"records":{"view":"all"}}');
+insert into public.organization_member_roles(organization_id,user_id,role_id)
+ values(pg_temp.k(1),pg_temp.k(13),pg_temp.k(302));
+update public.organization_members set role='owner' where organization_id=pg_temp.k(1) and user_id=pg_temp.k(14);
+insert into public.profiles(id,name) values(pg_temp.k(14),'合成の提供確認者') on conflict(id) do nothing;
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select pg_temp.k(i+300)::text,pg_temp.k(i+310)::text,pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(14,15) i;
+select pg_temp.k(1) as test_org,pg_temp.k(301) as test_client,pg_temp.k(35) as test_staff,
+ pg_temp.k(325) as test_session,pg_temp.k(340) as test_request,pg_temp.today()-2 as work_day,
+ jsonb_build_object('sub',pg_temp.k(15),'role','authenticated','session_id',pg_temp.k(325))::text as submit_identity,
+ jsonb_build_object('sub',pg_temp.k(14),'role','authenticated','session_id',pg_temp.k(324))::text as approve_identity \gset
+set local role authenticated;
+select set_config('request.jwt.claims',:'submit_identity',true) is not null as configured \gset
+select public.save_report_versioned(
+ p_organization_id=>:'test_org',p_report_id=>null,p_client_id=>:'test_client',p_shift_id=>null,p_segment_id=>null,
+ p_start_at=>(:'work_day'::date+time '09:00') at time zone 'Asia/Tokyo',
+ p_end_at=>(:'work_day'::date+time '09:00'+make_interval(mins=>:visit_minutes)) at time zone 'Asia/Tokyo',
+ p_status=>'pending',p_values=>'{"note":"合成の訪問"}',p_expected_version=>0,p_idempotency_key=>:'test_request',
+ p_session_id=>:'test_session',p_actual_staffs=>jsonb_build_array(jsonb_build_object('staff_id',:'test_staff'::uuid))) as native_report \gset
+reset role;
+select set_config('care_record.skip_version','off',true) is not null as configured \gset
+set local role authenticated;
+select set_config('request.jwt.claims',:'approve_identity',true) is not null as configured \gset
+select public.transition_reports_authorized(:'test_org',array[(:'native_report'::jsonb->>'recordId')::uuid],'approve');
+reset role;
+select set_config('request.jwt.claims','{}',true) is not null as configured \gset
+update fixture_keys set id=(:'native_report'::jsonb->>'revisionId')::uuid where i=201;

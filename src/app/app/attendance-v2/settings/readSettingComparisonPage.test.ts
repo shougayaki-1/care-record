@@ -33,6 +33,32 @@ describe('read-only comparison settings date page', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it.each([
+    ['priority-held','グループの優先順位'], ['configuration-held','適用条件と設定の重複'],
+    ['read-failed','設定の取得に失敗'], ['denied','この日の設定値を確認できません'],
+    ['snapshot-mismatch','設定の対象または版が一致しません'], ['unset','適用される比較値はありません'],
+  ])('holds only the affected item and preserves independent zero and false for %s', async (cause, text) => {
+    const entries = [choice, { ...choice, grantVersion: 14, label: 'display-rules' },
+      { ...choice, grantVersion: 16, label: 'effective-conditions' }];
+    mocks.rpc.mockImplementation(async (name, args) => {
+      if (name === 'list_attendance_v2_setting_comparison_selections') return { data: entries, error: null };
+      const selected = entries.find(x => x.grantVersion === args.p_selection)!;
+      const h = { ...head, ...selected };
+      if (name === 'read_attendance_v2_setting_comparison_head') return { data: h, error: null };
+      if (selected !== choice) return { data: { ...evidence, head: h, value: selected.grantVersion === 14 ? false : 0 }, error: null };
+      if (cause === 'snapshot-mismatch') return { data: { ...evidence, head: { ...h, headVersion: 31 } }, error: null };
+      if (cause === 'read-failed' || cause === 'denied') {
+        return { data: null, error: { code: cause === 'denied' ? '42501' : '57014', message: 'private details' } };
+      }
+      return { data: { head: h, state: cause }, error: null };
+    });
+    const result = await readSettingComparisonPage(date);
+    expect(result).toMatchObject({ kind: 'ready', rows: [
+      { held: expect.stringContaining(text) }, { value: '無効' }, { value: '0' },
+    ] });
+    expect(JSON.stringify(result)).not.toContain('private details');
+  });
+
   it('OFF means no database, session, or browser input reading', async () => {
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
     await expect(readSettingComparisonPage(date)).resolves.toEqual({ kind:'hidden' });
@@ -99,7 +125,7 @@ describe('read-only comparison settings date page', () => {
       .mockResolvedValueOnce({ data:{ ...evidence,head:wrongHead,value:987 },error:null })
       .mockResolvedValueOnce(native('list_attendance_v2_setting_comparison_selections'));
     const result = await readSettingComparisonPage(date);
-    expect(result).toMatchObject({ kind:'ready',rows:[{ held:'この日の設定値を確認できません。' }] });
+    expect(result).toMatchObject({ kind:'ready',rows:[{ held:'設定の対象または版が一致しません。再度読み込んでください。' }] });
     expect(JSON.stringify(result)).not.toContain('987');
   });
   it('hides a mixed mode-generation listing without reading any values',async()=>{

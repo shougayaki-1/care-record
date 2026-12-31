@@ -1,0 +1,28 @@
+-- In a rollback-only fixture after the independent 90-minute approval.
+-- The claimant, approval route, quantity and version are checked separately.
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select c.grant_version as gv from private.attendance_v2_workflow_cases c where c.ticket=:'ticket' \gset
+select plan(9);
+select set_config('request.jwt.claims',:'submit_identity',true) is not null as configured \gset
+select ok(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv,:'work_day',pg_temp.k(201),5400),
+ 'the exact native version has its own V1 approval');
+select is(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv,:'work_day',pg_temp.k(201),3600),false,
+ 'billable minutes cannot replace the provision');
+select is(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv,:'work_day'::date+1,pg_temp.k(201),5400),
+ false,'day mismatch');
+select is(private.attendance_v2_visit_provision_current(gen_random_uuid(),:'operator',:gv,:'work_day',pg_temp.k(201),5400),
+ false,'office mismatch');
+select is(private.attendance_v2_visit_provision_current(:'office',pg_temp.k(13),:gv,:'work_day',pg_temp.k(201),5400),
+ false,'another staff member');
+select is(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv+1,:'work_day',pg_temp.k(201),5400),
+ false,'assignment authority mismatch');
+select is(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv,:'work_day',pg_temp.k(202),5400),false,
+ 'a claim reference is not the provision version');
+select is(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv,:'work_day',
+ (select id from public.record_versions where resource_id=(:'native_report'::jsonb->>'recordId')::uuid
+  and snapshot->>'status'='approved'),5400),false,'a review cannot replace the full version');
+select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.k(12),'role','authenticated')::text,true) is not null as configured \gset
+select is(private.attendance_v2_visit_provision_current(:'office',:'operator',:gv,:'work_day',pg_temp.k(201),5400),
+ false,'no V1 visibility');
+select * from finish();

@@ -1,0 +1,75 @@
+# One-time review-candidate receipt. Normal CI and deployment are unchanged.
+name: Stage two review candidate (synthetic V2)
+
+on:
+  push:
+    branches: [dots/821-stage2-review-candidate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-two-review-v2-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ENV: test
+  AI_IMPORT_ENABLED: 'false'
+  EXTERNAL_INTEGRATIONS_ENABLED: 'false'
+  CARE_REPORT_IMAGE_LOCAL_E2E: 'false'
+  SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+  CARE_RECORD_ATTENDANCE_V2_ENABLED: 'true'
+  CARE_RECORD_ATTENDANCE_V2_CORRECTION_ENABLED: 'true'
+  E2E_PUNCH_JOURNAL: 'true'
+
+jobs:
+  acceptance:
+    if: github.repository == 'shougayaki-1/care-record' && github.ref == 'refs/heads/dots/821-stage2-review-candidate' && github.event.deleted == false
+    name: Synthetic V2 review (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, mobile-chrome]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify exact review candidate and deployment exclusion
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 0b7e4731ba08753262d7844156be24943e9f39fe HEAD
+          node -e 'const c=require("./vercel.json"); if(c.git.deploymentEnabled["dots/821-stage2-review-candidate"]!==false) process.exit(1)'
+          node --test scripts/ci/vercel-config.test.mjs
+      - name: Install existing locked dependencies and local Supabase images
+        run: bash scripts/ci/install-local-e2e-dependencies.sh
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.108.0
+      - uses: ./.github/actions/install-chromium
+      - name: Run only selected V2 regressions against the disposable local stack
+        env:
+          E2E_PROJECT: ${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          node scripts/e2e/run-local.mjs all \
+            tests/workflow-queue-pages.spec.ts \
+            tests/workflow-299.spec.ts \
+            tests/attendance-punch.spec.ts \
+            tests/attendance-work-limit.spec.ts \
+            tests/workflow-301.spec.ts \
+            tests/workflow-290.spec.ts \
+            tests/workflow-visit-origin.spec.ts \
+            tests/workflow-extension.spec.ts \
+            tests/attendance-authority.spec.ts
+          # Do not report skipped or flaky cases as acceptance. The list is fixed:
+          # 1 + 5 + 5 + 1 + 6 + 2 + 2 + 3 + 1 = 26 per browser project.
+          jq -e '.stats.expected == 26 and .stats.skipped == 0 and .stats.unexpected == 0 and .stats.flaky == 0' test-results/results.json
+          printf 'Candidate %s, %s: 26/26 passed; no skipped or flaky cases.\n' "$GITHUB_SHA" "$E2E_PROJECT" >> "$GITHUB_STEP_SUMMARY"

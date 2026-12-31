@@ -5,7 +5,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(14);
+select plan(16);
 
 select ok(private.attendance_v2_privilege_use_kind('payroll-allocation-submit-own','own')
  and not private.attendance_v2_privilege_use_kind('payroll-allocation-submit-own','other')
@@ -72,5 +72,15 @@ select ok(not exists(select 1 from private.attendance_v2_ordinary_approval_cases
  and not exists(select 1 from private.attendance_v2_ordinary_offers o where o.operation like 'payroll-allocation-%')
  and not exists(select 1 from private.attendance_v2_privilege_decisions d where d.operation like 'payroll-allocation-%'),
  'additive schema does not seed grants or custody records');
+select ok(not exists(
+ select from unnest(array['payroll-allocation-submit-own','payroll-allocation-view-own','payroll-allocation-confirm',
+   'payroll-allocation-read','payroll-allocation-other','payroll-ordinary-candidate-read','payroll-finalize']) op
+ cross join unnest(array['own','other']) rel
+ where private.attendance_v2_allocation_grant_scope(jsonb_populate_record(null::private.attendance_v2_privilege_events,
+   jsonb_build_object('operation',op,'relation',rel,'kind','grant','active',true,'decision_id',gen_random_uuid())),clock_timestamp())
+),'no grant without its own exact confirmed worker scope or for another purpose');
+select ok(not exists (select from unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where has_function_privilege(r,'private.attendance_v2_allocation_grant_scope(private.attendance_v2_privilege_events,timestamptz)','execute')),
+ 'the transition guard cannot be called directly by clients or an importer');
 select * from finish();
 rollback;

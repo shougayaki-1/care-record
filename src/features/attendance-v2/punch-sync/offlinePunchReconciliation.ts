@@ -2,7 +2,7 @@
 // identity verification or work/permission decisions. A future authorized adapter must verify
 // receipt provenance and enforce atomic server dedupe by scope + stable event ID across retries.
 type Scope = Readonly<{ workspaceId: string; workerId: string }>;
-type Punch = Readonly<{ eventId: string; kind: 'clock_in' | 'clock_out'; occurredAtMs: number }>;
+type Punch = Readonly<{ eventId: string; kind: 'clock_in' | 'clock_out' | 'break_start' | 'break_end'; occurredAtMs: number }>;
 // syncedAtMs is the first durable server acceptance, not the arrival time of a retried response.
 type Receipt = Readonly<{ originalRecordId: string; syncedAtMs: number; clockReview: 'receipt_precedes_punch' | null }>;
 type EntryState =
@@ -50,7 +50,7 @@ export function reconcilePunchSync(ledger: PunchSyncLedger, command: Command): R
   const punch = command.action === 'enqueue' || command.action === 'acknowledge' ? command.punch : null;
   const eventId = command.action === 'enqueue' || command.action === 'acknowledge' ? command.punch.eventId : command.eventId;
   if (!eventId?.trim() || (punch && (!validTimestamp(punch.occurredAtMs)
-    || (punch.kind !== 'clock_in' && punch.kind !== 'clock_out')))) return keep('invalid');
+    || (punch.kind !== 'clock_in' && punch.kind !== 'clock_out' && punch.kind !== 'break_start' && punch.kind !== 'break_end')))) return keep('invalid');
   const index = ledger.entries.findIndex(item => item.punch.eventId === eventId);
   const old = ledger.entries[index];
 

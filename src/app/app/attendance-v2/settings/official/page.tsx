@@ -17,6 +17,7 @@ export default async function AttendanceV2FormalOfficeSettingsPage({ searchParam
   return <PageLayout><PageBody maxWidth={760}>
     <PageHeader title="勤怠V2 正式事業所設定" description="勤務実績の出典を、選んだ適用日で確認できます。実績や給与はこの画面では確定しません。" />
     <Stack spacing={2}>
+      {shown && <AppButton href="/app/attendance-v2/settings/rates" variant="outlined">基本時給の改定案を確認</AppButton>}
       {shown && <PageSection>
         <Box component="form" method="get" aria-label="正式設定を適用日で検索" sx={{ display: 'flex', gap: 2,
           flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'flex-start' } }}>

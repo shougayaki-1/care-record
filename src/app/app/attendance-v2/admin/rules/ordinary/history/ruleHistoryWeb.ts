@@ -25,8 +25,12 @@ const origins=z.strictObject({regime:z.array(origin).min(1).max(32),weekStartsOn
  dailyLimitSeconds:z.array(origin).min(1).max(32),weeklyLimitSeconds:z.array(origin).min(1).max(32),
  special44Applicable:z.array(origin).min(1).max(32),nightWindow:z.array(origin).min(1).max(32),
  monthlyOvertimePeriod:z.array(origin).min(1).max(32),crossWeekAllocation:z.array(origin).min(1).max(32),payrollBoundaryAllocation:z.array(origin).min(1).max(32)});
-const detail=z.strictObject({...versionFields,summary,special44Applicable:z.boolean(),origins,expiresAt:time,workerLabel:label,officeLabel:label})
- .refine(x=>x.effectiveFrom<x.effectiveUntil&&x.previousVersion!==x.version&&(!x.current||x.publishedHead)&&
+// The evidence projection uses UTC with six fractional digits. Keep
+// microseconds when checking the order of closely spaced approvals.
+const instant = z.iso.datetime({ precision: 6 });
+const detail=z.strictObject({...versionFields,registeredAt:instant,proposedAt:instant,confirmedAt:instant,summary,special44Applicable:z.boolean(),origins,expiresAt:time,workerLabel:label,officeLabel:label})
+ .refine(x=>x.registeredAt<=x.proposedAt&&x.proposedAt<=x.confirmedAt&&
+ x.effectiveFrom<x.effectiveUntil&&x.previousVersion!==x.version&&(!x.current||x.publishedHead)&&
  x.special44Applicable===(x.summary.weeklyLimitSeconds===158400)&&Object.values(x.origins).every(a=>a.every(r=>r.from<=x.effectiveFrom&&r.until>=x.effectiveUntil)));
 export type RuleHistoryScope=z.output<typeof scope>;
 export type RuleHistoryList=z.output<typeof list>;

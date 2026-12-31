@@ -1,0 +1,15 @@
+insert into private.attendance_v2_leave_effect_requests
+ select :'source_id'::uuid,pg_temp.k(201),pg_temp.k(202),pg_temp.k(203),pg_temp.k(204),10,0,28800,28800 from generate_series(1,2) on conflict(source_version) do nothing;
+insert into private.attendance_v2_leave_lots values(:'ticket',pg_temp.k(202),gen_random_uuid(),'statutory',
+ 4,8,2,pg_temp.today()-30,pg_temp.today()+100,pg_temp.today()+60);
+\if :{?omit_leave_rules}
+-- Historical/incomplete staging case: no rule source was supplied.
+\else
+insert into private.attendance_v2_leave_rules
+ (ticket,basis_id,leave_type_id,policy_version,hire_date,attendance_basis,entitlement_basis,duty_basis,
+  required_half_days,credited_half_days,full_day,half_day,hourly,requested_half_days,custom_mandate,native_sources)
+ select ticket,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),pg_temp.today()-400,gen_random_uuid(),gen_random_uuid(),
+ case when leave_kind='statutory' then gen_random_uuid() end,case when leave_kind='statutory' then 10 end,
+ case when leave_kind='statutory' then 4 end,true,null,false,2,case when leave_kind='custom' then gen_random_uuid() end,false
+ from private.attendance_v2_leave_lots where ticket=:'ticket';
+\endif

@@ -1,0 +1,21 @@
+-- Synthetic local fixture, after attendance-v2-punch.psql. The protected
+-- publisher supplies separate clock, correction, and reviewer authority.
+update private.attendance_v2_punch_permits
+ set valid_from=(pg_temp.today()-1)::timestamp at time zone 'Asia/Tokyo' where organization_id=pg_temp.k(1);
+insert into private.attendance_v2_punch_recovery_grants
+ select decision_id,pg_temp.k(321),expires_at,null from private.attendance_v2_punch_permits where organization_id=pg_temp.k(1);
+insert into private.attendance_v2_correction_controls(organization_id,enabled) values(pg_temp.k(1),true);
+insert into private.attendance_v2_correction_subject_bindings(organization_id,staff_id,subject_actor_id,publisher_revision,active)
+ values(pg_temp.k(1),pg_temp.k(35),pg_temp.k(15),pg_temp.k(322),true);
+insert into private.attendance_v2_correction_grants(organization_id,actor_id,membership_id,staff_id,assignment_version,operation)
+ select b.organization_id,m.user_id,m.id,b.staff_id,b.state_version,v.op
+ from private.attendance_v2_correction_subject_bindings b
+ join public.organization_members m using(organization_id)
+ join (values (15,'request-own-correction'),(14,'view-review'),(14,'remand'),(14,'approve')) v(n,op) on m.user_id=pg_temp.k(v.n)
+ where b.organization_id=pg_temp.k(1);
+insert into private.attendance_v2_correction_cases(review_key,organization_id,staff_id,subject_actor_id,assignment_version,work_date,input_revision,rule_revision)
+ select pg_temp.k(323),organization_id,staff_id,subject_actor_id,state_version,pg_temp.today()-1,pg_temp.k(324),pg_temp.k(325)
+ from private.attendance_v2_correction_subject_bindings where organization_id=pg_temp.k(1);
+insert into private.attendance_v2_punch_correction_days
+ select pg_temp.k(323),decision_id,pg_temp.today()-1,pg_temp.k(325),pg_temp.k(326)
+ from private.attendance_v2_punch_permits where organization_id=pg_temp.k(1);

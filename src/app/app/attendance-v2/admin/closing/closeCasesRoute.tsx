@@ -1,11 +1,13 @@
 import 'server-only';
+import { withSafeError } from '@/utils/errors';
+import { requestTotals } from './requestTotals';
 
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { closeCasePorts as ports } from './closeCasePorts';
 import { readSelfAttendanceActiveWorkspace } from '../../me/readSelfAttendanceWorkspace';
-import { prepareCloseCase, confirmCloseCase, type CloseLane, type CloseOutcome } from './closeCaseWeb';
+import { readMultiOfficeTotals, prepareCloseCase, confirmCloseCase, type CloseLane, type CloseOutcome } from './closeCaseWeb';
 import { CloseCasePanel } from './CloseCasePanel';
 import { closeNavigation, requestedMissingDay, type CloseNavigationQuery } from './closeNavigation';
 import { ordinaryCalculationEnabled,readOrdinaryCalculationReceipt } from '@/features/attendance-v2/ordinary-calculation/ordinaryCalculationWeb';
@@ -107,7 +109,14 @@ export async function renderCloseCase(lane: CloseLane, caseId: string, query:Clo
   // A new read binds a different action. Never carry password input across tickets
   // or use a server-side ticket identifier as the public React key.
   const actionable = view.status === 'ready' && view.canReauthenticateWithPassword;
-  return <CloseCasePanel key={actionable || recheckAction ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
+  const multiOffice = lane === 'month' && ports.totals && 'periodStart' in view
+    ? await readMultiOfficeTotals(pin, view, ports) : undefined;
+  if (!isAttendanceV2RuntimePermitted() || ('expiresAt' in view && Date.parse(view.expiresAt) <= Date.now())) notFound();
+  async function request(form: FormData) {
+    'use server';
+    return withSafeError('requestTotals', () => requestTotals(caseId, pin.expectedWorkspace, form));
+  }
+  return <CloseCasePanel request={lane === 'month' && 'days' in view ? request : undefined} multiOffice={multiOffice} key={actionable || recheckAction ? randomUUID() : undefined} lane={lane} view={view} navigation={navigation}
     recheckAction={recheckAction}
     inboxHref={inboxReturn(entry, pin.expectedWorkspace)}
     nonworkReadbackHref={lane === 'nonwork' && actionable

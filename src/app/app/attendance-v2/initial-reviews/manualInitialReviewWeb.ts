@@ -88,7 +88,7 @@ function jstClock(offset: number): string {
   return [Math.floor(offset / 3_600), Math.floor(offset % 3_600 / 60), offset % 60].map(n => String(n).padStart(2, '0')).join(':');
 }
 
-function verifiedIntervals(proof: z.infer<typeof reviewReady>): readonly InitialReviewInterval[] | null {
+export function verifiedIntervals(proof: Pick<z.infer<typeof reviewReady>, 'workDate' | 'intervals' | 'workedSeconds'>): readonly InitialReviewInterval[] | null {
   const start = Date.parse(`${proof.workDate}T00:00:00+09:00`) / 1_000;
   const end = start + 86_400;
   const { intervals } = proof;

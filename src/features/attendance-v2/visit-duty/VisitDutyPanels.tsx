@@ -12,6 +12,7 @@ import { formatVerifiedSeconds } from '../self-actuals/selfVerifiedActuals';
 import { visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
 import { explainVisitDutyExceptions,visitDutyDiscontinuities,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
+type Appeal=(input:VisitDutySubmitCommand)=>Promise<boolean>;
 type Submit=(input:VisitDutySubmitCommand)=>Promise<VisitDutyOutcome>;
 type Review=(input:VisitDutyReviewCommand)=>Promise<VisitDutyOutcome>;
 type OwnView=Readonly<{workDate:string;source:VisitDutyVisibleSource;current:VisitDutyVisibleRecord|null;previousConfirmed:VisitDutyVisibleRecord|null;canSubmit:boolean;heldForReseal?:boolean}>;
@@ -306,7 +307,7 @@ function SplitIntervalDialog({index,interval,onClose,onSplit}:Readonly<{
   </Stack>
  </AppDialog>;
 }
-function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;children:React.ReactNode}>){
+function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Submit;appeal?:Appeal;children:React.ReactNode}>){
  const {current,source,workDate}=view;
  const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
@@ -317,7 +318,7 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  const splitIndex=splitRow?rows.indexOf(splitRow):-1;
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
- const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|null>(null);
+ const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|'requested'|null>(null);
  const baseline=current?.intervals.length?toRows(current.intervals):[blank];
  useAttendanceMenu(result===null&&(complete||dialog||kind!==(current?.kind??'work')
   ||rows.length!==baseline.length||rows.some((row,index)=>{
@@ -454,9 +455,15 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
  async function send(){
   if(!dialog||!attested||!declaration||sent.current)return;
   sent.current=true;setDialog(false);setResult('sending');
+  if(appeal){
+   try{setResult(await appeal({...declaration,requestId:globalThis.crypto.randomUUID()})?'requested':'held');}
+   catch{setResult('unknown');}
+   return;
+  }
   try{setResult(safeOutcome(await submit({...declaration,requestId:globalThis.crypto.randomUUID()}),['submitted','held','changed','denied','unknown']));}
   catch{setResult('unknown');}
  }
+ if(result==='requested')return <Alert severity="success">例外申請を送りました。許可後に対象日を開き、内容を確認して提出してください。勤務申告はまだ提出されていません。</Alert>;
  if(result)return <Stack spacing={1.5}>
   <ReceiptHeading>{workDate} の勤務申告の送信状況</ReceiptHeading>
   <Outcome value={result} workDate={workDate}/>
@@ -539,9 +546,9 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
   {complete&&declaration&&!referenceCovered&&<Alert severity="warning">提供記録の根拠と申告の照合が完了していません。独立確認済み化できない状態です。</Alert>}
   {attempt&&!declaration&&!outOfOrder&&<Alert severity="warning">区間の開始・終了、時刻順、勤務区分を確認してください。全区間を確認した場合は最初と最後を勤務にし、途中の重複や空白を解消してください。部分申告の場合は矛盾や空白を残せます。</Alert>}
   <AppButton type="button" onClick={preview}>申告内容を確認</AppButton>
-  <AppDialog open={dialog} onClose={()=>setDialog(false)} aria-labelledby={id} title={<span id={id}>未確認の申告として提出しますか？</span>}
+  <AppDialog open={dialog} onClose={()=>setDialog(false)} aria-labelledby={id} title={<span id={id}>{appeal?'今回の勤務の提出許可を申請しますか？':'未確認の申告として提出しますか？'}</span>}
    actions={<><AppButton variant="outlined" onClick={()=>setDialog(false)}>入力に戻る</AppButton>
-    <AppButton disabled={!attested} onClick={()=>void send()}>未確認として提出する</AppButton></>}>
+    <AppButton disabled={!attested} onClick={()=>void send()}>{appeal?'例外申請を送る':'未確認として提出する'}</AppButton></>}>
    <Stack spacing={1.5}>
     <Typography fontWeight="bold">勤務日：{workDate}（日本時間）</Typography>
     <Typography>{kind==='no-work'?'勤務なし（本人の明示申告）':'勤務・休憩の区間'}</Typography>
@@ -553,21 +560,35 @@ function DutyForm({view,submit,children}:Readonly<{view:OwnView;submit:Submit;ch
     {!referenceCovered&&<Alert severity="warning">根拠が完全でない、または申告との不一致があります。確認済み実働にはしません。</Alert>}
     {referenceCovered&&declaration&&<DeclaredOutsideVisits outside={declaredOutsideRows(source,declaration)}/>}
     {!referenceCovered&&declaration&&<ConflictDetails source={source} declaration={declaration} onEdit={returnToRow}/>}
-    <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label="表示内容を確認し、未確認の申告として提出します"/>
+    <FormControlLabel control={<Checkbox checked={attested} onChange={(_,checked)=>setAttested(checked)}/>} label={appeal?'勤務区間を確認し、担当者に今回の提出許可を申請します':'表示内容を確認し、未確認の申告として提出します'}/>
    </Stack>
   </AppDialog>
  </Stack></PageSection></>;
 }
-export function OwnVisitDutyPanel({view,submit}:Readonly<{view:OwnView;submit?:Submit}>){
+export function OwnVisitDutyPanel({view,submit,appeal,permit,revision}:Readonly<{
+ view:OwnView;revision?:Readonly<{state:'review'|'equivalent'|'current';approved:number;provisional:number|null}>|null;submit?:Submit;appeal?:Appeal;permit?:React.ReactNode}>){
  // A completed write invalidates the displayed daily snapshot. Only a new
  // authorized GET can supply the next current record or exception state.
- const snapshot=<><ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
+ const snapshot=<>
+  {revision?.state==='equivalent'&&<Alert severity="info">提供記録の訂正による勤務時間・担当の変更はありません。勤怠の再承認は不要です。</Alert>}
+  {revision?.state==='review'&&<Alert severity="warning">
+   提供記録の変更により再確認が必要です。旧承認は{formatVerifiedSeconds(revision.approved)}、
+   {revision.provisional===null?'変更後の時間は未確定です。':<>変更後の暫定は{formatVerifiedSeconds(revision.provisional)}です。</>}
+   提供時間と内勤の重なりを確認してから再申請してください。再承認までは締めを保留します。
+  </Alert>}
+  <ExceptionSummary source={view.source} current={view.current} own canAct={view.canSubmit&&!!submit}/><SourceCard source={view.source}/>
   {view.current?<RecordCard record={view.current}/>:<Alert severity="info">この日の勤務全体はまだ申告されていません。勤務なしとはみなしません。</Alert>}
+  {view.current?.status==='pending'&&!view.current.complete&&view.source.status==='observed'
+    &&view.current.intervals.length>0&&view.current.intervals.length===view.source.intervals.length
+    &&view.current.intervals.every((row,i)=>row.category==='service'&&row.startSecond===view.source.intervals[i].startSecond
+      &&row.endSecond===view.source.intervals[i].endSecond)&&
+    <AppButton variant="outlined" href={ownPath+'/estimate?date='+view.workDate}>実働と推定時間を分けて確認</AppButton>}
   {view.previousConfirmed&&<RecordCard historical record={view.previousConfirmed}/>}
  </>;
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務全体の申告" description="提供記録を参考に、勤務・休憩の実際の区間を本人が申告します。提供記録自体の入力は変わりません。"/>
  <Stack spacing={2}><DaySelector key={view.workDate} day={view.workDate} path={ownPath}/>
-  {view.canSubmit&&submit?<DutyForm key={'duty-'+view.workDate} view={view} submit={submit}>{snapshot}</DutyForm>:
+  {appeal&&<Alert severity="warning">申告の提出が制限されています。区間を入力して例外を申請できます。</Alert>}
+  {permit?<>{snapshot}{permit}</>:view.canSubmit&&submit?<DutyForm appeal={appeal} key={'duty-'+view.workDate} view={view} submit={submit}>{snapshot}</DutyForm>:
    <>{snapshot}<Alert severity="info">{view.heldForReseal
     ? 'この月は訂正の確認か再締めが必要です。提供記録の承認状況や出典設定、提出済みの訂正について担当者にご確認ください。'
     : '現在は閲覧のみ可能です。'}</Alert></>}
@@ -816,11 +837,12 @@ function DailyReviewList({workDate,tasks}:DailyReview){
    </Stack>)}
  </>;
 }
-export function AdminVisitDutyPanel({workDate,tasks,continued,next,restartOnly}:DailyReview&
- Readonly<{continued?:boolean;next?:string|null;restartOnly?:boolean}>){
+export function AdminVisitDutyPanel({workDate,tasks,continued,next,restartOnly,gates}:DailyReview&
+ Readonly<{continued?:boolean;next?:string|null;restartOnly?:boolean;gates?:React.ReactNode}>){
  const first=adminPath+'?date='+workDate;
  return <PageLayout><PageBody maxWidth={760}><PageHeader title="提供記録を使った勤務申告の独立確認" description="現在の専用担当権限で確認できる申告だけを扱います。提供記録だけでは勤務全体を確定しません。"/>
  <Stack spacing={2}><DaySelector key={workDate} day={workDate} path={adminPath}/>
+  {gates}
   {(continued||next)&&<Typography>絞り込みと一括確認は、このページに表示した申告だけが対象です。</Typography>}
   {restartOnly?<Alert severity="info">続きの申告を確認できません。この日の先頭から読み直してください。</Alert>:
    !tasks.length?<Alert severity="info">{continued?'このページに表示できる確認案件はありません。':'現在の担当範囲に表示できる確認案件はありません。'}勤怠の確定を意味しません。</Alert>:

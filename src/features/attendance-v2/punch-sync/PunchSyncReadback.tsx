@@ -20,7 +20,7 @@ export function PunchSyncReadback({ view }: { view: PunchSyncReadbackView }) {
         : <Stack component="ol" spacing={1.5} sx={{ p: 0, m: 0, listStyle: 'none' }}>
           {view.rows.map((row, index) => <Stack component="li" key={index} spacing={0.75} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-              <Typography component="h3" variant="subtitle1">{row.kind === 'clock_in' ? '出勤' : '退勤'}</Typography>
+              <Typography component="h3" variant="subtitle1">{{ clock_in: '出勤', clock_out: '退勤', break_start: '休憩開始', break_end: '休憩終了' }[row.kind]}</Typography>
               <StatusChip label={status[row.phase].label} size="small" />
             </Stack>
             <Typography variant="body2">打刻時刻（日本時間）：{row.occurredAt ?? '確認できません'}</Typography>
@@ -29,7 +29,7 @@ export function PunchSyncReadback({ view }: { view: PunchSyncReadbackView }) {
             {row.clockDiscrepancy && <Typography variant="body2" role="status">打刻時刻より受付時刻が早いため、時刻の確認が必要です。勤務時刻は変更しません。</Typography>}
           </Stack>)}
         </Stack>}
-      <Typography variant="body2" color="text.secondary">表示は照会時点の履歴です。打刻し忘れた場合は既存の勤務申告・訂正手順で確認してください。この画面で打刻や同期は行いません。</Typography>
+      <Typography variant="body2" color="text.secondary">表示は照会時点の履歴です。打刻し忘れた場合は既存の勤務申告・訂正手順で確認してください。</Typography>
     </Stack>
   </SectionCard>;
 }

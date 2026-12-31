@@ -16,6 +16,6 @@ export const ruleHistoryPorts:RuleHistoryPorts={
  return error||!isAttendanceV2RuntimePermitted()?null:data;},
  async version(org,grant,version){
  const db=await createSessionClient();if(!isAttendanceV2RuntimePermitted())return null;
- const {data,error}=await db.rpc('read_attendance_v2_rule_history_version',{p_organization_id:org,p_grant_version:grant,p_rule_version:version});
+ const {data,error}=await db.rpc('read_attendance_v2_rule_history_evidence',{p_organization_id:org,p_grant_version:grant,p_rule_version:version});
  return error||!isAttendanceV2RuntimePermitted()?null:data;},
 };

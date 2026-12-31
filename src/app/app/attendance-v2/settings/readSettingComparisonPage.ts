@@ -95,6 +95,9 @@ async function view(row: Choice,date: string): Promise<DisplayRow> {
       return { ...label, held:'この日に適用される比較値はありません。', noApplicableValue:true };
     }
     return { ...label, held: cause==='priority-held' ? 'グループの優先順位を確認してください。'
+      : cause==='read-failed' ? '設定の取得に失敗しました。再度読み込んでください。'
+      : cause==='snapshot-mismatch' ? '設定の対象または版が一致しません。再度読み込んでください。'
+      : cause==='configuration-held' ? '適用条件と設定の重複を確認してください。'
       : cause==='projection-held' ? 'この設定値は表示対象外です。' : 'この日の設定値を確認できません。' };
   }
   const value = typeof result.value === 'boolean' ? result.value ? '有効' : '無効' : result.value.toLocaleString('ja-JP');

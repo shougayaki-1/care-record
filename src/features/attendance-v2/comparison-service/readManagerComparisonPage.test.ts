@@ -61,14 +61,15 @@ type Range = ReturnType<typeof span>;
 
 // #281 §5 uses the JST week starting Sunday, a confirmed record for TEST-001,
 // 8/40 hour thresholds and a statutory Sunday off.
-function decemberWeek(groups: Array<{ range: Range; work?: Range[]; breaks?: Range[] }>, observed?: Range[]) {
+function decemberWeek(groups: Array<{ range: Range; work?: Range[]; tasks?: Range[]; breaks?: Range[] }>, observed?: Range[]) {
   const { authority, snapshot } = fixture();
   const subject = { ...selection.subject, staffId: 'TEST-001' };
   const current = { ...selection, subject, window: span('2026-12-13T00:00', '2026-12-20T00:00') };
   const binding = { ...caseBinding, selection: current };
-  const duties = groups.map(({ range, work = [range], breaks = [] }, index) => ({
+  const duties = groups.map(({ range, work = [range], tasks = [], breaks = [] }, index) => ({
     id: 'private-duty-' + index, revision: 'private-version', subject, span: range,
     evidence: [
+      ...tasks.map((part, i) => ({ ...part, kind: 'confirmed-task' as const, reference: 'private-task-' + index + '-' + i })),
       ...work.map((part, i) => ({ ...part, kind: 'confirmed-attendance' as const, reference: 'private-work-' + index + '-' + i })),
       ...breaks.map((part, i) => ({ ...part, kind: 'confirmed-break' as const, reference: 'private-break-' + index + '-' + i })),
     ],
@@ -379,5 +380,40 @@ describe('manager comparison page DTO', () => {
     ports.readCaseAuthority.mockResolvedValueOnce({ binding: caseBinding, authority })
       .mockImplementationOnce(stop({ binding: caseBinding, authority }));
     await expect(readManagerComparisonPage(comparisonKey, ports)).resolves.toStrictEqual(unavailable);
+  });
+});
+
+describe('daily reconciliation warnings', () => {
+  const day = (a: string, b: string) => ({ startSecond: at('2026-12-14T' + a), endSecond: Date.parse('2026-12-14T' + b + '+09:00') / 1000 });
+  it.each([
+    ['T01', '17:00', 0, 2700], ['T02/T34', '19:00', 7200, 3600],
+    ['T11', '17:00:30', 30, 3600], ['six hours', '15:00', 0, 0],
+  ] as const)('%s keeps exact work without inventing a break', async (_, end, excess, shortage) => {
+    const range = day('09:00', end);
+    const view = await decemberWeek([{ range }]);
+    if (view.status !== 'anonymous-comparison') throw Error('missing comparison');
+    expect(view.intervals).toMatchObject([{ ...range, kind: 'confirmed-work' }]);
+    expect(view.referenceComparison.startedWeek.daily.seconds).toBe(excess);
+    expect(view.warnings?.shortages[0]?.seconds ?? 0).toBe(shortage);
+  });
+  it.each([
+    ['T06', '08:00', '13:00', '11:00', '16:00', 120, 480],
+    ['T07', '09:00', '14:00', '09:00', '14:00', 300, 300],
+  ] as const)('%s counts two references once and warns anonymously', async (_, a,b,c,d, overlap, minutes) => {
+    const range = day(a,d);
+    const view = await decemberWeek([{ range, tasks: [day(a,b),day(c,d)] }]);
+    if (view.status !== 'anonymous-comparison') throw Error('missing comparison');
+    expect(view.warnings?.overlap).toBe(overlap * 60);
+    expect(view.intervals.reduce((s,r) => s+r.endSecond-r.startSecond,0)).toBe(minutes*60);
+    expect(view.referenceComparison.startedWeek.daily.seconds).toBe(0);
+    expect(JSON.stringify(view)).not.toContain('private-');
+  });
+  it('T09 excludes the interruption from rest only', async () => {
+    const view = await decemberWeek([{ range: day('09:00','18:00'), breaks: [day('12:00','13:00')],
+      tasks: [day('12:15','12:30')] }]);
+    if (view.status !== 'anonymous-comparison') throw Error('missing comparison');
+    expect(view.warnings).toMatchObject({ interrupted: 900, shortages: [{ seconds: 900 }] });
+    expect(view.referenceComparison.startedWeek.daily.seconds).toBe(900);
+    expect(view.intervals.reduce((s,r) => s+(r.kind === 'confirmed-work' ? r.endSecond-r.startSecond : 0),0)).toBe(495*60);
   });
 });

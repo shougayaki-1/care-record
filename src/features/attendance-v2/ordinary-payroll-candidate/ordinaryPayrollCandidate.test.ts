@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { runOrdinaryRecalculation } from '@/lib/attendance/recalculation/ordinaryRecalculation';
+import { reconcileOrdinaryPage, runOrdinaryRecalculation } from '@/lib/attendance/recalculation/ordinaryRecalculation';
 import { calculateOrdinaryCandidate } from '../ordinary-calculation/calculateOrdinaryCandidate';
 import { describe, expect, it, vi } from 'vitest';
 import { requiredOrdinaryWindow, type OrdinaryCalculationFrame } from '../ordinary-calculation/calculateOrdinaryCandidate';
@@ -11,6 +11,7 @@ import { ordinaryPayrollCandidateReader } from './ordinaryPayrollCandidateReader
 import { externalPayrollVerificationHandler } from './externalPayrollVerificationWeb';
 import { readVerificationInbox } from './payrollVerificationInbox';
 import { payrollVerificationHandler } from './payrollVerificationWeb';
+import { formatCanonicalPayrollCsvPreview, exactPayrollCsvTime } from '../payroll-export/csvTemplatePreview';
 import { verificationCsv, type VerificationCard } from './payrollVerification';
 
 vi.mock('server-only', () => ({}));
@@ -928,5 +929,106 @@ describe('isolated ordinary recalculation #455', () => {
     s.job.sealVersion++;
     expect((await runOrdinaryRecalculation(s)).status).toBe('unavailable');
     expect(s.finish).toHaveBeenCalledTimes(1);
+  });
+  const request = { modeVersion: 2, after: null, size: 1 };
+  function pageFixture() {
+    const time = service(), payroll = service('payroll');
+    const targets = [
+      { caseId, effect: 'time', sealVersion: 1, targetId: workspace.actorId },
+      { caseId, effect: 'payroll', sealVersion: 1, targetId: workspace.sessionId },
+    ];
+    const page = { status: 'scanned', modeVersion: 2, after: caseId, count: 1, pending: 2, failed: 0,
+      candidates: 0, unavailable: 0, maxLagMs: 12, due: targets };
+    return {
+      time, payroll, page, admission: vi.fn(() => time.active('admit')), scan: vi.fn(async () => page),
+      open: vi.fn(async ({ effect }: { effect: string }) => effect === 'time' ? time : payroll),
+    };
+  }
+  it('drives each due target once and returns counters without private targets or frames', async () => {
+    const p = pageFixture();
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({
+      status: 'scanned', after: caseId, before: { count: 1, candidates: 0, incomplete: 0, pending: 2, failed: 0 },
+      attempted: 2, results: { candidate: 2, stale: 0, unavailable: 0, held: 0, failed: 0, idle: 0 }, lagMs: 40, retries: 4,
+    });
+    expect(p.open).toHaveBeenCalledTimes(2);
+    expect(p.time.finish).toHaveBeenCalledTimes(1);
+    expect(p.payroll.finish).toHaveBeenCalledTimes(1);
+  });
+  it('keeps independent targets working on failed delivery and leaves the interrupted one for a later sweep', async () => {
+    const p = pageFixture();
+    p.open.mockRejectedValueOnce(new Error('private'));
+    expect(await reconcileOrdinaryPage(p, request)).toMatchObject({ results: { candidate: 1, unavailable: 1 } });
+    expect(p.time.claim).not.toHaveBeenCalled();
+    expect(p.payroll.finish).toHaveBeenCalledTimes(1);
+  });
+  it('checks the original generation and seal before attempting to consume an old page', async () => {
+    const p = pageFixture();
+    const allowed = await p.time.active('admit');
+    if (!allowed) throw Error('Expected active job');
+    p.time.authority.mockResolvedValueOnce({ ...allowed, modeVersion: 3 });
+    p.page.due[1].sealVersion++;
+    expect(await reconcileOrdinaryPage(p, request)).toMatchObject({ results: { unavailable: 2 } });
+    expect(p.time.claim).not.toHaveBeenCalled();
+    expect(p.payroll.claim).not.toHaveBeenCalled();
+  });
+  it('refuses a different effect or case after a lease race', async () => {
+    const p = pageFixture();
+    p.time.job.effect = 'payroll';
+    p.payroll.job.caseId = organizationId;
+    expect(await reconcileOrdinaryPage(p, request)).toMatchObject({ results: { stale: 2 } });
+    expect(p.time.read).not.toHaveBeenCalled();
+    expect(p.payroll.finish).not.toHaveBeenCalled();
+  });
+  it('declines a stopped or out-of-range scan without opening it', async () => {
+    const p = pageFixture();
+    p.admission.mockResolvedValueOnce(null);
+    for (const size of [1, 0, 21, 0.5]) {
+      expect(await reconcileOrdinaryPage(p, { ...request, size })).toEqual({ status: 'unavailable' });
+    }
+    expect(p.scan).not.toHaveBeenCalled();
+  });
+  it('rejects duplicate targets, duplicate effects, stale and non-advancing cursors before consuming a page', async () => {
+    const p = pageFixture();
+    p.page.due[1].targetId = p.page.due[0].targetId;
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({ status: 'unavailable' });
+    p.page.due[1].targetId = workspace.sessionId;
+    p.page.due[1].effect = 'time';
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({ status: 'unavailable' });
+    p.page.due[1].effect = 'payroll';
+    expect(await reconcileOrdinaryPage(p, { ...request, after: caseId })).toEqual({ status: 'unavailable' });
+    p.page.modeVersion++;
+    expect(await reconcileOrdinaryPage(p, request)).toEqual({ status: 'unavailable' });
+    expect(p.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('#301 independent time and amount precision at the month boundary',()=>{
+  it('retains two half-minutes through approval and rounds only the sum in yen',()=>{
+    const split=frame();
+    put(split,'2026-06-01',8,30);
+    put(split,'2026-06-02',9,30);
+    const same=frame();
+    put(same,'2026-06-01',8,60);
+    const policy={...money(),...ceiling,allowances:[],expenses:[]};
+    const view=calculateOrdinaryPayrollCandidate(split,policy);
+    expect(view).toEqual(calculateOrdinaryPayrollCandidate(same,policy));
+    expect(view).toMatchObject({status:'candidate',workedSeconds:60,proposedGross:amount('80','3'),finalGrossYen:27});
+    if(view.status!=='candidate')throw Error('missing calculation');
+    const output=(unit:string,decimalPlaces:number)=>formatCanonicalPayrollCsvPreview({
+      schemaVersion:1,templateId:'test-301',revision:'v1',format:'csv',encoding:'utf-8',
+      columns:[{source:'record_id',heading:'合成ID'},{source:'worked_time',heading:'実働',unit,decimalPlaces},
+        {source:'gross_yen',heading:'原額確認後の検証額'}],
+    },{id:'synthetic',workedSeconds:view.workedSeconds,grossYen:view.finalGrossYen});
+    expect(output('hours',9)).toMatchObject({status:'held',reason:'inexact_time'});
+    expect(output('minutes',0)).toMatchObject({status:'preview_only',cells:['synthetic','1','27']});
+    expect(output('seconds',0)).toMatchObject({status:'preview_only',cells:['synthetic','60','27']});
+    expect(calculateOrdinaryPayrollCandidate(split,policy)).toEqual(view);
+    expect(split.actualDays.slice(0,2).map(d=>d.workedSeconds)).toEqual([30,30]);
+  });
+  it('rejects unrepresentable or invalid export values without changing the calculation',()=>{
+    for(const n of [-1,1.5,NaN,Number.MAX_SAFE_INTEGER+1])expect(exactPayrollCsvTime(n,'minutes',2)).toBeNull();
+    for(const n of [-1,10,1.5,NaN])expect(exactPayrollCsvTime(60,'seconds',n)).toBeNull();
+    expect(exactPayrollCsvTime(30,'minutes',1)).toBe('0.5');
+    expect(exactPayrollCsvTime(30,'minutes',0)).toBeNull();
   });
 });
