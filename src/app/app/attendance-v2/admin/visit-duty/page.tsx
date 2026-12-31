@@ -1,3 +1,6 @@
+import { readVisitComparisons } from '@/features/attendance-v2/visit-duty/visitReconciliation';
+import { VisitComparisonPanel } from '@/features/attendance-v2/visit-duty/VisitReconciliationPanels';
+import { Typography } from '@/components/ui/mui';
 import { readGatesForReview } from '@/features/attendance-v2/visit-duty/visitGate';
 import { VisitGateReview } from '@/features/attendance-v2/visit-duty/VisitGateControls';
 import type { Metadata } from 'next';
@@ -22,6 +25,7 @@ export default async function AdminVisitDutyPage({searchParams}:Readonly<{search
   return <AdminVisitDutyPanel workDate={first.workDate} tasks={[]} restartOnly/>;
  }
  if(!admitted||!visitDutyEnabled())notFound();
+ const comparisons=after?[]:await readVisitComparisons(admitted.workDate).catch(()=>[]);
  const gates=after?[]:await readGatesForReview(admitted.workDate).catch(()=>[]);
  const tasks=admitted.tasks.map(({view,pin})=>{
   async function review(command:VisitDutyReviewCommand){
@@ -31,5 +35,9 @@ export default async function AdminVisitDutyPage({searchParams}:Readonly<{search
   }
   return {key:randomUUID(),view,review:pin?review:undefined};
  });
- return <AdminVisitDutyPanel workDate={admitted.workDate} tasks={tasks} gates={gates.map(g=><VisitGateReview key={randomUUID()} {...g}/>)} continued={!!after} next={admitted.next}/>;
+ return <AdminVisitDutyPanel workDate={admitted.workDate} tasks={tasks} gates={<>
+  {comparisons.length>0&&<><Typography component="h2" variant="h6">提供と請求の照合</Typography>
+   {comparisons.map(item=><VisitComparisonPanel day={admitted.workDate} key={randomUUID()} {...item}/>)}</>}
+  {gates.map(g=><VisitGateReview key={randomUUID()} {...g}/>)}
+ </>} continued={!!after} next={admitted.next}/>;
 }

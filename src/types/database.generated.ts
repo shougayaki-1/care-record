@@ -3153,7 +3153,15 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_visit_correction: {
+        Args: { p_action: string; p_day: string; p_input: Json; p_org: string }
+        Returns: Json
+      }
       attendance_v2_visit_exception: {
+        Args: { p_action: string; p_day: string; p_input: Json; p_org: string }
+        Returns: Json
+      }
+      attendance_v2_visit_reconciliation: {
         Args: { p_action: string; p_day: string; p_input: Json; p_org: string }
         Returns: Json
       }
@@ -5322,6 +5330,24 @@ export type Database = {
           p_complete: boolean
           p_expected_head?: string
           p_expected_source_pin: string
+          p_intervals: Json
+          p_kind: string
+          p_mode_version: number
+          p_organization_id: string
+          p_reason: string
+          p_request_id: string
+          p_submit_grant: number
+          p_view_grant: number
+          p_work_date: string
+        }
+        Returns: Json
+      }
+      submit_attendance_v2_visit_extension: {
+        Args: {
+          p_complete: boolean
+          p_expected_head?: string
+          p_expected_source_pin: string
+          p_extensions: Json
           p_intervals: Json
           p_kind: string
           p_mode_version: number

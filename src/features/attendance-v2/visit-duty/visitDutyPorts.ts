@@ -18,11 +18,15 @@ const ports:VisitDutyPorts={
  readAdmin:s=>invoke(c=>c.rpc('read_attendance_v2_visit_duty_review_page',{
   p_organization_id:s.organizationId,p_work_date:s.workDate,...(s.after?{p_after:s.after}:{}),
  })),
- submit:s=>invoke(c=>c.rpc('submit_attendance_v2_visit_duty_day',{
+ submit:s=>invoke(c=>{
+  const args={
   p_organization_id:s.organizationId,p_work_date:s.workDate,p_mode_version:s.modeVersion,p_view_grant:s.viewGrant,p_submit_grant:s.submitGrant,
   ...(s.expectedHead!==null?{p_expected_head:s.expectedHead}:{}),p_expected_source_pin:s.expectedSourcePin,p_request_id:s.command.requestId,p_kind:s.command.kind,
   p_intervals:s.command.intervals,p_complete:s.command.complete,p_reason:s.reason,
- })),
+  };
+  return s.command.extensions?c.rpc('submit_attendance_v2_visit_extension',{...args,p_extensions:s.command.extensions})
+   :c.rpc('submit_attendance_v2_visit_duty_day',args);
+ }),
  review:s=>invoke(c=>c.rpc('review_attendance_v2_visit_duty_day',{
   p_organization_id:s.organizationId,p_work_date:s.workDate,p_grant_version:s.grantVersion,p_mode_version:s.modeVersion,
   p_declaration_id:s.declarationId,p_expected_source_pin:s.expectedSourcePin,p_request_id:s.command.requestId,
