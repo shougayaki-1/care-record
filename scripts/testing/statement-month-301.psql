@@ -146,7 +146,7 @@ create function pg_temp.workday(d date) returns text language plpgsql as $$
 declare
  p jsonb; start_at bigint:=extract(epoch from (d+time '09:00') at time zone 'Asia/Tokyo')::bigint;
  finish_at bigint:=start_at+case when extract(day from d) in (1,4,7,10,13) and exists(
-  select from private.attendance_v2_statement_terms where organization_id=pg_temp.k(1) and calculation='multirate'
+  select from private.attendance_v2_statement_terms where organization_id=pg_temp.k(1) and leave_policy='included-monthly'
    and d>=first_period_start and d<first_period_end) then 36000 else 3600 end; oid uuid:=pg_temp.k(1); sub jsonb; verify jsonb;
 begin
  perform pg_temp.sign_in(15);
