@@ -18,7 +18,7 @@ export default async function PendingDeadlines() {
     <PageBody maxWidth="sm">
       <Stack spacing={2}>
         {items.length > 0 && <Typography>未承認のため確定は保留中です。通知を既読にしても、勤務の承認にはなりません。</Typography>}
-        {items.length === 0 && <Typography role="status">現在の担当範囲に未承認の申告はありません。</Typography>}
+        {items.length === 0 && <Typography role="status">この一覧に確認期限が設定された勤務申告はありません。</Typography>}
         {items.map(row => {
           const shortage = missingBreakSeconds(row.workedSeconds, row.breakSeconds);
           const href = INITIAL_REVIEW_PATH + '/' + row.caseId + (row.correction ? '/revision' : '');
@@ -41,6 +41,7 @@ export default async function PendingDeadlines() {
             </Stack>
           </SectionCard>;
         })}
+        <AppButton variant="outlined" href="/app/attendance-v2/workflow">休暇・照合などの申請案件を確認</AppButton>
         <AppButton variant="text" href={INITIAL_REVIEW_PATH}>本人提出の審査に戻る</AppButton>
       </Stack>
     </PageBody>

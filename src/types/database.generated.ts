@@ -4031,6 +4031,10 @@ export type Database = {
         Args: { p_after?: string; p_org: string; p_reverse?: boolean }
         Returns: Json
       }
+      list_attendance_v2_workflow_reissues: {
+        Args: { p_org: string }
+        Returns: Json
+      }
       list_mcp_approval_queue: {
         Args: {
           p_end: string
@@ -4860,6 +4864,10 @@ export type Database = {
           p_review_id: string
           p_token: string
         }
+        Returns: Json
+      }
+      reissue_attendance_v2_workflow: {
+        Args: { p_org: string; p_ticket: string }
         Returns: Json
       }
       remove_report_shift_link: {
