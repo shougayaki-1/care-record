@@ -1,0 +1,74 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ThemeProvider } from '@/components/ui/mui';
+import theme from '@/theme';
+import WorkflowList from './workflow/page';
+import MultiOfficeList from './admin/permissions/multi-office/page';
+import DutyList from './duty-orders/page';
+
+const ports = vi.hoisted(() => ({ rpc: vi.fn(), scope: vi.fn() }));
+vi.mock('@/utils/supabase/auth', () => ({ createSessionClient: async () => ({ rpc: ports.rpc }) }));
+vi.mock('./me/readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: ports.scope }));
+vi.mock('@/features/attendance-v2/access/runtimeSwitch', () => ({ isAttendanceV2RuntimePermitted: () => true }));
+
+const id = (n: number) => '25120000-1000-4000-8000-'+String(n).padStart(12,'0');
+const scope = { organizationId:id(100),actorId:id(101),sessionId:id(102) };
+const day = '2026-12-23';
+const render = (element: React.ReactNode) => renderToStaticMarkup(<ThemeProvider theme={theme}>{element}</ThemeProvider>);
+
+beforeEach(() => { vi.resetAllMocks(); ports.scope.mockResolvedValue(scope); });
+
+it('案件ページを開くと認可された番号だけから前後リンク・詳細リンクを表示する', async () => {
+  ports.rpc.mockResolvedValue({ error:null, data:{
+    rows:Array.from({length:20},(_,i)=>({ticket:id(i+21),own:true,phase:'draft',purpose:'leave_effect',day})),
+    next:id(40),previous:id(21),
+  } });
+  const html = render(await WorkflowList({searchParams:Promise.resolve({after:id(20)})}));
+  expect(ports.rpc).toHaveBeenCalledWith('list_attendance_v2_workflow_page', {p_org:scope.organizationId,p_after:id(20),p_reverse:false});
+  expect(html).toContain('/app/attendance-v2/workflow/'+id(40));
+  expect(html).toContain('/app/attendance-v2/workflow?before='+id(21));
+  expect(html).toContain('/app/attendance-v2/workflow?after='+id(40));
+  expect(html).not.toContain('/app/attendance-v2/workflow/'+id(41));
+});
+
+it('通算決裁11件目へ移動し、許可済みでない後続を類推したリンクは出さない', async () => {
+  ports.rpc.mockResolvedValue({ error:null, data:{rows:[{task:id(11),day,state:'pending'}],next:null,previous:id(11)} });
+  const html = render(await MultiOfficeList({searchParams:Promise.resolve({after:id(10)})}));
+  expect(ports.rpc).toHaveBeenCalledWith('list_attendance_v2_multi_office_tasks_page',{p_org:scope.organizationId,p_after:id(10),p_reverse:false});
+  expect(html).toContain('/app/attendance-v2/admin/permissions/multi-office/'+id(11));
+  expect(html).toContain('前の案件');
+  expect(html).not.toContain('次の案件');
+});
+
+it('勤務日の21件目で通常の署名確認を表示し、ページを開いただけでは署名しない', async () => {
+  const startSecond = Date.parse(day+'T09:00:00+09:00')/1000;
+  const card = {status:'ready',workDate:day,strategy:'exceptions',worker:'合成職員21',sourceRevision:null,
+    intervals:[{kind:'work',startSecond,endSecond:startSecond+60}],workedSeconds:60,signed:false,policyVersion:1,
+    basis:id(80),expiresAt:'2027-01-01T00:00:00+09:00'};
+  ports.rpc.mockResolvedValue({error:null,data:{rows:[{orderId:id(21),card}],previous:id(21),next:null}});
+  const html = render(await DutyList({searchParams:Promise.resolve({day,after:id(20)})}));
+  expect(ports.rpc.mock.calls).toEqual([['list_attendance_v2_duty_orders_page',{p_org:scope.organizationId,p_day:day,p_after:id(20),p_reverse:false}]]);
+  expect(html).toContain('合成職員21');
+  expect(html).toContain('この内容を確認');
+  expect(html).toContain('day='+day+'&amp;before='+id(21));
+});
+
+it('空の続きと認可失効を区別し、以前のページに戻れる', async () => {
+  const args = {searchParams:Promise.resolve({after:id(40),from:'a:'+id(20)})};
+  ports.rpc.mockResolvedValueOnce({error:null,data:{rows:[],previous:null,next:null}});
+  const empty = render(await WorkflowList(args));
+  expect(empty).toContain('この方向に続きの案件はありません。');
+  expect(empty).toContain('/app/attendance-v2/workflow?after='+id(20));
+  ports.rpc.mockResolvedValueOnce({error:null,data:null});
+  const held = render(await WorkflowList(args));
+  expect(held).toContain('最初の一覧から確認してください');
+  expect(held).not.toContain('この方向に続きの案件はありません');
+});
+
+it('一覧読込中にセッションが変わったら、取得した案件を画面に出さない', async () => {
+  ports.rpc.mockResolvedValue({error:null,data:{rows:[{task:id(11),day,state:'pending'}],previous:id(11),next:null}});
+  ports.scope.mockResolvedValueOnce(scope).mockResolvedValueOnce({...scope,sessionId:id(104)});
+  const html=render(await MultiOfficeList({searchParams:Promise.resolve({after:id(10)})}));
+  expect(html).not.toContain('/app/attendance-v2/admin/permissions/multi-office/'+id(11));
+  expect(html).toContain('最初の一覧から確認してください');
+});

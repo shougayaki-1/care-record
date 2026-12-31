@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { asNullableRpcArg } from '@/types/json';
 import { z } from 'zod';
+import { firstReviewPage, parseReviewPage, type ReviewPosition } from '../reviewPage';
 import { createSessionClient } from '@/utils/supabase/auth';
 import { sanitizeDbError, withSafeError } from '@/utils/errors';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
@@ -43,16 +44,20 @@ export function parseDutyOrders(raw: unknown, workDate: string) {
   return cards;
 }
 
-export async function readDutyOrders(workDate: string) {
-  if (!isAttendanceV2RuntimePermitted() || !day.safeParse(workDate).success) return null;
+export async function readDutyOrders(workDate: string, position: ReviewPosition = firstReviewPage) {
+  const afterId = position.id;
+  if (!isAttendanceV2RuntimePermitted() || !day.safeParse(workDate).success ||
+    (afterId !== null && !z.uuid().safeParse(afterId).success)) return null;
   const selected = await readSelfAttendanceActiveWorkspace();
   if (!selected) return null;
   const scope: Scope = selected;
   const client = await createSessionClient();
-  const { data, error } = await client.rpc('list_attendance_v2_duty_orders', { p_org: scope.organizationId, p_day: workDate });
-  const rows = error ? null : parseDutyOrders(data, workDate);
-  if (!rows || !isAttendanceV2RuntimePermitted() || !same(scope, await readSelfAttendanceActiveWorkspace())) return null;
-  return rows.map(row => {
+  const { data, error } = await client.rpc('list_attendance_v2_duty_orders_page', {
+    p_org: scope.organizationId, p_day: workDate, p_reverse: position.reverse, ...(afterId ? { p_after: afterId } : {}),
+  });
+  const page = error ? null : parseReviewPage(data, 20, position, raw => parseDutyOrders(raw, workDate), row => row.orderId);
+  if (!page || !isAttendanceV2RuntimePermitted() || !same(scope, await readSelfAttendanceActiveWorkspace())) return null;
+  const tasks = page.rows.map(row => {
     const { orderId, sourceRevision } = row;
     const requestId = randomUUID();
     async function sign() {
@@ -71,4 +76,5 @@ export async function readDutyOrders(workDate: string) {
     }
     return { row, sign };
   });
+  return { tasks, next: page.next, previous: page.previous };
 }

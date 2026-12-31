@@ -1,5 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
+import { firstReviewPage, parseReviewPage, type ReviewPosition } from '../reviewPage';
+import { ReviewPageNav } from '../ReviewPageNav';
 import { AppButton } from '@/components/ui';
 import { Stack } from '@/components/ui/mui';
 import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
@@ -43,20 +45,31 @@ export async function openTask(ticket: string, change?: { pin: string; action: u
   return { ...result.data, pin: pinWorkspace(actor) };
 }
 
-export async function workflowLinks() {
+export const reviewInboxPath = '/app/attendance-v2/workflow';
+
+export async function workflowLinks(position: ReviewPosition = firstReviewPage) {
+  const afterId = position.id;
+  if (afterId !== null && !z.uuid().safeParse(afterId).success) return null;
   if (!isAttendanceV2RuntimePermitted()) return null;
   const w = await readSelfAttendanceActiveWorkspace();
   if (!w) return null;
   const client = await createSessionClient();
-  const { data, error } = await client.rpc('list_attendance_v2_workflow', { p_org: w.organizationId });
-  const result = tasks.safeParse(data);
-  if (error || !result.success || !result.data.length) return null;
+  const { data, error } = await client.rpc('list_attendance_v2_workflow_page', {
+    p_org: w.organizationId, p_reverse: position.reverse, ...(afterId ? { p_after: afterId } : {}),
+  });
+  const page = parseReviewPage(data, 20, position, raw => {
+    const parsed = tasks.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  }, row => row.ticket);
+  if (error || !page || (!position.id && !page.rows.length)) return null;
   const after = await readSelfAttendanceActiveWorkspace();
   if (!after || pinWorkspace(w) !== pinWorkspace(after) || !isAttendanceV2RuntimePermitted()) return null;
+  if (!page.rows.length) return false;
   return <Stack spacing={1}>
-    {result.data.map(({ day, purpose, ticket, phase, own }) =>
+    {page.rows.map(({ day, purpose, ticket, phase, own }) =>
       <AppButton key={ticket} variant="outlined" href={'/app/attendance-v2/workflow/' + ticket}>
         {own ? '本人' : '担当'}　{day}　{purposes[purpose].title}　{phases[phase]}　{ticket.slice(0, 8)}
       </AppButton>)}
+    <ReviewPageNav path={reviewInboxPath} position={position} previous={page.previous} next={page.next} />
   </Stack>;
 }

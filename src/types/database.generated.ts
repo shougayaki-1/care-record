@@ -3870,6 +3870,10 @@ export type Database = {
         Args: { p_day: string; p_org: string }
         Returns: Json
       }
+      list_attendance_v2_duty_orders_page: {
+        Args: { p_after?: string; p_day: string; p_org: string; p_reverse?: boolean }
+        Returns: Json
+      }
       list_attendance_v2_identity_onboarding: {
         Args: { p_organization_id: string; p_purpose: string }
         Returns: Json
@@ -3896,6 +3900,10 @@ export type Database = {
       }
       list_attendance_v2_multi_office_tasks: {
         Args: { p_org: string }
+        Returns: Json
+      }
+      list_attendance_v2_multi_office_tasks_page: {
+        Args: { p_after?: string; p_org: string; p_reverse?: boolean }
         Returns: Json
       }
       list_attendance_v2_multirate_offers: {
@@ -4014,6 +4022,10 @@ export type Database = {
         Returns: Json
       }
       list_attendance_v2_workflow: { Args: { p_org: string }; Returns: Json }
+      list_attendance_v2_workflow_page: {
+        Args: { p_after?: string; p_org: string; p_reverse?: boolean }
+        Returns: Json
+      }
       list_mcp_approval_queue: {
         Args: {
           p_end: string
