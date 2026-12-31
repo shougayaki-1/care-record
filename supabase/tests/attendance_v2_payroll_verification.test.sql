@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(72);
+select plan(80);
 
 -- ACL assertions exercise actual database objects. Synthetic calculation
 -- inputs below test the numerical contract, not authorized attendance.
@@ -95,6 +95,47 @@ select ok(pg_temp.payroll_check((select jsonb_object_agg(i,'[32400,43200,46800,6
 create function pg_temp.long_days() returns jsonb language sql as $$
  select jsonb_object_agg(i,'[25200,75600]'::jsonb)||'{"14":[32400,68400]}' from generate_series(1,11) i where i<>6
 $$;
+-- #301 contract dates filter the result, never the accrual window.
+select is(private.attendance_v2_statement_period_seconds(pg_temp.payroll_frame(pg_temp.long_days()),'2026-12-01','2027-01-01'),
+ private.attendance_v2_verify_payroll_seconds(pg_temp.payroll_frame(pg_temp.long_days())),'month contract and legacy time readers agree');
+select ok(private.attendance_v2_statement_period_seconds(pg_temp.payroll_frame(pg_temp.long_days()),'2026-12-14','2026-12-15')
+ @> '{"workedSeconds":36000,"dailySeconds":7200,"over60Seconds":7200}','carry-in through premium month for later pay-period day');
+select ok(private.attendance_v2_statement_period_seconds(pg_temp.payroll_frame((select jsonb_object_agg(i,'[32400,61200]'::jsonb)
+ from generate_series(14,19) i)),'2026-12-19','2026-12-20') @> '{"workedSeconds":28800,"additionalWeeklySeconds":28800}',
+ 'week accrues before contract boundary');
+select is(private.attendance_v2_statement_period_seconds(jsonb_set(pg_temp.payroll_frame(pg_temp.long_days()),'{sealedWorkedSeconds}','36000'),
+ '2026-12-14','2026-12-15'),null::jsonb,'partial contract cannot bypass entire native seal');
+select is(private.attendance_v2_statement_period_seconds(pg_temp.payroll_frame('{}'),'2026-11-30','2026-12-15'),null::jsonb,
+ 'missing previous seal cannot be replaced with carry-in days');
+select is(private.attendance_v2_statement_period_seconds(pg_temp.payroll_frame('{}'),pg_temp.payroll_frame('{}'),'2026-12-04','2026-12-11'),
+ null::jsonb,'two references to the same seal are not adjacent');
+-- Independently sealed totals. Only December 21 and January 3 fall
+-- within the actual December 21 to January 20 employment pay period.
+create function pg_temp.cross_month() returns table(a jsonb,b jsonb) language sql as $$
+ with scope as (select '{"employerId":"company","workerId":"worker","ruleRevision":"1"}'::jsonb ids)
+ select jsonb_set(pg_temp.payroll_frame('{"3":[32400,46800],"21":[32400,61200]}'),'{calendar,scope}',ids),
+   jsonb_build_object('periodStart','2027-01-01','periodEndExclusive','2027-02-01','sealedWorkedSeconds',7200,
+   'rule',pg_temp.payroll_frame('{}')->'rule',
+   'calendar',jsonb_build_object('state','approved','scope',ids,'adjustments','[]'::jsonb,
+       'days',jsonb_agg(jsonb_build_object('dateJst',d,'statutoryHoliday',i%7=0,'scheduledHoliday',i%7=6) order by i)),
+   'window',jsonb_build_object('startSecond',min(epoch),'endSecond',max(epoch)+86400),
+   'externalDays',jsonb_agg(jsonb_build_object('workDate',d,'kind','no-external-work') order by i),
+   'actualDays',jsonb_agg(jsonb_build_object('workDate',d,'explicitNonwork',i<>7,'workedSeconds',case when i=7 then 7200 else 0 end,
+     'sourceKind',case when i=7 then 'manual' else 'confirmed-nonwork' end,
+     'duties',case when i=7 then jsonb_build_array(jsonb_build_object(
+       'span',jsonb_build_object('startSecond',epoch+79200,'endSecond',epoch+86400),
+       'evidence',jsonb_build_array(jsonb_build_object('kind','confirmed-attendance','startSecond',epoch+79200,'endSecond',epoch+86400))))
+       else '[]'::jsonb end) order by i))
+ from scope,generate_series(0,41) i,
+   lateral (select '2026-12-27'::date+i d) j,
+   lateral (select extract(epoch from d::timestamp at time zone 'Asia/Tokyo')::bigint epoch) k
+ group by ids
+$$;
+select ok((select private.attendance_v2_statement_period_seconds(a,b,'2026-12-21','2027-01-21') from pg_temp.cross_month())
+ @> '{"workedSeconds":36000,"holidaySeconds":7200,"nightSeconds":7200,"dailySeconds":0}',
+ 'cross-month pay period uses exactly its own seconds including night and holiday overlap');
+select is((select private.attendance_v2_statement_period_seconds(a,jsonb_set(b,'{calendar,scope,workerId}','"different"'),
+  '2026-12-21','2027-01-21') from pg_temp.cross_month()),null::jsonb,'adjacent months cannot combine workers');
 select ok(pg_temp.payroll_check(pg_temp.long_days()) @>
  '{"workedSeconds":540000,"dailySeconds":223200,"additionalWeeklySeconds":0,"over60Seconds":7200,"grossYen":265600}',
  'T54 exact tail after 60 hours, no weekly double count');

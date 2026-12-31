@@ -8,6 +8,7 @@ import { ordinaryPayrollCandidateEnabled, readOrdinaryPayrollCandidateReceipt } 
 import { directorySearch } from '../candidateNavigation';
 import { payrollDirectoryQuery, type DirectorySearch } from '@/features/attendance-v2/ordinary-payroll-candidate/payrollVerificationInbox';
 import { OrdinaryPayrollCandidateScreen,ORDINARY_PAYROLL_CANDIDATE_PATH,payrollCaseReference } from '../OrdinaryPayrollCandidateScreen';
+import { statementsEnabled, statementEntry } from '../statementPorts';
 import { allocationValueCandidateEnabled,allocationValueReader } from '../../allocation-value-policy/allocationValuePorts';
 import { ExternalPayrollVerification } from '../ExternalPayrollVerification';
 import { externalPayrollVerification } from '../externalPayrollVerificationPorts';
@@ -37,6 +38,7 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
   const directoryReturn = verification ? undefined
     : ORDINARY_PAYROLL_CANDIDATE_PATH + '#candidate-' + reference;
   // This extra authorized probe is performed before the final ordinary read.
+  const canOpen = !verification && statementsEnabled() ? await statementEntry(id.data) : null;
   const variable=allocationValueCandidateEnabled()?await allocationValueReader.readClaims(id.data):null;
   // Navigation-only probe: no monetary calculation or result disclosure. The
   // destination independently checks the same current case again.
@@ -71,7 +73,8 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
       verificationReturn={verificationReturn} directoryReturn={directoryReturn}
       externalVerification={<ExternalPayrollVerification key={randomUUID()} view={external.view} reference={reference} submitAction={submitExternal}/>}/>;
   }
-  if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view} allocationValuesHref={link} multirateHref={multirateHref} reference={reference} directoryReturn={directoryReturn}/>;
+  if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view}
+    statementHref={canOpen && canOpen===found.workspace && statementsEnabled() ? ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+id.data+'/statement' : undefined} allocationValuesHref={link} multirateHref={multirateHref} reference={reference} directoryReturn={directoryReturn}/>;
   const pin=verified.pin;
   const requestId=randomUUID();
   async function submitAction(form:FormData) {

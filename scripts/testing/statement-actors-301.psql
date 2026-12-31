@@ -1,0 +1,35 @@
+-- #301, local synthetic identity/authority prerequisites only. Reuse the
+-- payroll #455 fixture's scope and #231's existing explicit role selector.
+-- No statements, workflow cases, approvals or monetary results are seeded.
+insert into auth.users(id,aud,role,created_at,updated_at)
+ select pg_temp.k(i),'authenticated','authenticated',now(),now() from generate_series(16,20) i
+ on conflict(id) do nothing;
+insert into public.organization_members(organization_id,user_id,role)
+ select pg_temp.k(1),pg_temp.k(i),'member' from generate_series(16,20) i;
+insert into public.profiles(id,name,last_organization_id)
+ select pg_temp.k(i),'Synthetic payroll '||i,pg_temp.k(1) from generate_series(16,20) i
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
+insert into public.staffs(id,organization_id,user_id,name)
+ select pg_temp.k(i+20),pg_temp.k(1),pg_temp.k(i),'Synthetic payroll '||i from generate_series(16,20) i;
+insert into private.attendance_v2_identity_people
+ select pg_temp.k(i+10),now()-interval '120 days',now()-interval '100 days',pg_temp.k(11),pg_temp.k(180)
+ from generate_series(16,20) i;
+insert into private.attendance_v2_identity_staff
+ select pg_temp.k(i+40),pg_temp.k(5),pg_temp.k(i+10),now()-interval '120 days',now()-interval '100 days',pg_temp.k(11),pg_temp.k(182)
+ from generate_series(16,20) i;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,
+ actor_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+ select kind,pg_temp.k(id),pg_temp.k(5),pg_temp.k(i+40),pg_temp.k(org),pg_temp.k(legacy),pg_temp.k(actor),pg_temp.k(contract),
+   'approved',pg_temp.today()-100,pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183)
+ from generate_series(16,20) i cross join lateral (values
+   ('staff',i+40,null::int,null::int,null::int,null::int),('account',i+60,null,null,i,null),
+   ('employment',i+80,null,null,null,null),('assignment',i+85,1,i+20,null,i+80)) a(kind,id,org,legacy,actor,contract);
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select pg_temp.k(i+300)::text,pg_temp.k(400+i)::text,pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(16,20) i;
+create function pg_temp.statement_roles() returns jsonb language sql stable as $$
+ select jsonb_agg(jsonb_build_object('actorId',pg_temp.k(i),'operation',op) order by i,op) from (values
+ (16,'payroll-finalize'),(16,'payroll-view-simulation'),
+ (17,'payroll-finalize'),(17,'payroll-view-simulation'),
+ (18,'payroll-export-formal'),(18,'payroll-view-simulation'),
+ (19,'payroll-export-formal'),(20,'payroll-retrieve-output')) x(i,op)
+$$;
