@@ -116,3 +116,18 @@ migrationの追加だけでは有効化されない。正式給与・実配備�
 締め済みの画面では既に提供された同一案件の時間候補・支給額候補リンクを「締め後の算定候補」として示し、正式給与・支払とは区別する。既存の対象月の締め解除・締め直し一覧へのリンクを「締め後の訂正を確認」と説明する。既存の[担当票の承認済み訂正](../src/app/app/attendance-v2/admin/closing/revisions/ApprovedCorrectionReadback.tsx)では旧確定と訂正承認後を読み分け、訂正日の差の総和と全月の総額・全履歴を区別する。
 
 [固定合成例](../src/app/app/attendance-v2/admin/closing/CloseCasePanel.stories.tsx)の切替で未確認日→締め済み→承認済み訂正を表示確認する。実際の締めや解除・本人確認を行わず、リンク先への通信も行わない。各リンクの実際の閲覧権限・処理の真正な受入、全履歴や正式給与は未確認。#782/#787の本人画面、#789の本人鮮度画面は変更しない。切戻しは今回の表示差分だけを戻せばよい。
+
+
+## 非勤務票の選択確認（Q16 通常アップデートの先行候補）
+
+担当一覧で対象月を開き、根拠資料を確認済みの非勤務票だけを明示的に選択する。初期選択は空であり、選択を変更すると同意を取り消す。未提出・未確認の日、照合不能な票は確認済み0秒にならない。月内の有効な担当票を全ページ照合した後、任意の最大30件を選択できる。処理中は選択と送信を停止し、結果は同じ番号で確認済み・個別確認・未送信・対象外・結果不明を区別する。
+
+この先行候補は既存担当票の発行・署名権限・再認証・根拠照合・締め・訂正のDB契約を変更しない。送信する値はサーバー側のプレビュー中の行番号だけで、選択したこと自体は承認権限にならない。各行で担当一覧の同一票、原本の状態・版、権限とセッションを再検査する。不明結果では自動再送せず、選択票の現在状態だけを別の読取で確認する。現在の確認済み状態は、この送信での成功と区別する。通常権限での原本・承認済み実績との接続、および本人確認の簡略化は後継の統合受入範囲であり、本候補から直接利用を開始しない。
+
+独立受入に再利用する試験：
+- [選択・原本失効・権限変更・未知結果・再読](../src/app/app/attendance-v2/admin/closing/inbox/month/monthCloseBatch.test.tsx)（合成RPC応答）
+- [画面選択・同意・送信・結果照合](../src/app/app/attendance-v2/admin/closing/inbox/nonwork/NonworkForm.test.tsx)（jsdom）
+- [非勤務の重複・スコープ・撤回](../supabase/tests/attendance_v2_nonwork_day_eligibility.test.sql)、[月境界・月締め](../supabase/tests/attendance_v2_220_221_confirmed_month_boundary.test.sql)、[締め対象本人](../supabase/tests/attendance_v2_month_close_subject.test.sql)
+- [締め解除と訂正再締め](../supabase/tests/attendance_v2_250_251_ordinary_correction_reseal.test.sql)、[締めの根拠・旧版](../supabase/tests/attendance_v2_month_evidence_and_reseal.test.sql)
+
+DBの正規合成受入は専用隔離環境内で既存の承認済み実働を用いる。実働を直接作成したことにして試験を代替しない。既存月締めartifactの確定版と訂正前後の版は保全する。給与・自動集計の新実装を独立確認の条件にしない。

@@ -1,10 +1,13 @@
 import { readActionResult } from '@/utils/actionResult';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssignedClose } from '../closeInbox';
 import { prepareMonthCloseBatch, confirmMonthCloseBatch, readMonthCloseBatch } from './monthCloseBatch';
 import Page from './page';
-import { confirmNonwork, prepareNonwork } from '../nonwork/nonworkBatch';
+import NonworkPage from '../nonwork/page';
+import { NonworkForm } from '../nonwork/NonworkForm';
+import { confirmNonwork, prepareNonwork, readSelectedNonwork } from '../nonwork/nonworkBatch';
 
 const m = vi.hoisted(() => ({ workspace: vi.fn(), rpc: vi.fn(), proof: vi.fn(), seal: vi.fn() }));
 vi.mock('../../../../me/readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: m.workspace }));
@@ -446,27 +449,136 @@ it.runIf(process.env.CLOSE_TIMING === '1').each(['normal', 'conflict', 'interrup
   },
 );
 
-it('非勤務は確認済み資料の日だけを一括処理し、根拠の失効・未取得をゼロにしない', async () => {
-  items = [1,2,3,4].map(n => ({ ...assigned(n), lane: 'nonwork', target: month + '-0' + n }));
+function provisionNonwork(count: number, missing = 0) {
+  items = Array.from({ length: count }, (_, i) => ({
+    ...assigned(i + 1), lane: 'nonwork' as const,
+    target: month + '-' + String(i % 29 + 1).padStart(2, '0'),
+  }));
   tickets.clear();
-  for (const [index, { caseId, workerLabel, officeLabel, target }] of items.slice(0,3).entries()) {
+  for (const [index, { caseId, workerLabel, officeLabel, target }] of items.slice(0, count - missing).entries()) {
     tickets.set(caseId, { status: 'ready', caseId, workerLabel, officeLabel, expiresAt,
       workDate: target, reviewId: id(index + 1200), kind: 'confirmed-no-work', canReauthenticateWithPassword: true });
   }
-  const prepared = await prepareNonwork(query);
-  if (!prepared) throw new Error('missing preview');
-  expect(prepared.rows[3].label).toBe('個別確認');
-  tickets.delete(id(2));
   m.seal.mockImplementation(async scope => {
     items = items.filter(v => v.caseId !== scope.p_case_id);
     tickets.set(scope.p_case_id, { status: 'confirmed' });
     return true;
   });
+}
+async function nonworkPreview() {
+  const prepared = await prepareNonwork(query);
+  if (!prepared) throw new Error('missing preview');
+  return prepared;
+}
+function selection(...rows: (number | string)[]) {
   const input = new FormData();
+  for (const row of rows) input.append('selected', String(row));
+  return input;
+}
+function nonworkForm(...rows: (number | string)[]) {
+  const input = selection(...rows);
   input.set('consent', 'nonwork');
   input.set('password', '合成入力');
-  expect(await confirmNonwork(prepared.plan, input)).toEqual(['confirmed', 'held', 'confirmed', 'held']);
-  await confirmNonwork(prepared.plan, input);
-  expect(m.seal).toHaveBeenCalledTimes(2);
-  expect(m.proof).toHaveBeenCalledTimes(2);
+  return input;
+}
+
+describe('assigned non-work selection and readback', () => {
+  it('keeps the actual non-work page bound to exactly its preview when executing and reading back a row', async () => {
+    provisionNonwork(3, 1);
+    const rendered = await NonworkPage({ searchParams: Promise.resolve(query) });
+    function boundForm(node: ReactNode): ReactElement<Parameters<typeof NonworkForm>[0]> | undefined {
+      if (!isValidElement<{ children?: ReactNode }>(node)) return;
+      if (node.type === NonworkForm) return node as ReactElement<Parameters<typeof NonworkForm>[0]>;
+      for (const child of Children.toArray(node.props.children)) {
+        const found = boundForm(child);
+        if (found) return found;
+      }
+    }
+    const panel = boundForm(rendered);
+    if (!panel) throw new Error('non-work entry must render the bound action');
+    expect(panel.props.rows.map(row => row.label)).toEqual(['非勤務', '非勤務', '個別確認']);
+    expect(renderToStaticMarkup(rendered)).toContain('未提出');
+    expect(await panel.props.action(nonworkForm(1))).toEqual(['not-selected', 'confirmed', 'held']);
+    expect(await panel.props.readbackAction(selection(1))).toEqual([null, 'confirmed', null]);
+    expect(m.seal.mock.calls.map(([args]) => args.p_case_id)).toEqual([id(2)]);
+  });
+
+  it('confirms only selected eligible rows, not every ready row, and never writes a lost source', async () => {
+    provisionNonwork(5, 1);
+    const prepared = await nonworkPreview();
+    expect(prepared.rows[4].label).toBe('個別確認');
+    tickets.delete(id(2)); // source no longer verifies
+    const input = nonworkForm(0, 1, 2);
+    expect(await confirmNonwork(prepared.plan, input)).toEqual(['confirmed', 'held', 'confirmed', 'not-selected', 'held']);
+    expect(await readSelectedNonwork(prepared.plan, selection(0, 1, 2))).toEqual(['confirmed', 'unverified', 'confirmed', null, null]);
+    // Old selection may not issue a second confirmation.
+    await confirmNonwork(prepared.plan, input);
+    expect(m.seal.mock.calls.map(([args]) => args.p_case_id)).toEqual([id(1), id(3)]);
+    expect(m.proof).toHaveBeenCalledTimes(2);
+    expect(items.some(i => i.caseId === id(4))).toBe(true);
+  });
+
+  it('rejects an empty, duplicate, out-of-range, unready, noncanonical or injected selection before any reauth or mutation', async () => {
+    provisionNonwork(3, 1);
+    const prepared = await nonworkPreview();
+    const malicious = nonworkForm(0);
+    malicious.set('caseId', id(2));
+    const missingConsent = nonworkForm(0);
+    missingConsent.delete('consent');
+    const doublePassword = nonworkForm(0);
+    doublePassword.append('password', '合成');
+    m.rpc.mockClear();
+    for (const input of [nonworkForm(), nonworkForm(0, 0), nonworkForm(0, 2), nonworkForm(3),
+      nonworkForm(-1), nonworkForm('00'), nonworkForm('0e0'), malicious, missingConsent, doublePassword]) {
+      await confirmNonwork(prepared.plan, input);
+    }
+    expect(await readSelectedNonwork(prepared.plan, selection(0, 2))).toBeNull();
+    expect(await readSelectedNonwork(prepared.plan, malicious)).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.proof).not.toHaveBeenCalled();
+    expect(m.seal).not.toHaveBeenCalled();
+  });
+
+  it('allows any eligible row across pages but caps each explicit action at thirty', async () => {
+    provisionNonwork(32);
+    const prepared = await nonworkPreview();
+    expect(prepared.rows.every(row => row.label === '非勤務')).toBe(true);
+    await confirmNonwork(prepared.plan, nonworkForm(...Array.from({ length: 31 }, (_, i) => i)));
+    expect(m.proof).not.toHaveBeenCalled();
+    const result = await confirmNonwork(prepared.plan, nonworkForm(31));
+    expect(result).toEqual([...Array(31).fill('not-selected'), 'confirmed']);
+    expect(m.seal.mock.calls.map(([args]) => args.p_case_id)).toEqual([id(32)]);
+  });
+
+  it('preserves the selected scope and stops on a lost reply, then reconciles without another write or password', async () => {
+    provisionNonwork(4);
+    const prepared = await nonworkPreview();
+    const save = m.seal.getMockImplementation()!;
+    m.seal.mockImplementation(async scope => {
+      const saved = await save(scope);
+      if (scope.p_case_id === id(2)) throw new Error('lost after commit');
+      return saved;
+    });
+    const input = nonworkForm(0, 1, 2);
+    expect(await confirmNonwork(prepared.plan, input)).toEqual(['confirmed', 'unknown', 'unsent', 'not-selected']);
+    expect(await readSelectedNonwork(prepared.plan, selection(0, 1, 2))).toEqual(['confirmed', 'confirmed', 'unchanged', null]);
+    expect(m.proof).toHaveBeenCalledTimes(2);
+    expect(m.seal).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks the exact original assigned row and ticket, and refuses a changed office or session', async () => {
+    provisionNonwork(3);
+    const prepared = await nonworkPreview();
+    m.proof.mockImplementationOnce(async (_, scope) => {
+      items[0] = { ...items[0], officeLabel: '変更された事業所' };
+      return { token: token(scope.decisionId) };
+    });
+    expect(await confirmNonwork(prepared.plan, nonworkForm(0))).toEqual(['held', 'not-selected', 'not-selected']);
+    expect(m.seal).not.toHaveBeenCalled();
+    m.workspace.mockResolvedValue({ ...workspace, organizationId: id(900) });
+    expect(await confirmNonwork(prepared.plan, nonworkForm(1))).toEqual(['not-selected', 'unsent', 'not-selected']);
+    expect(await readSelectedNonwork(prepared.plan, selection(0))).toBeNull();
+    expect(m.seal).not.toHaveBeenCalled();
+    expect(m.proof).toHaveBeenCalledTimes(1);
+  });
 });
