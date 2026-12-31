@@ -20,6 +20,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/issue-281-stage-three-integration": false,
       "codex/issue-823-release-history-preflight": false,
       "dots/821-stage2-review-candidate": false,
       "codex/issue-281-stage-two-acceptance": false,

@@ -262,6 +262,12 @@ select is(pg_temp.step('review'),'confirmed','independent operator confirms acti
 select is(pg_temp.step('apply'),'applied','register applies activation');
 select is(pg_temp.inbox()->>'mode','formal','settings show the actual formal generation');
 select is(private.attendance_v2_formal_start(pg_temp.ov(1),pg_temp.omode()),pg_temp.month_start()+14,'start date preserved');
+select ok(not private.attendance_v2_period_admissible(pg_temp.ov(1),pg_temp.omode(),pg_temp.month_start()+14),
+ 'a period ending on the start day is not part of launch');
+select ok(private.attendance_v2_period_admissible(pg_temp.ov(1),pg_temp.omode(),pg_temp.month_start()+15),
+ 'a period including the start day is eligible in full');
+select ok(not private.attendance_v2_period_admissible(pg_temp.ov(1),pg_temp.omode()-1,pg_temp.month_start()+15),
+ 'a prior generation cannot register periods');
 select is(pg_temp.step('apply'),'held','replay rejected');
 select is(public.review_attendance_v2_formal_mode_decision(pg_temp.ov(1),pg_temp.current_decision())->>'status',
   'applied','readback still available without redispatch');

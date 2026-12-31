@@ -1,5 +1,6 @@
 'use client';
 
+import { useOperationOrgId } from './OperationScope';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -20,7 +21,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { deleteUserAccount, updateOwnProfile, uploadOwnAvatar } from '@/app/actions/user';
-import { InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
+import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { BusinessAlertSettings } from '@/components/profile/BusinessAlertSettings';
 import { logoutCurrentUser } from '@/utils/clientLogout';
 import Link from 'next/link';
@@ -40,6 +41,7 @@ const MicrosoftLogo = () => (
 type UserIdentity = { provider: string; };
 
 export default function ProfilePage() {
+    const operationOrgId = useOperationOrgId();
     const { currentOrg, loading: wsLoading } = useWorkspace();
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -204,6 +206,11 @@ export default function ProfilePage() {
                     {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
 
                     <Stack spacing={3}>
+                        {operationOrgId && currentOrg?.id === operationOrgId && (
+                            <AppButton variant="outlined" href="/app/attendance-v2/admin/formal-mode">
+                                勤怠V2の利用設定
+                            </AppButton>
+                        )}
                         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
                             <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリとの接続</Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>このアカウントで許可したAIアプリを確認・解除できます。</Typography>

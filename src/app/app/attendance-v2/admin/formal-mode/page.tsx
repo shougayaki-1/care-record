@@ -38,7 +38,7 @@ export default async function Page() {
           {operationLabel[item.action]}を{item.lane === 'review' ? '確認' : '反映'}
         </AppButton>
       </Stack></SectionCard>)}
-      <AppButton intent="secondary" variant="text" href="/app/settings">事業所設定に戻る</AppButton>
+      <AppButton intent="secondary" variant="text" href="/app/profile">アカウント設定に戻る</AppButton>
     </Stack></PageBody>
   </PageLayout>;
 }

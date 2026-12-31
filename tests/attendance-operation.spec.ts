@@ -14,8 +14,8 @@ function block(name: string) {
   return source.slice(start, end);
 }
 
-async function settings(page: Page, mode: string) {
-  await page.goto('/app/settings');
+async function settings(page: Page, mode: string, path = '/app/settings') {
+  await page.goto(path);
   await page.getByRole('link', { name: '勤怠V2の利用設定' }).click();
   await expect(page.getByRole('heading', { name: '現在の状態 ' + mode, exact: true })).toBeVisible();
 }
@@ -66,7 +66,7 @@ test('通常の事業所設定で一括開始・通常停止・緊急停止・�
       const id = localAttendanceFixture(owner.orgName, block('decision intake') + `
         select pg_temp.intake(:'office',:'operation',:'day'::date);`, ['-v', 'operation=' + action, '-v', 'day=' + day]);
       expect(id).toMatch(/^[0-9a-f-]{36}$/);
-      await settings(reviewer, from);
+      await settings(reviewer, from, '/app/profile');
       await reviewer.getByRole('link', { name: label + 'を確認' }).click();
       await expect(reviewer.getByText(day, { exact: true })).toBeVisible();
       await reviewer.getByLabel('現在のパスワード').fill(other.password);
