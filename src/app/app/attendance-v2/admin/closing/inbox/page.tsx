@@ -20,6 +20,7 @@ export default async function CloseInboxPage({ searchParams }: Readonly<{
   if (!page && (!query.after || !await readCloseInboxEntry(closeInboxPorts))) notFound();
   if (!isAttendanceV2RuntimePermitted()) notFound();
   const months = new Set(page?.items.filter(item => item.lane === 'month').map(item => item.target.slice(0, 7)));
+  const nonworkMonths = new Set(page?.items.filter(item => item.lane === 'nonwork').map(item => item.target.slice(0, 7)));
   return (
     <PageLayout>
       <InnerPageHeader title="非勤務・初回月締めの担当確認票" titleComponent="h1" />
@@ -27,6 +28,11 @@ export default async function CloseInboxPage({ searchParams }: Readonly<{
         <Stack spacing={2}>
           <Typography>保全担当が発行した有効な確認票です。対象と期限を確認し、各票で根拠を照合してから本人確認に進んでください。表示は日本時間です。</Typography>
           <Typography variant="body2" color="text.secondary">未提出から非勤務を推定しません。月締めができるかどうかは、個別の月票または事前検査を開いたときに全日を照合して判定します。</Typography>
+          {[...nonworkMonths].map(month => (
+            <AppButton key={month} href={closeInboxPath + '/nonwork?month=' + month} variant="outlined">
+              {month} の非勤務をまとめて確認
+            </AppButton>
+          ))}
           {[...months].map(month => (
             <AppButton key={month} href={closeInboxPath + '/month?month=' + month} variant="outlined" sx={{ minHeight: 44 }}>
               {month} の初回月締めを事前検査

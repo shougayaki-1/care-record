@@ -33,9 +33,9 @@ const response=z.union([success,denied]);
 type ReadPin=Readonly<{workspace:string;workDate:string;recordHash:string}>;
 export type VisitDutyOwnPin=ReadPin;
 export type VisitDutyReviewPin=ReadPin&Readonly<{declarationId:string;after:string|null}>;
-export type VisitDutyVisibleSource=Pick<VisitDutySource,'status'|'intervals'>;
+export type VisitDutyVisibleSource=Pick<VisitDutySource,'status'|'intervals'|'internal'>;
 export type VisitDutyVisibleRecord=Omit<VisitDutyRecord,'id'|'sourcePin'>;
-function visibleSource(s:VisitDutySource):VisitDutyVisibleSource{return {status:s.status,intervals:s.intervals};}
+function visibleSource(s:VisitDutySource):VisitDutyVisibleSource{return {status:s.status,intervals:s.intervals,...(s.internal?{internal:s.internal}:{})};}
 function visibleRecord(r:VisitDutyRecord):VisitDutyVisibleRecord{
  const {id,sourcePin,...v}=r;void id;void sourcePin;return v;
 }

@@ -1,0 +1,18 @@
+-- Run after attendance-v2-multi-office.psql in the same disposable transaction.
+do $$
+declare r record; a jsonb; b jsonb;
+begin
+ select o.*,w.assignment_version,w.employment_version into strict r
+ from offices o join private.attendance_v2_privilege_bindings w on w.version=o.wb where j=1;
+ a:=private.attendance_v2_employer_day(r.org,pg_temp.k(5),r.office,pg_temp.k(55),
+   r.assignment_version,r.employment_version,r.day+1,r.mode_pin,true);
+ b:=private.attendance_v2_employer_day(r.org,pg_temp.k(5),r.office,pg_temp.k(55),
+   r.assignment_version,r.employment_version,r.day+1,r.mode_pin);
+ if (a->>'workedSeconds',a->>'localSeconds',a->>'allocationPending') is distinct from ('28800','18000','true')
+   or a is distinct from b or private.attendance_v2_employer_day(r.org,pg_temp.k(5),r.office,pg_temp.k(55),
+   r.assignment_version,r.employment_version,r.day+1,r.mode_pin+1,true) is not null
+   or private.attendance_v2_employer_day(r.org,pg_temp.k(5),r.office,pg_temp.k(55),
+   r.assignment_version,r.employment_version,r.day+2,r.mode_pin,true) is not null then
+   raise exception 'employer-day mismatch';
+ end if;
+end$$;

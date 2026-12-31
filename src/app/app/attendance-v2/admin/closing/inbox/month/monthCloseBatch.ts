@@ -32,7 +32,7 @@ export type BatchReadback = {
 
 // A temporary switch away and back must not revive a batch. All page reads,
 // case reads and writes use the same live browser/session check.
-function bindSession(expected?: string) {
+export function bindSession(expected?: string) {
   let active = true;
   const permitted = () => {
     if (!closeCasePorts.permitted() || !closeInboxPorts.permitted()) active = false;
@@ -58,7 +58,7 @@ function bindSession(expected?: string) {
 
 // #500 mixes months and non-work receipts. Never use a browser cursor or
 // truncate the list: a duplicate name may be on another page.
-async function assignedMonth(month: string, ports: CloseInboxPorts) {
+export async function assignedMonth(month: string, ports: CloseInboxPorts, lane: AssignedClose['lane'] = 'month') {
   const entries: AssignedClose[] = [];
   const seen = new Set<string>();
   let cursor: { after?: string; lane?: AssignedClose['lane'] } = {};
@@ -69,7 +69,7 @@ async function assignedMonth(month: string, ports: CloseInboxPorts) {
       const key = item.lane + item.caseId;
       if (seen.has(key)) return null;
       seen.add(key);
-      if (item.lane === 'month' && item.target === month + '-01') entries.push(item);
+      if (item.lane === lane && item.target.slice(0, 7) === month) entries.push(item);
     }
     if (!page.next) return { status: 'complete' as const, entries };
     const last = page.items[page.items.length - 1];
