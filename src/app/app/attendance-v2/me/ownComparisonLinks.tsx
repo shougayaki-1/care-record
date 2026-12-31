@@ -1,4 +1,5 @@
 import 'server-only';
+import { statementMonth, selfStatementEnabled } from './statements/ownStatement';
 import { QueueReadNotice } from '../QueueReadNotice';
 import { z } from 'zod';
 import { AppButton } from '@/components/ui';
@@ -43,12 +44,16 @@ export async function ownComparisonLinks() {
       proof.organizationId !== actor.organizationId || proof.grantVersion !== own.grantVersion ||
       proof.modeVersion !== own.modeVersion || proof.staffId !== own.staffId) return null;
   }
+  const statement = selfStatementEnabled() ? await statementMonth({
+    p_org: actor.organizationId, p_mode: own.modeVersion, p_grant: own.grantVersion,
+  }).catch(() => null) : null;
   const after = await readSelfAttendanceActiveWorkspace();
   if (!after || after.sessionId !== actor.sessionId || after.actorId !== actor.actorId
     || after.organizationId !== actor.organizationId || !isAttendanceV2RuntimePermitted()) return null;
   return <Stack spacing={1}>
     <Typography component="h3" variant="subtitle1">自分宛ての確認事項（最新10件）</Typography>
-    {!links.length && <QueueReadNotice personal />}
+    {statement && selfStatementEnabled() && <AppButton href="/app/attendance-v2/me/statements" variant="outlined">自分の給与明細</AppButton>}
+    {!links.length && !statement && <QueueReadNotice personal />}
     {links.map(({ decision, day, purpose }) => <AppButton key={decision} variant="outlined"
       href={'/app/attendance-v2/me/' + purpose.replaceAll('_', '-') + '/' + decision}>
       {day}　{labels.get(purpose)}

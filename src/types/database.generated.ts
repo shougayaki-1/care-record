@@ -3024,6 +3024,21 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_attendance_v2_statement: {
+        Args: {
+          p_case: string
+          p_org: string
+          p_pin: string
+          p_request: string
+          p_stage: string
+          p_token: string
+        }
+        Returns: Json
+      }
+      apply_attendance_v2_statement_offer: {
+        Args: { p_id: string; p_org: string; p_pin: string; p_token: string }
+        Returns: boolean
+      }
       apply_attendance_v2_worker_binding_case: {
         Args: {
           p_case_id: string
@@ -4044,6 +4059,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      list_attendance_v2_statement_offers: {
+        Args: { p_org: string; p_probe: boolean }
+        Returns: Json
+      }
       list_attendance_v2_worker_binding_tasks: {
         Args: { p_after_id?: string; p_organization_id: string }
         Returns: Json
@@ -4305,6 +4324,10 @@ export type Database = {
       probe_attendance_v2_multirate_candidate: {
         Args: { p_close_case_id: string; p_organization_id: string }
         Returns: Json
+      }
+      probe_attendance_v2_statement: {
+        Args: { p_case: string; p_org: string }
+        Returns: boolean
       }
       propose_attendance_v2_holiday_calendar: {
         Args: {
@@ -4622,6 +4645,15 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_v2_own_statement: {
+        Args: {
+          p_grant: number
+          p_mode: number
+          p_month?: string
+          p_org: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_own_visit_duty_day: {
         Args: { p_organization_id: string; p_work_date: string }
         Returns: Json
@@ -4793,6 +4825,10 @@ export type Database = {
           p_organization_id: string
           p_selection: number
         }
+        Returns: Json
+      }
+      read_attendance_v2_statement: {
+        Args: { p_case: string; p_org: string }
         Returns: Json
       }
       read_attendance_v2_visit_duty_navigation: {

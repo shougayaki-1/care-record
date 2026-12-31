@@ -161,7 +161,14 @@ export function verificationCsv(card: VerificationCard, raw: unknown) {
 
 // Only fixed ASCII markers, UUIDs, and checked decimal integers enter the file.
 // Never export names, item labels, internal approvals, or a second gross row.
-export function verificationDownload(card: VerificationCard, raw: unknown):
+// Both workflows use the same native writer and column contract. Keep the
+// minimum checked inputs explicit so a statement never has to masquerade as
+// an ordinary hourly calculation.
+type DownloadBinding = Pick<VerificationCard, 'stage' | 'progress' | 'kind' | 'pin' | 'outputPin' | 'outputSummary'> & {
+  candidate: { frame: Pick<VerificationCard['candidate']['frame'], 'caseId' | 'sealVersion'> };
+  amount: Pick<VerificationCard['amount'], 'workedSeconds' | 'grossYen' | 'dailySeconds' | 'additionalWeeklySeconds' | 'over60Seconds'>;
+};
+export function verificationDownload(card: DownloadBinding, raw: unknown):
   Readonly<{ csv: string; receipt?: VerificationReceipt }> | null {
   const checked = output.safeParse(raw);
   if (!checked.success || card.stage !== 'retrieve' || card.progress !== 'pending'
@@ -201,7 +208,7 @@ export function verificationDownload(card: VerificationCard, raw: unknown):
 // Same ordered ASCII cells as private.attendance_v2_verification_output.
 // The server checks the issued row against the live card both before and
 // after the audited retrieval, without exposing prior amounts on the card.
-function boundRow(card: VerificationCard, heading: string, cells: readonly (string | number)[], receipt?: VerificationReceipt) {
+function boundRow(card: Pick<VerificationCard, 'outputPin'>, heading: string, cells: readonly (string | number)[], receipt?: VerificationReceipt) {
   const row = cells.join(',');
   if (createHash('sha256').update(row).digest('hex') !== card.outputPin) return null;
   const csv = heading + '\r\n' + row + '\r\n';

@@ -1,0 +1,23 @@
+-- Protected settings fixture. Requires a registered #231 payroll setup
+-- with pg_temp.statement_roles(), current source and master selections.
+-- Does not create terms, statements, approvals, release events or amounts.
+insert into private.attendance_v2_statement_offers(
+ mandate_id,organization_id,source_id,master_id,first_period_start,first_period_end,setup_id,actors,
+ policy_source,independent_basis,fingerprint,calculation,leave_policy,valid_until,
+ premium_basis_yen,premium_rates,premium_items,disclosure_basis,disclosure_actor,disclosure_grant)
+select pg_temp.k(170),s.organization_id,s.offer_id,m.offer_id,:'start_day'::date,:'end_day'::date,r.decision_id,
+ array(select pg_temp.k(i) from generate_series(16,20) i),gen_random_uuid(),gen_random_uuid(),
+ private.attendance_v2_month_close_hash(to_jsonb(pg_temp.k(171))),
+ case when a.premium is null then 'ordinary' else 'multirate' end,
+ case when a.premium is null then 'hold' else 'included-monthly' end,now()+interval '1 hour',
+ case when a.premium is not null then 1500 end,case when a.premium is not null then array[1875,2250,2025,375] end,
+ case when a.premium is not null then array[a.premium,null,null,null] end,gen_random_uuid(),pg_temp.k(15),:gv
+ from private.attendance_v2_payroll_source_offers s
+ join private.attendance_v2_ordinary_payroll_setup_receipts r on r.binding_version=s.binding_version
+ join private.attendance_v2_payroll_item_master_offers m on m.binding_version=s.binding_version
+ left join lateral (select (x->>'itemId')::uuid premium from jsonb_array_elements(m.items) x
+   where x->>'kind'='statutory-premium') a on true
+ where s.organization_id=pg_temp.k(1) and s.offer_id=pg_temp.k(160) and m.offer_id=pg_temp.k(164);
+select pg_temp.sign_in(12);
+select public.list_attendance_v2_statement_offers(pg_temp.k(1),true) as visible,
+ public.list_attendance_v2_statement_offers(pg_temp.k(1),false)#>>'{0,accepted}' as already_selected;
