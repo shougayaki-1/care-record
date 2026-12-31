@@ -139,12 +139,15 @@ insert into private.attendance_v2_holiday_calendar_days
  from private.attendance_v2_holiday_calendar_proposals p cross join lateral jsonb_array_elements(p.days) e where proposal_id=pg_temp.k(340);
 
 -- Work including both boundary weeks. The hourly test has no overtime,
--- additional allowance or deduction. Confirm the separate external-work
+-- additional allowance or deduction. X10 has five 10-hour days, spread
+-- across weeks so only the daily excess applies. Confirm the external-work
 -- declarations with the dedicated protected grant.
 create function pg_temp.workday(d date) returns text language plpgsql as $$
 declare
  p jsonb; start_at bigint:=extract(epoch from (d+time '09:00') at time zone 'Asia/Tokyo')::bigint;
- finish_at bigint:=start_at+3600; oid uuid:=pg_temp.k(1); sub jsonb; verify jsonb;
+ finish_at bigint:=start_at+case when extract(day from d) in (1,4,7,10,13) and exists(
+  select from private.attendance_v2_statement_terms where organization_id=pg_temp.k(1) and calculation='multirate'
+   and d>=first_period_start and d<first_period_end) then 36000 else 3600 end; oid uuid:=pg_temp.k(1); sub jsonb; verify jsonb;
 begin
  perform pg_temp.sign_in(15);
  p:=public.read_attendance_v2_manual_initial_day(oid,d);
