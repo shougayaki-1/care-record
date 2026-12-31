@@ -292,7 +292,7 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(screen.getByText('差戻し・要対応 3件')).toBeTruthy();
     expect(screen.getByText('承認済み 1件')).toBeTruthy();
     expect(screen.getByText('不承認 1件')).toBeTruthy();
-    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '休暇の申請・残数' }).getAttribute('href')).toBe('/app/attendance-v2/me/leave');
     expect(screen.getByText(/対応期限は申請手続きの期限であり/)).toBeTruthy();
     expect(screen.getByText('勤怠への反映待ち')).toBeTruthy();
     expect(screen.queryByText(/勤怠訂正|経費|勤務予定・変更|表示中の勤怠に反映済み/)).toBeNull();
@@ -334,7 +334,7 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(rows()[0].textContent).toContain('不承認');
     select('すべて 6件');
     expect(rows()).toHaveLength(6);
-    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '休暇の申請・残数' }).getAttribute('href')).toBe('/app/attendance-v2/me/leave');
     expect(fakes.rpc).toHaveBeenCalledTimes(3);
   });
 
@@ -392,7 +392,7 @@ describe('own leave view through the existing native month read boundary (#299)'
     expect(screen.getByText('承認済み 0件')).toBeTruthy();
     const refresh = screen.getByRole('button', { name: 'この月を再読み込み' }).closest('form')!;
     expect(Object.fromEntries(new FormData(refresh))).toEqual({ month: '2028-02', view: 'leave' });
-    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '休暇の申請・残数' }).getAttribute('href')).toBe('/app/attendance-v2/me/leave');
   });
 
   it('does not display zero or deadlines when the native snapshot is unavailable', async () => {
@@ -436,7 +436,7 @@ describe('own leave view through the existing native month read boundary (#299)'
     fireEvent.click(screen.getByRole('button', { name: '承認済みのうち勤怠反映待ち 1件' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByText('確認待ち 1件')).toBeNull();
-    expect(screen.getByText('未確認（台帳未接続）')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '休暇の申請・残数' }).getAttribute('href')).toBe('/app/attendance-v2/me/leave');
     expect(fakes.rpc).toHaveBeenCalledTimes(6);
   });
 

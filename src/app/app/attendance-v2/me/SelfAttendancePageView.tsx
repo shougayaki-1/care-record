@@ -33,6 +33,7 @@ export function SelfAttendancePageView({ page, refreshSourceDate }: {
             <Typography component="span" variant="subtitle1">{label}</Typography>
             {nextMonth && <AppButton variant="text" href={`${pathname}?month=${nextMonth}`}>次の月</AppButton>}
             <AppButton variant="text" href={pathname}>今月</AppButton>
+            <AppButton variant="outlined" href={`${pathname}/leave`}>休暇の申請・残数</AppButton>
             <AppButton variant="text" href={`${pathname}/connector`}>外部連携の確認</AppButton>
             <SelfAttendanceFreshReadForm page="dashboard" month={page.month}
               selectedDate={page.sourceDay && page.sourceDay.state !== 'choose' ? page.sourceDay.workDate : refreshSourceDate} />

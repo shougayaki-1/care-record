@@ -39,10 +39,13 @@ export async function openTask(ticket: string, change?: { pin: string; action: u
     p_org: actor.organizationId, p_ticket: ticket, p_action: parsed.success ? parsed.data : 'read',
   });
   const result = details.safeParse(data);
-  if (error || !result.success || result.data.figures.length !== purposes[result.data.purpose].labels.length) return null;
+  if (error || !result.success) return null;
+  // The four stage-two figures remain the comparison-only contract.
+  const leaveRequest = result.data.purpose === 'leave_effect' && result.data.figures.length === 5 && result.data.figures[4] === 1;
+  if (!leaveRequest && result.data.figures.length !== purposes[result.data.purpose].labels.length) return null;
   const after = await readSelfAttendanceActiveWorkspace();
   if (!after || pinWorkspace(actor) !== pinWorkspace(after) || !isAttendanceV2RuntimePermitted()) return null;
-  return { ...result.data, pin: pinWorkspace(actor) };
+  return { ...result.data, leaveRequest, pin: pinWorkspace(actor) };
 }
 
 export const reviewInboxPath = '/app/attendance-v2/workflow';
@@ -68,7 +71,7 @@ export async function workflowLinks(position: ReviewPosition = firstReviewPage) 
   return <Stack spacing={1}>
     {page.rows.map(({ day, purpose, ticket, phase, own }) =>
       <AppButton key={ticket} variant="outlined" href={'/app/attendance-v2/workflow/' + ticket}>
-        {own ? '本人' : '担当'}　{day}　{purposes[purpose].title}　{phases[phase]}　{ticket.slice(0, 8)}
+        {own ? '本人' : '担当'}　{day}　{purpose === 'leave_effect' ? '休暇申請' : purposes[purpose].title}　{phases[phase]}　{ticket.slice(0, 8)}
       </AppButton>)}
     <ReviewPageNav path={reviewInboxPath} position={position} previous={page.previous} next={page.next} />
   </Stack>;

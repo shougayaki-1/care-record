@@ -3093,6 +3093,20 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_v2_own_leave: {
+        Args: {
+          p_day: string
+          p_from?: number
+          p_grant: number
+          p_lot?: string
+          p_mode: number
+          p_org: string
+          p_request?: string
+          p_unit?: string
+          p_until?: number
+        }
+        Returns: Json
+      }
       attendance_v2_privilege_bootstrap_inbox: {
         Args: { p_org_id: string }
         Returns: Json
@@ -4419,6 +4433,10 @@ export type Database = {
       }
       read_attendance_v2_identity_impact: {
         Args: { p_case_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      read_attendance_v2_leave_application: {
+        Args: { p_org: string; p_ticket: string }
         Returns: Json
       }
       read_attendance_v2_manual_grant_decision: {

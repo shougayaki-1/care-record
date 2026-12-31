@@ -1,4 +1,5 @@
 import 'server-only';
+import { AppButton } from '@/components/ui';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Stack, Typography } from '@/components/ui/mui';
 import type { SelfAttendancePageResult } from './readSelfAttendancePage';
@@ -43,9 +44,9 @@ export function OwnLeavePageView({ month, view }: { month: SelfAttendanceMonth; 
           <OwnLeaveNavigation month={month} />
           <SectionCard component="section" aria-labelledby="own-leave-balance">
             <Typography component="h2" variant="h6" id="own-leave-balance">休暇の残数・取得期限</Typography>
-            <Typography>未確認（台帳未接続）</Typography>
+            <AppButton variant="outlined" href="/app/attendance-v2/me/leave">休暇の申請・残数</AppButton>
             <Typography variant="body2" color="text.secondary">
-              付与量・繰越・消化・失効日・取得義務はこの読取元では確認できません。申請の承認は残数の消化や給与への反映を証明するものではありません。
+              最新の残数や失効日、申請の結果は休暇台帳で確認できます。下の月別一覧は取得時点の記録です。
             </Typography>
           </SectionCard>
           <SectionCard component="section" aria-labelledby="own-leave-applications">

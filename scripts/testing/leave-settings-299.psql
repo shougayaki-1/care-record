@@ -1,0 +1,103 @@
+-- Disposable only. Initial permissions, rules, holiday calendar, employment,
+-- leave opening balance and published shifts. No leave application, approval,
+-- workflow ticket, balance movement or calculation result is inserted.
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,employment_contract_id,
+ state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+ values('payroll',pg_temp.k(95),pg_temp.k(5),pg_temp.k(55),pg_temp.k(75),'approved',pg_temp.today()-100,
+  pg_temp.today()+30,now()-interval '99 days',now()-interval '98 days',pg_temp.k(11),pg_temp.k(183))
+ returning version as payroll \gset
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,staff_id,
+  assignment_version,employment_version,scope_basis_id,valid_from,valid_until,active)
+ values(pg_temp.k(111),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),'worker',pg_temp.k(55),
+   (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(85)),
+   (select version from private.attendance_v2_identity_revisions where kind='employment' and entity_id=pg_temp.k(75)),
+   pg_temp.k(185),pg_temp.today()-90,pg_temp.today()+20,true)
+ returning version as wb,assignment_version as av,employment_version as ev \gset
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,
+ scope_basis_id,valid_from,valid_until,active)
+ values(pg_temp.k(251),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),'office-settings',pg_temp.k(261),
+ pg_temp.today()-90,pg_temp.today()+20,true) returning version as ob \gset
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+ select pg_temp.k(i+300)::text,pg_temp.k(400+i)::text,pg_temp.k(i),now(),now()+interval '1 hour' from generate_series(11,15) i;
+select pg_temp.issue(120,11,12,null,null) as responsible \gset
+select pg_temp.issue(121,12,13,'attendance-view-detail',:responsible) as detail \gset
+select pg_temp.issue(124,12,13,'attendance-approve',:responsible) as review \gset
+select pg_temp.issue(125,12,13,'attendance-schedule-propose',:responsible) as propose \gset
+select pg_temp.issue(126,12,14,'attendance-schedule-confirm',:responsible) as confirm \gset
+select pg_temp.issue(127,12,13,'attendance-holiday-calendar-propose',:responsible) as propose_cal \gset
+select pg_temp.issue(128,12,14,'attendance-holiday-calendar-confirm',:responsible) as confirm_cal \gset
+select state_version as mv from private.attendance_v2_office_controls where organization_id=pg_temp.k(1) \gset
+select grant_version as gv from private.attendance_v2_self_read_grants where organization_id=pg_temp.k(1) \gset
+insert into private.attendance_v2_worker_binding_cases(case_id,organization_id,employer_id,office_id,mode_version,issuer_version,
+ issuer_actor_id,issuer_person_id,reviewer_actor_id,reviewer_pin,worker_id,worker_person_id,worker_actor_id,worker_account_pin,
+ assignment_version,employment_version,employment_contract_id,action,binding_id,valid_from,valid_until,source_basis_id,
+ fingerprint,reason,recorded_at,expires_at)
+select pg_temp.k(211),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),:mv,:responsible,pg_temp.k(12),pg_temp.k(22),pg_temp.k(13),
+ jsonb_build_object('identity',private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(53),pg_temp.k(13))),
+ pg_temp.k(55),pg_temp.k(25),pg_temp.k(15),
+ private.resolve_attendance_v2_identity_person(pg_temp.k(5),pg_temp.k(55),pg_temp.k(15))-'authorizationDate',
+ :av,:ev,pg_temp.k(75),'issue',pg_temp.k(111),pg_temp.today()-90,pg_temp.today()+20,pg_temp.k(185),
+ private.attendance_v2_schedule_digest(to_jsonb(pg_temp.k(185))),'合成の勤務範囲',now()-interval '3 minutes',now()+interval '5 minutes';
+insert into private.attendance_v2_worker_binding_case_confirmations values(pg_temp.k(211),pg_temp.k(13),now()-interval '2 minutes');
+insert into private.attendance_v2_worker_binding_case_applications values(pg_temp.k(211),:wb,pg_temp.k(12),now()-interval '1 minute');
+with items as (
+ select jsonb_agg(jsonb_build_object('key',key,'axis','employer-staff','employerId',pg_temp.k(5),'workerId',pg_temp.k(55),
+  'candidates',jsonb_build_array(jsonb_build_object('layer','staff','sourceId',gen_random_uuid(),'revisionId',gen_random_uuid(),
+  'from',pg_temp.today(),'until',pg_temp.today()+7,'kind','set','value',value,'rank',null,'basisId',gen_random_uuid(),'special44EvidenceId',null)))) value
+ from jsonb_each('{"regime":"ordinary","weekStartsOn":1,"dailyLimitSeconds":28800,"weeklyLimitSeconds":144000,
+  "special44Applicable":false,"nightWindow":{"startSecond":79200,"endSecond":18000},"monthlyOvertimePeriod":{"startDay":1},
+  "crossWeekAllocation":"unresolved","payrollBoundaryAllocation":"unresolved"}'))
+insert into private.attendance_v2_ordinary_rule_offers(offer_id,organization_id,employer_id,office_id,worker_id,assignment_version,
+ employment_version,employment_contract_id,binding_version,mode_version,proposer_grant,confirmer_grant,proposer_actor,
+ proposer_person,confirmer_actor,confirmer_person,source_basis_id,document_ref,fingerprint,evidence_checked_at,recorded_at,
+ expires_at,effective_from,effective_until,items,resolved)
+select pg_temp.k(212),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),:av,:ev,pg_temp.k(75),:wb,:mv,
+ :propose,:confirm,pg_temp.k(13),pg_temp.k(23),pg_temp.k(14),pg_temp.k(24),pg_temp.k(213),pg_temp.k(214),
+ private.attendance_v2_schedule_digest(value),now(),now(),now()+interval '5 minutes',pg_temp.today(),pg_temp.today()+7,
+ value,private.resolve_attendance_v2_ordinary_rule_items(value,pg_temp.k(5),pg_temp.k(55),pg_temp.today(),pg_temp.today()+7)
+ from items;
+insert into private.attendance_v2_ordinary_rule_evidence_keys values
+ (pg_temp.k(213),pg_temp.k(212),'basis'),(pg_temp.k(214),pg_temp.k(212),'document');
+insert into private.attendance_v2_ordinary_rule_proposals values(pg_temp.k(212),pg_temp.k(13),pg_temp.k(23),now());
+insert into private.attendance_v2_ordinary_rule_revisions(offer_id,confirmed_by,confirmed_person,confirmed_at)
+ values(pg_temp.k(212),pg_temp.k(14),pg_temp.k(24),now());
+insert into public.clients(id,organization_id,name) values(pg_temp.k(301),pg_temp.k(1),'合成の予定');
+insert into public.shifts(id,organization_id,client_id,start_at,end_at,status)
+ select pg_temp.k(310+i),pg_temp.k(1),pg_temp.k(301),(pg_temp.today()+i+time '09:00') at time zone 'Asia/Tokyo',
+ (pg_temp.today()+i+time '17:00') at time zone 'Asia/Tokyo','published' from generate_series(0,2) i;
+insert into public.shift_staffs(shift_id,staff_id) select pg_temp.k(310+i),pg_temp.k(35) from generate_series(0,2) i;
+insert into public.shift_segments(id,shift_id,start_at,end_at,sort_order)
+ select pg_temp.k(320+i),s.id,s.start_at,s.end_at,0 from generate_series(0,2) i join public.shifts s on s.id=pg_temp.k(310+i);
+insert into public.shift_segment_staffs(segment_id,staff_id) select pg_temp.k(320+i),pg_temp.k(35) from generate_series(0,2) i;
+insert into private.attendance_v2_schedule_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,worker_person_id,
+ work_date,binding_version,office_binding_version,mode_version,proposer_grant_version,proposer_actor_id,proposer_person_id,
+ source_snapshot,source_pin,proposed_at,expires_at)
+select pg_temp.k(330+i),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),pg_temp.k(25),pg_temp.today()+i,
+ :wb,:ob,:mv,:propose,pg_temp.k(13),pg_temp.k(23),src,private.attendance_v2_schedule_digest(src),now(),now()+interval '5 minutes'
+ from generate_series(0,2) i cross join lateral
+ private.attendance_v2_schedule_source_canonical(pg_temp.k(1),pg_temp.k(35),pg_temp.today()+i,false) src;
+insert into private.attendance_v2_schedule_versions(proposal_id,reviewer_grant_version,reviewer_actor_id,reviewer_person_id,confirmed_at)
+ select pg_temp.k(330+i),:confirm,pg_temp.k(14),pg_temp.k(24),now() from generate_series(0,2) i;
+insert into private.attendance_v2_holiday_calendar_proposals(proposal_id,organization_id,employer_id,office_id,worker_id,
+ worker_person_id,employment_version,assignment_version,binding_version,mode_version,period_from,period_until,
+ proposer_grant_version,proposer_actor_id,proposer_person_id,previous_heads,rule_snapshot,days,adjustments,reason,registered_at,expires_at)
+select pg_temp.k(340),pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),pg_temp.k(25),:ev,:av,:wb,:mv,
+ pg_temp.today(),pg_temp.today()+3,:propose_cal,pg_temp.k(13),pg_temp.k(23),'[]',
+ private.resolve_attendance_v2_ordinary_rule_version(pg_temp.k(1),pg_temp.k(5),pg_temp.k(6),pg_temp.k(55),:av,:ev,
+ pg_temp.today(),pg_temp.today()+3,:mv),
+ jsonb_agg(jsonb_build_object('day',pg_temp.today()+i,'basis','rule_designation','evidenceRef','合成の勤務日',
+ 'statutoryHoliday',false,'scheduledHoliday',false,'publicHoliday',false,'officeHoliday',false,'specialPremiumDay',false)
+ order by i),'[]','合成勤務日',now(),now()+interval '5 minutes' from generate_series(0,2) i;
+insert into private.attendance_v2_holiday_calendar_versions(proposal_id,confirmer_grant_version,confirmer_actor_id,confirmer_person_id,confirmed_at)
+ values(pg_temp.k(340),:confirm_cal,pg_temp.k(14),pg_temp.k(24),now()) returning version as hv \gset
+insert into private.attendance_v2_holiday_calendar_days
+ select pg_temp.k(5),pg_temp.k(55),(e->>'day')::date,:hv,e
+ from private.attendance_v2_holiday_calendar_proposals p cross join lateral jsonb_array_elements(p.days) e where proposal_id=pg_temp.k(340);
+insert into private.attendance_v2_leave_entitlements(entitlement_id,organization_id,employer_id,worker_id,actor_id,binding_version,
+ payroll_version,policy_version,type_id,kind,label,hire_date,attendance_basis,grant_basis,request_mandate,approved_by,
+ approved_at,valid_from,expires,day_minutes,granted_minutes,carried_minutes,carry_basis,consumed_minutes,full_day,
+ half_boundary,hourly_available,paid,required_half_days,credited_half_days,due,obligation_basis)
+values(pg_temp.k(350),pg_temp.k(1),pg_temp.k(5),pg_temp.k(55),pg_temp.k(15),:wb,:payroll,gen_random_uuid(),gen_random_uuid(),
+ 'statutory','年次有給休暇',pg_temp.today()-400,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),pg_temp.k(12),
+ now(),pg_temp.today()-20,pg_temp.today()+7,480,1920,960,gen_random_uuid(),480,true,780,240,true,10,4,pg_temp.today()+6,gen_random_uuid());
+select pg_temp.today();
