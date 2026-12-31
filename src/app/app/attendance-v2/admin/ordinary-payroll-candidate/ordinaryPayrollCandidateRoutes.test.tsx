@@ -17,6 +17,10 @@ vi.mock('@/features/attendance-v2/multirate/multirateWeb',()=>({
   multirateDeadlineLive:(deadline:number)=>deadline>Date.now(),
 }));
 vi.mock('./externalPayrollVerificationPorts',()=>({externalPayrollVerification:external}));
+const statement = vi.hoisted(() => ({ enabled: false, read: vi.fn(), entry: vi.fn() }));
+vi.mock('./statementPorts', () => ({ statementsEnabled: () => statement.enabled,
+  statements: { read: statement.read }, statementEntry: statement.entry,
+}));
 vi.mock('./payrollVerificationPorts',()=>({
   payrollSourceVerificationEnabled:()=>verification.enabled,payrollSourceVerification:{read:verification.read},
 }));
@@ -40,6 +44,31 @@ describe('ordinary payroll candidate read-only entry points (synthetic SSR)',()=
     verification.enabled=false;verification.read.mockReset();external.read.mockReset();external.read.mockResolvedValue(null);
     external.readAssignment.mockReset();
     multirate.enabled=false;multirate.probe.mockReset();multirate.probe.mockResolvedValue(null);
+    statement.enabled=false;statement.read.mockReset();statement.entry.mockReset();
+  });
+  it('shows the same authorized case in the explicit period view and returns from its detail to the selected view', async () => {
+    statement.enabled = true;
+    f.list.mockImplementation(async (_, check) => {
+      await check({ caseIds: [caseId], workspace: receipt().workspace, deadline: Date.now() + 60000 });
+      return { cases: [card], previousCaseId: null, nextCaseId: null };
+    });
+    f.read.mockResolvedValue({ ...receipt(), caseId });
+    statement.read.mockResolvedValue({
+      binding: { caseId, workspace: receipt().workspace, deadline: Date.now() + 60000 },
+      detail: { start: '2026-12-16', end: '2027-01-16' },
+      action: { stage: 'review', progress: 'pending' },
+    });
+    const html = render(await ListPage({ searchParams: Promise.resolve({ periods: '1' }) }));
+    expect(html).toContain('給与期間：2026-12-16 から 2027-01-16 の前日まで');
+    expect(html).toContain(href + '/statement?periods=1');
+    expect(html).toContain(href + '?periods=1');
+    expect(html).toContain('確認する箇所：給与項目マスター');
+    statement.entry.mockResolvedValue({ workspace: receipt().workspace });
+    const detail = render(await CasePage({ params: Promise.resolve({ caseId }), searchParams: Promise.resolve({ periods: '1' }) }));
+    expect(detail).toContain(path + '?periods=1#candidate-');
+    expect(detail).toContain(href + '/statement?periods=1');
+    await expect(ListPage({ searchParams: Promise.resolve({ periods: '1', verification: 'internal' }) })).rejects.toThrow('notFound');
+    await expect(ListPage({ searchParams: Promise.resolve({ periods: '2' }) })).rejects.toThrow('notFound');
   });
   it('stops before parameters or read when the switch is OFF',async()=>{
     f.enabled=false;

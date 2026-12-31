@@ -17,7 +17,7 @@ type Card=Readonly<{caseId:string;workerLabel:string;periodStart:string;periodEn
 type Candidate=Exclude<OrdinaryPayrollCandidateView,{status:'held'}>;
 type Held=Extract<OrdinaryPayrollCandidateView,{status:'held'}>;
 type ExactYen=Candidate['base'];
-const heldReasons={
+export const heldReasons={
  source:'対象の給与契約について、正式な算定元や現在の版を確認できません。',
  master:'対象期間に適用する確認済み支給項目マスターが確定していません。',
  value:'現在の単価や金額の確認済み根拠を取得できません。',
@@ -57,7 +57,7 @@ function TextPair({label,value}:Readonly<{label:string;value:string}>){
  return <><Typography component="dt" color="text.secondary" variant="body2">{label}</Typography><Typography component="dd" sx={{m:0,overflowWrap:'anywhere'}}>{value}</Typography></>;
 }
 function Period({from,until}:Readonly<{from:string;until:string}>){
- return <Typography variant="body2">対象期間（日本時間）：{from} から {until} の前日まで</Typography>;
+ return <Typography variant="body2">勤怠算定の対象期間（日本時間）：{from} から {until} の前日まで</Typography>;
 }
 function Pair({label,amount}:Readonly<{label:string;amount:ExactYen}>){
  return <><Typography component="dt" color="text.secondary" variant="body2">{label}</Typography><Typography component="dd" sx={{m:0,overflowWrap:'anywhere'}}><Money amount={amount}/></Typography></>;
@@ -71,6 +71,7 @@ export function OrdinaryPayrollCandidateList({cases,previousCaseId,nextCaseId,ve
   <PageHeader title="通常勤務の支給額候補" description="現在の専用閲覧権限で確認できる給与契約の支給額候補を開きます。"/>
   <Stack spacing={2}>
    <Alert severity="info">給与の確定・出力・支払を行う画面ではありません。外部算定元を選択した契約は、内部候補の比較として区別します。</Alert>
+   <AppButton href={ORDINARY_PAYROLL_CANDIDATE_PATH+'?periods=1'} variant="outlined">給与期間と保留状況を確認</AppButton>
    {verificationLinks}
    {!cases.length?<Alert severity="info">表示できる対象はありません。未算定を0円とはみなしません。</Alert>:cases.map(c=>
     <PageSection component="section" key={c.caseId} tabIndex={-1} id={'candidate-'+payrollCaseReference(c.caseId)}><Stack spacing={1}>

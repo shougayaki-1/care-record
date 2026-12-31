@@ -43,6 +43,16 @@ function setup(stage: StatementCard['stage'] = 'prepare') {
 }
 
 describe('approved salary statement', () => {
+  it('does not combine an authorized statement with a directory from a different observed session', async () => {
+    const { api, handler } = setup('review');
+    const changed = { ...actor, sessionId: randomUUID() };
+    api.workspace.mockResolvedValueOnce(actor).mockResolvedValueOnce(changed);
+    const { pinWorkspace } = await import('@/app/app/attendance-v2/admin/identity/additional/additionalIdentityWeb');
+    const guard = vi.fn((observed: string | null) => observed === pinWorkspace(actor));
+    expect(await handler.read(caseId, guard)).toBeNull();
+    expect(guard).toHaveBeenCalledWith(pinWorkspace(changed));
+    expect(api.apply).not.toHaveBeenCalled();
+  });
   it('checks the X10 line amounts and keeps expenses outside the total', () => {
     expect(statementDetail.parse(detail).gross).toBe(306150);
     const lines = detail.lines.map(x => x.label === '通勤' ? {...x,kind:'expense'} : x);

@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import { readOrdinaryPayrollCandidatePage, ordinaryPayrollCandidateEnabled } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
+import { readOrdinaryPayrollCandidatePage, readOrdinaryPayrollCandidateReceipt, ordinaryPayrollCandidateEnabled } from '@/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidateWeb';
+import { pinWorkspace } from '../identity/additional/additionalIdentityWeb';
+import { readPayrollPeriodDirectory } from '@/features/attendance-v2/ordinary-payroll-candidate/payrollPeriodDirectory';
+import { PayrollPeriodDirectoryScreen } from './PayrollPeriodDirectoryScreen';
+import { statements, statementsEnabled } from './statementPorts';
 import { directorySearch } from './candidateNavigation';
 import { payrollDirectoryQuery, readVerificationInbox, type DirectorySearch } from '@/features/attendance-v2/ordinary-payroll-candidate/payrollVerificationInbox';
 import { OrdinaryPayrollCandidateList, ORDINARY_PAYROLL_CANDIDATE_PATH, payrollCaseReference } from './OrdinaryPayrollCandidateScreen';
@@ -43,6 +47,21 @@ export default async function OrdinaryPayrollCandidatePage({searchParams}:Readon
     }
     const tasks = inbox.tasks.map(task => ({ ...task, reference: payrollCaseReference(task.caseId) }));
     return <VerificationInboxScreen inbox={{ ...inbox, tasks }} query={{ ...query.data, verification }}/>;
+  }
+  if (query.data.periods) {
+    const result = await readPayrollPeriodDirectory({
+      enabled: ordinaryPayrollCandidateEnabled,
+      statementsEnabled,
+      list: readOrdinaryPayrollCandidatePage,
+      candidate: (id, guard) => readOrdinaryPayrollCandidateReceipt(id, current => guard(current ? pinWorkspace(current) : null)),
+      statement: (id, guard) => statements.read(id, guard),
+    }, request);
+    if (!ordinaryPayrollCandidateEnabled()) notFound();
+    if (!result) {
+      if (after || before) redirect(ORDINARY_PAYROLL_CANDIDATE_PATH + '?periods=1');
+      notFound();
+    }
+    return <PayrollPeriodDirectoryScreen directory={result} query={query.data}/>;
   }
   const page=await readOrdinaryPayrollCandidatePage(request);
   if(!ordinaryPayrollCandidateEnabled())notFound();

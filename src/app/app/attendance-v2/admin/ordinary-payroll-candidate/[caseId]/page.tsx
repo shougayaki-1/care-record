@@ -28,7 +28,7 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
   if(!id.success||!ordinaryPayrollCandidateEnabled())notFound();
   const query = payrollDirectoryQuery.safeParse((await searchParams) ?? {});
   if (!query.success || query.data.unavailable || !ordinaryPayrollCandidateEnabled()) notFound();
-  const { verification } = query.data;
+  const { verification, periods } = query.data;
   if (verification && !payrollSourceVerificationEnabled()) notFound();
   const reference = payrollCaseReference(id.data);
   const verificationReturn = verification
@@ -36,7 +36,7 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
   // Use only the already-displayed reference; never re-emit an incoming
   // ordinary list cursor. The list independently loads its first visible page.
   const directoryReturn = verification ? undefined
-    : ORDINARY_PAYROLL_CANDIDATE_PATH + '#candidate-' + reference;
+    : ORDINARY_PAYROLL_CANDIDATE_PATH + directorySearch({ periods }) + '#candidate-' + reference;
   // This extra authorized probe is performed before the final ordinary read.
   const canOpen = !verification && statementsEnabled() ? await statementEntry(id.data, true) : null;
   const variable=allocationValueCandidateEnabled()?await allocationValueReader.readClaims(id.data):null;
@@ -75,7 +75,7 @@ export default async function OrdinaryPayrollCandidateCasePage({params,searchPar
   }
   if(!verified)return <OrdinaryPayrollCandidateScreen view={found.view}
     periodProgress={canOpen?.workspace===found.workspace && statementsEnabled() ? canOpen?.progress : undefined}
-    statementHref={canOpen && canOpen.workspace===found.workspace && statementsEnabled() ? ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+id.data+'/statement' : undefined} allocationValuesHref={link} multirateHref={multirateHref} reference={reference} directoryReturn={directoryReturn}/>;
+    statementHref={canOpen && canOpen.workspace===found.workspace && statementsEnabled() ? ORDINARY_PAYROLL_CANDIDATE_PATH+'/'+id.data+'/statement'+ directorySearch({ periods }) : undefined} allocationValuesHref={link} multirateHref={multirateHref} reference={reference} directoryReturn={directoryReturn}/>;
   const pin=verified.pin;
   const requestId=randomUUID();
   async function submitAction(form:FormData) {

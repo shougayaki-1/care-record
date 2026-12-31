@@ -7,6 +7,7 @@ export const ORDINARY_PAYROLL_CANDIDATE_PATH = '/app/attendance-v2/admin/ordinar
 export function directorySearch(q: DirectoryQuery) {
   const params = new URLSearchParams();
   if (q.verification) params.set('verification', q.verification);
+  if (q.periods) params.set('periods', q.periods);
   if (q.after) params.set('after', q.after);
   if (q.before) params.set('before', q.before);
   return params.size ? '?' + params.toString() : '';

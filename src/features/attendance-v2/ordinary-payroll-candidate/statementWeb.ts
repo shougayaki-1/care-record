@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { verificationWorkspace } from './payrollVerificationInbox';
+import { verificationWorkspace, type AssignmentGuard } from './payrollVerificationInbox';
 import { verificationDownload } from './payrollVerification';
 import { statementCard, statementStage, type StatementCard, type StatementResult } from './statement';
 
@@ -20,9 +20,9 @@ const unknown = { status: 'unknown' } as const;
 const recorded = z.strictObject({ status: z.literal('recorded'), stage: statementStage, published: z.boolean() });
 
 export function statementHandler(p: Ports) {
-  async function observe(caseId: string, prior?: Binding) {
+  async function observe(caseId: string, prior?: Binding, guard?: AssignmentGuard) {
     if (!p.permitted() || !z.uuid().safeParse(caseId).success || (prior && prior.deadline <= Date.now())) return null;
-    const actor = await verificationWorkspace(p);
+    const actor = await verificationWorkspace(p, guard);
     if (!actor || (prior && prior.workspace !== actor.key) || !p.permitted()) return null;
     const scope = { organizationId: actor.organizationId, caseId };
     const parsed = statementCard.safeParse(await p.read(scope));
@@ -31,15 +31,15 @@ export function statementHandler(p: Ports) {
     const deadline = Date.parse(card.deadline);
     const digest = createHash('sha256').update(JSON.stringify(card)).digest('hex');
     if ((prior && (prior.caseId !== caseId || prior.digest !== digest || prior.deadline !== deadline))
-      || (await verificationWorkspace(p))?.key !== actor.key || !p.permitted() || deadline <= Date.now()
+      || (await verificationWorkspace(p, guard))?.key !== actor.key || !p.permitted() || deadline <= Date.now()
       || (card.detail.calculation === 'multirate' && !p.multi())) return null;
     return { scope, card, binding: { caseId, digest, workspace: actor.key, deadline } };
   }
 
-  async function read(caseId: string) {
+  async function read(caseId: string, guard?: AssignmentGuard) {
     try {
-      const first = await observe(caseId);
-      const latest = first && await observe(caseId, first.binding);
+      const first = await observe(caseId, undefined, guard);
+      const latest = first && await observe(caseId, first.binding, guard);
       if (!latest || !p.permitted() || latest.binding.deadline <= Date.now()) return null;
       const { stage, progress, publish, canReauthenticateWithPassword, detail, worker, correction } = latest.card;
       return { detail, worker, binding: latest.binding, action: { stage, progress, publish, canReauthenticateWithPassword, correction } };

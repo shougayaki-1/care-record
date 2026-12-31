@@ -8,8 +8,8 @@ const anchor = z.uuid().regex(/^[0-9a-f-]+$/u);
 const verification = z.enum(['internal', 'external']);
 export const payrollDirectoryQuery = z.strictObject({
   verification: verification.optional(), after: anchor.optional(), before: anchor.optional(),
-  unavailable: z.literal('1').optional(),
-}).refine(q => !(q.before && q.after) && (!q.unavailable || !!q.verification));
+  unavailable: z.literal('1').optional(), periods: z.literal('1').optional(),
+}).refine(q => !(q.before && q.after) && (!q.unavailable || !!q.verification) && !(q.periods && q.verification));
 export type VerificationSource = z.infer<typeof verification>;
 export type DirectoryQuery = z.infer<typeof payrollDirectoryQuery>;
 export type DirectorySearch = Partial<Record<keyof DirectoryQuery, string | string[]>>;
