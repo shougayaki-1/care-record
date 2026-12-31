@@ -15,7 +15,7 @@ export default async function Page() {
     <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。閲覧期間の終了後も、開示や訂正方法の案内を依頼できます。</Typography>
-      {desks.map(({ desk, statements, correctionOpen }, index) => {
+      {desks.map(({ desk, statements, correctionOpen, readOnly }, index) => {
         async function send(form: FormData) {
           'use server';
           return submitFormerContact(pin, desk, form);
@@ -29,10 +29,12 @@ export default async function Page() {
             <Typography>控除前の確定額　{s.gross.toLocaleString('ja-JP')}円</Typography>
             <Typography>閲覧期限　{s.lastDay}（日本時間）</Typography>
           </Stack>)}
+          {readOnly ? <Typography>現在は公開済みの履歴だけを閲覧できます。新しい依頼の受付は停止中です。</Typography> : <>
           <Typography>依頼後に受付番号を表示します。申請だけで確定済みの記録や給与が変わることはありません。</Typography>
           {correctionOpen && <FormerRequest purpose="correction" send={send} />}
           <FormerRequest purpose="disclosure" send={send} />
           <FormerRequest purpose="inquiry" send={send} />
+          </>}
         </Stack></SectionCard>;
       })}
     </Stack></PageBody>

@@ -9,9 +9,10 @@ vi.mock('./admin/permissions/multi-office/inbox', () => ({ multiOfficeInbox: asy
 vi.mock('./workflow/access', () => ({ workflowLinks: async () => null }));
 
 const fake=vi.hoisted(()=>({
-  entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
+  history:vi.fn(),entry:vi.fn(),notFound:vi.fn(()=>{ throw new Error('synthetic notFound'); }),
   reviewWorkspace:vi.fn(),manualWorkspace:vi.fn(),readManualDay:vi.fn(),ordinaryInbox:vi.fn(),selfActuals:vi.fn(),monthRevision:vi.fn(),ownCorrection:vi.fn(),additional:vi.fn(),
 }));
+vi.mock('./admin/formal-mode/operationsServer',()=>({ readStoppedHistory:async()=>fake.history() }));
 const syntheticId=(n:number)=>'21400000-5000-4000-8000-'+String(n).padStart(12,'0');
 vi.mock('./admin/closing/monthRevisionEntryWeb',()=>({
   MONTH_REVISION_ENTRY_PATH:'/app/attendance-v2/admin/closing/revisions', readMonthRevisionEntry:fake.monthRevision,
@@ -54,6 +55,7 @@ describe('V2 navigation entry render',()=>{
   beforeEach(()=>{
     vi.resetAllMocks();
     fake.notFound.mockImplementation(()=>{ throw new Error('synthetic notFound'); });
+    fake.history.mockResolvedValue(null);
     fake.reviewWorkspace.mockResolvedValue(null);
     fake.manualWorkspace.mockResolvedValue(null);
     fake.ordinaryInbox.mockResolvedValue(null);
@@ -65,6 +67,14 @@ describe('V2 navigation entry render',()=>{
   });
   afterEach(()=>vi.unstubAllEnvs());
 
+  it('normally stopped members see only their prior closing receipts', async () => {
+    fake.history.mockResolvedValue({data:[{month:'2026-10-01',reopened:false}]});
+    const markup=await renderEntry();
+    expect(markup).toContain('自分の月締め履歴');
+    expect(markup).toContain('2026-10');
+    expect(fake.entry).not.toHaveBeenCalled();
+    expect(fake.additional).not.toHaveBeenCalled();
+  });
   it('returns not found without reads when OFF, and hides missing grants',async()=>{
     vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED','false');
     await expect(AttendanceV2EntryPage()).rejects.toThrow('synthetic notFound');
