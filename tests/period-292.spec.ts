@@ -41,13 +41,14 @@ for (const multirate of [false, true]) {
       readFileSync('scripts/testing/interval-acceptance-292.psql', 'utf8')].join('\n');
     expect(fixture(worker.orgName, sql, [], 360_000)).toBe('checked');
 
-    // Full-payroll runs also exercise the employee's real session, month
-    // picker and the client contract for two seals, after the later receipt.
+    // The employee reads the published period before a new receipt invalidates it.
+    const revise = () => expect(fixture(worker.orgName,
+      readFileSync('scripts/testing/interval-receipt-292.psql', 'utf8'), [], 120_000)).toBe('checked');
     if (process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_CANDIDATE_ENABLED !== 'true'
       || process.env.CARE_RECORD_ATTENDANCE_V2_PAYROLL_SOURCE_VERIFICATION_ENABLED !== 'true'
       || process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_VERIFICATION_ENABLED !== 'true'
       || process.env.CARE_RECORD_ATTENDANCE_V2_PAYROLL_VALUE_EVIDENCE_ENABLED !== 'true'
-      || (multirate && process.env.CARE_RECORD_ATTENDANCE_V2_MULTIRATE_CANDIDATE_ENABLED !== 'true')) return;
+      || (multirate && process.env.CARE_RECORD_ATTENDANCE_V2_MULTIRATE_CANDIDATE_ENABLED !== 'true')) return revise();
     const wait = { timeout: 60_000 };
     await page.goto('/app/profile', wait);
     await page.getByRole('link', { name: '勤怠・給与', exact: true }).click(wait);
@@ -64,5 +65,9 @@ for (const multirate of [false, true]) {
     await expect(page).toHaveURL(new RegExp('statements\\?month=' + month + '$'), wait);
     await expect(page.getByText(month + '-16 から', { exact: false })).toBeVisible(wait);
     await expect(gross).toBeVisible(wait);
+    revise();
+    await page.goto('/app/attendance-v2', wait);
+    await expect(page.getByRole('heading', { name: '自分の勤怠・申請', exact: true })).toBeVisible(wait);
+    await expect(page.getByRole('link', { name: '自分の給与明細' })).toHaveCount(0);
   });
 }

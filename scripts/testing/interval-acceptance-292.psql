@@ -44,34 +44,4 @@ begin
    (select grant_version from private.attendance_v2_self_read_grants where organization_id=pg_temp.k(1)),date_trunc('month',target::timestamp)::date)
    or shown is distinct from card->'detail' then raise exception 'Employee interval did not match';end if;
 end$$;
--- Finalization changes the comparison reference once. A further scan
--- of the same inputs records no work revision and no new payment.
-select set_config('request.jwt.claims','{}',true);
-do $$
-declare k uuid; r private.attendance_v2_contract_periods; saved jsonb; previous_events int; outcome text;
-begin
- select period_id into strict k from private.attendance_v2_contract_periods where mandate_id=pg_temp.k(170);
- if private.attendance_v2_run_period(k) is distinct from 'changed' then raise exception 'Missing finalized version'; end if;
- if private.attendance_v2_run_period(k) is distinct from 'current'
-    or not exists(select from private.attendance_v2_period_observations where period_id=k and revision=2 and status='current')
-    then raise exception 'Duplicate or stale payroll observation'; end if;
- select * into strict r from private.attendance_v2_contract_periods where period_id=k;
- select d.snapshot into strict saved from private.attendance_v2_statements d where d.mandate_id=r.mandate_id;
- select count(*) into previous_events from private.attendance_v2_statement_events e
-  join private.attendance_v2_statements d using(statement_id) where d.mandate_id=r.mandate_id;
- -- The first covered day belongs to the preceding calendar month.
- -- Simulate its actual-change receipt, not another payroll result.
- perform private.attendance_v2_capture_actual_change('manual-revision',gen_random_uuid()::text,
-   r.organization_id,r.employer_id,r.office_id,r.worker_id,r.period_start,r.mode_version);
- -- Read in a separate statement so the query sees the worker's insert.
- outcome:=private.attendance_v2_run_period(k);
- if outcome is distinct from 'changed' or not exists(
-    select from private.attendance_v2_period_observations where period_id=k and revision=3 and status='difference')
-    then raise exception 'First-month revision not reconciled, worker %, observation %',outcome,
-     (select status from private.attendance_v2_period_observations where period_id=k order by revision desc limit 1);end if;
- if (select d.snapshot from private.attendance_v2_statements d where d.mandate_id=r.mandate_id)
-     is distinct from saved or previous_events<>6 or previous_events<>(select count(*) from private.attendance_v2_statement_events e
-       join private.attendance_v2_statements d using(statement_id) where d.mandate_id=r.mandate_id)
-    then raise exception 'Prior finalization or output was modified';end if;
-end$$;
 select 'checked';
