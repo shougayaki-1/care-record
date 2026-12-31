@@ -3871,7 +3871,12 @@ export type Database = {
         Returns: Json
       }
       list_attendance_v2_duty_orders_page: {
-        Args: { p_after?: string; p_day: string; p_org: string; p_reverse?: boolean }
+        Args: {
+          p_after?: string
+          p_day: string
+          p_org: string
+          p_reverse?: boolean
+        }
         Returns: Json
       }
       list_attendance_v2_identity_onboarding: {
