@@ -15,7 +15,7 @@ const wait = { timeout: 60_000 };
 const x10 = process.env.CARE_RECORD_ATTENDANCE_V2_MULTIRATE_CANDIDATE_ENABLED === 'true';
 const statementSql = (part: string) => readFileSync('scripts/testing/statement-' + part + '-301.psql','utf8');
 
-function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
+function statementMonthSql() {
   // Pick the latest month with at least six subsequent days for the
   // adjoining week. Use the exact registered rate source for this contract.
   let source = payrollSettings()
@@ -30,7 +30,11 @@ function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
     source = source.slice(0, start) + statementSql('items') + source.slice(end);
     material = material.slice(0, packet) + statementSql('multirate');
   }
-  const input = [source, statementSql('policy'), statementSql('month'), material].join('\n');
+  return [source, statementSql('policy'), statementSql('month'), material].join('\n');
+}
+
+function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
+  const input = statementMonthSql();
   const value = fixture(org, input, roles.flatMap((role, i) => ['-v','statement_' + role + '=' + actors[i].orgName]), 120_000);
   expect(value).toMatch(/^[a-f0-9-]{36}\|(28|29|30|31)$/);
   const [id, days] = value!.split('|');
@@ -178,4 +182,12 @@ test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成し�
       where d.organization_id=:'office';`);
     expect(history).toBe('2|12|5|2|1');
   } finally { await Promise.all(pages.map(actor => actor.close())); }
+});
+
+test((x10 ? '複合単価' : '単一時給') + 'の連続訂正は独立確認を毎回照合し前回発行分との差額だけを返す', async ({ page }) => {
+  test.setTimeout(420_000);
+  const worker = generateUser();
+  await setupNewOrg(page, worker);
+  const result = fixture(worker.orgName, statementMonthSql() + '\n' + statementSql('chain'), [], 360_000);
+  expect(result).toBe(x10 ? 'adjustment|400' : 'adjustment|0');
 });

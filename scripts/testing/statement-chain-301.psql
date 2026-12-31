@@ -1,0 +1,100 @@
+-- Exercise two successive protected inputs with no intermediate slip.
+-- All proposals, confirmations, statement writes and reads use the RPCs.
+update auth.users set encrypted_password='fixture-marker-not-a-password'
+ where id in (pg_temp.k(16),pg_temp.k(17),pg_temp.k(18)) and coalesce(encrypted_password,'')='';
+create function pg_temp.statement_301(c uuid,expected int) returns jsonb language plpgsql as $$
+declare
+ i int; person int; step text; card jsonb; response jsonb; token text;
+begin
+ for i in 1..6 loop
+   person:=(array[16,16,17,18,19,20])[i];
+   step:=(array['prepare','review','finalize','release','issue','retrieve'])[i];
+   perform pg_temp.sign_in(person);
+   card:=public.read_attendance_v2_statement(pg_temp.k(1),c);
+   if card->>'stage' is distinct from step or (card#>>'{detail,gross}')::int is distinct from expected
+     then raise exception 'Unexpected statement at %',step;end if;
+   token:=case when card->>'reviewId' is not null then
+     pg_temp.proof_301(person,(card->>'decisionId')::uuid,(card->>'reviewId')::uuid) else '' end;
+   response:=public.apply_attendance_v2_statement(pg_temp.k(1),c,step,card->>'pin',gen_random_uuid(),token);
+   if response->>'status' is distinct from (case when step='retrieve' then 'retrieved' else 'recorded' end)
+     then raise exception 'Failed statement at %',step;end if;
+ end loop;
+ return response->'document';
+end$$;
+create function pg_temp.test_chain(c uuid) returns int language plpgsql as $$
+declare
+ t private.attendance_v2_statement_terms; s private.attendance_v2_payroll_source_offers;
+ prev private.attendance_v2_statements; old_id uuid; bridge uuid; last_id uuid; offer uuid;
+ p private.attendance_v2_payroll_ordinary_value_offers; m private.attendance_v2_multirate_offers;
+ packet jsonb; original jsonb; delta jsonb; amount int; diff int; n int; stamp timestamptz; card jsonb;
+begin
+ select * into strict t from private.attendance_v2_statement_terms where mandate_id=pg_temp.k(170);
+ select * into strict s from private.attendance_v2_payroll_source_offers where offer_id=t.source_id;
+ amount:=case when t.calculation='multirate' then 306150 else (t.first_period_end-t.first_period_start)*1500 end;
+ diff:=case when t.calculation='multirate' then 400 else 0 end;
+ original:=pg_temp.statement_301(c,amount);
+ select * into strict prev from private.attendance_v2_statements where mandate_id=t.mandate_id;
+ select recorded_at into strict stamp from private.attendance_v2_statement_events
+   where statement_id=prev.statement_id and stage='finalize';
+ old_id:=(prev.snapshot#>>'{value,version}')::uuid;
+ last_id:=old_id;
+ for n in 1..2 loop
+  if t.calculation='multirate' then
+    select * into strict m from private.attendance_v2_multirate_offers where offer_id=last_id;
+    packet:=jsonb_set(jsonb_set(m.packet,'{facts,2,quantity}',to_jsonb(85+n)),
+      '{facts,2,sourceVersion}',to_jsonb(gen_random_uuid()));
+    offer:=private.admit_attendance_v2_multirate_offer(m.organization_id,c,m.binding_version,m.source_selection_id,
+      m.master_selection_id,packet,private.attendance_v2_month_close_hash(packet),gen_random_uuid(),gen_random_uuid(),
+      gen_random_uuid(),last_id,m.proposer_grant,m.confirmer_grant,clock_timestamp()+interval '10 minutes');
+  else
+    select * into strict p from private.attendance_v2_payroll_ordinary_value_offers where offer_id=last_id;
+    packet:=jsonb_set(p.packet,'{nonworkBasisId}',to_jsonb(gen_random_uuid()));
+    offer:=private.admit_attendance_v2_payroll_ordinary_value_offer(p.organization_id,p.employer_id,p.office_id,p.staff_id,
+      p.binding_version,p.payroll_version,p.contract_id,p.mode_version,p.effective_from,p.effective_until,c,p.close_result_version,
+      p.rate_version,p.rule_version,p.source_selection_id,p.master_selection_id,packet,gen_random_uuid(),
+      private.attendance_v2_month_close_hash(packet),gen_random_uuid(),gen_random_uuid(),last_id,p.proposer_grant,
+      p.confirmer_grant,clock_timestamp()+interval '10 minutes');
+  end if;
+  if offer is null or pg_temp.approve_value(16,offer) is distinct from 'proposed'
+    then raise exception 'Missing proposal %',n;end if;
+  if private.attendance_v2_statement_value_chain(t,s,prev.snapshot->'frame',old_id,offer,stamp) is not false
+    then raise exception 'Unconfirmed correction accepted';end if;
+  if pg_temp.approve_value(17,offer) is distinct from (case when t.calculation='multirate' then 'confirmed' else 'selected' end)
+    then raise exception 'Missing independent confirmation %',n;end if;
+  if n=1 then bridge:=offer;end if;
+  last_id:=offer;
+  perform pg_temp.sign_in(16);
+  card:=public.read_attendance_v2_statement(pg_temp.k(1),c);
+  if card->>'stage' is distinct from 'prepare' or card#>>'{correction,kind}' is distinct from 'adjustment'
+   then raise exception 'Missing correction %',n;end if;
+ end loop;
+ if private.attendance_v2_statement_value_chain(t,s,prev.snapshot->'frame',old_id,last_id,stamp) is not true
+   or private.attendance_v2_statement_value_chain(t,s,prev.snapshot->'frame',old_id,last_id,clock_timestamp()) is not false
+   or private.attendance_v2_statement_value_chain(t,s,jsonb_set(prev.snapshot->'frame','{caseId}',to_jsonb(gen_random_uuid())),
+       old_id,last_id,stamp) is not false
+   then raise exception 'Invalid period or chain';end if;
+ delta:=pg_temp.statement_301(c,amount+diff);
+ if (delta->>'documentKind',delta->'priorRecordId',(delta->>'workedSecondsDifference')::int,(delta->>'grossYenDifference')::int)
+   is distinct from ('ordinary-adjustment-nonpayment-v1'::text,original->'recordId',0,diff)
+   or (select count(*) from private.attendance_v2_statements where mandate_id=t.mandate_id)<>2
+   or not exists(select from private.attendance_v2_statements d where d.statement_id=prev.statement_id and d.snapshot=prev.snapshot)
+   or (select count(*) from private.attendance_v2_statements d join private.attendance_v2_statement_events e using(statement_id)
+     where d.mandate_id=t.mandate_id and e.stage='issue')<>2
+ then raise exception 'Adjustment mismatch';end if;
+ perform pg_temp.sign_in(15);
+ if (public.read_attendance_v2_own_statement(s.organization_id,s.mode_version,t.disclosure_grant,
+       t.first_period_start)->>'gross')::int is distinct from amount+diff
+   then raise exception 'Missing corrected statement';end if;
+ -- A withdrawn intermediate must break the chain even though the
+ -- employee's latest value and original issued amount both still exist.
+ if (case when t.calculation='multirate' then
+      private.withdraw_attendance_v2_multirate_offer(s.organization_id,bridge,gen_random_uuid())
+    else private.withdraw_attendance_v2_payroll_ordinary_value_offer(s.organization_id,bridge,gen_random_uuid()) end) is not true
+   then raise exception 'Did not withdraw intermediate';end if;
+ if private.attendance_v2_statement_value_chain(t,s,prev.snapshot->'frame',old_id,last_id,stamp) is not false
+    or public.read_attendance_v2_own_statement(s.organization_id,s.mode_version,t.disclosure_grant,t.first_period_start) is not null
+    or not exists(select from private.attendance_v2_statements d where d.statement_id=prev.statement_id and d.snapshot=prev.snapshot)
+   then raise exception 'Withdrawal ignored or changed original';end if;
+ return diff;
+end$$;
+select 'adjustment',pg_temp.test_chain(:'ticket');
