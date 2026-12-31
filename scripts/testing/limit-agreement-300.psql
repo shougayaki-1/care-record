@@ -1,0 +1,6 @@
+insert into private.attendance_v2_work_agreements(agreement_id,organization_id,employer_id,worker_id,binding_version,
+ mode_version,evidence,approved_by,approved_at,active,period_from,period_until,target_seconds,overtime_cap,
+ general_limits,opening_basis,week_regular,hold_excess)
+values(pg_temp.k(402),pg_temp.k(1),pg_temp.k(5),pg_temp.k(55),:wb,:mv,gen_random_uuid(),pg_temp.k(12),clock_timestamp(),
+ true,pg_temp.today()-1,pg_temp.today()+1,36000,0,true,gen_random_uuid(),0,true);
+select pg_temp.today()-1;

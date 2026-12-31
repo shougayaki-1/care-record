@@ -11,7 +11,7 @@ const formatDate = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeS
 const outcomeCopy: Readonly<Record<Exclude<ScheduleOutcome, 'idle'>, string>> = {
   proposed: '勤務予定の提案を記録しました。別の担当者が独立確定するまで、確定版にはなりません。',
   confirmed: 'この勤務予定を確定しました。実働・勤怠承認・給与は変更していません。',
-  unavailable: 'この操作は保留です。最新の予定と担当範囲を確認してください。',
+  unavailable: 'この操作は保留です。最新の予定と担当範囲、協定上限を超える見込みがないかを確認してください。',
   unknown: '結果を確認できません。再送せず、同じ勤務日の予定と確定版を読み直してください。',
 };
 

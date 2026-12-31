@@ -1,0 +1,17 @@
+-- Test input only. Normal attendance submission/review, never a forecast,
+-- warning, comparison release or mock review decision.
+select pg_temp.issue(212,12,15,'attendance-submit-own-initial',:responsible) as first_submit \gset
+create temp table offices as select 1 j,pg_temp.k(1) org,:mv mode_pin,:ob ob,pg_temp.k(6) office,:wb wb,
+ :first_submit grant_pin,:responsible issuer,pg_temp.today()-2 as day;
+insert into private.attendance_v2_ordinary_approval_cases(case_id,organization_id,employer_id,office_id,mode_version,
+ issuer_version,issuer_actor_id,reviewer_actor_id,reviewer_pin,operation,action,binding_version,worker_id,worker_person_id,
+ target_actor_id,target_staff_id,target_pin,target_assignment_version,office_label,worker_label,target_label,
+ scope_from,scope_until,valid_from,valid_until,evidence_id,fingerprint,reason,recorded_at,expires_at)
+select v.decision_id,v.organization_id,v.employer_id,pg_temp.k(6),v.mode_version,:responsible,pg_temp.k(12),
+ pg_temp.k(14),'{}',v.operation,'issue',v.binding_version,pg_temp.k(55),pg_temp.k(25),v.holder_actor_id,v.holder_staff_id,
+ '{}',(select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(83)),
+ 'Synthetic','Employee','Reviewer',v.scope_from,v.scope_until,v.valid_from,v.valid_until,gen_random_uuid(),repeat('b',64),
+ 'Synthetic',now()-interval '2 minutes',now()+interval '10 minutes'
+ from private.attendance_v2_privilege_events v where v.version in (:detail,:review);
+insert into private.attendance_v2_ordinary_approval_confirmations
+ select decision_id,pg_temp.k(14),now()-interval '1 minute' from private.attendance_v2_privilege_events where version in (:detail,:review);
