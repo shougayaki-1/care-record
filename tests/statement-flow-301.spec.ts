@@ -12,23 +12,35 @@ test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ORDINARY_PAYROLL_SETUP_ENABLED !
 
 const roles = ['reviewer', 'finalizer', 'publisher', 'issuer', 'reader'];
 const wait = { timeout: 60_000 };
+const x10 = process.env.CARE_RECORD_ATTENDANCE_V2_MULTIRATE_CANDIDATE_ENABLED === 'true';
+const statementSql = (part: string) => readFileSync('scripts/testing/statement-' + part + '-301.psql','utf8');
 
 function closeMonth(org: string, actors: ReturnType<typeof generateUser>[]) {
   // Pick the latest month with at least six subsequent days for the
   // adjoining week. Use the exact registered rate source for this contract.
-  const source = payrollSettings()
+  let source = payrollSettings()
     .replaceAll("(pg_temp.today()-interval '1 month')", "(date_trunc('month',(pg_temp.today()-6)::timestamp)-interval '1 month')")
     .replace("'rateRuleRef',gen_random_uuid()",
       "'rateRuleRef',(select source_id from private.attendance_v2_ordinary_payroll_rates where payroll_version=:payroll)");
-  const input = [source, ...['policy','month','value'].map(part =>
-    readFileSync('scripts/testing/statement-' + part + '-301.psql','utf8'))].join('\n');
+  let material = statementSql('value');
+  if (x10) {
+    const master = source.indexOf('insert into private.attendance_v2_payroll_item_master_offers');
+    const start = source.indexOf("jsonb_build_array(jsonb_build_object('itemId'", master);
+    const end = source.indexOf(",\n '{\"amountBasisId\"", start);
+    const packet = material.indexOf('with packet as (');
+    if (master < 0 || start < 0 || end < 0 || packet < 0) throw new Error('Payroll source fixture changed');
+    source = source.slice(0, start) + statementSql('items') + source.slice(end);
+    material = material.slice(0, packet) + statementSql('multirate');
+  }
+  const input = [source, statementSql('policy'), statementSql('month'), material].join('\n');
   const value = fixture(org, input, roles.flatMap((role, i) => ['-v','statement_' + role + '=' + actors[i].orgName]), 120_000);
   expect(value).toMatch(/^[a-f0-9-]{36}\|(28|29|30|31)$/);
   const [id, days] = value!.split('|');
-  return { id, seconds: Number(days) * 3600, gross: Number(days) * 1500 };
+  return x10 ? { id, seconds: (Number(days) + 5 * 9) * 3600, overtime: 36000, gross: 306150 }
+    : { id, seconds: Number(days) * 3600, overtime: 0, gross: Number(days) * 1500 };
 }
 
-test('確認済みの勤務と時給から給与明細を作成して本人公開し、確定CSVと突合する', async ({ page, browser }) => {
+test((x10 ? 'X10 複合単価' : '単一時給') + 'で給与明細を作成して本人公開し、確定CSVと突合する', async ({ page, browser }) => {
   test.setTimeout(480_000);
   const worker = generateUser();
   const actors = roles.map(() => generateUser());
@@ -40,7 +52,7 @@ test('確認済みの勤務と時給から給与明細を作成して本人公�
       pages.push(actor);
       await setupNewOrg(actor, user);
     }
-    const { id, seconds, gross } = closeMonth(worker.orgName, actors);
+    const { id, seconds, gross, overtime } = closeMonth(worker.orgName, actors);
     const expected = '控除前の総支給額 ' + gross.toLocaleString('ja-JP') + '円';
     const amount = (owner: Page) => owner.getByRole('heading', { name: expected, exact: true });
     const [review, finalize, publish, issue, retrieve] = pages;
@@ -50,6 +62,14 @@ test('確認済みの勤務と時給から給与明細を作成して本人公�
     await review.getByRole('link', { name: /候補と根拠を確認/ }).click(wait);
     await review.getByRole('link', { name: '給与明細の作成・確認と公開' }).click(wait);
     await expect(amount(review)).toBeVisible(wait);
+    if (x10) {
+      await expect(review.locator('summary').filter({hasText:/円$/})).toHaveCount(6);
+      for (const item of ['基本給 220,000円', '資格手当 10,000円', '訪問手当 17,000円', '夜勤手当 32,000円', '時間外 18,750円', '通勤手当 8,400円']) {
+        await expect(review.getByText(item, { exact: true })).toBeVisible();
+      }
+      await review.getByText('訪問手当 17,000円', { exact: true }).click();
+      await expect(review.getByText('85件 × 200円', { exact: true })).toBeVisible();
+    }
     const path = new URL(review.url()).pathname;
     expect(path).toBe(launch + '/admin/ordinary-payroll-candidate/' + id + '/statement');
     await review.getByRole('button', { name: '明細を作成' }).click();
@@ -91,7 +111,7 @@ test('確認済みの勤務と時給から給与明細を作成して本人公�
     expect(kind).toBe('ordinary-calculation-nonpayment-v2');
     expect(record).toMatch(/^[a-f0-9-]{36}$/);
     expect(seal).toMatch(/^[1-9]\d*$/);
-    expect(cells).toEqual([String(seconds), '0', String(gross)]);
+    expect(cells).toEqual([String(seconds), String(overtime), String(gross)]);
     await expect(retrieve.getByText('CSVを取得しました。確定明細ID ' + record)).toBeVisible(wait);
     const count = fixture(worker.orgName,`
       select count(distinct d.statement_id),count(e.event_id),count(distinct e.actor_id),count(e.publication)

@@ -1,0 +1,32 @@
+-- Inputs only. Six attested components, including two independently
+-- verified quantities. The signed overtime component must also reconcile
+-- exactly to approved worked time and the approved hourly premium.
+with packet as (
+ select jsonb_build_object('version','multi-rate-v1','overlapMode','manager-review','contractSchedule','[]'::jsonb,
+  'rules',(select jsonb_agg(jsonb_build_object('id',gen_random_uuid(),'version',gen_random_uuid(),'itemId',pg_temp.k(440+i),
+   'unit',u,'rateYen',rate,'layer',0,'priority',0,'conditions','{}'::jsonb,'effectiveFrom',:'start_day','effectiveUntil',:'end_day') order by i)
+   from (values(1,'month','220000'),(3,'visit','200'),(5,'shift','8000')) z(i,u,rate)),
+  'facts',(select jsonb_agg(jsonb_build_object('id',pg_temp.k(450+i),'itemId',pg_temp.k(440+i),'unit',u,
+   'kind',case when qty is null then 'supplied' else 'calculated' end,'quantity',qty,'amountYen',amount,
+   'workDate',:'start_day','conditions','{}'::jsonb,'sourceOrigin','attested-material','sourceRef',gen_random_uuid(),
+   'sourceVersion',gen_random_uuid(),'fromSecond',null,'untilSecond',null) order by i)
+   from (values(1,'month',1,null::text),(2,'fixed',null,'10000'),(3,'visit',85,null),(4,'fixed',null,'18750'),
+     (5,'shift',4,null),(6,'fixed',null,'8400')) z(i,u,qty,amount))) body)
+select private.admit_attendance_v2_multirate_offer(pg_temp.k(1),:'ticket',:pb,pg_temp.k(160),pg_temp.k(164),body,
+ private.attendance_v2_month_close_hash(body),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),null,
+ (select pin from purpose_grants where op='payroll-ordinary-value-propose'),(select pin from purpose_grants where op='payroll-ordinary-value-confirm'),
+ clock_timestamp()+interval '10 minutes') as value_case from packet \gset
+create or replace function pg_temp.approve_value(i int,p_id uuid) returns text language plpgsql as $$
+declare card jsonb; action uuid;
+begin
+ perform pg_temp.sign_in(i);
+ card:=public.read_attendance_v2_multirate_offer(pg_temp.k(1),p_id);
+ if card->>'status' is distinct from 'ready' then return 'no review '||coalesce(card->>'status','null');end if;
+ action:=(card->>'actionId')::uuid;
+ return public.confirm_attendance_v2_multirate_stage(pg_temp.k(1),p_id,action,card->>'stage',pg_temp.proof_301(i,p_id,action))->>'status';
+end $$;
+select pg_temp.approve_value(16,:'value_case');
+select pg_temp.approve_value(17,:'value_case');
+select pg_temp.sign_in(16);
+select :'ticket', :'end_day'::date-:'start_day'::date
+ where exists(select from private.attendance_v2_multirate_confirmations where offer_id=:'value_case');

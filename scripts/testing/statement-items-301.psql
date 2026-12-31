@@ -1,0 +1,6 @@
+(select jsonb_agg(jsonb_build_object('itemId',pg_temp.k(440+i),'kind',k,'basisRef',gen_random_uuid(),'label',label,
+ 'sourceRef',gen_random_uuid(),'economicKey',gen_random_uuid(),'basisTreatment',case when i=1 then 'include' else 'exclude' end,
+ 'creditRef',null,'creditTreatment','none','rateRuleRef',gen_random_uuid(),'stackingMode',case when i=1 then 'not-applicable' else 'coexist' end,
+ 'stackingGroup',null,'stackingOrder',null,'valuationUnit',u) order by i)
+ from (values(1,'base-pay','基本給','month'),(2,'allowance','資格手当','fixed'),(3,'allowance','訪問手当','visit'),
+ (4,'statutory-premium','時間外','fixed'),(5,'allowance','夜勤手当','shift'),(6,'allowance','通勤手当','fixed')) z(i,k,label,u))
