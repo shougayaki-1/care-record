@@ -34,4 +34,3 @@ export function closeMonth(org: string, actors: ReturnType<typeof generateUser>[
   return x10 ? { id, seconds: (Number(days) + 5 * 9) * 3600, overtime: 36000, gross: 306150 }
     : { id, seconds: Number(days) * 3600, overtime: 0, gross: Number(days) * 1500 };
 }
-
