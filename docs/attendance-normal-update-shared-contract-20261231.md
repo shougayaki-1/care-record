@@ -2,6 +2,9 @@
 対象：Q16–26、Q53–58。基準 main 8f1363cb。所有者が16:42 JSTに循環依存の分離を指定。
 この文書は業務の境界と受入の契約。新たな認証・決裁制度を作るものではない。
 
+## 17:07 確定D4・再レビュー補足（優先）
+[確定設計](attendance-normal-update-codex-blueprint-20261231.md)を正本とする。給与期は締日の翌日から確定可能。#292が提供するのは当該給与期と必要な既発生計算依存の不変根拠（既存締め版の日/区間、又は最小の期snapshot）。暦月全体の先行締めや期外未来日の非勤務確定を要求しない。#573は契約×実期・正式算定元・根拠版の供給、#301は消費、確定履歴参照は固定済契約/fixtureで独立。#510は通常の付与・失効・再読が基盤解除条件、#305/#286の後続UI完成を待たない。W5の統合は実原本→実期根拠→確認・確定v1、公開v1、訂正・v2確定（本人v1だけ）→明示再公開v2・差額CSVと再読。各Issueは所有者1人、WAVEの重複所有なし。
+
 ## 1. 共通で固定する事実と依存の向き
 
 既存の版管理・期間・根拠に基づくテストを活用する。 `src/lib/attendance/recalculation/contract.ts`（Subject, TimeSpan, PeriodNode, ChangeImpact, DependencyEvidence, ResultVersion, readiness/impact）、`versionedReceipt.ts`、既存承認済み実働・時間外計算・月締めartifact/close_heads・給与契約/明細の版を優先使用。既存の契約で足りる箇所に別の証明・承認を作らない。
