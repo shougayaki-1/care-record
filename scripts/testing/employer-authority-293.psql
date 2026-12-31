@@ -1,0 +1,30 @@
+select pg_temp.sign_in(13);
+select set_config('test.employer_case',:'ticket',true);
+select set_config('test.employer_overlap',:'overlap',true);
+-- The local subtotal can be closed with the employer's mandate and
+-- multiple approved sources. That is not a grant to browse other offices.
+do $$
+declare
+ c uuid:=current_setting('test.employer_case')::uuid; day_key date; d jsonb; row_value jsonb;
+ n int; is_overlap boolean:=current_setting('test.employer_overlap')::boolean;
+begin
+ d:=public.read_attendance_v2_month_close_case(pg_temp.k(1),c);
+ day_key:=(d->>'periodEndExclusive')::date-1;
+ n:=(day_key-(d->>'periodStart')::date+5)*3600;
+ if d->>'status' is distinct from 'ready' or (d->>'confirmedWorkedSeconds')::int is distinct from n
+  or public.read_attendance_v2_multi_office_totals(pg_temp.k(1),c) is not null
+  or d::text like '%'||pg_temp.k(2)::text||'%'
+  or exists(select from jsonb_array_elements(d->'days') e where e ?| array['mandate','employerPin','employerVersion','sourcePin'])
+ then raise exception 'Invalid local projection';end if;
+ if not is_overlap then
+   if public.request_attendance_v2_multi_office(pg_temp.k(1),c,day_key) is not true then raise exception 'Missing request';end if;
+   perform pg_temp.sign_in(12);
+   select public.review_attendance_v2_multi_office(pg_temp.k(1),task_id,'read','')||jsonb_build_object('id',task_id)
+   into strict row_value from private.attendance_v2_multi_office_tasks where case_id=c;
+   if public.review_attendance_v2_multi_office(pg_temp.k(1),(row_value->>'id')::uuid,'allow',row_value->>'version')->>'state'
+     is distinct from 'allowed' then raise exception 'Missing permission';end if;
+   perform pg_temp.sign_in(13);
+   if public.read_attendance_v2_multi_office_totals(pg_temp.k(1),c) is distinct from
+     jsonb_build_array(jsonb_build_object('day',day_key,'workedSeconds',32400)) then raise exception 'Invalid disclosure';end if;
+ end if;
+end$$;
