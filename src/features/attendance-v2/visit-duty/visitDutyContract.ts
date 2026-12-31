@@ -55,7 +55,13 @@ export const adminVisitDutyPage=adminVisitDutyReply.safeExtend({
  d.tasks.every(r=>r.current.status==='pending'||r.current.status==='stale'));
 export const visitDutyNavigation=z.strictObject({status:z.literal('ready'),ownDate:visitDutyDate.nullable(),adminDate:visitDutyDate.nullable()});
 
-export const visitDutySubmitCommand=z.strictObject({requestId:visitDutyId,...declarationShape})
+export const extensionReason=z.enum(['extension','error','other']);
+const extension=z.strictObject({startSecond:second,originalEnd:second,endSecond:second.max(86399),reason:extensionReason})
+ .refine(x=>x.startSecond<x.originalEnd&&x.originalEnd<x.endSecond);
+export const visitDutySubmitCommand=z.strictObject({requestId:visitDutyId,...declarationShape,
+ extensions:z.array(extension).min(1).max(maxVisitDutyIntervals).optional()})
+ .refine(r=>!r.extensions||(new Set(r.extensions.map(x=>x.startSecond)).size===r.extensions.length&&
+  r.extensions.every(x=>r.intervals.some(i=>i.category==='service'&&i.startSecond===x.startSecond&&i.endSecond===x.endSecond))))
  .refine(r=>visitDutyDeclaration.safeParse({kind:r.kind,intervals:r.intervals,complete:r.complete}).success&&(!r.complete||r.kind==='no-work'||contiguousDuty(r.intervals)));
 export type VisitDutySubmitCommand=z.infer<typeof visitDutySubmitCommand>;
 export const visitDutyReviewCommand=z.discriminatedUnion('outcome',[
