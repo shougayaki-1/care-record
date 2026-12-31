@@ -1,7 +1,7 @@
 # 勤怠・給与 現行120ページの移設・廃止判断台帳
 
 基準 main a594bd2a。実ファイルの page.tsx を全数取得（/app/attendance-v2 113、外部7）。
-維持入口4、統合移設86、撤廃候補30。これは業務機能の分類であり、同数の新画面を作る指示ではない。各ルートのAction/RPC、通知・外部リンク、権限、実データ依存を照合し後継受入後に整理する。旧URLで機密情報を開示せず、利用なしの互換画面は残さない。
+維持入口4、統合移設86、撤廃候補30。これはV2配下のpage.tsx分類であり、通常職員・原本・通知等は対象外。同数の新画面や機能を作る指示ではない。既存へのリンクだけで足りる、業務のみ移設、利用がなく追加不要を区別。各ルートのAction/RPC、通知・外部リンク、権限、実データ依存を照合し後継受入後に整理する。旧URLで機密情報を開示せず、利用なしの互換画面は残さない。
 
 | 現行URL | 判断 | 後継/用途 |
 |---|---|---|
@@ -85,8 +85,8 @@
 | `/app/attendance-v2/me/corrections` | 統合移設 | マイ勤怠：実績/申請/締め |
 | `/app/attendance-v2/me/external-work` | 統合移設 | 外部勤務（利用時のみ） |
 | `/app/attendance-v2/me/freshness` | 統合移設 | マイ勤怠：実績/申請/締め |
-| `/app/attendance-v2/me/gross-lines/[decision]` | 統合移設 | 給与管理：根拠/内訳 |
-| `/app/attendance-v2/me/gross-lines/[decision]/evidence` | 統合移設 | 給与管理：根拠/内訳 |
+| `/app/attendance-v2/me/gross-lines/[decision]` | 統合移設 | 本人：既存許可済の控除前見込み（正式明細と分離、未利用なら整理） |
+| `/app/attendance-v2/me/gross-lines/[decision]/evidence` | 統合移設 | 本人：既存許可済の見込み根拠（正式明細と分離、未利用なら整理） |
 | `/app/attendance-v2/me/holiday-calendar` | 統合移設 | 休日暦設定・本人表示 |
 | `/app/attendance-v2/me/leave` | 統合移設 | 休暇・勤務上限（本人/管理） |
 | `/app/attendance-v2/me/leave-effect/[decision]` | 統合移設 | 休暇・勤務上限（本人/管理） |
