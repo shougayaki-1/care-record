@@ -9,7 +9,7 @@ import { contiguousDuty,formatVisitDutyClock,maxVisitDutyIntervals,parseVisitDut
  type VisitDutySpan,type VisitDutyCategory,type VisitDutyDeclaration,type VisitDutyInterval,type VisitDutyReviewReason,type VisitDutyReviewCommand,type VisitDutySubmitCommand } from './visitDutyContract';
 import type { VisitDutyOutcome,VisitDutyVisibleRecord,VisitDutyVisibleSource } from './visitDutyWeb';
 import { formatVerifiedSeconds } from '../self-actuals/selfVerifiedActuals';
-import { visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
+import { initialDutyFromRecords,visitDutyConflictDetails,workOutsideVisitSpans } from './visitDutyDifferences';
 import { explainVisitDutyExceptions,visitDutyDiscontinuities,type VisitDutyExceptionCode } from './visitDutyExceptions';
 
 type Appeal=(input:VisitDutySubmitCommand)=>Promise<boolean>;
@@ -55,6 +55,13 @@ function SourceCard({source}:Readonly<{source:VisitDutyVisibleSource}>){
  return <PageSection component="section"><Stack spacing={1.5}>
   <Typography component="h2" variant="h6">提供記録で確認できた時間帯（参考）</Typography>
   <Typography color="text.secondary" variant="body2">提供記録だけでは、移動・内勤・待機・休憩などを含む勤務全体を確定できません。重複する提供時間も足しません。</Typography>
+  {source.internal&&<>
+   <Typography component="h3" variant="subtitle1">内勤記録の時間帯と申告量</Typography>
+   {source.internal.map((r,i)=><Typography key={i}>{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}　{formatVerifiedSeconds(r.declaredSeconds)}</Typography>)}
+   {source.internal.some(r=>r.endSecond-r.startSecond!==r.declaredSeconds)
+    ?<Alert severity="warning">内勤の時刻と申告量が異なります。実際の勤務と休憩の内訳を確認してください。申告量と合わない場合は原本の訂正が必要です。</Alert>
+    :<Typography variant="body2">提供と内勤が重なる時間は実働に一度だけ含めます。空白は勤務にも休憩にも含めません。</Typography>}
+  </>}
   {source.status==='partial'&&<Alert severity="warning">提供記録の根拠に確認できない部分があります。この申告だけで実働を確定できません。</Alert>}
   {source.intervals.length?<Box component="ul" sx={{m:0,pl:2.5}}>
     {source.intervals.map((r,i)=><Typography component="li" key={i}>{formatVisitDutyClock(r.startSecond)}〜{formatVisitDutyClock(r.endSecond)}（日本時間）</Typography>)}
@@ -309,7 +316,8 @@ function SplitIntervalDialog({index,interval,onClose,onSplit}:Readonly<{
 }
 function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Submit;appeal?:Appeal;children:React.ReactNode}>){
  const {current,source,workDate}=view;
- const initialRows=current?.intervals.length?toRows(current.intervals):[blank];
+ const suggested=!current&&!view.previousConfirmed?initialDutyFromRecords(source):[];
+ const initialRows=current?.intervals.length?toRows(current.intervals):suggested.length?toRows(suggested):[blank];
  const [rows,setRows]=useState<Row[]>(initialRows);
  const [undo,setUndo]=useState<{
   operation:'削除'|'分割'|'並べ替え'|'一括転記';before:Row[];after:Row[];index:number;anchor:number;
@@ -319,7 +327,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
  const [kind,setKind]=useState<'work'|'no-work'>(current?.kind??'work');
  const [complete,setComplete]=useState(false),[attempt,setAttempt]=useState(false),[dialog,setDialog]=useState(false);
  const [attested,setAttested]=useState(false),[result,setResult]=useState<VisitDutyOutcome|'sending'|'requested'|null>(null);
- const baseline=current?.intervals.length?toRows(current.intervals):[blank];
+ const baseline=initialRows;
  useAttendanceMenu(result===null&&(complete||dialog||kind!==(current?.kind??'work')
   ||rows.length!==baseline.length||rows.some((row,index)=>{
    const original=baseline[index];
@@ -475,6 +483,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
    <MenuItem value="work">勤務・休憩の区間を申告</MenuItem><MenuItem value="no-work">勤務なしと明示して申告</MenuItem>
   </AppTextField>
   {kind==='work'&&<>
+   {suggested.length>0&&!dirty&&<Alert severity="info">内勤記録と提供記録から勤務区間を入力しました。実際の勤務と照合してください。</Alert>}
    {source.intervals.length>0&&rows.some(row=>acceptsReference(row.key))&&<Typography variant="body2" color="text.secondary">提供サービスの空欄には、表示済みの参考区間から本人が選んだ時刻だけを転記できます。分類、休憩・移動などの時間や全区間の確認は自動で入力しません。</Typography>}
    {canCopyAll&&<Stack spacing={0.5}>
     <Typography variant="body2">参考区間ごとに提供サービスの行を作ります。訪問の間は空白のままです。</Typography>
@@ -542,7 +551,7 @@ function DutyForm({view,submit,appeal,children}:Readonly<{view:OwnView;submit:Su
    <AppButton type="button" variant="outlined" onClick={sortByStart}>開始時刻順に並べ替える</AppButton>
   </Stack>}
   {overlap&&<Alert severity="warning">重複する申告があります。この矛盾は部分申告のまま保存できますが、勤務時間として足したり独立確認済み化したりしません。</Alert>}
-  {kind==='no-work'&&source.intervals.length>0&&<Alert severity="warning">提供記録があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
+  {kind==='no-work'&&(source.intervals.length>0||!!source.internal?.length)&&<Alert severity="warning">{source.internal?'内勤記録':'提供記録'}があるため「勤務なし」と不一致です。未確認の申告として扱い、確認済み実働にはしません。</Alert>}
   {complete&&declaration&&!referenceCovered&&<Alert severity="warning">提供記録の根拠と申告の照合が完了していません。独立確認済み化できない状態です。</Alert>}
   {attempt&&!declaration&&!outOfOrder&&<Alert severity="warning">区間の開始・終了、時刻順、勤務区分を確認してください。全区間を確認した場合は最初と最後を勤務にし、途中の重複や空白を解消してください。部分申告の場合は矛盾や空白を残せます。</Alert>}
   <AppButton type="button" onClick={preview}>申告内容を確認</AppButton>

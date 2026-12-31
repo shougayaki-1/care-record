@@ -29,6 +29,7 @@ test('月締めの専用許可がある日だけ通算し、失効後は表示�
   const user = generateUser();
   await setupNewOrg(page, user);
   const ticket = fixture(user.orgName, readFileSync('scripts/testing/attendance-v2-multi-office.psql', 'utf8')
+    + readFileSync('scripts/testing/attendance-v2-employer-day.psql', 'utf8')
     + "\nselect :'ticket';");
   expect(ticket).toMatch(/^[a-f0-9-]{36}$/);
   await page.goto('/app/attendance-v2/admin/closing/approved-month/' + ticket);

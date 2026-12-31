@@ -36,8 +36,10 @@ export const visitDutyRecord=z.strictObject({id:visitDutyId,revision:visitDutyVe
  .refine(r=>visitDutyDeclaration.safeParse({kind:r.kind,intervals:r.intervals,complete:r.complete}).success&&
  (!r.eligibleForConfirmation||(r.complete&&r.status==='pending'&&(r.kind==='no-work'||(contiguousDuty(r.intervals)&&r.intervals[0].startSecond>0&&r.intervals.at(-1)!.endSecond<86400)))));
 export type VisitDutyRecord=z.infer<typeof visitDutyRecord>;
+const internalSpan=visitDutySpan.safeExtend({declaredSeconds:z.number().int().min(1).max(86400)});
 export const visitDutySource=z.strictObject({status:z.enum(['observed','partial']),revisionPin:visitDutyPin,
- intervals:z.array(visitDutySpan).max(maxVisitDutySourceIntervals)}).refine(s=>s.intervals.every((r,i)=>i===0||s.intervals[i-1].startSecond<=r.startSecond));
+ intervals:z.array(visitDutySpan).max(maxVisitDutySourceIntervals),
+ internal:z.array(internalSpan).min(1).max(maxVisitDutySourceIntervals).optional()}).refine(s=>s.intervals.every((r,i)=>i===0||s.intervals[i-1].startSecond<=r.startSecond));
 export type VisitDutySource=z.infer<typeof visitDutySource>;
 const label=z.string().min(1).max(120).refine(s=>s===s.trim()&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s));
 export const ownVisitDutyReply=z.strictObject({status:z.literal('ready'),workDate:visitDutyDate,modeVersion:visitDutyVersion,viewGrant:visitDutyVersion,
@@ -85,9 +87,9 @@ export function formatVisitDutyClock(value:number):string{
  const f=(v:number)=>String(v).padStart(2,'0');
  return `${f(Math.floor(value/3600))}:${f(Math.floor(value%3600/60))}:${f(value%60)}`;
 }
-export function visitDutySourceCovered(source:Pick<VisitDutySource,'status'|'intervals'>,decl:VisitDutyDeclaration){
+export function visitDutySourceCovered(source:Pick<VisitDutySource,'status'|'intervals'|'internal'>,decl:VisitDutyDeclaration){
  if(source.status!=='observed'||!decl.complete)return false;
- if(decl.kind==='no-work')return source.intervals.length===0;
+ if(decl.kind==='no-work')return source.intervals.length===0&&!source.internal?.length;
  if(!contiguousDuty(decl.intervals)||decl.intervals[0].startSecond===0||decl.intervals.at(-1)!.endSecond===86400)return false;
  const within=(target:VisitDutySpan,cover:readonly VisitDutySpan[])=>{
   let cursor=target.startSecond;
@@ -101,5 +103,7 @@ export function visitDutySourceCovered(source:Pick<VisitDutySource,'status'|'int
  };
  const work=decl.intervals.filter(r=>r.kind==='work');
  const service=decl.intervals.filter(r=>r.category==='service');
- return source.intervals.every(visit=>within(visit,work))&&service.every(interval=>within(interval,source.intervals));
+ const quantitiesMatch=source.internal?.every(span=>work.reduce((seconds,row)=>seconds+Math.max(0,
+  Math.min(row.endSecond,span.endSecond)-Math.max(row.startSecond,span.startSecond)),0)===span.declaredSeconds);
+ return quantitiesMatch!==false&&source.intervals.every(visit=>within(visit,work))&&service.every(interval=>within(interval,source.intervals));
 }
