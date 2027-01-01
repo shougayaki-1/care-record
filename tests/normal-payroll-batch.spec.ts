@@ -62,8 +62,7 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
       await login(page, employee.email, employee.password);
     });
     await test.step('両名の在籍期間と契約、実働1時間と非勤務日を登録し、各期間を締める', async () => {
-      await clickMenu(admin, '勤怠・給与');
-      await admin.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+      await clickMenu(admin, '勤怠・給与設定');
       await admin.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' }).check();
       await admin.getByRole('button', { name: '運用設定を保存' }).click();
       await expect(admin.getByText('保存後の内容を読み込みました。')).toBeVisible();

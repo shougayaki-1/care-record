@@ -39,8 +39,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   await test.step('契約期間の2日とも通常の内勤を申請し承認', async () => {
     await setupNewOrg(page, owner);
     await registerStaff(page, owner.name, owner.email);
-    await clickMenu(page, '勤怠・給与');
-    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+    await clickMenu(page, '勤怠・給与設定');
     await page.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' }).check();
     await page.getByRole('button', { name: '運用設定を保存' }).click();
     await expect(page.getByText('保存後の内容を読み込みました。')).toBeVisible();

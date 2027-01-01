@@ -41,8 +41,7 @@ test('通常の内勤承認を自動で反映し、再計算しても実働を�
     await expect(entry).toBeHidden();
     await expect.poll(() => run(inspect), { timeout: 60_000 }).toBe('held|-|0|t');
 
-    await clickMenu(page, '勤怠・給与');
-    await page.getByRole('link', { name: '勤怠管理', exact: true }).click();
+    await clickMenu(page, '勤怠管理');
     await page.getByLabel('期間開始', { exact: true }).fill(day);
     await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);
     await page.getByRole('button', { name: 'この期間を表示', exact: true }).click();

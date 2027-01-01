@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   count: vi.fn(),
   list: vi.fn(),
   markRead: vi.fn(),
+  access: vi.fn(),
   getSession: vi.fn(),
   status: undefined as ((status: string) => void) | undefined,
   subscribe: vi.fn(),
@@ -40,6 +41,8 @@ vi.mock('next/navigation', () => ({
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.query),
 }));
+vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access }));
+vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
 vi.mock('@/components/auth/IdleTimeout', () => ({ default: () => null }));
 vi.mock('@/utils/clientLogout', () => ({ logoutAndRedirect: vi.fn() }));
 vi.mock('@/app/actions/user', () => ({ markNotificationRead: state.markRead, setLastOrganization: vi.fn() }));
@@ -450,6 +453,7 @@ it('withholds the protected page while workspace selection is unresolved but kee
 describe('workspace drawer navigation', () => {
   beforeEach(() => {
     state.pathname = '/app/reports';
+    state.access.mockResolvedValue({ ok: true, data: {} });
     state.workspace = { id: 'org-fixture', name: '事業所', role: 'member', effectivePermissions: FULL_PERMISSIONS };
     window.localStorage.removeItem('care-record-sidebar-open');
   });
@@ -554,27 +558,53 @@ describe('workspace drawer navigation', () => {
         ...permissions, management: { ...permissions.management, roles: true },
       } };
       view.rerender(application());
-      expect(screen.queryByText('管理')).toBeNull();
+      expect(screen.getByRole('link', { name: '職員・アカウント管理' }).getAttribute('href')).toBe('/app/settings/roles');
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('operates the mobile drawer group independently from the desktop group', async () => {
+  it('shows only the role view with a role-only grant and keeps the parent settings guard', async () => {
+    state.workspace = { ...state.workspace!, effectivePermissions: {
+      ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, roles: true },
+    } };
+    state.pathname = '/app/settings/roles';
+    const view = render(application());
+    expect(await screen.findByText('Application')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'ロール・権限' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link', { name: /^(職員|アカウント|事業所設定)$/ })).toBeNull();
+    for (const path of ['/app/settings', '/app/accounts', '/app/staff']) {
+      state.pathname = path;
+      view.rerender(application());
+      expect(screen.queryByText('Application')).toBeNull();
+    }
+  });
+
+  it('keeps independent shifts and direct-only group access out of the attendance and payroll menu', async () => {
+    state.access.mockResolvedValue({ ok: true, data: { publishedTotal: true, any_payroll_read: true } });
+    const view = render(application());
+    expect(await screen.findByRole('link', { name: '給与管理' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '自分のシフト' }).getAttribute('href')).toBe('/app/shifts/my');
+    expect(screen.queryByRole('link', { name: /マイ勤怠|勤怠管理|公開集計/ })).toBeNull();
+    state.pathname = '/app/clients';
+    view.rerender(application());
+    expect(state.access).toHaveBeenCalledExactlyOnceWith('org-fixture');
+  });
+
+  it('mounts one mobile drawer and operates its report group from the keyboard', async () => {
     vi.stubGlobal('matchMedia', (media: string) => ({
       media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
     }));
     try {
       const user = userEvent.setup();
       render(application());
-      const desktopToggle = screen.getByRole('button', { name: '提供記録一覧' });
+      expect(screen.queryByRole('button', { name: '提供記録一覧' })).toBeNull();
       await user.click(await screen.findByRole('button', { name: 'メニューを開く' }));
       const mobileToggle = await screen.findByRole('button', { name: '提供記録一覧' });
-      expect(mobileToggle.getAttribute('aria-controls')).not.toBe(desktopToggle.getAttribute('aria-controls'));
+      expect(document.getElementById(mobileToggle.getAttribute('aria-controls')!)).toBeTruthy();
       mobileToggle.focus();
       await user.keyboard(' ');
       expect(mobileToggle.getAttribute('aria-expanded')).toBe('false');
-      expect(desktopToggle.getAttribute('aria-expanded')).toBe('true');
       await user.keyboard('{Enter}');
       expect(mobileToggle.getAttribute('aria-expanded')).toBe('true');
       expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/app/reports');

@@ -53,6 +53,8 @@ const check: Story['play'] = async ({ canvasElement }) => {
   await waitFor(() => expect(canvas.getAllByRole('region')).toHaveLength(1));
 
   const month = canvas.getByLabelText<HTMLInputElement>(/^対象月\s*\*?$/);
+  const minimum = matchMedia('(any-pointer: coarse), (hover: none)').matches ? 44 : 40;
+  await expect(month.getBoundingClientRect().height).toBeGreaterThanOrEqual(minimum);
   await expect(month.validity.valueMissing).toBe(true);
   await fireEvent.change(month, { target: { value: '2026-13' } });
   await expect(month.value).toBe('');
