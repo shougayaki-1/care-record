@@ -9,6 +9,10 @@ select is(private.attendance_v2_period_tick(21),null::jsonb,'excessive batch ref
 select is(private.attendance_v2_period_tick(null),null::jsonb,'missing batch size refused');
 select is(private.attendance_v2_period_tick(20),'{"processed":0,"failed":0,"held":0,"changed":0}'::jsonb,
   'no automatic enrollment');
+select ok(not exists(select from pg_proc p cross join unnest(array['anon','authenticated','service_role','mcp_import']) r
+  where p.pronamespace='private'::regnamespace and p.proname in ('attendance_v2_run_period','attendance_v2_register_contract_period',
+    'attendance_v2_sync_report_changes','attendance_v2_recalc_sweep','attendance_v2_recalc_dispatch','attendance_v2_recalc_step')
+    and has_function_privilege(r,p.oid,'execute')),'the historic private schedulers have no application grants');
 select is((select count(*) from pg_class where oid in ('private.attendance_recalc_progress'::regclass,
   'private.attendance_recalc_recovery'::regclass,'private.attendance_v2_recalc_targets'::regclass,
   'private.attendance_v2_recalc_events'::regclass,'private.attendance_v2_dependency_receipts'::regclass)
@@ -72,6 +76,11 @@ select pg_temp.actor(null);
 select is(private.attendance_v2_period_tick(8)->>'changed','2','two half-hours recognized without a second approval');
 select ok((select count(*)=2 and bool_and(state='current' and worked_seconds=1800) from jobs),
   'approved overnight work appears exactly once on each day');
+select ok((select count(*)=2 and bool_and(local_tx is not null) from private.attendance_v2_dependency_receipts
+    where organization_id=pg_temp.k(11)) and not exists(select from private.attendance_v2_recalc_targets
+    where organization_id=pg_temp.k(11) and employer_id is not null)
+    and not exists(select from private.attendance_v2_contract_periods where organization_id=pg_temp.k(11)),
+  'ordinary save and approval do not also register a legacy receipt, target or contract scan');
 select is(private.attendance_v2_period_tick(20)->>'processed','0','unchanged tick does no work');
 
 set local role authenticated;
@@ -86,9 +95,9 @@ select is(public.rerun_attendance_calculation(pg_temp.k(11),pg_temp.k(22),'2020-
   #>>'{periods,0,reason}','unconfirmed','explicit historical request materializes just the requested day');
 select throws_ok($$select public.read_attendance_recalculation(pg_temp.k(11),pg_temp.k(23),'2027-01-01','time')$$,
   '42501','attendance_denied','a different office staff ID is denied');
-select public.set_attendance_permissions(pg_temp.k(11),pg_temp.k(32),0,
+select set_config('test.permissions',public.set_attendance_permissions(pg_temp.k(11),pg_temp.k(32),0,
   jsonb_build_array(jsonb_build_object('permission','attendance','scope','staff','targetId',pg_temp.k(21)),
-    jsonb_build_object('permission','payroll_read','scope','staff','targetId',pg_temp.k(22))));
+    jsonb_build_object('permission','payroll_read','scope','staff','targetId',pg_temp.k(22))))::text,true);
 select pg_temp.actor(2);
 select is(jsonb_array_length(public.read_attendance_recalculation(pg_temp.k(11),null,'2027-01-01','time')->'people'),1,
   'only manager-authorized targets are offered');
@@ -103,7 +112,8 @@ reset role;
 select pg_temp.actor(null);
 select is((select count(*) from public.audit_events where organization_id=pg_temp.k(11)
   and action_type='attendance.recalculation.requested'),2::bigint,'two genuine requests, one audit event each');
-select is((select count(*) from private.attendance_v2_recalc_events where status='observed'),2::bigint,
+select is((select count(*) from private.attendance_v2_recalc_events join jobs using(target_id)
+   where status='observed'),2::bigint,
   'unchanged evidence does not append duplicate results');
 
 -- A pause cannot interfere with the original record. No automatic rescan
@@ -222,11 +232,36 @@ select ok((select count(*)=1 and bool_and(user_id=pg_temp.k(1) and resource_id i
   from public.notifications where event_type='attendance.recalculation_failed'),
   'single generic notification only to an active office owner');
 select is(private.attendance_v2_period_tick(8)->>'processed','0','exhausted attempts are not retried in a loop');
+set local role authenticated;
+select pg_temp.actor(2);
+select ok((select item#>>'{periods,0,state}'='failed'
+   and item#>>'{periods,0,reason}' is null and item::text not like '%22012%'
+   and item->'failures'=jsonb_build_array(jsonb_build_object('staff',pg_temp.k(21),'day','2027-01-01','effect','time'))
+  from (select public.read_attendance_recalculation(pg_temp.k(11),pg_temp.k(21),'2027-01-01','time') item) r),
+  'a manager rereads only authorized failures without a database error');
+select pg_temp.actor(1);
+select public.set_attendance_permissions(pg_temp.k(11),pg_temp.k(32),current_setting('test.permissions')::bigint,
+  jsonb_build_array(jsonb_build_object('permission','attendance','scope','staff','targetId',pg_temp.k(22))));
+select pg_temp.actor(2);
+select is(public.read_attendance_recalculation(pg_temp.k(11),null,'2027-01-01','time')->'failures','[]'::jsonb,
+  'changing scope hides an old failure immediately');
+select throws_ok($$select public.rerun_attendance_calculation(pg_temp.k(11),pg_temp.k(21),'2027-01-01','time',pg_temp.k(90))$$,
+  '42501','attendance_denied','an old retry link gives no remaining authority');
+select pg_temp.actor(1);
+select is(public.rerun_attendance_calculation(pg_temp.k(11),pg_temp.k(21),'2027-01-01','time',pg_temp.k(91))
+  #>>'{periods,0,state}','failed','the latest authorized failed retry is visible');
+reset role;
+select pg_temp.actor(null);
+select is((select count(*) from public.notifications where organization_id=pg_temp.k(11)
+  and event_type='attendance.recalculation_failed'),1::bigint,'manual failure does not duplicate the same alert');
 drop trigger test_recalc_fault on private.attendance_recalc_progress;
 set local role authenticated;
 select pg_temp.actor(1);
 select is(public.rerun_attendance_calculation(pg_temp.k(11),pg_temp.k(21),'2027-01-01','time',pg_temp.k(48))
   #>>'{periods,0,state}','current','authorized manual retry restores the latest result');
+
+select is(public.read_attendance_recalculation(pg_temp.k(11),null,'2027-01-01','time')->'failures','[]'::jsonb,
+  'successful recovery clears the retry list on a fresh read');
 
 -- Two contracts can legitimately cover disjoint parts of one nominal
 -- period. Internal status keeps their outcomes separate without revealing
@@ -261,5 +296,31 @@ reset role;
 select ok((select p.state='queued' and p.contract_pins is null and p.contract_reasons is null
   from jobs j join private.attendance_recalc_progress p using(target_id) where j.effect='payroll'
   and j.worker_id=pg_temp.k(22) and j.period_start='2026-12-01'),'invalidate both contract pointers on a change');
+
+-- The same date belongs to two employees. Only an office-wide calendar
+-- change may mark both days and both real pay intervals for recalculation.
+select pg_temp.actor(null);
+select private.attendance_v2_period_tick(20);
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.rerun_attendance_calculation(pg_temp.k(11),pg_temp.k(22),'2026-12-31','time',pg_temp.k(52))
+  #>>'{periods,0,state}','held','second employee needs a different attendance decision on the same day');
+select is(public.set_attendance_work_settings(pg_temp.k(11),pg_temp.k(53),
+  public.read_attendance_work_settings(pg_temp.k(11))->>'pin',
+  jsonb_build_object('kind','holiday','effectiveFrom','2026-12-31','reason','individual','statutory',true,'staffId',pg_temp.k(21)))
+  ->>'status','applied','employee-specific designation');
+reset role;
+select ok((select count(*)=2 and bool_and(worker_id=pg_temp.k(21)) and count(distinct effect)=2 from jobs where state='queued'),
+  'one staff holiday affects that person alone');
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.set_attendance_work_settings(pg_temp.k(11),pg_temp.k(54),
+  public.read_attendance_work_settings(pg_temp.k(11))->>'pin',
+  jsonb_build_object('kind','holiday','effectiveFrom','2026-12-31','reason','office','statutory',false))
+  ->>'status','applied','office-wide designation');
+reset role;
+select ok((select count(*)=4 and count(distinct worker_id)=2 and count(distinct effect)=2 from jobs where state='queued'),
+  'office-wide designation includes both staff and both periods');
+
 select * from finish();
 rollback;

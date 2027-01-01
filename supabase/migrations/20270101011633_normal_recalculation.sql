@@ -400,7 +400,10 @@ begin
     when 'attendance_work_events' then
       perform private.recalc_capture('actual',new.organization_id,new.staff_id,new.work_date,new.work_date+1);
     when 'attendance_work_holidays' then
-      perform private.recalc_capture('office-source',new.organization_id,null,new.work_date,new.work_date+1);
+      -- Both sides of a substitution have their own row, including a
+      -- reversal. A staff-specific calendar never dirties other employees.
+      perform private.recalc_capture(case when new.staff_id is null then 'office-source' else 'schedule' end,
+        new.organization_id,new.staff_id,new.work_date,new.work_date+1);
     when 'attendance_work_rules' then
       select min(effective_from) into hi from private.attendance_work_rules
         where organization_id=new.organization_id and effective_from>new.effective_from;

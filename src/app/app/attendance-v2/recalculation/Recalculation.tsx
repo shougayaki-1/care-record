@@ -130,6 +130,7 @@ function Selection({ organizationId, initial, originalMonth }: Props & { organiz
       // A lost response may follow a successful commit. Keep the same
       // request key and hide any stale result until a fresh authorized read.
       setFailure(cause);
+      setData(null);
       await refetch();
     } finally {
       setRunning(false);
