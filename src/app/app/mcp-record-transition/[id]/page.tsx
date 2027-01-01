@@ -66,7 +66,7 @@ function ReviewContent({ id }: { id: string }) {
   const recordLink = linked && <TargetRecord references={linked.references} saving={saving} />;
   const completed = result ?? (review?.status === 'approved' || review?.status === 'remanded' ? review : null);
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AIからの承認・差戻し案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIからの承認・差戻し案を確認</Typography>
     {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : details ? <>
       <Typography>事業所: {details.references.organization.name}</Typography>

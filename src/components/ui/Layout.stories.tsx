@@ -29,6 +29,8 @@ export default meta;
 export const Desktop: StoryObj<typeof meta> = {
   play: async ({canvasElement}) => {
     const canvas = within(canvasElement);
+    const title = canvas.getByRole('heading', { level: 1, name: '利用者管理' });
+    await expect(title).toHaveStyle({ fontSize: '18px', fontWeight: '500' });
     for (const label of ['有効','未承認']) {
       const status = canvas.getByText(label).parentElement!;
       await expect(getComputedStyle(status).borderTopWidth).toBe('0px');

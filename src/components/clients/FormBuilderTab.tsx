@@ -17,6 +17,7 @@ import { DynamicFormField, type DynamicFormValue } from '@/components/ui/Dynamic
 import {
   Box,
   Button,
+  Card,
   Collapse,
   Divider,
   FormControlLabel,
@@ -117,7 +118,7 @@ export function FormBuilderTab({
                       <MenuItem value="select">1つ選ぶ</MenuItem>
                       <MenuItem value="time">時刻を入れる</MenuItem>
                     </TextField>
-                    <TextField label={item.type === 'section' ? 'セクション名' : '質問内容'} size="small" fullWidth value={item.label} onChange={(event) => onUpdateField(index, 'label', event.target.value)} sx={{ '& .MuiInputBase-input': { fontWeight: item.type === 'section' ? 'bold' : 'normal', fontSize: item.type === 'section' ? '1.1rem' : '1rem' } }} />
+                    <TextField label={item.type === 'section' ? 'セクション名' : '質問内容'} size="small" fullWidth value={item.label} onChange={(event) => onUpdateField(index, 'label', event.target.value)} sx={{ '& .MuiInputBase-input': { fontWeight: item.type === 'section' ? 500 : 400 } }} />
                     {item.type !== 'section' && <FormControlLabel control={<Switch size="small" checked={item.required} onChange={(event) => onUpdateField(index, 'required', event.target.checked)} />} label="回答を必須にする" sx={{ minWidth: 150, alignSelf: { xs: 'flex-start', md: 'center' } }} />}
                   </Stack>
                   {(item.type === 'checkbox' || item.type === 'multicheckbox' || item.type === 'select' || item.type === 'number') && (
@@ -147,9 +148,9 @@ export function FormBuilderTab({
                   <Box sx={{ mt: 2 }}>
                     <Button size="small" onClick={() => setPreviewId(previewId === item.id ? null : item.id)}>入力画面の表示例</Button>
                     <Collapse in={previewId === item.id} unmountOnExit>
-                      <Box sx={{ p: 2, mt: 1, bgcolor: 'background.muted', borderRadius: 1 }}>
+                      <Card sx={{ p: 2, mt: 1 }}>
                         {item.type === 'section' ? <Typography variant="h6">{item.label || '見出し'}</Typography> : <DynamicFormField item={item} value={previewAnswers[item.id]} detailValue={previewDetails[item.id] ?? ''} onChange={(value) => setPreviewAnswers((previous) => ({ ...previous, [item.id]: value }))} onDetailChange={(value) => setPreviewDetails((previous) => ({ ...previous, [item.id]: value }))} />}
-                      </Box>
+                      </Card>
                     </Collapse>
                   </Box>
                 </Box>

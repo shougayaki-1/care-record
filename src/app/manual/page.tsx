@@ -96,7 +96,7 @@ export default function ManualPortalPage() {
   }, [activeItem, showArticleIndex]);
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100%', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', minHeight: '100%', bgcolor: 'background.paper' }}>
       <Box
         component="nav"
         aria-label="資料の目次"
@@ -113,11 +113,11 @@ export default function ManualPortalPage() {
           top: 0,
         }}
       >
-        <Box sx={{ p: 2.5, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.tint' }}>
+        <Box sx={{ p: 2.5, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
           <Stack direction="row" alignItems="center" spacing={1}>
             <MenuBookIcon color="primary" />
             <Box>
-              <Typography variant="h6" color="primary.main" fontWeight={500}>資料の目次</Typography>
+              <Typography variant="h6" color="text.primary" fontWeight={500}>資料の目次</Typography>
               <Typography variant="caption" color="text.secondary">CareRecord 活用・操作ガイド</Typography>
             </Box>
           </Stack>
@@ -134,7 +134,7 @@ export default function ManualPortalPage() {
                 selected={selected}
                 aria-current={selected ? "page" : undefined}
                 component="a" href={articleHash(item.id)}
-                sx={{ mx: 1, my: 0.25, borderRadius: designTokens.radius.capsule, alignItems: 'flex-start',
+                sx={{ mx: 1, my: 0.25, borderRadius: designTokens.radius.capsule, alignItems: 'flex-start', minHeight: 48,
                   '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'action.selected', color: 'primary.dark' },
                   '&.Mui-focusVisible': { outlineOffset: -3 },
                   '@media (forced-colors: active)': { '&.Mui-selected': { border: '2px solid Highlight' } } }}
@@ -145,8 +145,8 @@ export default function ManualPortalPage() {
                 <ListItemText
                   primary={item.title}
                   secondary={item.subtitle}
-                  primaryTypographyProps={{ fontWeight: selected ? 500 : 400, fontSize: '0.92rem' }}
-                  secondaryTypographyProps={{ fontSize: '0.75rem' }}
+                  primaryTypographyProps={{ fontWeight: selected ? 500 : 400, fontSize: '1rem' }}
+                  secondaryTypographyProps={{ fontSize: '0.875rem' }}
                 />
               </ListItemButton>
             );
@@ -160,7 +160,7 @@ export default function ManualPortalPage() {
           {showArticleIndex && (
             <Paper component="section" variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
               <AppButton href="#" intent="secondary" variant="text">ガイド検索に戻る</AppButton>
-              <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h5" sx={{ my: 1, scrollMarginTop: '5rem' }}>
+              <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h5" sx={{ my: 1, scrollMarginTop: '5rem', fontSize: '1.125rem', fontWeight: 500 }}>
                 資料の目次（全{manualItems.length}章）
               </Typography>
               <List component="ul" disablePadding aria-label="資料を選ぶ">
@@ -181,14 +181,14 @@ export default function ManualPortalPage() {
                 <AppButton href="#" variant="text" intent="secondary">ガイド検索に戻る</AppButton>
                 <AppButton href={articleIndexHash} variant="text" intent="secondary">資料の目次へ</AppButton>
               </Stack>
-              <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: designTokens.radius.card, bgcolor: 'background.paper' }}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
                   <Box>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <Box sx={{ color: 'primary.main', display: 'flex' }}>{activeItem.icon}</Box>
                       <Typography variant="body2" color="text.secondary">{activeItem.audience}</Typography>
                     </Stack>
-                    <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h4" fontWeight={500}>
+                    <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>
                       {activeItem.title}
                     </Typography>
                     <Typography color="text.secondary" sx={{ mt: 1 }}>
@@ -198,7 +198,7 @@ export default function ManualPortalPage() {
                 </Stack>
               </Paper>
 
-              <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: designTokens.radius.card, bgcolor: 'background.paper' }}>
                 {articleContext ? (
                   <ManualHelpPanel key={activeItem.id} catalog={publicManualHelpCatalog} screenId={articleContext}>
                     <ManualContent id={activeItem.id} />

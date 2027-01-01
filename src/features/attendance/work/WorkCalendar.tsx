@@ -138,12 +138,12 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         whiteSpace: 'normal', overflowWrap: 'anywhere', borderRadius: 0, lineHeight: 1.35, boxShadow: 'none',
         borderRight: 1, borderBottom: 1, borderColor: 'divider',
         color: 'text.primary', bgcolor: 'background.paper',
-        '&:hover': { bgcolor: 'background.default' },
+        '&:hover': { bgcolor: 'action.hover' },
         '&[aria-pressed=true]': {
           bgcolor: 'action.selected', outline: '2px solid', outlineOffset: -2, outlineColor: 'primary.main',
         },
         '&:focus-visible': { outline: '3px solid', outlineOffset: -4, outlineColor: 'primary.dark' },
-        '&.Mui-disabled': { color: 'text.secondary', bgcolor: 'background.default' },
+        '&.Mui-disabled': { color: 'text.secondary', bgcolor: 'background.subtle' },
         [compact]: { minHeight: 48, p: 0.25 },
       }}>
       <Box component="time" dateTime={date} sx={{ fontWeight: 500, fontSize: '0.875rem', alignSelf: 'start',
@@ -164,7 +164,7 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
       <Box role="group" aria-label="勤務日の選択"
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setCursor(''); }} sx={{
         display: 'grid', gridTemplateColumns: 'repeat(7,minmax(44px,1fr))', minWidth: 309,
-        bgcolor: 'background.default', borderTop: 1, borderLeft: 1, borderColor: 'divider',
+        bgcolor: 'background.subtle', borderTop: 1, borderLeft: 1, borderColor: 'divider',
       }}>
         {weekLabels.map(name => <Typography key={name} aria-hidden variant="body2" align="center"
           sx={{ py: 0.5, borderBottom: 1, borderColor: 'divider', color: 'text.secondary' }}>{name}</Typography>)}

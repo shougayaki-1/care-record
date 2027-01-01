@@ -57,7 +57,7 @@ function ReviewContent({ id }: { id: string }) {
           && (!staff.staff_role_id || known(refs.staff_roles, staff.staff_role_id))));
   })();
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AI からのシフト変更案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からのシフト変更案を確認</Typography>
     {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : review?.status === 'confirmation_required' ? <>
       <Typography>事業所: {review.references.organization.name ?? '確認できません'}</Typography>

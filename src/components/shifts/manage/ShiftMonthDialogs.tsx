@@ -48,11 +48,11 @@ export function ShiftMonthPreviewDialog({ open, targetMonth, onClose, onConfirm,
                     <Typography variant="body2" paragraph>
                         以下の内容でカレンダーにシフト実体を作成します。既存の未編集シフトは自動で上書き更新され、現場で編集済みの調整シフトは安全にスキップ（自動保護）されます。
                     </Typography>
-                    <Box p={2} bgcolor="background.tint" borderRadius={2} border="1px solid" borderColor="divider" mb={1.5}>
+                    <Box sx={{ py: 1.5, borderTop: 1, borderBottom: 1, borderColor: 'divider' }}>
                         <Typography variant="subtitle2" component="p" fontWeight="bold" color="text.primary">展開予定の総シフト数： {previewDetails.total} 件</Typography>
                     </Box>
                     <Typography variant="subtitle2" component="p" fontWeight="bold">ひな形ごとの生成予定内訳:</Typography>
-                    <Stack spacing={1} sx={{ maxHeight: 200, overflowY: 'auto', border: '1px solid', borderColor: 'divider', p: 1, borderRadius: 1, bgcolor: 'background.subtle' }}>
+                    <Stack spacing={1} sx={{ maxHeight: 200, overflowY: 'auto', borderTop: 1, borderColor: 'divider', py: 1 }}>
                         {previewDetails.details.map((d, index) => (
                             <Box key={index} display="flex" justifyContent="space-between" alignItems="center">
                                 <Typography variant="caption" fontWeight="bold">{d.title}</Typography>

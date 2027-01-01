@@ -307,7 +307,7 @@ export default function RecordPage() {
                 )}
                 <Stack direction="row" gap={2} flexWrap="wrap">
                     {images.map((img, index) => (
-                        <Box key={img.id} component="img" alt={`添付画像 ${index + 1}`} src={img.url} sx={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 1 }} />
+                        <Box key={img.id} component="img" alt={`添付画像 ${index + 1}`} src={img.url} sx={{ width: 100, height: 100, objectFit: 'cover', borderRadius: '12px' }} />
                     ))}
                     <RecordImagePicker disabled={uploadDisabled} hasSavedReport={!!currentReportId} onChange={handleImageUpload} />
                 </Stack>

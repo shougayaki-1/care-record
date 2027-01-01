@@ -15,6 +15,16 @@ vi.mock('@/app/actions/authSecurity', () => ({}));
 vi.mock('@/utils/clientLogout', () => ({ logoutCurrentUser: mock.logout }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+it('presents account settings as a single page with semantic section headings and preserves the AI connection link', async () => {
+    render(<ConfirmProvider><ProfilePage /></ConfirmProvider>);
+    await screen.findByRole('heading', { level: 2, name: 'AIアプリとの接続' });
+    for (const name of ['基本情報', 'セキュリティ設定', '外部アカウント連携', '退会エリア']) {
+        expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
+    }
+    expect(screen.getByRole('heading', { level: 3, name: 'メールアドレス変更' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '接続を管理' }).getAttribute('href')).toBe('/app/ai-connections');
+});
+
 it.each(['取消', '中断', '失敗', '成功'])('退会申請の説明と終了条件 %s', async outcome => {
     mock.verify.mockResolvedValue(outcome === '中断' ? null : { token: 'example' });
     mock.request.mockResolvedValue(outcome === '成功' ? { ok: true, data: { success: true } }

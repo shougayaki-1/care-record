@@ -103,11 +103,10 @@ export default function ShiftSegmentEditor({
           <Box
             key={segment.id ?? index}
             sx={{
-              p: 2,
-              border: '1px solid',
+              minWidth: 0,
+              pt: 2,
+              borderTop: 1,
               borderColor: 'divider',
-              borderRadius: 2,
-              bgcolor: 'background.subtle',
             }}
           >
             <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1.5}>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton } from '@/components/ui';
+import { designTokens } from '@/theme';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { supabase } from '@/lib/supabase';
 import Link from 'next/link';
@@ -69,10 +70,10 @@ export default function AiConnectionsPage() {
 
   return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}>
     <Stack spacing={2}>
-      <Typography variant="h5" fontWeight="bold">AIアプリとの接続</Typography>
+      <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIアプリとの接続</Typography>
       <Button component={Link} href="/app/profile" variant="text" sx={{ alignSelf: 'flex-start' }}>アカウント設定に戻る</Button>
       <Box component="section" aria-labelledby="ai-connection-setup-heading">
-        <Typography id="ai-connection-setup-heading" component="h2" variant="subtitle1" fontWeight="bold">AIアプリとの接続手順</Typography>
+        <Typography id="ai-connection-setup-heading" component="h2" variant="subtitle1" fontWeight={500}>AIアプリとの接続手順</Typography>
         <Box component="ol" sx={{ pl: 3, my: 1 }}>
           <Typography component="li" variant="body2">利用するAIアプリの連携設定に、CareRecordの接続先を登録して接続を開始します。</Typography>
           <Typography component="li" variant="body2">CareRecordで本人確認を行い、そのAIアプリへの接続を許可します。</Typography>
@@ -99,10 +100,10 @@ export default function AiConnectionsPage() {
       )}
       {listStatus === 'loading' && <CircularProgress aria-label="接続一覧を読み込み中" />}
       {listStatus === 'ready' && (grants.length === 0 ? <Alert severity="info">接続中のAIアプリはありません。</Alert> : grants.map((grant) => (
-        <Box key={grant.client.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
-            <Box>
-              <Typography fontWeight="bold">{grant.client.name}</Typography>
+        <Box key={grant.client.id} sx={{ border: 1, borderColor: 'divider', borderRadius: designTokens.radius.independent, p: 2 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={2}>
+            <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Typography fontWeight={500}>{grant.client.name}</Typography>
               <Typography variant="body2" color="text.secondary">接続日: {new Date(grant.granted_at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' })}</Typography>
             </Box>
             <Button color="error" variant="outlined" disabled={revoking} onClick={() => void revoke(grant)}>接続を解除</Button>

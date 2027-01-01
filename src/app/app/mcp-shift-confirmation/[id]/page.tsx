@@ -36,7 +36,7 @@ function matches(original: Proposal, response: Proposal | Result) {
 function ReviewContent({ id }: { id: string }) {
   const { review: proposal, result, loading, saving, notice, submit } = useProposalReview(id, readProposal, confirm, matches);
   return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AIからのシフト作成を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIからのシフト作成を確認</Typography>
     <Typography>表示された内容を確認し、登録する場合だけボタンを押してください。勤務予定、移動時間、資格やサービス要件も確認してください。サービス種別は未設定で、登録後に Google カレンダーとの同期を試みます。</Typography>
     {notice}
     {loading ? <CircularProgress /> : proposal && <>

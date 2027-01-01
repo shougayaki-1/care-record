@@ -33,7 +33,7 @@ export function ShiftListItem({ shift, href, onClick, onViewReports, restore }: 
   const schedule = { flex: '1 1 14rem', minWidth: 0, display: 'grid', alignItems: 'center',
     gridTemplateColumns: { xs: '1fr', md: 'repeat(auto-fit, minmax(min(100%, 9rem), 1fr))' }, columnGap: 1, minHeight: 44 };
   return <Box sx={{ py: 1, px: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1,
-    overflowWrap: 'anywhere', borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'background.default' } }}>
+    overflowWrap: 'anywhere', borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
     {href && !cancelled ? <Box component="a" href={href} ref={restore} sx={{ ...schedule, color: 'primary.dark',
       '&:hover': { textDecoration: 'underline' }, '&:focus-visible': { outline: '3px solid', outlineOffset: 2 } }}
       onClick={event => {

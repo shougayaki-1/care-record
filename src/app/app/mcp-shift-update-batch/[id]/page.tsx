@@ -96,7 +96,7 @@ function BatchReview({ id }: { id: string }) {
   const existing = results.filter(result => result.status === 'already_updated').length;
   const failed = results.length - changed - existing;
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AI からの複数シフト変更案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からの複数シフト変更案を確認</Typography>
     <Typography>内容を照合し、変更する案だけを選択してください。選択しない案は変更されません。</Typography>
     {error && <Alert severity="error">{error}</Alert>}
     {!loading && !batch && error && <AppButton onClick={refresh}>最新の状態を確認</AppButton>}
