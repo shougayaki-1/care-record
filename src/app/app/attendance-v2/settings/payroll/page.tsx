@@ -8,6 +8,6 @@ export default async function Page({ searchParams }: {
 }) {
   const { month, staff, contract } = await searchParams;
   // Duplicate explicit selectors are invalid, not permission to fall back.
-  return <PayrollSettingsPage month={typeof month === 'string' ? month : undefined}
+  return <PayrollSettingsPage month={Array.isArray(month) ? '' : month}
     staff={Array.isArray(staff) ? '' : staff} contract={Array.isArray(contract) ? '' : contract} />;
 }

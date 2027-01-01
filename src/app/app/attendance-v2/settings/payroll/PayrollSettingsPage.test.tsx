@@ -6,13 +6,13 @@ import theme from '@/theme';
 import { PayrollSettingsPage } from './PayrollSettingsPage';
 
 const state = vi.hoisted(() => ({
-  params: new URLSearchParams(), read: vi.fn(), save: vi.fn(), org: 'office',
+  params: new URLSearchParams(), read: vi.fn(), register: vi.fn(), save: vi.fn(), org: 'office',
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => state.params }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: state.org }, userId: 'actor', status: 'ready' }),
 }));
-vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.read, savePayrollTerms: state.save }));
+vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.read, getPayrollRegister: state.register, savePayrollTerms: state.save }));
 const person = '60000000-0000-4000-8000-000000000001';
 const contract = '60000000-0000-4000-8000-000000000002';
 const rate = (id: string, contractId: string, baseYen: string, effectiveUntil: string | null = null) => ({
@@ -22,6 +22,12 @@ const rate = (id: string, contractId: string, baseYen: string, effectiveUntil: s
     rounding: 'none', items: [], premiumBps: [null, null, null, null], baseYen,
   },
 });
+const row = { staffId: person, contractId: contract, periodStart: '2027-01-01', periodEnd: '2027-02-01', canManage: true };
+const period = [person, contract, row.periodStart, row.periodEnd].join('/');
+const statement = '60000000-0000-4000-8000-000000000003';
+function register(...rows: object[]) {
+  return { ok: true, data: { enabled: true, rows } };
+}
 const first = rate('other', 'other-contract', '1900');
 const second = rate('selected', contract, '1600');
 function snapshot(terms = [first, second], id = person) {
@@ -35,6 +41,7 @@ beforeEach(() => {
   state.org = 'office';
   state.params = new URLSearchParams();
   state.read.mockResolvedValue(snapshot());
+  state.register.mockResolvedValue(register(row));
 });
 afterEach(cleanup);
 
@@ -57,6 +64,20 @@ it('does not restore another person after switching offices, even if only one ca
   expect(screen.queryByRole('button', { name: '給与条件を保存' })).toBeNull();
 });
 
+it('keeps the implicit staff ID when the only manageable employee changes on refresh', async () => {
+  state.read.mockResolvedValueOnce(snapshot([second])).mockResolvedValue(snapshot([first], 'other'));
+  render(page({}));
+  await screen.findByDisplayValue('1600');
+  fireEvent.focus(window);
+  await screen.findByText(/指定した職員の給与条件/);
+  expect(screen.queryByDisplayValue('1900')).toBeNull();
+  expect(screen.queryByRole('button', { name: '給与条件を保存' })).toBeNull();
+  expect(state.register).not.toHaveBeenCalled();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '職員' }));
+  fireEvent.click(await screen.findByRole('option', { name: '合成職員' }));
+  expect(await screen.findByDisplayValue('1900')).toBeTruthy();
+});
+
 it('requires a choice if the initially shown version has changed on reload', async () => {
   render(page({ staff: person, contract }));
   expect(await screen.findByDisplayValue('1600')).toBeTruthy();
@@ -69,7 +90,8 @@ it('requires a choice if the initially shown version has changed on reload', asy
 it.each([true, false])('edits and reads back the same rate and previous version (staff detail=%s)', async embedded => {
   state.read.mockResolvedValueOnce(snapshot([second, first])).mockResolvedValue(snapshot([rate('revision', contract, '1700'), first]));
   state.save.mockResolvedValue({ ok: true, data: { status: 'recorded', id: 'revision' } });
-  render(page({ staff: person, embedded, contract: embedded ? undefined : contract }));
+  if (!embedded) state.params = new URLSearchParams({ payrollRow: period, payrollMonth: '2027-01' });
+  render(page({ staff: person, embedded, month: '2027-01', contract: embedded ? undefined : contract }));
   const amount = await screen.findByDisplayValue('1600');
   fireEvent.change(amount, { target: { value: '1700' } });
   fireEvent.change(screen.getByLabelText(/変更理由/), { target: { value: '合成改定' } });
@@ -81,19 +103,85 @@ it.each([true, false])('edits and reads back the same rate and previous version 
   await screen.findByText('給与条件を保存しました。');
   expect(state.read).toHaveBeenCalledTimes(2);
   expect(screen.getByDisplayValue('1700')).toBeTruthy();
+  expect(state.register).toHaveBeenCalledTimes(embedded ? 0 : 2);
 });
 
-it('matches the exact payroll period instead of a later rate on the same contract', async () => {
+it.each(['row', 'filtered', 'month'])('matches the exact payroll period instead of a later rate on the same contract (%s)', async link => {
   const future = { ...rate('future', contract, '1800'), from: '2027-02-01' };
-  const period = [person, contract, '2027-01-01', '2027-02-01'].join('/');
-  state.params = new URLSearchParams({ payrollRow: period, payrollMonth: '2027-01', payrollStaff: 'all', payrollPage: '4' });
+  state.params = new URLSearchParams({ payrollMonth: '2027-01', payrollStaff: 'all', payrollPage: '4' });
+  if (link === 'row') state.params.set('payrollRow', period);
+  if (link === 'filtered') state.params.set('payrollPeriod', '2027-01-01_2027-02-01');
   state.read.mockResolvedValue(snapshot([future, rate('selected', contract, '1600', '2027-02-01')]));
   render(page({ staff: person, month: '2027-01', contract }));
   expect(await screen.findByDisplayValue('1600')).toBeTruthy();
   expect(screen.queryByDisplayValue('1800')).toBeNull();
   const back = new URL(screen.getByRole('link', { name: '給与一覧へ' }).getAttribute('href')!, 'https://example.invalid');
   expect(back.searchParams.get('payrollRow')).toBe(period);
+  expect(back.searchParams.get('payrollPeriod')).toBe(state.params.get('payrollPeriod'));
   expect(back.searchParams.get('payrollPage')).toBe('4');
+  expect(state.register).toHaveBeenCalledExactlyOnceWith('office', '2027-01');
+  state.read.mockResolvedValue(snapshot([future]));
+  fireEvent.focus(window);
+  await screen.findByText(/指定した契約と適用期間/);
+  expect(screen.queryByDisplayValue('1800')).toBeNull();
+});
+
+it('does not choose February when an old January link opens after its rate has been removed', async () => {
+  state.params = new URLSearchParams({ payrollMonth: '2027-01', payrollStaff: 'all', payrollPeriod: '2027-01-01_2027-02-01' });
+  state.read.mockResolvedValue(snapshot([{ ...first, from: '2027-02-01', contractId: contract }]));
+  render(page({ staff: person, month: '2027-01', contract }));
+  await screen.findByText(/指定した契約と適用期間/);
+  expect(screen.queryByDisplayValue('1900')).toBeNull();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '契約と適用期間' }));
+  fireEvent.click(await screen.findByRole('option', { name: /2027-02-01/ }));
+  expect(await screen.findByDisplayValue('1900')).toBeTruthy();
+});
+
+it('keeps checking the original row after a held save and does not retry', async () => {
+  state.params = new URLSearchParams({ payrollMonth: '2027-01', payrollRow: period });
+  state.register.mockResolvedValueOnce(register(row)).mockResolvedValue(register());
+  state.save.mockResolvedValue({ ok: true, data: { status: 'held', reason: 'stale' } });
+  render(page({ staff: person, month: '2027-01', contract }));
+  await screen.findByDisplayValue('1600');
+  fireEvent.change(screen.getByLabelText(/変更理由/), { target: { value: '合成改定' } });
+  fireEvent.click(screen.getByRole('button', { name: '給与条件を保存' }));
+  await screen.findByText(/指定した契約と適用期間/);
+  expect(state.save).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: '給与条件を保存' })).toBeNull();
+});
+
+it.each(['row', 'filtered'])('rejects an overlapping period after the closing day changes (%s)', async link => {
+  state.params = new URLSearchParams({ payrollMonth: '2027-01' });
+  if (link === 'row') state.params.set('payrollRow', period);
+  else state.params.set('payrollPeriod', '2027-01-01_2027-02-01');
+  state.read.mockResolvedValue(snapshot([{ ...second, policy: { ...second.policy, closingDay: 15 } }]));
+  state.register.mockResolvedValue(register({ ...row, periodStart: '2026-12-16', periodEnd: '2027-01-16' }));
+  render(page({ staff: person, month: '2027-01', contract }));
+  await screen.findByText(/指定した契約と適用期間/);
+  expect(screen.queryByDisplayValue('1600')).toBeNull();
+  expect(screen.queryByRole('button', { name: '給与条件を保存' })).toBeNull();
+});
+
+it.each([true, false])('requires the same statement on refresh, including an initially unconfirmed row (%s)', async confirmed => {
+  state.params = new URLSearchParams({ payrollMonth: '2027-01', payrollRow: period });
+  if (confirmed) state.params.set('payrollStatement', statement);
+  state.register.mockResolvedValueOnce(register({ ...row, statementId: confirmed ? statement : null }))
+    .mockResolvedValue(register({ ...row, statementId: '60000000-0000-4000-8000-000000000004' }));
+  render(page({ staff: person, month: '2027-01', contract }));
+  await screen.findByDisplayValue('1600');
+  fireEvent.focus(window);
+  await screen.findByText(/指定した契約と適用期間/);
+  expect(screen.queryByDisplayValue('1600')).toBeNull();
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it('opens an unconfigured row for entry, without selecting another contract', async () => {
+  state.params = new URLSearchParams({ payrollMonth: '2027-01', payrollRow: person + '///' });
+  state.register.mockResolvedValue(register({ staffId: person, canManage: true, reason: 'terms' }));
+  state.read.mockResolvedValue(snapshot([]));
+  render(page({ staff: person, month: '2027-01' }));
+  expect(await screen.findByRole('button', { name: '給与条件を保存' })).toBeTruthy();
+  expect(screen.queryByText(/指定した契約と適用期間/)).toBeNull();
 });
 
 it.each(['invalid', '60000000-0000-4000-8000-000000000009'])('rejects a malformed or conflicting payroll target (%s)', async rowPerson => {
@@ -101,6 +189,8 @@ it.each(['invalid', '60000000-0000-4000-8000-000000000009'])('rejects a malforme
   render(page({ staff: person, month: '2027-01', contract }));
   expect(await screen.findByText(/指定した契約と適用期間/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '給与条件を保存' })).toBeNull();
+  expect(state.register).not.toHaveBeenCalled();
+  expect(screen.getByRole('link', { name: '給与一覧へ' }).getAttribute('href')).not.toContain('payrollRow=');
 });
 
 it('holds a lost response for a canonical read without retrying or opening another version', async () => {
