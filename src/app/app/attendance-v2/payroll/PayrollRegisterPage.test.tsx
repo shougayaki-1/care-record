@@ -79,9 +79,18 @@ describe('給与台帳と勤務原本', () => {
     expect(payrollLocation(parse(link).searchParams)).toEqual({ ...scope, row: rowKey(missing) });
     expect(screen.getByText('計算 0円')).toBeTruthy();
     expect(screen.getByText('確定 2,400円')).toBeTruthy();
-    expect(screen.getByText('給与条件未設定')).toBeTruthy();
+    expect(within(screen.getByRole('table')).getByText('給与条件未設定')).toBeTruthy();
     expect(mock.target).not.toHaveBeenCalled();
     expect(mock.work).not.toHaveBeenCalled();
+  });
+
+  it('restores the status filter independently of the staff and period filters', async () => {
+    go(payrollHref({ ...scope, status: 'missing' }));
+    render(<PayrollRegisterPage />);
+    const link = await screen.findByRole('link', { name: '給与条件を設定' });
+    expect(payrollLocation(parse(link).searchParams)).toEqual({ ...scope, row: rowKey(missing), status: 'missing' });
+    expect(screen.queryByText('確定 2,400円')).toBeNull();
+    expect(mock.target).not.toHaveBeenCalled();
   });
 
   it('opens only the selected contract and reads actual dates once on explicit expansion, then returns to the same day', async () => {
@@ -92,6 +101,9 @@ describe('給与台帳と勤務原本', () => {
     view.rerender(<PayrollRegisterPage />);
     const button = await screen.findByRole('button', { name: '勤務原本を確認' });
     expect(mock.target).toHaveBeenCalledExactlyOnceWith('one', period);
+    const pane = within(screen.getByRole('region', { name: '合成職員の給与' }));
+    expect(pane.getByText('契約 00000002')).toBeTruthy();
+    expect(pane.queryByText('契約 00000005')).toBeNull();
     expect(mock.work).not.toHaveBeenCalled();
     const terms = parse(screen.getByRole('link', { name: '給与条件を確認' }));
     expect(terms.searchParams.get('contract')).toBe(contractId);

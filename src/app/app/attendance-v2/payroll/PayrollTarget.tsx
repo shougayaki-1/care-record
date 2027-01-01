@@ -15,7 +15,7 @@ import {
 import { LoadState, renderQueryError } from '@/features/attendance/payroll/workspace';
 
 type Props = {
-  org: string; row: Row; label: string; scope: PayrollLocation; receipt?: string;
+  org: string; row: Row; label: string; contractLabel: string; scope: PayrollLocation; receipt?: string;
   locked: boolean; setBusy: (busy: boolean) => void; close: () => void; onChanged: (receipt?: string) => Promise<void>;
 };
 type Result = PayrollOutcome | { status: 'download'; csv: string; recordId: string };
@@ -32,7 +32,7 @@ function saveFile(csv: string, recordId: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PayrollTarget({ org, row, label, scope, receipt, locked: registerLocked, setBusy, close, onChanged }: Props) {
+export function PayrollTarget({ org, row, label, contractLabel, scope, receipt, locked: registerLocked, setBusy, close, onChanged }: Props) {
   const { month } = scope;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -132,6 +132,7 @@ export function PayrollTarget({ org, row, label, scope, receipt, locked: registe
         <Typography component="h2" variant="h6" tabIndex={-1} ref={heading}>{label}の給与</Typography>
         <AppButton variant="text" disabled={registerLocked} onClick={close}>一覧へ戻る</AppButton>
       </Stack>
+      {contractLabel && <Typography>{contractLabel}</Typography>}
       <Typography>給与期間　{dateRange(period.periodStart, period.periodEnd)}</Typography>
       {(start !== period.periodStart || end !== period.periodEnd) &&
         <Typography>在籍・適用期間　{dateRange(start, end)}</Typography>}
@@ -140,7 +141,9 @@ export function PayrollTarget({ org, row, label, scope, receipt, locked: registe
         : !target ? <LoadState error={query.error} retry={query.refresh} /> : <>
         <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
           <Typography>{stateLabel[target.state]}</Typography>
-          {latest && <Typography>第{latest.revision}版{latest.publishedAt ? ' 公開済み' : ' 非公開'}</Typography>}
+          {latest && <Typography>第{latest.revision}版
+            {!['finalized', 'published'].includes(target.state) && (latest.publishedAt ? ' 公開済み' : ' 非公開')}
+          </Typography>}
           <AppButton variant="text" disabled={locked} onClick={query.refresh}>再読</AppButton>
         </Stack>
         {target.reason && <Alert severity={target.reason === 'archive' ? 'info' : 'warning'}>
@@ -189,7 +192,11 @@ export function PayrollTarget({ org, row, label, scope, receipt, locked: registe
             {doc.issueId && canManage && <AppButton disabled={locked} variant="outlined" onClick={() => download(doc, false)}>
               第{doc.revision}版のCSVを再取得
             </AppButton>}
-            <details><summary>第{doc.revision}版の内訳</summary><StatementBreakdown detail={doc.detail} /></details>
+            <details>
+              <summary>第{doc.revision}版の内訳</summary>
+              <Typography variant="body2">{dateRange(doc.detail.start, doc.detail.end)}</Typography>
+              <StatementBreakdown detail={doc.detail} summarized />
+            </details>
           </Stack>)}
         </>}
       </>}
