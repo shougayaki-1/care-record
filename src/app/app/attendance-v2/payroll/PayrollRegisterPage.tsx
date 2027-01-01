@@ -32,7 +32,7 @@ function rowLocation(scope: PayrollLocation, row: Row): PayrollLocation {
 }
 
 function focusRow(key: string) {
-  const button = document.getElementById('payroll-row-' + key);
+  const button = document.getElementById('payroll-row-' + key) ?? document.getElementById('payroll-list');
   button?.focus({ preventScroll: true });
   button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
@@ -63,18 +63,21 @@ function Register({ org }: { org: string }) {
   const people = Array.from(new Map(rows.map(row => [row.staffId, row])).values());
   const periods = Array.from(new Set(rows.map(periodKey)));
   if (filter !== 'all' && !periods.includes(filter)) periods.push(filter);
-  const filtered = rows.filter(row => (staff === noStaff || row.staffId === staff)
-    && (filter === 'all' || periodKey(row) === filter)
-    && (!statusFilter || (periodOf(row) ? row.state : 'missing') === statusFilter));
+  const scoped = rows.filter(row => (staff === noStaff || row.staffId === staff)
+    && (filter === 'all' || periodKey(row) === filter));
+  const matchesStatus = (row: Row) => !statusFilter || (periodOf(row) ? row.state : 'missing') === statusFilter;
+  const filtered = scoped.filter(matchesStatus);
   // Only the operation performed in this open register can advance its own
   // version. PayrollTarget also checks the receipt against the read-back.
   const receipt = finalized && finalized.row === scope.row && finalized.previous === scope.statement
     ? finalized.receipt : undefined;
-  const index = filtered.findIndex(row => payrollRowMatches(scope, row) || (!!receipt && rowKey(row) === scope.row));
+  // Completing a review, finalization or release can remove the row from the
+  // status filter. Keep its exact authorized detail and the list filter separate.
+  const current = scoped.find(row => payrollRowMatches(scope, row) || (!!receipt && rowKey(row) === scope.row));
+  const index = current ? filtered.indexOf(current) : -1;
   const page = index >= 0 ? Math.floor(index / pageSize)
     : Math.min(scope.page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
-  const current = filtered[index];
   const active = current && periodOf(current) ? current : undefined;
   const missingKey = current && !active ? rowKey(current) : undefined;
   useEffect(() => {
@@ -276,12 +279,19 @@ function Register({ org }: { org: string }) {
           action={<AppButton variant="text" disabled={busy} onClick={close}>解除</AppButton>}>
           選択した契約・期間または確定版が変わりました。対象を選び直してください。
         </Alert>}
+        {statusFilter && scoped.filter(row => row.canManage && !matchesStatus(row) && results[rowKey(row)]
+          && !selected[rowKey(row)]).map(row => {
+          const result = results[rowKey(row)];
+          return <Alert key={rowKey(row)} severity={result.severity}>
+            {[personLabel(row, rows), contractLabel(row), periodLabel(periodKey(row)), result.text].filter(Boolean).join('　')}
+          </Alert>;
+        })}
         {canEdit && query.data?.enabled && chosen.length > 0 && <Stack direction="row" gap={1} flexWrap="wrap">
           {finalCount > 0 && <AppButton disabled={locked} onClick={() => batch('finalize')}>選択した{finalCount}件を確定</AppButton>}
           {publicCount > 0 && <AppButton disabled={locked} onClick={() => batch('release')}>選択した{publicCount}件を公開</AppButton>}
         </Stack>}
         {!query.data ? <LoadState error={query.error} retry={query.refresh} /> : <Box>
-          <Typography component="h2" variant="h6" mb={1}>給与一覧　{filtered.length}件</Typography>
+          <Typography component="h2" id="payroll-list" tabIndex={-1} variant="h6" mb={1}>給与一覧　{filtered.length}件</Typography>
           <DataTable rows={visible} getRowKey={rowKey} emptyTitle="対象の職員がいません"
             isRowSelected={row => row === current}
             minWidth={active ? 520 : 680}
@@ -307,6 +317,7 @@ function Register({ org }: { org: string }) {
         </Box>}
       </Stack>
       {active && <Box sx={{ minWidth: 0, [parallel]: { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
+        {index < 0 && <Alert severity="info" sx={{ mb: 1 }}>選択した給与は、現在の状態の絞り込みに含まれません。</Alert>}
         <PayrollTarget org={org} key={rowKey(active)} row={active} label={personLabel(active, rows)}
           scope={{ ...scope, page }} contractLabel={contractLabel(active)} receipt={receipt} locked={locked} setBusy={setBusy} close={close}
           onChanged={async id => {

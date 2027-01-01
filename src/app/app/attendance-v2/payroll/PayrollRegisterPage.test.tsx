@@ -16,7 +16,7 @@ vi.mock('@/context/WorkspaceContext', () => ({
   }),
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
-vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
 vi.mock('@/app/actions/normalPayroll', () => ({
   getPayrollRegister: mock.register, getPayrollTarget: mock.target, applyPayrollOperation: mock.apply,
 }));
@@ -160,7 +160,7 @@ describe('給与台帳と勤務原本', () => {
 
   it('keeps the verified non-public revision open after finalization with independent release and CSV actions', async () => {
     const before = { ...row, state: 'reviewed', statementId: undefined, confirmed: null, calculated: 2400 };
-    go(payrollHref({ ...locationForRow, statement: undefined }));
+    go(payrollHref({ ...locationForRow, status: 'reviewed', statement: undefined }));
     mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [before] }));
     mock.target.mockResolvedValueOnce(ok({ ...target, state: 'reviewed', canPublish: false, history: [] }));
     mock.apply.mockResolvedValue(ok({ status: 'recorded', id: recordId }));
@@ -170,7 +170,22 @@ describe('給与台帳と勤務原本', () => {
     expect((csv as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByRole('button', { name: '本人に公開' })).toBeTruthy();
     expect(within(screen.getByTestId('salary-version-1')).getByText(/非公開/)).toBeTruthy();
-    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual(locationForRow);
+    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ ...locationForRow, status: 'reviewed' });
+    expect(screen.getByText(/絞り込みに含まれません/)).toBeTruthy();
+    expect(screen.getByText(/給与を確定しました/)).toBeTruthy();
     expect(mock.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the batch result when releasing a statement removes it from the status filter', async () => {
+    go(payrollHref({ ...scope, status: 'finalized' }));
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [row] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [{ ...row, state: 'published' }] }));
+    mock.apply.mockResolvedValue(ok({ status: 'recorded', id: recordId }));
+    render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(await screen.findByRole('button', { name: '選択した1件を公開' }));
+    expect(await screen.findByText(/合成職員.*本人に公開しました/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/対象を選び直し/)).toBeNull();
   });
 });
