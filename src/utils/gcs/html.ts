@@ -38,6 +38,7 @@ header p{font-size:0.875rem;color:var(--secondary);margin-top:4px}
 .toolbar input:focus-visible,.toolbar select:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 .count{font-size:0.875rem;color:var(--secondary);margin-left:auto}
 .wrap{padding:16px clamp(12px,3vw,24px);overflow-x:auto}
+.wrap:focus-visible{outline:3px solid var(--brand);outline-offset:-3px}
 table{width:100%;min-width:38rem;border-collapse:collapse;background:#FFFFFF}
 th{background:#F9FAFC;font-weight:500;font-size:0.875rem;color:var(--secondary);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
 td{padding:10px 12px;border-bottom:1px solid var(--row);vertical-align:top;height:52px}
@@ -47,7 +48,7 @@ tr:hover td{background:#F4F7FC}
 .empty{text-align:center;padding:32px 12px;color:var(--secondary)}
 @media(max-width:600px){.toolbar input,.toolbar select{width:100%;flex:1 1 100%}.count{margin-left:0}}
 @media(any-pointer:coarse),(hover:none){.toolbar input,.toolbar select{min-height:48px}td{height:56px}}
-@media(forced-colors:active){.toolbar input:focus-visible,.toolbar select:focus-visible{outline-color:Highlight}}
+@media(forced-colors:active){.toolbar input:focus-visible,.toolbar select:focus-visible,.wrap:focus-visible{outline-color:Highlight}}
 </style>
 </head>
 <body>
@@ -66,7 +67,7 @@ tr:hover td{background:#F4F7FC}
   </select>
   <span class="count" id="count"></span>
 </div>
-<div class="wrap">
+<div class="wrap" role="region" aria-label="バックアップ記録一覧" tabindex="0">
   <table>
     <thead>
       <tr>
