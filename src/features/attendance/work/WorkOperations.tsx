@@ -98,16 +98,15 @@ export function WorkNotice({ operations }: {operations: WorkOperations}) {
   if (!results.length) return null;
   // Keep the receipt in document flow. A floating notice can cover the
   // next action at the bottom of a small screen after a list shrinks.
-  if (results.length===1 && succeeded(results[0])) return <Alert role="status" severity="success">
+  if (results.length===1 && succeeded(results[0])) return <Typography role="status">
     {results[0].label}　{describe(results[0].outcome)}
-  </Alert>;
-  return <Alert severity={results.every(succeeded) ? 'success' : 'warning'}>
-    <Stack spacing={1}>
-      <Typography fontWeight="bold">処理結果　{results.filter(succeeded).length} / {results.length}件反映</Typography>
-      <BoxedRows rows={results} />
-      {unknown && <AppButton onClick={() => void check()} loading={busy}>結果を再確認</AppButton>}
-    </Stack>
-  </Alert>;
+  </Typography>;
+  const summary = <Stack spacing={1}>
+    <Typography fontWeight={500}>処理結果　{results.filter(succeeded).length} / {results.length}件反映</Typography>
+    <BoxedRows rows={results} />
+    {unknown && <AppButton onClick={() => void check()} loading={busy}>結果を再確認</AppButton>}
+  </Stack>;
+  return results.every(succeeded) ? <Stack role="status">{summary}</Stack> : <Alert severity="warning">{summary}</Alert>;
 }
 
 function BoxedRows({rows}: {rows: Row[]}) {
