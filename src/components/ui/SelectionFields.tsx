@@ -84,7 +84,7 @@ export function MultiSelectField<T>({
       renderValue={(selected, getItemProps) =>
         selected.map((option, index) => {
           const { key, ...itemProps } = getItemProps({ index });
-          return <Chip key={key} label={getOptionDisplayLabel(option)} {...itemProps} />;
+          return <Chip key={key} label={getOptionDisplayLabel(option)} variant="outlined" {...itemProps} />;
         })
       }
       renderInput={(params) => (
@@ -123,7 +123,7 @@ export function CreatableMultiSelectField({ label, options, value, onChange, hel
       onChange={(_, nextValue) => onChange(nextValue.map((item) => item.trim()).filter(Boolean).slice(0, maxSelections))}
       renderValue={(selected, getItemProps) => selected.map((option, index) => {
         const { key, ...itemProps } = getItemProps({ index });
-        return <Chip key={key} label={option} color="primary" {...itemProps} />;
+        return <Chip key={key} label={option} variant="outlined" {...itemProps} />;
       })}
       renderInput={(params) => <TextField {...params} label={label} placeholder={value.length === 0 ? placeholder : undefined} helperText={helperText} />}
     />

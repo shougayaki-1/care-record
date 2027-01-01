@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { AppButton } from '@/components/ui/AppButton';
 import { Box, Button, Typography } from '@/components/ui/mui';
 import { RecordListTable, type RecordListRow } from './RecordListTable';
@@ -18,7 +18,22 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Reports: Story = { args: { rows, selectedIds: ['1'], onToggle: () => {}, onSelectAll: () => {} } };
+export const Reports: Story = {
+  args: { rows, selectedIds: ['1'], onToggle: fn(), onSelectAll: fn(), onPreview: fn(), previewId: '2',
+    sort: { active: true, order: 'desc', onChange: fn() } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const preview = canvas.getByRole('button', { name: /鈴木 一郎.*概要/ });
+    await expect(preview).toHaveAttribute('aria-pressed', 'true');
+    preview.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onPreview).toHaveBeenCalledWith('2');
+    await expect(args.onToggle).not.toHaveBeenCalled();
+    await expect(canvas.getByRole('checkbox', { name: /山田 太郎/ })).toBeChecked();
+    await expect(canvas.getByRole('checkbox', { name: /鈴木 一郎/ })).not.toBeChecked();
+    await expect(canvas.getByRole('columnheader', { name: /開始/ })).toHaveAttribute('aria-sort', 'descending');
+  },
+};
 export const AiPending: Story = { args: { rows: [{ ...rows[0], status: '送信済み・要確認', detail: <Typography variant="caption" color="warning.main">AI取込・原本要確認</Typography>, actions: <Button size="small" variant="outlined">内容を確認・修正</Button> }] } };
 export const Empty: Story = {
   args: { rows: [], emptyMessage: '確認待ちのAI送信がありません' },
