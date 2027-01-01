@@ -111,6 +111,48 @@ it('一覧で承認待ちを探し、選択職員の暦と日別原本を追加�
   expect(mock.read).toHaveBeenCalledTimes(3);
 });
 
+it('期間省略の旧URLから職員を切り替えても、一覧の対象月と日付を保って最後の職員に戻る',async()=>{
+  vi.setSystemTime(new Date('2027-02-03T03:00:00Z'));
+  show('?day='+date);
+  const second = {...other,days};
+  mock.read.mockImplementation(async (_org:string,q:WorkQuery)=>
+    result([staff,second].filter(s=>!q.selected || s.id===q.selected)));
+  render(view());
+  fireEvent.click(await screen.findByRole('button',{name:staff.name}));
+  await screen.findByRole('heading',{level:1,name:/職員 甲/});
+  fireEvent.click(document.querySelector('[data-work-staff="'+other.id+'"]')!);
+  await screen.findByRole('heading',{level:1,name:/職員 乙/});
+  fireEvent.click(button('職員一覧へ戻る'));
+  const row = await screen.findByRole('button',{name:other.name});
+  expect(document.activeElement).toBe(row);
+  expect(window.location.search).toBe('?day='+date);
+  expect(screen.getByRole('columnheader',{name:/01\/07/})).toBeTruthy();
+  expect(mock.read).toHaveBeenCalledTimes(3);
+  for (const [,q] of mock.read.mock.calls) expect(q).toMatchObject(range);
+});
+
+it('期間の入力中に月を切り替えると、日付を更新して直前のボタンや月入力にフォーカスを保つ',async()=>{
+  show(period+'&staff='+staff.id);
+  render(view());
+  await screen.findByRole('heading',{level:1,name:/職員 甲/});
+  const start = screen.getByLabelText('期間開始') as HTMLInputElement;
+  const last = screen.getByLabelText('期間終了（当日を含む）') as HTMLInputElement;
+  const month = screen.getByLabelText('対象月') as HTMLInputElement;
+  fireEvent.change(start,{target:{value:date}});
+  for (const [name,value,end] of [['翌月','2027-02','28'],['前月','2027-01','31'],['対象月','2027-04','30']]) {
+    const target = name==='対象月' ? month : button(name);
+    act(()=>target.focus());
+    if (target===month) fireEvent.change(month,{target:{value}});
+    else fireEvent.click(target);
+    await waitFor(()=>expect(mock.read.mock.lastCall?.[1].start).toBe(value+'-01'));
+    await screen.findByRole('heading',{level:1,name:/職員 甲/});
+    expect(document.activeElement).toBe(target);
+    expect(month.value).toBe(value);
+    expect(start.value).toBe(value+'-01');
+    expect(last.value).toBe(value+'-'+end);
+  }
+});
+
 it('原本権限のない勤務日は種別・時刻・状態だけを残し、事業所の変更で旧職員を消す',async()=>{
   show(period+'&staff='+staff.id+'&day='+date);
   mock.read.mockResolvedValueOnce(result([{...staff,review:false,days:days.map(d=>({
@@ -154,7 +196,7 @@ it('給与の選択条件を権限がある時だけ戻り先に保持し、勤�
   const settings = new URL((screen.getByRole('link',{name:'所属・在籍期間を確認'}) as HTMLAnchorElement).href);
   expect(settings.searchParams.get('staff')).toBe(staff.id);
   fireEvent.click(button('職員一覧へ戻る'));
-  expect(window.location.search).toBe(period);
+  expect(window.location.search).toBe(period+'&day='+date);
 });
 
 it('内勤原本を一度だけ承認し、読戻した実働で締めを可能にする',async()=>{
@@ -193,13 +235,18 @@ it('内勤原本を一度だけ承認し、読戻した実働で締めを可能�
   expect(mock.read).toHaveBeenCalledTimes(2);
 });
 
-it.each(['same','office','subject','denied','permission'] as const)(
+it.each(['same','history','changedDefault','missingDay','office','subject','denied','permission'] as const)(
   '原本からの戻りで同じ権限、事業所、職員の検索だけを復元する (%s)',async change=>{
+    const implicit = change==='history' || change==='changedDefault';
+    if (implicit || change==='missingDay') vi.setSystemTime(new Date(date+'T14:59:00Z'));
     const page = render(view());
     fireEvent.change(await screen.findByLabelText('職員名'),{target:{value:'職員 甲'}});
     fireEvent.click(button('絞り込む'));
     fireEvent.click(await screen.findByRole('button',{name:staff.name}));
-    fireEvent.click(await screen.findByRole('button',{name:'勤務日 '+date+' 承認待ち'}));
+    const day = await screen.findByRole('button',{name:'勤務日 '+date+' 承認待ち'});
+    if (!implicit) fireEvent.click(day);
+    const historySearch = window.location.search;
+    expect(new URLSearchParams(historySearch).has('day')).toBe(!implicit);
     const original = screen.getAllByRole('link',{name:'原本を開く'})[0] as HTMLAnchorElement;
     const link = new URL(original.href);
     expect(link.searchParams.has('filter')).toBe(false);
@@ -207,6 +254,9 @@ it.each(['same','office','subject','denied','permission'] as const)(
     fireEvent.click(original);
     page.unmount();
     const back = new URL(sourceReturnHref(link.searchParams)!,window.location.origin);
+    // Cross midnight in Japan while the original position is still valid.
+    if (change==='changedDefault') vi.setSystemTime(new Date(date+'T15:01:00Z'));
+    if (change==='missingDay') back.searchParams.delete('day');
     if (change==='office') mock.org = 'second';
     if (change==='permission') mock.owner = true;
     if (change==='subject') {
@@ -214,15 +264,16 @@ it.each(['same','office','subject','denied','permission'] as const)(
       mock.read.mockResolvedValueOnce(result([other],[]));
     }
     if (change==='denied') mock.read.mockResolvedValueOnce({ok:false,error:{code:'FORBIDDEN',message:'権限がありません。'}});
-    show(back.search);
+    show(implicit ? historySearch : back.search);
     render(view());
     if (change==='denied') await screen.findByText('権限がありません。');
     else await screen.findByRole('heading',{level:1,name:/職員/});
-    if (change==='same') expect(document.activeElement?.getAttribute('data-work-source')).toBe(review.id);
+    const restored = change==='same' || change==='history';
+    expect(document.activeElement?.getAttribute('data-work-source')).toBe(restored?review.id:null);
     expect(mock.read.mock.lastCall?.[1].filter).toBe('');
     fireEvent.click(button('職員一覧へ戻る'));
-    expect((await screen.findByLabelText('職員名') as HTMLInputElement).value).toBe(change==='same'?staff.name:'');
-    expect(mock.read.mock.lastCall?.[1].filter).toBe(change==='same'?staff.name:'');
+    expect((await screen.findByLabelText('職員名') as HTMLInputElement).value).toBe(restored?staff.name:'');
+    expect(mock.read.mock.lastCall?.[1].filter).toBe(restored?staff.name:'');
   },
 );
 

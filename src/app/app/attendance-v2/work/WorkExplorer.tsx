@@ -59,19 +59,23 @@ function navigate(params:Record<string,string>) {
 }
 
 function PeriodPicker({query,compact,children}:{query:WorkQuery;compact:boolean;children?:ReactNode}) {
-  const [start,setStart] = useState(query.start);
-  const [last,setLast] = useState(()=>dateShift(query.end,-1));
+  // Reset only the draft on period changes, keeping the active control mounted.
+  const current = {period:query.start+'/'+query.end,start:query.start,last:dateShift(query.end,-1)};
+  const [draft,setDraft] = useState(current);
+  if (draft.period!==current.period) setDraft(current);
+  const {start,last} = draft;
   const valid = validDate(start) && validDate(last) && start<=last && Date.parse(last)-Date.parse(start)<62*86_400_000;
   function move(range:{start:string;end:string}) {
+    if (range.start===query.start && range.end===query.end) setDraft(current);
     navigate({...range,day:'',page:''});
   }
   const month = monthOf(query.start);
   const range = <>
     <Box sx={{width:'min(100%, 11rem)'}}>
-      <DateTimeField kind="date" label="期間開始" value={start} onChange={e=>setStart(e.target.value)}/>
+      <DateTimeField kind="date" label="期間開始" value={start} onChange={e=>setDraft({...draft,start:e.target.value})}/>
     </Box>
     <Box sx={{width:'min(100%, 11rem)'}}>
-      <DateTimeField kind="date" label="期間終了（当日を含む）" value={last} onChange={e=>setLast(e.target.value)}/>
+      <DateTimeField kind="date" label="期間終了（当日を含む）" value={last} onChange={e=>setDraft({...draft,last:e.target.value})}/>
     </Box>
     <AppButton variant="outlined" disabled={!valid} onClick={()=>move({start,end:dateShift(last,1)})}>この期間を表示</AppButton>
     <AppButton variant="text" onClick={()=>move(monthRange(month))}>月全体</AppButton>
@@ -97,7 +101,7 @@ function PeriodPicker({query,compact,children}:{query:WorkQuery;compact:boolean;
 // A single in-tab return from one original. Like the personal history
 // position it expires with the session. Names never enter the URL or storage.
 type ListPosition = { id:string; top:number };
-type SourcePosition = { key:string; sourceId:string; filter:string; position:ListPosition|null; expires:number };
+type SourcePosition = { key:string; historyKey?:string; sourceId:string; filter:string; position:ListPosition|null; expires:number };
 const fromOriginal = new WeakMap<AbortSignal,SourcePosition>();
 
 function setSourcePosition(position:Omit<SourcePosition,'expires'>) {
@@ -106,7 +110,7 @@ function setSourcePosition(position:Omit<SourcePosition,'expires'>) {
 
 function getSourcePosition(key:string) {
   const saved = fromOriginal.get(captureWorkspaceSession());
-  return saved && saved.key===key && saved.expires>Date.now() ? saved : null;
+  return saved && (saved.key===key || saved.historyKey===key) && saved.expires>Date.now() ? saved : null;
 }
 
 type WorkStatus = '' | 'attention' | 'pending' | 'ready';
@@ -306,8 +310,8 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const valid = !invalidTarget && workQuery.safeParse(query).success;
   const detail = Boolean(selected || employee);
   const view = params.get('view')==='list' ? 'list':'calendar';
-  const positionKey = (day:string) => JSON.stringify([identity,employee ? access.staffId : access,path,selected,start,end,group,page,workStatus,view,day]);
-  const [restored,setRestored] = useState(()=>getSourcePosition(positionKey(date)));
+  const positionKey = (day:string|null) => JSON.stringify([identity,employee ? access.staffId : access,path,selected,start,end,group,page,workStatus,view,day]);
+  const [restored,setRestored] = useState(()=>params.getAll('day').length>1 ? null : getSourcePosition(positionKey(params.get('day'))));
   const sourceFocus = useRef(restored);
   // The same authorized page remains mounted while inspecting a member.
   // Container queries, not extra server calls, toggle the adjacent roster.
@@ -317,11 +321,6 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const person = useAttendanceList(org,{...query,filter:'',group:'',page:0},valid && detail);
   const {data,loading,error,refresh} = detail ? person : roster;
   const staff = employee ? data?.staff.find(person=>person.mine) : data?.staff.find(person=>person.id===selected);
-  const returnKey = positionKey(date);
-  if (restored && (!loading || !valid || !selected)) {
-    setRestored(null);
-    if (staff && restored.key===returnKey) setFilter(restored.filter);
-  }
   // The server has already applied the workspace, range, name and group
   // limits. Only this page contains daily states. Scope its actions too.
   const rows = roster.data ? rosterRows(roster.data,workStatus) : [];
@@ -332,6 +331,12 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const todayAvailable = !staff || staff.days.some(d=>d.workDate===today && d.status!=='excluded');
   const focus = date && visible(date) ? date : visible(today) && todayAvailable ? today :
     staff?.days.find(d=>d.workedSeconds)?.workDate ?? staff?.days.find(d=>d.status!=='excluded')?.workDate ?? start;
+  // Browser Back may omit the default day. Check the day again after readWork.
+  const returnKey = positionKey(focus);
+  if (restored && (!loading || !valid || !selected)) {
+    setRestored(null);
+    if (staff && restored.key===returnKey) setFilter(restored.filter);
+  }
   const day = staff?.days.find(d=>d.workDate===focus);
   const activeStart = staff?.from && start<staff.from ? staff.from : start;
   const activeEnd = staff?.until && end>staff.until ? staff.until : end;
@@ -348,7 +353,8 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const position = useRef<ListPosition|null>(null);
   function rememberSource(sourceId:string) {
     if (!staff) return;
-    setSourcePosition({key:positionKey(focus),sourceId,filter,position:position.current});
+    const historyKey = params.has('day') ? undefined : positionKey(null);
+    setSourcePosition({key:returnKey,historyKey,sourceId,filter,position:position.current});
   }
   const previous = useRef('');
   function openStaff(id:string,day:string) {
@@ -409,7 +415,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
     (target ?? picker.current)?.focus();
   }
   function backToRoster() {
-    navigate({staff:'',day:'',view:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',
+    navigate({staff:'',day:visible(date)?date:'',view:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',
       payrollStatus:'',payrollRow:'',payrollStatement:'',payrollDay:''});
   }
   const compactPersonal = Boolean(employee && embedded && path!==destinations.personal);
@@ -424,7 +430,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
     '& summary':{cursor:'pointer',py:1,minHeight:44},
     '& input':{minWidth:0},'& .MuiFormControl-root':{minWidth:0}}}>
     <SectionCard sx={{pb:0}}>
-      <PeriodPicker key={start+end} query={query} compact={Boolean(selected || compactPersonal)}>
+      <PeriodPicker query={query} compact={Boolean(selected || compactPersonal)}>
         {compactPersonal && reload}
         {compactPersonal && reviewLink}
       </PeriodPicker>
