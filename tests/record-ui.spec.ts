@@ -64,7 +64,7 @@ test.describe('提供記録入力の暫定ベースライン', () => {
     await registerStaff(page, user.name, user.email);
     await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
     await registerClient(page, client);
-    const sample = mode ? startSample(user.orgName, mode) : null;
+    const sample = mode ? startSample(user.orgName) : null;
     await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
     await clickMenu(page, '記録を作成');
     await expect(page.locator('.MuiDrawer-modal')).toBeHidden();
@@ -123,7 +123,7 @@ test.describe('提供記録入力の暫定ベースライン', () => {
       expect({ activations, fills }).toEqual({ activations: 3, fills: 5 });
       sample?.verify(visit);
       samples.push({
-        ...(sample && { verifiedWrite: true, phase: visit === 0 ? 'cold' : 'warm' }),
+        ...(sample && { verifiedWrite: true, confirmToReadbackMs: Math.round(performance.now() - saveStart), phase: visit === 0 ? 'cold' : 'warm' }),
         activations,
         scriptedFieldFills: fills,
         listToFormReadyMs: Math.round(formReady - entryStart),
@@ -136,9 +136,10 @@ test.describe('提供記録入力の暫定ベースライン', () => {
 
     // Nearest-rank p95. No CI threshold. This is synthetic timing only.
     const orderedSaves = samples.map(sample => sample.confirmToSuccessMs).sort((a, b) => a - b);
+    const orderedReads = samples.map(row => row.confirmToReadbackMs ?? 0).sort((a, b) => a - b);
     const measurement = {
-      schemaVersion: 2,
-      ...(sample && { mode, timer: 'raf', input: sample.plan.input, days: sample.plan.days }),
+      schemaVersion: sample ? 3 : 2,
+      ...(sample && { descriptiveReadbackP95Ms: orderedReads[Math.ceil(orderedReads.length * 0.95) - 1], mode, timer: 'raf', input: sample.plan.input, days: sample.plan.days }),
       scenario: 'synthetic standard visit, current implementation',
       project: testInfo.project.name,
       viewport: page.viewportSize(),
