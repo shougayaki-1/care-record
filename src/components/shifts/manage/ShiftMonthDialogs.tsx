@@ -1,4 +1,4 @@
-import { Box, Typography, Stack, Chip, FormControlLabel, RadioGroup, Radio } from '@/components/ui/mui';
+import { Box, Typography, Stack, FormControlLabel, RadioGroup, Radio } from '@/components/ui/mui';
 import { AppDialog, AppButton } from '@/components/ui';
 import type { ShiftMonthPreview, ShiftClearMode } from '@/hooks/shifts/useShiftMonthOperations';
 
@@ -57,7 +57,7 @@ export function ShiftMonthPreviewDialog({ open, targetMonth, onClose, onConfirm,
                             <Box key={index} display="flex" justifyContent="space-between" alignItems="center">
                                 <Typography variant="caption" fontWeight="bold">{d.title}</Typography>
                                 <Stack direction="row" spacing={1} alignItems="center">
-                                    {d.isOvernight && <Chip label="日またぎ夜勤" size="small" variant="outlined" sx={{ height: 16, fontSize: '0.65rem' }} />}
+                                    {d.isOvernight && <Typography component="span" variant="body2" color="text.secondary">日またぎ夜勤</Typography>}
                                     <Typography variant="caption" color="text.secondary">{d.count} 件</Typography>
                                 </Stack>
                             </Box>

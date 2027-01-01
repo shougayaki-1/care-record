@@ -3,7 +3,7 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 
 import { useEffect, useId, useState } from 'react';
 import {
-  Alert, Box, Chip, FormControl, IconButton, InputLabel, MenuItem,
+  Alert, Box, FormControl, IconButton, InputLabel, MenuItem,
   Select, Stack, Typography, Tooltip,
 } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
@@ -202,7 +202,7 @@ export default function ShiftSegmentEditor({
                             <MenuItem key={role.id} value={role.id}>
                               {role.name}
                               {role.is_unpaid && (
-                                <Chip size="small" label="無給" color="warning" variant="outlined" sx={{ ml: 0.5, height: 16, fontSize: '0.65rem' }} />
+                                <Typography component="span" variant="body2" color="warning.main" sx={{ ml: 0.5 }}>（無給）</Typography>
                               )}
                             </MenuItem>
                           ))}

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppButton, PageHeader, SectionCard } from '@/components/ui';
 import {
     Box, Table, TableBody, TableCell,
-    TableContainer, TableHead, TableRow, Chip,
+    TableContainer, TableHead, TableRow,
     CircularProgress, Alert
 } from '@/components/ui/mui';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -89,16 +89,16 @@ export default function SuperAdminDashboard() {
                                             <TableCell sx={{ fontWeight: 'bold', fontSize: '1.1rem', overflowWrap: 'anywhere', minWidth: '8em' }}>{org.name}</TableCell>
                                             <TableCell>{new Date(org.createdAt).toLocaleDateString()}</TableCell>
                                             <TableCell align="center">
-                                                <Chip label={org.staffCount === null ? '不明' : `${org.staffCount} 件`} size="small" />
+                                                {org.staffCount === null ? '不明' : `${org.staffCount} 件`}
                                             </TableCell>
                                             <TableCell align="center">
-                                                <Chip label={`${org.clientCount} 名`} size="small" />
+                                                {`${org.clientCount} 名`}
                                             </TableCell>
                                             <TableCell align="center">
-                                                <Chip label="稼働中" color="success" size="small" variant="outlined" />
+                                                稼働中
                                             </TableCell>
                                             <TableCell align="center">
-                                                <Chip label="アクセス不可" size="small" variant="outlined" />
+                                                アクセス不可
                                             </TableCell>
                                         </TableRow>
                                     ))

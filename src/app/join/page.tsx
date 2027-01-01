@@ -83,7 +83,7 @@ export default function JoinPage() {
             >
                 {state === 'error' ? <Stack spacing={2}><Alert severity="error">{errorMessage}</Alert><AppButton onClick={() => { setState('loading'); setAttempt(value => value + 1); }}>再試行</AppButton></Stack> : state === 'invalid' ? (
                     <Stack spacing={2} alignItems="center" textAlign="center">
-                        <Box sx={{ p: 1.5, bgcolor: 'error.light', borderRadius: '50%', color: 'error.contrastText' }}>
+                        <Box sx={{ p: 1.5, bgcolor: 'error.light', borderRadius: '50%', color: 'error.main' }}>
                             <ErrorOutlineIcon fontSize="large" />
                         </Box>
                         <Typography variant="h6" fontWeight="bold">招待リンクが無効です</Typography>

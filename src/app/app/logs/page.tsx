@@ -3,7 +3,7 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Divider, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Tabs, TextField,
+  Alert, Box, Button, Divider, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Tabs, TextField,
 } from '@/components/ui/mui';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import CloudQueueIcon from '@mui/icons-material/CloudQueue';
@@ -252,7 +252,7 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
                       <TableCell>{log.profiles?.name || '不明'}</TableCell>
                       <TableCell>{log.action_type}</TableCell>
                       <TableCell>{log.resource_type || '-'} / {log.resource_id || '-'}</TableCell>
-                      <TableCell><Chip label={log.outcome || 'success'} size="small" /></TableCell>
+                      <TableCell>{log.outcome || 'success'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -272,7 +272,7 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
                   ) : cloudLogs.map((log, index) => (
                     <TableRow key={`${log.timestamp}-${index}`}>
                       <TableCell>{log.timestamp ? new Date(log.timestamp).toLocaleString() : '-'}</TableCell>
-                      <TableCell><Chip label={log.severity} size="small" /></TableCell>
+                      <TableCell>{log.severity}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

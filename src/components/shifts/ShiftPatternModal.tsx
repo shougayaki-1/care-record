@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import {
     Alert, Stack, FormControl,
     Select, MenuItem, Box, Typography, Checkbox, FormGroup,
-    FormControlLabel, IconButton, Tooltip, InputLabel, Button, Chip
+    FormControlLabel, IconButton, Tooltip, InputLabel, Button
 } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -403,7 +403,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                                                                 <MenuItem value=""><em>未設定</em></MenuItem>
                                                                 {staffRoles.map((role) => (
                                                                     <MenuItem key={role.id} value={role.id}>
-                                                                        {role.name}{role.is_unpaid && <Chip size="small" label="無給" color="warning" variant="outlined" sx={{ ml: 0.5, height: 16, fontSize: '0.65rem' }} />}
+                                                                        {role.name}{role.is_unpaid && <Typography component="span" variant="body2" color="warning.main" sx={{ ml: 0.5 }}>（無給）</Typography>}
                                                                     </MenuItem>
                                                                 ))}
                                                             </Select>
