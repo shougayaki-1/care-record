@@ -27,7 +27,7 @@ alter table private.attendance_v2_dependency_receipts
       employer_id is null and office_id is not null and office_id=organization_id
       and source_key ~ '^local:[0-9a-f]{64}$'
       and (source_kind='office-source' or (worker_id is not null and source_kind in
-        ('actual','schedule','identity-employment','payroll-source','payroll-rate')))
+        ('actual','schedule','identity-employment','identity-assignment','identity-payroll','payroll-source','payroll-rate')))
     end);
 create unique index attendance_receipts_recovery on private.attendance_v2_dependency_receipts(local_tx,source_key)
   where local_tx is not null;
@@ -111,6 +111,42 @@ begin
   end loop;
 end $$;
 
+-- Start from the issuing office's roster row. Both assignment and actual
+-- employment must be live on the source day. A receiving office may start
+-- *later* in that worker's week or premium month. Never follow user IDs.
+create index attendance_recalc_assignment_subject on private.attendance_v2_identity_revisions
+  (organization_id,legacy_staff_id,effective_from) where kind='assignment';
+create view private.recalc_work_links with (security_invoker=true) as
+  select a.organization_id,a.legacy_staff_id,a.employer_id,a.staff_id,
+    greatest(a.effective_from,e.effective_from) lo,
+    least(a.effective_until,e.effective_until,'infinity'::date) hi
+  from private.attendance_v2_identity_revisions a
+  join private.attendance_v2_identity_revisions e on (e.employer_id,e.staff_id,e.entity_id)
+    =(a.employer_id,a.staff_id,a.employment_contract_id)
+  where a.kind='assignment' and e.kind='employment' and a.state='approved' and e.state='approved'
+    and a.approved_at<=statement_timestamp() and e.approved_at<=statement_timestamp()
+    and not exists(select from private.attendance_v2_identity_revisions n
+      where n.replaces_version in (a.version,e.version) and n.approved_at<=statement_timestamp())
+    and greatest(a.effective_from,e.effective_from)<least(a.effective_until,e.effective_until,'infinity'::date);
+revoke all on private.recalc_work_links from public,anon,authenticated,service_role,mcp_import;
+
+-- Only jobs already requested at the destination. The supplied change must
+-- precede the last active day there and touch a possible premium dependency.
+create function private.recalc_linked_targets(p_employer uuid,p_worker uuid,p_from date,p_until date)
+returns table(target_id uuid,organization_id uuid,staff_id uuid,starts date,ends date)
+language sql stable security invoker set search_path='' as $$
+  select distinct t.target_id,t.organization_id,t.worker_id,t.period_start,t.period_until
+  from private.recalc_work_links b join private.attendance_v2_recalc_targets t
+    on (t.organization_id,t.worker_id)=(b.organization_id,b.legacy_staff_id)
+  where (b.employer_id,b.staff_id)=(p_employer,p_worker)
+    and t.employer_id is null and t.effect='payroll'
+    and b.lo<t.period_until and b.hi>t.period_start
+    and greatest(p_from,t.window_start)<least(p_until,t.period_until,b.hi)
+    and (p_until>greatest(t.period_start,b.lo) or p_until>coalesce(private.attendance_preceding_from(
+      greatest(t.period_start,b.lo),private.attendance_rule_at(t.organization_id,greatest(t.period_start,b.lo),t.worker_id)),
+      t.window_start))
+$$;
+
 -- Only the affected staff/days plus registered dependent payroll windows.
 -- Never enqueue unobserved years when a setting has an open-ended interval.
 create function private.recalc_deliver(r private.attendance_v2_dependency_receipts,p_recovery boolean)
@@ -121,6 +157,14 @@ declare
   seen xid8:=case when p_recovery then r.local_tx end;
 begin
   if r.local_tx is null then return; end if;
+  if r.source_kind='identity-payroll' then
+    perform private.recalc_mark(t.target_id,seen)
+      from private.attendance_v2_recalc_targets t
+      where t.employer_id is null and t.effect='payroll' and
+        (t.organization_id,t.worker_id,t.period_start,t.period_until)=
+        (r.organization_id,r.worker_id,r.effective_from,r.effective_until);
+    return;
+  end if;
   if r.source_kind='actual' then
     d:=r.effective_from;
     while d<r.effective_until loop
@@ -134,29 +178,23 @@ begin
     where t.employer_id is null and t.organization_id=r.organization_id
       and (r.worker_id is null or t.worker_id=r.worker_id)
       and t.period_until>r.effective_from
-      and (case when r.effect='payroll' then t.period_start else t.window_start end)<r.effective_until
+      and (case when r.effect='payroll' or r.source_kind='identity-assignment'
+        then t.period_start else t.window_start end)<r.effective_until
       and (t.effect='payroll' or r.source_kind not in ('actual','payroll-source','payroll-rate'))
     order by t.target_id
   loop
     perform private.recalc_mark(target.target_id,seen);
   end loop;
-  -- Only registered payroll windows of the same verified worker at a
-  -- second office can depend on these local days. Never import their detail.
-  if r.effect='time' then
+  -- Employee-day displays stay local. Canonical identity changes relay
+  -- their own prior and current scopes, even when a link is withdrawn.
+  if r.effect='time' and r.source_kind<>'identity-assignment' then
     for target in
-      select distinct t.target_id from private.attendance_v2_identity_revisions a
-      join private.attendance_v2_identity_revisions b using(employer_id,staff_id)
-      join private.attendance_v2_recalc_targets t
-        on (t.organization_id,t.worker_id)=(b.organization_id,b.legacy_staff_id)
+      select distinct dest.target_id from private.recalc_work_links a
+      cross join lateral private.recalc_linked_targets(a.employer_id,a.staff_id,
+        greatest(r.effective_from,a.lo),least(r.effective_until,a.hi)) dest
       where a.organization_id=r.organization_id and (r.worker_id is null or a.legacy_staff_id=r.worker_id)
-        and a.kind='assignment' and b.kind='assignment' and a.state='approved' and b.state='approved'
-        and a.approved_at<=statement_timestamp() and b.approved_at<=statement_timestamp()
-        and not exists(select from private.attendance_v2_identity_revisions n
-          where n.replaces_version in (a.version,b.version) and n.approved_at<=statement_timestamp())
-        and (a.organization_id,a.legacy_staff_id)<>(b.organization_id,b.legacy_staff_id)
-        and t.employer_id is null and t.effect='payroll'
-        and greatest(r.effective_from,t.window_start,a.effective_from,b.effective_from)
-          < least(r.effective_until,t.period_until,a.effective_until,b.effective_until)
+        and a.lo<r.effective_until and a.hi>r.effective_from
+        and (dest.organization_id<>r.organization_id or dest.staff_id<>r.worker_id)
       order by 1
     loop
       perform private.recalc_mark(target.target_id,seen);
@@ -204,9 +242,108 @@ begin
     (source_kind,source_key,organization_id,office_id,worker_id,effective_from,effective_until,effect,local_tx)
   values(p_kind,'local:'||private.attendance_v2_month_close_hash(jsonb_build_array(
       tx::text,statement_timestamp(),p_kind,p_org,p_staff,p_from,p_until)),p_org,p_org,p_staff,p_from,p_until,
-    case when p_kind in ('payroll-source','payroll-rate') then 'payroll' else 'time' end,tx)
+    case when p_kind in ('payroll-source','payroll-rate','identity-payroll') then 'payroll' else 'time' end,tx)
   on conflict(source_kind,source_key) do nothing;
 end $$;
+
+-- Only an actual extension of the preceding shift binds the following
+-- day to that shift. An independent 00:00 start has no such dependency.
+create function private.recalc_following_duty(p_org uuid,p_staff uuid,p_day date)
+returns void language plpgsql volatile security invoker set search_path='' as $$
+begin
+  if isfinite(p_day) and exists(select from private.attendance_live_events(p_org,p_staff,p_day)
+      where state='confirmed' and continuity_pin is not null) then
+    perform private.recalc_capture('schedule',p_org,p_staff,p_day,p_day+1);
+  end if;
+end $$;
+
+-- Preserve the affected roster key separately from the worker ID. Replacing
+-- an assignment may *remove* the very link which conveyed the dependency.
+-- Record exact destination periods while the changed identity is known.
+create function private.recalc_identity_change()
+returns trigger language plpgsql volatile security invoker set search_path='' as $$
+declare
+  person uuid:=new.staff_id;
+  employer uuid:=new.employer_id;
+  contract uuid;
+  source_org uuid;
+  source_staff uuid;
+  revision private.attendance_v2_identity_revisions;
+  prior private.attendance_v2_identity_revisions;
+  affected daterange;
+  changes datemultirange;
+  previous_scope datemultirange:='{}'::datemultirange;
+  link record;
+begin
+  if tg_table_name='attendance_v2_identity_incidents' then
+    select datemultirange(daterange(impact_from,impact_until)) into strict changes
+      from private.attendance_v2_identity_incidents where version=new.version;
+  else
+    select * into strict revision from private.attendance_v2_identity_revisions where version=new.version;
+    changes:=datemultirange(daterange(revision.effective_from,revision.effective_until));
+    if revision.replaces_version is not null then
+      select * into strict prior from private.attendance_v2_identity_revisions where version=revision.replaces_version;
+      if prior.state='approved' then
+        previous_scope:=datemultirange(daterange(prior.effective_from,prior.effective_until));
+      end if;
+    end if;
+    if revision.state<>'approved' then changes:='{}'::datemultirange; end if;
+    if revision.kind='assignment' then
+      -- The assignment revision itself is part of the daily proof.
+      changes:=changes+previous_scope;
+      source_org:=revision.organization_id;
+      source_staff:=revision.legacy_staff_id;
+      perform private.attendance_lock_period(source_org,source_staff);
+      -- First assignment replaces the default, unbounded local roster.
+      if not exists(select from private.attendance_v2_identity_revisions a
+        where a.kind='assignment' and (a.organization_id,a.legacy_staff_id)=(source_org,source_staff)
+          and a.version<revision.version) then
+        perform private.recalc_capture('identity-assignment',source_org,source_staff,'-infinity','infinity');
+      else
+        for affected in select unnest(changes) loop
+          perform private.recalc_capture('identity-assignment',source_org,source_staff,
+            lower(affected),coalesce(upper(affected),'infinity'));
+          perform private.recalc_following_duty(source_org,source_staff,upper(affected));
+        end loop;
+      end if;
+    else
+      -- Employment bounds only determine eligibility. A shifted start
+      -- cannot affect an unchanged day of the same assignment.
+      changes:=(previous_scope-changes)+(changes-previous_scope);
+      contract:=revision.entity_id;
+    end if;
+  end if;
+  for affected in select unnest(changes) loop
+    if source_org is null then
+      -- Employment or incident can be narrowed, restored or withdrawn.
+      -- The new employment interval alone would omit the former part.
+      for link in
+        select distinct a.organization_id,a.legacy_staff_id,
+          greatest(a.effective_from,lower(affected)) lo,least(a.effective_until,upper(affected),'infinity'::date) hi
+        from private.attendance_v2_identity_live_revisions(employer,person,statement_timestamp()) a
+        where a.kind='assignment' and (contract is null or a.employment_contract_id=contract)
+          and daterange(a.effective_from,a.effective_until) && affected order by 1,2,3,4
+      loop
+        perform private.attendance_lock_period(link.organization_id,link.legacy_staff_id);
+        perform private.recalc_capture('identity-assignment',link.organization_id,link.legacy_staff_id,link.lo,link.hi);
+        perform private.recalc_following_duty(link.organization_id,link.legacy_staff_id,link.hi);
+      end loop;
+    end if;
+    for link in
+      select t.* from private.recalc_linked_targets(employer,person,lower(affected),coalesce(upper(affected),'infinity')) t
+      where (t.organization_id,t.staff_id) is distinct from (source_org,source_staff)
+        or t.starts>=upper(affected)
+      order by t.target_id
+    loop
+      perform private.recalc_capture('identity-payroll',link.organization_id,link.staff_id,link.starts,link.ends);
+    end loop;
+  end loop;
+  return null;
+end $$;
+create trigger attendance_assignment_revised after insert on private.attendance_v2_identity_revisions
+  for each row when (new.kind in ('assignment','employment')) execute function private.recalc_identity_change();
+create trigger attendance_incident_revised after insert on private.attendance_v2_identity_incidents
+  for each row execute function private.recalc_identity_change();
 
 -- Preserve exact JST boundaries. Raw writes take only the same short staff
 -- lock as finalization, never the scheduler lock or a payroll calculation.
@@ -230,6 +367,9 @@ begin
     p_kind:='schedule';
   end if;
   perform private.recalc_capture(p_kind,p_org,p_staff,lo,hi);
+  if p_kind='actual' and p_end=hi::timestamp at time zone 'Asia/Tokyo' then
+    perform private.recalc_following_duty(p_org,p_staff,hi);
+  end if;
 end $$;
 
 create function private.recalc_internal_change()
@@ -251,38 +391,41 @@ create trigger attendance_internal_changed after insert or update or delete on p
 
 -- Assignment and report rows can be replaced in either order. Capture
 -- both old and new scopes, without falling back to helper_id or a name.
+create function private.recalc_provider_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+declare item record;
+begin
+  for item in
+    select distinct c.organization_id org,i.staff_id staff,r.start_at,r.end_at,r.service_date
+    from (values(old.report_id,old.staff_id),(new.report_id,new.staff_id)) i(report_id,staff_id)
+    join public.reports r on r.id=i.report_id join public.clients c on c.id=r.client_id
+    where r.status<>'draft' order by 1,2,3,4
+  loop
+    perform private.recalc_interval(item.org,item.staff,item.start_at,item.end_at,item.service_date);
+  end loop;
+  return null;
+end $$;
 create function private.recalc_visit_change()
 returns trigger language plpgsql volatile security definer set search_path='' as $$
 declare item record;
 begin
-  if tg_table_name='report_actual_staffs' then
-    for item in
-      select distinct c.organization_id org,i.staff_id staff,r.start_at,r.end_at,r.service_date
-      from (values(old.report_id,old.staff_id),(new.report_id,new.staff_id)) i(report_id,staff_id)
-      join public.reports r on r.id=i.report_id join public.clients c on c.id=r.client_id
-      where r.status<>'draft' order by 1,2,3,4
-    loop
-      perform private.recalc_interval(item.org,item.staff,item.start_at,item.end_at,item.service_date);
-    end loop;
-  else
-    for item in
-      select distinct c.organization_id org,a.staff_id staff,i.start_at,i.end_at,i.service_date
-      from (values(old.id,old.client_id,old.start_at,old.end_at,old.service_date,old.status),
-        (new.id,new.client_id,new.start_at,new.end_at,new.service_date,new.status))
-        i(report_id,client_id,start_at,end_at,service_date,status)
-      join public.clients c on c.id=i.client_id join public.report_actual_staffs a on a.report_id=i.report_id
-      where i.status<>'draft' order by 1,2,3,4
-    loop
-      perform private.recalc_interval(item.org,item.staff,item.start_at,item.end_at,item.service_date);
-    end loop;
-  end if;
+  for item in
+    select distinct c.organization_id org,a.staff_id staff,i.start_at,i.end_at,i.service_date
+    from (values(old.id,old.client_id,old.start_at,old.end_at,old.service_date,old.status),
+      (new.id,new.client_id,new.start_at,new.end_at,new.service_date,new.status))
+      i(report_id,client_id,start_at,end_at,service_date,status)
+    join public.clients c on c.id=i.client_id join public.report_actual_staffs a on a.report_id=i.report_id
+    where i.status<>'draft' order by 1,2,3,4
+  loop
+    perform private.recalc_interval(item.org,item.staff,item.start_at,item.end_at,item.service_date);
+  end loop;
   return null;
 end $$;
 create trigger attendance_visit_changed after insert or update of client_id,service_date,start_at,end_at,
   status,approved_by,approved_at,deleted_at,current_revision_id,current_version or delete on public.reports
   for each row execute function private.recalc_visit_change();
 create trigger attendance_assignment_changed after insert or update or delete on public.report_actual_staffs
-  for each row execute function private.recalc_visit_change();
+  for each row execute function private.recalc_provider_change();
 
 -- #290. The reconciliation belongs to the visit. Its revised evidence
 -- can affect all actual providers and both dates of an overnight delivery.
@@ -358,76 +501,114 @@ end $$;
 create trigger attendance_staff_changed after update of organization_id,user_id,employment_type,work_style,archived_at,deleted_at
   on public.staffs for each row execute function private.recalc_staff_change();
 
-create function private.recalc_evidence_change()
+create function private.recalc_event_change()
 returns trigger language plpgsql volatile security definer set search_path='' as $$
-declare
-  previous private.attendance_office_settings;
-  employment private.attendance_staff_settings;
-  prior private.attendance_v2_statement_terms;
-  hi date;
 begin
-  case tg_table_name
-    when 'attendance_work_events' then
-      perform private.recalc_capture('actual',new.organization_id,new.staff_id,new.work_date,new.work_date+1);
-    when 'attendance_work_holidays' then
-      -- Both sides of a substitution have their own row, including a
-      -- reversal. A staff-specific calendar never dirties other employees.
-      perform private.recalc_capture(case when new.staff_id is null then 'office-source' else 'schedule' end,
-        new.organization_id,new.staff_id,new.work_date,new.work_date+1);
-    when 'attendance_work_rules' then
-      select min(effective_from) into hi from private.attendance_work_rules
-        where organization_id=new.organization_id and effective_from>new.effective_from;
-      perform private.recalc_capture('office-source',new.organization_id,null,new.effective_from,coalesce(hi,'infinity'));
-    when 'attendance_office_settings' then
-      select * into previous from private.attendance_office_settings
-        where organization_id=new.organization_id and version<new.version order by version desc limit 1;
-      -- Pausing/resuming alone never enrolls unaffected history.
-      if new.employer_id is distinct from previous.employer_id then
-        perform private.recalc_capture('office-source',new.organization_id,null,'-infinity','infinity');
-      end if;
-    when 'attendance_staff_settings' then
-      select * into employment from private.attendance_staff_settings where employment_id=new.employment_id
-        and version<new.version order by version desc limit 1;
-      if found then
-        perform private.recalc_capture('identity-employment',employment.organization_id,employment.staff_id,
-          coalesce(employment.starts_on,'-infinity'),coalesce(employment.ends_before,'infinity'));
-      else
-        -- The default, pre-employment roster was unbounded. An explicit
-        -- start/end can now exclude a day previously covered by that default.
-        if not exists(select from private.attendance_staff_settings where organization_id=new.organization_id
-          and staff_id=new.staff_id and version<new.version) then
-          perform private.recalc_capture('identity-employment',new.organization_id,new.staff_id,'-infinity','infinity');
-          return null;
-        end if;
-      end if;
-      perform private.recalc_capture('identity-employment',new.organization_id,new.staff_id,
-        coalesce(new.starts_on,'-infinity'),coalesce(new.ends_before,'infinity'));
-    when 'attendance_v2_statement_terms' then
-      if new.supersedes is not null then
-        select * into prior from private.attendance_v2_statement_terms where mandate_id=new.supersedes;
-        perform private.recalc_capture('payroll-rate',prior.organization_id,prior.staff_id,prior.effective_from,
-          coalesce(prior.effective_until,'infinity'));
-      end if;
-      select min(starts) into hi from private.payroll_schedule(new.organization_id,new.staff_id)
-        where contract_id=new.contract_id and starts>new.effective_from;
-      perform private.recalc_capture('payroll-rate',new.organization_id,new.staff_id,new.effective_from,
-        coalesce(least(hi,new.effective_until),'infinity'));
-    when 'attendance_period_closes','payroll_period_inputs' then
-      perform private.recalc_capture('payroll-source',new.organization_id,new.staff_id,new.period_start,new.period_end);
-  end case;
+  perform private.recalc_capture('actual',new.organization_id,new.staff_id,new.work_date,new.work_date+1);
+  if new.kind in ('work','subtract','break') and ((new.state='confirmed' and new.end_second=86400)
+    or exists(select from private.attendance_work_events
+      where event_id=new.prior_id and state='confirmed' and end_second=86400)) then
+    perform private.recalc_following_duty(new.organization_id,new.staff_id,new.work_date+1);
+  end if;
   return null;
 end $$;
-do $$
-declare rel text;
+create trigger attendance_recalc_evidence after insert on private.attendance_work_events
+  for each row execute function private.recalc_event_change();
+
+create function private.recalc_holiday_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
 begin
-  foreach rel in array array['attendance_work_events','attendance_period_closes','attendance_work_rules',
-    'attendance_work_holidays','payroll_period_inputs','attendance_office_settings','attendance_staff_settings'] loop
-    execute format('create trigger attendance_recalc_evidence after insert on private.%I
-      for each row execute function private.recalc_evidence_change()',rel);
-  end loop;
+  -- Both sides of a substitution have their own row, including a
+  -- reversal. A staff-specific calendar never dirties other employees.
+  perform private.recalc_capture(case when new.staff_id is null then 'office-source' else 'schedule' end,
+    new.organization_id,new.staff_id,new.work_date,new.work_date+1);
+  return null;
+end $$;
+create trigger attendance_recalc_evidence after insert on private.attendance_work_holidays
+  for each row execute function private.recalc_holiday_change();
+
+create function private.recalc_rule_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+declare hi date;
+begin
+  select min(effective_from) into hi from private.attendance_work_rules
+    where organization_id=new.organization_id and effective_from>new.effective_from;
+  perform private.recalc_capture('office-source',new.organization_id,null,new.effective_from,coalesce(hi,'infinity'));
+  return null;
+end $$;
+create trigger attendance_recalc_evidence after insert on private.attendance_work_rules
+  for each row execute function private.recalc_rule_change();
+
+create function private.recalc_office_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+declare previous private.attendance_office_settings;
+begin
+  select * into previous from private.attendance_office_settings
+    where organization_id=new.organization_id and version<new.version order by version desc limit 1;
+  -- Pausing/resuming alone never enrolls unaffected history.
+  if new.employer_id is distinct from previous.employer_id then
+    perform private.recalc_capture('office-source',new.organization_id,null,'-infinity','infinity');
+  end if;
+  return null;
+end $$;
+create trigger attendance_recalc_evidence after insert on private.attendance_office_settings
+  for each row execute function private.recalc_office_change();
+
+create function private.recalc_employment_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+declare employment private.attendance_staff_settings;
+begin
+  select * into employment from private.attendance_staff_settings where employment_id=new.employment_id
+    and version<new.version order by version desc limit 1;
+  if found then
+    perform private.recalc_capture('identity-employment',employment.organization_id,employment.staff_id,
+      coalesce(employment.starts_on,'-infinity'),coalesce(employment.ends_before,'infinity'));
+    perform private.recalc_following_duty(employment.organization_id,employment.staff_id,employment.ends_before);
+  else
+    -- The default, pre-employment roster was unbounded. An explicit
+    -- start/end can now exclude a day previously covered by that default.
+    if not exists(select from private.attendance_staff_settings where organization_id=new.organization_id
+      and staff_id=new.staff_id and version<new.version) then
+      perform private.recalc_capture('identity-employment',new.organization_id,new.staff_id,'-infinity','infinity');
+      return null;
+    end if;
+  end if;
+  perform private.recalc_capture('identity-employment',new.organization_id,new.staff_id,
+    coalesce(new.starts_on,'-infinity'),coalesce(new.ends_before,'infinity'));
+  perform private.recalc_following_duty(new.organization_id,new.staff_id,new.ends_before);
+  return null;
+end $$;
+create trigger attendance_recalc_evidence after insert on private.attendance_staff_settings
+  for each row execute function private.recalc_employment_change();
+
+create function private.recalc_terms_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+declare prior private.attendance_v2_statement_terms; hi date;
+begin
+  if new.supersedes is not null then
+    select * into prior from private.attendance_v2_statement_terms where mandate_id=new.supersedes;
+    perform private.recalc_capture('payroll-rate',prior.organization_id,prior.staff_id,prior.effective_from,
+      coalesce(prior.effective_until,'infinity'));
+  end if;
+  select min(starts) into hi from private.payroll_schedule(new.organization_id,new.staff_id)
+    where contract_id=new.contract_id and starts>new.effective_from;
+  perform private.recalc_capture('payroll-rate',new.organization_id,new.staff_id,new.effective_from,
+    coalesce(least(hi,new.effective_until),'infinity'));
+  return null;
 end $$;
 create trigger attendance_recalc_terms after insert on private.attendance_v2_statement_terms
-  for each row when (new.staff_id is not null) execute function private.recalc_evidence_change();
+  for each row when (new.staff_id is not null) execute function private.recalc_terms_change();
+
+create function private.recalc_period_change()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+begin
+  perform private.recalc_capture('payroll-source',new.organization_id,new.staff_id,new.period_start,new.period_end);
+  return null;
+end $$;
+create trigger attendance_recalc_evidence after insert on private.attendance_period_closes
+  for each row execute function private.recalc_period_change();
+create trigger attendance_recalc_evidence after insert on private.payroll_period_inputs
+  for each row execute function private.recalc_period_change();
 
 -- Retain the fixed-template receiver and resource checks. No staff, pay,
 -- source or error details are included in the notification.
@@ -875,10 +1056,13 @@ grant execute on function public.read_attendance_recalculation(uuid,uuid,date,te
 revoke all on function
   private.recalc_target(uuid,uuid,date,date,text),private.recalc_mark(uuid,xid8),
   private.recalc_enrol_payroll(uuid,uuid,date),private.recalc_deliver(private.attendance_v2_dependency_receipts,boolean),
-  private.recalc_dispatch(),private.recalc_capture(text,uuid,uuid,date,date),
+  private.recalc_linked_targets(uuid,uuid,date,date),private.recalc_following_duty(uuid,uuid,date),
+  private.recalc_identity_change(),private.recalc_dispatch(),private.recalc_capture(text,uuid,uuid,date,date),
   private.recalc_interval(uuid,uuid,timestamptz,timestamptz,date,text),
-  private.recalc_internal_change(),private.recalc_visit_change(),private.recalc_work_claim_change(),
+  private.recalc_internal_change(),private.recalc_visit_change(),private.recalc_provider_change(),private.recalc_work_claim_change(),
   private.recalc_schedule_change(),
-  private.recalc_staff_change(),private.recalc_evidence_change(),private.recalc_notify(uuid,uuid),
+  private.recalc_staff_change(),private.recalc_event_change(),private.recalc_holiday_change(),
+  private.recalc_rule_change(),private.recalc_office_change(),private.recalc_employment_change(),
+  private.recalc_terms_change(),private.recalc_period_change(),private.recalc_notify(uuid,uuid),
   private.recalc_process(uuid,boolean),private.recalc_recover()
   from public,anon,authenticated,service_role,mcp_import;

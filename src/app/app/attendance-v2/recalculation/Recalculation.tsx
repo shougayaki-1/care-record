@@ -13,7 +13,7 @@ import {
   type RecalculationSelection, type RecalculationView,
 } from '@/app/actions/attendanceRecalculation';
 
-type Props = { initial: RecalculationSelection; originalMonth: string | null };
+type Props = { initial: RecalculationSelection; originalMonth: string | null; payrollList?: string };
 type Period = RecalculationView['periods'][number];
 const root = '/app/attendance-v2';
 const actionSize = { minHeight: 44 };
@@ -28,6 +28,7 @@ const reasons: Record<string, string> = {
   planned: '予定があります。実際に勤務した時間を確認してください。',
   pending: '承認待ちの記録があります。元の記録の承認後に自動で更新します。',
   correction_changed: '訂正後に勤務が変わりました。休憩や勤務時間を確認してください。',
+  continuation: '前日の勤務に変更があります。日付をまたぐ勤務の続きか、勤怠管理で確認してください。',
   source_conflict: '元の記録の時刻や担当者を確認してください。',
   leave_conflict: '勤務時間と休暇の範囲を確認してください。',
   nonwork_conflict: '非勤務の日に記録があります。勤務内容を確認してください。',
@@ -90,7 +91,7 @@ export default function Recalculation(props: Props) {
   );
 }
 
-function Selection({ organizationId, initial, originalMonth }: Props & { organizationId: string }) {
+function Selection({ organizationId, initial, originalMonth, payrollList = '' }: Props & { organizationId: string }) {
   const [query, setQuery] = useState(initial);
   const { day, effect, staff } = query;
   const scope = JSON.stringify(query);
@@ -109,7 +110,9 @@ function Selection({ organizationId, initial, originalMonth }: Props & { organiz
     setFailure(null);
     request.current = null;
     setQuery(next);
-    const params = new URLSearchParams({ kind: next.effect, day: next.day });
+    const params = new URLSearchParams(payrollList);
+    params.set('kind', next.effect);
+    params.set('day', next.day);
     if (next.staff) params.set('staff', next.staff);
     if (originalMonth && next.day === initial.day) params.set('month', originalMonth);
     window.history.replaceState(null, '', root + '/recalculation?' + params);
@@ -141,7 +144,7 @@ function Selection({ organizationId, initial, originalMonth }: Props & { organiz
     <>
       <Alert severity="warning">{getActionErrorMessage(error)}</Alert>
       {needsActionRecovery(error) ? <RecoveryLogoutButton /> : <AppButton sx={actionSize} onClick={refetch}>もう一度読み込む</AppButton>}
-      {staff && <AppButton variant="outlined" href={root + '/recalculation'} sx={actionSize}>担当職員を選び直す</AppButton>}
+      {staff && <AppButton variant="outlined" href={root + '/recalculation' + (payrollList ? '?' + payrollList : '')} sx={actionSize}>担当職員を選び直す</AppButton>}
     </>
   );
   if (!day) return <DateTimeField label="対象日" kind="date" value="" onChange={e => choose({ ...query, day: e.target.value })} />;
@@ -156,7 +159,7 @@ function Selection({ organizationId, initial, originalMonth }: Props & { organiz
   );
   const destination = effect === 'time'
     ? root + '/work?staff=' + staff + '&day=' + day
-    : root + '/payroll?staff=' + staff + '&month=' + month;
+    : root + '/payroll?staff=' + staff + '&month=' + month + (payrollList ? '&' + payrollList : '');
   return (
     <>
       {!view.enabled && <Alert severity="info">事業所で勤怠・給与の利用を停止しています。再開後に未反映の変更を処理します。</Alert>}

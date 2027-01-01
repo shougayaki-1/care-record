@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import Recalculation from './Recalculation';
+import RecalculationPage from './page';
 
 const { read, rerun } = vi.hoisted(() => ({ read: vi.fn(), rerun: vi.fn() }));
 vi.mock('@/app/actions/attendanceRecalculation', () => ({ readRecalculation: read, rerunRecalculation: rerun }));
@@ -62,4 +63,27 @@ describe('再計算結果の再読', () => {
     expect(screen.queryByText('実働 1時間0分')).toBeNull();
     expect(screen.queryByRole('button', { name: action })).toBeNull();
   });
+});
+
+describe('給与一覧の復元', () => {
+  it.each(['2026-12-01_2027-01-01', 'missing', undefined])(
+    '対象日を変えても元の全員・期間・ページを残す（%s）', async payrollPeriod => {
+      const original = {
+        payrollMonth: '2026-12', payrollStaff: 'all', payrollPage: '3', ...(payrollPeriod ? { payrollPeriod } : {}),
+      };
+      const params = { ...original, day: target.day, month: '2026-12', staff: target.staff, kind: 'payroll', unknown: 'ignore' };
+      read.mockResolvedValue({ ok: true, data: { ...view, people: [{ ...view.people[0], payroll: true }] } });
+      render(<ThemeProvider theme={theme}>
+        {await RecalculationPage({ searchParams: Promise.resolve(params) })}
+      </ThemeProvider>);
+      fireEvent.change(await screen.findByLabelText('給与期間に含まれる日'), { target: { value: '2026-12-20' } });
+      const link = await screen.findByRole('link', { name: '給与管理に戻る' });
+      const destination = new URL(link.getAttribute('href')!, window.location.origin);
+      expect(destination.pathname).toBe('/app/attendance-v2/payroll');
+      expect(Object.fromEntries(destination.searchParams)).toEqual({ ...original, month: '2026-12', staff: target.staff });
+      expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+        ...original, day: '2026-12-20', staff: target.staff, kind: 'payroll',
+      });
+    },
+  );
 });
