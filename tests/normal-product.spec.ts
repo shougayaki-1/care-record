@@ -94,6 +94,18 @@ test('通常ログインから提供・内勤・実給与期の締め、明細�
       const repeat = await downloadPayroll(admin, pay, 2, true);
       expect(repeat).toEqual(diff);
     });
+    await test.step('原本と確定明細がある職員はアーカイブへ案内し、本人の明細を保つ', async () => {
+      await clickMenu(admin, 'スタッフ(名簿)管理');
+      const remove = admin.getByRole('button', { name: employee.name + 'を名簿から削除' });
+      await remove.click();
+      await admin.getByRole('button', { name: '削除する', exact: true }).click();
+      await expect(admin.getByText(/過去の記録を確認できるよう/)).toBeVisible();
+      await admin.reload();
+      await expect(remove).toBeVisible();
+      await readOwnPayroll(page, pay, [
+        { revision: 1, gross: 2400, previous: true }, { revision: 2, gross: 2700, difference: 300 },
+      ]);
+    });
   } finally {
     await ownerContext.close();
   }
