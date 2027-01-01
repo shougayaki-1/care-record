@@ -17,11 +17,16 @@ const employment = z.object({
   excluded: z.boolean(), payrollExcluded: z.boolean(),
 });
 
+const period = employment.omit({ id: true, bindingVersion: true }).extend({
+  employmentId: identifier.nullable(), needsConfirmation: z.boolean(),
+});
+
 export const attendanceSettings = z.object({
   office,
   groups: named.array(),
   staff: employment.extend({
     name: z.string(), archived: z.boolean(), linked: z.boolean(), memberId: identifier.nullable(), needsConfirmation: z.boolean(),
+    periods: period.array().min(1),
   }).array(),
   members: named.extend({
     owner: z.boolean(), available: z.boolean(), version, permissions: grant.array(),

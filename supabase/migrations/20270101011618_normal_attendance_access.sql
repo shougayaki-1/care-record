@@ -222,7 +222,12 @@ begin
   if s.user_id is null then
     -- A removal alone never opens a former employee's window.
     if e.ends_before<=today and link.user_id is null and link.previous_id=e.recipient_id
-      and link.recorded_at>=e.recorded_at and (link.recorded_at at time zone 'Asia/Tokyo')::date>=e.ends_before
+      and (link.recorded_at at time zone 'Asia/Tokyo')::date>=e.ends_before
+      and exists(select from private.attendance_staff_settings verified
+        where (verified.employment_id,verified.recipient_id,verified.binding_revision)
+          =(e.employment_id,e.recipient_id,e.binding_revision)
+          and verified.recorded_at<=link.recorded_at
+          and verified.ends_before<=(link.recorded_at at time zone 'Asia/Tokyo')::date)
       and not exists(select from private.attendance_account_bindings b
         where (b.organization_id,b.staff_id)=(p_org,p_staff) and b.version>e.binding_revision and b.version<link.version)
       then return e.recipient_id; end if;
@@ -250,8 +255,9 @@ begin
   if not found then return false; end if;
   perform 1 from public.staffs where organization_id=p_org and id=p_staff and deleted_at is null for share;
   if not found then return false; end if;
-  select * into e from private.attendance_staff_settings
-    where (organization_id,staff_id)=(p_org,p_staff) order by version desc limit 1;
+  select * into e from private.attendance_employments(p_org,p_staff)
+    where recipient_id=p_recipient and (starts_on is null or starts_on<=today)
+    order by ends_before desc nulls first limit 1;
   return coalesce(e.ends_before<=today and today<e.ends_before+90 and e.recipient_id=p_recipient
     and private.attendance_payee(p_org,p_staff,e.ends_before-1,e.ends_before)=p_recipient
     and private.is_session_active_at_write(),false);
@@ -259,15 +265,34 @@ end $$;
 
 create function private.attendance_active_member(p_org uuid,p_user uuid)
 returns boolean language sql stable security invoker set search_path='' as $$
-  select not exists (
-    select 1 from public.staffs s
-    left join lateral (select a.ends_before,a.starts_on from private.attendance_staff_settings a
-      where (a.organization_id,a.staff_id)=(s.organization_id,s.id) order by version desc limit 1) a on true
-    where (s.organization_id,s.user_id)=(p_org,p_user) and
-      (s.deleted_at is not null or s.archived_at is not null
-       or a.ends_before<=(statement_timestamp() at time zone 'Asia/Tokyo')::date
-       or a.starts_on>(statement_timestamp() at time zone 'Asia/Tokyo')::date)
-  )
+  -- Administrative accounts need no staff record. A deleted previous row
+  -- must neither confer access nor override its active replacement.
+  select not exists(select from public.staffs where (organization_id,user_id)=(p_org,p_user))
+    or exists (
+      select from public.staffs s
+      left join lateral private.attendance_employments(p_org,s.id) e on true
+      where (s.organization_id,s.user_id)=(p_org,p_user)
+        and s.deleted_at is null and s.archived_at is null
+        and daterange(e.starts_on,e.ends_before,'[)') @> (statement_timestamp() at time zone 'Asia/Tokyo')::date
+    )
+$$;
+
+-- Resolve revocation on the effective day without a scheduler or mutation
+-- of evidence. A grant from an earlier employment never resumes on rehire.
+create function private.attendance_assignments(a private.attendance_account_access)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select coalesce(jsonb_agg(g order by g),'[]'::jsonb)
+  from jsonb_array_elements(a.permissions) g
+  where (g->>'scope'<>'staff' or exists (
+    select from public.staffs t where (t.organization_id,t.id)=(a.organization_id,(g->>'targetId')::uuid)
+      and t.deleted_at is null))
+    and not exists (
+      select from public.staffs s
+      cross join lateral private.attendance_employments(a.organization_id,s.id) e
+      where (s.organization_id,s.user_id)=(a.organization_id,a.user_id) and s.deleted_at is null
+        and e.ends_before>(a.recorded_at at time zone 'Asia/Tokyo')::date
+        and e.ends_before<=(statement_timestamp() at time zone 'Asia/Tokyo')::date
+    )
 $$;
 
 create function private.attendance_can(p_org uuid,p_staff uuid,p_action text)
@@ -298,12 +323,13 @@ begin
     return coalesce(private.has_management_permission(p_org,m.user_id,'organization') and
       private.attendance_can(p_org,null,case when p_action='work_settings' then 'attendance' else 'payroll_manage' end),false);
   end if;
-  select a.permissions into grants from private.attendance_account_access a
+  select private.attendance_assignments(a) into grants from private.attendance_account_access a
     where (a.organization_id,a.membership_id,a.user_id)=(p_org,m.id,m.user_id) order by a.version desc limit 1;
   if grants is null then return false; end if;
   if p_staff is not null then
-    select group_id into grp from private.attendance_staff_settings
-      where organization_id=p_org and staff_id=p_staff order by version desc limit 1;
+    select group_id into grp from private.attendance_employments(p_org,p_staff)
+      order by (daterange(starts_on,ends_before,'[)') @> today) desc,
+        (starts_on is null or starts_on<=today) desc,version desc limit 1;
   end if;
   return exists (
     select from jsonb_array_elements(grants) g
@@ -406,7 +432,7 @@ begin
   -- This is only a menu hint. The per-subject predicates remain authoritative.
   if p_staff is null and actor.role<>'owner' and private.attendance_active_member(p_org,actor.user_id) then
     access:=access||coalesce((select jsonb_object_agg('any_'||(x->>'permission'),true)
-      from jsonb_array_elements((select a.permissions from private.attendance_account_access a
+      from jsonb_array_elements((select private.attendance_assignments(a) from private.attendance_account_access a
         where (a.organization_id,a.membership_id,a.user_id)=(p_org,actor.id,actor.user_id)
         order by a.version desc limit 1)) x),'{}');
   end if;
@@ -432,22 +458,31 @@ begin
     'staff',coalesce((select jsonb_agg(jsonb_build_object(
       'id',s.id,'name',s.name,'archived',s.archived_at is not null,'linked',s.user_id is not null,
       'memberId',(select m.id from public.organization_members m where (m.organization_id,m.user_id)=(p_org,s.user_id)),
-      'version',coalesce(a.version,0),'groupId',a.group_id,'startsOn',a.starts_on,'endsBefore',a.ends_before,
-      'excluded',coalesce(a.excluded,false),'payrollExcluded',coalesce(a.payroll_excluded,false),
-      'bindingVersion',coalesce(b.version,0),'needsConfirmation',s.user_id is not null
-         and b.version is not null and not b.initial_assignment and (a.binding_revision is distinct from b.version or a.recipient_id is distinct from s.user_id))
+      'bindingVersion',coalesce(b.version,0),'periods',periods.entries) || (periods.entries->0)
       order by s.sort_order,s.name,s.id)
       from public.staffs s
-      left join lateral (select * from private.attendance_staff_settings x
-        where (x.organization_id,x.staff_id)=(p_org,s.id) order by version desc limit 1) a on true
       left join lateral (select version,initial_assignment from private.attendance_account_bindings x
         where (x.organization_id,x.staff_id)=(p_org,s.id) order by version desc limit 1) b on true
+      cross join lateral (
+        -- Select today's employment by default. A scheduled rehire must
+        -- neither hide nor silently absorb edits to the current period.
+        select jsonb_agg(jsonb_build_object(
+          'employmentId',a.employment_id,'version',coalesce(a.version,0),'groupId',a.group_id,
+          'startsOn',a.starts_on,'endsBefore',a.ends_before,'excluded',coalesce(a.excluded,false),
+          'payrollExcluded',coalesce(a.payroll_excluded,false),'needsConfirmation',s.user_id is not null
+            and b.version is not null and not b.initial_assignment
+            and (a.binding_revision is distinct from b.version or a.recipient_id is distinct from s.user_id))
+          order by (daterange(a.starts_on,a.ends_before,'[)') @> j.today) desc,
+            (a.starts_on is null or a.starts_on<=j.today) desc, a.starts_on desc nulls last) entries
+        from (select (statement_timestamp() at time zone 'Asia/Tokyo')::date as today) j
+        left join private.attendance_employments(p_org,s.id) a on true
+      ) periods
       where s.organization_id=p_org and s.deleted_at is null),'[]'),
     'members',coalesce((select jsonb_agg(jsonb_build_object(
       'id',m.id,'name',coalesce(p.name,'名称未登録'),'owner',m.role='owner',
       'available',p.deleted_at is null and u.deleted_at is null and (u.banned_until is null or u.banned_until<=clock_timestamp())
         and private.attendance_active_member(p_org,m.user_id),
-      'version',coalesce(a.version,0),'permissions',coalesce(a.permissions,'[]'))
+      'version',coalesce(a.version,0),'permissions',private.attendance_assignments(a))
       order by p.name,m.id) from public.organization_members m
       join public.profiles p on p.id=m.user_id join auth.users u on u.id=m.user_id
       left join lateral (select * from private.attendance_account_access x
@@ -495,7 +530,8 @@ begin
   select * into prior from private.attendance_account_access
     where (organization_id,membership_id,user_id)=(p_org,p_member,target.user_id) order by version desc limit 1;
   if p_version is distinct from coalesce(prior.version,0) then raise exception 'attendance_changed' using errcode='40001'; end if;
-  if coalesce(prior.permissions,'[]')=new_grants then return p_version; end if;
+  if private.attendance_assignments(prior)=new_grants and coalesce(prior.permissions,'[]')=new_grants
+    then return p_version; end if;
   if not private.is_session_active_at_write() then raise exception 'attendance_denied' using errcode='42501'; end if;
   insert into private.attendance_account_access(organization_id,membership_id,user_id,permissions,reason,recorded_by)
     values(p_org,p_member,target.user_id,new_grants,'edit',auth.uid()) returning version into next_version;
@@ -548,14 +584,18 @@ declare
   employment uuid;
   next_version bigint;
   binding bigint;
+  saved_binding bigint;
   recipient uuid;
   today date:=(clock_timestamp() at time zone 'Asia/Tokyo')::date;
 begin
   perform private.attendance_settings_owner(p_org);
   select * into s from public.staffs where (organization_id,id)=(p_org,p_staff) and deleted_at is null for update;
   if not found then raise exception 'attendance_denied' using errcode='42501'; end if;
-  select * into prior from private.attendance_staff_settings
-    where (organization_id,staff_id)=(p_org,p_staff) order by version desc limit 1;
+  -- Version pins a specific still-current spell, including a future one.
+  -- Lock the roster above before resolving it. Version zero can create
+  -- only the very first spell. A superseded version is never editable.
+  select * into prior from private.attendance_employments(p_org,p_staff) x
+    where x.version=p_version or p_version=0 limit 1;
   select coalesce(max(version),0) into binding from private.attendance_account_bindings
     where (organization_id,staff_id)=(p_org,p_staff);
   if p_version is distinct from coalesce(prior.version,0) or p_binding_version is distinct from binding then
@@ -564,7 +604,8 @@ begin
     or p_starts_on>=p_ends_before or not isfinite(p_starts_on) or not isfinite(p_ends_before)
     or (p_group is not null and not exists(select from private.attendance_groups
       where (organization_id,group_id)=(p_org,p_group)))
-    or (p_rehire and (prior.ends_before is null or p_starts_on is null or prior.ends_before>p_starts_on))
+    or (p_rehire and (prior.ends_before is null or p_starts_on is null or prior.ends_before>p_starts_on
+      or exists(select from private.attendance_employments(p_org,p_staff) x where x.starts_on>=prior.ends_before)))
     then raise exception 'invalid_employment' using errcode='22023'; end if;
   employment:=case when prior.version is null or p_rehire then gen_random_uuid() else prior.employment_id end;
   if exists(select from private.attendance_employments(p_org,p_staff) e where e.employment_id<>employment
@@ -581,16 +622,25 @@ begin
       where organization_id=p_org and user_id=recipient) then
     recipient:=null;
   end if;
+  saved_binding:=binding;
+  if not p_rehire and prior.ends_before<=today and p_ends_before<=today and s.user_id is null then
+    -- Editing the group or exclusion does not reinterpret a past recipient.
+    -- Payee checks still require an authorized binding before the unlink.
+    recipient:=prior.recipient_id;
+    saved_binding:=prior.binding_revision;
+  end if;
   if prior.version is not null and (prior.employment_id,prior.starts_on,prior.ends_before,prior.group_id,
     prior.excluded,prior.payroll_excluded,prior.binding_revision,prior.recipient_id)
-    is not distinct from (employment,p_starts_on,p_ends_before,p_group,p_excluded,p_payroll_excluded,binding,recipient)
+    is not distinct from (employment,p_starts_on,p_ends_before,p_group,p_excluded,p_payroll_excluded,saved_binding,recipient)
     then return prior.version; end if;
   if not private.is_session_active_at_write() then raise exception 'attendance_denied' using errcode='42501'; end if;
   insert into private.attendance_staff_settings(organization_id,staff_id,employment_id,starts_on,ends_before,
     excluded,payroll_excluded,group_id,recipient_id,binding_revision,recorded_by)
-    values(p_org,p_staff,employment,p_starts_on,p_ends_before,p_excluded,p_payroll_excluded,p_group,recipient,binding,auth.uid())
+    values(p_org,p_staff,employment,p_starts_on,p_ends_before,p_excluded,p_payroll_excluded,p_group,recipient,saved_binding,auth.uid())
     returning version into next_version;
-  if (p_ends_before<=today or p_rehire or prior.ends_before<=today) and s.user_id is not null then
+  if (p_ends_before<=today or prior.ends_before<=today) and s.user_id is not null
+     and not exists(select from private.attendance_employments(p_org,p_staff) t
+       where t.employment_id<>employment and daterange(t.starts_on,t.ends_before,'[)') @> today) then
     perform private.attendance_clear_access(p_org,s.user_id,'employment');
   end if;
   insert into public.audit_events(organization_id,actor_id,session_id,action_type,resource_type,resource_id,outcome,details)
@@ -611,6 +661,7 @@ begin
     'private.attendance_payee(uuid,uuid,date,date)'::regprocedure,
     'private.attendance_former(uuid,uuid,uuid)'::regprocedure,
     'private.attendance_active_member(uuid,uuid)'::regprocedure,
+    'private.attendance_assignments(private.attendance_account_access)'::regprocedure,
     'private.attendance_can(uuid,uuid,text)'::regprocedure,
     'private.attendance_clear_access(uuid,uuid,text)'::regprocedure,
     'private.attendance_membership_changed()'::regprocedure,

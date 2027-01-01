@@ -54,7 +54,7 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await admin.getByLabel('所属名').fill('東地区');
     await admin.getByRole('button', { name: '所属を追加', exact: true }).click();
     await expect(admin.getByLabel('所属名')).toHaveValue('');
-    await choose('所属', '東地区');
+    await choose('所属 指定なし', '東地区');
     await admin.getByLabel('入職日').fill('2024-02-29');
     await admin.getByRole('button', { name: '職員の設定を保存' }).click();
     await expect(admin.getByText('保存後の内容を読み込みました。')).toBeVisible();
@@ -85,6 +85,27 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await expect(admin.getByRole('button', { name: '権限を保存' })).toBeVisible();
     await expect(revoke).toHaveCount(0);
     await expect(admin.getByText(/所属.+東地区/)).toHaveCount(0);
+
+    // An upcoming rehire must not obscure the present assignment.
+    await admin.getByRole('link', { name: '職員の所属を設定' }).click();
+    await choose('職員', employee.name);
+    const saveStaff = admin.getByRole('button', { name: '職員の設定を保存' });
+    await admin.getByLabel('退職日（最終在籍日）').fill('2098-12-31');
+    await saveStaff.click();
+    await admin.getByRole('switch', { name: '再雇用として新しい在籍期間を追加' }).check();
+    await admin.getByLabel(/^入職日/).fill('2099-02-01');
+    await saveStaff.click();
+    await expect(admin.getByRole('combobox', { name: /^在籍期間/ })).toHaveText(/2024-02-29/);
+    await expect(admin.getByLabel('入職日')).toHaveValue('2024-02-29');
+    await choose('所属 東地区', '指定なし');
+    await saveStaff.click();
+    await expect(admin.getByRole('button', { name: '職員の設定を保存' })).toBeEnabled();
+    await admin.reload();
+    await choose('職員', employee.name);
+    await expect(admin.getByRole('combobox', { name: /^所属/ })).toHaveText('指定なし');
+    await admin.getByRole('combobox', { name: /^在籍期間/ }).click();
+    await admin.getByRole('option', { name: /^2099-02-01/ }).click();
+    await expect(admin.getByRole('combobox', { name: /^所属/ })).toHaveText('東地区');
   } finally {
     await ownerContext.close();
   }

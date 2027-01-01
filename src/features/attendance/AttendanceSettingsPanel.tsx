@@ -121,10 +121,11 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff }) {
       label="名簿に紐付け直したアカウントが本人であることを確認しました"
       helperText="確認するまで本人の閲覧を保留します。別のアカウント宛ての明細は引き継がれません。"
       checked={confirmBinding} disabled={saving || !member} onChange={e => setConfirmBinding(e.target.checked)} />}
-    <SelectField label="所属" value={groupId} onChange={setGroupId} disabled={saving}
-      options={[{ label: '指定なし', value: '' }, ...data.groups.map(group => ({ label: group.name, value: group.id }))]}
+    <SelectField label="所属" value={groupId || 'none'} onChange={value => setGroupId(value === 'none' ? '' : value)} disabled={saving}
+      options={[{ label: '指定なし', value: 'none' }, ...data.groups.map(group => ({ label: group.name, value: group.id }))]}
       helperText="所属を変えると、この職員を担当する管理者の範囲も変わります。" />
-    {staff.endsBefore && <SwitchField label="再雇用として新しい在籍期間を追加" checked={rehire} disabled={saving}
+    {staff.endsBefore && !staff.periods.some(p => p.startsOn && p.startsOn >= staff.endsBefore!) &&
+      <SwitchField label="再雇用として新しい在籍期間を追加" checked={rehire} disabled={saving}
       onChange={e => {
         const next = e.target.checked;
         setRehire(next);
@@ -155,16 +156,24 @@ function StaffPanel(props: Editor) {
   const { data, saving, save } = props;
   const [selected, setSelected] = useState('');
   const [name, setName] = useState('');
-  const staff = data.staff.find(item => item.id === selected);
+  const [employment, setEmployment] = useState('');
+  const person = data.staff.find(item => item.id === selected);
+  const period = person?.periods.find(row => row.employmentId === employment) ?? person?.periods[0];
+  const staff = person && period && { ...person, ...period };
   return <Stack spacing={2}>
     <SectionCard>
       <Stack spacing={2}>
         {data.staff.length === 0 ? <Alert severity="info">スタッフ名簿に職員を登録してください。</Alert>
-          : <SelectField label="職員" value={staff?.id ?? ''} onChange={setSelected} disabled={saving}
+          : <SelectField label="職員" value={staff?.id ?? ''} onChange={id => { setSelected(id); setEmployment(''); }} disabled={saving}
             options={data.staff.map(row => ({
               value: row.id, label: distinctLabel(row, data.staff) + (row.archived ? '（退職者）' : ''),
             }))} />}
-        {staff && <StaffEditor key={[staff.id, staff.version, staff.bindingVersion].join('/')} staff={staff} {...props} />}
+        {staff && staff.periods.length > 1 && <SelectField label="在籍期間" disabled={saving}
+          value={staff.employmentId ?? ''} onChange={setEmployment} options={staff.periods.map(row => ({
+            value: row.employmentId ?? '',
+            label: (row.startsOn ?? '開始日未設定') + ' 〜 ' + (offsetDate(row.endsBefore, -1) || '退職日未設定'),
+          }))} />}
+        {staff && <StaffEditor key={[staff.id, staff.version, staff.bindingVersion, staff.periods.length].join('/')} staff={staff} {...props} />}
       </Stack>
     </SectionCard>
     <SectionCard>
