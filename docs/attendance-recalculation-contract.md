@@ -1,5 +1,7 @@
 # #455 勤怠V2の影響範囲・鮮度契約
 
+> 旧方式の設計と試験の記録です。現在の対象日・給与期間の処理、運用、障害復旧は[差分反映と再計算](audits/attendance-normal-recalculation-455.md)を参照してください。
+
 [Issue #281 第9節](https://github.com/shougayaki-1/care-record/issues/281) と
 [Issue #455](https://github.com/shougayaki-1/care-record/issues/455) に沿う、合成入力で確認する
 共通ロジック。現時点では画面・API・MCP・ジョブに接続していない。

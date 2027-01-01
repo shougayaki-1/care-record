@@ -84,7 +84,7 @@ function failedStepMetadata(job, workflow) {
   if (workflow.kind === 'required' && job.name === 'Secret scan'
     && first.name === 'Run gitleaks/gitleaks-action@v2') boundary = 'secret_scan_step';
   if (workflow.kind === 'required' && job.name === 'Empty database migrations and pgTAP') {
-    if (first.name === 'Verify dedicated V2 cohort Gate0–1 and first protected setup') boundary = 'cohort_setup_step';
+    if (first.name === 'Verify attendance access and recalculation with native sessions') boundary = 'attendance_recalculation_step';
     if (first.name === 'Verify synthetic HTTP session and assignment boundaries') boundary = 'http_authorization_step';
     if (first.name === 'Run database security tests') boundary = 'database_security_step';
     if (first.name === 'Lint database functions and schema') boundary = 'database_lint_step';

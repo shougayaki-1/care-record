@@ -246,16 +246,16 @@ test('identical timestamps do not imply causal ordering relative to the final ga
   assert.deepEqual(result.earliestObservedFailedCompletionJobIds, [1]);
 });
 
-test('current cohort failure classification and unknown job names expose no untrusted labels', () => {
+test('attendance recalculation failure classification and unknown job names expose no untrusted labels', () => {
   const job=makeJob(1,'Empty database migrations and pgTAP',1,3,8,{conclusion:'failure',steps:[
     {number:1,name:'Set up job',status:'completed',conclusion:'success'},
-    {number:2,name:'Verify dedicated V2 cohort Gate0–1 and first protected setup',status:'completed',conclusion:'failure'},
+    {number:2,name:'Verify attendance access and recalculation with native sessions',status:'completed',conclusion:'failure'},
   ]});
   const other=makeJob(2,'unexpected private user label',1,3,8);
   const summary=summarizeCiEvidence(makeRun({conclusion:'failure'}),page(job,other),head);
-  assert.equal(summary.jobs[0].stepFailure.firstFailedStep.boundary,'cohort_setup_step');
+  assert.equal(summary.jobs[0].stepFailure.firstFailedStep.boundary,'attendance_recalculation_step');
   assert.equal(summary.jobs[1].name,'other_job');
-  assert.doesNotMatch(JSON.stringify(summary),/unexpected private user label|Verify dedicated V2/);
+  assert.doesNotMatch(JSON.stringify(summary),/unexpected private user label|Verify attendance access/);
 });
 
 test('terminal chronology validates every known non-skipped timestamp', () => {

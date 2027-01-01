@@ -162,10 +162,10 @@ create function pg_temp.login306(i int,oauth boolean default false) returns void
   'session_id','fixture-306-'||i,'client_id',case when oauth then 'connector' end))::text,true)
 $$;
 create function pg_temp.act306(i int,p text default 'view',d date default null) returns jsonb language sql as $$
- select public.attendance_v2_former_desk(pg_temp.i509(i),p,d)
+ select public.payroll_former_desk(pg_temp.i509(i),p,d,case when p not in ('list','view') then gen_random_uuid() end)
 $$;
 select pg_temp.login306(22);
-select is(pg_temp.act306(314),'{"statements":[],"correctionOpen":true}'::jsonb,
+select is(pg_temp.act306(314)-'office','{"statements":[],"correctionOpen":true}'::jsonb,
  'A36 delayed statement does not disclose existence or amount beyond the viewing cutoff');
 select is(pg_temp.act306(314,'disclosure')->>'receipt',pg_temp.act306(314,'disclosure')->>'receipt',
  'duplicate requests return the original desk receipt');
@@ -201,8 +201,8 @@ select is(pg_temp.act306(316)->'statements'->0,
  'seconds',28800,'rate',1600,'gross',12800),'A36 previously approved extension releases exactly the issued statement');
 select is(pg_temp.act306(null,'list'),jsonb_build_array(pg_temp.i509(316)),'opaque independent desk selection only');
 select ok(not has_table_privilege('authenticated','private.attendance_v2_former_contacts','INSERT') and
- not has_function_privilege('mcp_import','public.attendance_v2_former_desk(uuid,text,date)','EXECUTE') and
- not has_function_privilege('service_role','public.attendance_v2_former_desk(uuid,text,date)','EXECUTE'),
+ not has_function_privilege('mcp_import','public.payroll_former_desk(uuid,text,date,uuid)','EXECUTE') and
+ not has_function_privilege('service_role','public.payroll_former_desk(uuid,text,date,uuid)','EXECUTE'),
  'no direct contacts or connector or runtime admin grants');
 insert into private.attendance_v2_identity_incidents (
  incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id)

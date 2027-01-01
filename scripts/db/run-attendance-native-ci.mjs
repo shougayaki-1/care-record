@@ -1,10 +1,10 @@
-// Gate0–1 only: dedicated ephemeral full stack for a reusable V2 cohort.
-// No V2 formal mode, private authority or external service is enabled.
+// Dedicated ephemeral Supabase stack for the real attendance path.
+// No external service or deployment credentials are used.
 import { createServer } from 'node:net';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { isIPv4 } from 'node:net';
-import { reserveCohortRelay } from './cohort-loopback-relay.mjs';
+import { reserveAttendanceRelay } from './attendance-loopback-relay.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,9 +14,9 @@ import { configureLocalE2E } from '../e2e/local-config.mjs';
 const execFileAsync=promisify(execFile);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-const project = `care-record-v2-cohort-${suffix}`;
+const project = `care-record-attendance-${suffix}`;
 const runOwner = `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`;
-const ownerLabel = 'care-record.cohort-owner';
+const ownerLabel = 'care-record.attendance-owner';
 const hostBinding = 'com.docker.network.bridge.host_binding_ipv4';
 const safeEnvironment = Object.fromEntries(
   ['PATH', 'HOME', 'TMPDIR', 'SYSTEMROOT', 'GITHUB_ACTIONS', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
@@ -80,7 +80,7 @@ function reportOwnedStates() {
   if(!networkId) return;
   try {
     const [network]=JSON.parse(run('docker',['network','inspect',networkId],{timeout:5000}));
-    if(network.Id!==networkId||network.Name!==project||network.Internal!==true||network.Labels?.[ownerLabel]!==runOwner||network.Labels?.['care-record.cohort-project']!==project) throw new Error('network identity');
+    if(network.Id!==networkId||network.Name!==project||network.Internal!==true||network.Labels?.[ownerLabel]!==runOwner||network.Labels?.['care-record.attendance-project']!==project) throw new Error('network identity');
     const ids=Object.keys(network.Containers??{});
     if(!ids.length){console.error('Diagnostic stack: owned-containers=0');return;}
     if(ids.length>20||ids.some(id=>!/^[a-f0-9]{64}$/.test(id))) throw new Error('container identity');
@@ -101,8 +101,8 @@ async function localPorts(config) {
   const portLine = /^([ \t]*(?:port|shadow_port|inspector_port)[ \t]*=[ \t]*)(\d+)([ \t]*(?:#.*)?)$/gm;
   const sourcePorts = [...new Set([...config.matchAll(portLine)].map(([, , port]) => port))];
   if(!/^\[api\][^[]*\bport = 54321$/m.test(config)||!/^\[db\][^[]*\bport = 54322$/m.test(config)) throw new Error(stage);
-  dbRelay=await reserveCohortRelay('db',resolveOwnedEndpoint);
-  apiRelay=await reserveCohortRelay('kong',resolveOwnedEndpoint);
+  dbRelay=await reserveAttendanceRelay('db',resolveOwnedEndpoint);
+  apiRelay=await reserveAttendanceRelay('kong',resolveOwnedEndpoint);
   const replacements=new Map([['54321',apiRelay.port],['54322',dbRelay.port]]);
   const listeners=[];
   try {
@@ -120,7 +120,7 @@ async function resolveOwnedEndpoint(kind){
   if(!networkId||!['db','kong'].includes(kind))throw new Error('No owned network');
   const [n]=JSON.parse(await query('network','inspect',networkId));
   if(n.Id!==networkId||n.Name!==project||n.Driver!=='bridge'||n.Internal!==true||
-    n.Labels?.[ownerLabel]!==runOwner||n.Labels?.['care-record.cohort-project']!==project)throw new Error('Network custody mismatch');
+    n.Labels?.[ownerLabel]!==runOwner||n.Labels?.['care-record.attendance-project']!==project)throw new Error('Network custody mismatch');
   const expected=`supabase_${kind}_${project}`;
   const entries=Object.entries(n.Containers??{}).filter(([,v])=>v.Name===expected);
   if(entries.length!==1||!/^[a-f0-9]{64}$/.test(entries[0][0]))throw new Error('Endpoint not ready');
@@ -182,7 +182,7 @@ try {
   if (Number(version.match(/^(\d+)\./)?.[1] ?? 0) < 28) throw new Error(stage);
 
   stage = 'prepare an empty unlinked Supabase project';
-  workdir = mkdtempSync('/tmp/care-record-v2-cohort-ci-');
+  workdir = mkdtempSync('/tmp/care-record-attendance-ci-');
   const isolatedHome = join(workdir, 'home');
   mkdirSync(isolatedHome, { mode: 0o700 });
   // Public registry only. Do not load the user's cloud profiles or report telemetry.
@@ -199,11 +199,11 @@ try {
 
   if (existsSync(join(workdir, '.env')) || existsSync(join(workSupabase, '.env'))) throw new Error(stage);
   stage = 'create the dedicated local Docker network';
-  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--internal', '--label', `${ownerLabel}=${runOwner}`, '--label', `care-record.cohort-project=${project}`, '--opt', `${hostBinding}=127.0.0.1`, project]);
+  const id = run('docker', ['network', 'create', '--driver', 'bridge', '--internal', '--label', `${ownerLabel}=${runOwner}`, '--label', `care-record.attendance-project=${project}`, '--opt', `${hostBinding}=127.0.0.1`, project]);
   if (!/^[a-f0-9]{64}$/.test(id)) throw new Error(stage);
   networkId = id;
   const [network] = JSON.parse(run('docker', ['network', 'inspect', networkId]));
-  if (network.Id !== networkId || network.Name !== project || network.Internal !== true || network.Labels?.[ownerLabel] !== runOwner || network.Labels?.['care-record.cohort-project'] !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
+  if (network.Id !== networkId || network.Name !== project || network.Internal !== true || network.Labels?.[ownerLabel] !== runOwner || network.Labels?.['care-record.attendance-project'] !== project || network.Options?.[hostBinding] !== '127.0.0.1') throw new Error(stage);
 
   // Require no preexisting project resources before the CLI can start.
   const inventoryArgs = ['--filter', `label=com.supabase.cli.project=${project}`];
@@ -229,12 +229,12 @@ try {
   await resolveOwnedEndpoint('db');await resolveOwnedEndpoint('kong');
 
   // Bind child admission to this exact launcher-owned network, not a name match.
-  env = {...env, CARE_RECORD_COHORT_NETWORK_ID: networkId, CARE_RECORD_COHORT_PROJECT: project, CARE_RECORD_COHORT_RELAY_API_PORT:String(apiRelay.port), CARE_RECORD_COHORT_RELAY_DB_PORT:String(dbRelay.port), CARE_RECORD_COHORT_RELAY_PID:String(process.pid)};
-  stage = 'run the synthetic V1 enrollment gate';
-  await runAsync(process.execPath,[join(root,'scripts/db/attendance-v2-cohort-gate01.mjs'),workdir],2*60_000,true);
+  env = {...env, CARE_RECORD_ATTENDANCE_NETWORK_ID: networkId, CARE_RECORD_ATTENDANCE_PROJECT: project, CARE_RECORD_ATTENDANCE_RELAY_API_PORT:String(apiRelay.port), CARE_RECORD_ATTENDANCE_RELAY_DB_PORT:String(dbRelay.port), CARE_RECORD_ATTENDANCE_RELAY_PID:String(process.pid)};
+  stage = 'run the synthetic attendance approval and recovery scenario';
+  await runAsync(process.execPath,[join(root,'scripts/db/attendance-native.mjs'),workdir],2*60_000,true);
   exitCode = 0;
 } catch {
-  console.error(`FAIL: V2 cohort could not ${stage} (details withheld).`);
+  console.error(`FAIL: attendance could not ${stage} (details withheld).`);
   console.error(`Diagnostic: category=${failureKind}; exit=${failureExit}; stdout_bytes=${failureSizes.stdout}; stderr_bytes=${failureSizes.stderr}`);
   if(startAttempted) reportOwnedStates();
 } finally {
@@ -260,7 +260,7 @@ try {
         || run('docker',['volume','ls','-q',...labels]) || run('docker',['volume','ls','-q',...names])) throw new Error('Scoped resources remain');
     } catch { cleanupFailed=true; }
   }
-  if (cleanupFailed) console.error(`FAIL: V2 cohort disposable cleanup incomplete for ${project}.`);
+  if (cleanupFailed) console.error(`FAIL: attendance disposable cleanup incomplete for ${project}.`);
   else if (workdir) rmSync(workdir, { recursive: true, force: true });
 }
 process.exitCode = cleanupFailed ? 1 : exitCode;

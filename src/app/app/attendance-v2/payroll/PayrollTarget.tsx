@@ -1,0 +1,204 @@
+import { useCallback, useState, type FormEvent } from 'react';
+import { AppButton, AppDialog, AppTextField, StatusChip } from '@/components/ui';
+import { Alert, Divider, Stack, Typography } from '@/components/ui/mui';
+import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials } from '@/app/actions/normalPayroll';
+import { useRecordQuery } from '@/hooks/useRecordQuery';
+import { ActionResultError, readActionResult } from '@/utils/actionResult';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { StatementBreakdown } from '@/features/attendance/payroll/StatementBreakdown';
+import type { Adoption, Materials, PayrollOutcome, Revision, Row, Target } from '@/features/attendance/payroll/schema';
+import {
+  dateRange, difference, heldMessage, periodOf, resultNotice, rowKey, stateLabel, timeLabel, unknownNotice, yen, type Notice,
+} from '@/features/attendance/payroll/presentation';
+import { LoadState, renderQueryError } from '@/features/attendance/payroll/workspace';
+
+type Props = {
+  org: string; month: string; row: Row; label: string; close: () => void; onChanged: () => Promise<void>;
+};
+type Result = PayrollOutcome | { status: 'download'; csv: string; recordId: string };
+const verbs = { review: '計算結果を確認', finalize: '給与を確定', release: '本人に公開' };
+
+function saveFile(csv: string, recordId: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'care-record-statement-' + recordId + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function PayrollTarget({ org, month, row, label, close, onChanged }: Props) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>();
+  const { staffId, contractId, periodStart, periodEnd } = row;
+  // Keep the loader stable when the surrounding register is re-read.
+  const load = useCallback(() => {
+    if (!contractId || !periodStart || !periodEnd) throw new Error('Missing period');
+    return readActionResult(getPayrollTarget(org, { staffId, contractId, periodStart, periodEnd }));
+  }, [org, staffId, contractId, periodStart, periodEnd]);
+  const query = useRecordQuery<Target | null>({
+    organizationId: org, queryKey: rowKey(row), empty: null, load, onError: renderQueryError,
+  });
+  const target = query.data;
+  const period = periodOf(row);
+  if (!period) return null;
+  const latest = target?.history[0];
+  const baseline = target?.history.find(d => !!d.issueId);
+  const canIssue = latest && !latest.issueId && (target?.state === 'finalized' || target?.state === 'published');
+  const locked = busy || query.loading;
+  const start = target?.actualStart ?? period.periodStart;
+  const end = target?.actualEnd ?? period.periodEnd;
+  const workLink = '/app/attendance-v2/work?staff=' + staffId + '&start=' + start + '&end=' + end + '&payrollMonth=' + month;
+  const conditions = '/app/attendance-v2/settings/payroll?staff=' + staffId + '&contract=' + period.contractId + '&month=' + month;
+  const recalculate = '/app/attendance-v2/recalculation?staff=' + staffId + '&day=' + start + '&kind=payroll&month=' + month;
+  const stage = target?.state === 'candidate' ? 'review' : target?.state === 'reviewed' ? 'finalize'
+    : target?.canPublish ? 'release' : null;
+
+  async function mutate(action: () => Promise<Result>, success: string) {
+    if (locked || !target?.canManage) return;
+    const lifetime = captureWorkspaceSession();
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const result = await action();
+      if (lifetime.aborted) return;
+      if (result.status === 'download') {
+        saveFile(result.csv, result.recordId);
+        setNotice({ severity: 'success', text: success });
+      } else {
+        setNotice(resultNotice(result, success));
+      }
+    } catch (error) {
+      if (!lifetime.aborted) setNotice(error instanceof ActionResultError
+        && ['FORBIDDEN', 'VALIDATION_ERROR', 'VERSION_CONFLICT'].includes(error.code)
+        ? { severity: 'warning', text: error.message } : unknownNotice);
+    } finally {
+      if (!lifetime.aborted) {
+        // A timeout is not a failed write. Resolve the exact version via
+        // authoritative history before exposing another operation.
+        await query.refresh();
+        await onChanged();
+        setBusy(false);
+      }
+    }
+  }
+  function apply(stage: Adoption['stage']) {
+    const pin = target?.pin;
+    if (!period || !pin) return;
+    return mutate(() => readActionResult(applyPayrollOperation(org, {
+      ...period, stage, pin, statementId: latest?.id ?? null, request: crypto.randomUUID(),
+    })), verbs[stage] + 'しました。');
+  }
+  function download(doc: Revision, issue: boolean) {
+    return mutate(() => readActionResult(downloadPayrollStatement(org, {
+      staffId, statementId: doc.id, prior: issue ? baseline?.issueId ?? null : doc.issueId, issue, request: crypto.randomUUID(),
+    })), issue ? '確定CSVを発行しました。' : '発行済みのCSVを再取得しました。');
+  }
+  function saveMaterials(facts: Materials['facts']) {
+    const basis = target?.basisPin;
+    if (!period || !basis) return;
+    return mutate(() => readActionResult(savePayrollMaterials(org, {
+      ...period, basis, facts, previous: target.previousInput ?? null, request: crypto.randomUUID(),
+    })), '根拠を保存し、給与を再計算しました。');
+  }
+  return <AppDialog open title={label + 'の給与'} onClose={close} loading={busy}
+    actions={<>
+      <AppButton variant="text" disabled={busy} onClick={close}>一覧へ戻る</AppButton>
+      {target?.canManage && stage && <AppButton sx={{ minHeight: 44 }} disabled={locked} onClick={() => apply(stage)}>
+        {verbs[stage]}
+      </AppButton>}
+    </>}>
+    <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
+      <Typography>給与期間　{dateRange(period.periodStart, period.periodEnd)}</Typography>
+      {(start !== period.periodStart || end !== period.periodEnd) &&
+        <Typography>在籍・適用期間　{dateRange(start, end)}</Typography>}
+      {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
+      {!target ? <LoadState error={query.error} retry={query.refresh} /> : <>
+        <Stack direction="row" alignItems="center" spacing={2}>
+          <StatusChip label={stateLabel[target.state]} tone={target.state === 'held' ? 'warning' : 'info'} />
+          {latest && <Typography>第{latest.revision}版{latest.publishedAt ? ' 公開済み' : ' 非公開'}</Typography>}
+          <AppButton variant="text" disabled={locked} onClick={query.refresh}>再読</AppButton>
+        </Stack>
+        {target.reason && <Alert severity={target.reason === 'archive' ? 'info' : 'warning'}>
+          {heldMessage(target.reason)}
+          {target.dependency && target.checkDate && '　' + target.checkDate + ' ' + heldMessage(target.dependency)}
+        </Alert>}
+        {target.detail && <>
+          {latest && ['candidate', 'reviewed'].includes(target.state) && <Alert severity="info">
+            訂正候補です。第{latest.revision}版との差額　{difference(target.detail.gross - latest.detail.gross)}
+          </Alert>}
+          <StatementBreakdown detail={target.detail} />
+        </>}
+        {target.canManage && <>
+          {target.state === 'finalized' && !target.canPublish && <Alert severity="warning">{heldMessage('recipient')}</Alert>}
+          {target.state === 'reviewed' && <Typography>確定すると非公開の明細を作成します。</Typography>}
+          {target.canPublish && <Typography>公開すると本人がこの版を閲覧できます。</Typography>}
+          {canIssue && <Stack spacing={1}>
+            <Typography variant="body2">{baseline
+              ? '最終発行の第' + baseline.revision + '版との差額　' + difference(latest.detail.gross - baseline.detail.gross)
+              : '初回の発行には総額を記載します。'}支払い・振込は行いません。</Typography>
+            <AppButton variant="outlined" sx={{ minHeight: 44 }} disabled={locked}
+              onClick={() => download(latest, true)}>{baseline ? '差額CSVを取得' : '確定CSVを取得'}</AppButton>
+          </Stack>}
+          {(target.requests?.length || target.external) ? <MaterialsForm key={target.basisPin + '/' + target.previousInput}
+            target={target} disabled={locked} save={saveMaterials} /> : null}
+        </>}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} flexWrap="wrap">
+          {target.canOpenWork && <AppButton disabled={busy} variant="outlined" href={workLink}>勤怠・締めを確認</AppButton>}
+          {target.canManage && <AppButton disabled={busy} variant="outlined" href={conditions}>給与条件を確認</AppButton>}
+          {target.canManage && <AppButton disabled={busy} variant="outlined" href={recalculate}>再計算・処理状況</AppButton>}
+        </Stack>
+        {!!target.history.length && <>
+          <Divider />
+          <Typography variant="h6" component="h3">確定・公開・発行履歴</Typography>
+          {target.history.map(doc => <Stack key={doc.id} spacing={1} data-testid={'salary-version-' + doc.revision}>
+            <Typography fontWeight="bold">第{doc.revision}版　{yen(doc.detail.gross)}
+              {doc.difference !== null && '（前版比 ' + difference(doc.difference) + '）'}</Typography>
+            <Typography variant="body2">確定　{timeLabel(doc.at)}　{doc.publishedAt ? '公開　' + timeLabel(doc.publishedAt) : '非公開'}</Typography>
+            {doc.issuedAt && <Typography variant="body2">CSV発行　{timeLabel(doc.issuedAt)}　文書ID　{doc.recordId}</Typography>}
+            {doc.issueId && target.canManage && <AppButton disabled={locked} variant="outlined" onClick={() => download(doc, false)}>
+              第{doc.revision}版のCSVを再取得
+            </AppButton>}
+            <details><summary>第{doc.revision}版の内訳</summary><StatementBreakdown detail={doc.detail} /></details>
+          </Stack>)}
+        </>}
+      </>}
+    </Stack>
+  </AppDialog>;
+}
+
+function MaterialsForm({ target, disabled, save }: {
+  target: Target; disabled: boolean; save: (facts: Materials['facts']) => void;
+}) {
+  const facts = target.facts;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    save({
+      reference: String(data.get('reference') ?? '').trim(),
+      quantities: Object.fromEntries((target.requests ?? []).map(r => [r.key, Number(data.get(r.key))])),
+      grossYen: target.external ? Number(data.get('grossYen')) : null,
+      workedSeconds: target.external ? Number(data.get('workedSeconds')) : null,
+    });
+  }
+  const numeric = { htmlInput: { inputMode: 'numeric' as const, pattern: '[0-9]+', maxLength: 16 } };
+  return <details open={!facts}>
+    <summary>期間ごとの算定根拠</summary>
+    <form onSubmit={submit}><Stack spacing={2} mt={2}>
+      {(target.requests ?? []).map(r => <AppTextField key={r.key} name={r.key} required disabled={disabled}
+        label={r.label + (r.unit === 'km' ? '（m）' : r.unit === 'actual' ? '（円）' : '（回）')}
+        helperText={r.from + ' 適用分'} defaultValue={facts?.quantities[r.key] ?? ''} slotProps={numeric} />)}
+      {target.external && <>
+        <AppTextField name="grossYen" required label="外部の控除前総額（円）" disabled={disabled}
+          defaultValue={facts?.grossYen ?? ''} slotProps={numeric} />
+        <AppTextField name="workedSeconds" required label="外部の実働（秒）" disabled={disabled}
+          defaultValue={facts?.workedSeconds ?? ''} slotProps={numeric} />
+      </>}
+      <AppTextField name="reference" label="確認した根拠の参照番号" required disabled={disabled}
+        defaultValue={facts?.reference ?? ''} slotProps={{ htmlInput: { maxLength: 120 } }} />
+      <AppButton type="submit" disabled={disabled}>根拠を保存して計算</AppButton>
+    </Stack></form>
+  </details>;
+}

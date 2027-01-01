@@ -16,7 +16,8 @@
   "account.removed_from_organization": { "category": "action_required", "priority": "high", "title": "事業所の所属が解除されました", "content": "この事業所へのアクセス権がなくなりました。", "resourceType": "account", "linkUrl": null },
   "business.pending_reports": { "category": "action_required", "priority": "normal", "title": "未承認の記録があります", "content": "未承認の記録を確認してください。", "resourceType": null, "linkUrl": "/app/reports" },
   "business.unassigned_shifts": { "category": "action_required", "priority": "normal", "title": "未割当のシフトがあります", "content": "担当が未割当のシフトを確認してください。", "resourceType": null, "linkUrl": "/app/shifts/manage" },
-  "attendance.pending": { "category": "action_required", "priority": "high", "title": "勤怠の確認依頼", "content": "期限までに未確認の申告を確認してください。", "resourceType": "attendance", "linkUrl": "/app/attendance-v2/initial-reviews/deadlines" },
-  "attendance.handoff": { "category": "action_required", "priority": "high", "title": "勤怠の代替確認依頼", "content": "期限が近づいています。未確認の申告と対応手続きを確認してください。", "resourceType": "attendance", "linkUrl": "/app/attendance-v2/initial-reviews/deadlines" },
-  "attendance.limit": {"category": "warning", "priority": "high", "title": "勤務時間の確認", "content": "勤務時間に確認が必要な項目があります。現在の担当範囲を確認してください。", "resourceType": "attendance", "linkUrl": "/app/attendance-v2/work-limits"}
+  "attendance.pending": { "category": "action_required", "priority": "high", "title": "勤怠の確認依頼", "content": "未確認の勤務内容を確認してください。", "resourceType": "attendance", "linkUrl": "/app/attendance-v2" },
+  "attendance.handoff": { "category": "action_required", "priority": "high", "title": "勤怠の対応依頼", "content": "担当範囲の勤務内容と必要な対応を確認してください。", "resourceType": "attendance", "linkUrl": "/app/attendance-v2" },
+  "attendance.limit": { "category": "warning", "priority": "high", "title": "勤務時間の確認", "content": "勤務時間に確認が必要な項目があります。現在の担当範囲を確認してください。", "resourceType": "attendance", "linkUrl": "/app/attendance-v2" },
+  "attendance.recalculation_failed": { "category": "warning", "priority": "high", "title": "勤怠・給与の再計算", "content": "自動再試行で解消できなかった処理があります。再計算の状態を確認してください。", "resourceType": null, "linkUrl": "/app/attendance-v2/recalculation" }
 }

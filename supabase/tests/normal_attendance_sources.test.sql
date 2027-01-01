@@ -1,0 +1,584 @@
+-- #288. Disposable synthetic members, native records and authenticated RPCs.
+-- No payroll contract, proprietary mode, workflow case or direct seal insert.
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions;
+select no_plan();
+
+create function pg_temp.w(n int) returns uuid language sql immutable as $$
+ select ('28800000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
+$$;
+create function pg_temp.login(n int) returns void language sql as $$
+ select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.w(n),'role','authenticated',
+    'session_id','issue288-session-'||n)::text,true)
+$$;
+INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
+SELECT ('28800000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'issue288-' || n || '@example.invalid', 'x', now(), now(), now() FROM generate_series(1,3) n;
+INSERT INTO public.profiles (id, name)
+SELECT ('28800000-0000-4000-8000-00000000000' || n)::uuid, 'Synthetic actor ' || n FROM generate_series(1,3) n ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.organizations (id, name) VALUES
+ ('28800000-0000-4000-8000-000000000011', 'Synthetic org A'),
+ ('28800000-0000-4000-8000-000000000012', 'Synthetic org B');
+INSERT INTO public.organization_members (organization_id, user_id, role) VALUES
+ ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000001', 'owner'),
+ ('28800000-0000-4000-8000-000000000012', '28800000-0000-4000-8000-000000000001', 'owner'),
+ ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000002', 'owner'),
+ ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000003', 'member');
+INSERT INTO public.staffs (id, organization_id, user_id, name) VALUES
+ ('28800000-0000-4000-8000-000000000021', '28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000001', 'Synthetic staff'),
+ ('28800000-0000-4000-8000-000000000022', '28800000-0000-4000-8000-000000000012', '28800000-0000-4000-8000-000000000001', 'Synthetic staff B'),
+ ('28800000-0000-4000-8000-000000000023', '28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000003', 'Synthetic staff');
+INSERT INTO public.organization_roles (id, organization_id, name, permissions) VALUES
+ ('28800000-0000-4000-8000-000000000031', '28800000-0000-4000-8000-000000000011', 'Create own only', '{"internalWork":{"create":"assigned","view":"none"}}');
+INSERT INTO public.organization_member_roles (organization_id, user_id, role_id) VALUES
+ ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000003', '28800000-0000-4000-8000-000000000031');
+INSERT INTO public.user_session_activity (session_hash, auth_session_id, user_id, last_activity, absolute_expires_at)
+SELECT 'issue288-hash-' || n, 'issue288-session-' || n, ('28800000-0000-4000-8000-00000000000' || n)::uuid, now(), now() + interval '1 hour' FROM generate_series(1,3) n;
+
+
+insert into public.clients(id,organization_id,name) values(pg_temp.w(30),pg_temp.w(11),'Synthetic client');
+insert into public.staffs(id,organization_id,name) values(pg_temp.w(24),pg_temp.w(11),'No user');
+insert into public.shifts(id,organization_id,client_id,start_at,end_at) values
+ (pg_temp.w(40),pg_temp.w(11),pg_temp.w(30),'2026-10-19 09:00+09','2026-10-19 17:00+09');
+insert into public.shift_staffs(shift_id,staff_id) values(pg_temp.w(40),pg_temp.w(21));
+select set_config('work.member',(select id::text from public.organization_members where user_id=pg_temp.w(3)),true);
+
+create function pg_temp.day(d date,s int default 21,own boolean default false) returns jsonb language sql as $$
+ select public.read_attendance_work(pg_temp.w(11),d,d+1,own,pg_temp.w(s)::text)#>'{staff,0,days,0}'
+$$;
+create function pg_temp.event(d date,cmd jsonb,s int default 21,own boolean default false) returns jsonb language sql as $$
+ select public.record_attendance_event(pg_temp.w(11),pg_temp.w(s),d,gen_random_uuid(),
+    pg_temp.day(d,s,own)->>'pin',own,cmd)
+$$;
+create function pg_temp.add_time(d date,lo int,hi int,s int default 21,own boolean default false) returns jsonb language sql as $$
+ select pg_temp.event(d,jsonb_build_object('verb','submit','kind','work','reason','Documented work',
+    'start',lo,'end',hi),s,own)
+$$;
+create function pg_temp.off_day(d date,s int default 21) returns jsonb language sql as $$
+ select pg_temp.event(d,'{"verb":"submit","kind":"nonwork"}',s)
+$$;
+create function pg_temp.settings(cmd jsonb) returns jsonb language sql as $$
+ select public.set_attendance_work_settings(pg_temp.w(11),gen_random_uuid(),
+    public.read_attendance_work_settings(pg_temp.w(11))->>'pin',cmd)
+$$;
+create function pg_temp.seal(a date,b date,s int default 21,note text default '') returns jsonb language plpgsql as $$
+declare v jsonb:=public.read_attendance_work(pg_temp.w(11),a,b,false,pg_temp.w(s)::text)#>'{staff,0,period}';
+begin
+ return public.close_attendance_period(pg_temp.w(11),pg_temp.w(s),a,b,v->>'pin',gen_random_uuid(),
+   coalesce(v#>>'{history,0,id}',''),note);
+end $$;
+create function pg_temp.submit_internal(a timestamptz,b timestamptz,h numeric,s int default 21) returns text language sql as $$
+ select public.save_internal_work_idempotent(pg_temp.w(11),pg_temp.w(s),gen_random_uuid(),
+   'Private training title','meeting',a,b,h,'Private narrative')->>'id'
+$$;
+create function pg_temp.review_internal(d date,rec text,cmd jsonb,s int default 21) returns jsonb language sql as $$
+ select public.review_attendance_internal(pg_temp.w(11),pg_temp.w(s),rec::uuid,gen_random_uuid(),
+    (select r->>'pin' from jsonb_array_elements(public.read_attendance_internal(pg_temp.w(11),d,d+1,pg_temp.w(s))) r
+     where r->>'id'=rec),cmd)
+$$;
+create function pg_temp.visit(d date,s int default 21,r uuid default null,v bigint default 0)
+returns jsonb language plpgsql as $$
+declare result jsonb;
+begin
+ result:=public.save_report_versioned(p_organization_id=>pg_temp.w(11),p_report_id=>r,p_client_id=>pg_temp.w(30),
+   p_shift_id=>null,p_segment_id=>null,p_start_at=>(d+time '10:00') at time zone 'Asia/Tokyo',
+   p_end_at=>(d+time '11:30') at time zone 'Asia/Tokyo',p_status=>'pending',p_values=>'{"note":"Private care note"}',
+   p_expected_version=>v,p_idempotency_key=>gen_random_uuid(),p_session_id=>'issue288-session-1',
+   p_actual_staffs=>jsonb_build_array(jsonb_build_object('staff_id',pg_temp.w(s))));
+ -- Simulate the separate approval request after the complete save.
+ perform set_config('care_record.skip_version','off',true);
+ return result;
+end $$;
+
+grant execute on function pg_temp.w(int),pg_temp.login(int),pg_temp.day(date,int,boolean),
+  pg_temp.event(date,jsonb,int,boolean),pg_temp.add_time(date,int,int,int,boolean),pg_temp.off_day(date,int),
+  pg_temp.settings(jsonb),pg_temp.seal(date,date,int,text),pg_temp.submit_internal(timestamptz,timestamptz,numeric,int),
+  pg_temp.review_internal(date,text,jsonb,int),pg_temp.visit(date,int,uuid,bigint) to authenticated;
+
+select ok(not exists(select from pg_proc p cross join unnest(array['anon','service_role','mcp_import']) r
+ where p.pronamespace='public'::regnamespace and p.proname in ('read_attendance_work','record_attendance_event',
+  'close_attendance_period','read_attendance_internal','review_attendance_internal','record_attendance_visit_claim',
+  'read_attendance_work_receipts','read_attendance_work_settings','set_attendance_work_settings')
+ and has_function_privilege(r,p.oid,'execute')),'no anonymous, service key or MCP writer');
+select ok(not exists(select from pg_class c cross join unnest(array['anon','authenticated','service_role','mcp_import']) r
+ where c.relnamespace='private'::regnamespace and c.relkind='r'
+ and (c.relname like 'attendance_work_%' or c.relname in ('attendance_internal_reviews','attendance_period_closes'))
+ and (not c.relrowsecurity or not c.relforcerowsecurity or has_table_privilege(r,c.oid,'select,insert,update,delete,truncate'))),
+ 'all new evidence tables force RLS and deny direct access');
+select ok(not has_function_privilege('authenticated','private.attendance_period_basis(uuid,uuid,date,date)','execute')
+  and not has_function_privilege('authenticated','private.attendance_day(uuid,uuid,date)','execute'),
+  'internal aggregate and proof services are not public readers');
+
+set local role authenticated;
+select pg_temp.login(1);
+select is(pg_temp.day('2026-10-19')->>'reason','planned','schedule alone is a hint');
+select is(pg_temp.day('2026-10-19')->>'workedSeconds',null::text,'a scheduled day is not a confirmed zero');
+select is(pg_temp.day('2026-10-18')->>'workedSeconds',null::text,'neither is an empty day');
+select is(pg_temp.settings('{"kind":"rule","regime":"ordinary","effectiveFrom":"2026-01-01",
+ "weekStart":0,"weeklyHours":40,"premiumStart":1,"holiday":0}')->>'status','applied','ordinary work rule saved');
+
+-- Owner acting for self. No legacy privileges or second attendance reviewer.
+select set_config('work.night',pg_temp.submit_internal('2026-12-31 23:30+09','2027-01-01 00:30+09',1),true);
+select set_config('work.other',pg_temp.submit_internal('2026-12-31 19:00+09','2026-12-31 20:00+09',1),true);
+select is(pg_temp.day('2026-12-31')->>'reason','pending','pending internal records do not count');
+select is(pg_temp.off_day('2026-12-31')->>'status','held','a pending source cannot be mass cleared');
+select is(pg_temp.review_internal('2026-12-31',current_setting('work.night'),'{"verb":"approve"}')->>'status','applied',
+  'the ordinary approval is sufficient');
+select is(pg_temp.day('2026-12-31')->>'workedSeconds','1800','approved time stays visible beside a pending row');
+select is(pg_temp.review_internal('2026-12-31',current_setting('work.other'),'{"verb":"remand","reason":"wrong slot"}')->>'status',
+  'applied','remand the other row only');
+select is(pg_temp.day('2026-12-31')->>'status','ready','remanded row does not invalidate approved time');
+select is(pg_temp.day('2027-01-01')->>'workedSeconds','1800','second calendar day has 30 minutes');
+select is(pg_temp.day('2027-01-01')#>>'{sources,0,origin}','2026-12-31','continued duty keeps its start date');
+select is(pg_temp.day('2027-01-01')#>>'{sources,0,revision}',
+  (select x->>'revision' from jsonb_array_elements(pg_temp.day('2026-12-31')->'sources') x where x->>'state'='approved'),
+  'same duty revision survives projection');
+select is(pg_temp.review_internal('2026-12-31',current_setting('work.other'),
+  '{"verb":"resubmit","reason":"correct date","startAt":"2026-10-20T09:00:00+09:00","endAt":"2026-10-20T09:10:00+09:00","hours":0.17}')->>'status',
+  'applied','author resubmits with an explicit correction');
+select is(pg_temp.day('2026-10-20')->>'reason','pending','new date is pending');
+select is(pg_temp.review_internal('2026-10-20',current_setting('work.other'),'{"verb":"approve"}')->>'status','applied',
+  'approved 0.17 hours at source precision');
+select is(pg_temp.day('2026-10-20')->>'workedSeconds','600','no rounding of ten real minutes');
+select set_config('work.break',pg_temp.submit_internal('2026-10-21 09:00+09','2026-10-21 12:00+09',2),true);
+select is(pg_temp.review_internal('2026-10-21',current_setting('work.break'),'{"verb":"approve"}')->>'reason',
+  'source_conflict','a genuine discrepancy cannot be silently waived');
+select is(pg_temp.review_internal('2026-10-21',current_setting('work.break'),
+  '{"verb":"approve","breaks":[{"startAt":"2026-10-21T10:00:00+09:00","endAt":"2026-10-21T11:00:00+09:00"}]}')->>'status',
+  'applied','a verified rest breakdown can resolve it');
+select is(pg_temp.day('2026-10-21')->>'workedSeconds','7200','the explicit rest is removed once');
+
+-- Ordinary visit approval and claim comparison, identified by actual staff.
+select set_config('work.visit',pg_temp.visit('2026-10-22')::text,true);
+select is(pg_temp.day('2026-10-22')->>'reason','pending','unapproved care note held');
+select public.transition_reports_authorized(pg_temp.w(11),array[(current_setting('work.visit')::jsonb->>'recordId')::uuid],'approve');
+select is(pg_temp.day('2026-10-22')->>'workedSeconds','5400','approval automatically reflects 90 minutes of actual work');
+select is(pg_temp.day('2026-10-22',23)->>'workedSeconds',null::text,'same-name coworker gains no time');
+select is(public.record_attendance_visit_claim(pg_temp.w(11),pg_temp.w(21),'2026-10-22',
+  (current_setting('work.visit')::jsonb->>'recordId')::uuid,gen_random_uuid(),pg_temp.day('2026-10-22')->>'pin',
+  3600,1800,'Verified non-billable portion')->>'status','applied','60 billed and 30 covered by the office');
+select is(pg_temp.day('2026-10-22')#>>'{sources,0,claim,state}','excluded','the burden does not shorten attendance');
+select is(pg_temp.add_time('2026-10-22',36000,41400)->>'reason','duplicate','exact duplicate is not a supplement');
+select is(pg_temp.add_time('2026-10-22',39600,42300)->>'creditedSeconds','900','15 genuine minutes outside the recorded visit');
+select is(pg_temp.day('2026-10-22')->>'workedSeconds','6300','90 + 15 = 105 minutes, not the billed amount');
+select public.transition_reports_authorized(pg_temp.w(11),array[(current_setting('work.visit')::jsonb->>'recordId')::uuid],'remand');
+select is(pg_temp.day('2026-10-22')->>'workedSeconds','900','withdrawal cannot promote overlap to independent work');
+select set_config('work.changed',pg_temp.visit('2026-10-23',23,
+  (current_setting('work.visit')::jsonb->>'recordId')::uuid,(current_setting('work.visit')::jsonb->>'version')::bigint)::text,true);
+select public.transition_reports_authorized(pg_temp.w(11),array[(current_setting('work.changed')::jsonb->>'recordId')::uuid],'approve');
+select is(pg_temp.day('2026-10-22')->>'workedSeconds','900','the previous provider and date stay corrected');
+select is(pg_temp.day('2026-10-23',23)->>'workedSeconds','5400','new actual provider gets new date only');
+select is(pg_temp.day('2026-10-23',23)->>'reason','claim_conflict','changed work cannot reuse an old billing proof');
+select is(pg_temp.add_time('2026-10-24',32400,43200)->>'status','applied','approved independent morning work');
+select set_config('work.late',pg_temp.submit_internal('2026-10-24 11:00+09','2026-10-24 14:00+09',3),true);
+select is(pg_temp.review_internal('2026-10-24',current_setting('work.late'),'{"verb":"approve"}')->>'status','applied',
+ 'a later original overlaps the independent entry');
+select is(pg_temp.day('2026-10-24')->>'workedSeconds','18000','09-12 and 11-14 union is five hours');
+select is(pg_temp.event('2026-10-24','{"verb":"submit","kind":"subtract","start":46800,"end":47700,"reason":"early finish"}')->>'status',
+ 'applied','attendance-only reduction references its existing basis');
+select is(pg_temp.day('2026-10-24')->>'workedSeconds','17100','the reduction is exactly 900 seconds');
+reset role;
+select is((select end_at from public.internal_work_records where id=current_setting('work.late')::uuid),
+  '2026-10-24 14:00+09'::timestamptz,'attendance adjustment leaves the approved original untouched');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-12-31','2027-01-02')->>'nightSeconds',
+ '3600','continuous overnight work is 3600 night seconds');
+-- Manual supplements respect org approval, server punch evidence and replay.
+set local role authenticated;
+select pg_temp.login(1);
+select is(pg_temp.add_time('2026-10-27',36000,39600,21,true)->>'state','pending','employee declares uncovered work');
+select is(pg_temp.day('2026-10-27',21,true)->>'workedSeconds',null::text,'pending work is not salary evidence');
+select is(pg_temp.event('2026-10-27',jsonb_build_object('verb','remand','reason','wrong end',
+ 'eventId',pg_temp.day('2026-10-27')#>>'{pending,0}'))->>'state','remanded','manager remands own application');
+select is(pg_temp.event('2026-10-27',jsonb_build_object('verb','resubmit','kind','work','reason','confirmed end',
+ 'eventId',pg_temp.day('2026-10-27')#>>'{history,0,id}','start',36000,'end',39601),21,true)->>'state','pending',
+ 'employee revises a returned application without replacing the original');
+select is(pg_temp.event('2026-10-27',jsonb_build_object('verb','approve',
+ 'eventId',pg_temp.day('2026-10-27')#>>'{pending,0}'))->>'state','confirmed','no second manager is required');
+select is(pg_temp.day('2026-10-27',21,true)->>'workedSeconds','3601','exact approved seconds visible to employee');
+select is(jsonb_array_length(pg_temp.day('2026-10-27')->'history'),4,'four decisions remain in history');
+-- Two selected employee submissions can be processed without reusing a
+-- stale proof, and a concurrent change still rejects the next decision.
+select is(pg_temp.add_time('2026-10-26',28800,32400,21,true)->>'state','pending','first request on shared day');
+select is(pg_temp.add_time('2026-10-26',36000,39600,21,true)->>'state','pending','second request on shared day');
+select set_config('work.batch',pg_temp.day('2026-10-26')::text,true);
+select set_config('work.step',public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',
+  pg_temp.w(71),current_setting('work.batch')::jsonb->>'pin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,0}'))::text,true);
+select is(current_setting('work.step')::jsonb->>'nextPin',pg_temp.day('2026-10-26')->>'pin','decision returns updated day pin');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',pg_temp.w(72),
+  current_setting('work.batch')::jsonb->>'pin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,1}'))->>'status',
+  'stale','an obsolete day pin cannot approve a second request');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',pg_temp.w(72),
+  current_setting('work.step')::jsonb->>'nextPin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,1}'))->>'status',
+  'applied','second immutable pending request uses the exact new precondition');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',pg_temp.w(72),
+  current_setting('work.batch')::jsonb->>'pin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,1}'))->>'status',
+  'already','same decision and request recover without changing the target');
+select is(pg_temp.day('2026-10-26')->>'workedSeconds','7200','both approvals visible exactly once');
+select set_config('work.office',public.set_attendance_office(pg_temp.w(11),0,true,false,false)::text,true);
+select is(pg_temp.add_time('2026-10-28',36000,39600,21,true)->>'state','confirmed','no-review setting applies to manual work');
+select is(pg_temp.day('2026-10-28',21,true)->>'workedSeconds','3600','no-review work becomes visible directly');
+select is(pg_temp.event((clock_timestamp() at time zone 'Asia/Tokyo')::date,
+  '{"verb":"submit","kind":"clock-in"}',21,true)->>'state','confirmed','server timestamps an employee punch');
+select is(pg_temp.event((clock_timestamp() at time zone 'Asia/Tokyo')::date,
+  '{"verb":"submit","kind":"clock-in"}',21,true)->>'reason','punch','cannot open a second punch');
+select is(pg_temp.event((clock_timestamp() at time zone 'Asia/Tokyo')::date,
+  '{"verb":"submit","kind":"clock-out"}',21,true)->>'state','confirmed','server timestamp closes the punch');
+select ok(not exists(select from jsonb_array_elements(pg_temp.day((clock_timestamp() at time zone 'Asia/Tokyo')::date)->'history') h
+  where h->>'kind' in ('clock-in','clock-out') and h->>'seconds'<>'0'),'a punch has no implicit paid interval');
+select set_config('work.before',pg_temp.day('2026-10-29')->>'pin',true);
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-29',pg_temp.w(70),current_setting('work.before'),
+ false,'{"verb":"submit","kind":"nonwork"}')->>'status','applied','explicit no work action applied');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-29',pg_temp.w(70),current_setting('work.before'),
+ false,'{"verb":"submit","kind":"nonwork"}')->>'status','already','same request replays once');
+select is(public.read_attendance_work_receipts(pg_temp.w(11),array[pg_temp.w(70)])#>>'{0,request}',pg_temp.w(70)::text,
+ 'lost response is recovered by the same actor');
+select throws_ok($$select public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-29',pg_temp.w(70),
+ current_setting('work.before'),false,'{"verb":"submit","kind":"nonwork","reason":"changed"}')$$,
+ 'CR409','request_changed','changed content cannot reuse a request key');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-29',gen_random_uuid(),current_setting('work.before'),
+ false,'{"verb":"submit","kind":"nonwork"}')->>'status','stale','a new intent on an old version is not silently replayed');
+select is(pg_temp.day('2026-10-29')->>'workedSeconds','0','explicit nonwork is a confirmed zero');
+select is(pg_temp.add_time('2026-10-29',36000,39600,21,true)->>'reason','nonwork_conflict',
+ 'new work cannot silently overwrite no-work evidence');
+
+-- Shift-backed leave reserves only on approval, and cancellation restores
+-- the same seconds and balance without turning leave into worked hours.
+select is(pg_temp.settings(jsonb_build_object('kind','grant','type','statutory','staffId',pg_temp.w(21),
+  'paid',true,'label','年次有給休暇','dayMinutes',480,'minutes',960,'halfBoundary',780,'hourly',480,
+  'effectiveFrom','2026-10-01','until','2026-11-01'))->>'status','applied','ordinary leave setting saved');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','submit','kind','leave','unit','day',
+  'leaveId',pg_temp.day('2026-10-19',21,true)#>>'{lots,0,id}'),21,true)->>'state','pending','employee requests leave');
+select is(pg_temp.day('2026-10-19')#>>'{lots,0,remaining}','960','pending leave consumes nothing');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','approve',
+ 'eventId',pg_temp.day('2026-10-19')#>>'{pending,0}'))->>'state','confirmed','manager approves leave');
+select is(pg_temp.day('2026-10-19')#>>'{lots,0,remaining}','480','one day consumed from actual grant');
+select is(pg_temp.day('2026-10-19')->>'paidLeaveSeconds','28800','scheduled seconds are paid separately');
+select is(pg_temp.day('2026-10-19')->>'workedSeconds','0','absence is not work');
+select is(pg_temp.seal('2026-10-19','2026-10-20')->>'status','applied','approved scheduled leave can be sealed');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',true,'reason','calendar correction'))->>'status','applied','the leave date becomes a statutory holiday');
+select is(pg_temp.day('2026-10-19')->>'reason','leave_conflict','corrected holiday requires leave recheck');
+select is(pg_temp.seal('2026-10-19','2026-10-20',21,'changed calendar')->>'reason','leave_conflict',
+ 'the affected period cannot be resealed with stale leave');
+select is(pg_temp.day('2026-10-19',23)->>'holiday','false','another staff calendar stays usable');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','cancel','reason','withdrawal',
+ 'eventId',pg_temp.day('2026-10-19')#>>'{history,0,id}'))->>'state','cancelled','leave cancellation is an appended decision');
+select is(pg_temp.day('2026-10-19')#>>'{lots,0,remaining}','960','exact balance restoration');
+select is(pg_temp.day('2026-10-19')->>'paidLeaveSeconds','0','reversal reflected in attendance');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',false,'reason','ordinary designation'))->>'status','applied','record the corrected calendar explicitly');
+select is(pg_temp.day('2026-10-19')->>'reason','planned','verified reversal does not infer no work from a plan');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','submit','kind','leave','unit','am',
+  'leaveId',pg_temp.day('2026-10-19',21,true)#>>'{lots,0,id}'),21,true)->>'state','pending','a half day is requested');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',true,'reason','different calendar'))->>'status','applied','holiday changed before approval');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','approve',
+ 'eventId',pg_temp.day('2026-10-19')#>>'{pending,0}'))->>'reason','schedule_changed','a pending leave cannot use an old calendar');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','remand','reason','calendar changed',
+ 'eventId',pg_temp.day('2026-10-19')#>>'{pending,0}'))->>'state','remanded','updated leave facts can be requested');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',false,'reason','calendar confirmed'))->>'status','applied','the regular workday is confirmed');
+reset role;
+
+-- A full calendar close independent of payroll, then an immutable correction.
+set local role authenticated;
+select pg_temp.login(1);
+select is(pg_temp.add_time('2026-11-02',36000,39600)->>'status','applied','November actual 60 minutes');
+select is(pg_temp.seal('2026-11-01','2026-12-01')->>'status','held','unconfirmed dates are not closed as zero');
+select is((select count(*) from generate_series(0,29) n where n<>1 and pg_temp.off_day(date '2026-11-01'+n)->>'status'='applied'),
+ 29::bigint,'29 remaining dates are explicitly classified');
+select is(pg_temp.seal('2026-11-01','2026-12-01')->>'status','applied','calendar month sealed without payroll settings');
+select is(pg_temp.seal('2026-11-01','2026-12-01')->>'status','already','identical current period cannot be sealed twice');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-11-01','2026-12-01')->>'workedSeconds','3600',
+ 'first immutable confirmed result is 60 minutes');
+create temp table sealed as select * from private.attendance_period_closes where period_start='2026-11-01';
+set local role authenticated;
+select is(pg_temp.add_time('2026-11-02',39600,40500)->>'creditedSeconds','900','15 minutes corrected after close');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-11-01','2026-12-01')->>'reason','stale',
+ 'no worker or salary reader may reuse the stale close');
+set local role authenticated;
+select is(pg_temp.seal('2026-11-01','2026-12-01')->>'reason','reason','replacement seal needs the correction reason');
+select is(pg_temp.seal('2026-11-01','2026-12-01',21,'handover')->>'status','applied','confirmed correction reseals once');
+select is(public.read_attendance_work(pg_temp.w(11),'2026-11-01','2026-12-01',false,pg_temp.w(21)::text)
+  #>>'{staff,0,period,history,0,changes,0,before}','3600','manager sees original seconds in change history');
+select is(public.read_attendance_work(pg_temp.w(11),'2026-11-01','2026-12-01',false,pg_temp.w(21)::text)
+  #>>'{staff,0,period,history,0,changes,0,after}','4500','manager sees corrected seconds in change history');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-11-01','2026-12-01')->>'workedSeconds','4500',
+ 'current source is 75 minutes');
+select is((select to_jsonb(c) from private.attendance_period_closes c join sealed s using(close_id)),
+  (select to_jsonb(s) from sealed s),'the previous seal retains all evidence byte-for-byte');
+select throws_ok($$update private.attendance_period_closes set reason='rewrite'$$,'55000',
+  'attendance privilege evidence is append-only','even a privileged writer cannot overwrite history');
+
+-- A closing day of the 15th crossing December. No month seal, no demand for
+-- future work, and the next unrelated day cannot invalidate the earlier pin.
+set local role authenticated;
+select is(pg_temp.add_time('2026-12-14',36000,39600,24)->>'status','applied','unlinked worker can be managed');
+select is((select count(*) from generate_series(0,29) n where n<>28 and pg_temp.off_day(date '2026-11-16'+n,24)->>'status'='applied'),
+ 29::bigint,'all actual payroll dates only');
+select is(pg_temp.seal('2026-11-16','2026-12-16',24)->>'status','applied','15th close uses just its own period');
+select is(pg_temp.day('2026-12-16',24)->>'reason','unconfirmed','December 16 still unconfirmed');
+select is(pg_temp.add_time('2026-12-16',36000,39600,24)->>'status','applied','an unrelated later day added');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(24),'2026-11-16','2026-12-16')->>'status','ready',
+  'later employment does not reopen earlier payroll');
+
+-- The first partial week does not depend on all older premium-month
+-- activity. Confirmation of an office's own payroll employer is independent.
+set local role authenticated;
+select is(public.read_attendance_work(pg_temp.w(11),'2026-11-16','2026-12-16',false,pg_temp.w(24)::text)
+ #>>'{staff,0,period,history,0,version}','1','period numbering does not leak another employee seal');
+select is(pg_temp.add_time('2026-11-12',36000,39600,24)->>'status','applied','older unrelated source was received');
+select set_config('work.office',public.set_attendance_office(pg_temp.w(11),current_setting('work.office')::bigint,true,false,true)::text,true);
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(24),'2026-11-16','2026-12-16')->>'status','ready',
+ 'office employer confirmation does not require a second seal');
+set local role authenticated;
+select is(pg_temp.add_time('2026-10-21',36000,39600,24)->>'status','applied','Wednesday requires only current week context');
+select is(pg_temp.seal('2026-10-21','2026-10-22',24)->>'status','applied','current week confirmed to extent needed');
+select is(pg_temp.add_time('2026-10-14',39600,40500,24)->>'status','applied','unrelated correction in previous week');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(24),'2026-10-21','2026-10-22')->>'status','ready',
+ 'a different week with no premium dependency cannot reopen this period');
+
+-- Shifted week, extra weekly hours, 60-hour threshold and holiday overlap.
+set local role authenticated;
+select is(pg_temp.off_day('2026-11-30',23)->>'status','applied','carry-in for Tuesday calendar start');
+select is((select count(*) from generate_series(1,11) n where n<>6
+  and pg_temp.add_time(date '2026-11-30'+n,25200,75600,23)->>'status'='applied'),10::bigint,
+ 'ten 14-hour actuals, six overtime hours each');
+select is(pg_temp.add_time('2026-12-06',50400,79200,23)->>'status','applied','8 statutory holiday hours');
+select is(pg_temp.add_time('2026-12-12',79200,86400,23)->>'status','applied','Saturday weekly overtime occurs at night');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'dailySeconds',
+ '216000','60 daily overtime hours across the month');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'additionalWeeklySeconds',
+ '7200','only Saturday adds two weekly hours, excluding daily tails');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'over60Seconds',
+ '7200','only the excess above 60 hours enters the higher bucket');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'overtimeSeconds',
+ '216000','regular overtime excludes the excess bucket');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'holidaySeconds',
+ '28800','statutory holiday outside weekly and monthly caps');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')#>>'{days,11,overtimeNightSeconds}',
+ '7200','night and overtime intersection retains its seconds');
+
+-- Individual holiday dates do not change a colleague's calendar. The
+-- replacement really is assigned in the ordinary schedule before the swap.
+select set_config('work.sunday',(date_trunc('week',statement_timestamp() at time zone 'Asia/Tokyo')::date+20)::text,true);
+insert into public.shifts(id,organization_id,client_id,start_at,end_at) values
+ (pg_temp.w(42),pg_temp.w(11),pg_temp.w(30),
+   (current_setting('work.sunday')::date+1+time '09:00') at time zone 'Asia/Tokyo',
+   (current_setting('work.sunday')::date+1+time '17:00') at time zone 'Asia/Tokyo');
+insert into public.shift_staffs(shift_id,staff_id) values(pg_temp.w(42),pg_temp.w(24));
+set local role authenticated;
+select pg_temp.login(1);
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-12-13',
+ 'staffId',pg_temp.w(24),'statutory',false,'reason','individual calendar'))->>'status','applied',
+ 'explicit date for an individual employee');
+select is(pg_temp.day('2026-12-13',24)->>'holiday','false','the selected employee has a regular day');
+select is(pg_temp.day('2026-12-13',23)->>'holiday','true','another same-office Sunday stays statutory');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom',current_setting('work.sunday'),
+ 'replacement',current_setting('work.sunday')::date+1,'staffId',pg_temp.w(24),'action','predesignated_substitute',
+ 'reason','prior arrangement'))->>'status','applied','both future dates are designated together');
+select is(pg_temp.day(current_setting('work.sunday')::date,24)->>'holiday','false','former holiday now a workday');
+select is(pg_temp.day(current_setting('work.sunday')::date+1,24)->>'holiday','true','substitute is statutory');
+select is(pg_temp.day(current_setting('work.sunday')::date+1,24)->>'workedSeconds',null::text,
+ 'the schedule does not become an actual attendance or nonwork statement');
+select is(pg_temp.day(current_setting('work.sunday')::date,23)->>'holiday','true','a peer keeps the original Sunday');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom',current_setting('work.sunday'),
+ 'staffId',pg_temp.w(24),'statutory',true,'reason','only one side'))->>'reason','holiday_overlap',
+ 'a currently paired date cannot be replaced alone');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom',current_setting('work.sunday'),
+ 'replacement',current_setting('work.sunday')::date+1,'staffId',pg_temp.w(24),'action','restore',
+ 'reason','agreement withdrawn'))->>'status','applied','two dates restored in the same operation');
+select is(pg_temp.day(current_setting('work.sunday')::date,24)->>'holiday','true','original Sunday restored');
+select is(pg_temp.day(current_setting('work.sunday')::date+1,24)->>'holiday','false','original workday restored');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom','2026-10-18',
+ 'replacement','2026-10-19','staffId',pg_temp.w(21),'action','predesignated_substitute',
+ 'reason','late designation'))->>'reason','holiday_timing','no retroactive predesignation');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom','2026-12-06',
+ 'replacement','2026-12-14','staffId',pg_temp.w(23),'action','retroactive_rest',
+ 'reason','compensatory rest'))->>'status','applied','later compensatory rest stays distinct');
+select is(pg_temp.day('2026-12-14',23)->>'holiday','false','a rest day does not itself become a statutory holiday');
+select is(pg_temp.day('2026-12-14',23)->>'workedSeconds',null::text,'rest does not silently declare no work');
+select is(pg_temp.day('2026-12-06',23)->>'pairedDate','2026-12-14','rest date appears in the actual day history');
+select throws_ok($$select pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-12-13',
+ 'staffId',pg_temp.w(22),'statutory',false,'reason','other office'))$$,'42501','work_denied',
+ 'individual designation is scoped to the office');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'holidaySeconds',
+ '28800','later rest preserves all holiday premium seconds');
+select is((select count(*) from private.attendance_work_holidays where staff_id=pg_temp.w(24) and paired_date is not null),
+ 4::bigint,'restoration appends two records and preserves both original dates');
+
+-- Long continuous duty runs from 20:00 until 07:00 with one explicit hour
+-- of leave from work, giving two daily overtime hours at the end.
+set local role authenticated;
+select set_config('work.long',pg_temp.submit_internal('2026-09-01 20:00+09','2026-09-02 07:00+09',11),true);
+select is(pg_temp.review_internal('2026-09-01',current_setting('work.long'),'{"verb":"approve"}')->>'status',
+  'applied','ordinary authorized overnight approval');
+select is(pg_temp.event('2026-09-02','{"verb":"submit","kind":"break","start":3600,"end":7200,"reason":"unpaid rest"}')->>'status',
+  'applied','actual rest during overnight work');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-01','2026-09-03')->>'workedSeconds',
+ '36000','ten worked hours without a midnight restart');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-01','2026-09-03')->>'dailySeconds',
+ '7200','cross-day duty carries daily overtime');
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-01','2026-09-03')->>'nightSeconds',
+ '21600','the unpaid hour is removed from night seconds');
+set local time zone 'America/Los_Angeles';
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-02','2026-09-03')->>'dailySeconds',
+ '7200','next period has the actual tail, independent of viewer time zone');
+set local time zone 'UTC';
+
+-- An authenticated record creator, payroll manager, attendance manager and
+-- a scoped internal reviewer have independent capabilities.
+set local role authenticated;
+select pg_temp.login(3);
+select set_config('work.scoped',pg_temp.submit_internal('2026-09-07 09:00+09','2026-09-07 10:00+09',1,23),true);
+select throws_ok($$select pg_temp.review_internal('2026-09-07',current_setting('work.scoped'),'{"verb":"approve"}',23)$$,
+  '42501','internal_denied','creation is not internal approval');
+select throws_ok($$insert into public.internal_work_records(organization_id,staff_id,recorded_by,title,work_type,
+ start_at,end_at,work_hours,status) values(pg_temp.w(11),pg_temp.w(23),pg_temp.w(3),'Synthetic','meeting',
+ '2026-09-08 09:00+09','2026-09-08 10:00+09',1,'approved')$$,
+ '42501',null,'direct insertion cannot bypass pending');
+select throws_ok($$select pg_temp.day('2026-10-23',21,true)$$,'42501','work_denied','employee cannot select another roster identity');
+select throws_ok($$select public.read_attendance_work(pg_temp.w(12),'2026-09-07','2026-09-08',false)$$,
+ '42501','attendance_denied','other organization has no reader');
+select is(public.read_attendance_work_receipts(pg_temp.w(11),array[pg_temp.w(70)]),'[]'::jsonb,
+ 'someone else cannot look up request IDs');
+select pg_temp.login(1);
+select set_config('work.grants',public.set_attendance_permissions(pg_temp.w(11),current_setting('work.member')::uuid,0,
+ '[{"permission":"payroll_manage","scope":"all","targetId":null}]')::text,true);
+select pg_temp.login(3);
+select throws_ok($$select pg_temp.review_internal('2026-09-07',current_setting('work.scoped'),'{"verb":"approve"}',23)$$,
+ '42501','internal_denied','payroll management is not internal approval');
+select throws_ok($$select pg_temp.day('2026-09-07',23)$$,'42501','work_denied','payroll management is not attendance management');
+select pg_temp.login(1);
+select set_config('work.grants',public.set_attendance_permissions(pg_temp.w(11),current_setting('work.member')::uuid,
+ current_setting('work.grants')::bigint,jsonb_build_array(jsonb_build_object('permission','internal_approve',
+ 'scope','staff','targetId',pg_temp.w(23))))::text,true);
+select pg_temp.login(3);
+select ok(public.read_attendance_internal(pg_temp.w(11),'2026-09-07','2026-09-08')::text not like '%Private%',
+ 'review without source view reveals no title or narrative');
+select is(public.read_attendance_work(pg_temp.w(11),'2026-09-07','2026-09-08',false,pg_temp.w(23)::text)#>'{staff,0,days}',
+ '[]'::jsonb,'review-only role cannot read attendance');
+select is(pg_temp.review_internal('2026-09-07',current_setting('work.scoped'),'{"verb":"approve"}',23)->>'status',
+ 'applied','a scoped reviewer can approve their own original');
+select is(public.read_attendance_internal(pg_temp.w(11),'2026-10-20','2026-10-21',pg_temp.w(21)),
+  '[]'::jsonb,'reviewer cannot discover sources outside assignment');
+select throws_ok($$select pg_temp.review_internal('2026-10-20',current_setting('work.other'),'{"verb":"remand","reason":"out of scope"}')$$,
+  '42501','internal_denied','direct review outside assignment denied');
+select pg_temp.login(1);
+select set_config('work.grants',public.set_attendance_permissions(pg_temp.w(11),current_setting('work.member')::uuid,
+ current_setting('work.grants')::bigint,jsonb_build_array(jsonb_build_object('permission','attendance',
+ 'scope','staff','targetId',pg_temp.w(23))))::text,true);
+select pg_temp.login(3);
+select throws_ok($$select pg_temp.review_internal('2026-09-07',current_setting('work.scoped'),'{"verb":"remand","reason":"no role"}',23)$$,
+ '42501','internal_denied','attendance alone cannot edit an original');
+select is(pg_temp.day('2026-09-07',23)#>>'{sources,0,recordId}',null::text,'source link withheld without source view');
+select is(pg_temp.day('2026-10-23',23)#>'{sources,0,claim}','null'::jsonb,'claim not visible without record permissions');
+select throws_ok($$select public.read_attendance_work_settings(pg_temp.w(11))$$,'42501','work_denied',
+ 'one staff grant cannot read all-office rules or leave grants');
+select throws_ok($$select public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-09-07',gen_random_uuid(),
+  repeat('a',64),false,'{"verb":"submit","kind":"nonwork"}')$$,'42501','work_denied',
+ 'staff grant does not broaden when acting via direct RPC');
+reset role;
+
+-- Existing canonical assignments are a separate multi-office regression.
+-- They are not setup data or a prerequisite for the ordinary workload above.
+insert into private.attendance_v2_identity_employers
+ values(pg_temp.w(80),now()-interval '8 days',now()-interval '7 days',pg_temp.w(2),pg_temp.w(90));
+insert into private.attendance_v2_identity_people
+ values(pg_temp.w(81),now()-interval '8 days',now()-interval '7 days',pg_temp.w(2),pg_temp.w(91));
+insert into private.attendance_v2_identity_staff
+ values(pg_temp.w(82),pg_temp.w(80),pg_temp.w(81),now()-interval '8 days',now()-interval '7 days',pg_temp.w(2),pg_temp.w(92));
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,
+ legacy_staff_id,actor_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select k,pg_temp.w(n),pg_temp.w(80),pg_temp.w(s),pg_temp.w(o),pg_temp.w(l),pg_temp.w(a),pg_temp.w(e),'approved',
+ date '2026-08-01',case when n=87 then date '2026-08-03' end,now()-interval '7 days',now()-interval '6 days',pg_temp.w(2),pg_temp.w(93)
+from (values
+ ('employer',80,null::int,null::int,null::int,null::int,null::int),('staff',82,82,null,null,null,null),
+ ('account',83,82,null,null,1,null),('employment',84,82,null,null,null,null),
+ ('assignment',86,82,11,21,null,84),('assignment',87,82,12,22,null,84)
+) x(k,n,s,o,l,a,e);
+set local role authenticated;
+select pg_temp.login(1);
+select is(public.set_attendance_work_settings(pg_temp.w(12),gen_random_uuid(),
+ public.read_attendance_work_settings(pg_temp.w(12))->>'pin',
+ '{"kind":"rule","regime":"ordinary","effectiveFrom":"2026-01-01","weekStart":0,"weeklyHours":40,
+ "premiumStart":1,"holiday":0}')->>'status','applied','second office records its own policy');
+select is(pg_temp.add_time('2026-08-02',32400,43200)->>'status','applied','first assignment 09-12');
+reset role;
+select is(private.attendance_employer_day(pg_temp.w(11),pg_temp.w(21),'2026-08-02')->>'reason','employer_conflict',
+  'another actual assignment cannot be silently treated as zero');
+set local role authenticated;
+select is(public.record_attendance_event(pg_temp.w(12),pg_temp.w(22),'2026-08-02',gen_random_uuid(),
+  public.read_attendance_work(pg_temp.w(12),'2026-08-02','2026-08-03',false,pg_temp.w(22)::text)#>>'{staff,0,days,0,pin}',
+  false,'{"verb":"submit","kind":"work","start":39600,"end":50400,"reason":"Other office"}')->>'status',
+ 'applied','second assignment 11-14');
+select is(pg_temp.day('2026-08-02')->>'workedSeconds','10800','local reader shows local time only');
+select ok(pg_temp.day('2026-08-02')::text not like '%Other office%','no cross-office narrative in detail');
+select is(pg_temp.add_time('2026-08-03',32400,43200)->>'status','applied','next day after second assignment expires');
+reset role;
+select is(private.attendance_employer_day(pg_temp.w(11),pg_temp.w(21),'2026-08-02')->>'workedSeconds','18000',
+ 'verified assignment overlap counted once for employer');
+select is(private.attendance_employer_day(pg_temp.w(11),pg_temp.w(21),'2026-08-03')->>'status','ready',
+ 'no false dependency on an expired assignment');
+select is(private.attendance_day(pg_temp.w(12),pg_temp.w(22),'2026-08-03')->>'status','excluded',
+ 'assignment interval is half open');
+
+update public.user_session_activity set revoked_at=clock_timestamp() where user_id=pg_temp.w(1);
+set local role authenticated;
+select throws_ok($$select pg_temp.day('2026-08-02')$$,'42501','attendance_denied','revoked session has no read path');
+reset role;
+
+-- Session restored only in this isolated fixture after the revocation check.
+update public.user_session_activity set revoked_at=null where user_id=pg_temp.w(1);
+set local role authenticated;
+select pg_temp.login(1);
+select is(pg_temp.add_time('2026-09-21',72000,86400)->>'status','applied','explicit manual duty reaches midnight');
+select is(pg_temp.event('2026-09-22',jsonb_build_object('verb','submit','kind','work','start',0,'end',21600,
+  'reason','same duty','continuityId',pg_temp.day('2026-09-21')#>>'{history,0,id}'))->>'status',
+ 'applied','employee explicitly identifies continuing manual duty');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-21','2026-09-23')->>'dailySeconds',
+ '7200','explicitly split manual night shift has 2 daily overtime hours');
+set local role authenticated;
+select is(pg_temp.settings(jsonb_build_object('kind','limit','staffId',pg_temp.w(21),'effectiveFrom','2026-09-21',
+ 'until','2026-09-23','target',28800,'general',false,'cap',3600))->>'status','applied',
+ 'an applicable work limit can be registered independently of pay');
+select is(public.read_attendance_work(pg_temp.w(11),'2026-09-21','2026-09-23',true)#>'{staff,0,limits,0,alerts}',
+ '["actual","cap"]'::jsonb,'employee sees the same cumulative and overtime warnings');
+select is(pg_temp.event('2026-09-21','{"verb":"submit","kind":"external",
+ "intervals":[{"startSecond":43200,"endSecond":46800,"contractOrder":"unknown","scheduledStatus":"unknown"}]}',21,true)->>'status',
+ 'applied','unknown external terms can be reported without guessing');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','approve','eventId',
+  pg_temp.day('2026-09-21')#>>'{pending,0}'))->>'reason','external_conflict','unclear order cannot be approved');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','remand','eventId',
+  pg_temp.day('2026-09-21')#>>'{pending,0}','reason','confirm ordering'))->>'status','applied','review return');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','resubmit','kind','external','eventId',
+  pg_temp.day('2026-09-21')#>>'{history,0,id}','reason','order confirmed','intervals',
+  '[{"startSecond":43200,"endSecond":46800,"contractOrder":"later","scheduledStatus":"scheduled"}]'::jsonb),21,true)
+  ->>'status','applied','employee supplies the missing facts');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','approve','eventId',
+  pg_temp.day('2026-09-21')#>>'{pending,0}'))->>'state','confirmed','authorized reviewer can acknowledge external facts');
+select is(pg_temp.day('2026-09-21')->>'reason','external','no guessed multi-employer legal calculation');
+select is(pg_temp.day('2026-09-21')->>'workedSeconds','14400','outside employer seconds never enter local attendance');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','resubmit','kind','external','eventId',
+  pg_temp.day('2026-09-21')#>>'{history,0,id}','reason','withdrawn external assignment','intervals','[]'::jsonb),21,true)
+  ->>'status','applied','correction preserves prior external declaration');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','approve','eventId',
+  pg_temp.day('2026-09-21')#>>'{pending,0}'))->>'state','confirmed','corrected no-work evidence confirmed');
+select is(pg_temp.day('2026-09-21')->>'status','ready','only affected external hold is cleared');
+reset role;
+select * from finish();
+rollback;
