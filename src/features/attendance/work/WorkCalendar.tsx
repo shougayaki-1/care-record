@@ -3,6 +3,7 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { AppButton, DataTable, type DataTableColumn } from '@/components/ui';
 import { Box, Stack, Typography } from '@/components/ui/mui';
+import { designTokens } from '@/theme';
 import type { DayPickerProps } from '@/app/app/attendance-v2/work/WorkExplorer';
 import type { WorkDay } from './contract';
 import { clock, dateShift, dayLabel, duration, hasPendingApproval, monthOf, monthRange, shortDate, weekLabels } from './format';
@@ -151,7 +152,10 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         {index > 0 && date.endsWith('-01') ? Number(date.slice(5, 7)) + '/' : ''}{Number(date.slice(-2))}
       </Box>
       <span id={description} hidden>{describe(day)}</span>
-      <Box component="span" aria-hidden sx={{ fontSize: '0.75rem', display: 'flex', flexWrap: 'wrap', columnGap: 0.5 }}>
+      <Box component="span" aria-hidden sx={theme => ({
+        fontSize: theme.typography.caption.fontSize, display: 'flex', flexWrap: 'wrap', columnGap: 0.5,
+        [compact]: { fontSize: '0.75rem' },
+      })}>
         {hints.map(([key, text]) => <Box component="span" key={key} sx={{
           width: '100%', color: key === '予' && !selected ? 'text.secondary' : 'inherit',
           [compact]: { width: 'auto', '& > span': { display: 'none' }, '&::before': { content: '"' + key + '"' } },
@@ -184,7 +188,7 @@ function DayList({ cells, focus, today, onDay }: DaysProps) {
     disabled={!day || day.status === 'excluded'} data-work-date={date} aria-pressed={focus === date}
     aria-current={date === today ? 'date' : undefined} aria-label={'勤務日 ' + date + ' ' + (day ? dayLabel(day) : '未取得')}
     aria-describedby={listId + date}
-    sx={{ minHeight: 44, borderLeft: 3, borderColor: date === focus ? 'primary.main' : 'transparent',
+    sx={{ minHeight: designTokens.touch.button, borderLeft: 3, borderColor: date === focus ? 'primary.main' : 'transparent',
       color: 'primary.dark', bgcolor: date === focus ? 'action.selected' : undefined }}>
     {shortDate(date)}<span id={listId + date} hidden>{describe(day)}</span>
   </AppButton>;

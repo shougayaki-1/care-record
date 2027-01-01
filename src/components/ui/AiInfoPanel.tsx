@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -27,11 +27,10 @@ type SectionKey = 'about' | 'security' | 'steps' | 'cautions';
 
 export function AiInfoPanel({ variant = 'page' }: Props) {
   const [expanded, setExpanded] = useState<SectionKey | false>(false);
+  const accordionId = useId();
 
   const toggle = (key: SectionKey) =>
     setExpanded((prev) => (prev === key ? false : key));
-
-  const bodyTypo = variant === 'dialog' ? '0.82rem' : '0.875rem';
 
   return (
     <Box sx={{ mb: variant === 'page' ? 3 : 1.5 }}>
@@ -43,14 +42,14 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
         elevation={0}
         sx={{ border: 1, borderColor: 'divider', '&:not(:last-child)': { borderBottom: 0 } }}
       >
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <AccordionSummary id={`${accordionId}-about-summary`} aria-controls={`${accordionId}-about-content`} expandIcon={<ExpandMoreIcon />}>
           <AutoFixHighIcon color="primary" sx={{ mr: 1, fontSize: '1.1rem' }} />
-          <Typography fontWeight={600} fontSize={variant === 'dialog' ? '0.875rem' : '0.9rem'}>
+          <Typography variant="body1" fontWeight={500}>
             この機能について
           </Typography>
         </AccordionSummary>
         <AccordionDetails sx={{ pt: 0 }}>
-          <Typography fontSize={bodyTypo} color="text.secondary">
+          <Typography variant="body1" color="text.secondary">
             紙の提供記録（手書き・印刷）の写真やPDFをアップロードするだけで、AIが自動的に記録の下書きを作成します。手入力の手間を大幅に削減できます。
           </Typography>
           <List dense disablePadding sx={{ mt: 1 }}>
@@ -63,7 +62,7 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
                 <ListItemIcon sx={{ minWidth: 24 }}>
                   <CheckCircleOutlineIcon fontSize="small" color="primary" />
                 </ListItemIcon>
-                <ListItemText primaryTypographyProps={{ fontSize: bodyTypo }} primary={text} />
+                <ListItemText primaryTypographyProps={{ variant: 'body1' }} primary={text} />
               </ListItem>
             ))}
           </List>
@@ -78,9 +77,9 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
         elevation={0}
         sx={{ border: 1, borderColor: 'divider', '&:not(:last-child)': { borderBottom: 0 } }}
       >
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <AccordionSummary id={`${accordionId}-security-summary`} aria-controls={`${accordionId}-security-content`} expandIcon={<ExpandMoreIcon />}>
           <SecurityIcon color="success" sx={{ mr: 1, fontSize: '1.1rem' }} />
-          <Typography fontWeight={600} fontSize={variant === 'dialog' ? '0.875rem' : '0.9rem'}>
+          <Typography variant="body1" fontWeight={500}>
             安全性・プライバシー
           </Typography>
         </AccordionSummary>
@@ -95,7 +94,7 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
                 <ListItemIcon sx={{ minWidth: 24 }}>
                   <CheckCircleOutlineIcon fontSize="small" color="success" />
                 </ListItemIcon>
-                <ListItemText primaryTypographyProps={{ fontSize: bodyTypo }} primary={text} />
+                <ListItemText primaryTypographyProps={{ variant: 'body1' }} primary={text} />
               </ListItem>
             ))}
           </List>
@@ -110,9 +109,9 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
         elevation={0}
         sx={{ border: 1, borderColor: 'divider', '&:not(:last-child)': { borderBottom: 0 } }}
       >
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <AccordionSummary id={`${accordionId}-steps-summary`} aria-controls={`${accordionId}-steps-content`} expandIcon={<ExpandMoreIcon />}>
           <ListAltIcon color="action" sx={{ mr: 1, fontSize: '1.1rem' }} />
-          <Typography fontWeight={600} fontSize={variant === 'dialog' ? '0.875rem' : '0.9rem'}>
+          <Typography variant="body1" fontWeight={500}>
             使い方
           </Typography>
         </AccordionSummary>
@@ -133,7 +132,7 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
                 ]
             ).map((text) => (
               <ListItem key={text} sx={{ py: 0.25, px: 0 }}>
-                <ListItemText primaryTypographyProps={{ fontSize: bodyTypo }} primary={text} />
+                <ListItemText primaryTypographyProps={{ variant: 'body1' }} primary={text} />
               </ListItem>
             ))}
           </List>
@@ -148,9 +147,9 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
         elevation={0}
         sx={{ border: 1, borderColor: 'divider' }}
       >
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <AccordionSummary id={`${accordionId}-cautions-summary`} aria-controls={`${accordionId}-cautions-content`} expandIcon={<ExpandMoreIcon />}>
           <WarningAmberIcon color="warning" sx={{ mr: 1, fontSize: '1.1rem' }} />
-          <Typography fontWeight={600} fontSize={variant === 'dialog' ? '0.875rem' : '0.9rem'}>
+          <Typography variant="body1" fontWeight={500}>
             注意点
           </Typography>
         </AccordionSummary>
@@ -166,7 +165,7 @@ export function AiInfoPanel({ variant = 'page' }: Props) {
                 <ListItemIcon sx={{ minWidth: 24 }}>
                   <WarningAmberIcon fontSize="small" color="warning" />
                 </ListItemIcon>
-                <ListItemText primaryTypographyProps={{ fontSize: bodyTypo }} primary={text} />
+                <ListItemText primaryTypographyProps={{ variant: 'body1' }} primary={text} />
               </ListItem>
             ))}
           </List>

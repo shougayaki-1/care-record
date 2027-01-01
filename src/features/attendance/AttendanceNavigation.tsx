@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { designTokens } from '@/theme';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
@@ -124,7 +125,7 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
           const active = path === tab.href || path.startsWith(tab.href + '/');
           return <AppButton LinkComponent={Link} key={tab.href} ref={active ? revealCurrentLink : undefined} href={lists[tab.href] ?? tab.href}
             aria-current={active ? 'page' : undefined} variant="text" intent="secondary"
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', minHeight: 44, bgcolor: active ? 'background.tint' : 'transparent', color: active ? 'primary.dark' : 'text.secondary' }}>
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap', minHeight: designTokens.touch.button, bgcolor: active ? 'background.tint' : 'transparent', color: active ? 'primary.dark' : 'text.secondary' }}>
             {tab.label}
           </AppButton>;
         })}

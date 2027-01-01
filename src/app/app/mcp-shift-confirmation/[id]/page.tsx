@@ -4,7 +4,7 @@ import { use } from 'react';
 import { ProposalScope, useProposalReview } from '@/features/mcp/useProposalReview';
 import Link from 'next/link';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
-import { AppButton } from '@/components/ui';
+import { AppButton, PageBody, PageLayout } from '@/components/ui';
 import { getMcpShiftCreateProposal, confirmMcpShiftCreate } from '@/app/actions/mcpShiftCreate';
 import { readActionResult } from '@/utils/actionResult';
 
@@ -35,7 +35,7 @@ function matches(original: Proposal, response: Proposal | Result) {
 
 function ReviewContent({ id }: { id: string }) {
   const { review: proposal, result, loading, saving, notice, submit } = useProposalReview(id, readProposal, confirm, matches);
-  return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}><Stack spacing={2}>
+  return <PageLayout><PageBody maxWidth={false}><Stack spacing={2} sx={{ maxWidth: 760, minWidth: 0 }}>
     <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIからのシフト作成を確認</Typography>
     <Typography>表示された内容を確認し、登録する場合だけボタンを押してください。勤務予定、移動時間、資格やサービス要件も確認してください。サービス種別は未設定で、登録後に Google カレンダーとの同期を試みます。</Typography>
     {notice}
@@ -52,5 +52,5 @@ function ReviewContent({ id }: { id: string }) {
         : <AppButton onClick={() => void submit()} loading={saving}>この内容でシフトを登録</AppButton>}
     </>}
     <AppButton component={Link} href="/app" variant="outlined">戻る</AppButton>
-  </Stack></Box>;
+  </Stack></PageBody></PageLayout>;
 }

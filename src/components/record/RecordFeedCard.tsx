@@ -14,7 +14,7 @@ export function RecordFeedCard({ item, onSelect }: { item: RecordFeedItem; onSel
       <Box display="flex" alignItems="center" gap={1} mb={0.5} flexWrap="wrap">
         <AccessTimeIcon fontSize="small" color="action" />
         <Typography variant="body2" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{new Date(item.startAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</Typography>
-        <StatusChip label={item.kind === 'ai_submission' ? '送信済み・管理者確認待ち' : getReportStatusLabel(item.status)} tone={getReportStatusChipColor(item.status)} size="small" sx={{ minHeight: 20, height: 'auto', fontSize: '0.75rem', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }} />
+        <StatusChip label={item.kind === 'ai_submission' ? '送信済み・管理者確認待ち' : getReportStatusLabel(item.status)} tone={getReportStatusChipColor(item.status)} size="small" sx={{ minHeight: 20, height: 'auto', fontSize: designTokens.type.supporting, minWidth: 0, maxWidth: '100%', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }} />
       </Box>
       <Typography component="div" variant="h6" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{item.title}</Typography>
       {item.authorName && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>作成者: {item.authorName}</Typography>}

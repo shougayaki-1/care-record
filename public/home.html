@@ -5,23 +5,39 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CareRecord - 訪問介護記録プラットフォーム</title>
     <style>
-        body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: #333; line-height: 1.6; }
-        header { background: #fff; border-bottom: 1px solid #eee; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
-        .logo { font-size: 24px; font-weight: bold; color: #2255CC; text-decoration: none; }
-        .hero { background: linear-gradient(135deg, #2255CC 0%, #003399 100%); color: white; padding: 80px 20px; text-align: center; }
-        .hero h1 { font-size: 36px; margin-bottom: 20px; }
-        .hero p { font-size: 18px; opacity: 0.9; margin-bottom: 40px; }
-        .btn { display: inline-block; padding: 12px 30px; border-radius: 30px; font-weight: bold; text-decoration: none; transition: 0.3s; }
-        .btn-primary { background: white; color: #2255CC; }
-        .btn-primary:hover { background: #f0f0f0; }
-        .btn-outline { border: 1px solid #2255CC; color: #2255CC; margin-left: 10px; }
-        .section { padding: 60px 20px; max-width: 1000px; margin: 0 auto; text-align: center; }
-        .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 30px; margin-top: 40px; }
-        .feature-card { padding: 30px; border-radius: 10px; background: #f9f9f9; border: 1px solid #eee; }
-        .feature-icon { font-size: 40px; color: #2255CC; margin-bottom: 15px; display: block; }
-        footer { background: #333; color: white; padding: 30px 20px; text-align: center; margin-top: 50px; }
-        footer a { color: #ccc; text-decoration: none; margin: 0 10px; font-size: 14px; }
-        footer a:hover { color: white; }
+        :root { color-scheme: light; --brand: #2255CC; --brand-dark: #1B44A3; --text: #202124; --secondary: #60646D; --line: #DFE3EB; --hover: #F4F7FC; }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #FFFFFF; color: var(--text); font: 1rem/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif; overflow-wrap: anywhere; }
+        header { border-bottom: 1px solid var(--line); padding: 12px clamp(16px, 4vw, 40px); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+        .logo { color: var(--brand); font-size: 1.25rem; font-weight: 600; text-decoration: none; }
+        .hero { max-width: 66rem; margin: 0 auto; padding: clamp(32px, 6vw, 72px) clamp(16px, 4vw, 40px); text-align: center; }
+        .hero h1 { margin: 0 0 16px; font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 500; line-height: 1.42; }
+        .hero p { margin: 0 auto 24px; max-width: 44rem; color: var(--secondary); }
+        .btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; padding: 10px 20px; min-height: 44px; max-width: 100%; border: 1px solid transparent; border-radius: 999px; font-weight: 500; text-decoration: none; }
+        .btn-primary { background: var(--brand); color: #FFFFFF; }
+        .btn-primary:hover { background: var(--brand-dark); }
+        .btn-outline { border-color: #80868B; color: var(--brand); }
+        .btn-outline:hover { background: var(--hover); }
+        .section { border-top: 1px solid var(--line); padding: clamp(24px, 5vw, 48px) clamp(16px, 4vw, 40px); max-width: 66rem; margin: 0 auto; text-align: center; }
+        .section h2 { margin: 0 0 12px; font-size: 1.25rem; font-weight: 500; }
+        .section > p { margin: 0; color: var(--secondary); }
+        .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin-top: 24px; text-align: left; }
+        .feature-card { min-width: 0; padding: 16px 0; border-top: 1px solid var(--line); }
+        .feature-card h3 { margin: 8px 0; font-size: 1.0625rem; font-weight: 500; }
+        .feature-card p { margin: 0; }
+        .feature-icon { display: block; font-size: 1.5rem; }
+        .steps { max-width: 38rem; margin: 20px auto 24px; text-align: left; }
+        .steps p { margin: 0; padding: 16px 0; border-top: 1px solid var(--line); }
+        .steps p strong { font-weight: 500; }
+        footer { border-top: 1px solid var(--line); color: var(--secondary); padding: 24px clamp(16px, 4vw, 40px); text-align: center; }
+        footer div { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 12px; }
+        footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--brand); text-underline-offset: 0.16em; }
+        footer a:hover { color: var(--brand-dark); }
+        .copyright { margin: 12px 0 0; font-size: 0.875rem; }
+        :where(a):focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+        @media (max-width: 600px) { .features { grid-template-columns: 1fr; } }
+        @media (any-pointer: coarse), (hover: none) { .btn, footer a { min-height: 48px; } }
+        @media (forced-colors: active) { :where(a):focus-visible { outline-color: Highlight; } }
     </style>
 </head>
 <body>
@@ -66,14 +82,14 @@
         </div>
     </section>
 
-    <section class="section" style="background-color: #f8f9fa; border-radius: 20px;">
+    <section class="section">
         <h2>ご利用の流れ</h2>
-        <div style="text-align: left; max-width: 600px; margin: 30px auto;">
+        <div class="steps">
             <p><strong>Step 1. アカウント登録</strong><br>GoogleまたはMicrosoftアカウントを使って、ワンクリックで登録できます。</p>
             <p><strong>Step 2. 事業所設定</strong><br>事業所の作成、または招待リンクから既存のチームに参加します。</p>
             <p><strong>Step 3. 利用開始</strong><br>利用者情報の登録や、日々の記録業務をすぐに開始できます。</p>
         </div>
-        <a href="/" class="btn" style="background: #2255CC; color: white;">アプリを起動する</a>
+        <a href="/" class="btn btn-primary">アプリを起動する</a>
     </section>
 
     <footer>
@@ -82,7 +98,7 @@
             <a href="/terms.html">利用規約</a>
             <a href="/privacy.html">プライバシーポリシー</a>
         </div>
-        <p style="margin-top: 20px; font-size: 12px; opacity: 0.6;">&copy; 2024 CareRecord. All rights reserved.</p>
+        <p class="copyright">&copy; 2024 CareRecord. All rights reserved.</p>
     </footer>
 </body>
 </html>

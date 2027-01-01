@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@/components/ui/mui';
-import { AppButton } from '@/components/ui';
+import { AppButton, PageBody, PageLayout } from '@/components/ui';
 import { designTokens } from '@/theme';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { supabase } from '@/lib/supabase';
@@ -68,8 +68,8 @@ export default function AiConnectionsPage() {
     }
   };
 
-  return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}>
-    <Stack spacing={2}>
+  return <PageLayout><PageBody maxWidth={false}>
+    <Stack spacing={2} sx={{ maxWidth: 760, minWidth: 0 }}>
       <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIアプリとの接続</Typography>
       <Button component={Link} href="/app/profile" variant="text" sx={{ alignSelf: 'flex-start' }}>アカウント設定に戻る</Button>
       <Box component="section" aria-labelledby="ai-connection-setup-heading">
@@ -111,5 +111,5 @@ export default function AiConnectionsPage() {
         </Box>
       )))}
     </Stack>
-  </Box>;
+  </PageBody></PageLayout>;
 }

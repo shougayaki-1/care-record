@@ -62,6 +62,7 @@ export const List: Story = {
     const canvas = within(canvasElement);
     for (const [date, hours] of [['04', 7], ['08', 4]]) {
       const button = canvas.getByRole('button', { name: '勤務日 2027-01-' + date + ' 確認済み' });
+      await expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(48);
       const row = button.closest<HTMLElement>('tr, [role="listitem"]')!;
       await expect(within(row).getByText(/休暇\s+確認済み/)).toBeVisible();
       await expect(button).toHaveAccessibleDescription('予定 09:00〜17:00、実働 ' + hours + '時間、休暇');
@@ -108,8 +109,13 @@ export const Narrow: Story = {
           root.style.fontSize = size + '%';
           await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
           const button = canvas.getByRole('button', { name: '勤務日 2027-01-05 承認待ち' });
-          await expect(button.clientHeight).toBeGreaterThanOrEqual(44);
+          await expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(48);
           await expect(button.offsetWidth).toBeGreaterThanOrEqual(44);
+          await expect(button).toHaveStyle({ borderRadius: '0px' });
+          if (width === 700 && size === 100) {
+            const hint = button.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+            await expect(hint).toHaveStyle({ fontSize: '13px' });
+          }
         }
       }
     } finally {

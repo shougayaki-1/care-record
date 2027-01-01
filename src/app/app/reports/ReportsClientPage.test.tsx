@@ -331,6 +331,28 @@ describe('report export handlers', () => {
     expectNoOutput();
   });
 
+  it('shows the progress status throughout GAS generation and clears it on completion', async () => {
+    let finishFirst!: () => void;
+    const first = new Promise<void>((resolve) => { finishFirst = resolve; });
+    state.gas.mockImplementationOnce(async () => {
+      await first;
+      return { ok: true, data: { folderId: 'folder' } };
+    });
+    render(<ReportsClientPage />);
+    clickExport('全件帳票作成');
+    try {
+      const progress = await screen.findByRole('progressbar', { name: '帳票作成の進捗' });
+      await waitFor(() => expect(state.gas).toHaveBeenCalled());
+      expect(progress.getAttribute('aria-valuenow')).toBe('0');
+      expect(screen.getByText('帳票作成中...')).toBeTruthy();
+      expect(screen.getByText('0 / 3')).toBeTruthy();
+    } finally {
+      await act(async () => finishFirst());
+    }
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('作成が完了')));
+    expect(screen.queryByRole('progressbar', { name: '帳票作成の進捗' })).toBeNull();
+  });
+
   it('prepares all bodies and audits before GAS folder or PDF calls', async () => {
     render(<ReportsClientPage />); clickExport('全件帳票作成');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('作成が完了')));

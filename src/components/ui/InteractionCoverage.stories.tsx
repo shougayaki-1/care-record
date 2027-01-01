@@ -71,3 +71,22 @@ export const Phone: Story = {
   globals: { viewport: { value: 'phone', isRotated: false } },
   play: check,
 };
+
+// The dialog variant keeps the same readable body text and security guidance.
+export const DialogTypography: Story = {
+  render: () => <AiInfoPanel variant="dialog" />,
+  parameters: { viewport: { options: { phone: { name: '360px', styles: { width: '360px', height: '800px' } } } } },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: '安全性・プライバシー' }));
+    const explanation = await canvas.findByText(/Google Vertex AI（Gemini）を使用/);
+    await expect(explanation).toBeVisible();
+    const rootSize = parseFloat(getComputedStyle(explanation.ownerDocument.documentElement).fontSize);
+    await expect(parseFloat(getComputedStyle(explanation).fontSize)).toBeCloseTo(rootSize);
+    await userEvent.click(canvas.getByRole('button', { name: '注意点' }));
+    await expect(await canvas.findByText(/AIの読み取り結果は必ず目視で確認/)).toBeVisible();
+    await expect(canvas.getByRole('button', { name: '安全性・プライバシー' })).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => expect(canvas.getAllByRole('region')).toHaveLength(1));
+  },
+};

@@ -129,14 +129,17 @@ export function FormBuilderTab({
                     <Box sx={{ mt: 0.5 }}>
                       <Typography variant="caption" color="text.secondary" display="flex" alignItems="center" gap={0.5} sx={{ mb: 0.75 }}><CheckBoxIcon sx={{ fontSize: 16 }} />選択肢</Typography>
                       <Stack spacing={0.75}>
-                        {getOptions(item.options).map((option, optionIndex, options) => (
-                          <Stack key={optionIndex} direction="row" spacing={0.5} alignItems="center">
-                            <TextField size="small" fullWidth value={option} placeholder={`選択肢 ${optionIndex + 1}`} onChange={(event) => onUpdateOption(index, optionIndex, event.target.value)} />
-                            <IconButton size="small" onClick={() => onMoveOption(index, optionIndex, 'up')} disabled={optionIndex === 0}><ArrowUpwardIcon fontSize="small" /></IconButton>
-                            <IconButton size="small" onClick={() => onMoveOption(index, optionIndex, 'down')} disabled={optionIndex === options.length - 1}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                            <IconButton size="small" color="error" onClick={() => onRemoveOption(index, optionIndex)}><DeleteIcon fontSize="small" /></IconButton>
-                          </Stack>
-                        ))}
+                        {getOptions(item.options).map((option, optionIndex, options) => {
+                          const label = `選択肢 ${optionIndex + 1}「${option.trim() || '未入力'}」`;
+                          return (
+                            <Stack key={optionIndex} direction="row" spacing={0.5} alignItems="center">
+                              <TextField size="small" fullWidth value={option} placeholder={`選択肢 ${optionIndex + 1}`} onChange={(event) => onUpdateOption(index, optionIndex, event.target.value)} />
+                              <IconButton size="small" aria-label={`${label}を上へ`} onClick={() => onMoveOption(index, optionIndex, 'up')} disabled={optionIndex === 0}><ArrowUpwardIcon fontSize="small" /></IconButton>
+                              <IconButton size="small" aria-label={`${label}を下へ`} onClick={() => onMoveOption(index, optionIndex, 'down')} disabled={optionIndex === options.length - 1}><ArrowDownwardIcon fontSize="small" /></IconButton>
+                              <IconButton size="small" aria-label={`${label}を削除`} color="error" onClick={() => onRemoveOption(index, optionIndex)}><DeleteIcon fontSize="small" /></IconButton>
+                            </Stack>
+                          );
+                        })}
                         <Button size="small" startIcon={<AddCircleIcon />} onClick={() => onAddOption(index)} sx={{ alignSelf: 'flex-start' }}>選択肢を追加</Button>
                       </Stack>
                     </Box>
