@@ -227,6 +227,39 @@ set local role authenticated;
 select pg_temp.actor(1);
 select is(public.rerun_attendance_calculation(pg_temp.k(11),pg_temp.k(21),'2027-01-01','time',pg_temp.k(48))
   #>>'{periods,0,state}','current','authorized manual retry restores the latest result');
+
+-- Two contracts can legitimately cover disjoint parts of one nominal
+-- period. Internal status keeps their outcomes separate without revealing
+-- either contract or candidate identifiers to the attendance status page.
+select set_config('test.policy','{
+  "source":"internal","closingDay":0,"shortMonth":"last","unit":"hour","baseYen":"1300",
+  "visitYen":null,"internalYen":null,"supplementYen":null,"premiumBasisYen":null,
+  "premiumBps":[null,null,null,null],"leave":"hold","leaveYen":null,"partial":"actual",
+  "rounding":"none","items":[]}',true);
+select is(public.save_payroll_terms(pg_temp.k(11),pg_temp.k(22),null,null,'2026-12-01','2026-12-16',
+  current_setting('test.policy')::jsonb,null,pg_temp.k(49))->>'status','recorded','first agreement');
+select is(public.save_payroll_terms(pg_temp.k(11),pg_temp.k(22),null,null,'2026-12-16',null,
+  current_setting('test.policy')::jsonb||'{"baseYen":"1400"}',null,pg_temp.k(50))->>'status','recorded','subsequent agreement');
 reset role;
+select pg_temp.actor(null);
+select is((select count(*) from jobs where effect='payroll' and worker_id=pg_temp.k(22) and period_start='2026-12-01'
+  and period_until='2027-01-01'),1::bigint,'one shared period, no duplicate job');
+select is(private.attendance_v2_period_tick(8)->>'failed','0','no error on a split contract');
+select ok((select (value->>'state')='held' and value->'contractPins'='{}'::jsonb
+   and (select count(*) from jsonb_object_keys(value->'contractReasons'))=2
+  from (select private.recalc_status(pg_temp.k(11),pg_temp.k(22),'2026-12-01','2027-01-01','payroll') value) s),
+  'each blocked contract retains its own reason internally');
+set local role authenticated;
+select pg_temp.actor(1);
+select ok(not ((public.read_attendance_recalculation(pg_temp.k(11),pg_temp.k(22),'2026-12-30','payroll')
+   #>'{periods,0}') ?| array['pin','contractPins','contractReasons']), 'no private contract data in web status');
+select is((select public.review_attendance_internal(pg_temp.k(11),pg_temp.k(22),(r->>'id')::uuid,
+  pg_temp.k(51),r->>'pin','{"verb":"approve","breaks":[]}')->>'status'
+  from jsonb_array_elements(public.read_attendance_internal(pg_temp.k(11),'2026-12-30','2026-12-31',pg_temp.k(22))) r),
+  'applied','approve the subsequent work');
+reset role;
+select ok((select p.state='queued' and p.contract_pins is null and p.contract_reasons is null
+  from jobs j join private.attendance_recalc_progress p using(target_id) where j.effect='payroll'
+  and j.worker_id=pg_temp.k(22) and j.period_start='2026-12-01'),'invalidate both contract pointers on a change');
 select * from finish();
 rollback;

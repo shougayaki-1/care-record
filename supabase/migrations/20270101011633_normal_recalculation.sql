@@ -44,6 +44,13 @@ create table private.attendance_recalc_progress (
   checked_at timestamptz,
   checked_snapshot pg_snapshot,
   input_pin text,
+  -- Multiple contracts may share one nominal cut-off. One blocked contract
+  -- must not hide another contract's candidate for the same employee.
+  contract_pins jsonb,
+  contract_reasons jsonb,
+  check ((contract_pins is null and contract_reasons is null) or
+    (state in ('current','held') and contract_pins is not null and contract_reasons is not null
+      and jsonb_typeof(contract_pins)='object' and jsonb_typeof(contract_reasons)='object')),
   worked_seconds integer check (worked_seconds between 0 and 86400),
   reason text,
   check (state='held' or (state in ('queued','retry'))=(due_at is not null))
@@ -112,6 +119,7 @@ begin
   insert into private.attendance_recalc_progress as prev(target_id) values(p_id)
   on conflict(target_id) do update set
     generation=excluded.generation,state='queued',attempts=0,reason=null,worked_seconds=null,input_pin=null,
+    contract_pins=null,contract_reasons=null,
     pending_since=case when prev.due_at is null then excluded.pending_since else prev.pending_since end,
     due_at=least(prev.due_at,excluded.due_at)
   where p_recover is null or (prev.state<>'queued' and
@@ -185,8 +193,8 @@ begin
     end loop;
   end if;
   if r.source_kind='payroll-rate' then
-    -- At most two closing cycles can overlap a month. Rediscover the
-    -- affected periods from the first and last registered day in each.
+    -- Each contractual closing cycle covers a prefix or suffix of a month.
+    -- Check both edges of the set of registered days, across all contracts.
     for target in
       select min(period_start) lo,max(period_start) hi from private.attendance_v2_recalc_targets
       where employer_id is null and organization_id=r.organization_id and worker_id=r.worker_id
@@ -627,6 +635,7 @@ begin
     update private.attendance_recalc_progress set state=state_after,due_at=next_check,
       attempts=0,checked_at=finished,checked_snapshot=snap,reason=result->>'reason',
       input_pin=case when state_after='current' then result->>'pin' end,
+      contract_pins=result->'contractPins',contract_reasons=result->'contractReasons',
       worked_seconds=case when t.effect='time' and state_after='current' then (result->>'workedSeconds')::int end
     where target_id=t.target_id and generation=job.generation;
     if not found then raise sqlstate 'P0455'; end if;
@@ -667,7 +676,7 @@ begin
   next_check:=case when attempt<5 then finished+make_interval(mins=>5*(1<<(attempt-1))) end;
   update private.attendance_recalc_progress set state=case when attempt=5 then 'failed' else 'retry' end,
     attempts=attempt,due_at=next_check,reason=failure_code,checked_at=finished,
-    checked_snapshot=snap,worked_seconds=null,input_pin=null
+    checked_snapshot=snap,worked_seconds=null,input_pin=null,contract_pins=null,contract_reasons=null
   where target_id=t.target_id and generation=job.generation;
   if not found then return 'stale'; end if;
   select coalesce(max(revision),0)+1 into revision_after from private.attendance_v2_recalc_events
@@ -774,7 +783,8 @@ returns jsonb language sql stable security invoker set search_path='' as $$
   select coalesce((
     select jsonb_build_object('state',p.state,'checkedAt',p.checked_at,
       'reason',case when p.state in ('held','excluded') then p.reason end,
-      'workedSeconds',p.worked_seconds,'pin',p.input_pin)
+      'workedSeconds',p.worked_seconds,'pin',p.input_pin,
+      'contractPins',p.contract_pins,'contractReasons',p.contract_reasons)
     from private.attendance_v2_recalc_targets t join private.attendance_recalc_progress p using(target_id)
     where t.employer_id is null and
       (t.organization_id,t.worker_id,t.period_start,t.period_until,t.effect)=(p_org,p_staff,p_start,p_end,p_effect)
@@ -815,10 +825,10 @@ begin
     periods:='[]';
   elsif p_effect='time' then
     periods:=jsonb_build_array(jsonb_build_object('start',p_day,'end',p_day+1)||
-      (private.recalc_status(p_org,p_staff,p_day,p_day+1,'time')-'pin'));
+      (private.recalc_status(p_org,p_staff,p_day,p_day+1,'time')-array['pin','contractPins','contractReasons']));
   else
     select coalesce(jsonb_agg(jsonb_build_object('start',b.period_start,'end',b.period_end)||
-      (private.recalc_status(p_org,p_staff,b.period_start,b.period_end,'payroll')-'pin')
+      (private.recalc_status(p_org,p_staff,b.period_start,b.period_end,'payroll')-array['pin','contractPins','contractReasons'])
       order by b.period_start,b.period_end),'[]') into periods
     from (select distinct period_start,period_end from private.payroll_bounds(p_org,p_staff,p_day)) b;
   end if;
