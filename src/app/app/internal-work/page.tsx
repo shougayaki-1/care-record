@@ -20,7 +20,10 @@ import {
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import InternalWorkDialog from '@/components/internal-work/InternalWorkDialog';
+import dynamic from 'next/dynamic';
 import { normalizePermissions } from '@/utils/permissions';
+
+const InternalHistoryReview = dynamic(() => import('@/features/attendance/work/InternalReviewForm').then(m => m.InternalHistoryReview));
 
 const EMPTY_PAGE: { records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] } = { records: [], staffOptions: [] };
 
@@ -80,7 +83,10 @@ function statusChip(status: InternalWorkRecord['status']) {
 export default function InternalWorkPage() {
   const { currentOrg, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
-  const [targetMonth, setTargetMonth] = useState(currentJstMonth);
+  const [targetMonth, setTargetMonth] = useState(() => {
+    const month = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('month');
+    return month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : currentJstMonth();
+  });
   const [selectedStaffId, setSelectedStaffId] = useState('all');
   const [openDialog, setOpenDialog] = useState(false);
   const internalWorkPermissions = normalizePermissions(currentOrg?.effectivePermissions).internalWork;
@@ -142,7 +148,7 @@ export default function InternalWorkPage() {
               ) : records.length === 0 ? (
                 <Box p={3} textAlign="center" color="text.secondary">この月の内勤実績はありません</Box>
               ) : records.map((record) => (
-                <Box key={record.id} sx={{ p: 2 }}>
+                <Box key={record.id} id={'internal-' + record.id} sx={{ p: 2 }}>
                   <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
                     <Box minWidth={0}>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
@@ -160,6 +166,7 @@ export default function InternalWorkPage() {
                     </Box>
                     <Typography fontWeight="bold">{Number(record.work_hours).toFixed(2)}h</Typography>
                   </Stack>
+                  {record.review && <InternalHistoryReview key={record.review.pin} organizationId={currentOrg.id} review={record.review} />}
                 </Box>
               ))}
             </Stack>

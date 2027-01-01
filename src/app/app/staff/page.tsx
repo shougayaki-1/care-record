@@ -184,7 +184,20 @@ export default function StaffPage() {
 
   // 退職スタッフをアーカイブ（過去の記録・シフトは残したまま、新規割当の選択肢から外す）
   const handleArchive = async (id: string, name: string) => {
-      if(!(await confirm({ title: 'スタッフのアーカイブ', message: `「${name}」さんをアーカイブ（退職）しますか？\n過去のシフト・記録はそのまま残り、今後のシフトや記録の担当者選択には表示されなくなります。\n（いつでも復元できます）`, confirmText: 'アーカイブする' }))) return;
+      if (!(await confirm({
+        title: 'スタッフのアーカイブ',
+        message: <>
+          「{name}」さんをシフトと記録の担当者の候補から外します。過去の記録は残り、後から復元できます。
+          <br />
+          退職の場合は、アカウントの紐付けを解除する前に、最終在籍日と本人のアカウントを確認してください。
+          退職日が未登録のままアーカイブすると、勤怠の締めや退職後の明細閲覧を保留します。
+          <br />
+          {currentOrg?.role === 'owner'
+            ? <AppButton variant="text" href={'/app/staff/attendance?staff=' + encodeURIComponent(id)}>退職日と本人の連携を確認</AppButton>
+            : '在籍期間は事業所のオーナーが設定できます。'}
+        </>,
+        confirmText: 'アーカイブする',
+      }))) return;
       try { await readActionResult(setStaffArchived(currentOrg!.id, id, true)); showToast('アーカイブしました'); fetchData(); } catch (e) { console.error(e); showToast(getActionErrorMessage(e, 'アーカイブに失敗しました'), 'error'); }
   };
 
@@ -335,7 +348,7 @@ export default function StaffPage() {
                                         ) : (
                                             <>
                                                 <Tooltip title="編集"><IconButton size="small" onClick={() => handleOpenEdit(staff)}><EditIcon fontSize="small" /></IconButton></Tooltip>
-                                                <Tooltip title="アーカイブ（退職）"><IconButton size="small" color="warning" onClick={() => handleArchive(staff.id, staff.name)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
+                                                <Tooltip title="アーカイブ（退職）"><IconButton aria-label={staff.name + 'をアーカイブ（退職）'} size="small" color="warning" onClick={() => handleArchive(staff.id, staff.name)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
                                             </>
                                         )}
                                         <Tooltip title="削除"><IconButton size="small" color="error" onClick={() => handleDelete(staff.id, staff.name)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
@@ -418,7 +431,7 @@ export default function StaffPage() {
                                                 ) : (
                                                     <>
                                                         <Tooltip title="編集"><IconButton size="small" onClick={() => handleOpenEdit(staff)}><EditIcon fontSize="small" /></IconButton></Tooltip>
-                                                        <Tooltip title="アーカイブ（退職）"><IconButton size="small" color="warning" onClick={() => handleArchive(staff.id, staff.name)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
+                                                        <Tooltip title="アーカイブ（退職）"><IconButton aria-label={staff.name + 'をアーカイブ（退職）'} size="small" color="warning" onClick={() => handleArchive(staff.id, staff.name)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
                                                     </>
                                                 )}
                                                 <Tooltip title="削除"><IconButton size="small" color="error" onClick={() => handleDelete(staff.id, staff.name)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
