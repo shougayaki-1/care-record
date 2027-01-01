@@ -54,12 +54,13 @@ export async function approveInternal(page: Page, c: WorkCase) {
   await expect(page.getByTestId('day-worked')).toContainText('実働');
 }
 
-export async function verifyWorkSeconds(page: Page, c: WorkCase, seconds: number) {
+export async function verifyWorkSeconds(page: Page, c: WorkCase, seconds: number, state: 'ready'|'pending' = 'ready') {
   await openWork(page,c);
   const worked = page.getByTestId('day-worked');
-  await expect(worked).toHaveText('実働 '+duration(seconds));
+  const expected = (state==='pending' ? '反映済み ' : '実働 ')+duration(seconds);
+  await expect(worked).toHaveText(expected);
   await page.reload();
-  await expect(worked).toHaveText('実働 '+duration(seconds));
+  await expect(worked).toHaveText(expected);
 }
 
 async function confirmSeal(page: Page, action: string) {
