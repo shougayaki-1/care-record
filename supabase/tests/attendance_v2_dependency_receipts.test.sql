@@ -157,7 +157,8 @@ select kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,emplo
 from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(953);
 select ok(pg_temp.pin(1,61,'2028-01-01','2028-02-01','time')<>(select pin from old_assignment),
  'narrower assignment revision invalidates removed old interval as well as new');
-select is((select count(*)::int from private.attendance_v2_dependency_receipts where source_kind='identity-assignment' and organization_id=pg_temp.k(1)),3,
+select is((select count(*)::int from private.attendance_v2_dependency_receipts where source_kind='identity-assignment'
+ and organization_id=pg_temp.k(1) and employer_id=pg_temp.k(21) and worker_id=pg_temp.k(61)),3,
  'old/new native assignment receipts recorded without rewriting old version');
 create temp table prior_contract as select pg_temp.pin(1,61,'2028-02-01','2028-03-01','time') t,
  pg_temp.pin(1,61,'2028-02-01','2028-03-01','payroll') p;
