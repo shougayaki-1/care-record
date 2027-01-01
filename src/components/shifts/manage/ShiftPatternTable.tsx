@@ -2,7 +2,7 @@
 
 import { Fragment, useId, useState } from 'react';
 import { RadioGroupField } from '@/components/ui/SelectionFields';
-import { Typography, Chip, Tooltip, IconButton, Table, TableHead, TableBody, TableRow, TableCell, TableContainer } from '@/components/ui/mui';
+import { Typography, Tooltip, IconButton, Table, TableHead, TableBody, TableRow, TableCell, TableContainer } from '@/components/ui/mui';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import type { ShiftPatternData } from '@/features/shifts/types';
@@ -90,7 +90,7 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
     const editHelpId = useId();
     const editHelp = '利用者・スタッフ情報の取得後にひな形を編集できます。';
     return <>
-        <Typography id={headingId} variant="subtitle1" fontWeight="bold" mb={2}>登録済みのひな形パターン一覧</Typography>
+        <Typography id={headingId} component="h2" variant="subtitle1" mb={1}>登録済みのひな形パターン一覧</Typography>
         <RadioGroupField label="表示方法" options={modes} value={mode}
             onChange={value => setMode(value as DisplayMode)}
             getOptionLabel={option => option.label} getOptionValue={option => option.value} />
@@ -101,16 +101,16 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
             <Typography id={editHelpId} variant="body2" color="text.secondary" sx={{ my: 1 }}>{editHelp}</Typography>
         )}
         <TableContainer role="region" aria-labelledby={headingId} aria-describedby={scrollHelpId} tabIndex={0}
-            sx={{ borderRadius: 1, mb: 4, minWidth: 0, maxWidth: '100%', overflowX: 'auto',
+            sx={{ mb: 4, minWidth: 0, maxWidth: '100%', overflowX: 'auto',
                 '&:focus-visible': { outlineOffset: -3 } }}>
             <Table aria-labelledby={headingId} sx={{ minWidth: 560 }}>
                 <TableHead sx={{ bgcolor: 'background.subtle' }}>
                     <TableRow>
-                        <TableCell sx={{ fontWeight: 'bold' }}>対象の利用者</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold' }}>デフォルト担当者</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold' }}>予定時間帯</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold' }}>繰り返しサイクル</TableCell>
-                        <TableCell align="center" sx={{ fontWeight: 'bold' }}>操作</TableCell>
+                        <TableCell>対象の利用者</TableCell>
+                        <TableCell>デフォルト担当者</TableCell>
+                        <TableCell>予定時間帯</TableCell>
+                        <TableCell>繰り返しサイクル</TableCell>
+                        <TableCell align="center">操作</TableCell>
                     </TableRow>
                 </TableHead>
                 <TableBody>
@@ -119,7 +119,7 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
                     ) : (
                         groups.map((group, groupIndex) => (
                             <Fragment key={group.id}>
-                            {mode !== 'all' && <TableRow><TableCell colSpan={5} component="th" scope="rowgroup" sx={{ fontWeight: 'bold', bgcolor: 'background.subtle' }}>{group.name}<Typography component="span" variant="caption" color="text.secondary">（第{groupIndex + 1}組）</Typography></TableCell></TableRow>}
+                            {mode !== 'all' && <TableRow><TableCell colSpan={5} component="th" scope="rowgroup" sx={{ fontWeight: 500, bgcolor: 'background.subtle' }}>{group.name}<Typography component="span" variant="caption" color="text.secondary">（第{groupIndex + 1}組）</Typography></TableCell></TableRow>}
                             {group.patterns.map((p, index) => {
                                 const staff = p.shift_pattern_staffs.map(s => s.staffs?.name).join(', ') || '未割り当て';
                                 const time = `${p.start_time.slice(0, 5)} 〜 ${p.end_time.slice(0, 5)}`;
@@ -127,21 +127,21 @@ export function ShiftPatternTable({ patterns, mastersReady, canEditShift, canDel
                                 const context = `${p.clients?.name ?? '利用者名不明'}、${time}、${cycle}、${staff}（${mode === 'all' ? '' : `${group.name}・第${groupIndex + 1}組：`}${index + 1}行目）`;
                                 return (
                                 <TableRow key={p.id} hover>
-                                    <TableCell sx={{ fontWeight: 'bold' }}>{p.clients?.name}</TableCell>
+                                    <TableCell>{p.clients?.name}</TableCell>
                                     <TableCell>{staff}</TableCell>
                                     <TableCell>{time}</TableCell>
-                                    <TableCell><Chip label={cycle} size="small" color="primary" variant="outlined" /></TableCell>
+                                    <TableCell>{cycle}</TableCell>
                                     <TableCell align="center">
                                         {canEditShift && <Tooltip title={mastersReady ? 'ひな形を編集' : editHelp} describeChild>
                                             <span style={{ display: 'inline-flex', verticalAlign: 'middle' }}>
                                                 <IconButton aria-label={`ひな形を編集：${context}`} aria-describedby={mastersReady ? undefined : editHelpId}
                                                     disabled={!mastersReady} size="small" color="primary" onClick={() => onEdit(p)}
-                                                    sx={{ mr: 1, width: { xs: 44, sm: 30 }, height: { xs: 44, sm: 30 } }}>
+                                                    sx={{ mr: 1, width: 36, height: 36, '@media (pointer: coarse), (max-width: 599px)': { width: 44, height: 44 } }}>
                                                     <EditIcon fontSize="small" />
                                                 </IconButton>
                                             </span>
                                         </Tooltip>}
-                                        {canDeleteShift && <Tooltip title="ひな形を削除"><IconButton aria-label={`ひな形を削除：${context}`} size="small" color="error" onClick={() => onDelete(p.id)} sx={{ width: { xs: 44, sm: 30 }, height: { xs: 44, sm: 30 } }}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
+                                        {canDeleteShift && <Tooltip title="ひな形を削除"><IconButton aria-label={`ひな形を削除：${context}`} size="small" color="error" onClick={() => onDelete(p.id)} sx={{ width: 36, height: 36, '@media (pointer: coarse), (max-width: 599px)': { width: 44, height: 44 } }}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
                                     </TableCell>
                                 </TableRow>
                             );
