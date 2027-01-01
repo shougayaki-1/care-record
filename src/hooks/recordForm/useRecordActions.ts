@@ -12,6 +12,7 @@ import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { readTransitionReceipt, transitionFailure, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { prepareHistoryReturn } from './historyReturn';
+import { reportSourceReturn } from '@/features/attendance/work/sourceLocation';
 import { completeReportListReturn } from '@/utils/reportListRecordReturn';
 import { completeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
@@ -49,6 +50,15 @@ type RecordActionsOptions = {
   onTransitionSettled: (reportId: string, error: ReportTransitionError | null) => void;
 };
 
+function recordOrigin(scope: Parameters<typeof completeReportListReturn>[0], reports: boolean) {
+  if (reports) {
+    const list = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) ?? prepareHistoryReturn(scope)?.();
+    if (list) return list;
+  }
+  // Self attendance is independent of the office-wide reports permission.
+  return reportSourceReturn(scope);
+}
+
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
   recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved,
@@ -81,10 +91,11 @@ export function useRecordActions({
   } = form;
 
   const returnToRecords = useCallback(() => {
+    if (sessionLifetime.current.aborted) return;
     const reports = currentReportsAllowed.current;
-    if (reports && currentOrg && currentReportId && userId) {
+    if (currentOrg && currentReportId && userId) {
       const scope = { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey };
-      const origin = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) ?? prepareHistoryReturn(scope)?.();
+      const origin = recordOrigin(scope, reports);
       if (origin) { router.replace(origin); return; }
     }
     if (hasRecordListPredecessor(clientId, draftKey, reports)) { router.back(); return; }
@@ -266,21 +277,22 @@ export function useRecordActions({
         return accepted;
       },
     })) {
+      if (sessionLifetime.current.aborted) return;
       if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
-      else router.push('/app/record');
+      else {
+        const source = currentReportId ? reportSourceReturn({ clientId, reportId: currentReportId, draftKey }) : null;
+        router.push(source ?? '/app/record');
+      }
     }
-  }, [confirm, router, saveReport, shiftReturnPath]);
+  }, [clientId, confirm, currentReportId, draftKey, router, saveReport, shiftReturnPath]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
   const returnAfterTransition = useCallback(() => {
     if (sessionLifetime.current.aborted) return;
-    if (!currentReportsAllowed.current) {
-      router.push('/app/history');
-      return;
-    }
+    const reports = currentReportsAllowed.current;
     const scope = userId && currentOrg && currentReportId
       ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
-    const returnPath = scope ? completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) ?? prepareHistoryReturn(scope)?.() : null;
-    router.push(returnPath ?? '/app/reports');
+    const returnPath = scope ? recordOrigin(scope, reports) : null;
+    router.push(returnPath ?? (reports ? '/app/reports' : '/app/history'));
   }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
 
   const handleApprove = useCallback(async () => {

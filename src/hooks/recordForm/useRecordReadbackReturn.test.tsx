@@ -94,3 +94,17 @@ it('does not reuse or consume a newly remembered list context', () => {
   fallback();
   expect(interrupted().path).toContain('view=export');
 });
+
+it('only returns to attendance for the same original and draft after readback', () => {
+  const previous = window.location.href;
+  const path = '/app/record/' + scope.clientId + '?reportId=' + scope.reportId + '&draftKey=' + scope.draftKey;
+  try {
+    window.history.replaceState(null, '', path + '&fromWork=personal&day=2027-01-07&view=list');
+    const target = interrupted();
+    expect(target.path).toBe('/app/attendance-v2/me/work?day=2027-01-07&view=list');
+    window.history.replaceState(null, '', path + '&draftKey=other&fromWork=personal&day=2027-01-07');
+    target.fallback();
+  } finally {
+    window.history.replaceState(null, '', previous);
+  }
+});

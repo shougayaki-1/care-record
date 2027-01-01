@@ -1,7 +1,15 @@
-import { currentMonth, dateRange, shiftDay, validMonth } from './presentation';
+import { z } from 'zod';
+import { currentMonth, dateRange, rowKey, shiftDay, validMonth } from './presentation';
 import type { Row } from './schema';
 
-export type PayrollLocation = { month: string; staff: string; filter: string; page: number };
+export type PayrollLocation = {
+  month: string; staff: string; filter: string; page: number;
+  row?: string; statement?: string; day?: string;
+};
+type Params = Pick<URLSearchParams, 'get'> & Partial<Pick<URLSearchParams, 'getAll'>>;
+type Selection = Pick<PayrollLocation, 'row' | 'statement' | 'day'>;
+const id = z.uuid();
+const date = z.iso.date();
 const staffId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function periodKey(row: Pick<Row, 'periodStart' | 'periodEnd'>) {
@@ -22,23 +30,56 @@ function validPeriod(key: string, month: string) {
     && shiftDay(end, -1).slice(0, 7) === month;
 }
 
-// A detail screen's staff and period are not necessarily the filters that
-// produced it. Carry only dates, the selected roster ID and a page number.
-export function payrollLocation(params: Pick<URLSearchParams, 'get'>): PayrollLocation {
+// A position is never a batch selection or authority to read a detail. Match
+// it against the freshly authorized register, including its statement version.
+export function payrollRowMatches(scope: PayrollLocation, row: Row) {
+  return scope.row === rowKey(row) && scope.statement === (row.statementId ?? undefined);
+}
+
+function selection({ month, staff, filter, row, statement, day }: PayrollLocation): Selection {
+  if (!row) return {};
+  const parts = row.split('/');
+  const [person, contract, start, end] = parts;
+  if (parts.length !== 4 || !id.safeParse(person).success || (staff !== 'all' && staff !== person)) return {};
+  const missing = !contract && !start && !end;
+  const period = missing ? 'missing' : start + '_' + end;
+  if ((filter !== 'all' && period !== filter) || !validPeriod(period, month)
+    || (!missing && !id.safeParse(contract).success)
+    || (statement != null && (missing || !id.safeParse(statement).success))) return {};
+  return {
+    row, ...(statement && { statement }),
+    ...(day && start <= day && day < end && date.safeParse(day).success && { day }),
+  };
+}
+
+// A detail screen's staff and period are not necessarily the list filters.
+export function payrollLocation(params: Params): PayrollLocation {
   const month = [params.get('payrollMonth'), params.get('month')].find(m => m && validMonth(m)) ?? currentMonth();
   const staff = params.get('payrollStaff') ?? params.get('staff') ?? 'all';
   const filter = params.get('payrollPeriod') ?? '';
   const page = params.get('payrollPage') ?? '';
-  return {
+  const scope = {
     month, staff: staffId.test(staff) ? staff.toLowerCase() : 'all',
     filter: validPeriod(filter, month) ? filter : 'all',
     page: /^[1-9]\d{0,5}$/u.test(page) ? Number(page) - 1 : 0,
   };
+  if (!validMonth(params.get('payrollMonth') ?? undefined)
+    || ['payrollMonth', 'payrollStaff', 'payrollPeriod', 'payrollRow', 'payrollStatement', 'payrollDay']
+      .some(key => (params.getAll?.(key).length ?? 0) > 1)) return scope;
+  return { ...scope, ...selection({
+    ...scope, row: params.get('payrollRow') ?? undefined, statement: params.get('payrollStatement') ?? undefined,
+    day: params.get('payrollDay') ?? undefined,
+  }) };
 }
 
-export function payrollReturnQuery({ month, staff, filter, page }: PayrollLocation) {
+export function payrollReturnQuery(scope: PayrollLocation) {
+  const { month, staff, filter, page } = scope;
   const query = new URLSearchParams({ payrollMonth: month, payrollStaff: staff, payrollPage: String(page + 1) });
   if (filter !== 'all') query.set('payrollPeriod', filter);
+  const { row, statement, day } = selection(scope);
+  if (row) query.set('payrollRow', row);
+  if (statement) query.set('payrollStatement', statement);
+  if (day) query.set('payrollDay', day);
   return query.toString();
 }
 

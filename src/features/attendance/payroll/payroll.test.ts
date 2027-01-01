@@ -4,7 +4,7 @@ import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candi
 import { decodePayrollFile } from './verifiedCsv';
 import { approvedForMonth, contractRange, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
 import { register, settings, target } from './schema';
-import { payrollHref, payrollLocation, payrollReturnQuery, periodKey, periodLabel } from './location';
+import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, periodKey, periodLabel } from './location';
 
 vi.mock('server-only', () => ({}));
 
@@ -45,6 +45,44 @@ describe('normal payroll readback', () => {
     const scope = payrollLocation(params);
     expect(scope).toEqual({ month: '2027-01', staff: 'all', filter: 'all', page: 0 });
     expect(decodeURIComponent(payrollHref(scope))).not.toContain('担当者');
+  });
+
+  it('restores the exact contract and version, not another visible row for the same person', () => {
+    const missing = { staffId, name: '合成職員', groupName: null, state: 'held', reason: 'terms', canManage: true, canOpenWork: true };
+    const chosen = { ...missing, ...period, state: 'finalized', confirmed: 2400, statementId };
+    const { rows } = register.parse({ enabled: true, rows: [
+      missing, { ...chosen, contractId: randomUUID() }, chosen,
+    ] });
+    const list = { month: '2027-01', staff: 'all', filter: 'all', page: 1 };
+    const scope = { ...list, row: rowKey(rows[2]), statement: statementId, day: '2027-01-05' };
+    const settings = new URLSearchParams('staff=' + staffId + '&contract=' + contractId + '&' + payrollReturnQuery(scope));
+    const back = new URL(payrollHref(payrollLocation(settings)), 'https://example.invalid');
+    expect([...back.searchParams.keys()].sort()).toEqual([
+      'month', 'payrollDay', 'payrollMonth', 'payrollPage', 'payrollRow', 'payrollStaff', 'payrollStatement',
+    ]);
+    const restored = payrollLocation(back.searchParams);
+    expect(restored).toEqual(scope);
+    expect(rows.filter(row => payrollRowMatches(restored, row))).toEqual([rows[2]]);
+    expect(payrollRowMatches(restored, { ...rows[2], statementId: randomUUID() })).toBe(false);
+    expect(payrollRowMatches(restored, { ...rows[2], periodStart: '2026-12-17' })).toBe(false);
+    const unconfigured = { ...list, row: rowKey(rows[0]), filter: 'missing' };
+    expect(payrollLocation(new URLSearchParams(payrollReturnQuery(unconfigured)))).toEqual(unconfigured);
+    expect(payrollRowMatches(unconfigured, rows[2])).toBe(false);
+  });
+
+  it('drops ambiguous, inconsistent and expired position hints without losing list filters', () => {
+    const list = { month: '2027-01', staff: staffId, filter: periodKey(period), page: 2 };
+    const row = [staffId, contractId, period.periodStart, period.periodEnd].join('/');
+    const valid = new URLSearchParams(payrollReturnQuery({ ...list, row, statement: statementId, day: period.periodEnd }));
+    expect(valid.has('payrollDay')).toBe(false);
+    for (const bad of [row + '/', row.replace(contractId, '氏名'), row.replace(staffId, randomUUID()),
+      row.replace(period.periodStart, '2026-12-30'), row.replace(period.periodEnd, '2027-02-30'), staffId + '///']) {
+      const params = new URLSearchParams(valid);
+      params.set('payrollRow', bad);
+      expect(payrollLocation(params)).toEqual(list);
+    }
+    valid.append('payrollStatement', randomUUID());
+    expect(payrollLocation(valid)).toEqual(list);
   });
 
   it('checks the original integer units and keeps expense out of gross pay', () => {
