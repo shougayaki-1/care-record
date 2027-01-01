@@ -318,7 +318,9 @@ function Register({ org }: { org: string }) {
         } }} onChange={e => {
           if (validMonth(e.target.value)) changeScope({ month: e.target.value, filter: 'all' });
         }} />
-      <AppButton variant="outlined" disabled={locked} onClick={() => {
+      <AppButton variant="outlined" disabled={busy} aria-disabled={locked}
+        sx={{ '&[aria-disabled="true"]': { color: 'text.secondary', cursor: 'progress' } }} onClick={() => {
+        if (locked) return;
         if (active && !active.canManage) viewerReload.current++;
         void query.refresh();
       }}>一覧を再読</AppButton>
