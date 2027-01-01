@@ -5,6 +5,8 @@ import { requireCheck } from './disposable-auth-fixture.mjs';
 
 const install = readFileSync(new URL('../../supabase/manual-migrations/20270101011633_schedule_attendance_recalculation.sql', import.meta.url), 'utf8');
 
+const inspect = readFileSync(new URL('./inspect-attendance-schedule.sql', import.meta.url), 'utf8').trim().replace(/;$/, '');
+
 export function attendanceScheduler(sql) {
   const qualified = 'private.attendance_v2_dependency_receipts';
   return Object.freeze({
@@ -29,12 +31,35 @@ export function attendanceScheduler(sql) {
       // Keep registration, replay and the shortened test timing atomic.
       // Neither five-minute nor daily wall clock boundaries can race them.
       const body = install.match(/^begin;\r?\n([\s\S]+?)^commit;\s*$/m)?.[1];
-      requireCheck(body, 'Unexpected schedule transaction.');
+      requireCheck(body?.includes('do $$'), 'Unexpected schedule transaction.');
+      const registration = body.slice(body.indexOf('do $$'));
+      const mustReject = `do $rejected$
+        begin
+          begin
+            ${registration}
+            raise sqlstate '23514' using message='Unexpected schedule accepted';
+          exception when raise_exception then
+            if sqlerrm<>'Unexpected, paused or duplicate worker registration' then raise; end if;
+          end;
+        end $rejected$;`;
       sql(`begin;
         select cron.schedule('attendance-period-delta','*/5 * * * *','select private.attendance_v2_period_tick(8)');
         select cron.schedule('attendance-period-daily','2 18 * * *','select private.attendance_v2_period_tick(20)');
         ${body}
         ${body}
+        do $inspection$
+        begin
+          if not exists (select from (${inspect}) summary where full_visibility and scheduler_enabled and history_enabled
+            and registered=2 and expected_active=2 and old_entry_points=0 and conflicts=0 and not duplicate_or_extra)
+          then raise exception 'Schedule inspection failed'; end if;
+        end $inspection$;
+        savepoint approved_schedules;
+        select cron.alter_job(jobid,active:=false) from cron.job where jobname='attendance-period-daily';
+        ${mustReject}
+        rollback to approved_schedules;
+        select cron.schedule('synthetic-old-worker','*/7 * * * *','select private.attendance_v2_run_period(null)');
+        ${mustReject}
+        rollback to approved_schedules;
         select cron.alter_job(jobid,schedule:='2 seconds',active:=(jobname='attendance-period-daily'))
           from cron.job where jobname in ('attendance-period-daily','attendance-period-delta');
         commit;`);
