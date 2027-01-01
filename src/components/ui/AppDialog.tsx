@@ -70,7 +70,7 @@ export function AppDialog({
       ]}
       {...props}
     >
-      {header ?? <DialogTitle>
+      {header ?? <DialogTitle sx={{ maxHeight: '40%', overflowY: 'auto' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, minWidth: 0 }}>
           <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Box>
           {titleAction}
@@ -79,13 +79,16 @@ export function AppDialog({
       <DialogContent
         dividers={dividers}
         sx={[
-          { minWidth: 0, WebkitOverflowScrolling: 'touch' },
+          { minWidth: 0, overflowWrap: 'anywhere', WebkitOverflowScrolling: 'touch' },
           ...(Array.isArray(contentSx) ? contentSx : [contentSx]),
         ]}
       >
         {children}
       </DialogContent>
-      {actions && <DialogActions sx={actionsSx}>{actions}</DialogActions>}
+      {actions && <DialogActions sx={[
+        { minWidth: 0, maxHeight: '40%', overflowY: 'auto' },
+        ...(Array.isArray(actionsSx) ? actionsSx : [actionsSx]),
+      ]}>{actions}</DialogActions>}
       {loading && !header && <CircularProgress size={24} aria-label="処理中" sx={{ position: 'absolute', top: 20, right: titleAction ? 64 : 24 }} />}
     </Dialog>
   );

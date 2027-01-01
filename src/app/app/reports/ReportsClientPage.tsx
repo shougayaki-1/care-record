@@ -9,14 +9,12 @@ import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
-  Box, Typography, Button, CircularProgress, Stack, TextField, MenuItem,
-  Switch, FormControlLabel, LinearProgress, Alert
+  Box, Typography, CircularProgress, Stack, LinearProgress, Alert, useMediaQuery
 } from '@/components/ui/mui';
 import DownloadIcon from '@mui/icons-material/Download';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import SearchIcon from '@mui/icons-material/Search';
-import TagIcon from '@mui/icons-material/Tag';
 import ArticleIcon from '@mui/icons-material/Article';
 import DeleteIcon from '@mui/icons-material/Delete';
 import RestoreIcon from '@mui/icons-material/Restore';
@@ -28,7 +26,7 @@ import { useRouter } from 'next/navigation';
 import { softDeleteReports, transitionReports } from '@/app/actions/reports';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { AppButton, InnerPageHeader, PageBody, PageLayout, TablePageSkeleton } from '@/components/ui';
+import { AppButton, DateTimeField, InnerPageHeader, PageBody, PageLayout, SelectField, SwitchField, TablePageSkeleton } from '@/components/ui';
 import { checkManagementPermission, checkRecordPermission } from '@/utils/permissions';
 import { rememberReportListReturn, takeReportListReturnPosition } from '@/utils/reportListRecordReturn';
 import { buildRecordPath } from '@/utils/recordNavigation';
@@ -195,6 +193,11 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   }), [organizationId, filterClientId, filterStatus, startDate, endDate, onlyPending, filterShiftId, order, orderBy]);
 
   const [page, setPage] = useState(0);
+  const [previewId, setPreviewId] = useState<string | null>();
+  const wide = useMediaQuery('(min-width: 80rem)');
+  const body = useRef<HTMLDivElement>(null);
+  const previewPanel = useRef<HTMLDivElement>(null);
+  const returnPosition = useRef<{ id: string; top: number } | null>(null);
   const returnToken = filters.reportReturnToken ?? null;
   const [resolvedReturn, setResolvedReturn] = useState<string | null>(null);
   const returnReady = !returnToken || resolvedReturn === returnToken;
@@ -215,6 +218,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     resumeReview.current = hint ? { start: hint.index, handled: new Set(), returnedReportId: hint.reportId } : null;
     // New return supersedes any old selection; the destination reloads through normal authorization.
     setSelectedRows([]);
+    setPreviewId(null);
     setPage(hint?.page ?? 0);
     setResolvedReturn(returnToken);
   }, [returnToken, userId, organizationId, requestFilters, isCurrentMonth, isExportView]);
@@ -285,13 +289,8 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       const other = reports.findIndex(row => row.status === 'pending' && !resume.handled.has(row.id));
       const index = exact >= 0 ? exact : pending >= 0 ? pending : other >= 0 ? other
         : resume.returnedReportId ? reports.findIndex(row => row.id === resume.returnedReportId) : -1;
-      // Both responsive layouts render the action. Only the visible one accepts focus.
-      const actions = resultList.current?.querySelectorAll<HTMLElement>(`[data-review-index="${index}"] button`);
-      for (const action of Array.from(actions ?? [])) {
-        action.focus();
-        if (document.activeElement === action) return;
-      }
-      resultCount.current?.focus();
+      const action = resultList.current?.querySelector<HTMLElement>(`[data-review-index="${index}"] button`);
+      (action ?? resultCount.current)?.focus();
     };
     // A fast response can arrive while the confirmation dialog still owns
     // focus. Wait for its portal to leave without stealing another control's focus.
@@ -308,6 +307,35 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [transitionReadback, transitionRecovery, loadError, reports, processing, loading, invalidPage]);
+
+  // Only display the already authorized projection of the current page. A
+  // preview is independent of the set of rows chosen for bulk operations.
+  const preview = !isExportView && !transitionRecovery && !loading && !invalidPage && !loadError
+    ? previewId === undefined && wide ? reports[0] : reports.find(row => row.id === previewId)
+    : undefined;
+  const selectedPreview = preview?.id;
+  function openPreview(id: string) {
+    returnPosition.current = { id, top: body.current?.scrollTop ?? 0 };
+    if (id === previewId) previewPanel.current?.focus();
+    else setPreviewId(id);
+  }
+  useLayoutEffect(() => {
+    const position = returnPosition.current;
+    if (!position) return;
+    if (previewId && selectedPreview === previewId) {
+      previewPanel.current?.focus();
+    } else if (previewId === null) {
+      returnPosition.current = null;
+      if (body.current) body.current.scrollTop = position.top;
+      const row = Array.from(resultList.current?.querySelectorAll<HTMLElement>('[data-record-preview]') ?? [])
+        .find(node => node.dataset.recordPreview === position.id);
+      (row ?? resultCount.current)?.focus();
+    }
+  }, [previewId, selectedPreview]);
+  function closePreview() {
+    if (preview && !returnPosition.current) returnPosition.current = { id: preview.id, top: body.current?.scrollTop ?? 0 };
+    setPreviewId(null);
+  }
 
   const selectedReports = useMemo(() => [...selectedRows].sort((a, b) => a.index - b.index).map(({ report }) => report), [selectedRows]);
   const selected = useMemo(() => selectedReports.map(({ id }) => id), [selectedReports]);
@@ -496,7 +524,10 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       client: report.clients.name,
       helper: getHelperNames(report),
       dateWarning,
-      actions: <Button aria-description={dateWarning} size="small" variant={dateWarning ? 'contained' : 'outlined'} color={dateWarning ? 'error' : 'primary'} onClick={() => handleOpenDetail(report)} sx={{ fontSize: '0.75rem', py: 0.5 }}>{dateWarning ? '確認・修正' : '詳細'}</Button>,
+      actions: <AppButton aria-description={dateWarning} size="small" variant="outlined"
+        intent={dateWarning ? 'danger' : 'secondary'} onClick={() => handleOpenDetail(report)}>
+        {dateWarning ? '確認・修正' : '詳細'}
+      </AppButton>,
     };
   });
   let headerTitle = "全件表示";
@@ -517,7 +548,11 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
 
   return (
     <PageLayout>
-        <InnerPageHeader icon={<TagIcon />} title={headerTitle} actions={
+        <InnerPageHeader titleComponent="h1" title={headerTitle} actions={
+          !isExportView ? <>
+            <AppButton intent="secondary" variant="text" onClick={() => router.push('/app/reports/deletion-requests')}>削除申請を確認</AppButton>
+            <AppButton intent="secondary" variant="text" onClick={() => router.push('/app/mcp-record-corrections')}>保存した訂正案</AppButton>
+          </> :
           isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'reports')
             && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
             ? <AppButton size="small" variant="text" intent="secondary" startIcon={<SettingsIcon />}
@@ -526,15 +561,16 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
             : undefined
         } />
 
-       <PageBody maxWidth={false}>
-           {!isExportView && <AppButton intent="secondary" variant="outlined" sx={{ mb: 2 }} onClick={() => router.push('/app/reports/deletion-requests')}>削除申請を確認</AppButton>}
-           {!isExportView && <AppButton intent="secondary" variant="outlined" sx={{ mb: 2, ml: 1 }} onClick={() => router.push('/app/mcp-record-corrections')}>保存した訂正案</AppButton>}
+       <PageBody maxWidth={false} ref={body}>
+         <Box sx={{ display: 'grid', alignItems: 'start', gap: 2,
+           gridTemplateColumns: preview && wide ? 'minmax(0, 1fr) minmax(20rem, 30%)' : 'minmax(0, 1fr)' }}>
+         <Box sx={{ minWidth: 0, display: preview && !wide ? 'none' : 'block' }}>
            {!isExportView && aiSentCount > 0 && <Alert severity="warning" sx={{ mb: 2 }} action={
-             <Button color="inherit" size="small" onClick={() => router.push('/app/ai-candidates')}>確認する</Button>
+             <AppButton intent="secondary" variant="text" size="small" onClick={() => router.push('/app/ai-candidates')}>確認する</AppButton>
            }>
              AIから送信された記録が {aiSentCount} 件、管理者の確認を待っています。
            </Alert>}
-           {clientsError != null && <Alert severity="warning" sx={{ mb: 2 }} action={<Button onClick={() => void retryClients()}>利用者一覧を再試行</Button>}>
+           {clientsError != null && <Alert severity="warning" sx={{ mb: 2 }} action={<AppButton variant="text" onClick={() => void retryClients()}>利用者一覧を再試行</AppButton>}>
              利用者の絞り込みを読み込めませんでした。他の絞り込みは使えます。
            </Alert>}
            {transitionRecovery && <Alert ref={recoveryAlert} tabIndex={-1} severity={recoveryError ? "warning" : "info"}
@@ -551,26 +587,23 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            </Alert>}
            {transitionReadback && !listAccessError && <Alert ref={readbackAlert} tabIndex={-1} severity={transitionRecovery ? "warning" : "info"} sx={{ mb: 2 }}>{transitionReadback}</Alert>}
            <RecordListFilterBar source="reports" canViewReports>
-                    <TextField select label="利用者" size="small" value={filterClientId} disabled={!clients} helperText={!clients && clientsError == null ? "利用者一覧を読み込み中" : undefined} onChange={(e) => setFilterClientId(e.target.value)} sx={{ minWidth: { xs: 0, md: 150 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
-                        <MenuItem value="all">全員</MenuItem>
-                        {clients?.map(c => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-                    </TextField>
-                    <TextField select label="ステータス" size="small" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} sx={{ minWidth: { xs: 0, md: 120 }, bgcolor: 'background.paper', width: { xs: '100%', md: 'auto' } }}>
-                        <MenuItem value="all">全て</MenuItem><MenuItem value="pending">{getReportStatusLabel('pending')}</MenuItem><MenuItem value="approved">{getReportStatusLabel('approved')}</MenuItem><MenuItem value="remanded">{getReportStatusLabel('remanded')}</MenuItem>
-                    </TextField>
-                    <Box display="flex" alignItems="center" gap={1} sx={{ flexDirection: { xs: 'column', sm: 'row' }, width: { xs: '100%', md: 'auto' } }}>
-                        <TextField type="date" label="開始日" size="small" slotProps={{ inputLabel: { shrink: true } }} value={startDate} onChange={(e) => setStartDate(e.target.value)} sx={{ bgcolor: 'background.paper', width: { xs: '100%', sm: 'auto' } }} />
-                        <Typography sx={{ display: { xs: 'none', sm: 'block' } }}>～</Typography>
-                        <TextField type="date" label="終了日" size="small" slotProps={{ inputLabel: { shrink: true } }} value={endDate} onChange={(e) => setEndDate(e.target.value)} sx={{ bgcolor: 'background.paper', width: { xs: '100%', sm: 'auto' } }} />
-                    </Box>
-                    {!isExportView && <FormControlLabel control={<Switch checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} color="primary" />} label="未承認・差戻しのみ" />}
-                    <Button variant="contained" startIcon={<SearchIcon />} onClick={searchAgain} sx={{ px: 3, boxShadow: 'none', width: { xs: '100%', md: 'auto' } }}>検索</Button>
-                    <AppButton intent="secondary" variant="text" onClick={resetFilters}>絞り込みをリセット</AppButton>
+             <SelectField label="利用者" value={filterClientId} disabled={!clients}
+               helperText={!clients && clientsError == null ? '利用者一覧を読み込み中' : undefined}
+               onChange={setFilterClientId} options={[{ value: 'all', label: '全員' },
+                 ...(clients ?? []).map(c => ({ value: c.id, label: c.name }))]} />
+             <SelectField label="ステータス" value={filterStatus} onChange={setFilterStatus}
+               options={[{ value: 'all', label: '全て' },
+                 ...['pending', 'approved', 'remanded'].map(value => ({ value, label: getReportStatusLabel(value) }))]} />
+             <DateTimeField kind="date" label="開始日" value={startDate} onChange={event => setStartDate(event.target.value)} />
+             <DateTimeField kind="date" label="終了日" value={endDate} onChange={event => setEndDate(event.target.value)} />
+             {!isExportView && <SwitchField checked={onlyPending} onChange={event => setOnlyPending(event.target.checked)} label="未承認・差戻しのみ" />}
+             <AppButton intent="secondary" startIcon={<SearchIcon />} onClick={searchAgain}>検索</AppButton>
+             <AppButton intent="secondary" variant="text" onClick={resetFilters}>絞り込みをリセット</AppButton>
            </RecordListFilterBar>
            
-           <Box sx={{ p: 2, mb: 2, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
+           <Box sx={{ py: 1, px: 0.5, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
                <Box>
-                   <Typography ref={resultCount} tabIndex={-1} variant="body1" fontWeight="bold">
+                   <Typography ref={resultCount} tabIndex={-1} variant="body1">
                        {transitionRecovery ? '操作結果の確認待ち' : loadError != null ? '検索結果を表示できません' : selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
                </Box>
@@ -583,9 +616,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
                         {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={controlsDisabled}>
                             {gasProgress ? '作成中...' : '帳票作成(GAS)'}
                         </AppButton>}
-                        {!isExportView && canApproveRecords && <Button variant="contained" size="small" startIcon={<CheckCircleIcon />} onClick={() => void handleBulk('approve')} disabled={controlsDisabled} sx={{ boxShadow: 'none' }}>一括承認</Button>}
+                        {!isExportView && canApproveRecords && <AppButton variant="contained" size="small" startIcon={<CheckCircleIcon />} onClick={() => void handleBulk('approve')} disabled={controlsDisabled} sx={{ boxShadow: 'none' }}>一括承認</AppButton>}
                         {!isExportView && canApproveRecords && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<RestoreIcon />} onClick={() => void handleBulk('remand')} disabled={controlsDisabled}>一括差戻し</AppButton>}
-                        {!isExportView && canDeleteRecords && <Button variant="outlined" size="small" color="error" startIcon={<DeleteIcon />} onClick={() => void handleBulk('delete')} disabled={controlsDisabled}>削除</Button>}
+                        {!isExportView && canDeleteRecords && <AppButton variant="outlined" size="small" intent="danger" startIcon={<DeleteIcon />} onClick={() => void handleBulk('delete')} disabled={controlsDisabled}>削除</AppButton>}
                     </>
                  ) : isExportView ? (
                      <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={controlsDisabled}>
@@ -605,7 +638,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            )}
 
            {transitionRecovery ? null : loadError != null ? (
-             <Alert severity="error" action={<Button onClick={() => void fetchReports()}>再試行</Button>}>
+             <Alert severity="error" action={<AppButton variant="text" onClick={() => void fetchReports()}>再試行</AppButton>}>
                {getActionErrorMessage(loadError, '記録の読み込みに失敗しました')}
              </Alert>
            ) : loading || invalidPage ? <CircularProgress aria-label="記録を読み込んでいます" /> : (
@@ -615,6 +648,8 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
                  rows={listRows.map((row, index) => ({
                    ...row, actions: <span data-review-index={index}>{row.actions}</span>,
                  }))}
+                 previewId={selectedPreview}
+                 onPreview={isExportView ? undefined : openPreview}
                  selectedIds={selected}
                  onToggle={handleClick}
                  onSelectAll={handleSelectAllClick}
@@ -625,13 +660,37 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              </Box>
              {pageCount > 1 && (
                <Stack direction="row" spacing={2} alignItems="center" justifyContent="center" sx={{ mt: 2 }}>
-                 <Button variant="outlined" size="small" disabled={controlsDisabled || page === 0} onClick={() => setPage(page - 1)}>前へ</Button>
+                 <AppButton intent="secondary" variant="outlined" size="small" disabled={controlsDisabled || page === 0} onClick={() => { setPreviewId(undefined); setPage(page - 1); }}>前へ</AppButton>
                  <Typography variant="body2">{page + 1} / {pageCount} ページ</Typography>
-                 <Button variant="outlined" size="small" disabled={controlsDisabled || page >= pageCount - 1} onClick={() => setPage(page + 1)}>次へ</Button>
+                 <AppButton intent="secondary" variant="outlined" size="small" disabled={controlsDisabled || page >= pageCount - 1} onClick={() => { setPreviewId(undefined); setPage(page + 1); }}>次へ</AppButton>
                </Stack>
              )}
              </>
            )}
+         </Box>
+         {preview && <Box component="section" ref={previewPanel} aria-label="提供記録の概要" tabIndex={-1}
+           onKeyDown={event => { if (event.key === 'Escape') closePreview(); }}
+           sx={{ position: wide ? 'sticky' : 'static', top: 0, minWidth: 0,
+             borderLeft: wide ? 1 : 0, borderColor: 'divider', pl: wide ? 2 : 0,
+             maxHeight: wide ? 'calc(100dvh - 11rem)' : 'none', overflowY: 'auto' }}>
+           <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" justifyContent="space-between" gap={1}>
+             <Typography component="h2" variant="h6">{preview.clients.name}</Typography>
+             <AppButton intent="secondary" variant="text" onClick={closePreview}>一覧へ戻る</AppButton>
+           </Stack>
+           <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 5em) minmax(0, 1fr)', gap: 1.5,
+             '& dt': { color: 'text.secondary' }, '& dd': { m: 0, fontVariantNumeric: 'tabular-nums' } }}>
+             <dt>ステータス</dt><dd>{getReportStatusLabel(preview.status)}</dd>
+             <dt>担当</dt><dd>{getHelperNames(preview)}</dd>
+             {preview.segment?.service_type && <><dt>サービス</dt><dd>{preview.segment.service_type.name}</dd></>}
+             <dt>提供日時</dt><dd>{formatReportDateTime(preview.start_at)} 〜 {formatReportDateTime(preview.end_at)}</dd>
+             {preview.approved_at && <><dt>承認日時</dt><dd>{formatReportDateTime(preview.approved_at)}</dd></>}
+             {preview.approved_by_user?.name && <><dt>承認者</dt><dd>{preview.approved_by_user.name}</dd></>}
+             <dt>更新日時</dt><dd>{formatReportDateTime(preview.updated_at)}</dd>
+           </Box>
+           {getReportDateWarning(preview) && <Alert severity="error" sx={{ mb: 1 }}>{getReportDateWarning(preview)}</Alert>}
+           <AppButton onClick={() => handleOpenDetail(preview)}>原本を開く</AppButton>
+         </Box>}
+         </Box>
        </PageBody>
     </PageLayout>
   );

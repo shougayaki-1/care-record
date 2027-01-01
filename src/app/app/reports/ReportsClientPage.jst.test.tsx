@@ -49,6 +49,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('provided-record list date labels in JST', () => {
+  it('returns from preview to the same row without a second read or a change to the bulk selection', async () => {
+    mocks.params = new URLSearchParams('recordStatus=approved');
+    render(<ReportsClientPage />);
+    const row = await screen.findByRole('button', { name: /合成利用者.*の概要/ });
+    const selection = screen.getByRole('checkbox', { name: '合成利用者の記録を選択' }) as HTMLInputElement;
+    fireEvent.click(selection);
+    fireEvent.click(row);
+    const panel = screen.getByRole('region', { name: '提供記録の概要' });
+    expect(document.activeElement).toBe(panel);
+    expect(panel.textContent).toContain('承認済');
+    expect(panel.textContent).toContain('合成職員');
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(document.activeElement).toBe(row);
+    expect(selection.checked).toBe(true);
+    expect(mocks.loadPage).toHaveBeenCalledTimes(1);
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole('button', { name: '原本を開く' }));
+    expect(mocks.push.mock.calls[0][0]).toContain('reportId=synthetic-report');
+  });
+
   it.each(['list', 'export'] as const)('shows both sides of the JST year boundary in the %s view', async (view) => {
     mocks.params = new URLSearchParams('from=2026-12-31&to=2027-01-01');
     if (view === 'export') mocks.params.set('view', 'export');
@@ -57,9 +78,9 @@ describe('provided-record list date labels in JST', () => {
     const desktop = within(await screen.findByRole('table'));
     expect(desktop.getByText('2026/12/31 23:55 〜')).toBeTruthy();
     expect(desktop.getByText('2027/01/01 00:05')).toBeTruthy();
-    // The actual responsive component renders both the desktop row and mobile card.
-    expect(screen.getAllByText('2026/12/31 23:55 〜')).toHaveLength(2);
-    expect(screen.getAllByText('2027/01/01 00:05')).toHaveLength(2);
+    // Only one responsive list is mounted.
+    expect(screen.getAllByText('2026/12/31 23:55 〜')).toHaveLength(1);
+    expect(screen.getAllByText('2027/01/01 00:05')).toHaveLength(1);
     expect(mocks.loadPage).toHaveBeenCalledWith(expect.objectContaining({
       startDate: '2026-12-31', endDate: '2027-01-01', filterStatus: view === 'export' ? 'approved' : 'all',
     }), 0, expect.any(AbortSignal));

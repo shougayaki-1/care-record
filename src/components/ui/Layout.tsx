@@ -18,8 +18,9 @@ export function PageLayout({ children, sx, ...props }: BoxProps) {
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
+        minHeight: 0,
         minWidth: 0,
-        bgcolor: 'background.default',
+        bgcolor: 'background.paper',
         ...sx,
       }}
     >
@@ -43,9 +44,11 @@ export function PageBody({ children, maxWidth = 'lg', sx, ...props }: PageBodyPr
       sx={{
         flexGrow: 1,
         minHeight: 0,
+        minWidth: 0,
         overflowY: 'auto',
-        bgcolor: 'background.default',
-        p: { xs: 2, sm: 3 },
+        overflowWrap: 'anywhere',
+        bgcolor: 'background.paper',
+        p: { xs: 1.5, sm: 2, md: 3 },
         ...sx,
       }}
     >
@@ -61,11 +64,11 @@ export function PageContainer({ children, sx, ...props }: BoxProps) {
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={2} mb={3}>
-      <Box>
+      <Box sx={{minWidth:0}}>
         <Typography component="h1" variant="h5">{title}</Typography>
         {description && <Typography color="text.secondary" mt={0.5}>{description}</Typography>}
       </Box>
-      {actions && <Stack direction="row" spacing={1} flexWrap="wrap">{actions}</Stack>}
+      {actions && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{minWidth:0}}>{actions}</Stack>}
     </Stack>
   );
 }
@@ -84,7 +87,10 @@ export function InnerPageHeader({
   return (
     <Box
       sx={{
-        minHeight: { xs: 64, sm: 64 },
+        minHeight: 56,
+        minWidth: 0,
+        maxHeight: '50%',
+        overflowY: 'auto',
         flexShrink: 0,
         borderBottom: 1,
         borderColor: 'divider',
@@ -101,9 +107,8 @@ export function InnerPageHeader({
       <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, width: { xs: '100%', sm: 'auto' }, flexGrow: 1, minWidth: 0 }}>
         {icon && <Box sx={{ color: 'action.active', display: 'flex', flexShrink: 0 }}>{icon}</Box>}
         <Typography
-          variant="h6"
+          variant={titleComponent === 'h2' ? 'h6' : 'h5'}
           component={titleComponent}
-          fontWeight="bold"
           color="text.primary"
           sx={{ flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.25 }}
         >
@@ -155,7 +160,7 @@ export function PageSection({ children, sx, ...props }: BoxProps) {
     <Box
       {...props}
       sx={{
-        py: { xs: 2, sm: 2.5 },
+        py: { xs: 1.5, sm: 2 },
         borderTop: 1,
         borderColor: 'divider',
         minWidth: 0,
@@ -177,7 +182,7 @@ export function SectionCard({ children, sx, ...props }: PaperProps) {
     <PageSection
       {...(boxProps as BoxProps)}
       sx={{
-        p: { xs: 2, md: 3 },
+        py: { xs: 1.5, md: 2 },
         bgcolor: 'background.paper',
         ...sx,
       }}
@@ -190,7 +195,7 @@ export function SectionCard({ children, sx, ...props }: PaperProps) {
 export function EmptyState({ title = 'データがありません', description, action }: { title?: ReactNode; description?: ReactNode; action?: ReactNode }) {
   return (
     <Stack role="status" alignItems="center" textAlign="center" spacing={1.5} sx={{ py: 6, px: 2 }}>
-      <Typography component="p" variant="subtitle1" fontWeight={700}>{title}</Typography>
+      <Typography component="p" variant="subtitle1">{title}</Typography>
       {description && <Typography variant="body2" color="text.secondary">{description}</Typography>}
       {action}
     </Stack>
@@ -199,7 +204,19 @@ export function EmptyState({ title = 'データがありません', description,
 
 export type StatusTone = 'default' | 'success' | 'warning' | 'error' | 'info';
 export function StatusChip({ tone = 'default', ...props }: Omit<ChipProps, 'color'> & { tone?: StatusTone }) {
-  return <Chip {...props} color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} />;
+  // Removable filters and interactive chips retain their own keyboard/touch behavior.
+  if (props.onClick || props.onDelete || props.clickable || props.component) {
+    return <Chip color={tone} variant="outlined" {...props} />;
+  }
+  const { sx, ...rest } = props;
+  return <Chip {...rest} variant="outlined" sx={[
+    {
+      height: 'auto', border: 0, borderRadius: 0, bgcolor: 'transparent',
+      fontWeight: 400, color: tone === 'error' ? 'error.main' : 'text.primary',
+      '& .MuiChip-label': { p: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' },
+    },
+    ...(Array.isArray(sx) ? sx : [sx]),
+  ]} />;
 }
 
 /** Keep whole actions reachable when their combined width exceeds the header. */
@@ -219,7 +236,7 @@ export function ScrollableActions({ children, sx, ...props }: StackProps) {
           overflowX: 'auto',
           overflowY: 'hidden',
           WebkitOverflowScrolling: 'touch',
-          '& > *': { flexShrink: 0 },
+          '& > *': { flexShrink: 0, whiteSpace: 'nowrap', maxWidth: 'none' },
         },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}

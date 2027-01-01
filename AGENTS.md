@@ -72,6 +72,8 @@
 - PR merge 後の不要branchは削除する。削除前にopen PR、worker、worktree、配備設定の参照を確認し、remote branchの削除は明示承認を得て行う。GitHubの `delete_branch_on_merge` による自動削除はrepository設定に従う。
 - staging / release / deployment 用 branch を設ける場合は、用途を `AGENTS.md` または deployment documentation に明示し、通常の feature branch と区別する。既存 `staging` は現役の配備参照がないと確認できるまで削除しない。
 
+- `integration/ui-ux-v5-836` は #836 の各実装PRを非本番で統合・検証する一時ブランチ。配備先の変更や本番反映は別に扱う。
+
 ### Before finishing work
 
 作業終了時に `git status`、現在 branch 名、base に使った `origin/main` SHA、PR 番号、main へ merge 済みか、branch 削除可能かを確認し、最終報告に含める。
@@ -99,6 +101,18 @@
 - 色は theme token を使い、product color の literal を追加しない。MUI v7 では `slotProps` を使い、deprecated な `InputProps` 系 API を新規利用しない。
 - 共通 UI を追加・変更したら Storybook story も更新し、`npm run test:ui` を実行する。
 - React Compiler が有効なため、`useMemo` / `useCallback` を習慣的に追加しない。
+
+### 第5版のデザインと業務導線
+
+- 値と表現の対応は `docs/ui-system.md`、例外は `docs/ui-exceptions.md` を参照する。既存の `src/theme.ts` の意味トークン、`src/components/ui` の共通部品、業務画面の配置の順で適用する。モックの CSS の移植、独自テーマ、二重トークンを避ける。
+- MUI 7のライトテーマ `createTheme({ cssVariables: true })` と nonce 付き App Router provider を維持する。CSS は生成された `--mui-*` を読む。既定値は `defaultProps`、共通スロットは `styleOverrides`、props 別の表現は `variants` に置く。
+- ブランド #2255CC は主操作・選択・フォーカスに使う。赤は失敗・破壊操作、警告色は対応が必要な注意に限り、理由や再試行方法を添える。承認・確定・公開・在籍・職種・雇用・ロールは状態名を無地で表示し、色札や反復アイコンを避ける。削除可能な選択チップの操作は残す。シフトやグラフの識別色には種別・日時・系列名・数値も添える。
+- 主操作だけを塗り、副操作は枠、補助操作は文字にする。閲覧だけの面に主操作を増やさない。ボタンと選択行4、入力4〜6、独立カード8、ダイアログ12pxをテーマから参照する。スイッチ・ラジオの形、アイコン単独操作の名称、無効状態と再送防止を守る。
+- 本文1rem、補助0.875rem。PCはボタン36、入力40、行40・二行56、タッチは44×44以上、入力44、操作行48・二行64 CSS pxを目安にする。`any-pointer: coarse` を優先し、長文や200%文字で自然に伸ばす。WebKit の選択欄は実寸・フォーカスを確認する。
+- 同じ業務を一つの作業面にまとめ、見出し・余白・罫線で区切る。カードの入れ子、行ごとの囲み、常時の影、過度な強調を避ける。関連する詳細・原本を広幅で並べ、入力と設定の読み幅を守る。狭幅・色なし・キーボードでも選択とフォーカス、戻り先が分かるようにする。
+- 既存の DataTable・専用表を活かし、サーバーの絞り込み、ページング、明示選択を維持する。Data Grid や全件取得を追加しない。詳細は名前のあるボタン・リンクで開く。幅だけの変更で取得を増やさない。
+- 復帰は既存セッションと事業所の範囲で、対象者、月・日、条件、行、スクロール、フォーカスを保つ。権限失効後のデータや一括操作対象を復元せず、機密情報の永続化、オフライン保存・再送を加えない。各ペインは同じ編集・認可の経路を使い、API・DB・計算・履歴・認可を見た目のために変えない。
+- 変更した業務は同じデータ・実効幅・状態で比較し、完遂できた操作と未確認範囲を報告する。既存 Story に状態差を示し、下記の検証を使う。新たな画面別画像CIや承認手続は設けない。
 
 ## Server Action の標準パターン
 

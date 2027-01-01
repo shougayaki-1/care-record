@@ -39,8 +39,7 @@ export async function addShift(admin: Page, employee: { name: string }, day: str
 
 export async function openMine(page: Page, name: string, day: string) {
   const end = dateShift(day, 1);
-  await clickMenu(page, '勤怠・給与');
-  await page.getByRole('link', { name: 'マイ勤怠', exact: true }).click();
+  await clickMenu(page, 'マイ勤怠');
   await page.getByRole('link', { name: '自分の勤務', exact: true }).click();
   await page.getByLabel('期間開始', { exact: true }).fill(day);
   await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);

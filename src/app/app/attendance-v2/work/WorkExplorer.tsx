@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import { Alert, Box, Divider, Stack, Typography } from '@/components/ui/mui';
@@ -14,6 +14,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
+import { destinations } from '@/features/attendance/navigation';
 import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
 import { validMonth } from '@/features/attendance/payroll/presentation';
 import { workQuery, type InternalReview, type WorkDay, type WorkPage, type WorkQuery, type WorkStaff } from '@/features/attendance/work/contract';
@@ -217,6 +218,7 @@ type ExplorerProps = {
 };
 
 function WorkList({org,employee,embedded,DayPickerComponent}:ExplorerProps & {org:string}) {
+  const path = usePathname();
   const routed = useSearchParams();
   const search = useSyncExternalStore(subscribeLocation,locationSearch,()=>routed.toString());
   const params = new URLSearchParams(search);
@@ -239,7 +241,8 @@ function WorkList({org,employee,embedded,DayPickerComponent}:ExplorerProps & {or
   const detail = Boolean(selected || employee);
   const staff = employee ? data?.staff.find(person=>person.mine) : data?.staff.find(person=>person.id===selected);
   const visible = (d:string) => start<=d && d<end;
-  const focus = date && visible(date) ? date : visible(today) ? today :
+  const todayAvailable = !staff || staff.days.some(d=>d.workDate===today && d.status!=='excluded');
+  const focus = date && visible(date) ? date : visible(today) && todayAvailable ? today :
     staff?.days.find(d=>d.workedSeconds)?.workDate ?? staff?.days.find(d=>d.status!=='excluded')?.workDate ?? start;
   const day = staff?.days.find(d=>d.workDate===focus);
   const picker = useRef<HTMLDivElement>(null);
@@ -267,7 +270,7 @@ function WorkList({org,employee,embedded,DayPickerComponent}:ExplorerProps & {or
   return <Stack spacing={1.5} sx={{minWidth:0,overflowWrap:'anywhere','& summary':{cursor:'pointer',py:1},
     '& input':{minWidth:0},'& .MuiFormControl-root':{minWidth:0}}}>
     <SectionCard>
-      <PeriodPicker key={start+end} query={query} compact={Boolean(embedded)}/>
+      <PeriodPicker key={start+end} query={query} compact={Boolean(embedded) && path!==destinations.personal}/>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         {selected && !employee && <AppButton variant="text" onClick={()=>navigate({staff:'',day:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',payrollRow:'',payrollStatement:'',payrollDay:''})}>職員一覧へ戻る</AppButton>}
         {selected && !employee && validMonth(payrollMonth ?? undefined) &&

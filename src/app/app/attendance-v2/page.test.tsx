@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AttendanceLayout, AttendanceEntry } from '@/features/attendance/AttendanceNavigation';
+import { AttendanceMenuScope, AttendanceLayout, AttendanceEntry } from '@/features/attendance/AttendanceNavigation';
 import { MyAttendance } from './me/MyAttendance';
 import { attendanceNavigation, destinations, home, listLocation } from '@/features/attendance/navigation';
 import type { AttendanceAccess } from '@/features/attendance/settings';
@@ -49,7 +49,7 @@ describe('attendance entry and tabs', () => {
     [{}, destinations.self],
   ] as const)('opens the primary permitted work area for %j', async (grants, landing) => {
     mock.get.mockResolvedValue(allow(grants));
-    render(<AttendanceLayout><AttendanceEntry /></AttendanceLayout>);
+    render(<AttendanceMenuScope visible><AttendanceLayout><AttendanceEntry /></AttendanceLayout></AttendanceMenuScope>);
     await waitFor(() => expect(mock.replace).toHaveBeenCalledWith(landing));
     expect(mock.get).toHaveBeenCalledExactlyOnceWith('first');
   });
@@ -59,7 +59,7 @@ describe('attendance entry and tabs', () => {
     mock.path = destinations.statements;
     const child = vi.fn(() => <div>private</div>);
     const Private = child;
-    render(<AttendanceLayout><Private /></AttendanceLayout>);
+    render(<AttendanceMenuScope visible><AttendanceLayout><Private /></AttendanceLayout></AttendanceMenuScope>);
     expect(await screen.findByText(/利用できません/)).toBeTruthy();
     expect(child).not.toHaveBeenCalled();
     expect(screen.queryAllByRole('link')).toHaveLength(0);
@@ -68,7 +68,7 @@ describe('attendance entry and tabs', () => {
   it('offers personal work, closure history and published statements in the employee area', async () => {
     mock.get.mockResolvedValue(allow());
     mock.path = destinations.self;
-    render(<AttendanceLayout><MyAttendance /></AttendanceLayout>);
+    render(<AttendanceMenuScope visible><AttendanceLayout><MyAttendance /></AttendanceLayout></AttendanceMenuScope>);
     expect((await screen.findByRole('link', { name: '自分の勤務' })).getAttribute('href')).toBe(destinations.personal);
     expect(screen.getByRole('link', { name: '自分の給与明細' }).getAttribute('href')).toBe(destinations.statements);
     expect(await screen.findByText('表示できる締め履歴はありません。')).toBeTruthy();
@@ -84,7 +84,7 @@ describe('attendance entry and tabs', () => {
     } }).mockResolvedValueOnce({ ok: true, data: {
       entries: [{ month: '2026-09-01', reopened: true }], before: null,
     } });
-    render(<AttendanceLayout><MyAttendance /></AttendanceLayout>);
+    render(<AttendanceMenuScope visible><AttendanceLayout><MyAttendance /></AttendanceLayout></AttendanceMenuScope>);
     await screen.findByText('締め記録あり');
     expect(mock.history).toHaveBeenCalledWith('first', null);
     expect(screen.getAllByRole('heading', { level: 2 })[0].textContent).toBe('自分の締め履歴');
@@ -102,7 +102,7 @@ describe('attendance entry and tabs', () => {
     mock.path = destinations.payroll;
     let release!: (value: ReturnType<typeof allow>) => void;
     mock.get.mockReturnValueOnce(new Promise(resolve => { release = resolve; })).mockResolvedValue(allow());
-    const body = () => <AttendanceLayout><div>private</div></AttendanceLayout>;
+    const body = () => <AttendanceMenuScope visible><AttendanceLayout><div>private</div></AttendanceLayout></AttendanceMenuScope>;
     const view = render(body());
     await waitFor(() => expect(mock.get).toHaveBeenCalledWith('first'));
     mock.org = 'second';
@@ -119,12 +119,34 @@ describe('attendance entry and tabs', () => {
   it('removes the old role and protected content on return after revocation', async () => {
     mock.get.mockResolvedValueOnce(allow({ payroll_manage: true })).mockResolvedValue(allow());
     mock.path = destinations.payroll;
-    render(<AttendanceLayout><div>private</div></AttendanceLayout>);
+    render(<AttendanceMenuScope visible><AttendanceLayout><div>private</div></AttendanceLayout></AttendanceMenuScope>);
     await screen.findByText('private');
     fireEvent(document, new Event('visibilitychange'));
     await screen.findByText(/利用できません/);
     expect(screen.queryByText('private')).toBeNull();
     expect(screen.queryByRole('link', { name: '給与管理' })).toBeNull();
+  });
+
+  it('keeps the recipient path and landing independent of ordinary menus', async () => {
+    const allowed = { ...none, publishedTotal: true };
+    const navigation = attendanceNavigation(allowed);
+    expect(navigation.tabs).toEqual([]);
+    expect(navigation.paths.has(destinations.released)).toBe(true);
+    expect(navigation.landing).toBe(destinations.released);
+    expect(attendanceNavigation({ ...none, owner: true }).paths.has(destinations.released)).toBe(false);
+    mock.path = destinations.released;
+    mock.get.mockResolvedValueOnce({ ok: true, data: allowed }).mockResolvedValue(allow());
+    render(<AttendanceMenuScope visible><AttendanceLayout><p>限定照会</p></AttendanceLayout></AttendanceMenuScope>);
+    await screen.findByText('限定照会');
+    expect(screen.queryByRole('link', { name: /集計/ })).toBeNull();
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText(/利用できません/);
+    expect(screen.queryByText('限定照会')).toBeNull();
+  });
+
+  it('retains only personal dates and presentation when returning to my attendance', () => {
+    const params = new URLSearchParams('start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list&staff=39910000-8812-4bef-b000-0123456789ab&payrollMonth=2026-12&filter=name');
+    expect(listLocation(destinations.personal, params)).toBe(destinations.self+'?start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list');
   });
 
   it('never grants office settings to someone with read access', () => {
