@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { AppButton, PageBody, PageHeader, SectionCard } from '@/components/ui';
+import { AppButton, PageBody, PageHeader, SectionCard, revealCurrentLink } from '@/components/ui';
 import { Alert, Box, LinearProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
@@ -64,8 +64,8 @@ function WorkspaceNavigation({ organizationId, visible, children }: {
   );
   const data = enabled && result?.scope === scope ? result.access : null;
   const [lists, setLists] = useState<Record<string, string>>({});
-  const location = data && attendanceNavigation(data).paths.has(path) ? listLocation(path, params) : null;
   const key = path === destinations.personal ? destinations.self : path;
+  const location = data && attendanceNavigation(data).paths.has(path) ? listLocation(key, params) : null;
   if (location && lists[key] !== location) setLists({ ...lists, [key]: location });
 
   useEffect(() => {
@@ -112,6 +112,9 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
     {getActionErrorMessage(error, '事業所と権限を確認できませんでした。')}
   </Alert>;
   const { paths, tabs } = attendanceNavigation(data);
+  // Access to a personal day depends on the linked employee, not on
+  // management grants. Losing own access unmounts it via paths.has below.
+  const personal = path === destinations.self || path === destinations.personal || path === destinations.statements;
   return <Permission.Provider value={data}>
     <Stack sx={{ minWidth: 0, minHeight: 0, height: '100%', width: '100%', bgcolor: 'background.paper' }}>
       {tabs.length > 0 && <Box component="nav" aria-label="勤怠・給与のメニュー"
@@ -119,7 +122,7 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
           borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         {tabs.map(tab => {
           const active = path === tab.href || path.startsWith(tab.href + '/');
-          return <AppButton LinkComponent={Link} key={tab.href} href={lists[tab.href] ?? tab.href}
+          return <AppButton LinkComponent={Link} key={tab.href} ref={active ? revealCurrentLink : undefined} href={lists[tab.href] ?? tab.href}
             aria-current={active ? 'page' : undefined} variant="text" intent="secondary"
             sx={{ flexShrink: 0, whiteSpace: 'nowrap', minHeight: 44, borderRadius: 0, borderBottom: 3,
               borderColor: active ? 'primary.main' : 'transparent', color: active ? 'primary.dark' : 'text.secondary' }}>
@@ -130,7 +133,7 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
       {!data.enabled && <Alert severity="info">
         勤怠・給与の更新は停止中です。過去の履歴は引き続き確認できます。
       </Alert>}
-      <Box key={JSON.stringify([path, data.staffId, data.own, data.any_attendance, data.any_internal_approve,
+      <Box key={JSON.stringify(personal ? [path, data.staffId] : [path, data.staffId, data.own, data.any_attendance, data.any_internal_approve,
         data.attendance, data.internal_approve, data.payroll_manage, data.any_payroll_manage, data.payroll_read, data.any_payroll_read])}
         sx={{ minHeight: 0, flexGrow: 1, overflow: 'auto' }}>
         {paths.has(path) ? children : <Alert severity="warning">現在の事業所ではこの業務を利用できません。</Alert>}

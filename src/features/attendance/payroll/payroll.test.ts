@@ -47,6 +47,24 @@ describe('normal payroll readback', () => {
     expect(decodeURIComponent(payrollHref(scope))).not.toContain('担当者');
   });
 
+  it('keeps only a single known status and leaves the period and list page independent', () => {
+    const list = { month: '2027-01', staff: 'all', filter: 'all', page: 2 };
+    for (const status of ['missing', 'held', 'pending', 'candidate', 'reviewed', 'finalized', 'published'] as const) {
+      const scope = { ...list, status };
+      const params = new URLSearchParams(payrollReturnQuery(scope));
+      expect(params.get('payrollStatus')).toBe(status);
+      expect(payrollLocation(params)).toEqual(scope);
+      params.append('payrollStatus', status);
+      expect(payrollLocation(params)).toEqual(list);
+    }
+    for (const invalid of ['all', 'constructor', '', '任意の検索語']) {
+      const params = new URLSearchParams(payrollReturnQuery(list));
+      params.set('payrollStatus', invalid);
+      expect(payrollLocation(params)).toEqual(list);
+      expect(payrollHref(payrollLocation(params))).not.toContain('payrollStatus');
+    }
+  });
+
   it('restores the exact contract and version, not another visible row for the same person', () => {
     const missing = { staffId, name: '合成職員', groupName: null, state: 'held', reason: 'terms', canManage: true, canOpenWork: true };
     const chosen = { ...missing, ...period, state: 'finalized', confirmed: 2400, statementId };

@@ -333,7 +333,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     }
   }, [previewId, selectedPreview]);
   function closePreview() {
-    if (preview && !returnPosition.current) returnPosition.current = { id: preview.id, top: body.current?.scrollTop ?? 0 };
+    if (preview && returnPosition.current?.id !== preview.id) {
+      returnPosition.current = { id: preview.id, top: body.current?.scrollTop ?? 0 };
+    }
     setPreviewId(null);
   }
 

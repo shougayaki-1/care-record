@@ -110,11 +110,35 @@ const theme = createTheme({
     MuiIconButton: { styleOverrides: { root: { ...target, padding: 6 } } },
     MuiCheckbox: { styleOverrides: { root: { ...target, padding: 6 } } },
     MuiRadio: { styleOverrides: { root: { ...target, padding: 6 } } },
+    MuiSwitch: {
+      styleOverrides: {
+        root: {
+          [touchInput]: {
+            height: touch.button, paddingBlock: 15,
+            '& .MuiSwitch-switchBase': { paddingBlock: 12 },
+            '&.MuiSwitch-sizeSmall': {
+              width: touch.button, padding: '17px 9px',
+              '& .MuiSwitch-switchBase': { padding: '14px 6px' },
+            },
+          },
+        },
+      },
+    },
     MuiFormControlLabel: { styleOverrides: { root: { minWidth: 0, overflowWrap: 'anywhere', [touchInput]: { minHeight: touch.button } } } },
     MuiTab: { styleOverrides: { root: { ...target, borderRadius: 0, padding: '8px 14px', fontSize: type.body, '&.Mui-focusVisible': { ...focus, outlineOffset: -3 } } } },
-    MuiTabs: { styleOverrides: { root: { minHeight: desktop.button }, indicator: { height: 3 } } },
+    MuiTabs: {
+      styleOverrides: {
+        root: { minHeight: desktop.button }, indicator: { height: 3 },
+        scrollButtons: { [touchInput]: { minWidth: touch.button, minHeight: touch.button } },
+      },
+    },
     MuiTextField: { defaultProps: { size: 'small', variant: 'outlined' } },
     MuiFormControl: { defaultProps: { size: 'small' }, styleOverrides: { root: { minWidth: 0, maxWidth: '100%' } } },
+    MuiInputLabel: {
+      styleOverrides: { outlined: {
+        '&.MuiInputLabel-shrink': { transform: 'translate(14px, -0.55em) scale(0.75)' },
+      } },
+    },
     MuiSelect: {
       defaultProps: { size: 'small' },
       styleOverrides: { select: { '&.MuiSelect-select': {
@@ -124,8 +148,11 @@ const theme = createTheme({
     },
     MuiNativeSelect: {
       styleOverrides: { select: {
-        boxSizing: 'border-box', minHeight: desktop.input, WebkitAppearance: 'none', appearance: 'none',
-        [touchInput]: { minHeight: touch.input },
+        '&.MuiNativeSelect-select': {
+          boxSizing: 'border-box', height: 'auto', minHeight: desktop.input,
+          WebkitAppearance: 'none', appearance: 'none',
+          [touchInput]: { minHeight: touch.input },
+        },
       } },
     },
     MuiMenuItem: {
@@ -140,7 +167,13 @@ const theme = createTheme({
           '&:has(:focus-visible)': focus,
           '& > input:focus-visible, & > textarea:focus-visible': { outline: 'none' },
         },
-        input: { minWidth: 0 },
+        input: {
+          minWidth: 0,
+          '&:is(input):not(.MuiAutocomplete-input)': {
+            boxSizing: 'border-box', height: 'auto', minHeight: desktop.input,
+            [touchInput]: { minHeight: touch.input },
+          },
+        },
         notchedOutline: { borderColor: border.input },
       },
     },
