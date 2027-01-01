@@ -3493,6 +3493,10 @@ export type Database = {
         Args: { p_batch_id: string; p_proposal_ids: string[] }
         Returns: Json
       }
+      create_attendance_group: {
+        Args: { p_name: string; p_org: string }
+        Returns: string
+      }
       create_invitation_authorized: {
         Args: {
           p_code: string
@@ -4419,6 +4423,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_access: {
+        Args: { p_org: string; p_staff?: string }
+        Returns: Json
+      }
       read_attendance_internal: {
         Args: {
           p_author_only?: boolean
@@ -4429,6 +4437,7 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_settings: { Args: { p_org: string }; Returns: Json }
       read_attendance_v2_additional_identity_case: {
         Args: { p_case_id: string; p_organization_id: string; p_stage: string }
         Returns: Json
@@ -5376,8 +5385,48 @@ export type Database = {
         }
         Returns: Json
       }
+      set_attendance_office: {
+        Args: {
+          p_confirm_employer: boolean
+          p_enabled: boolean
+          p_manual_approval: boolean
+          p_org: string
+          p_version: number
+        }
+        Returns: number
+      }
+      set_attendance_permissions: {
+        Args: {
+          p_member: string
+          p_org: string
+          p_permissions: Json
+          p_version: number
+        }
+        Returns: number
+      }
+      set_attendance_staff: {
+        Args: {
+          p_binding_version: number
+          p_confirm_binding: boolean
+          p_ends_before: string
+          p_excluded: boolean
+          p_group: string
+          p_org: string
+          p_payroll_excluded: boolean
+          p_rehire: boolean
+          p_staff: string
+          p_starts_on: string
+          p_version: number
+        }
+        Returns: number
+      }
       set_attendance_work_settings: {
-        Args: { p_command: Json; p_org: string; p_pin: string; p_request: string }
+        Args: {
+          p_command: Json
+          p_org: string
+          p_pin: string
+          p_request: string
+        }
         Returns: Json
       }
       set_mcp_business_alert_preferences: {
