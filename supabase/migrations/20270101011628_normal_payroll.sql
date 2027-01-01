@@ -1085,10 +1085,22 @@ begin
         then return null;end if;
       -- An explicit mandate for this employment is authoritative, including
       -- withdrawal, supersession, its own expiry and an approved extension.
+      -- record_attendance_v2_responsible_departure closes the employment
+      -- and replaces the account together under one protected approval.
+      -- This channel always requires an independent former grant. Check
+      -- the immutable history so a later revision cannot reopen 90 days.
       if exists(select from private.attendance_v2_identity_former_grants g
         join private.attendance_v2_identity_revisions original on original.version=g.ended_employment_version
         where (g.organization_id,g.employer_id,g.staff_id)=(d.organization_id,d.employer_id,d.worker_id)
-          and original.entity_id=job.entity_id and g.granted_at<=as_of) then
+          and original.entity_id=job.entity_id and g.granted_at<=as_of)
+        or exists(select from private.attendance_v2_identity_revisions ended
+          join private.attendance_v2_identity_revisions account using(employer_id,staff_id,approval_basis_id)
+          where (ended.employer_id,ended.staff_id,ended.kind,ended.entity_id)
+              =(d.employer_id,d.worker_id,'employment',job.entity_id)
+            and ended.effective_until is not null and ended.replaces_version is not null
+            and ended.state='approved' and ended.approved_at<=as_of
+            and account.kind='account' and account.state='approved'
+            and account.replaces_version is not null and account.approved_at<=as_of) then
         select g.* into strict permission from private.attendance_v2_identity_former_grants g
         where (g.organization_id,g.employer_id,g.staff_id,g.ended_employment_version,g.actor_id)
           =(d.organization_id,d.employer_id,d.worker_id,job.version,d.recipient_id)
@@ -1138,15 +1150,21 @@ declare
   employer uuid;
   worker uuid;
 begin
-  perform private.attendance_lock_period(p_org,p_staff);
-  perform 1 from public.staffs where id=p_staff and organization_id=p_org and deleted_at is null for share;
-  if not found then raise insufficient_privilege;end if;
+  -- A contract's worker and employer are immutable. Identity revisions
+  -- lock that employer, and archive/removal locks the roster row before
+  -- their triggers obtain the period. Take both rows before that same
+  -- period lock. Only the projection read afterwards may be adopted.
   select t.employer_id,t.worker_id into employer,worker from private.attendance_v2_statement_terms t
     where (t.organization_id,t.staff_id,t.contract_id)=(p_org,p_staff,p_contract)
     order by t.effective_from desc limit 1;
   if found then
-    perform pg_advisory_xact_lock(hashtextextended('payroll:'||employer::text||':'||worker::text,0));
     perform 1 from private.attendance_v2_identity_employers where employer_id=employer for share;
+  end if;
+  perform 1 from public.staffs where id=p_staff and organization_id=p_org and deleted_at is null for share;
+  if not found then raise insufficient_privilege;end if;
+  perform private.attendance_lock_period(p_org,p_staff);
+  if employer is not null then
+    perform pg_advisory_xact_lock(hashtextextended('payroll:'||employer::text||':'||worker::text,0));
   end if;
 end $$;
 
