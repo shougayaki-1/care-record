@@ -805,9 +805,10 @@ begin
   end loop;
 end $$;
 
--- Process a single generation. The final lock is deliberately AFTER the
--- expensive calculation. Roll the candidate back as well if any concurrent
--- correction/setting superseded the snapshot while it was being read.
+-- Process a single generation. A day is read-only until its final check.
+-- Payroll writes immutable candidates, so it must follow the same order as
+-- apply_payroll_operation: office, worker, then the unique candidate key.
+-- Never lock a target/progress row while waiting for the employee.
 create function private.recalc_process(p_id uuid,p_manual boolean default false)
 returns text language plpgsql volatile security invoker set search_path='' as $$
 declare
@@ -836,7 +837,17 @@ begin
   begin
     if t.effect='time' then
       result:=private.attendance_day(t.organization_id,t.worker_id,t.period_start);
-    else
+    end if;
+    perform 1 from public.organizations where id=t.organization_id and deleted_at is null for share;
+    if not found then raise sqlstate 'P0455'; end if;
+    perform private.attendance_lock_period(t.organization_id,t.worker_id);
+    if private.attendance_enabled(t.organization_id) is not true
+      or version_at_start is distinct from (select version from private.attendance_office_settings
+        where organization_id=t.organization_id order by version desc limit 1)
+      or not exists(select from private.attendance_recalc_progress
+        where target_id=t.target_id and generation=job.generation)
+    then raise sqlstate 'P0455'; end if;
+    if t.effect='payroll' then
       result:=private.payroll_refresh(t.organization_id,t.worker_id,t.period_start,t.period_start,t.period_until);
     end if;
     if result->>'status' is null or result->>'status' not in ('ready','excluded','held')
@@ -850,13 +861,6 @@ begin
       next_check:=t.period_until::timestamp at time zone 'Asia/Tokyo';
     end if;
 
-    perform 1 from public.organizations where id=t.organization_id and deleted_at is null for share;
-    if not found then raise sqlstate 'P0455'; end if;
-    perform private.attendance_lock_period(t.organization_id,t.worker_id);
-    if private.attendance_enabled(t.organization_id) is not true
-      or version_at_start is distinct from (select version from private.attendance_office_settings
-        where organization_id=t.organization_id order by version desc limit 1)
-    then raise sqlstate 'P0455'; end if;
     finished:=clock_timestamp();
     update private.attendance_recalc_progress set state=state_after,due_at=next_check,
       attempts=0,checked_at=finished,checked_snapshot=snap,reason=result->>'reason',
@@ -955,17 +959,22 @@ begin
   return n;
 end $$;
 
--- Replace the old unconditional contract scan in place. Both named schedules
--- use this same entry point. The daily catch-up resumes even if 03:02 was missed.
+-- The same scheduler admission check guards both delivery and computation.
+create function private.recalc_claim_batch(p_limit integer)
+returns boolean language plpgsql volatile security invoker set search_path='' as $$
+begin
+  if p_limit is null or p_limit not between 1 and 20 or auth.uid() is not null or auth.role() is not null
+    or auth.jwt()->>'client_id' is not null or current_setting('transaction_isolation')<>'read committed'
+  then return false; end if;
+  return pg_try_advisory_xact_lock(hashtextextended('attendance-v2-period-worker',455));
+end $$;
+
+-- Replace the old unconditional contract scan in place.
 create or replace function private.attendance_v2_period_tick(p_limit integer default 8)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare due timestamptz; id uuid; outcome text; processed int:=0; changed int:=0; failed int:=0; held int:=0;
 begin
-  if p_limit is null or p_limit not between 1 and 20 or auth.uid() is not null or auth.role() is not null
-    or auth.jwt()->>'client_id' is not null or current_setting('transaction_isolation')<>'read committed'
-    or not pg_try_advisory_xact_lock(hashtextextended('attendance-v2-period-worker',455))
-  then return null; end if;
-  perform private.recalc_recover();
+  if not private.recalc_claim_batch(p_limit) then return null; end if;
   due:=clock_timestamp();
   for id in
     select p.target_id from private.attendance_recalc_progress p
@@ -994,6 +1003,11 @@ declare result jsonb;
 begin
   if p_limit is null or p_limit not between 1 and 20 then return; end if;
   for step in 1..p_limit loop
+    if not private.recalc_claim_batch(p_limit) then return; end if;
+    -- Recovery can create progress rows for multiple employees. Release
+    -- those locks before any worker can wait on an active source writer.
+    perform private.recalc_recover();
+    commit;
     result:=private.attendance_v2_period_tick(1);
     commit;
     exit when result is null or (result->>'processed')::int=0;
@@ -1089,6 +1103,9 @@ begin
   if private.attendance_enabled(p_org) is not true then
     raise exception 'recalc_paused' using errcode='55000';
   end if;
+  -- An initial manual request and a first source correction may create
+  -- the same target. Source writers take the employee lock before INSERT.
+  perform private.attendance_lock_period(p_org,p_staff);
   for item in
     select p_day as starts,p_day+1 as ends where p_effect='time'
     union
@@ -1136,5 +1153,5 @@ revoke all on function
   private.recalc_staff_change(),private.recalc_event_change(),private.recalc_holiday_change(),
   private.recalc_rule_change(),private.recalc_office_change(),private.recalc_employment_change(),
   private.recalc_terms_change(),private.recalc_period_change(),private.recalc_notify(uuid,uuid),
-  private.recalc_process(uuid,boolean),private.recalc_recover()
+  private.recalc_process(uuid,boolean),private.recalc_recover(),private.recalc_claim_batch(integer)
   from public,anon,authenticated,service_role,mcp_import;

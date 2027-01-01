@@ -110,4 +110,103 @@ export async function exerciseRecalculation({ sql, session }) {
   assert.deepEqual(progress(second), quiet);
   assert.deepEqual(progress(independent), isolated);
   console.log('PASS #455: actual source approval, stale generation, rollback, stop/resume and independent office progress');
+
+  await exercisePayrollOrder({ sql, session, waitFor, org, web, worker });
+}
+
+// Both competing transactions use the real calculation and Web RPCs. Hold
+// an existing employee lock at a known point and check who actually waits.
+// No sleep is used to infer ordering, and no candidate, receipt or job is seeded.
+async function exercisePayrollOrder({ sql, session, waitFor, org, web, worker }) {
+  async function compete(first, second, resume, firstResult, secondResult) {
+    const key = randomUUID();
+    const owner = '455-owner-' + key, queued = '455-wait-' + key;
+    const a = session(owner), b = session(queued);
+    try {
+      a.child.stdin.write(`BEGIN; ${first} SELECT '455_LOCKED';\n`);
+      await waitFor(() => a.output().includes('455_LOCKED'), 'first transaction did not take the lock');
+      b.child.stdin.end(`BEGIN; ${second} COMMIT;\n`);
+      await waitFor(() => sql(`SELECT count(*) FROM pg_stat_activity b JOIN pg_stat_activity a
+        ON a.pid=ANY(pg_blocking_pids(b.pid)) WHERE a.application_name='${owner}'
+        AND b.application_name='${queued}' AND b.wait_event_type='Lock' AND b.wait_event='advisory';`) === '1',
+      'second transaction did not wait on the employee lock');
+      a.child.stdin.end(`${resume} COMMIT;\n`);
+      assert.deepEqual(await Promise.all([a.done, b.done]), [0, 0], 'both writers commit');
+      assert.ok(a.output().split('\n').includes(firstResult), 'first business operation completed');
+      assert.ok(b.output().split('\n').includes(secondResult), 'second business operation completed');
+    } finally {
+      a.child.stdin.end();
+      b.child.stdin.end();
+      await Promise.all([a.done, b.done]);
+    }
+  }
+
+  const payee = randomUUID(), day = '2026-12-31', start = '2026-12-01', end = '2027-01-01';
+  const officeVersion = sql(`SELECT max(version) FROM private.attendance_office_settings WHERE organization_id='${org}';`);
+  const work = (staff, date) => `SELECT public.record_attendance_event('${org}','${staff}','${date}',gen_random_uuid(),
+    public.read_attendance_work('${org}','${date}',date '${date}'+1,false,'${staff}')#>>'{staff,0,days,0,pin}',
+    false,'{"verb":"submit","kind":"work","start":32400,"end":36000,"reason":"Training"}')->>'status';`;
+  const policy = rate => `'{"source":"internal","closingDay":0,"shortMonth":"last","unit":"hour","baseYen":"${rate}",
+    "visitYen":null,"internalYen":null,"supplementYen":null,"premiumBasisYen":null,
+    "premiumBps":[2500,5000,3500,2500],"leave":"hold","leaveYen":null,"partial":"actual","rounding":"none","items":[]}'`;
+  const setup = sql(`BEGIN;
+    INSERT INTO public.staffs(id,organization_id,name) VALUES('${payee}','${org}','Synthetic');
+    ${web}
+    SELECT public.set_attendance_office('${org}',${officeVersion},true,false,true);
+    SELECT public.set_attendance_staff('${org}','${payee}',0,0,'${day}',null,null,false,false,false,false);
+    SELECT public.set_attendance_work_settings('${org}',gen_random_uuid(),
+      public.read_attendance_work_settings('${org}')->>'pin','{"kind":"rule","regime":"ordinary",
+      "effectiveFrom":"2026-01-01","weekStart":0,"weeklyHours":40,"premiumStart":1,"holiday":0}')->>'status';
+    ${work(payee, day)}
+    SELECT public.close_attendance_period('${org}','${payee}','${day}','${end}',
+      public.read_attendance_work('${org}','${day}','${end}',false,'${payee}')#>>'{staff,0,period,pin}',
+      gen_random_uuid())->>'status';
+    SELECT public.save_payroll_terms('${org}','${payee}',null,null,'${day}',null,${policy(1600)},
+      null,gen_random_uuid())->>'status';
+    COMMIT;`);
+  assert.deepEqual(setup.split('\n').slice(-4), ['applied', 'applied', 'applied', 'recorded']);
+  const [contract, terms, id] = sql(`SELECT t.contract_id,t.mandate_id,j.target_id
+    FROM private.attendance_v2_statement_terms t JOIN private.attendance_v2_recalc_targets j
+    ON (j.organization_id,j.worker_id)=(t.organization_id,t.staff_id)
+    WHERE t.organization_id='${org}' AND t.staff_id='${payee}' AND j.employer_id IS NULL
+      AND j.effect='payroll' AND j.period_start='${start}' AND j.period_until='${end}';`).split('|');
+  for (const value of [contract, terms, id]) assert.match(value, /^[0-9a-f-]{36}$/);
+  const scope = `'${org}','${payee}','${contract}','${start}','${end}'`;
+  const review = () => {
+    const pin = sql(`BEGIN; ${web} SELECT public.read_payroll_target(${scope})->>'pin'; COMMIT;`).split('\n').at(-1);
+    assert.match(pin, /^[0-9a-f]{64}$/);
+    return `${web} SELECT public.apply_payroll_operation(${scope},'review','${pin}',null,gen_random_uuid())->>'status';`;
+  };
+  const calculate = `SELECT private.recalc_process('${id}');`;
+  const observed = () => sql(`SELECT count(*),count(r.event_id),count(distinct c.evidence_pin)
+    FROM private.payroll_candidates c LEFT JOIN private.attendance_v2_statement_events r
+      ON r.candidate_id=c.candidate_id AND r.stage='review' WHERE c.contract_id='${contract}';`);
+  assert.equal(observed(), '0|0|0');
+  // With the old order the worker already owned the unique candidate key
+  // here. The review would wait on the same worker it was blocking.
+  await compete(`SELECT private.payroll_lock('${org}','${payee}','${contract}');`, calculate,
+    `SELECT 1 FROM private.attendance_recalc_progress WHERE target_id='${id}' FOR UPDATE NOWAIT;
+     ${review()}`, 'recorded', 'changed');
+  assert.equal(observed(), '1|1|1', 'review first reuses a single candidate');
+
+  assert.equal(sql(`BEGIN; ${web}
+    SELECT public.save_payroll_terms('${org}','${payee}','${contract}','${terms}','${day}',null,${policy(1700)},
+      'Correct rate',gen_random_uuid())->>'status'; COMMIT;`).split('\n').at(-1), 'recorded');
+  await compete(calculate, review(), '', 'changed', 'recorded');
+  assert.equal(observed(), '2|2|2', 'worker first reuses the amended candidate once');
+  assert.equal(sql(`SELECT p.state,p.attempts,(SELECT count(*) FROM private.attendance_v2_recalc_events
+      WHERE target_id=p.target_id AND status='failed')
+    FROM private.attendance_recalc_progress p WHERE p.target_id='${id}';`), 'current|0|0');
+
+  // The same rule applies before materialising a previously unknown day.
+  // A new manual target must not obstruct a source write by the lock holder.
+  const fresh = '2026-12-30';
+  const lookup = `SELECT count(*) FROM private.attendance_v2_recalc_targets WHERE organization_id='${org}'
+    AND worker_id='${worker}' AND effect='time' AND period_start='${fresh}' AND employer_id IS NULL;`;
+  assert.equal(sql(lookup), '0');
+  await compete(`SELECT private.attendance_lock_period('${org}','${worker}');`,
+    `${web} SELECT public.rerun_attendance_calculation('${org}','${worker}','${fresh}','time',gen_random_uuid())
+      #>>'{periods,0,workedSeconds}';`, `${web} ${work(worker, fresh)}`, 'applied', '3600');
+  assert.equal(sql(lookup), '1');
+  console.log('PASS #455: employee lock before candidate and first target, both payroll review orders');
 }
