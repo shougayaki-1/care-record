@@ -87,7 +87,7 @@ export const clickMenu = async (page: Page, name: string) => {
 
 /** ヘッダーのアカウントメニューからログアウトし、ログイン画面へ戻るまで待つ */
 export const logout = async (page: Page) => {
-  await page.getByRole('button', { name: 'アカウント' }).click();
+  await page.getByRole('button', { name: 'アカウント', exact: true }).click();
   await page.getByRole('menuitem', { name: 'ログアウト' }).click();
   await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible({ timeout: 20000 });
 };
