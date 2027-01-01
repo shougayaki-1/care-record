@@ -1,0 +1,224 @@
+'use client';
+
+import { useState } from 'react';
+import { Alert, Chip, Divider, Stack, Typography } from '@/components/ui/mui';
+import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField, SwitchField } from '@/components/ui';
+import type { EventCommand, WorkDay, WorkEvent, WorkStaff } from '@/features/attendance/work/contract';
+import { clock, clockSeconds, dateShift, dayLabel, duration, monthOf, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
+import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
+import { buildRecordPath } from '@/utils/recordNavigation';
+
+type Submit = (command: EventCommand) => Promise<boolean>;
+const row = {xs:'column',sm:'row'} as const;
+const kinds = {work:'勤務補完',break:'休憩',subtract:'勤務の短縮',leave:'休暇',nonwork:'非勤務','clock-in':'出勤打刻','clock-out':'退勤打刻'};
+const states = {pending:'承認待ち',confirmed:'確認済み',remanded:'差戻し',cancelled:'取消済み'};
+const sourceStates = {pending:'承認待ち',approved:'承認済み',remanded:'差戻し',conflict:'要訂正'};
+const manualOptions = [
+  {value:'work',label:'不足している勤務を追加'},
+  {value:'break',label:'実際に取った休憩を記録'},
+  {value:'subtract',label:'勤務時間を短縮'},
+] as const;
+
+function listIntervals(rows: [number,number][]) {
+  return rows.map(([a,b]) => clock(a)+'〜'+clock(b)).join('、');
+}
+
+function Sources({day}:{day:WorkDay}) {
+  return <Stack spacing={1.5}>
+    <Typography variant="subtitle1" fontWeight="bold">原本と実績</Typography>
+    {day.plans.length>0 && <Typography variant="body2">勤務予定　{listIntervals(day.plans)}</Typography>}
+    {day.intervals.length>0 && <>
+      <Typography variant="body2">実働区間　{listIntervals(day.intervals)}</Typography>
+      <Typography variant="body2">提供 {duration(day.visitSeconds)}　内勤 {duration(day.internalSeconds)}　補完 {duration(day.supplementSeconds)}</Typography>
+    </>}
+    {day.sources.map((s,i) => {
+      const path = s.recordId ? s.clientId
+        ? buildRecordPath(s.clientId,{reportId:s.recordId})
+        : '/app/internal-work?month='+monthOf(day.workDate)+'#internal-'+s.recordId : null;
+      return <Stack key={s.revision+i} direction={row} spacing={1} sx={{alignItems:{sm:'center'}}}>
+        <Stack flex={1}>
+          <Typography variant="body2">{s.kind==='visit'?'提供記録':'内勤'}　{clock(s.start)}〜{clock(s.end)}　{sourceStates[s.state]}</Typography>
+          <Typography variant="caption" color="text.secondary">根拠版 {s.revision}
+            {s.continued && <>　{s.origin}から継続</>}{s.continues && '　翌日へ継続'}
+            {s.breaks>0 && <>　休憩 {duration(s.breaks)}</>}
+          </Typography>
+        </Stack>
+        {path && <AppButton href={path} variant="text">原本を開く</AppButton>}
+      </Stack>;
+    })}
+    {!day.sources.length && <Typography variant="body2" color="text.secondary">提供・内勤の記録はありません。</Typography>}
+  </Stack>;
+}
+
+function SecondsFields({start,end,onStart,onEnd}:{start:string;end:string;onStart:(v:string)=>void;onEnd:(v:string)=>void}) {
+  return <>
+    <Stack direction={row} spacing={1.5}>
+      <DateTimeField kind="time" required label="開始時刻" value={start} slotProps={{htmlInput:{step:1}}}
+        onChange={e=>onStart(e.target.value)}/>
+      <DateTimeField kind="time" required label="終了時刻" disabled={end==='24:00'} value={end==='24:00'?'00:00':end}
+        slotProps={{htmlInput:{step:1}}} onChange={e=>onEnd(e.target.value)}/>
+    </Stack>
+    <SwitchField label="終了は翌日の0時（24時）" checked={end==='24:00'} onChange={e=>onEnd(e.target.checked?'24:00':'')}/>
+  </>;
+}
+
+function LeaveForm({day,save,disabled,previous}:{day:WorkDay;save:Submit;disabled:boolean;previous?:WorkEvent}) {
+  const [lotId,setLot] = useState(previous?.leaveId ?? '');
+  const [unit,setUnit] = useState<string>(previous?.unit ?? '');
+  const [start,setStart] = useState(previous ? clock(previous.start) : '');
+  const [end,setEnd] = useState(previous ? clock(previous.end) : '');
+  const [reason,setReason] = useState('');
+  const lot = day.lots.find(l=>l.id===lotId);
+  const lo = clockSeconds(start);
+  const hi = clockSeconds(end);
+  const valid = lot && unit && (unit!=='hour' || (lo<hi && (hi-lo)%3600===0)) && (!previous || reason.trim());
+  return <Stack spacing={1.5}>
+    <Typography variant="subtitle1" fontWeight="bold">休暇</Typography>
+    {day.lots.map(l=><Stack key={l.id}>
+      <Typography variant="body2">{l.label}（{l.paid?'有給':'無給'}）　残り{duration(l.remaining*60)}　{dateShift(l.expires,-1)}まで</Typography>
+      {l.hourly!==null && <Typography variant="body2">うち時間休 {duration(l.hourly*60)}</Typography>}
+      {l.required!==null && <Typography variant="body2">{l.due}までの必要取得残 {l.required/2}日</Typography>}
+    </Stack>)}
+    {!day.lots.length ? <Typography variant="body2">この日に使える休暇がありません。付与期間・残数を担当者に確認してください。</Typography> : <>
+      <SelectField label="使用する休暇" value={lotId} options={day.lots.map(l=>({value:l.id,label:l.label}))}
+        onChange={v=>{setLot(v);setUnit('');}}/>
+      {lot && <SelectField label="取得単位" value={unit} onChange={setUnit}
+        options={[{value:'day',label:'1日',disabled:!lot.full_day},
+          {value:'am',label:'午前',disabled:!lot.half_boundary},{value:'pm',label:'午後',disabled:!lot.half_boundary},
+          {value:'hour',label:'時間単位',disabled:!lot.hourly}]}/>}
+      {unit==='hour' && <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>}
+      {previous && <AppTextField label="再申請理由" required value={reason} onChange={e=>setReason(e.target.value)}/>}
+      <AppButton variant="outlined" disabled={disabled || !valid}
+        onClick={()=>void save({verb:previous?'resubmit':'submit',eventId:previous?.id,kind:'leave',leaveId:lotId,
+          unit:unit==='hour'||unit==='am'||unit==='pm'?unit:'day', ...(unit==='hour'?{start:lo,end:hi}:{}),reason})}>
+        {previous?'休暇を再申請':'休暇を申請'}
+      </AppButton>
+    </>}
+  </Stack>;
+}
+
+function ManualForm({day,save,disabled,employee,approval,previous}:{
+  day:WorkDay;save:Submit;disabled:boolean;employee:boolean;approval:boolean;previous?:WorkEvent;
+}) {
+  const [kind,setKind] = useState<string>(previous?.kind ?? 'work');
+  const [start,setStart] = useState(previous ? clock(previous.start) : '');
+  const [end,setEnd] = useState(previous ? clock(previous.end) : '');
+  const [reason,setReason] = useState('');
+  const lo = clockSeconds(start);
+  const hi = clockSeconds(end);
+  const submitting = employee && (approval || kind!=='work');
+  const punches = day.history.filter(e => e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out'));
+  const submit = () => save({
+    verb:previous?'resubmit':'submit',eventId:previous?.id,kind:kind==='break'||kind==='subtract'?kind:'work',
+    start:lo,end:hi,reason,
+  });
+  return <Stack spacing={1.5}>
+    <Typography variant="subtitle1" fontWeight="bold">{previous?'申請の訂正':'勤務の補完・訂正'}</Typography>
+    {!previous && <SelectField label="補完・訂正内容" value={kind} options={manualOptions} onChange={setKind}/>}
+    <Typography variant="body2" color="text.secondary">{kind==='work'
+      ? '原本にない実働だけを追加します。打刻の間や訪問の空き時間は自動で計上されません。'
+      : '対象の実働時間から指定した区間を除きます。提供記録と内勤の原本は変更されません。'}</Typography>
+    {punches.length>0 && <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+      {punches.map(p=><AppButton key={p.id} variant="text" onClick={()=>{
+        if (p.kind==='clock-in') setStart(clock(p.start)); else setEnd(clock(p.start));
+      }}>{clock(p.start)}の{kinds[p.kind]}を使う</AppButton>)}
+    </Stack>}
+    <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>
+    {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
+    <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
+    <AppButton disabled={disabled || !reason.trim() || !(lo<hi)} onClick={()=>void submit()}>
+      {previous ? '訂正して再申請' : submitting?'勤務を申請':kind==='work'?'勤務を追加':'訂正を反映'}
+    </AppButton>
+  </Stack>;
+}
+
+function EventCard({day,item,employee,approval,save,disabled}:{
+  day:WorkDay;item:WorkEvent;employee:boolean;approval:boolean;save:Submit;disabled:boolean;
+}) {
+  const [action,setAction] = useState<'remand'|'cancel'|'resubmit'|null>(null);
+  const [reason,setReason] = useState('');
+  const pending = item.active && item.state==='pending';
+  const resubmit = item.active && item.state==='remanded' && (item.mine || !employee);
+  const cancel = item.active && item.state!=='cancelled' && (!employee || item.mine && item.state!=='confirmed');
+  return <Stack spacing={1} sx={{overflowWrap:'anywhere'}}>
+    <Typography variant="body2" fontWeight="bold">{kinds[item.kind]}　{states[item.state]}{!item.active && '（旧版）'}</Typography>
+    {item.start!==null && <Typography variant="body2">
+      {clock(item.start)}{item.end!==null && <>〜{clock(item.end)}</>}
+      {item.kind==='work' && <>　対象区間 {duration(item.seconds)}</>}
+      {item.minutes!==null && <>　休暇 {duration(item.minutes*60)}</>}
+    </Typography>}
+    <Typography variant="body2">{item.reason}</Typography>
+    <Typography variant="caption" color="text.secondary">{timestamp(item.at)}　{item.actor}</Typography>
+    {!action && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      {pending && !employee && <>
+        <AppButton disabled={disabled} onClick={()=>void save({verb:'approve',eventId:item.id})}>申請を承認</AppButton>
+        <AppButton disabled={disabled} intent="warning" variant="outlined" onClick={()=>setAction('remand')}>差戻し</AppButton>
+      </>}
+      {resubmit && <AppButton disabled={disabled} onClick={()=>setAction('resubmit')}>申請を直す</AppButton>}
+      {cancel && <AppButton disabled={disabled} variant="text" intent="danger" onClick={()=>setAction('cancel')}>{kinds[item.kind]}を取り消す</AppButton>}
+    </Stack>}
+    {action==='resubmit' && (item.kind==='leave' ? <LeaveForm day={day} previous={item} save={save} disabled={disabled}/> :
+      <ManualForm day={day} previous={item} save={save} disabled={disabled} employee={employee} approval={approval}/>)}
+    {(action==='remand'||action==='cancel') && <>
+      <AppTextField required label={action==='remand'?'差戻しの理由':'取消理由'} value={reason} onChange={e=>setReason(e.target.value)}/>
+      <AppButton intent="warning" disabled={disabled || !reason.trim()} onClick={()=>void save({verb:action,eventId:item.id,reason})}>
+        {action==='remand'?'差し戻す':'取消を確定'}
+      </AppButton>
+    </>}
+    {action && <AppButton variant="text" onClick={()=>setAction(null)}>戻る</AppButton>}
+  </Stack>;
+}
+
+export function DayDetails({day,staff,employee,approval,enabled,today,operations}:{
+  day:WorkDay;staff:WorkStaff;employee:boolean;approval:boolean;enabled:boolean;today:string;operations:WorkOperations;
+}) {
+  const [note,setNote] = useState('');
+  const save: Submit = command => day.pin ? operations.run([{
+    label:staff.name+'　'+day.workDate,
+    mutation:{operation:'event', staff:staff.id,employee,date:day.workDate,pin:day.pin,request:crypto.randomUUID(),command},
+  }]) : Promise.resolve(false);
+  const disabled = !enabled || operations.disabled;
+  const complete = day.status==='ready';
+  const canConfirm = staff.manage && day.workDate<today && (day.reason==='unconfirmed'||day.reason==='planned');
+  const clockOut = staff.punch==='clock-in';
+  const explicitBreak = day.history.filter(e=>e.active && e.state==='confirmed' && e.kind==='break')
+    .reduce((sum,e)=>sum+e.seconds,0) + day.sources.reduce((sum,s)=>sum+s.breaks,0);
+  const restCheck = (day.workedSeconds??0)>8*3600 ? 3600 : (day.workedSeconds??0)>6*3600 ? 2700 : 0;
+  return <SectionCard>
+    <Stack spacing={2} divider={<Divider/>}>
+      <Stack spacing={1}>
+        <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={1}>
+          <Typography component="h2" variant="h6">{shortDate(day.workDate)}の勤務</Typography>
+          <Chip label={dayLabel(day)} color={complete?'success':'default'} size="small"/>
+          {day.holiday && <Chip label="法定休日" size="small"/>}
+        </Stack>
+        {day.workedSeconds!==null && <Typography variant="h5" component="p" data-testid="day-worked">
+          {complete?'実働':'反映済み'}　{duration(day.workedSeconds)}
+        </Typography>}
+        {!complete && <Alert severity="info">{workReason(day.reason)}</Alert>}
+        {restCheck>explicitBreak && <Alert severity="warning">休憩の記録を確認してください。未記録の休憩は自動で差し引いていません。</Alert>}
+        {employee && day.workDate===today && enabled && day.pin &&
+          <AppButton disabled={disabled} onClick={()=>void save({verb:'submit',kind:clockOut?'clock-out':'clock-in'})}>
+            {clockOut?'退勤を打刻':'出勤を打刻'}
+          </AppButton>}
+      </Stack>
+      {day.pin && <Sources day={day}/>}
+      {day.history.length>0 && <Stack spacing={1.5}>
+        <Typography variant="subtitle1" fontWeight="bold">申請・打刻・訂正履歴</Typography>
+        {day.history.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled}/>)}
+      </Stack>}
+      {enabled && canConfirm && <Stack spacing={1}>
+        <AppTextField label="非勤務の理由（打刻がある場合は必須）" value={note} onChange={e=>setNote(e.target.value)}/>
+        <AppButton variant="outlined" disabled={disabled} onClick={()=>void save({verb:'submit',kind:'nonwork',reason:note})}>
+          この日を非勤務にする
+        </AppButton>
+      </Stack>}
+      {enabled && day.pin && day.workDate<=today && !day.nonwork &&
+        <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled}/>}
+      {day.pin && <LeaveForm day={day} save={save} disabled={disabled}/>}
+      {staff.manage && <AppButton variant="text" href={'/app/attendance-v2/recalculation?staff='+staff.id+'&day='+day.workDate}>
+        この日の再計算状況
+      </AppButton>}
+    </Stack>
+  </SectionCard>;
+}

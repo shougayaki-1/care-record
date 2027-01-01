@@ -3,6 +3,7 @@ import type { ActionResult } from '@/types/actionResult';
 
 import { requireActionResult, withActionResult, sanitizeDbError, ExpectedActionError } from '@/utils/errors';
 import { assertOrgRole, assertOrgPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
+import { internalRows, type InternalReview } from '@/features/attendance/work/contract';
 import { asJsonRecord } from '@/types/json';
 import type { InternalWorkAction } from '@/utils/permissions';
 import { normalizePermissions } from '@/utils/permissions';
@@ -16,6 +17,7 @@ export type InternalWorkRecord = {
   organization_id: string;
   staff_id: string;
   recorded_by?: string;
+  review?: InternalReview;
   title: string;
   work_type: string;
   start_at: string;
@@ -251,6 +253,24 @@ export async function getInternalWorkPageData(
       })(),
     ]);
 
+    if (records.length) {
+      // Keep the existing source-view authorization separate from approval.
+      // Derive a half-open JST range from this reader's inclusive timestamps.
+      const jstDay = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
+      const sessionClient = await createSessionClient();
+      const {data, error} = await sessionClient.rpc('read_attendance_internal', {
+        p_org: organizationId, p_start: jstDay(Date.parse(startAt)), p_end: jstDay(Date.parse(endAt) + 86_400_000),
+        ...(staffId ? {p_staff: staffId} : {}),
+      });
+      if (error) throw sanitizeDbError(error, 'internalWork.review');
+      const reviews = new Map(internalRows.parse(data).map(row => [row.id, row]));
+      for (const record of records) {
+        const review = reviews.get(record.id);
+        if (review && review.status === record.status && review.staffId === record.staff_id
+          && Date.parse(review.startAt) === Date.parse(record.start_at) && Date.parse(review.endAt) === Date.parse(record.end_at)
+          && review.hours === Number(record.work_hours)) record.review = review;
+      }
+    }
     return { records, staffOptions };
   });
 }
