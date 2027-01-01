@@ -2,11 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { z } from 'zod';
 import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
 import { Stack } from '@/components/ui/mui';
 import { useAttendancePermission } from '@/features/attendance/AttendanceNavigation';
-import { destinations } from '@/features/attendance/navigation';
+import { destinations, listLocation } from '@/features/attendance/navigation';
 import { OwnClosureHistory } from '@/features/attendance/OwnClosureHistory';
 import { WorkCalendar } from '@/features/attendance/work/WorkCalendar';
 import { WorkExplorer } from '../work/WorkExplorer';
@@ -15,17 +14,12 @@ import { MyStatements } from './statements/MyStatements';
 // Only hand off the visible dates and view. The statement filter is a
 // closing month. It must never replace the selected work period on return.
 function personalLinks(params: Pick<URLSearchParams, 'get'>) {
-  const work = new URLSearchParams();
-  for (const key of ['start', 'end', 'day']) {
-    const date = z.iso.date().safeParse(params.get(key));
-    if (date.success) work.set(key, date.data);
-  }
-  if (params.get('view') === 'list') work.set('view', 'list');
-  const statements = new URLSearchParams(work);
-  const date = work.get('day') ?? work.get('start');
+  const work = listLocation(destinations.personal, params) ?? destinations.personal;
+  const statements = new URLSearchParams(work.split('?')[1]);
+  const date = statements.get('day') ?? statements.get('start');
   if (date) statements.set('month', date.slice(0, 7));
   return {
-    work: destinations.personal + (work.size ? '?' + work : ''),
+    work,
     statements: destinations.statements + (statements.size ? '?' + statements : ''),
   };
 }
