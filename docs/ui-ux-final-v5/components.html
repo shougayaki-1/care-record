@@ -1,0 +1,250 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>共通部品と操作状態｜CareRecord</title><style>/* CareRecord UX5 / synthetic, portable, light. Final theme over the V4 workflows.
+   No display/visibility changes to application content or authorization states. */
+:root{
+ --cr-brand:#2255CC; --cr-action:var(--cr-brand); --cr-action-hover:#1B44A3;
+ --cr-text:#202124; --cr-muted:#5F6368; --cr-canvas:#F6F7F9; --cr-surface:#FFFFFF;
+ --cr-subtle:var(--cr-canvas); --cr-line:#DADCE0; --cr-control-line:#80868B;
+ --cr-hover:var(--cr-canvas); --cr-selected:#E8EEFC; --cr-on-selected:var(--cr-action-hover);
+ --cr-success:var(--cr-text); --cr-success-bg:transparent; --cr-warn:#805500; --cr-warn-bg:var(--cr-surface);
+ --cr-danger:#B3261E; --cr-danger-bg:var(--cr-surface); --cr-focus:var(--cr-action);
+ --cr-gap-1:.25rem; --cr-gap-2:.5rem; --cr-gap-3:.75rem; --cr-gap-4:1rem; --cr-gap-6:1.5rem; --cr-gap-8:2rem;
+ --cr-label:.875rem; --cr-body:1rem; --cr-section:1.125rem; --cr-title:1.625rem;
+ --cr-shape-small:4px; --cr-shape-control:4px; --cr-shape-input:6px; --cr-shape-pane:8px; --cr-shape-dialog:12px;
+ --cr-target:44px; --cr-row:3.25rem; --cr-rule:1px solid var(--cr-line); --cr-focus-rule:3px solid var(--cr-focus);
+ --cr-float:0 2px 8px rgb(32 33 36 / .13);
+ /* V3 aliases: adapt existing components instead of shadow implementations. */
+ --ink:var(--cr-text); --text:var(--cr-text); --muted:var(--cr-muted); --line:var(--cr-line); --line2:var(--cr-control-line);
+ --blue:var(--cr-action); --blueDark:var(--cr-action); --tint:var(--cr-selected); --sub:var(--cr-subtle); --bg:var(--cr-surface);
+ --ok:var(--cr-success); --warn:var(--cr-warn); --danger:var(--cr-danger); --rad:var(--cr-shape-control); --shadow:var(--cr-float);
+ color:var(--cr-text);background:var(--cr-canvas);color-scheme:light;
+ font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",Meiryo,Roboto,Arial,sans-serif;
+}
+body,#stage,.sx-layout,.sx-drawer,.sx-top{background:var(--cr-canvas);color:var(--cr-text)}
+.sx-top{border-color:var(--cr-line)}
+.sx-brand{color:var(--cr-text);letter-spacing:-.03em;font-weight:600}
+.sx-org,.sx-trail,.sx-person{color:var(--cr-muted)}
+#review{color:var(--cr-muted);background:var(--cr-subtle);border-block-end:var(--cr-rule)}
+.sx-drawer{border-right-color:transparent}
+.sx-navlink{border-radius:var(--cr-shape-control);font-weight:500;color:var(--cr-text)}
+.sx-navlink:hover,.sx-navlink:focus-visible{background:var(--cr-hover)}
+.sx-navlink .sx-svg,.sx-group-title,.sx-group-head{color:var(--cr-muted)}
+.sx-navlink[aria-current=page]{background:var(--cr-selected);color:var(--cr-on-selected);box-shadow:inset 3px 0 var(--cr-action);font-weight:600}
+.sx-navlink[aria-current=page] .sx-svg{color:var(--cr-on-selected)}
+.sx-main,.cr4-sheet,.sx-pop,.sx-pop button,.panel,.wk-section,.wk-detail,.wk-slip,.cr-detail,.cr-roster{background-color:var(--cr-surface);color:var(--cr-text)}
+.sx-main{border-inline-start:var(--cr-rule)}
+.sx-pop,.cr4-dialog{border-radius:var(--cr-shape-dialog);box-shadow:var(--cr-float)}
+.sx-toast{background:var(--cr-text);border-radius:var(--cr-shape-control)}
+.pagehead h1,.wk-root h1,.cr-screen-title h1,.cr4-title{font-size:var(--cr-title);line-height:1.35;letter-spacing:-.025em;font-weight:600;color:var(--cr-text)}
+.pagehead,.wk-heading,.wk-section-title,.cr-detail-top,.cr-list-head,.cr-cardhead,.st-fields,.lc-list{color:var(--cr-text)}
+h2,.wk-root h2,.cr-list-head h2,.st-card h2{font-size:var(--cr-section);line-height:1.45;color:var(--cr-text)}
+h3,.wk-root h3,.cr-cardhead h3,.lc-card h3,.lc-form h3{color:var(--cr-text);font-weight:500;line-height:1.5}
+.wk-kicker,.wk-root .wk-label,.wk-stats dt,.wk-summary dt,.wk-filter label,.wk-form label,.cr-facts dt,.cr-eyebrow,.cr-note,.lc-note,.st-note,.muted,.wk-note,.wk-empty,.empty,.cr-none,.wk-origin-state,.cr-persontext small,.wk-slip-dl dt{color:var(--cr-muted)}
+/* One surface per context. Staff profile subsections are separated by rules, not independent tiles. */
+.cr-roster,.cr-detail,.wk-section,.wk-detail,.wk-slip,.cr4-sheet{border:var(--cr-rule);border-radius:var(--cr-shape-pane);box-shadow:none}
+.wk-detail .wk-detail,.cr-detailbody,.wk-detail .wk-section-title,.wk-section-title{background:var(--cr-surface)}
+.cr-detailbody{gap:0}
+.cr-detailbody .cr-card,.cr-detailbody .lc-card{border:0;border-block-end:var(--cr-rule);border-radius:0;background:var(--cr-surface);margin-block:0;padding-inline:0}
+.cr-detailbody :is(.cr-card,.lc-card):last-child{border-block-end:0}
+.cr-card h3,.cr-ident h2,.cr-person,.cr-field,.wk-root,.cr-staff{color:var(--cr-text)}
+.sx-avatar,.cr-initial{background:var(--cr-hover);color:var(--cr-muted)}
+.sx-avatar{color:var(--cr-on-selected)}
+.cr-person:hover,.wk-root button.wk-link:hover,.wk-root button.wk-quiet:hover,.wk-root .wk-tab:hover{background:var(--cr-hover)}
+.cr-person.is-selected,.wk-table tr:has([aria-pressed=true]) td{background:var(--cr-selected);color:var(--cr-on-selected)}
+.cr-person.is-selected{border-inline-start-color:var(--cr-action)}
+/* Buttons/links are not status. Filled only for the main commit action; destructive confirmations are explicit. */
+.btn,.primary,.secondary,.danger,.cr4-btn{font-size:var(--cr-label);font-weight:500;line-height:1.45;text-wrap:pretty;white-space:normal;
+ min-height:var(--cr-target);padding:.45rem .85rem;border-radius:var(--cr-shape-control);border:1px solid var(--cr-control-line);
+ color:var(--cr-text);background:var(--cr-surface);box-shadow:none}
+.btn:hover:not(:disabled),.secondary:hover:not(:disabled),.cr4-btn:hover:not(:disabled){background:var(--cr-hover)}
+.primary,.btn.primary,.cr4-btn[data-intent=main]{background:var(--cr-action);color:white;border-color:var(--cr-action)}
+.primary:hover:not(:disabled),.btn.primary:hover:not(:disabled),.cr4-btn[data-intent=main]:hover:not(:disabled){background:var(--cr-action-hover);color:white}
+.danger,.btn.danger,.cr4-btn[data-intent=destructive]{color:var(--cr-danger);border-color:var(--cr-danger);background:var(--cr-surface)}
+.danger:hover:not(:disabled),.btn.danger:hover:not(:disabled){color:var(--cr-danger);background:var(--cr-danger-bg)}
+.wk-root button.wk-link,.cr-back,.st-history summary,.cr4-link{color:var(--cr-action)}
+button.cr4-link,.cr4-btn[data-intent=text]{border-color:transparent;color:var(--cr-action);background:transparent}
+.sx-iconbtn{min-height:var(--cr-target);min-width:var(--cr-target);border-radius:var(--cr-shape-control)}
+:where(button,a[href],input,select,textarea,summary,[tabindex]):focus-visible,.cr-staff :is(button,select,[tabindex]):focus-visible{outline:var(--cr-focus-rule);outline-offset:2px}
+.cr-search:focus-within{outline:var(--cr-focus-rule);outline-offset:2px}
+.cr-staff .cr-search input:focus-visible{outline:0}
+:where(input,select,textarea)[aria-invalid=true],.cr-field [aria-invalid=true]{border-color:var(--cr-danger)}
+/* Mixed density: 44px for independent hits; large, high-density desktop tables may opt into 36px tools. */
+:where(#stage) select,:where(#stage) input:not([type=checkbox]):not([type=radio]),:where(#stage) textarea,
+.cr-field input,.cr-field select,.lc-label input,.lc-label select,.wk-root select,.wk-root textarea,.wk-root input:not([type=checkbox]),.cr-filter select{
+ border:1px solid var(--cr-control-line);background-color:var(--cr-surface);color:var(--cr-text);border-radius:var(--cr-shape-control);line-height:1.5}
+.cr-search{border-color:var(--cr-control-line);border-radius:var(--cr-shape-control);background:var(--cr-surface)}
+.cr-search input,.cr-search input:not([type=checkbox]):not([type=radio]){border:0;background:transparent;border-radius:0}
+input[type=checkbox],input[type=radio],.wk-root input[type=checkbox]{accent-color:var(--cr-action)}
+.cr-count,.cr-data-list small,.cr-history small,.data-table th,.wk-table th,.wk-weekdays,.wk-money small,.wk-money span,.wk-finrow p{color:var(--cr-muted)}
+.tabs,.st-tabs,.wk-tabs,.cr-tabs{border-color:var(--cr-line)}
+.tab,.st-tabs button,.wk-root .wk-tab,.cr-tab{color:var(--cr-muted);border-radius:0;font-weight:550}
+.tab[aria-current=page],.tab[aria-selected=true],.tab.active,.st-tabs [aria-current=page],.wk-root .wk-tab[aria-pressed=true],.cr-tab[aria-current]{
+ color:var(--cr-action);border-block-end:3px solid var(--cr-action);background:var(--cr-surface);font-weight:600}
+.wk-view{border-color:var(--cr-control-line);border-radius:var(--cr-shape-control)}
+.wk-view .btn{border-radius:0;color:var(--cr-muted)}
+.wk-view .btn[aria-pressed=true]{background:var(--cr-selected);color:var(--cr-on-selected);box-shadow:inset 0 -2px var(--cr-action);font-weight:600}
+.wk-stats,.wk-origin,.wk-finrow,.wk-table td,.data-table td,.sx-rule,.cr-history li,.cr-list-head,.cr-data-list>div{border-color:var(--cr-line)}
+.wk-stats dd,.wk-money strong,.cr-amount,.cr4-metric,.cr4-number{font-variant-numeric:tabular-nums}
+.wk-table th,.data-table th,.wk-weekdays,.cr4-head{border-color:var(--cr-line);background:var(--cr-subtle);font-weight:500}
+.badge,.cr-pill,.st-label,.wk-badge,.cr4-status,
+.wk-badge.ok,.wk-badge.wait,.cr4-status[data-tone=done],.cr4-status[data-tone=attention],
+.wk-table .wk-badge{border:0;border-radius:0;color:var(--cr-text);background:transparent;
+ box-shadow:none;padding:0;font-size:.875rem;line-height:1.5;font-weight:400}
+.cr4-status[data-tone=error]{color:var(--cr-danger)}
+.cr4-status[data-tone=critical]{color:var(--cr-warn)}
+.st-unsaved{color:var(--cr-warn)}
+.cr-err:not(:empty),.lc-error{color:var(--cr-danger);border-color:var(--cr-danger)}
+.wk-form,.wk-next,.st-confirm,.wk-money,.wk-note{background:var(--cr-subtle);color:var(--cr-text);border-color:var(--cr-control-line)}
+.wk-confirm{background:var(--cr-warn-bg);border-color:var(--cr-warn)}
+.wk-daycue{border:var(--cr-rule);background:var(--cr-subtle);color:var(--cr-muted);border-radius:var(--cr-shape-control)}
+.wk-weekdays,.wk-days,.wk-date{border-color:var(--cr-line)}
+.wk-days{background:var(--cr-subtle)}
+.wk-date{color:var(--cr-text);background:var(--cr-surface)}
+.wk-date:hover:not(:disabled){background:var(--cr-hover)}
+.wk-date[aria-pressed=true],.wk-date[aria-pressed=true]:hover{background:var(--cr-selected);box-shadow:inset 0 0 0 2px var(--cr-action)!important}
+.wk-date[aria-current=date] time{background:var(--cr-action);color:white}
+.wk-date:focus-visible,.wk-view button:focus-visible{outline:var(--cr-focus-rule);outline-offset:-3px}
+.wk-mark,.wk-mark.plan,.wk-mark.actual,.wk-mark.waiting,.wk-mark.leave,.wk-cal-legend b{
+ color:var(--cr-text);background:transparent;border:0;border-radius:0;padding:0;font-weight:400}
+.wk-mark.plan,.wk-cal-legend .wk-l-plan{color:var(--cr-muted)}
+.wk-mark.actual,.wk-cal-legend .wk-l-actual{font-weight:500}
+.wk-cal-tags{gap:.08rem .35rem}
+.wk-cal-legend{color:var(--cr-muted)}
+@media(pointer:coarse){
+ .cr-cardhead .btn,.cr-acts .btn,.cr-back,.lc-actions button,.lc-menu summary,.wk-root button.wk-quiet,.wk-root button.wk-link,.wk-view .btn,.cr-filter select{min-height:var(--cr-target)}
+}
+@media(forced-colors:active){
+ .sx-navlink[aria-current=page],.wk-date[aria-pressed=true],.cr-person.is-selected,.wk-view .btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}
+ .wk-mark,.wk-badge,.cr4-status,.badge{color:CanvasText}
+ :focus-visible{outline:3px solid Highlight;outline-offset:2px}
+}
+.wk-date time{font-size:.9375rem}
+.wk-mark{font-size:.75rem;line-height:1.3}
+.wk-cal-legend{font-size:.8125rem}
+/* Japanese font weights: avoid turning navigational and numerical support text into headings. */
+.sx-navlink,.sx-group-head,.sx-group-title,.wk-kicker,.st-find label,.lg-field,.wk-root .wk-filter label,.wk-root .wk-label,.sx-person b,.sx-org,.wk-stats dt,.wk-root .wk-form label{font-weight:400}
+.sx-navlink[aria-current=page],.wk-root .wk-tab[aria-pressed=true],.tab[aria-selected=true],.tab[aria-current=page],.st-tabs [aria-current=page],.cr-tab[aria-current],.lg-switch [aria-pressed=true]{font-weight:600}
+.btn,.secondary,.danger,.cr4-btn,.wk-root button.wk-current,.wk-root button.wk-quiet,.wk-root button.wk-link,.cr-back,.cr-acts .btn,.cr-cardhead .btn,.st-history summary,.lg-switch button,.tabs .tab,.st-tabs button,.cr-tab,.wk-root .wk-tab{font-weight:400}
+.btn.primary,.primary,.cr4-btn[data-intent=main],.wk-view .btn[aria-pressed=true],.lg-switch button[aria-pressed=true],.tabs .tab:is([aria-current=page],[aria-selected=true],.active),.cr-tab[aria-current],.st-tabs [aria-current=page],.wk-root .wk-tab[aria-pressed=true]{font-weight:600}
+.cr-persontext strong,.wk-mark,.wk-date time,.wk-weekdays,.wk-table th,.data-table th,.lg-table th,.cr-ident h2,.wk-badge,.badge,.cr-pill,.st-label,.wk-origin-state{font-weight:500}
+.wk-date[aria-pressed=true] time,.wk-date[aria-current=date] time{font-weight:500}
+.wk-root h1,.pagehead h1,.cr-screen-title h1,.cr4-title,.lg-title h1,.wk-root h2,.wk-root h3,.st-card h2,.cr-list-head h2,.cr-ident h2,.cr-cardhead h3,.wk-stats dd,.wk-money strong,.lg-metrics dd,.sx-brand{font-weight:600}
+/* V5: one continuous work surface; a divider marks an adjacent pane,
+   never a new bounding box for a row or an ordinary piece of metadata. */
+@container app (min-width:64rem){
+ .sx-layout>.sx-main{margin:0 8px 8px 0;border:0;border-inline-start:var(--cr-rule);border-radius:0}
+}
+#stage .sx-top{background:var(--cr-surface);border-color:var(--cr-line)}
+.sx-brand{font-weight:600;letter-spacing:-.02em}
+.sx-iconbtn,.sx-navlink,button:where(:not(.wk-date,.tab,.wk-tab,.cr-tab,.cr-person,.sx-navlink,.sx-iconbtn)){
+ border-radius:var(--cr-shape-control)}
+/* Segmented views / navigation tabs need their original form and active underline. */
+.st-tabs button,.lg-switch button,.wk-view .btn:not(.wk-date){border-radius:0}
+.sx-navlink[aria-current=page]{font-weight:500}
+.sx-navlink:not([aria-current=page]):hover {background:var(--cr-surface)}
+.sx-navlink:is(:focus-visible,[aria-current=page]):focus-visible{outline:var(--cr-focus-rule);outline-offset:-3px}
+.cr-person.is-selected{border-radius:var(--cr-shape-small)}
+.cr-person,.cr-person.is-selected{border-bottom-color:var(--cr-line)}
+.wk-view .btn+.btn{border-inline-start-color:var(--cr-control-line)}
+.sx-avatar,.cr-initial{background:var(--cr-subtle);color:var(--cr-muted);font-weight:500}
+.sx-avatar{border:1px solid var(--cr-line)}
+.sx-org svg,.cr-chevron,.wk-root button.wk-quiet,.wk-root .wk-kicker,.st-kicker{color:var(--cr-muted)}
+#stage .sx-main{background:var(--cr-surface)}
+#content :is(.wk-section,.wk-detail,.wk-slip,.cr-roster,.cr-detail,.ux4-legacy-detail,.st-card,.panel){
+ border:0;border-radius:0;box-shadow:none;background:var(--cr-surface)}
+#content :is(.wk-section,.wk-detail,.wk-slip,.cr-roster,.cr-detail,.ux4-legacy-detail){border-block-start:var(--cr-rule)}
+#content :is(.st-card,.cr-detailbody>.cr-card,.cr-detailbody>.lc-card){border:0;border-block-end:var(--cr-rule);border-radius:0;box-shadow:none}
+#content :is(.wk-month-layout>.wk-section,.wk-split>.wk-section,.wk-detail .wk-detail,.cr-roster){border-block-start:0}
+#content .wk-detail .wk-detail,.cr-detailbody{background:var(--cr-surface)}
+@container workarea (min-width:52rem){
+ #content :is(.wk-month-layout.own>.wk-detail,.ux4-legacy-grid>.ux4-legacy-detail,.cr-layout:not(.direct)>.cr-detail){
+  border:0;border-inline-start:var(--cr-rule)}
+}
+@container workarea (min-width:44rem){#content .wk-split.wk-has-detail>.wk-detail{border:0;border-inline-start:var(--cr-rule)}}
+@container workarea (min-width:93rem){#content .wk-month-layout.manager>.wk-detail{border:0;border-inline-start:var(--cr-rule)}}
+#content .wk-daycue{border:0;border-block-start:var(--cr-rule);border-radius:0;background:var(--cr-surface);padding-inline-start:.9rem}
+#content .wk-note,.wk-money,.wk-form,.wk-next,.wk-confirm,.st-confirm{
+ background:transparent;border:0;border-block-start:var(--cr-rule);border-radius:0;color:var(--cr-text);padding-inline:0}
+#content .wk-note{color:var(--cr-muted)}
+.wk-detail>.wk-section-title,.wk-origin,.wk-finrow,.wk-stats>div,.wk-table td,.wk-table th,.cr-detail-top,.lc-list,.p3-scope,.p3-axis,.cr-list-head,.cr-data-list>div,.cr-history li{border-color:var(--cr-line)}
+.wk-summary dd,.wk-slip-dl dd,.lg-values dd,.cr-facts dd,.cr-cardhead h3,.cr-ident h2,.p3-headrow h2,.lc-label,.lc-card summary,.lc-menu summary,
+.wk-root h2,.wk-root h3,.st-card h2,.cr-list-head h2,.ux4-legacy-detail h2,.ux4-legacy-context h2,.wk-stats dd,.wk-money strong,.lg-metrics dd,.cr-amount{font-weight:500}
+.lg-title h1,.wk-root h1,.pagehead h1,.cr-screen-title h1,.cr4-title{font-weight:500}
+.wk-badge,.wk-badge.ok,.wk-badge.wait,.badge,.cr-pill,.st-label,.cr4-status,.wk-mark,.lg-field,.cr-filter,.cr-field>span,.wk-origin-state,.st-kicker,.st-history summary,.wk-finrow b{font-weight:400}
+.cr-cardhead h3,.cr-ident h2,.wk-root h2,.wk-root h3,.cr-list-head h2{color:var(--cr-text)}
+.cr-filter,.cr-field>span,.wk-revise summary,.cr-search{color:var(--cr-muted)}
+.wk-root button.wk-link,.cr-back,.cr-linkrole,.lg-open,.wk-revise summary,.st-history summary,.wk-arrow,.wk-current{color:var(--cr-action)}
+.wk-arrow,.wk-current{background:var(--cr-surface);border-color:var(--cr-control-line)}
+.cr-linkrole,.lc-presets span{background:transparent;border:none}
+.cr-linkrole{text-decoration:underline;text-underline-offset:.18em;padding-inline:0}
+.cr-linkrole:hover{text-decoration-thickness:2px}
+.wk-badge+.wk-badge,.cr-pill+.cr-pill{margin-inline-start:.45rem}
+.wk-view .btn,.wk-root button.wk-quiet,.wk-root button.wk-link,.btn,.primary,.cr4-btn{font-weight:500}
+.wk-mark.actual{font-weight:500}
+#stage :is(select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=range])),.cr-search{border-radius:var(--cr-shape-input);border-color:var(--cr-control-line)}
+#stage .cr-search input:not([type=checkbox]):not([type=radio]){border:0;outline:0;border-radius:0}
+#stage :is(button,input,select,textarea):disabled{opacity:1;cursor:not-allowed;color:var(--cr-muted);background:var(--cr-subtle);border-color:var(--cr-line)}
+#stage :is(button.primary,.btn.primary,.cr4-btn[data-intent=main]):not(:disabled):active{background:var(--cr-action-hover)}
+#stage button.danger:not(:disabled):hover{background:var(--cr-subtle);text-decoration:underline}
+#stage .cr-staff :is(button,select,[tabindex]):focus-visible,#stage :is(button,a,select,textarea,input,summary):focus-visible{
+ outline:var(--cr-focus-rule);outline-offset:2px}
+#stage :is(.wk-date,.sx-navlink,.cr-person):focus-visible{outline-offset:-4px}
+#stage .cr-search input:focus-visible{outline:none}
+#stage [aria-invalid=true]{border-color:var(--cr-danger)}
+#stage .cr-err:not(:empty),.lc-error{color:var(--cr-danger)}
+#stage .st-unsaved{color:var(--cr-warn);font-weight:500}
+#review .v4-review-button{border-radius:4px;border-color:var(--cr-control-line);color:var(--cr-action)}
+#review #v4-current-width{color:var(--cr-muted)}
+#v4-compare{background:var(--cr-canvas);border-color:var(--cr-line);border-radius:var(--cr-shape-dialog);color:var(--cr-text)}
+#v4-compare .v4-cap,#v4-compare .v4-switch,#v4-compare .v4-explain{background:var(--cr-surface);border-color:var(--cr-line)}
+#v4-compare :is(select,button){border-color:var(--cr-control-line);border-radius:var(--cr-shape-control);color:var(--cr-action)}
+@media (max-width:600px){#v4-compare[open]{border-radius:0}}
+@media(pointer:coarse),(max-width:900px){
+ #stage :is(.btn,button.wk-link,button.wk-quiet,.wk-arrow,.wk-current,.wk-view button,.cr-back,.cr-linkrole,.cr-acts button,.cr-cardhead button,.cr-filter select,.lc-actions button,.lc-menu summary,.p3-scope summary,.sx-group-head,.lg-open,.wk-root select,.cr-field select,.cr-field input){min-height:var(--cr-target)}
+ #review :is(button,select),#v4-compare :is(button,select){min-height:var(--cr-target)}
+ #stage :is(.wk-arrow,.sx-iconbtn){min-width:var(--cr-target)}
+}
+@media(forced-colors:active){#stage :is(.wk-date[aria-pressed=true],.sx-navlink[aria-current=page],.cr-person.is-selected,.wk-view [aria-pressed=true]){outline:2px solid Highlight;outline-offset:-2px}
+#stage :focus-visible{outline:3px solid Highlight}}
+/* The roster and account tabs each own one primary creation action.
+   Inside the registration form only its Save remains a primary action. */
+.lc-list:not(:has(form))>.lc-actions>.btn[data-life="new"]{
+ color:var(--cr-surface);background:var(--cr-action);border-color:var(--cr-action);font-weight:500}
+.lc-list:not(:has(form))>.lc-actions>.btn[data-life="new"]:hover:not(:disabled){
+ background:var(--cr-action-hover);border-color:var(--cr-action-hover)}
+/* Native select is still a real <select>: iOS/macOS WebKit's intrinsic
+   appearance otherwise silently clamps its tap area to 21–22px.
+   Use an embedded decorative chevron; focus and option picker remain native. */
+#stage select:not([multiple]):not([size]),#review select:not([multiple]):not([size]),#v4-compare select:not([multiple]):not([size]){
+ -webkit-appearance:none;appearance:none;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%235F6368' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right .5rem center;padding-inline-end:1.75rem;
+ min-height:var(--cr-target);line-height:1.45}
+@media(forced-colors:active){
+ #stage select:not([multiple]):not([size]),#review select:not([multiple]):not([size]),#v4-compare select:not([multiple]):not([size]){appearance:auto;background-image:none}
+}
+/* A hovered unselected row must not borrow the global legacy selection tint. */
+.cr-person:not(.is-selected):hover:not(:disabled){background:var(--cr-hover);border-inline-start-color:transparent}
+.cr-person.is-selected:hover:not(:disabled){background:var(--cr-selected);border-inline-start-color:var(--cr-action)}
+
+*{box-sizing:border-box}body{margin:0;font:400 var(--cr-body)/1.55 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;background:var(--cr-canvas);color:var(--cr-text)}button,input,select{font:inherit}main{max-width:64rem;margin-inline:auto;padding:clamp(1rem,3vw,2rem)}.work-surface{background:var(--cr-surface);border-block:var(--cr-rule);padding:0 clamp(.8rem,2.2vw,1.75rem)}.kit-section{padding-block:1.15rem}.kit-section+.kit-section{border-top:var(--cr-rule)}h1,h2,p{margin:0}header{padding-block:0 1.25rem}h1{font-size:var(--cr-title);font-weight:600;margin:.25rem 0}h2{font-size:var(--cr-section);font-weight:600}h3,legend{font-weight:500;font-size:1rem}p{margin:.35rem 0}.muted,header p,.out{color:var(--cr-muted);font-size:var(--cr-label)}label{display:grid;justify-items:start;gap:.25rem;color:var(--cr-muted);font-size:var(--cr-label)}select,input:not([type=checkbox]){border:1px solid var(--cr-control-line);border-radius:var(--cr-shape-input);background:var(--cr-surface);color:var(--cr-text);height:auto;min-block-size:var(--cr-target);max-width:100%;font-size:1rem;padding:.35rem .55rem}input[readonly]{background:var(--cr-subtle)}select,button{cursor:pointer}button:disabled{cursor:not-allowed}.bar{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}.heading h2{margin-inline-end:auto}.heading label{display:flex;align-items:center;flex-wrap:wrap}.tabs{display:flex;flex-wrap:wrap;border-bottom:var(--cr-rule);margin-top:.5rem}.tabs button{min-height:var(--cr-target);min-width:var(--cr-target);border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--cr-muted);padding:.25rem .75rem;font-size:var(--cr-label)}.tabs button:hover{background:var(--cr-hover)}.tabs button[aria-selected=true]{color:var(--cr-on-selected);font-weight:500;border-bottom-color:var(--cr-action)}.row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:.75rem;padding:.65rem .35rem;min-height:3rem}.row+.row{border-top:var(--cr-rule)}.status{font-weight:400;background:transparent;color:var(--cr-text);font-size:var(--cr-label)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));max-width:32rem;gap:.8rem}.grid :is(input,select){width:100%}fieldset{border:0;padding:0;margin:.55rem 0;min-inline-size:0}legend{padding:0;margin:0 0 .45rem}.actions{margin-top:.75rem}.btn{min-height:var(--cr-target);min-width:var(--cr-target)}.btn:disabled, .btn.primary:disabled{opacity:1;border-color:var(--cr-line);background:var(--cr-subtle);color:var(--cr-muted)}.btn.txt{border-color:transparent;background:transparent;color:var(--cr-action)}.btn.txt:hover:enabled{background:var(--cr-hover)}.btn.txt:disabled{background:transparent;color:var(--cr-muted)}.out{min-height:1.55em;margin-top:.4rem}.state{padding:.85rem .35rem}.error{color:var(--cr-danger)}.error::before{content:'!';display:inline-grid;place-items:center;border:1px solid currentColor;height:1.15em;width:1.15em;border-radius:50%;font-size:.8em;margin-right:.4em}.check{display:inline-flex;min-block-size:var(--cr-target);align-items:center;gap:.45rem;cursor:pointer;color:var(--cr-text);font-size:1rem}.check input{height:1.1rem;width:1.1rem;accent-color:var(--cr-action)}dialog{max-width:min(29rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);overflow:auto;border:var(--cr-rule);border-radius:var(--cr-shape-dialog);padding:1.3rem;color:var(--cr-text);background:var(--cr-surface);margin:auto}dialog::backdrop{background:rgb(32 33 36 / .36)}dialog .bar{margin-top:1rem}.samples{margin:0;padding:0}.samples div{display:grid;grid-template-columns:minmax(6.5em,9em) 1fr;gap:.6rem;border-bottom:var(--cr-rule);padding:.5rem .35rem}.samples div:last-child{border-bottom:0}dt{color:var(--cr-muted)}dd{margin:0}details>summary{min-height:var(--cr-target);padding:.65rem .2rem;cursor:pointer;font-weight:500}details[open]>summary{margin-bottom:.5rem}select:focus-visible,input:focus-visible,button:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:var(--cr-focus-rule);outline-offset:2px}.skeleton{max-width:22rem;height:.5rem;background:var(--cr-line);margin-top:.75rem}.skip{position:absolute;inset-inline-start:.5rem;top:-9999px}.skip:focus{top:.5rem;background:white;color:var(--cr-action)}.spec-bar{border-top:var(--cr-rule);padding:.85rem 0 0;margin-top:1.15rem}.spec-result{color:var(--cr-muted);font-size:var(--cr-label)}@media(max-width:35rem){main{padding-inline:.75rem}header{padding:.3rem .2rem 1rem}.heading{align-items:flex-start}.row{padding:.65rem 0}.samples div{grid-template-columns:minmax(0,1fr)}.grid{grid-template-columns:minmax(0,1fr);max-width:22rem}}select{appearance:none;-webkit-appearance:none;min-height:var(--cr-target);padding-right:2rem;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%235f6368' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .55rem center}.heading select{min-width:6.5em}@media(forced-colors:active){select{appearance:auto;min-height:var(--cr-target);background-image:none}.tabs button[aria-selected=true]{border-bottom-color:Highlight}.btn:disabled{color:GrayText}.btn:focus-visible,:focus-visible{outline-color:Highlight}}
+</style></head><body><a href="#work" class="skip">標本に移動</a><main><header><p>CareRecord　／　最終設計資料</p><h1>共通部品と操作状態</h1><p>合成データの標本。保存・確定の結果はこのページの中だけで変わります。</p></header><div class="work-surface" id="work" tabindex="-1">
+<section class="kit-section" aria-labelledby="att-title"><div class="bar heading"><h2 id="att-title">勤務実績</h2><label>表示状態<select id="state"><option value="ready">通常</option><option value="loading">読み込み中</option><option value="empty">該当なし</option><option value="error">取得失敗</option></select></label></div><div class="tabs" role="tablist" aria-label="勤務実績の一覧"><button role="tab" id="all" aria-controls="result" aria-selected="true">すべて</button><button role="tab" id="pending" aria-controls="result" aria-selected="false" tabindex="-1">要確認</button></div><div id="result" role="tabpanel" tabindex="0" aria-labelledby="all" aria-live="polite"></div></section>
+<section class="kit-section" aria-labelledby="cond-title"><h2 id="cond-title">職員別条件</h2><form id="form"><fieldset id="fields"><legend>勤務区分の変更</legend><div class="grid"><label>対象職員<input value="職員 A（架空）" readonly></label><label>勤務区分<select id="type"><option>常勤</option><option>非常勤</option></select></label></div></fieldset><div class="bar actions"><button class="btn primary" id="save" disabled>変更を保存</button><button class="btn txt" type="button" id="cancel" disabled>元に戻す</button></div></form><p class="out" role="status" id="message">保存済み：常勤</p></section>
+<section class="kit-section" aria-labelledby="close-title"><h2 id="close-title">確定操作</h2><p>確認対象：職員 A ／ 2027年1月分</p><button class="btn secondary" id="confirm" aria-haspopup="dialog">内容を確認</button><p class="out" role="status" id="confirmMessage">未確定</p></section>
+<section class="kit-section" aria-label="追加の部品標本"><details><summary>その他の部品・状態</summary><dl class="samples"><div><dt>勤務区分・在籍</dt><dd class="status">常勤、在籍中</dd></div><div><dt>職種・ロール</dt><dd class="status">介護職、一般職員</dd></div><div><dt>給与明細</dt><dd class="status">確定済み、未公開</dd></div></dl><div class="spec-bar"><label class="check"><input id="check" type="checkbox" checked>列を表示：勤務区分</label><p id="checkMsg" class="spec-result" role="status">職員 A ／ 常勤</p></div><div class="spec-bar"><h3>危険操作の標本</h3><p>対象：下書きのサンプル1件</p><button class="btn danger" id="del" aria-haspopup="dialog">下書きを削除</button><p class="spec-result" role="status" id="delMsg">下書きあり</p></div></details></section>
+</div></main>
+<dialog id="dialog" aria-labelledby="dlgTitle" aria-describedby="dlgText"><h2 id="dlgTitle">1月分を確定しますか？</h2><p id="dlgText">職員 A の合成記録1件が対象です。</p><div class="bar"><button id="back" class="btn secondary" autofocus>戻る</button><button id="commit" class="btn primary">1月分を確定</button></div></dialog>
+<script>
+const el=id=>document.getElementById(id),state=el('state'),all=el('all'),pending=el('pending'),result=el('result'),type=el('type'),save=el('save'),cancel=el('cancel'),msg=el('message'),dia=el('dialog'),conf=el('confirm'),fields=el('fields');
+let needed=false,stored='常勤',busy=false,mode='confirm';
+function draw(){[all,pending].forEach((tab,i)=>{let active=Boolean(i)===needed;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1});result.setAttribute('aria-labelledby',needed?'pending':'all');result.setAttribute('aria-busy',String(state.value==='loading'));
+if(state.value==='loading'){result.innerHTML='<div class="state"><p>勤務実績を読み込み中…</p><div aria-hidden="true" class="skeleton"></div></div>';return}
+if(state.value==='error'){result.innerHTML='<div class="state"><p class="error">勤務実績を取得できませんでした。変更は行っていません。</p><button class="btn secondary" id="retry">再読み込み</button></div>';el('retry').onclick=()=>{state.value='ready';draw();state.focus()};return}
+if(state.value==='empty'){result.innerHTML='<div class="state"><p>この条件に該当する勤務実績はありません。</p><button class="btn secondary" id="reset">条件を解除</button></div>';el('reset').onclick=()=>{state.value='ready';needed=false;draw();all.focus()};return}
+result.innerHTML='<div role="list"><div class="row" role="listitem"><span>1月5日　職員 A</span><span class="status">要確認</span></div>'+(needed?'':'<div class="row" role="listitem"><span>1月6日　職員 B</span><span class="status">承認済み</span></div>')+'</div>'}
+all.onclick=()=>{needed=false;draw()};pending.onclick=()=>{needed=true;draw()};document.querySelector('.tabs').onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();needed=e.key==='Home'?false:e.key==='End'?true:!needed;draw();(needed?pending:all).focus()};state.onchange=draw;draw();
+function changed(){save.disabled=cancel.disabled=stored===type.value||busy;msg.textContent=stored===type.value?'保存済み：'+stored:'未保存の変更があります'}type.onchange=changed;cancel.onclick=()=>{type.value=stored;changed();type.focus()};el('form').onsubmit=e=>{e.preventDefault();if(busy||type.value===stored)return;busy=true;save.disabled=cancel.disabled=fields.disabled=true;save.setAttribute('aria-busy','true');msg.textContent='変更を保存中…';setTimeout(()=>{stored=type.value;fields.disabled=busy=false;save.removeAttribute('aria-busy');changed();sync();type.focus()},260)};
+const sync=()=>el('checkMsg').textContent=el('check').checked?'職員 A ／ '+stored:'職員 A';el('check').onchange=sync;
+function show(m){mode=m;let danger=m==='delete';el('dlgTitle').textContent=danger?'下書きを削除しますか？':'1月分を確定しますか？';el('dlgText').textContent=danger?'標本の下書き1件が対象です。':'職員 A の合成記録1件が対象です。';el('commit').className='btn '+(danger?'danger':'primary');el('commit').textContent=danger?'下書きを削除':'1月分を確定';dia.showModal()}
+function dismiss(){dia.close();(mode==='delete'?el('del'):conf).focus()}dia.addEventListener('cancel',e=>{e.preventDefault();dismiss()});conf.onclick=()=>show('confirm');el('del').onclick=()=>show('delete');el('back').onclick=dismiss;el('commit').onclick=()=>{dia.close();let t;if(mode==='confirm'){el('confirmMessage').textContent='確定済み：職員 A ／ 2027年1月分';conf.textContent='確定済み';conf.disabled=true;t=el('confirmMessage')}else{el('del').disabled=true;el('delMsg').textContent='下書きを削除しました';t=el('delMsg')}t.tabIndex=-1;t.focus()};
+</script></body></html>
