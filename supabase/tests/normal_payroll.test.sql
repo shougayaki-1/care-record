@@ -603,6 +603,13 @@ select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'a manager 
 reset role;
 select ok(not has_function_privilege('authenticated',
  'private.payroll_statement_delivery(private.attendance_v2_statements)','EXECUTE'),'authorization proof is private');
+savepoint emergency_without_grant;
+insert into private.attendance_v2_office_controls(organization_id,mode) values(pg_temp.org(),'emergency-stop');
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'an emergency stop blocks the standard former window even without an old mandate');
+rollback to emergency_without_grant;
 savepoint reassigned;
 update public.staffs set user_id=pg_temp.who(7) where id=pg_temp.staff(0);
 set local role authenticated;
@@ -635,6 +642,20 @@ insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,
  registered_at,approved_at,approved_by,approval_basis_id)
  values('account',pg_temp.em(6),pg_temp.em(1),pg_temp.em(3),pg_temp.who(6),'approved',
   pg_temp.workday(),now(),now(),pg_temp.who(1),gen_random_uuid()) returning version as account_pin \gset
+savepoint disputed_account;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,
+ registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+ select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,now(),now(),approved_by,gen_random_uuid(),version
+ from private.attendance_v2_identity_revisions where version=:'account_pin' returning version as revoked_pin \gset
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,
+ registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+ select kind,entity_id,employer_id,staff_id,actor_id,'approved',effective_from,now(),now(),approved_by,gen_random_uuid(),version
+ from private.attendance_v2_identity_revisions where version=:'revoked_pin';
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'the standard window cannot resolve a disputed account history');
+rollback to disputed_account;
 insert into private.attendance_v2_identity_former_grants(
  grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
  first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id)
