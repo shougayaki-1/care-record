@@ -476,13 +476,13 @@ begin
    into rests,shortened from private.attendance_live_events(p_org,p_staff,p_day-1) e where e.state='confirmed';
  select e.event_id into prior_event from private.attendance_live_events(p_org,p_staff,p_day-1) e
    where e.kind='work' and e.state='confirmed' and e.credited @> 86399
-     and upper(e.credited-rests)=upper(e.credited-rests-shortened)
+     and upper(e.credited-rests) is not distinct from upper(e.credited-rests-shortened)
    order by e.revision desc limit 1;
  select jsonb_agg(s.version_pin order by s.version_pin) into sources
    from private.attendance_source_rows(p_org,p_staff,p_day-1) s
    where s.state='approved' and s.ends=86400
      and case when s.finish then not p_transfer else
-       upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests)=
+       upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests) is not distinct from
        upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests-shortened) end;
  if prior_event is null and sources is null then return null; end if;
  prior_scope:=private.attendance_staff_scope(p_org,p_staff,p_day-1);
@@ -633,11 +633,11 @@ begin
    worked:=worked-deductions;
  end if;
  elapsed:=private.attendance_duration(worked);
- -- Compare actual work to the first non-rest second of the approved
- -- continuation. An early correction is not a break, even if it follows
- -- one or more rests at midnight. Never infer the link from a later duty.
+ -- Compare the whole continuing duty, including an approved original,
+ -- to its first non-rest second. A supplement taken entirely as rest
+ -- leaves the original intact. Subtracting a boundary interval does not.
  if (continuity_pins is not null or (p_validate_transfer and transfer_pins is not null))
-    and (isempty(manual_carry-rests) or lower(manual_carry-rests) is distinct from lower(manual_carry*worked)) then
+    and lower(carried-rests) is distinct from lower(carried*worked) then
    continuity_conflict:=true;
  end if;
  if p_validate_transfer and transfer_pins is not null then

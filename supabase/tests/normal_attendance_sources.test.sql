@@ -548,7 +548,17 @@ select is(pg_temp.add_time('2026-07-02',3600,21600)->>'reason','continuation_cho
 select set_config('work.tail',pg_temp.event('2026-07-02',jsonb_build_object('verb','submit','kind','work','start',3600,
   'end',21600,'reason','Extended night work','continuityPin',current_setting('work.anchor')))->>'id',true);
 select is(pg_temp.day('2026-07-02')#>>'{history,0,continued}','true','the manager sees the explicit continuation');
-select is(pg_temp.seal('2026-07-02','2026-07-03')->>'status','applied','seal the actual next-day portion alone');
+select is(pg_temp.event('2026-07-02','{"verb":"submit","kind":"break","start":3600,"end":21600,
+  "reason":"The entire supplement was a rest"}')->>'state','confirmed','a rest can cover the full supplement');
+select is(pg_temp.seal('2026-07-02','2026-07-03')->>'status','applied','seal the original with no paid extension');
+reset role;
+select ok(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-07-02','2026-07-03')#>'{days,0}'
+ @> '{"workedSeconds":3600,"nightSeconds":3600,"dutyStartDay":false,"dailySeconds":0}'::jsonb,
+ 'the overnight original alone is credited after a full rest');
+set local role authenticated;
+select is(pg_temp.event('2026-07-02',jsonb_build_object('verb','cancel','reason','The shift was worked',
+ 'eventId',pg_temp.day('2026-07-02')#>>'{history,0,id}'))->>'state','cancelled','the extension is restored');
+select is(pg_temp.seal('2026-07-02','2026-07-03',21,'Restore work')->>'status','applied','seal the actual next-day portion alone');
 reset role;
 select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-07-02','2026-07-03')->>'workedSeconds',
   '21600','next payroll period receives only six hours');
