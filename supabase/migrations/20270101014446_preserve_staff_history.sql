@@ -85,8 +85,10 @@ begin
   if p_reason is null or char_length(btrim(p_reason)) not between 2 and 500 then
     raise exception 'invalid_request' using errcode='22023';
   end if;
+  -- No key changes. Keep FK checks compatible when the source writer
+  -- already owns the period lock while we wait for its transaction.
   perform 1 from public.staffs where (organization_id,id)=(p_organization_id,p_staff_id)
-    and deleted_at is null for update;
+    and deleted_at is null for no key update;
   if not found or private.has_management_permission(p_organization_id,auth.uid(),'staffs') is not true
       or private.is_session_active_at_write() is not true then
     raise exception 'staff_denied' using errcode='42501';
