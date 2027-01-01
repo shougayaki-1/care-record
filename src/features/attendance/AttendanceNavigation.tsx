@@ -64,8 +64,8 @@ function WorkspaceNavigation({ organizationId, visible, children }: {
   );
   const data = enabled && result?.scope === scope ? result.access : null;
   const [lists, setLists] = useState<Record<string, string>>({});
-  const location = data && attendanceNavigation(data).paths.has(path) ? listLocation(path, params) : null;
   const key = path === destinations.personal ? destinations.self : path;
+  const location = data && attendanceNavigation(data).paths.has(path) ? listLocation(key, params) : null;
   if (location && lists[key] !== location) setLists({ ...lists, [key]: location });
 
   useEffect(() => {
