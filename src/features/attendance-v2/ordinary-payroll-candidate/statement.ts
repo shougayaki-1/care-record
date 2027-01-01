@@ -1,12 +1,13 @@
 import 'server-only';
 import { z } from 'zod';
 
-export const yenScale = BigInt('3600000000000000000000');
+import { yenScale } from '@/features/attendance/payroll/money';
+export { yenScale };
 const seconds = z.number().int().min(0).max(31 * 86400);
 const label = z.string().min(1).max(120).regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
 const item = z.strictObject({
   label, kind: z.enum(['base-pay', 'allowance', 'statutory-premium', 'expense']),
-  day: z.iso.date().nullable(), unit: z.enum(['month', 'day', 'hour', 'visit', 'shift', 'fixed']),
+  day: z.iso.date().nullable(), until: z.iso.date().optional(), unit: z.enum(['month', 'day', 'hour', 'visit', 'shift', 'fixed', 'metre']),
   quantity: z.number().int().nonnegative().nullable(),
   rate: z.string().regex(/^(0|[1-9][0-9]{0,17})(\.[0-9]{1,18})?$/u).nullable(),
   supplied: z.boolean(), units: z.string().regex(/^(0|[1-9][0-9]{0,60})$/u),
@@ -26,6 +27,7 @@ export const statementDetail = z.strictObject({
   let sum = BigInt(0);
   for (const line of v.lines) {
     if (line.day !== null && (line.day < v.start || line.day >= v.end)) return false;
+    if (line.until !== undefined && (line.day === null || line.until <= line.day || line.until > v.end)) return false;
     if (line.supplied && (line.rate !== null || line.quantity !== null || line.unit !== 'fixed')) return false;
     if (!line.supplied) {
       if (line.quantity === null) return false;

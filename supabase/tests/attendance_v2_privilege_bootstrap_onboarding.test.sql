@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public,extensions;
-select plan(56);
+select plan(78);
 -- pgTAP owns transaction-local state in the fixture owner. RPC arguments
 -- are still evaluated under the selected runtime role before the assertion.
 create function pg_temp.bootstrap_is(got anyelement,wanted anyelement,description text) returns text
@@ -298,6 +298,94 @@ select pg_temp.bootstrap_ok(not exists(select from (values('authenticated'),('se
      or has_function_privilege(role_name,'private.record_attendance_v2_responsible_departure(uuid,uuid,bigint,bigint,uuid,jsonb,date,jsonb,uuid,timestamptz)','EXECUTE')),
   'the application cannot sign an exit or admit a recovery');
 select pg_temp.bootstrap_ok(not pg_temp.departure(pg_temp.departure_versions()),'active staff cannot be ended through the archived staff intake');
+
+-- #301. Use the real A23 departure, including its new account generation.
+-- Yesterday is the only day of employment and the contractual cutoff.
+-- Seal it either before departure (read the original statement) or after
+-- departure (issue a final statement). Neither path gets a roster exit.
+insert into public.profiles(id,name) select pg_temp.ov(i),'Synthetic worker' from generate_series(13,15) i
+  on conflict(id) do nothing;
+select set_config('test.pay.start',period_start::text,true)
+from private.payroll_cycle(pg_temp.od()-1,extract(day from pg_temp.od())::int-1,'last');
+create function pg_temp.final_salary(stage text) returns text language plpgsql as $$
+declare
+ org uuid:=pg_temp.ov(1); staff uuid:=pg_temp.ov(34); day date:=pg_temp.od()-1;
+ lo date:=current_setting('test.pay.start')::date; contract uuid; card jsonb; receipt jsonb;
+begin
+ if stage='prepare' then
+   perform public.set_attendance_office(org,0,true,false,false);
+   perform public.set_attendance_work_settings(org,gen_random_uuid(),public.read_attendance_work_settings(org)->>'pin',
+     jsonb_build_object('kind','rule','regime','ordinary','effectiveFrom',day,
+       'weekStart',extract(dow from day)::int,'weeklyHours',40,'premiumStart',1,'holiday',extract(dow from day+1)::int));
+   perform public.save_payroll_terms(org,staff,null,null,day,null,
+     '{"source":"internal","shortMonth":"last","unit":"hour","baseYen":"1600","visitYen":null,"internalYen":null,
+      "supplementYen":null,"premiumBasisYen":null,"premiumBps":[2500,5000,3500,2500],"leave":"hold",
+      "leaveYen":null,"partial":"actual","rounding":"none","items":[]}'::jsonb ||
+      jsonb_build_object('closingDay',extract(day from day+1)::int-1),null,gen_random_uuid());
+   perform public.record_attendance_event(org,staff,day,gen_random_uuid(),
+     public.read_attendance_work(org,day,day+1,false,staff::text)#>>'{staff,0,days,0,pin}',false,
+     '{"verb":"submit","kind":"work","start":32400,"end":36000,"reason":"会議"}');
+   receipt:=public.close_attendance_period(org,staff,day,day+1,
+     public.read_attendance_work(org,day,day+1,false,staff::text)#>>'{staff,0,period,pin}',gen_random_uuid());
+ else
+   select (s#>>'{terms,0,contractId}')::uuid into strict contract
+     from jsonb_array_elements(public.read_payroll_terms(org)->'staff') s where (s->>'staffId')::uuid=staff;
+   card:=public.read_payroll_target(org,staff,contract,lo,day+1);
+   if stage='canPublish' then return card->>'canPublish';end if;
+   receipt:=public.apply_payroll_operation(org,staff,contract,lo,day+1,stage,card->>'pin',
+      (card#>>'{history,0,id}')::uuid,gen_random_uuid());
+ end if;
+ return coalesce(receipt->>'reason',receipt->>'status');
+end $$;
+grant execute on function pg_temp.final_salary(text) to authenticated;
+create function pg_temp.former_permission() returns void language sql as $$
+ insert into private.attendance_v2_identity_former_grants(grant_id,organization_id,employer_id,staff_id,actor_id,
+   account_version,ended_employment_version,first_former_date,business_revoked_at,granted_at,approved_by,approval_basis_id)
+ select pg_temp.ov(604),pg_temp.ov(1),pg_temp.ov(5),pg_temp.ov(54),pg_temp.ov(14),
+   a.version,e.version,e.effective_until,clock_timestamp(),clock_timestamp(),pg_temp.ov(13),pg_temp.ov(605)
+   from private.attendance_v2_identity_revisions a cross join private.attendance_v2_identity_revisions e
+   where (a.kind,a.approval_basis_id)=('account',pg_temp.ov(603))
+     and (e.kind,e.approval_basis_id)=('employment',pg_temp.ov(603))
+$$;
+savepoint already_released;
+set local role authenticated;
+select pg_temp.oactor(15);
+select pg_temp.bootstrap_is(pg_temp.final_salary('prepare'),'applied','seal the final worked day before departure');
+select pg_temp.bootstrap_is(pg_temp.final_salary('review'),'recorded','review the first edition');
+select pg_temp.bootstrap_is(pg_temp.final_salary('finalize'),'recorded','finalize the first edition');
+select pg_temp.bootstrap_is(pg_temp.final_salary('release'),'recorded','release before the formal departure');
+select pg_temp.oactor(14);
+select pg_temp.bootstrap_is(public.read_payroll_statements(pg_temp.ov(1),null,false)#>>'{0,detail,gross}','1600',
+  'the active employee sees their own publication');
+reset role;
+update public.staffs set archived_at=clock_timestamp() where id=pg_temp.ov(34);
+select pg_temp.bootstrap_ok(pg_temp.departure(pg_temp.departure_versions()),'register a real retirement after publication');
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'a re-attested account after formal departure cannot read even an earlier release without a former grant');
+reset role;
+select pg_temp.former_permission();
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
+ 'a termination-only assignment replacement preserves the signed earlier statement for the authorized former payee');
+reset role;
+update public.staffs set archived_at=null where id=pg_temp.ov(34);
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(pg_temp.ov(1),null,false),'[]'::jsonb,
+ 'restoring the roster does not restore the active payroll channel');
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
+ 'roster restoration leaves the authorized former channel intact');
+reset role;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,
+ legacy_staff_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,
+ approved_by,approval_basis_id,replaces_version)
+ select kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,employment_contract_id,state,
+   effective_from-1,effective_until,clock_timestamp(),clock_timestamp(),approved_by,pg_temp.ov(606),version
+ from private.attendance_v2_identity_revisions where approval_basis_id=pg_temp.ov(603) and kind='assignment';
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'an additional change to the start of the assignment cannot pass as a closing boundary');
+rollback to already_released;
 update public.staffs set archived_at=clock_timestamp() where id=pg_temp.ov(34);
 select pg_temp.bootstrap_ok(not private.attendance_v2_privilege_bootstrap_available(pg_temp.ov(1),pg_temp.ov(5),'recover',
   (select max(version) from private.attendance_v2_privilege_events where kind='responsible'),clock_timestamp()),
@@ -310,6 +398,45 @@ select pg_temp.bootstrap_ok(not pg_temp.departure(current_setting('test.bootstra
   and (select count(*) from private.attendance_v2_identity_revisions where approval_basis_id=pg_temp.ov(603))=4
   and (select count(*) from public.audit_events where action_type='attendance_v2.privilege.departure' and request_id=pg_temp.ov(603)::text)=1,
   'original sources retained, no repeat and one audit receipt');
+savepoint final_after_departure;
+set local role authenticated;
+select pg_temp.oactor(15);
+select pg_temp.bootstrap_is(pg_temp.final_salary('prepare'),'applied','seal the actual day after formal departure');
+select pg_temp.bootstrap_is(pg_temp.final_salary('review'),'recorded','review final salary after departure');
+select pg_temp.bootstrap_is(pg_temp.final_salary('finalize'),'recorded','finalize final salary after departure');
+select pg_temp.bootstrap_is(pg_temp.final_salary('canPublish'),'false','formal retirement with no independent grant cannot offer publication');
+select pg_temp.bootstrap_is(pg_temp.final_salary('release'),'recipient','direct publication also requires the independent grant');
+reset role;
+select pg_temp.bootstrap_is((select count(*) from private.attendance_v2_statement_events r
+  join private.attendance_v2_statements d using(statement_id)
+  where r.stage='release' and (d.organization_id,d.staff_id)=(pg_temp.ov(1),pg_temp.ov(34))),0::bigint,
+ 'an unapproved release leaves no publication event');
+select pg_temp.former_permission();
+set local role authenticated;
+select pg_temp.bootstrap_is(pg_temp.final_salary('canPublish'),'true','the manager is offered a valid final publication');
+select pg_temp.bootstrap_is(pg_temp.final_salary('release'),'recorded','release even though the business staff revision has ended');
+select pg_temp.oactor(14);
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
+ 'the former reader can retrieve the final statement with the latest approved account authority');
+reset role;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,
+ effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+ select kind,entity_id,employer_id,staff_id,actor_id,'revoked',effective_from,effective_until,
+   clock_timestamp(),clock_timestamp(),approved_by,pg_temp.ov(607),version
+ from private.attendance_v2_identity_revisions where approval_basis_id=pg_temp.ov(603) and kind='account';
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'revocation of the current account bars access even within the standard window');
+reset role;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,
+ effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+ select kind,entity_id,employer_id,staff_id,actor_id,'approved',effective_from,effective_until,
+   clock_timestamp(),clock_timestamp(),approved_by,pg_temp.ov(608),version
+ from private.attendance_v2_identity_revisions where approval_basis_id=pg_temp.ov(607) and kind='account';
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 're-approval cannot transfer the old grant to a different account version');
+rollback to final_after_departure;
 update public.staffs set archived_at=null where id=pg_temp.ov(34);
 select pg_temp.bootstrap_ok(private.resolve_attendance_v2_identity_person(pg_temp.ov(5),pg_temp.ov(54),pg_temp.ov(14)) is null
   and not exists(select from private.attendance_v2_identity_former_grants where staff_id=pg_temp.ov(54)),
