@@ -114,12 +114,15 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
   const hi = clockSeconds(end);
   const correctNonwork = employee && day.nonwork && kind==='work';
   const submitting = employee && (correctNonwork || approval || kind!=='work');
-  const chooseDuty = kind==='work' && day.previousDutyPin && lo<=(day.continuationUntil ?? 0);
+  const chooseDuty = kind==='work' && ((lo===0 && day.allowMidnight)
+    || (day.previousDutyPin && lo<=(day.continuationUntil ?? 0)));
   const punches = day.history.filter(e => e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out'));
   const submit = () => save({
     verb:previous?'resubmit':'submit',eventId:previous?.id,kind:kind==='break'||kind==='subtract'?kind:'work',
     start:lo,end:hi,reason,
-    ...(chooseDuty && duty==='continue' ? {continuityPin:day.previousDutyPin ?? undefined}:{}),
+    ...(chooseDuty && duty==='continue'
+      ? day.previousDutyPin ? {continuityPin:day.previousDutyPin} : {continueAtMidnight:true as const}
+      : {}),
     ...(chooseDuty && duty==='separate' ? {separateDuty:true as const}:{}),
   });
   return <Stack spacing={1.5}>
@@ -136,7 +139,7 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
     </Stack>}
     <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>
     {chooseDuty && <SelectField label="前日の勤務との関係" value={duty} onChange={setDuty} options={[
-      {value:'continue',label:'前日から続く勤務を延長'},
+      {value:'continue',label:'前日から続く勤務'},
       {value:'separate',label:'別の勤務を開始'},
     ]}/>}
     {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
