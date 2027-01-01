@@ -4700,6 +4700,20 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
+      read_attendance_recalculation: {
+        Args: { p_day?: string; p_effect?: string; p_org: string; p_staff?: string }
+        Returns: Json
+      }
+      rerun_attendance_calculation: {
+        Args: {
+          p_day: string
+          p_effect: string
+          p_org: string
+          p_request: string
+          p_staff: string
+        }
+        Returns: Json
+      }
       read_attendance_v2_period_progress: {
         Args: { p_case: string; p_org: string }
         Returns: Json

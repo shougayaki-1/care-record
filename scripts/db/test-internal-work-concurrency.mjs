@@ -77,13 +77,12 @@ for (const filename of ['internal_work_idempotency', 'internal_work_idempotency_
 }
 
 // #282/#283. Reuse the first dedicated #47 organization and its live session.
-// A real #455 receipt holds the organization lock. Confirm contention on that
+// Hold the scheduler lock used by #455. Confirm contention on that
 // exact lock before AND after the authenticated source writes have committed.
 const org = '47000000-0000-4000-8000-000000000011';
 const staff = '47000000-0000-4000-8000-000000000021';
 const client = '47000000-0000-4000-8000-000000000081';
-query(`INSERT INTO public.clients(id,organization_id,name) VALUES ('${client}','${org}','Synthetic #282');
-  INSERT INTO private.attendance_v2_office_controls(organization_id,mode) VALUES ('${org}','formal');`);
+query(`INSERT INTO public.clients(id,organization_id,name) VALUES ('${client}','${org}','Synthetic #282');`);
 const source = session('ci-282-receipt');
 const waiter = session('ci-282-waiter');
 const waiting = () => query(`SELECT count(*) FROM pg_stat_activity w CROSS JOIN pg_stat_activity s
@@ -91,14 +90,13 @@ const waiting = () => query(`SELECT count(*) FROM pg_stat_activity w CROSS JOIN 
     AND w.wait_event_type='Lock' AND s.pid=ANY(pg_blocking_pids(w.pid));`) === '1';
 let pending;
 try {
-  await source.execute(`BEGIN; SELECT private.attendance_v2_capture_actual_change('manual-revision',
-    gen_random_uuid()::text,'${org}',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'2026-10-05',state_version)
-    FROM private.attendance_v2_office_controls WHERE organization_id='${org}' AND mode='formal';`);
-  pending = waiter.execute(`SELECT private.attendance_v2_dependency_lock('${org}');`);
+  const lockWorker = "SELECT pg_advisory_xact_lock(hashtextextended('attendance-v2-period-worker',455));";
+  await source.execute(`BEGIN; ${lockWorker}`);
+  pending = waiter.execute(lockWorker);
   pending.catch(() => {});
   const deadline = Date.now() + 5_000;
   while (!waiting()) {
-    if (Date.now() > deadline) throw new Error('Same-organization dependency did not wait on the receipt');
+    if (Date.now() > deadline) throw new Error('Worker lock was not held by the test transaction');
     await new Promise(resolve => setTimeout(resolve, 25));
   }
   const save = `SELECT
@@ -126,7 +124,11 @@ try {
         AND (SELECT count(*) FROM public.audit_events WHERE organization_id='${org}' AND action_type='report.create' AND resource_id=r.id::text)=1
         AND (SELECT count(*) FROM public.audit_events WHERE organization_id='${org}' AND action_type='internal_work.create' AND resource_id=i.id::text)=1;`);
   assert.equal(result.split(/\r?\n/).at(-1), '1', 'source versions, replay or audit mismatch');
-  assert.ok(waiting(), 'receipt was released before source verification');
+  assert.equal(query(`SELECT count(*) FROM private.attendance_v2_recalc_targets t
+    JOIN private.attendance_recalc_progress p USING(target_id)
+    WHERE t.organization_id='${org}' AND t.worker_id='${staff}' AND t.effect='time'
+      AND t.period_start='2026-10-05' AND p.state='queued';`), '1', 'source day was not queued exactly once');
+  assert.ok(waiting(), 'worker lock was released before source verification');
   await source.execute('ROLLBACK;');
   await pending;
   console.log('PASS #282: versioned visit and internal work committed and replayed during #455 contention');
