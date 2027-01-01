@@ -151,6 +151,17 @@ describe('attendance entry and tabs', () => {
     expect(listLocation(destinations.personal, params)).toBe(destinations.self+'?start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list');
   });
 
+  it('keeps only one known management status without copying it to a personal day', () => {
+    for (const status of ['attention', 'pending', 'ready']) {
+      const params = new URLSearchParams({ workStatus: status, search: 'discard' });
+      expect(listLocation(destinations.work, params)).toBe(destinations.work + '?workStatus=' + status);
+      expect(listLocation(destinations.self, params)).toBe(destinations.self);
+      params.append('workStatus', status);
+      expect(listLocation(destinations.work, params)).toBe(destinations.work);
+    }
+    expect(listLocation(destinations.work, new URLSearchParams('workStatus=unknown'))).toBe(destinations.work);
+  });
+
   it('never grants office settings to someone with read access', () => {
     const read = attendanceNavigation({ ...employee, any_payroll_read: true });
     expect(read.paths.has(destinations.payroll)).toBe(true);

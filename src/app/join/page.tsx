@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { getInvitationPreview, type InvitationPreview } from '@/app/actions/accounts';
 import {
-    Box, Typography, Paper, Stack, CircularProgress, Chip, Divider, Alert,
+    Box, Typography, Paper, Stack, LinearProgress, Divider, Alert,
 } from '@/components/ui/mui';
 import BusinessIcon from '@mui/icons-material/Business';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
@@ -61,7 +61,7 @@ export default function JoinPage() {
     if (state === 'loading' || state === 'redirecting') {
         return (
             <Box height="100vh" display="flex" justifyContent="center" alignItems="center">
-                <CircularProgress />
+                <LinearProgress aria-label="招待を確認中" sx={{ width: 'min(12rem, 80%)' }} />
             </Box>
         );
     }
@@ -69,9 +69,9 @@ export default function JoinPage() {
     return (
         <Box
             sx={{
-                minHeight: '100vh',
+                height: '100dvh', overflowY: 'auto',
                 display: 'flex',
-                alignItems: 'center',
+                alignItems: 'safe center',
                 justifyContent: 'center',
                 bgcolor: 'background.default',
                 p: 2,
@@ -79,7 +79,7 @@ export default function JoinPage() {
         >
             <Paper
                 variant="outlined"
-                sx={{ p: { xs: 3, sm: 4 }, width: '100%', maxWidth: 440, borderRadius: 3 }}
+                sx={{ p: { xs: 3, sm: 4 }, width: '100%', maxWidth: 440 }}
             >
                 {state === 'error' ? <Stack spacing={2}><Alert severity="error">{errorMessage}</Alert><AppButton onClick={() => { setState('loading'); setAttempt(value => value + 1); }}>再試行</AppButton></Stack> : state === 'invalid' ? (
                     <Stack spacing={2} alignItems="center" textAlign="center">
@@ -141,11 +141,7 @@ export default function JoinPage() {
                                         <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
                                             割り当てロール
                                         </Typography>
-                                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                                            {preview.roleNames.map((name) => (
-                                                <Chip key={name} label={name} size="small" variant="outlined" color="primary" />
-                                            ))}
-                                        </Box>
+                                        <Typography sx={{ overflowWrap: 'anywhere' }}>{preview.roleNames.join('、')}</Typography>
                                     </Box>
                                 )}
 
