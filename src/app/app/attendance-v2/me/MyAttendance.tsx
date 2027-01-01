@@ -1,14 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { AppButton, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { useAttendancePermission } from '@/features/attendance/AttendanceNavigation';
-import { destinations } from '@/features/attendance/navigation';
+import { destinations, listLocation } from '@/features/attendance/navigation';
 import { OwnClosureHistory } from '@/features/attendance/OwnClosureHistory';
 
 export function MyAttendance() {
   const { enabled, staffId } = useAttendancePermission();
+  const work = listLocation(destinations.personal, useSearchParams()) ?? destinations.personal;
   const history = <OwnClosureHistory key={staffId} />;
   return <PageLayout>
     <PageBody maxWidth="md">
@@ -19,7 +21,7 @@ export function MyAttendance() {
           <Stack spacing={2}>
             <Typography component="h2" variant="h6">勤務と申請</Typography>
             <Typography color="text.secondary">反映された勤務を確認し、不足の補完や訂正、休暇の申請を行います。</Typography>
-            <AppButton LinkComponent={Link} href={destinations.personal}>自分の勤務</AppButton>
+            <AppButton LinkComponent={Link} href={work}>自分の勤務</AppButton>
             <AppButton LinkComponent={Link} href="/app/shifts/my" variant="outlined">勤務予定を確認</AppButton>
           </Stack>
         </SectionCard>
