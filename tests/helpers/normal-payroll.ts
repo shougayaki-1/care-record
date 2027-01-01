@@ -145,3 +145,74 @@ export async function readOwnPayroll(page: Page, c: PayrollCase, expected: Publi
   }
   await expect(page.getByRole('button', { name: /給与を確定|本人に公開|CSVを/ })).toHaveCount(0);
 }
+
+/** Select two real, visible rows only. Preserve the checked version across
+ * the independent manager's correction until the batch reaches its RPCs. */
+export async function exercisePayrollBatch(admin: Page, manager: Page, first: PayrollCase, second: PayrollCase) {
+  for (const c of [first, second]) {
+    const dialog = await openPayroll(admin, c);
+    await expect(dialog.getByRole('heading', { name: '控除前の総支給額　' + yen(c.hourlyYen) })).toBeVisible(wait);
+    await dialog.getByRole('button', { name: '計算結果を確認' }).click();
+    await expect(dialog.getByText('確認済み', { exact: true })).toBeVisible(wait);
+    await dialog.getByRole('button', { name: '一覧へ戻る' }).click();
+  }
+
+  async function selectBoth(label: string) {
+    await choose(admin, '職員', '担当する全職員');
+    const choices = admin.getByRole('checkbox', { name: '選択', exact: true });
+    await expect(choices).toHaveCount(2, wait);
+    await choices.nth(0).click();
+    await expect(admin.getByText(new RegExp('^' + label))).toHaveCount(1, wait);
+    await choices.nth(1).click();
+    await expect(admin.getByText(new RegExp('^' + label))).toHaveCount(2, wait);
+    await expect(choices.nth(0)).toBeChecked();
+    await expect(choices.nth(1)).toBeChecked();
+  }
+  async function submitBoth(verb: '確定' | '公開', latest: number) {
+    await admin.getByRole('button', { name: '選択した2件を' + verb, exact: true }).click();
+    const action = verb === '公開' ? '本人に公開' : '確定';
+    const confirm = admin.getByRole('dialog', { name: '2件を' + action + 'しますか' });
+    await expect(confirm).toContainText(first.name);
+    await expect(confirm).toContainText(second.name);
+    await expect(confirm).toContainText(yen(first.hourlyYen));
+    await expect(confirm).toContainText(yen(latest));
+    await confirm.getByRole('button', { name: action + 'する', exact: true }).click();
+  }
+
+  await selectBoth('確定対象');
+  const revised = second.hourlyYen + 300;
+  await manager.reload();
+  await navigate(manager, '勤怠・給与設定', '給与設定');
+  await choose(manager, '職員', second.name, false);
+  await expect(manager.getByText(first.name, { exact: true })).toHaveCount(0);
+  const wage = manager.getByLabel(/^時給（円）/);
+  await expect(wage).toHaveValue(String(second.hourlyYen));
+  await wage.fill(String(revised));
+  await manager.getByLabel(/^変更理由/).fill('合成試験　当月の契約書に合わせて時給を訂正');
+  await manager.getByRole('button', { name: '給与条件を保存' }).click();
+  await expect(manager.getByText('給与条件を保存しました。')).toBeVisible(wait);
+  await manager.reload();
+  await choose(manager, '職員', second.name, false);
+  await expect(wage).toHaveValue(String(revised));
+
+  await submitBoth('確定', second.hourlyYen);
+  await expect(admin.getByText('確定しました。', { exact: true })).toHaveCount(1, wait);
+  await expect(admin.getByText('根拠または状態が変わりました。最新の内容を確認してください。')).toHaveCount(1, wait);
+  await admin.reload();
+  const unaffected = await openPayroll(admin, first);
+  await expect(unaffected.getByTestId('salary-version-1')).toContainText(yen(first.hourlyYen));
+  await expect(unaffected.getByTestId('salary-version-1')).toContainText('非公開');
+  await unaffected.getByRole('button', { name: '一覧へ戻る' }).click();
+  const corrected = await openPayroll(admin, second);
+  await expect(corrected.getByRole('heading', { name: '控除前の総支給額　' + yen(revised) })).toBeVisible(wait);
+  await expect(corrected.getByTestId(/^salary-version-/)).toHaveCount(0);
+  await expect(corrected.getByRole('button', { name: '計算結果を確認' })).toBeVisible();
+  await corrected.getByRole('button', { name: '一覧へ戻る' }).click();
+  await confirmPayroll(admin, second, 1, revised);
+
+  await selectBoth('公開対象');
+  await submitBoth('公開', revised);
+  await expect(admin.getByText('本人に公開しました。', { exact: true })).toHaveCount(2, wait);
+  await readOwnPayroll(admin, first, [{ revision: 1, gross: first.hourlyYen }]);
+  await readOwnPayroll(manager, second, [{ revision: 1, gross: revised }]);
+}
