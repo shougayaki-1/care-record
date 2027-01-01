@@ -57,6 +57,7 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
       if (lifetime.aborted) return;
       setNotice(resultNotice(result, '給与条件を保存しました。'));
       if (result.status !== 'held') setChoice(result.id);
+      else if (result.reason === 'stale') setChoice(undefined);
     } catch (error) {
       if (!lifetime.aborted) setNotice(error instanceof ActionResultError && error.code === 'VALIDATION_ERROR'
         ? { severity: 'warning', text: error.message } : unknownNotice);

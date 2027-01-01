@@ -37,8 +37,9 @@ const facts = z.strictObject({
 export const monthInput = z.string().regex(/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/u);
 export const termsInput = z.strictObject({
   staffId: id, contractId: id.nullable(), previous: id.nullable(), from: iso, until: iso.nullable(),
-  reason: z.string().trim().max(300), policy, request: id,
-}).refine(x => (!x.until || x.from < x.until) && (!x.previous || x.reason.length > 0));
+  reason: z.string().trim().max(300), policy, request: id, nextTerm: id.optional(),
+}).refine(x => (!x.until || x.from < x.until) && (!x.previous || x.reason.length > 0)
+  && (!x.nextTerm || !!(x.contractId && x.previous && x.until && x.previous !== x.nextTerm)));
 export const period = z.strictObject({ staffId: id, contractId: id, periodStart: iso, periodEnd: iso });
 export const adoptionInput = period.extend({
   stage: z.enum(['review', 'finalize', 'release']), statementId: id.nullable(), pin, request: id,

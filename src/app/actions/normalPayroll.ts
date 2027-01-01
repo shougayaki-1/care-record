@@ -61,7 +61,8 @@ export async function savePayrollTerms(org: string, input: TermsInput) {
     const { data, error } = await db.rpc('save_payroll_terms', {
       p_org: org, p_staff: p.staffId, p_contract: asNullableRpcArg(p.contractId),
       p_previous: asNullableRpcArg(p.previous), p_from: p.from, p_until: asNullableRpcArg(p.until),
-      p_policy: asJson(p.policy), p_reason: p.reason, p_request: p.request,
+      p_policy: asJson(p.nextTerm ? { nextTerm: p.nextTerm, policy: p.policy } : p.policy),
+      p_reason: p.reason, p_request: p.request,
     });
     if (error) fail(error);
     return outcome.parse(data);

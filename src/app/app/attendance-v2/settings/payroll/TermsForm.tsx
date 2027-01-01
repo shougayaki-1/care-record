@@ -46,9 +46,18 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
   const [error, setError] = useState('');
   const [firstDay, setFirstDay] = useState(term?.from ?? known?.from ?? person.from ?? '');
   const [lastDay, setLastDay] = useState(end ? shiftDay(end, -1) : '');
+  const [interimLast, setInterimLast] = useState('');
   const split = unit === 'split';
   const fixedPay = unit === 'month' || items.some(item => item.unit === 'fixed');
-  const laterTerm = term && person.terms.some(t => t.active && t.contractId === term.contractId && t.from > term.from);
+  // A focus refresh must not silently rebase an unsaved draft onto a
+  // different successor. Each selected rate gets its own keyed form.
+  const [next] = useState(() => term && person.terms.filter(t => t.active && t.contractId === term.contractId && t.from > term.from)
+    .sort((a, b) => a.from.localeCompare(b.from))[0]);
+  const latestDay = next && shiftDay(next.from, -1);
+  const interim = term && next && firstDay > term.from;
+  const [effectiveUntil] = useState(term?.effectiveUntil);
+  const inGap = effectiveUntil && firstDay >= effectiveUntil;
+  const splitEnd = interim && !inGap && effectiveUntil ? shiftDay(effectiveUntil, -1) : null;
   const firstTerm = term && !person.terms.some(t => t.active && t.contractId === term.contractId && t.from < term.from);
   const before = firstTerm && firstDay && firstDay < term.from ? shiftDay(term.from, -1) : null;
 
@@ -83,6 +92,10 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
     }
     const from = text('from');
     const until = text('last') ? shiftDay(text('last'), 1) : null;
+    if (interim && (!until || until > next.from || (splitEnd && text('last') !== splitEnd))) {
+      setError('次の給与条件が始まる前までの期間を指定してください。');
+      return;
+    }
     if (until && until <= from) {
       setError('最終適用日は適用開始日以降にしてください。');
       return;
@@ -94,6 +107,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
     await save({
       staffId: person.staffId, contractId: term?.contractId ?? null, previous: term?.id ?? null,
       from, until, reason: text('reason'), request: crypto.randomUUID(),
+      ...(interim && { nextTerm: next.id }),
       policy: {
         source, closingDay: Number(cut), shortMonth: short, unit, partial, rounding,
         baseYen: split ? null : text('base'), visitYen: text('visit') || null,
@@ -111,15 +125,25 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
           <Typography variant="h6" component="h2">{person.name}の給与条件</Typography>
           {known && <Alert severity="info">この期間の承認済み契約から、適用期間と算定元などを反映しました。
             金額や規程が未設定の項目は、契約書に沿って入力してください。</Alert>}
-          {term && <Alert severity="info">同じ開始日で保存すると訂正になります。
-            {firstTerm && '以前の期間が未設定の場合は、開始日を早めると登録済みの条件の前日までを同じ契約に追加します。'}
-            {!laterTerm && '新しい単価は適用を始める日を指定してください。'}確定済みの明細は変更されません。</Alert>}
+          {term && !interim && <Alert severity="info">
+            {before ? firstDay + ' から ' + before + ' までの給与条件を追加します。'
+              : firstDay > term.from ? firstDay + ' からの給与条件を追加します。'
+              : '新しい単価は適用開始日を変更してください。同じ開始日で保存すると訂正になります。'}
+            確定済みの明細は変わりません。</Alert>}
+          {interim && <Alert severity="info">
+            {splitEnd ? firstDay + ' から ' + splitEnd + ' までの給与条件を変更します。'
+              : '条件が未設定の期間です。確認した期間の開始日と最終適用日を入力してください。'}
+            {next.from} からの給与条件と確定済みの明細は変わりません。
+          </Alert>}
           <Box sx={pair}>
             <DateTimeField kind="date" label="適用開始日" name="from" value={firstDay} onChange={e => setFirstDay(e.target.value)} required
-              slotProps={{ htmlInput: { min: firstTerm ? undefined : term?.from, max: laterTerm ? term?.from : undefined,
-                readOnly: !!laterTerm && !firstTerm } }} />
-            <DateTimeField kind="date" label="最終適用日" name="last" helperText={before ? '登録済みの条件の前日まで' : '期限がなければ空欄'}
-              value={before ?? lastDay} onChange={e => setLastDay(e.target.value)} slotProps={{ htmlInput: { readOnly: !!before } }} />
+              slotProps={{ htmlInput: { min: firstTerm ? undefined : term?.from, max: latestDay } }} />
+            <DateTimeField kind="date" label="最終適用日" name="last" required={interim && !splitEnd}
+              helperText={interim ? '当日を含む' : before ? '登録済みの条件の前日まで' : '期限がなければ空欄'}
+              value={interim ? splitEnd ?? interimLast : before ?? lastDay}
+              onChange={e => interim ? setInterimLast(e.target.value) : setLastDay(e.target.value)}
+              slotProps={{ htmlInput: { readOnly: !!(before || splitEnd),
+                min: interim ? firstDay : undefined, max: interim ? latestDay : undefined } }} />
             <SelectField label="算定元" value={source} onChange={setSource} required disabled={disabled} options={[
               { value: 'internal', label: 'CareRecordで算定' }, { value: 'external-confirmed', label: '外部の確定結果と照合' },
             ]} />
