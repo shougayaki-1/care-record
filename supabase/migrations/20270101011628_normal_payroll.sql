@@ -1070,7 +1070,8 @@ begin
   perform private.attendance_actor(p_org);
   select coalesce(jsonb_agg(jsonb_build_object('staffId',s.id,'name',s.name,
     'archived',s.archived_at is not null,'employerKnown',scope->>'employerId' is not null,
-    'from',scope->'from','until',scope->'until','groupName',scope->'groupName','terms',
+    'from',scope->'from','until',scope->'until','groupName',scope->'groupName',
+    'former',case when (scope->>'until')::date<=today then private.payroll_former_settings(p_org,s.id) end,'terms',
     coalesce((select jsonb_agg(jsonb_build_object(
       'id',x.mandate_id,'contractId',x.contract_id,'from',x.effective_from,'until',x.effective_until,
       'effectiveUntil',a.ends,'reason',x.change_reason,'policy',x.policy,'at',x.recorded_at,
@@ -1371,3 +1372,308 @@ grant execute on function
   public.read_payroll_terms(uuid),public.read_payroll_register(uuid,date),
   public.read_payroll_target(uuid,uuid,uuid,date,date),public.read_payroll_statements(uuid,date,boolean)
 to authenticated;
+
+-- #306. Viewing a former employee's published statements and filing a
+-- correction have different lifetimes. A normal, verified termination is
+-- sufficient for a disclosure/inquiry receipt. No pay is inferred or edited.
+create table private.payroll_former_windows (
+  window_id uuid primary key default gen_random_uuid(),
+  employment_version bigint not null references private.attendance_staff_settings,
+  starts_on date,
+  ends_before date,
+  prior_id uuid unique references private.payroll_former_windows,
+  recorded_by uuid not null,
+  membership_id uuid not null,
+  request_id uuid not null,
+  recorded_at timestamptz not null default clock_timestamp(),
+  unique(recorded_by,request_id),
+  check ((starts_on is null and ends_before is null) or
+    (starts_on is not null and ends_before is not null and starts_on<ends_before
+      and isfinite(starts_on) and isfinite(ends_before)))
+);
+create unique index payroll_first_former_window on private.payroll_former_windows(employment_version)
+  where prior_id is null;
+create index payroll_current_former_window on private.payroll_former_windows(employment_version,recorded_at desc);
+alter table private.payroll_former_windows enable row level security;
+alter table private.payroll_former_windows force row level security;
+revoke all on private.payroll_former_windows from public,anon,authenticated,service_role,mcp_import;
+create trigger payroll_former_windows_immutable before update or delete or truncate on private.payroll_former_windows
+  for each statement execute function private.attendance_v2_privilege_immutable();
+
+-- Retain the legacy FK and original correction evidence for existing desks.
+-- New receipts bind to an actual roster employment revision. A correction
+-- additionally identifies the explicit window authorizing that request.
+alter table private.attendance_v2_former_contacts
+  alter column desk_id drop not null,
+  drop constraint attendance_v2_former_contacts_check,
+  add column employment_version bigint references private.attendance_staff_settings,
+  add column target_day date,
+  add column window_id uuid references private.payroll_former_windows,
+  add column submitted_by uuid,
+  add column request_id uuid,
+  add constraint payroll_contact_evidence check (
+    ((submitted_by is null)=(request_id is null)) and
+    case when desk_id is not null then
+      num_nonnulls(employment_version,window_id,target_day)=0 and ((purpose='correction')=(correction_version is not null))
+    else
+      submitted_by is not null and employment_version is not null and correction_version is null
+      and ((purpose='correction')=(target_day is not null)) and ((purpose='correction')=(window_id is not null))
+    end);
+create unique index payroll_former_request on private.attendance_v2_former_contacts(submitted_by,request_id)
+  where request_id is not null;
+create unique index payroll_former_same_day on private.attendance_v2_former_contacts
+  (employment_version,purpose,filed_on,target_day) nulls not distinct where employment_version is not null;
+
+create function private.payroll_former_employment(p_desk uuid,p_user uuid,p_today date)
+returns private.attendance_staff_settings language sql stable security invoker set search_path='' as $$
+  select e.* from private.attendance_staff_settings e
+  where e.employment_id=p_desk and e.recipient_id=p_user and e.ends_before<=p_today
+    and not exists(select from private.attendance_staff_settings n
+      where n.employment_id=e.employment_id and n.version>e.version)
+    and not exists(select from private.attendance_employments(e.organization_id,e.staff_id) current_job
+      where current_job.employment_id<>e.employment_id and (current_job.starts_on is null or current_job.starts_on<=p_today)
+        and (current_job.ends_before is null or current_job.ends_before>e.ends_before))
+    and private.attendance_payee(e.organization_id,e.staff_id,e.ends_before-1,e.ends_before)=p_user
+$$;
+
+-- Preserve explicit #509 grant validity, identity, incident, independent
+-- extension and correction checks without consulting the obsolete office mode.
+create function private.payroll_legacy_desk(p_desk uuid,p_now timestamptz)
+returns private.attendance_v2_identity_former_grants
+language sql volatile security invoker set search_path='' as $$
+  with dt as (select (p_now at time zone 'Asia/Tokyo')::date as today)
+  select g.* from private.attendance_v2_former_desks d
+  join private.attendance_v2_identity_former_grants g on g.version=d.grant_version
+  join public.organizations o on o.id=g.organization_id and o.deleted_at is null
+  cross join dt
+  where d.desk_id=p_desk and g.actor_id=auth.uid() and d.approved_by<>g.actor_id
+    and d.authorized_from<=p_now and p_now<d.authorized_until
+    and g.granted_at<=p_now and g.revoked_at is null and g.first_former_date<=dt.today and g.business_revoked_at<=p_now
+    and not exists(select from private.attendance_v2_identity_former_grants n
+      where n.replaces_version=g.version and n.granted_at<=p_now)
+    and private.attendance_v2_identity_grant_actor_valid(g.employer_id,g.staff_id,g.actor_id,g.account_version,
+      g.actor_authority_version,p_now,dt.today)
+    and exists(select from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,p_now) e
+      where e.kind='employment' and e.version=g.ended_employment_version and e.effective_until=g.first_former_date)
+    and not exists(select from private.attendance_v2_identity_live_revisions(g.employer_id,g.staff_id,p_now) e
+      where e.kind='employment' and e.effective_from<=dt.today and (e.effective_until is null or e.effective_until>dt.today))
+    and not exists(select from private.attendance_v2_identity_incident_state(g.employer_id,g.staff_id,
+      g.first_former_date-1,dt.today+1,p_now) i where i.blocked)
+    and private.is_session_active_at_write()
+$$;
+
+create function private.payroll_former_settings(p_org uuid,p_staff uuid)
+returns jsonb language plpgsql volatile security invoker set search_path='' as $$
+declare
+  e private.attendance_staff_settings;
+  win private.payroll_former_windows;
+  receipts jsonb;
+  today date:=(statement_timestamp() at time zone 'Asia/Tokyo')::date;
+begin
+  if private.attendance_can(p_org,null,'payroll_settings') is not true then return null;end if;
+  select * into e from private.attendance_employments(p_org,p_staff)
+    where ends_before<=today and recipient_id is not null order by ends_before desc limit 1;
+  if not found or (private.payroll_former_employment(e.employment_id,e.recipient_id,today)).version is distinct from e.version
+  then return null;end if;
+  select * into win from private.payroll_former_windows w where w.employment_version=e.version
+    and not exists(select from private.payroll_former_windows n where n.prior_id=w.window_id);
+  select coalesce(jsonb_agg(jsonb_build_object('receipt',r.receipt_id,'purpose',r.purpose,
+    'day',r.target_day,'filed',r.filed_on) order by r.filed_at desc),'[]'::jsonb)
+  into receipts from private.attendance_v2_former_contacts r
+    join private.attendance_staff_settings a on a.version=r.employment_version
+    where a.employment_id=e.employment_id and a.recipient_id=e.recipient_id;
+  return jsonb_build_object('employment',e.version,'previous',win.window_id,
+    'from',win.starts_on,'until',win.ends_before,'receipts',receipts);
+end $$;
+
+create function public.save_payroll_former_window(p_org uuid,p_staff uuid,p_employment bigint,p_previous uuid,
+ p_from date,p_until date,p_request uuid)
+returns jsonb language plpgsql volatile security definer set search_path='' as $$
+declare
+  member_id uuid;
+  e private.attendance_staff_settings;
+  win private.payroll_former_windows;
+  today date:=(clock_timestamp() at time zone 'Asia/Tokyo')::date;
+  next_id uuid;
+begin
+  member_id:=private.payroll_manager(p_org,p_staff);
+  if private.attendance_can(p_org,null,'payroll_settings') is not true then raise insufficient_privilege;end if;
+  if private.attendance_enabled(p_org) is not true then return '{"status":"held","reason":"paused"}'::jsonb;end if;
+  perform 1 from public.staffs where (organization_id,id)=(p_org,p_staff) for share;
+  select * into e from private.attendance_staff_settings where (organization_id,staff_id,version)=(p_org,p_staff,p_employment);
+  if not found or (private.payroll_former_employment(e.employment_id,e.recipient_id,today)).version is distinct from e.version
+  then return '{"status":"held","reason":"stale"}'::jsonb;end if;
+  if p_request is null or (p_from is null)<>(p_until is null) or p_until<=p_from or p_from<e.ends_before
+    or p_until>'9999-01-01' then return '{"status":"held","reason":"invalid"}'::jsonb;end if;
+  perform pg_advisory_xact_lock(hashtextextended('former:'||e.employment_id::text,0));
+  select * into win from private.payroll_former_windows where (recorded_by,request_id)=(auth.uid(),p_request);
+  if found then
+    if (win.employment_version,win.prior_id,win.starts_on,win.ends_before)
+      is distinct from (p_employment,p_previous,p_from,p_until)
+    then return '{"status":"held","reason":"stale"}'::jsonb;end if;
+    return jsonb_build_object('status','unchanged','id',win.window_id);
+  end if;
+  select * into win from private.payroll_former_windows w where w.employment_version=e.version
+    and not exists(select from private.payroll_former_windows n where n.prior_id=w.window_id);
+  if p_previous is distinct from win.window_id then return '{"status":"held","reason":"stale"}'::jsonb;end if;
+  if win.window_id is not null and (win.starts_on,win.ends_before) is not distinct from (p_from,p_until)
+  then return jsonb_build_object('status','unchanged','id',win.window_id);end if;
+  if win.window_id is null and p_from is null then return '{"status":"held","reason":"invalid"}'::jsonb;end if;
+  insert into private.payroll_former_windows(employment_version,starts_on,ends_before,prior_id,recorded_by,membership_id,request_id)
+    values(e.version,p_from,p_until,p_previous,auth.uid(),member_id,p_request) returning window_id into next_id;
+  perform private.payroll_audit(p_org,'former.window',next_id,p_request);
+  if private.payroll_manager(p_org,p_staff)<>member_id or private.attendance_can(p_org,null,'payroll_settings') is not true
+    or private.attendance_enabled(p_org) is not true then raise insufficient_privilege;end if;
+  return jsonb_build_object('status','recorded','id',next_id);
+exception when unique_violation then return '{"status":"held","reason":"stale"}'::jsonb;
+end $$;
+
+
+create function public.payroll_former_desk(p_desk uuid,p_action text,p_day date,p_request uuid)
+returns jsonb language plpgsql volatile security definer set search_path='' as $$
+declare
+  actor uuid:=auth.uid();
+  current_time_jst date:=(statement_timestamp() at time zone 'Asia/Tokyo')::date;
+  worker private.attendance_staff_settings;
+  legacy private.attendance_v2_identity_former_grants;
+  window_for_filing private.payroll_former_windows;
+  existing private.attendance_v2_former_contacts;
+  org uuid;
+  org_name text;
+  can_file boolean;
+  stopped boolean;
+  legacy_days jsonb:='[]'::jsonb;
+  token uuid;
+  correction bigint;
+  output jsonb;
+  filed timestamptz;
+begin
+  if actor is null or auth.role() is distinct from 'authenticated' or auth.jwt()->>'client_id' is not null
+    or current_setting('transaction_isolation')<>'read committed' or private.is_session_active_at_write() is not true
+    or p_action is null or p_action not in ('list','view','disclosure','inquiry','correction')
+    or (p_desk is null)<>(p_action='list') or (p_day is not null)<>(p_action='correction')
+    or (p_request is null)<>(p_action in ('list','view')) or not isfinite(p_day)
+  then return null;end if;
+  if not exists(select from public.profiles p join auth.users u on p.id=u.id
+    where p.id=actor and p.deleted_at is null and u.deleted_at is null
+      and (u.banned_until is null or u.banned_until<=clock_timestamp())) then return null;end if;
+  if p_action='list' then
+    return (select coalesce(jsonb_agg(id order by id),'[]'::jsonb) from (
+      select distinct e.employment_id id from private.attendance_staff_settings e
+        join public.organizations o on o.id=e.organization_id and o.deleted_at is null
+        where e.recipient_id=actor and e.ends_before<=current_time_jst
+          and (private.payroll_former_employment(e.employment_id,actor,current_time_jst)).version=e.version
+      union
+      select d.desk_id from private.attendance_v2_former_desks d
+        join private.attendance_v2_identity_former_grants g on d.grant_version=g.version
+        where g.actor_id=actor and (private.payroll_legacy_desk(d.desk_id,clock_timestamp())).version=g.version
+    ) desks);
+  end if;
+  worker:=private.payroll_former_employment(p_desk,actor,current_time_jst);
+  legacy:=private.payroll_legacy_desk(p_desk,clock_timestamp());
+  if (worker.version is null)=(legacy.version is null) then return null;end if;
+  org:=coalesce(worker.organization_id,legacy.organization_id);
+  select name into org_name from public.organizations where id=org and deleted_at is null for share;
+  if not found then return null;end if;
+  perform 1 from public.profiles p join auth.users u on p.id=u.id
+    where p.id=actor and p.deleted_at is null and u.deleted_at is null
+      and (u.banned_until is null or u.banned_until<=clock_timestamp()) for share of p,u;
+  if not found then return null;end if;
+  perform 1 from public.user_session_activity where user_id=actor and auth_session_id=auth.jwt()->>'session_id'
+    and revoked_at is null for share;
+  if not found then return null;end if;
+  stopped:=private.attendance_enabled(org) is not true;
+  if stopped and p_action<>'view' then return null;end if;
+  if worker.version is not null then
+    perform 1 from public.staffs where (organization_id,id)=(org,worker.staff_id) and deleted_at is null for share;
+    if not found then return null;end if;
+  else
+    perform 1 from private.attendance_v2_identity_employers where employer_id=legacy.employer_id for no key update;
+    perform 1 from private.attendance_v2_identity_staff where employer_id=legacy.employer_id and staff_id=legacy.staff_id for no key update;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('former:'||p_desk::text,0));
+  filed:=clock_timestamp();
+  if current_time_jst<>(filed at time zone 'Asia/Tokyo')::date or private.is_session_active_at_write() is not true
+  then return null;end if;
+  if worker.version is not null then
+    if (private.payroll_former_employment(p_desk,actor,current_time_jst)).version is distinct from worker.version
+    then return null;end if;
+    select * into window_for_filing from private.payroll_former_windows f where f.employment_version=worker.version
+      and f.starts_on<=current_time_jst and current_time_jst<f.ends_before
+      and not exists(select from private.payroll_former_windows n where n.prior_id=f.window_id);
+    can_file:=found;
+  else
+    if (private.payroll_legacy_desk(p_desk,filed)).version is distinct from legacy.version then return null;end if;
+    can_file:=coalesce(current_time_jst>=legacy.correction_from and current_time_jst<legacy.correction_until,false);
+  end if;
+  if p_action='view' then
+    if legacy.version is not null then
+      legacy_days:=private.attendance_v2_former_statement(legacy,p_desk,current_time_jst);
+    end if;
+    output:=jsonb_build_object('statements',legacy_days,'office',org_name,'correctionOpen',can_file and not stopped);
+    if worker.version is not null then
+      output:=output||jsonb_build_object('lastDay',worker.ends_before+89);
+    end if;
+    if stopped then output:=output||'{"readOnly":true}'::jsonb;end if;
+  else
+    select * into existing from private.attendance_v2_former_contacts where (submitted_by,request_id)=(actor,p_request);
+    if found and (existing.purpose<>p_action or existing.filed_on<>current_time_jst
+      or existing.employment_version is distinct from worker.version
+      or existing.desk_id is distinct from (case when legacy.version is not null then p_desk end)
+      or (worker.version is not null and existing.target_day is distinct from p_day)
+      or (existing.correction_version is not null and not exists(select from private.attendance_v2_identity_correction_requests r
+        where r.version=existing.correction_version and r.target_from=p_day))) then return null;end if;
+    if p_action='correction' then
+      if not can_file then return null;end if;
+      if worker.version is not null then
+        if p_day>=worker.ends_before or p_day<worker.starts_on then return null;end if;
+      else
+        if p_day>=legacy.first_former_date then return null;end if;
+        select version into correction from private.attendance_v2_identity_correction_requests r
+          where r.grant_version=legacy.version and r.actor_id=actor and r.target_from=p_day and r.target_until=p_day+1
+            and (r.submitted_at at time zone 'Asia/Tokyo')::date=current_time_jst order by r.version desc limit 1;
+        if correction is null then
+          insert into private.attendance_v2_identity_correction_requests(request_id,organization_id,employer_id,staff_id,
+            actor_id,grant_version,target_from,target_until,request_basis_id)
+            values(p_request,org,legacy.employer_id,legacy.staff_id,actor,legacy.version,p_day,p_day+1,legacy.correction_basis_id)
+            returning version into correction;
+        end if;
+      end if;
+    end if;
+    if legacy.version is not null then
+      select receipt_id into token from private.attendance_v2_former_contacts
+       where desk_id=p_desk and purpose=p_action and filed_on=current_time_jst
+         and correction_version is not distinct from correction;
+    else
+      select receipt_id into token from private.attendance_v2_former_contacts
+       where employment_version=worker.version and purpose=p_action and filed_on=current_time_jst
+         and target_day is not distinct from p_day;
+    end if;
+    if token is null then
+      insert into private.attendance_v2_former_contacts(desk_id,purpose,filed_on,correction_version,filed_at,
+        employment_version,target_day,window_id,submitted_by,request_id)
+      values(case when legacy.version is not null then p_desk end,p_action,current_time_jst,correction,filed,
+        worker.version,case when worker.version is not null then p_day end,
+        case when p_action='correction' then window_for_filing.window_id end,actor,p_request)
+      returning receipt_id into token;
+    end if;
+    output:=jsonb_build_object('receipt',token);
+  end if;
+  perform private.payroll_audit(org,'former.'||p_action,coalesce(token,p_desk),coalesce(p_request,gen_random_uuid()));
+  if current_time_jst<>(clock_timestamp() at time zone 'Asia/Tokyo')::date
+    or private.is_session_active_at_write() is not true
+    or (worker.version is not null and
+      (private.payroll_former_employment(p_desk,actor,current_time_jst)).version is distinct from worker.version)
+    or (legacy.version is not null and ((private.payroll_legacy_desk(p_desk,clock_timestamp())).version is distinct from legacy.version
+      or (p_action='view' and private.attendance_v2_former_statement(legacy,p_desk,current_time_jst) is distinct from legacy_days)))
+  then raise check_violation;end if;
+  return output;
+exception when check_violation or unique_violation or data_exception then return null;
+end $$;
+
+revoke all on function private.payroll_former_employment(uuid,uuid,date),private.payroll_legacy_desk(uuid,timestamptz),
+ private.payroll_former_settings(uuid,uuid),public.save_payroll_former_window(uuid,uuid,bigint,uuid,date,date,uuid),
+ public.payroll_former_desk(uuid,text,date,uuid)
+ from public,anon,authenticated,service_role,mcp_import;
+grant execute on function public.save_payroll_former_window(uuid,uuid,bigint,uuid,date,date,uuid),
+ public.payroll_former_desk(uuid,text,date,uuid) to authenticated;

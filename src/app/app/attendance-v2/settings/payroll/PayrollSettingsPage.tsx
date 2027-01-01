@@ -13,6 +13,7 @@ import {
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
 import { TermsForm } from './TermsForm';
+import { FormerWindow } from './FormerWindow';
 
 type Initial = { month?: string; staff?: string; contract?: string };
 
@@ -83,6 +84,8 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
           </Alert>}
         </Stack></SectionCard>
         {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
+        {person?.former && person.until && <FormerWindow key={person.staffId} org={org} former={person.former}
+          staffId={person.staffId} firstDay={person.until} disabled={disabled} saving={setSaving} refresh={query.refresh} />}
         {person && <TermsForm key={person.staffId + (chosen?.id ?? 'new')} person={person}
           term={chosen} save={save} disabled={disabled} saving={saving} />}
         {person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>

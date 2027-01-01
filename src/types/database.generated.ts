@@ -4925,6 +4925,10 @@ export type Database = {
         }
         Returns: Json
       }
+      payroll_former_desk: {
+        Args: { p_action: string; p_day: string; p_desk: string; p_request: string }
+        Returns: Json
+      }
       read_payroll_register: {
         Args: {
           p_month: string
@@ -5275,6 +5279,18 @@ export type Database = {
           p_title: string
           p_work_hours: number
           p_work_type: string
+        }
+        Returns: Json
+      }
+      save_payroll_former_window: {
+        Args: {
+          p_employment: number
+          p_from: string
+          p_org: string
+          p_previous: string
+          p_request: string
+          p_staff: string
+          p_until: string
         }
         Returns: Json
       }

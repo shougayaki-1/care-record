@@ -5,8 +5,8 @@ import { asJson, asNullableRpcArg } from '@/types/json';
 import { ExpectedActionError, sanitizeDbError, withActionResult } from '@/utils/errors';
 import { assertOrgRole, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import {
-  adoptionInput, downloadInput, materialsInput, monthInput, outcome, period, register, settings, statements,
-  target, termsInput, type Adoption, type Download, type Materials, type Period, type TermsInput,
+  adoptionInput, downloadInput, formerWindowInput, materialsInput, monthInput, outcome, period, register, settings, statements,
+  target, termsInput, type Adoption, type Download, type FormerWindowInput, type Materials, type Period, type TermsInput,
 } from '@/features/attendance/payroll/schema';
 import { decodePayrollFile } from '@/features/attendance/payroll/verifiedCsv';
 
@@ -24,7 +24,7 @@ function fail(error: { code?: string }): never {
 
 // A list permission never authorizes a particular target. SQL independently
 // resolves this scope and writes its audit in the same transaction.
-async function session(org: string, scope: 'payroll_manage' | 'payroll_read' | 'own', staff?: string) {
+async function session(org: string, scope: 'payroll_manage' | 'payroll_read' | 'payroll_settings' | 'own', staff?: string) {
   await assertOrgRole(org);
   validated(z.uuid(), org);
   if (staff !== undefined) validated(z.uuid(), staff);
@@ -32,10 +32,10 @@ async function session(org: string, scope: 'payroll_manage' | 'payroll_read' | '
   const { data, error } = await db.rpc('read_attendance_access', { p_org: org, p_staff: staff });
   if (error) fail(error);
   const rights = z.object({
-    own: z.boolean(), payroll_manage: z.boolean(), payroll_read: z.boolean(),
+    own: z.boolean(), payroll_settings: z.boolean().optional(), payroll_manage: z.boolean(), payroll_read: z.boolean(),
     any_payroll_manage: z.boolean().optional(), any_payroll_read: z.boolean().optional(),
   }).parse(data);
-  const list = staff === undefined && scope !== 'own'
+  const list = staff === undefined && (scope === 'payroll_manage' || scope === 'payroll_read')
     && (rights.any_payroll_manage || (scope === 'payroll_read' && rights.any_payroll_read));
   if (!rights[scope] && !list) throw new ExpectedActionError('FORBIDDEN', '対象の業務を扱う権限がありません。');
   return db;
@@ -62,6 +62,20 @@ export async function savePayrollTerms(org: string, input: TermsInput) {
       p_org: org, p_staff: p.staffId, p_contract: asNullableRpcArg(p.contractId),
       p_previous: asNullableRpcArg(p.previous), p_from: p.from, p_until: asNullableRpcArg(p.until),
       p_policy: asJson(p.policy), p_reason: p.reason, p_request: p.request,
+    });
+    if (error) fail(error);
+    return outcome.parse(data);
+  });
+}
+
+export async function savePayrollFormerWindow(org: string, input: FormerWindowInput) {
+  return withActionResult('payroll.formerWindow', async () => {
+    const db = await session(org, 'payroll_settings');
+    const p = validated(formerWindowInput, input);
+    const { data, error } = await db.rpc('save_payroll_former_window', {
+      p_org: org, p_staff: p.staffId, p_employment: p.employment,
+      p_previous: asNullableRpcArg(p.previous), p_from: asNullableRpcArg(p.from), p_until: asNullableRpcArg(p.until),
+      p_request: p.request,
     });
     if (error) fail(error);
     return outcome.parse(data);

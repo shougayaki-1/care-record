@@ -333,16 +333,45 @@ begin
        raise exception 'former statement failed at % (%)',op,coalesce(target->>'reason',reply->>'reason'); end if;
   end loop;
 end $$;
+select set_config('test.former_version',(select s#>>'{former,employment}' from jsonb_array_elements(public.read_payroll_terms(pg_temp.org())->'staff') s
+ where (s->>'staffId')::uuid=pg_temp.staff(4)),true);
 select pg_temp.actor(4);
+select set_config('test.desk',public.payroll_former_desk(null,'list',null,null)->>0,true);
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'view',null,null)->>'correctionOpen','false',
+  'payroll viewing does not itself authorize a dated correction');
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'correction',pg_temp.today()-1,gen_random_uuid()),null,
+  'no direct filing before authorized window');
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'disclosure',null,gen_random_uuid())->>'receipt',
+ public.payroll_former_desk(current_setting('test.desk')::uuid,'disclosure',null,gen_random_uuid())->>'receipt',
+ 'same day disclosure has one receipt');
+select ok(public.payroll_former_desk(current_setting('test.desk')::uuid,'inquiry',null,gen_random_uuid())?'receipt',
+  'correction guidance request without a filing window');
+select pg_temp.actor(1);
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'view',null,null),null,'owner cannot act as former employee');
+select is(public.save_payroll_former_window(pg_temp.org(),pg_temp.staff(4),current_setting('test.former_version')::bigint,
+ null,pg_temp.today(),pg_temp.today()+3,gen_random_uuid())->>'status','recorded','explicit filing window on actual employment');
+select pg_temp.actor(4);
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'view',null,null)->>'correctionOpen','true','explicit window opens');
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'correction',pg_temp.today(),gen_random_uuid()),null,
+  'target outside employment is refused');
+select ok(public.payroll_former_desk(current_setting('test.desk')::uuid,'correction',pg_temp.today()-1,gen_random_uuid())?'receipt',
+  'valid dated contact accepted without payroll effect');
 select is(public.read_payroll_statements(null,null,true)#>>'{0,detail,calculation}','multirate','former Web desk receives published split-rate statement');
 select is(public.read_payroll_statements(null,null,true)#>>'{0,detail,worked}','3600','former desk scoped amount');
 select pg_temp.actor(1);
 select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'owner cannot open a former payee desk');
+select is((select jsonb_array_length(s#>'{former,receipts}') from jsonb_array_elements(public.read_payroll_terms(pg_temp.org())->'staff') s
+ where (s->>'staffId')::uuid=pg_temp.staff(4)),3,'received contacts visible to authorized office administrator');
 select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,false,false,true);
 select is(pg_temp.change_rate('1234'),'held','stop prevents edits');
 select is(pg_temp.detail()->>'reason','paused','paused register');
 select is(jsonb_array_length(public.read_payroll_statements(pg_temp.org(),null,false)),3,'published history remains during stop');
 
+select pg_temp.actor(4);
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'view',null,null)->>'readOnly','true',
+  'stopped office retains read-only desk');
+select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'inquiry',null,gen_random_uuid()),null,
+  'stop also applies to contact writes');
 reset role;
 select is((select count(*)::int from private.attendance_v2_statement_events where stage='issue' and membership_id is not null),4,'issuance count stable');
 select ok((select bool_and(s.revision=1 and s.prior_id is null or s.revision>1 and s.prior_id is not null)

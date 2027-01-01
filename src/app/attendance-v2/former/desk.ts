@@ -1,12 +1,13 @@
 import 'server-only';
 import { z } from 'zod';
+import { asNullableRpcArg } from '@/types/json';
 import { createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { sanitizeDbError, withSafeError } from '@/utils/errors';
 
 const session = z.object({ id: z.uuid(), sessionId: z.uuid() });
 type Session = z.infer<typeof session>;
 const admission = z.strictObject({
-  correctionOpen: z.boolean(),
+  office: z.string().min(1), lastDay: z.iso.date().optional(), correctionOpen: z.boolean(),
   readOnly: z.literal(true).optional(),
   statements: z.array(z.strictObject({
     from: z.iso.date(), through: z.iso.date(), lastDay: z.iso.date(),
@@ -26,10 +27,11 @@ async function current(pin: Session) {
 
 async function call(action: string, desk?: string, day?: string) {
   const db = await createSessionClient();
-  const { data, error } = await db.rpc('attendance_v2_former_desk', {
-    p_action: action, ...(desk ? { p_desk: desk } : {}), ...(day ? { p_day: day } : {}),
+  const { data, error } = await db.rpc('payroll_former_desk', {
+    p_action: action, p_desk: asNullableRpcArg<string>(desk), p_day: asNullableRpcArg<string>(day),
+    p_request: asNullableRpcArg<string>(action === 'list' || action === 'view' ? null : crypto.randomUUID()),
   });
-  if (error) throw sanitizeDbError(error, 'attendanceV2.former');
+  if (error) throw sanitizeDbError(error, 'payroll.former');
   return data;
 }
 
@@ -43,11 +45,11 @@ export async function readFormerDesks() {
     const desks = [];
     for (const desk of list.data) {
       if (!await current(pin)) return null;
-      const item = admission.safeParse(await call('view', desk));
-      if (!item.success) return null;
+      const item = admission.safeParse(await call('view', desk).catch(() => null));
+      if (!item.success) continue;
       desks.push({ desk, ...item.data });
     }
-    return await current(pin) ? { pin, desks } : null;
+    return desks.length && await current(pin) ? { pin, desks } : null;
   });
 }
 
