@@ -125,11 +125,47 @@ select pg_temp.actor(4);
 select ok(private.attendance_can(pg_temp.org(),pg_temp.staff(4),'own'),'owner confirms the correct recipient');
 select pg_temp.actor(1);
 update public.staffs set user_id=null where id=pg_temp.staff(4);
+savepoint lifecycle;
+select public.set_attendance_permissions(pg_temp.org(),pg_temp.member(2),
+  (select max(version) from private.attendance_account_access where membership_id=pg_temp.member(2)),
+  '[{"permission":"attendance","scope":"all","targetId":null},
+    {"permission":"payroll_read","scope":"staff","targetId":"93e00000-0000-4000-8000-000000000004"}]');
+select set_config('test.first_spell',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),0,0,
+  pg_temp.today()-120,pg_temp.today()+5,current_setting('test.group_id')::uuid,false,false,false,false)::text,true);
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.first_spell')::bigint,0,
+  pg_temp.today()+9,null,null,false,false,false,true);
+select pg_temp.actor(2);
+select ok(private.attendance_can(pg_temp.org(),pg_temp.staff(2),'own'),'future rehire preserves current self');
+select ok(private.attendance_can(pg_temp.org(),null,'attendance'),'future rehire preserves current job');
+select is(private.attendance_staff_scope(pg_temp.org(),pg_temp.staff(2),pg_temp.today()+7)->>'eligible',
+  'false','gap between employments is excluded');
+select pg_temp.actor(1);
+update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(4);
+select is((select jsonb_array_length(x->'permissions') from jsonb_array_elements(public.read_attendance_settings(pg_temp.org())->'members') x
+  where x->>'id'=pg_temp.member(2)::text),1,'removed assignee does not block editing another job');
+update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(2);
+select ok(not private.attendance_active_member(pg_temp.org(),pg_temp.who(2)),'deleted roster alone cannot restore self');
+insert into public.staffs(id,organization_id,name,user_id)
+ values('93e00000-0000-4000-8000-000000000005',pg_temp.org(),'同姓同名',pg_temp.who(2));
+select ok(private.attendance_active_member(pg_temp.org(),pg_temp.who(2)),'new active row wins over a deleted roster');
+select pg_temp.actor(2);
+select ok(not private.attendance_can(pg_temp.org(),null,'attendance'),'new row cannot inherit old grants');
+rollback to lifecycle;
 select set_config('test.quit_v',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),0,0,pg_temp.today()-100,pg_temp.today()-89,
   null,false,false,false,false)::text,true);
 select pg_temp.actor(2);
 select ok(private.attendance_former(pg_temp.org(),pg_temp.staff(2),pg_temp.who(2)),'last authorized former day');
 select ok(not private.attendance_can(pg_temp.org(),pg_temp.staff(2),'own'),'former no active work access');
+savepoint archived;
+select pg_temp.actor(1);
+update public.staffs set user_id=null where id=pg_temp.staff(2);
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.quit_v')::bigint,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(2)),
+  pg_temp.today()-100,pg_temp.today()-89,current_setting('test.group_id')::uuid,false,true,false,false);
+select pg_temp.actor(2);
+select ok(private.attendance_former(pg_temp.org(),pg_temp.staff(2),pg_temp.who(2)),
+  'editing an exclusion after unlink keeps the verified former recipient');
+rollback to archived;
 select pg_temp.actor(1);
 select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.quit_v')::bigint,0,pg_temp.today()-100,
   pg_temp.today()-90,null,false,false,false,false);
