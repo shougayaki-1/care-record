@@ -326,7 +326,7 @@ describe('unconnected atomic candidate against the four-source V1 Action', () =>
   });
 });
 
-describe('T49 legacy statistics contract across the V2 process switch (#311)', () => {
+describe('T49 repeatable source, statistics and CSV reads (#311)', () => {
   it('preserves both CSV files, the full T03 Server Action response and aggregate-only MCP totals', async () => {
     vi.stubEnv('CARE_STAFF_STATISTICS_ID_PREVIEW_ENABLED', 'false');
     const premium = {
@@ -350,8 +350,7 @@ describe('T49 legacy statistics contract across the V2 process switch (#311)', (
       header + '\n"利用者A",0.00,10.00,10.00,0.00,0.00,10.00,0,0',
     ];
     const results: string[] = [];
-    for (const enabled of ['false', 'true', 'false']) {
-      vi.stubEnv('CARE_RECORD_ATTENDANCE_V2_ENABLED', enabled);
+    for (let read = 0; read < 3; read += 1) {
       const value = await load();
       results.push(JSON.stringify(value));
       expect(Object.keys(value).sort()).toEqual(['internalWorkRecords', 'premiumTypes', 'reports', 'shiftsWithLinks']);

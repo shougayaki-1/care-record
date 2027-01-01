@@ -32,10 +32,10 @@ export type ShiftPatternSource = Omit<PatternQueryRow, 'clients' | 'shift_patter
 
 /** Preserve nullable relations and omit report links whose target is missing or deleted. */
 export function toShiftListItem(shift: ShiftListSource) {
-    const { shift_segments, staff_filter, segment_filter, ...listShift } = shift as ShiftListSource & {
+    const { updated_at, shift_segments, staff_filter, segment_filter, ...listShift } = shift as ShiftListSource & {
         staff_filter?: unknown; segment_filter?: unknown;
     };
-    void shift_segments; void staff_filter; void segment_filter;
+    void updated_at; void shift_segments; void staff_filter; void segment_filter;
     return {
         ...listShift,
         clients: shift.clients,

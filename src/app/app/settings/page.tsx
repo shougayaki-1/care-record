@@ -115,7 +115,6 @@ function SettingsContent() {
         laborPremiumTypes: LaborPremiumType[];
         serviceTypes: ServiceType[];
         staffRoles: StaffRole[];
-        formalModeOrgId?: string;
     } | null>(null);
     const canRepairCalendarSync = Boolean(
         currentOrg &&
@@ -443,9 +442,9 @@ function SettingsContent() {
             <PageBody maxWidth={800}>
                     {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
 
-                    {tabIndex === 0 && settingsSectionsData?.formalModeOrgId === currentOrg.id && (
-                        <AppButton href="/app/attendance-v2/admin/formal-mode" variant="outlined" sx={{ mb: 2 }}>
-                            勤怠の利用設定
+                    {tabIndex === 0 && currentOrg.role === 'owner' && (
+                        <AppButton href="/app/attendance-v2/settings" variant="outlined" sx={{ mb: 2 }}>
+                            勤怠・給与設定
                         </AppButton>
                     )}
                     {tabIndex === 0 && (

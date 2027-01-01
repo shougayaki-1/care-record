@@ -1,5 +1,4 @@
 'use server';
-import { readFormalModeInbox } from '@/app/app/attendance-v2/admin/formal-mode/operationsServer';
 import type { ActionResult } from '@/types/actionResult';
 import { sanitizeDbError, withActionResult } from '@/utils/errors';
 import { assertOrgRole, createSessionClient } from '@/utils/supabase/auth';
@@ -16,13 +15,12 @@ export async function getSettingsSectionsData(orgId: string): Promise<ActionResu
   laborPremiumTypes: LaborPremiumType[];
   serviceTypes: ServiceType[];
   staffRoles: StaffRole[];
-  formalModeOrgId?: string;
 }>> {
   return withActionResult('getSettingsSectionsData', async () => {
     await assertOrgRole(orgId);
     const supabase = await createSessionClient();
 
-    const [laborPremiumResult, serviceTypesResult, staffRolesResult, operation] = await Promise.all([
+    const [laborPremiumResult, serviceTypesResult, staffRolesResult] = await Promise.all([
       supabase
         .from('labor_premium_types')
         .select('*')
@@ -40,7 +38,6 @@ export async function getSettingsSectionsData(orgId: string): Promise<ActionResu
         .eq('organization_id', orgId)
         .is('deleted_at', null)
         .order('sort_order'),
-      readFormalModeInbox().catch(() => null),
     ]);
 
     if (laborPremiumResult.error) throw sanitizeDbError(laborPremiumResult.error, 'settings.labor-premiums');
@@ -48,7 +45,6 @@ export async function getSettingsSectionsData(orgId: string): Promise<ActionResu
     if (staffRolesResult.error) throw sanitizeDbError(staffRolesResult.error, 'settings.staff-roles');
 
     return {
-      ...(operation?.organizationId === orgId ? { formalModeOrgId: orgId } : {}),
       laborPremiumTypes: (laborPremiumResult.data ?? []) as LaborPremiumType[],
       serviceTypes: (serviceTypesResult.data ?? []) as ServiceType[],
       staffRoles: (staffRolesResult.data ?? []) as StaffRole[],

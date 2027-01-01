@@ -86,6 +86,29 @@ beforeEach(async () => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+const calendarShift = {
+  id: 'shift-1', client_id: 'client-1', title: 'Synthetic', start_at: '2026-01-01T09:00:00Z',
+  end_at: '2026-01-01T11:00:00Z', shift_staffs: [], status: 'published', cancel_reason: null,
+  calendarRevision: 'b'.repeat(64),
+};
+it.each(['VERSION_CONFLICT', 'VALIDATION_ERROR'])('reverts %s and offers the correct next action', async code => {
+  state.time.mockResolvedValue({ ok: false, error: { code, message: '勤務予定を確認してください。' } });
+  await act(async () => {
+    await state.calendar!.onEventResize!({ event: { extendedProps: { shiftId: calendarShift.id, shiftData: calendarShift },
+      start: new Date('2026-01-01T09:00:00Z'), end: new Date('2026-01-01T10:00:00Z') }, revert: state.revert } as never);
+  });
+  expect(state.time).toHaveBeenCalledWith('shift-1', '2026-01-01T09:00:00.000Z', '2026-01-01T10:00:00.000Z',
+    calendarShift.calendarRevision);
+  expect(state.revert).toHaveBeenCalledOnce();
+  expect(state.toast).toHaveBeenCalledWith('勤務予定を確認してください。', 'error');
+  if (code === 'VERSION_CONFLICT') {
+    expect(state.fetch).toHaveBeenCalledWith(true);
+    expect(state.form!.open).toBe(false);
+  } else {
+    expect(state.form!.open).toBe(true);
+    expect(state.form!.initialData).toMatchObject({ id: calendarShift.id });
+  }
+});
 const cases = [
   { name: 'drag', action: state.time, run: () => state.calendar!.onEventDrop!({ event: { extendedProps: { shiftId: 'shift-1' }, start: new Date('2026-01-01T09:00:00Z'), end: new Date('2026-01-01T10:00:00Z') }, revert: state.revert } as never), success: 'シフト時間を調整しました' },
   { name: 'resize', action: state.time, run: () => state.calendar!.onEventResize!({ event: { extendedProps: { shiftId: 'shift-1' }, start: new Date('2026-01-01T09:00:00Z'), end: new Date('2026-01-01T10:00:00Z') }, revert: state.revert } as never), success: 'シフト時間を調整しました' },

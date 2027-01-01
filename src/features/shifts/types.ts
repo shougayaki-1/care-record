@@ -16,6 +16,7 @@ export type ShiftListItem = Omit<ShiftData, 'shift_staffs'> & Pick<Row<'shifts'>
     clients: ClientData | null;
     shift_staffs: (Pick<Row<'shift_staffs'>, 'staff_id'> & { staffs: NamedStaff | null })[];
     report_statuses?: ShiftReportStatus[];
+    calendarRevision?: string;
 };
 
 export type ShiftPatternSegmentData = Pick<Row<'shift_pattern_segments'>,

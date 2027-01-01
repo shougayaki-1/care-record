@@ -29,11 +29,19 @@ describe('notification display contract', () => {
       expect(notificationEvents[event].resourceType).toBe('account');
     }
   });
+  it('rechecks current access for old notifications without forwarding their parameters', () => {
+    for (const path of ['initial-reviews/deadlines', 'work-limits']) {
+      expect(getNotificationLink('/app/attendance-v2/' + path + '?case=old#detail')).toBe('/app/attendance-v2');
+    }
+    expect(notificationEvents['attendance.recalculation_failed']).toMatchObject({
+      linkUrl: '/app/attendance-v2/recalculation', resourceType: null, category: 'warning',
+    });
+  });
   it('uses the same fixed templates in the DB and application', () => {
-    const sql = readFileSync('supabase/migrations/20261231043913_attendance_v2_automatic_work_limits.sql', 'utf8');
+    const sql = readFileSync('supabase/migrations/20270101011633_normal_recalculation.sql', 'utf8');
     const template = sql.split('$notification_templates$')[1];
     expect(JSON.parse(template)).toEqual(notificationEvents);
-    expect(Object.keys(notificationEvents)).toHaveLength(20);
+    expect(Object.keys(notificationEvents)).toHaveLength(21);
     for (const event of Object.values(notificationEvents)) {
       expect(notificationCategories).toContain(event.category);
       expect(['normal', 'high', 'critical']).toContain(event.priority);

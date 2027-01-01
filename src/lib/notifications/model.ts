@@ -34,7 +34,13 @@ export function getNotificationLink(link: string | null | undefined): string | n
   if (!link || !/^\/app(?:\/|\?|$)/.test(link) || /[\\\u0000-\u0020]/.test(link)) return null;
   try {
     const url = new URL(link, 'https://notification.invalid');
-    return url.origin === 'https://notification.invalid' && (url.pathname === '/app' || url.pathname.startsWith('/app/')) ? link : null;
+    if (url.origin !== 'https://notification.invalid' || !(url.pathname === '/app' || url.pathname.startsWith('/app/'))) return null;
+    // Retired review links may contain stale targets. Re-enter through the
+    // current authorization check and never carry over their parameters.
+    if (['/app/attendance-v2/initial-reviews/deadlines', '/app/attendance-v2/work-limits'].includes(url.pathname)) {
+      return '/app/attendance-v2';
+    }
+    return link;
   } catch {
     return null;
   }

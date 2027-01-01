@@ -243,6 +243,9 @@ export default function SetupPage() {
                             </CardActionArea>
                         </Card>
 
+                        <AppButton href="/attendance-v2/former" variant="text" intent="secondary">
+                            退職後の給与明細を確認
+                        </AppButton>
                         {hasMembership && (
                             <Button color="inherit" onClick={() => router.push('/app')}>
                                 キャンセルしてアプリに戻る

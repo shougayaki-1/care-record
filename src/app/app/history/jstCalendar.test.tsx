@@ -115,7 +115,8 @@ it('restores the previous month on retry and drops the position on workspace cha
   const returned = render(<HistoryPage />);
   fireEvent.click(await screen.findByRole('button', { name: '再試行' }));
   const target = await screen.findByRole('button', { name: /年末の提供記録/ });
-  expect(document.activeElement).toBe(target);
+  // The row can be queried before HistoryCalendar's restoration effect runs.
+  await waitFor(() => expect(document.activeElement).toBe(target));
   fireEvent.click(target);
   mocks.org = 'another-org';
   returned.rerender(<HistoryPage />);

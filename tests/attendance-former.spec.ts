@@ -3,8 +3,6 @@ import { expect, test } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
 import { localAttendanceFixture } from './localAttendanceFixture';
 
-test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
-
 test('期限後の開示・訂正依頼、個別延長後の受取、再遮断', async ({ page }) => {
   test.slow();
   const owner = generateUser();
@@ -29,7 +27,10 @@ test('期限後の開示・訂正依頼、個別延長後の受取、再遮断',
     .replaceAll("'fixture-office-", "'former-" + owner.orgName.slice(4) + "-");
   expect(localAttendanceFixture(owner.orgName, keys + seed + `
     select count(*) from private.attendance_v2_identity_former_grants where actor_id=:'operator';`)).toBe('2');
-  await page.goto('/attendance-v2/former');
+  await page.getByRole('button', { name: 'アカウント', exact: true }).click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
+  await page.getByRole('link', { name: '退職後の給与明細を確認' }).click();
+  await expect(page).toHaveURL(/\/attendance-v2\/former$/);
   await expect(page.getByRole('heading', { name: '退職後の本人窓口' })).toBeVisible();
   await expect(page.getByText(/12,800円|公開済み給与明細/)).toHaveCount(0);
   await page.getByRole('button', { name: '本人情報の開示を依頼' }).click();
@@ -49,9 +50,21 @@ test('期限後の開示・訂正依頼、個別延長後の受取、再遮断',
   await expect(page.getByText(/控除前の確定額　12,800円/)).toBeVisible();
   await expect(page.getByText(/時給　1,600円/)).toBeVisible();
   expect(localAttendanceFixture(owner.orgName, `
-    update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=(
-      select distinct organization_id from private.attendance_v2_identity_former_grants where actor_id=:'operator');
+    insert into private.attendance_office_settings(organization_id,enabled,manual_approval,recorded_by)
+      select distinct organization_id,false,true,approved_by from private.attendance_v2_identity_former_grants
+      where actor_id=:'operator';
     select 'stopped';`)).toBe('stopped');
   await page.reload();
-  await expect(page.getByText(/本人窓口|12,800円|受付番号　/)).toHaveCount(0);
+  await expect(page.getByText(/控除前の確定額　12,800円/)).toBeVisible();
+  await expect(page.getByText(/新しい依頼の受付は停止中/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '本人情報の開示を依頼' })).toHaveCount(0);
+  expect(localAttendanceFixture(owner.orgName, `
+    insert into private.attendance_v2_identity_incidents (
+      incident_id,employer_id,staff_id,impact_from,impact_until,state,registered_at,approved_at,approved_by,approval_basis_id)
+    select gen_random_uuid(),employer_id,staff_id,first_former_date-90,first_former_date,'blocked',
+      now()-interval '8 hours',now()-interval '8 hours',approved_by,gen_random_uuid()
+    from private.attendance_v2_identity_former_grants where actor_id=:'operator' order by version desc limit 1;
+    select 'blocked';`)).toBe('blocked');
+  await page.reload();
+  await expect(page.getByText(/12,800円|時給　1,600円/)).toHaveCount(0);
 });

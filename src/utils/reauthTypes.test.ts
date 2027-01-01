@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAttendanceV2BoundReauthPurpose, safeReauthNext } from './reauthTypes';
+import { REAUTH_PURPOSES, safeReauthNext } from './reauthTypes';
 describe('step-up return paths', () => {
   it.each(['//evil.example/app/profile', '/\\evil.example/app/settings', 'https://evil.example/app/profile', '/other', 'javascript:alert(1)'])('rejects %s', input => {
     expect(safeReauthNext(input)).toBe('/app/settings');
@@ -18,13 +18,8 @@ describe('step-up return paths', () => {
   });
 });
 
-it('recognizes only attendance v2 scoped proof purposes', () => {
-  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_identity_setup_decision')).toBe(true);
-  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_privilege_decision')).toBe(true);
-  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_privilege_bootstrap_register')).toBe(true);
-  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_setup_mode_decision')).toBe(true);
-  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_office_settings_grant_review')).toBe(true);
-  expect(isAttendanceV2BoundReauthPurpose('attendance_v2_office_source_selection_decision')).toBe(true);
-  expect(isAttendanceV2BoundReauthPurpose('owner_add')).toBe(false);
-  expect(isAttendanceV2BoundReauthPurpose('mcp_connection')).toBe(false);
+it('keeps browser and OAuth verification purposes separate from retired approval workflows', () => {
+  expect(REAUTH_PURPOSES).toContain('owner_add');
+  expect(REAUTH_PURPOSES).toContain('mcp_connection');
+  expect(REAUTH_PURPOSES.some(purpose => purpose.startsWith('attendance_v2_'))).toBe(false);
 });

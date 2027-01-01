@@ -1,3 +1,4 @@
+import type { ReauthPurpose } from '@/utils/reauthTypes';
 import { describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, unknown>;
@@ -70,8 +71,10 @@ describe('completeStepUpReauth', () => {
 it.each(['attendance_v2_identity_setup_decision', 'attendance_v2_privilege_decision',
   'attendance_v2_identity_onboarding_review', 'attendance_v2_identity_onboarding_register',
   'attendance_v2_privilege_bootstrap_review', 'attendance_v2_privilege_bootstrap_register', 'attendance_v2_setup_mode_decision',
-  'attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision'] as const)(
-  'does not start unbound provider step-up for %s', async purpose => {
+  'attendance_v2_office_settings_grant_review', 'attendance_v2_office_source_selection_decision',
+    'attendance_v2_formal_mode_decision', 'attendance_v2_ordinary_payroll_setup_decision'] as const)(
+  'does not start unbound provider step-up for %s', async retired => {
+    const purpose = retired as ReauthPurpose;
     mocks.createSessionClient.mockClear();
     await expect(beginStepUpReauth(purpose, 'google')).rejects.toThrow('不正');
     expect(mocks.createSessionClient).not.toHaveBeenCalled();

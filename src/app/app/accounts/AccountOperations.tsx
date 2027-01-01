@@ -41,7 +41,7 @@ export function AccountOperations({ currentOrg, data, isFetching, canManageAccou
           <Typography variant="subtitle1" fontWeight="bold" color="text.primary">システムログインアカウント</Typography>
           <Typography variant="caption" color="text.secondary">アプリにログインできるユーザーと、その権限を管理します。</Typography>
         </Box>
-        {canManageAccounts && <AppButton startIcon={<PersonAddIcon />} onClick={() => setInviteOpen(true)} sx={{ alignSelf: { xs: 'stretch', sm: 'center' } }}>新しい人を招待</AppButton>}
+        {canManageAccounts && <AppButton startIcon={<PersonAddIcon />} disabled={isFetching || !data.currentUserId} onClick={() => setInviteOpen(true)} sx={{ alignSelf: { xs: 'stretch', sm: 'center' } }}>新しい人を招待</AppButton>}
       </PageToolbar>
       <AccountList {...data} isMobile={isMobile} isFetching={isFetching} canManageAccounts={canManageAccounts} isOwner={isOwner} onEditRoles={setRoleTarget} onRemove={openRemoval} onAddOwner={openOwnerAdd} onCopyInvitation={copyInvitation} />
     </>}

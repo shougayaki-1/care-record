@@ -171,17 +171,15 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       },
     );
 
-    if (Deno.env.get('CARE_RECORD_ATTENDANCE_V2_ENABLED') === 'true') {
-      server.registerTool('get_attendance_review', {
-        title: '勤怠の許可済み資料を確認',
-        description: '指定された事業所・用途・資料に限り、本人の比較額、試算、または提案を確認します。申請・承認・確定・送信はできません。',
-        inputSchema: attendanceSelector,
-        annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
-      }, async args => observeMcpTool('get_attendance_review', async () => {
-        const output = await readAttendanceReview(args, params => supabase.rpc('read_mcp_attendance_review', params));
-        return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
-      }));
-    }
+    server.registerTool('get_attendance_review', {
+      title: '勤怠の許可済み資料を確認',
+      description: '指定された事業所・用途・資料に限り、本人に公開済みの総額、試算、または提案を確認します。申請・承認・確定・送信はできません。',
+      inputSchema: attendanceSelector,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('get_attendance_review', async () => {
+      const output = await readAttendanceReview(args, params => supabase.rpc('read_mcp_attendance_review', params));
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+    }));
 
     server.registerTool('list_workspaces', {
       title: '取込先の事業所を確認',

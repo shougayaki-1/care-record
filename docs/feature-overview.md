@@ -9,6 +9,7 @@
 | `reports/` | 帳票・レポート | 記録・シフトを束ねた帳票生成（`reportShifts.ts`でシフト紐付け）。[フィルターの保存・復元](report-filters.md) |
 | `clients/` | 利用者管理 | 利用者（`[id]`で個別）の登録・編集 |
 | `staff/` | スタッフ(名簿)管理 | 職員名簿の管理 |
+| `attendance-v2/` | [勤怠・給与](attendance-and-payroll.md) | 名簿、日次確認、締め、給与の計算・確定・公開、本人の履歴。実行できる操作は担当範囲ごとに判定 |
 | `statistics/` | 統計 | 労務・稼働等の集計表示 |
 | `ai-import/` | AI取込 | Vertex AI Geminiによる記録の自動抽出とレビュー・確定 |
 | `internal-work/` | 内勤を記録 | 訪問以外の内勤業務の記録 |

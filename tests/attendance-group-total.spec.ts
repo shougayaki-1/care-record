@@ -3,7 +3,6 @@ import { expect, test } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
 import { localAttendanceFixture } from './localAttendanceFixture';
 
-test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
 
 test('集計の本人別許可・同版取得・差分抑制・取得直前の失効', async ({ page }) => {
   test.slow();

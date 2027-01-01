@@ -16,7 +16,7 @@ afterEach(cleanup);
 it.each(['history', 'work'])('does not render empty %s data after a failed read and supports retry', async kind => {
   const load = kind === 'history' ? mocks.feed : mocks.work;
   load.mockResolvedValueOnce({ ok: false, error: { code: 'FORBIDDEN', message: '安全な読取失敗' } })
-    .mockResolvedValueOnce({ ok: true, data: kind === 'history' ? [] : { records: [], staffOptions: [] } });
+    .mockResolvedValueOnce({ ok: true, data: kind === 'history' ? [] : { viewScope: 'all', records: [], staffOptions: [] } });
   mocks.loading = true;
   const Page = kind === 'history' ? HistoryPage : InternalWorkPage;
   const view = render(<Page />);

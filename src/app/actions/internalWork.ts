@@ -1,10 +1,13 @@
 'use server';
+import { z } from 'zod';
 import type { ActionResult } from '@/types/actionResult';
 
 import { requireActionResult, withActionResult, sanitizeDbError, ExpectedActionError } from '@/utils/errors';
 import { assertOrgRole, assertOrgPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
+import { internalRows, type InternalReview } from '@/features/attendance/work/contract';
+import { monthRange } from '@/features/attendance/work/format';
 import { asJsonRecord } from '@/types/json';
-import type { InternalWorkAction } from '@/utils/permissions';
+import type { InternalWorkAction, RecordScope } from '@/utils/permissions';
 import { normalizePermissions } from '@/utils/permissions';
 import type { InternalWorkRecordForAggregation } from '@/utils/statisticsAggregation';
 import { requireCompleteStatisticsRows } from '@/lib/statistics/requireCompleteStatisticsRows';
@@ -16,6 +19,7 @@ export type InternalWorkRecord = {
   organization_id: string;
   staff_id: string;
   recorded_by?: string;
+  review?: InternalReview;
   title: string;
   work_type: string;
   start_at: string;
@@ -192,23 +196,59 @@ export async function listInternalWorkRecords(
   });
 }
 
+export type ProxyReturn = Pick<InternalReview, 'id' | 'staffId' | 'name' | 'pin' | 'startAt' | 'endAt' | 'hours'> & {
+  reason: string | null;
+};
+
+// Creating for other staff does not grant access to their source history.
+// The author-only RPC checks current employment, attribution and create
+// permission again. Do not expose earlier decisions or the source text.
+export async function getInternalWorkProxyReturns(organizationId: string, month: string): Promise<ActionResult<ProxyReturn[]>> {
+  return withActionResult('getInternalWorkProxyReturns', async () => {
+    const { userId } = await assertOrgRole(organizationId);
+    const create = await getInternalWorkPermission(organizationId, userId, 'create');
+    if (create.scope !== 'all') throw new ExpectedActionError('FORBIDDEN', '代理で記録した内勤を訂正する権限がありません');
+    if (!z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).safeParse(month).success || month === '9999-12') {
+      throw new ExpectedActionError('VALIDATION_ERROR', '対象月を確認してください。');
+    }
+    const { start, end } = monthRange(month);
+    const session = await createSessionClient();
+    const { data, error } = await session.rpc('read_attendance_internal', {
+      p_org: organizationId, p_start: start, p_end: end, p_author_only: true,
+    });
+    if (error) throw sanitizeDbError(error, 'internalWork.returns');
+    return internalRows.parse(data)
+      .filter(row => row.status === 'remanded' && row.resubmit && !row.review && row.staffId !== create.ownStaffId)
+      .map(({ id, staffId, name, pin, startAt, endAt, hours, history }) => ({
+        id, staffId, name, pin, startAt, endAt, hours,
+        reason: history[0]?.verb === 'remand' ? history[0].reason : null,
+      }));
+  });
+}
+
 export async function getInternalWorkPageData(
   organizationId: string,
   startAt: string,
   endAt: string,
   staffId?: string | null,
-): Promise<ActionResult<{ records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] }>> {
+): Promise<ActionResult<{ viewScope: RecordScope; records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] }>> {
   return withActionResult('getInternalWorkPageData', async () => {
     const user = await getAuthedUser();
     await assertOrgRole(organizationId);
 
+    const [view, create] = await Promise.all([
+      getInternalWorkPermission(organizationId, user.id, 'view'),
+      getInternalWorkPermission(organizationId, user.id, 'create'),
+    ]);
+    if (view.scope === 'none' && create.scope === 'none') {
+      throw new ExpectedActionError('FORBIDDEN', '内勤実績を閲覧する権限がありません');
+    }
+
+    const targetStaffId = view.scope === 'all' ? (staffId || null) : view.ownStaffId;
     const [records, staffOptions] = await Promise.all([
       (async (): Promise<InternalWorkRecord[]> => {
-        const permission = await getInternalWorkPermission(organizationId, user.id, 'view');
-        if (permission.scope === 'none') throw new ExpectedActionError('FORBIDDEN', '内勤実績を閲覧する権限がありません');
-
-        const targetStaffId = permission.scope === 'all' ? (staffId || null) : permission.ownStaffId;
-        if (permission.scope !== 'all' && !targetStaffId) return [];
+        // Recording can be granted independently of access to any source history.
+        if (view.scope === 'none' || (view.scope === 'assigned' && !targetStaffId)) return [];
         if (targetStaffId) await assertStaffInOrg(organizationId, targetStaffId);
 
         const sessionClient = await createSessionClient();
@@ -228,8 +268,7 @@ export async function getInternalWorkPageData(
         return (data ?? []) as unknown as InternalWorkRecord[];
       })(),
       (async (): Promise<InternalWorkStaffOption[]> => {
-        const permission = await getInternalWorkPermission(organizationId, user.id, 'create');
-        if (permission.scope === 'none') return [];
+        if (create.scope === 'none') return [];
 
         const sessionClient = await createSessionClient();
         let query = sessionClient
@@ -238,9 +277,9 @@ export async function getInternalWorkPageData(
           .eq('organization_id', organizationId)
           .is('deleted_at', null)
           .is('archived_at', null);
-        if (permission.scope !== 'all') {
-          if (!permission.ownStaffId) return [];
-          query = query.eq('id', permission.ownStaffId);
+        if (create.scope !== 'all') {
+          if (!create.ownStaffId) return [];
+          query = query.eq('id', create.ownStaffId);
         }
 
         const { data, error } = await query
@@ -251,7 +290,25 @@ export async function getInternalWorkPageData(
       })(),
     ]);
 
-    return { records, staffOptions };
+    if (records.length) {
+      // Keep the existing source-view authorization separate from approval.
+      // Derive a half-open JST range from this reader's inclusive timestamps.
+      const jstDay = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
+      const sessionClient = await createSessionClient();
+      const {data, error} = await sessionClient.rpc('read_attendance_internal', {
+        p_org: organizationId, p_start: jstDay(Date.parse(startAt)), p_end: jstDay(Date.parse(endAt) + 86_400_000),
+        ...(targetStaffId ? {p_staff: targetStaffId} : {}),
+      });
+      if (error) throw sanitizeDbError(error, 'internalWork.review');
+      const reviews = new Map(internalRows.parse(data).map(row => [row.id, row]));
+      for (const record of records) {
+        const review = reviews.get(record.id);
+        if (review && review.status === record.status && review.staffId === record.staff_id
+          && Date.parse(review.startAt) === Date.parse(record.start_at) && Date.parse(review.endAt) === Date.parse(record.end_at)
+          && review.hours === Number(record.work_hours)) record.review = review;
+      }
+    }
+    return { viewScope: view.scope, records, staffOptions };
   });
 }
 

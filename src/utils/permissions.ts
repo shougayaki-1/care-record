@@ -216,3 +216,10 @@ export function checkManagementPermission(
 ): boolean {
   return permissions.management[area];
 }
+
+// Office membership grants are maintained in /app/accounts. Unlike the
+// role presets above, each capability stays paired with its own audience.
+// See private.attendance_can and public.set_attendance_permissions.
+export const ATTENDANCE_PERMISSIONS = ['attendance', 'internal_approve', 'payroll_read', 'payroll_manage'] as const;
+export type AttendancePermission = typeof ATTENDANCE_PERMISSIONS[number];
+export type AttendanceAction = AttendancePermission | 'owner' | 'own' | 'work_settings' | 'payroll_settings';

@@ -391,6 +391,7 @@ const NavDrawer = React.memo(function NavDrawer({
   // have no corresponding drawer link. Dates, sorting and other filters do
   // not change the current navigation destination.
   let activeHref: string | null = pathname;
+  if (pathname.startsWith('/app/attendance-v2/')) activeHref = '/app/attendance-v2';
   if (pathname === '/app/reports') {
     if (searchParams.get('view') === 'export') activeHref = '/app/reports?view=export';
     else if (searchParams.get('shiftId')) activeHref = null;
@@ -492,8 +493,9 @@ const NavDrawer = React.memo(function NavDrawer({
             && navButton('保存した訂正案', <HistoryIcon fontSize="small" />, '/app/mcp-record-corrections')}
         </List>
 
-        <Typography sx={categoryStyle}>シフト</Typography>
+        <Typography sx={categoryStyle}>勤怠・シフト</Typography>
         <List disablePadding>
+          {navButton('勤怠・給与', <WorkHistoryIcon fontSize="small" />, '/app/attendance-v2')}
           {navButton('自分のシフト', <EditNoteIcon fontSize="small" />, '/app/shifts/my')}
           {canViewShiftManagement && (
             navButton('シフト管理', <CalendarMonthIcon fontSize="small" />, '/app/shifts/manage')
