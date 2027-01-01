@@ -14,7 +14,7 @@ import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { saveInternalWork } from '@/app/actions/internalWork';
 import type { InternalWorkStaffOption } from '@/app/actions/internalWork';
 
-const WORK_TYPES = [
+export const internalWorkTypes = [
   { value: 'meeting', label: '会議' },
   { value: 'training', label: '研修' },
   { value: 'office', label: '事務作業' },
@@ -130,7 +130,7 @@ export default function InternalWorkDialog({
           <SelectField required label="担当スタッフ" options={staffOptions.map((staff) => ({ value: staff.id, label: staff.name }))} value={staffId || staffOptions[0]?.id || ''} onChange={(value) => changeInput(setStaffId, value)} disabled={saving || staffOptions.length <= 1} error={attempted && Boolean(errors.staff)} helperText={attempted ? errors.staff : undefined} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <AppTextField required label="件名" value={title} onChange={(event) => changeInput(setTitle, event.target.value)} disabled={saving} error={attempted && Boolean(errors.title)} helperText={attempted ? errors.title : undefined} />
-            <SelectField label="種別" value={workType} onChange={(value) => changeInput(setWorkType, value)} options={WORK_TYPES} disabled={saving} />
+            <SelectField label="種別" value={workType} onChange={(value) => changeInput(setWorkType, value)} options={internalWorkTypes} disabled={saving} />
           </Stack>
         </Stack>
       </SectionCard>

@@ -34,6 +34,23 @@ export const Reports: Story = {
     await expect(canvas.getByRole('columnheader', { name: /開始/ })).toHaveAttribute('aria-sort', 'descending');
   },
 };
+export const MobileReports: Story = {
+  parameters: { viewport: { options: { phone: { name: '360px', styles: { width: '360px', height: '800px' } } } } },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  args: { rows, onToggle: fn(), onSelectAll: fn(), onPreview: fn(), sort: { active: true, order: 'desc', onChange: fn() } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const list = await canvas.findByRole('list', { name: '記録一覧' });
+    await expect(list.children).toHaveLength(args.rows.length);
+    const items = within(list).getAllByRole('listitem');
+    await expect(items).toHaveLength(args.rows.length);
+    for (const [index, row] of args.rows.entries()) await expect(items[index]).toHaveTextContent(row.client);
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'すべての記録を選択' }));
+    await expect(args.onSelectAll).toHaveBeenCalledWith(true);
+    await userEvent.click(canvas.getByRole('button', { name: /開始/ }));
+    await expect(args.sort?.onChange).toHaveBeenCalledOnce();
+  },
+};
 export const AiPending: Story = { args: { rows: [{ ...rows[0], status: '送信済み・要確認', detail: <Typography variant="caption" color="warning.main">AI取込・原本要確認</Typography>, actions: <Button size="small" variant="outlined">内容を確認・修正</Button> }] } };
 export const Empty: Story = {
   args: { rows: [], emptyMessage: '確認待ちのAI送信がありません' },
