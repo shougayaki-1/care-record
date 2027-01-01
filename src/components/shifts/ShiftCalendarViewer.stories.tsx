@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { useState, type ComponentProps } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { AppButton, AppDialog } from '@/components/ui';
 import { convertToCalendarEvents } from '@/utils/shiftHelper';
 import { ShiftCalendarViewer } from './ShiftCalendarViewer';
 
@@ -41,6 +43,54 @@ export const List: Story = {
   },
 };
 
+function NarrowCalendar(args: ComponentProps<typeof ShiftCalendarViewer>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-testid="schedule" style={{ width: 296 }}>
+      <ShiftCalendarViewer {...args} onEventClick={info => { args.onEventClick?.(info); setOpen(true); }} />
+      <AppDialog open={open} onClose={() => setOpen(false)} title="シフトの詳細" disableEscapeKeyDown
+        actions={<AppButton onClick={() => setOpen(false)}>閉じる</AppButton>}>
+        合成利用者 様
+      </AppDialog>
+    </div>
+  );
+}
+
+export const NarrowMonth: Story = {
+  args: {
+    initialDate: '2027-01-07',
+    initialView: 'dayGridMonth',
+    headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' },
+    buttonText: { listMonth: 'リスト', dayGridMonth: '月間', timeGridWeek: '週間' },
+  },
+  render: args => <NarrowCalendar {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const screen = within(document.body);
+    const schedule = canvas.getByTestId('schedule');
+    const event = await canvas.findByRole('button', { name: /合成利用者 様/ });
+    await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
+    await expect(event.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    await expect(event.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    canvas.getByRole('button', { name: 'リスト' }).focus();
+    await userEvent.tab();
+    await expect(event).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onEventClick).toHaveBeenCalledOnce();
+    await expect(await screen.findByRole('dialog', { name: 'シフトの詳細' })).toBeVisible();
+    await userEvent.tab();
+    await expect(screen.getByRole('button', { name: '閉じる' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await expect(event).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: '週間' }));
+    const weekly = await canvas.findByRole('button', { name: /合成利用者 様/ });
+    await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
+    await expect(weekly.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    await expect(weekly.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  },
+};
+
 export const Cancelled: Story = {
   args: {
     initialView: 'dayGridMonth',
@@ -55,6 +105,7 @@ export const Cancelled: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('【休】合成利用者 様')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: /【休】合成利用者 様/ })).toHaveAttribute('tabindex', '0');
     await expect(canvas.getByText('合成職員')).toBeVisible();
   },
 };

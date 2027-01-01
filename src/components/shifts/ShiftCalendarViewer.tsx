@@ -2,7 +2,7 @@
 
 import React, { forwardRef } from 'react';
 import { AppButton } from '@/components/ui';
-import { Box, Typography } from '@/components/ui/mui';
+import { Box, Typography, useMediaQuery } from '@/components/ui/mui';
 import FullCalendar from '@fullcalendar/react';
 import { EventInput, EventMountArg, EventClickArg, DateSelectArg, EventDropArg, DatesSetArg, EventContentArg } from '@fullcalendar/core';
 import { EventResizeDoneArg } from '@fullcalendar/interaction';
@@ -43,6 +43,16 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
     calendarRef, events, initialView, initialDate, selectedEventId, showEventAction, headerToolbar, buttonText, selectable = false, editable = false,
     onEventMount, onEventClick, onDateSelect, onEventDrop, onEventResize, onDatesSet, noEventsText
 }, ref) => {
+    const touch = useMediaQuery('(any-pointer: coarse), (hover: none)');
+
+    const handleEventMount = (info: EventMountArg) => {
+        // FullCalendar handles Enter/Space. Only label the interactive grid events it creates.
+        if (!info.view.type.startsWith('list') && info.el.matches('[tabindex="0"]')) {
+            info.el.setAttribute('role', info.event.extendedProps.recordHref ? 'link' : 'button');
+        }
+        onEventMount?.(info);
+    };
+
     const renderEventContent = (arg: EventContentArg) => {
         const statuses = (arg.event.extendedProps.reportStatuses ?? []) as ShiftReportStatus[];
         const staffNames = (arg.event.extendedProps.staffNames ?? '') as string;
@@ -152,7 +162,11 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 border: '1px solid',
                 borderColor: 'divider',
                 bgcolor: 'background.paper',
+                overflowX: 'auto',
             },
+            // Allow room for a 44px event, cell margins and the scrollbar. Keep the toolbar and list fluid.
+            '& .fc-dayGridMonth-view': { minWidth: { xs: 7 * 52, md: 7 * 58 } },
+            '& .fc-timeGridWeek-view': { minWidth: 'calc(7 * 54px + 5rem)' },
             '& .fc-scrollgrid': { border: '0 !important', borderRadius: 'inherit', overflow: 'hidden' },
             '& .fc-more-popover': {
                 zIndex: `${theme.zIndex.modal + 1} !important`,
@@ -259,7 +273,9 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 displayEventTime={true}
                 eventTimeFormat={{ hour: 'numeric', minute: '2-digit', meridiem: false, hour12: false }}
                 select={onDateSelect}
-                eventDidMount={onEventMount}
+                eventDidMount={handleEventMount}
+                // FullCalendar reserves 1px below a weekly event.
+                {...(touch && { eventMinHeight: 45 })}
                 eventClick={onEventClick}
                 eventContent={renderEventContent}
                 eventClassNames={(arg) => [
