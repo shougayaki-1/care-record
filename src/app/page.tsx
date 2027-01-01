@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Box, Paper, CircularProgress, Container, Alert } from '@/components/ui/mui'; // Alert追加
+import { Box, Paper, LinearProgress, Typography, Container, Alert } from '@/components/ui/mui'; // Alert追加
 import { useRouter, useSearchParams } from 'next/navigation'; // useSearchParams追加
 import { AuthForm } from '@/components/auth/AuthForm';
 import { supabase } from '@/lib/supabase';
@@ -54,8 +54,8 @@ export default function LoginPage() {
   if (checking) {
     return (
       <Box height="100vh" display="flex" flexDirection="column" justifyContent="center" alignItems="center" bgcolor="background.default">
-        <CircularProgress />
-        <p style={{ marginTop: 10, color: 'text.secondary' }}>Checking Session...</p>
+        <LinearProgress aria-label="ログイン状態を確認中" sx={{ width: 'min(12rem, 80%)' }} />
+        <Typography variant="body2" color="text.secondary" mt={1.5}>ログイン状態を確認中</Typography>
       </Box>
     );
   }
@@ -63,9 +63,10 @@ export default function LoginPage() {
   return (
     <Box 
       sx={{ 
-        minHeight: '100vh', 
+        height: '100dvh',
+        overflowY: 'auto',
         display: 'flex', 
-        alignItems: 'center', 
+        alignItems: 'safe center',
         justifyContent: 'center', 
         bgcolor: 'background.default',
         py: 4
@@ -83,10 +84,8 @@ export default function LoginPage() {
         <Paper 
           elevation={0} 
           sx={{ 
-            p: { xs: 4, sm: 5 }, 
-            borderRadius: 4, 
+            p: { xs: 2, sm: 4 },
             border: '1px solid', borderColor: 'divider',
-            boxShadow: 1,
             width: '100%',
             bgcolor: 'background.paper'
           }}

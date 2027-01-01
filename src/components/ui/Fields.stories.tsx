@@ -27,6 +27,7 @@ export const AllStates: StoryObj<typeof meta> = {
     await expect(field.tagName).toBe('SELECT');
     const target = matchMedia('(any-pointer: coarse), (hover: none)').matches ? 44 : 40;
     await expect(field.getBoundingClientRect().height).toBeGreaterThanOrEqual(target);
+    await expect(field.getBoundingClientRect().height).toBeLessThanOrEqual(target + 1);
     await userEvent.selectOptions(field,'manager');
     await expect(field).toHaveValue('manager');
     await expect(canvas.getByRole('combobox',{name:/^権限/})).toHaveTextContent('管理者');
