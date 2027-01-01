@@ -93,8 +93,8 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
     await test.step('給与期間を選んだ全職員の一覧から一人の勤務を確認し、同じ一覧へ戻る', async () => {
       const dialog = await openPayroll(admin, first);
       await dialog.getByRole('button', { name: '一覧へ戻る' }).click();
-      const staff = admin.getByRole('combobox', { name: '職員', exact: true });
-      const range = admin.getByRole('combobox', { name: '給与期間', exact: true });
+      const staff = admin.getByRole('combobox', { name: /^職員/ });
+      const range = admin.getByRole('combobox', { name: /^給与期間/ });
       await staff.click();
       await admin.getByRole('option', { name: '担当する全職員', exact: true }).click();
       const open = admin.getByRole('button', { name: '計算・履歴', exact: true });

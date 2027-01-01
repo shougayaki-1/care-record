@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(11);
+select plan(12);
 select ok(not exists (
   select from pg_proc p cross join (values ('anon'),('authenticated'),('service_role'),('mcp_import')) r(role_name)
   where p.pronamespace='public'::regnamespace and p.proname ~ '(^|_)attendance_v2_'
@@ -10,6 +10,8 @@ select ok(not exists (
 select ok(to_regprocedure('public.apply_attendance_v2_formal_mode_decision(uuid,uuid,uuid,text)') is not null,
   'previous definitions and their retained history dependencies have not been dropped');
 set local role authenticated;
+select throws_ok('select public.attendance_v2_connector_choices(null,null,null)',
+  '42501','permission denied for function attendance_v2_connector_choices','legacy consent unavailable even with an old link');
 select throws_ok('select public.apply_attendance_v2_formal_mode_decision(null,null,null,null)',
   '42501','permission denied for function apply_attendance_v2_formal_mode_decision','obsolete formal cutover denied before execution');
 select throws_ok('select public.apply_attendance_v2_ordinary_approval_case(null,null,null,null)',
