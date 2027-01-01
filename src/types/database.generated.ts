@@ -3081,6 +3081,10 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_connector_choices: {
+        Args: { p_choice: string; p_org: string; p_permit: string }
+        Returns: Json
+      }
       attendance_v2_connector_choices: {
         Args: { p_choice: string; p_org: string; p_permit: string }
         Returns: Json
@@ -3839,6 +3843,7 @@ export type Database = {
         Args: { p_attempt: string; p_organization: string; p_report: string }
         Returns: string
       }
+      has_attendance_total_access: { Args: { p_org: string }; Returns: boolean }
       has_attendance_v2_total_access: {
         Args: { p_org: string }
         Returns: boolean
@@ -4412,6 +4417,10 @@ export type Database = {
       }
       read_attendance_access: {
         Args: { p_org: string; p_staff?: string }
+        Returns: Json
+      }
+      read_attendance_group_total: {
+        Args: { p_operation: string; p_org: string; p_release: string }
         Returns: Json
       }
       read_attendance_settings: { Args: { p_org: string }; Returns: Json }
