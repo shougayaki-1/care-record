@@ -132,6 +132,7 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { rememberPersonalShift, clearPersonalShift } from '@/features/shifts/personalShiftReturn';
+import { workSourceHref } from '@/features/attendance/work/sourceLocation';
 import { useRecordForm } from './useRecordForm';
 import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
@@ -2234,6 +2235,41 @@ describe('useRecordForm', () => {
     });
     expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history');
   });
+
+  it.each(['handleClose', 'handleApprove', 'handleRemand'] as const)(
+    'returns to the same authorized workday after %s', async handler => {
+      const reportId = '00000000-0000-4000-8000-000000000101';
+      const clientId = '00000000-0000-4000-8000-000000000103';
+      const self = handler === 'handleClose';
+      if (!self) testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+      const start = self ? '/app/attendance-v2/me?view=list' : '/app/attendance-v2/work?staff=00000000-0000-4000-8000-000000000104';
+      const path = workSourceHref({ kind: 'visit', clientId, recordId: reportId, origin: null }, '2027-01-07', start);
+      const previous = window.location.href;
+      try {
+        window.history.replaceState(null, '', path!);
+        testState.clientId = clientId;
+        testState.search = window.location.search;
+        testState.reports.set(reportId, deferred());
+        testState.reports.get(reportId)!.resolve(report(reportId, '2027-01-07T02:00:00Z'));
+        const { result } = renderHook(() => useRecordForm());
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        if (!self) {
+          testState.confirm.mockResolvedValueOnce(true);
+          vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+        }
+        await act(async () => { await result.current[handler](); });
+        const navigate = self ? testState.router.replace : testState.router.push;
+        expect(navigate).toHaveBeenCalledOnce();
+        const back = new URL(navigate.mock.calls[0][0], window.location.origin);
+        expect(back.pathname).toBe(start.split('?')[0]);
+        expect(back.searchParams.get('day')).toBe('2027-01-07');
+        expect(back.searchParams.get(self ? 'view' : 'staff')).toBe(start.split('=')[1]);
+        expect(transitionReports).toHaveBeenCalledTimes(self ? 0 : 1);
+      } finally {
+        window.history.replaceState(null, '', previous);
+      }
+    },
+  );
 
   it('closes to the same scoped statistics month without relying on browser history', async () => {
     testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
