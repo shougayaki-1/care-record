@@ -26,7 +26,7 @@ export const AllStates: StoryObj<typeof meta> = {
     const canvas = within(canvasElement);
     const field = canvas.getByRole('combobox',{name:'表示対象'});
     await expect(field.tagName).toBe('SELECT');
-    const target = matchMedia('(any-pointer: coarse), (hover: none)').matches ? 44 : 40;
+    const target = matchMedia('(any-pointer: coarse), (hover: none)').matches ? designTokens.touch.input : designTokens.desktop.input;
     await expect(field.getBoundingClientRect().height).toBeGreaterThanOrEqual(target);
     await expect(field.getBoundingClientRect().height).toBeLessThanOrEqual(target + 1);
     await userEvent.selectOptions(field,'manager');
@@ -36,7 +36,7 @@ export const AllStates: StoryObj<typeof meta> = {
     const name = canvas.getByRole<HTMLInputElement>('textbox', { name: /^氏名/ });
     await userEvent.click(name);
     await expect(name).toHaveFocus();
-    await expect(name.closest('.MuiOutlinedInput-root')).toHaveStyle({ outlineWidth: '3px' });
+    await expect(name.closest('.MuiOutlinedInput-root')).toHaveStyle({ outlineWidth: '3px', borderRadius: designTokens.radius.capsule });
     await expect(name.labels?.[0]).toHaveStyle({ backgroundColor: designTokens.surface.paper });
   },
 };

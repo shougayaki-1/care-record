@@ -35,9 +35,9 @@ export function MyAttendance() {
       <PageHeader title="マイ勤怠" />
       <Stack spacing={2}>
         <Stack component="nav" aria-label="マイ勤怠の表示" direction="row" useFlexGap flexWrap="wrap" sx={{
-          borderBottom: 1, borderColor: 'divider',
-          '& a': { borderRadius: 0, borderBottom: 3, borderColor: 'transparent', color: 'text.secondary' },
-          '& a[aria-current]': { borderColor: 'primary.main', color: 'primary.main' },
+          borderBottom: 1, borderColor: 'divider', pb: 0.75, gap: 0.5,
+          '& a': { color: 'text.secondary' },
+          '& a[aria-current]': { bgcolor: 'background.tint', color: 'primary.dark' },
         }}>
           <AppButton LinkComponent={Link} href={links.work} variant="text" aria-label="自分の勤務"
             aria-current={statements ? undefined : 'page'}>勤務</AppButton>

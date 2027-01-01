@@ -63,7 +63,7 @@ export function PageContainer({ children, sx, ...props }: BoxProps) {
 
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={2} mb={3}>
+    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={2} mb={2}>
       <Box sx={{minWidth:0}}>
         <Typography component="h1" variant="h5">{title}</Typography>
         {description && <Typography color="text.secondary" mt={0.5}>{description}</Typography>}
@@ -87,7 +87,7 @@ export function InnerPageHeader({
   return (
     <Box
       sx={{
-        minHeight: 56,
+        minHeight: 64,
         minWidth: 0,
         maxHeight: '50%',
         overflowY: 'auto',
@@ -99,7 +99,7 @@ export function InnerPageHeader({
         flexDirection: { xs: actions ? 'column' : 'row', sm: 'row' },
         alignItems: 'center',
         justifyContent: 'space-between',
-        px: { xs: 2, sm: 3 },
+        px: { xs: 2, sm: 3.5 },
         py: { xs: actions ? 1.25 : 0, sm: 0 },
         gap: { xs: 1, sm: 2 },
       }}

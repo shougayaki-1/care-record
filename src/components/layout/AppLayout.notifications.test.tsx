@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   unread: 2,
   orgList: [] as Workspace[],
   switchOrg: vi.fn(),
+  routerPush: vi.fn(),
   pendingSelection: false,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ orgList: state.orgList, currentOrg: state.workspace, switchOrg: state.switchOrg, userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
 }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: state.routerPush, replace: vi.fn() }),
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.query),
 }));
@@ -407,6 +408,15 @@ describe('workspace menu while editing', () => {
     expect(logoutAndRedirect).not.toHaveBeenCalled();
     expect(screen.getByRole('menuitem', { name: 'このままログアウト' })).toBeTruthy();
   });
+  it('uses the same unsaved-record guard from the menu search', async () => {
+    render(view());
+    const user = userEvent.setup();
+    const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(search, '自分の履歴');
+    await user.click(await screen.findByRole('option', { name: '自分の履歴' }));
+    expect(guard).toHaveBeenCalledWith('/app/history');
+    expect(state.routerPush).not.toHaveBeenCalled();
+  });
   it('keeps an unfinished record mounted on same-workspace selection', async () => {
     render(view());
     await select(current.name);
@@ -471,6 +481,41 @@ describe('workspace drawer navigation', () => {
     render(application());
     await screen.findByRole('button', { name: '通知（未読2件）' });
     expect(screen.getAllByRole('link', { current: 'page' }).map(link => link.textContent)).toEqual([label]);
+  });
+
+  it('searches only authorized menu entries and preserves the existing destination', async () => {
+    const user = userEvent.setup();
+    const view = render(application());
+    const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(search, '今月の記録');
+    await user.click(await screen.findByRole('option', { name: '今月の記録' }));
+    expect(state.routerPush).toHaveBeenCalledWith('/app/reports?period=current_month');
+
+    // Changing permissions remounts the existing scope; old search results must
+    // not be selectable, including on the otherwise unchanged header.
+    state.workspace = { ...state.workspace!, effectivePermissions: EMPTY_PERMISSIONS };
+    view.rerender(application());
+    const restricted = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(restricted, '今月の記録');
+    expect(await screen.findByText('該当するメニューがありません')).toBeTruthy();
+    expect(screen.queryByRole('option', { name: '今月の記録' })).toBeNull();
+
+    state.pendingSelection = true;
+    view.rerender(application());
+    expect(screen.queryByRole('combobox', { name: 'メニューを検索' })).toBeNull();
+  });
+
+  it('includes the existing manual destination and opens it in a separate tab', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      const user = userEvent.setup();
+      render(application());
+      const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+      await user.type(search, 'マニュアル');
+      await user.click(await screen.findByRole('option', { name: 'マニュアル' }));
+      expect(open).toHaveBeenCalledWith('/manual', '_blank', 'noopener,noreferrer');
+      expect(state.routerPush).not.toHaveBeenCalled();
+    } finally { open.mockRestore(); }
   });
 
   it('does not identify a shift-specific list as a drawer mode', async () => {

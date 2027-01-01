@@ -526,7 +526,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
       client: report.clients.name,
       helper: getHelperNames(report),
       dateWarning,
-      actions: <AppButton aria-description={dateWarning} size="small" variant="outlined"
+      actions: <AppButton aria-description={dateWarning} size="small" variant={dateWarning ? "outlined" : "text"}
         intent={dateWarning ? 'danger' : 'secondary'} onClick={() => handleOpenDetail(report)}>
         {dateWarning ? '確認・修正' : '詳細'}
       </AppButton>,
@@ -599,13 +599,13 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              <DateTimeField kind="date" label="開始日" value={startDate} onChange={event => setStartDate(event.target.value)} />
              <DateTimeField kind="date" label="終了日" value={endDate} onChange={event => setEndDate(event.target.value)} />
              {!isExportView && <SwitchField checked={onlyPending} onChange={event => setOnlyPending(event.target.checked)} label="未承認・差戻しのみ" />}
-             <AppButton intent="secondary" startIcon={<SearchIcon />} onClick={searchAgain}>検索</AppButton>
-             <AppButton intent="secondary" variant="text" onClick={resetFilters}>絞り込みをリセット</AppButton>
+             <AppButton intent="secondary" startIcon={<SearchIcon />} onClick={searchAgain} sx={{ justifySelf: 'start' }}>検索</AppButton>
+             <AppButton intent="secondary" variant="text" onClick={resetFilters} sx={{ justifySelf: 'start' }}>絞り込みをリセット</AppButton>
            </RecordListFilterBar>
            
            <Box sx={{ py: 1, px: 0.5, bgcolor: selected.length > 0 ? 'background.tint' : 'background.paper', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
                <Box>
-                   <Typography ref={resultCount} tabIndex={-1} variant="body1">
+                   <Typography ref={resultCount} tabIndex={-1} variant="body2" color="text.secondary">
                        {transitionRecovery ? '操作結果の確認待ち' : loadError != null ? '検索結果を表示できません' : selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
                </Box>

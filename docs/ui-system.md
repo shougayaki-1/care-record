@@ -2,21 +2,30 @@
 
 CareRecord uses MUI v7 with semantic tokens from `src/theme.ts`. New product UI must use the exports from `src/components/ui` when a matching component exists.
 
-## 第5版の基準
+## 採用済み Material デザイン（2027-01-01）
+
+第5版の業務導線・情報設計はそのまま維持し、見た目の正本のみを更新する。旧第5版のモックと技術追補に記載された角丸・配色・密度は履歴であり、実装では本ページと `src/theme.ts` を優先する。
 
 `src/theme.ts` の `designTokens` から既存のライトテーマと MUI の CSS 変数を生成します。App Router の nonce 付きキャッシュを保ちます。画面には配置と業務に固有の幅を置きます。
 
 |用途|指定|適用例|
 |---|---|---|
-|主操作・hover・選択|#2255CC・#1B44A3・#E8EEFC|`primary.main`・`primary.dark`・`background.tint`。選択行には線と現在位置、キーボードにはフォーカス枠を併用|
-|本文・補助|#202124・#5F6368|`text.primary` 1rem・`text.secondary` 0.875rem|
-|面・背景・区切り・入力枠|白・#F6F7F9・#DADCE0・#80868B|`background.paper`・`background.default`・`divider`・OutlinedInputの枠|
+|主操作・hover・選択|#2255CC・#1B44A3・#E0E9FD|`primary.main`・`primary.dark`・`background.tint`。選択行には線と現在位置、選択ナビには丸い背景と文字の強弱、キーボードにはフォーカス枠を併用|
+|本文・補助|#202124・#60646D|`text.primary` 0.9375rem・`text.secondary` 0.875rem|
+|面・背景・区切り・入力枠|白・#F6F8FC・#DFE3EB・#80868B|`background.paper`・`background.default`・`divider`・OutlinedInputの枠|
 |失敗・要対応|#B3261E・#805500|`error.main`・`warning.main`。理由や再試行方法を表示|
-|角丸|ボタンと行4、入力6、独立カード8、ダイアログ12 CSS px|共通部品の既定値を使用|
-|PCの下限目安|ボタン36、入力40、単行40、二行56 CSS px|二行の表は `TableRow data-lines="2"`|
-|タッチの下限目安|領域44×44、入力44、操作行48、二行64 CSS px|`any-pointer: coarse` または hover 不可。拡大時の折返しと WebKit の選択欄も実測|
+|形状|操作ボタン・検索・単行入力・選択ナビは両端半円（capsule: 999px）。表・作業面・カード・複数行入力・ダイアログは0px|数値倍率ではなくテーマのCSS長さ文字列を使用。カレンダーの日枠は正方形の構造面として扱う|
+|PCの下限目安|ボタン40、入力40、単行52、二行58 CSS px|二行の表は `TableRow data-lines="2"`|
+|タッチの目安|領域48×48、入力48、操作行56、二行64 CSS px（既存の最低44pxを維持）|`any-pointer: coarse` または hover 不可。拡大時の折返しと WebKit の選択欄も実測|
 
 `PageBody maxWidth={false}` で一覧と関連詳細を並べ、設定や読み物は内容に合わせて幅を制限します。狭幅では一覧に戻る操作と焦点を維持し、画面幅だけでデータを取り直しません。詳細を開く行には明示的なボタンやリンクを置きます。旧URL、オンライン専用の境界、認可、ページング、一括操作対象の解除を保ちます。
+
+### 画面構成
+
+- ヘッダーと左ナビは淡い青灰色、選択ナビは青いカプセル。広幅では白い連続した作業面と細い区切り線を使う。小さな中途半端な角丸、入れ子カード、派手な影を作らない。
+- ヘッダーのメニュー検索は既存のサイドバーと同じ認可済みの項目のみを絞り込む。事業所切替中は表示せず、遷移時は既存の記録ガードと行き先の認可を保持。検索履歴・業務データの検索・外部通信は追加しない。
+- 一覧の主情報は本文色、ステータスと補助情報は落ち着いた文字、危険・失敗のみ意味色。表の視認性は淡いヘッダーと細い行の区切りで確保する。
+- 既存の単一データ取得、画面の業務目的・セクション・権限・入力検証を維持。見た目を変えるために新規業務機能や API を作らない。
 
 ## Color meaning
 

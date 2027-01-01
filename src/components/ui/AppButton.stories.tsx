@@ -7,7 +7,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import SendIcon from '@mui/icons-material/Send';
 import { expect, userEvent, within } from 'storybook/test';
-import theme from '@/theme';
+import theme, { designTokens } from '@/theme';
 import { InnerPageHeader, ScrollableActions } from './Layout';
 import { AppButton } from './AppButton';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -41,7 +41,7 @@ export const SecondaryStates: Story = {
     const outlined = canvas.getByRole('button', { name: '戻る' });
     const text = canvas.getByRole('button', { name: 'キャンセル' });
     const containedStyle = getComputedStyle(contained);
-    await expect(containedStyle.borderRadius).toBe('4px');
+    await expect(containedStyle.borderRadius).toBe(designTokens.radius.capsule);
     await expect(containedStyle.backgroundColor).toBe('rgb(34, 85, 204)');
     await expect(getComputedStyle(outlined).borderStyle).toBe('solid');
     await expect(getContrastRatio(containedStyle.color, containedStyle.backgroundColor)).toBeGreaterThanOrEqual(4.5);
@@ -92,7 +92,7 @@ function recordHeaderStory(width: number): Story {
           const tops = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
           await expect(tops.size).toBe(1);
         }
-        const target = matchMedia('(any-pointer: coarse), (hover: none)').matches ? 44 : 36;
+        const target = matchMedia('(any-pointer: coarse), (hover: none)').matches ? designTokens.touch.button : designTokens.desktop.button;
         await expect(button.getBoundingClientRect().height).toBe(target);
       }
       await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);

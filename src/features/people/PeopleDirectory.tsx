@@ -81,7 +81,7 @@ export function PeopleDirectory({ list, selected, title, onClose, children }: {
         [sideBySide]: { display: 'block', maxHeight: selected ? '70dvh' : undefined, overflowY: selected ? 'auto' : undefined },
         '& [data-person-row]': {
           justifyContent: 'flex-start', textAlign: 'start', px: 1.5, color: 'text.primary', flex: 1, minWidth: 0,
-          minHeight: 56, borderLeft: 3, borderColor: 'transparent', whiteSpace: 'normal', overflowWrap: 'anywhere',
+          minHeight: 56, borderRadius: 0, borderLeft: 3, borderColor: 'transparent', whiteSpace: 'normal', overflowWrap: 'anywhere',
           '@media (any-pointer: coarse)': { minHeight: 64 },
           '&:hover': { bgcolor: 'background.default' },
           '&[aria-pressed=true]': { bgcolor: 'background.tint', color: 'primary.main', borderColor: 'primary.main' },
