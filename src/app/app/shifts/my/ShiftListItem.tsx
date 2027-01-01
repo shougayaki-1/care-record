@@ -1,9 +1,7 @@
-import { Box, Typography, Stack, Paper, Chip, Tooltip, IconButton } from '@/components/ui/mui';
+import { AppButton } from '@/components/ui';
+import { Box, Typography, Stack } from '@/components/ui/mui';
 import type { MyShiftItem } from '@/app/actions/shift';
-import EditNoteIcon from '@mui/icons-material/EditNote';
-import ArticleIcon from '@mui/icons-material/Article';
-import EventBusyIcon from '@mui/icons-material/EventBusy';
-import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
+import { getReportStatusLabel } from '@/utils/reportStatus';
 
 export function formatDateLabel(startAt: string): string {
   const d = new Date(startAt);
@@ -28,27 +26,26 @@ export function ShiftListItem({ shift, href, onClick, onViewReports, restore }: 
   const cancelled = shift.status === 'cancelled';
   const status = shift.report?.status;
   const details = <>
-    <Typography variant="body2">{formatDateLabel(shift.start_at)}</Typography>
-    <Typography variant="subtitle2" fontWeight="bold">{shift.clients?.name ?? '利用者未設定'} 様</Typography>
-    <Typography variant="body2">{formatTimeRange(shift.start_at, shift.end_at)}</Typography>
+    <Typography component="span" variant="body2">{formatDateLabel(shift.start_at)}</Typography>
+    <Typography component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>{formatTimeRange(shift.start_at, shift.end_at)}</Typography>
+    <Typography component="span">{shift.clients?.name ?? '利用者未設定'} 様</Typography>
   </>;
-  return <Paper variant="outlined" sx={{ p: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, overflowWrap: 'anywhere' }}>
-    {href && !cancelled ? <Box component="a" href={href} ref={restore} sx={{ flex: '1 1 12rem', minWidth: 0, color: 'primary.dark',
-      textDecoration: 'underline', '&:focus-visible': { outline: '2px solid', outlineOffset: 2 } }}
+  const schedule = { flex: '1 1 14rem', minWidth: 0, display: 'grid', alignItems: 'center',
+    gridTemplateColumns: { xs: '1fr', md: 'repeat(auto-fit, minmax(min(100%, 9rem), 1fr))' }, columnGap: 1, minHeight: 44 };
+  return <Box sx={{ py: 1, px: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1,
+    overflowWrap: 'anywhere', borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'background.default' } }}>
+    {href && !cancelled ? <Box component="a" href={href} ref={restore} sx={{ ...schedule, color: 'primary.dark',
+      '&:hover': { textDecoration: 'underline' }, '&:focus-visible': { outline: '3px solid', outlineOffset: 2 } }}
       onClick={event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault();
         onClick();
       }}>
       {details}
-    </Box> : <Box tabIndex={-1} ref={restore} sx={{ flex: '1 1 12rem', minWidth: 0 }}>{details}</Box>}
+    </Box> : <Box tabIndex={-1} ref={restore} sx={{ ...schedule, color: 'text.secondary' }}>{details}</Box>}
     <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap spacing={0.5}>
-      {cancelled ? <Chip icon={<EventBusyIcon />} label="キャンセル" variant="outlined" /> : status ? (
-        <Chip label={getReportStatusLabel(status)} color={getReportStatusChipColor(status)} />
-      ) : <Chip label="未記録" variant="outlined" icon={<EditNoteIcon />} />}
-      {!cancelled && onViewReports && <Tooltip title="記録を確認">
-        <IconButton onClick={onViewReports}><ArticleIcon /></IconButton>
-      </Tooltip>}
+      <Typography variant="body2">{cancelled ? 'キャンセル' : status ? getReportStatusLabel(status) : '未記録'}</Typography>
+      {!cancelled && onViewReports && <AppButton variant="text" onClick={onViewReports}>記録を確認</AppButton>}
     </Stack>
-  </Paper>;
+  </Box>;
 }
