@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { exerciseRecalculation } from './attendance-recalculation-scenario.mjs';
 import { exercisePayrollConcurrency } from './attendance-payroll-scenario.mjs';
+import { exerciseShiftLimitConcurrency } from './attendance-shift-limit-scenario.mjs';
 
 const container = process.argv[2];
 const run = process.env.GITHUB_RUN_ID;
@@ -36,3 +37,4 @@ function session(name) {
 
 await exerciseRecalculation({ sql, session });
 await exercisePayrollConcurrency({ sql, session });
+await exerciseShiftLimitConcurrency({ sql, session });

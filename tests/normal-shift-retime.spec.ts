@@ -12,7 +12,10 @@ function cell(page: Page, day: string) {
 }
 
 async function drag(page: Page, from: string, to: string) {
-  const event = cell(page, from).locator('.shift-calendar-event');
+  // A reload can display events before the assignment data needed for edits.
+  await expect(page.getByRole('button', { name: '単発シフトを追加' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '表示中の形式でPDF出力' })).toBeEnabled();
+  const event = cell(page, from).locator('.shift-calendar-event.fc-event-draggable');
   await expect(event).toHaveCount(1);
   await event.hover();
   const box = await cell(page, to).boundingBox();
@@ -53,8 +56,13 @@ test('カレンダーで古い予定の移動を拒否し、再読後は担当�
     await expect(page.getByText('勤務予定 09:00〜10:15', { exact: true })).toBeVisible();
 
     await admin.reload();
-    await drag(admin, day, next);
-    await expect(admin.getByText('シフト時間を調整しました', { exact: true })).toBeVisible();
+    await Promise.all([
+      expect(admin.getByText('シフト時間を調整しました', { exact: true })).toBeVisible(),
+      drag(admin, day, next),
+    ]);
+    await admin.reload();
+    await expect(cell(admin, next).locator('.shift-calendar-event')).toHaveCount(1);
+    await expect(cell(admin, day).locator('.shift-calendar-event')).toHaveCount(0);
     const moved = await readShift(admin, next, '10:15');
     const starts = moved.getByLabel(/^開始日時/);
     await expect(starts).toHaveCount(2);
