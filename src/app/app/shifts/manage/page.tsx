@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState, useRef, useCallback, useTransition } from 'react';
 import dynamic from 'next/dynamic';
-import { Box, Typography, CircularProgress, Tabs, Tab, Button, Stack, LinearProgress, Alert } from '@/components/ui/mui';
-import { AppButton, CalendarPageSkeleton } from '@/components/ui';
+import Link from 'next/link';
+import { z } from 'zod';
+import { Box, Typography, CircularProgress, Tabs, Tab, Stack, LinearProgress, Alert } from '@/components/ui/mui';
+import { AppButton, CalendarPageSkeleton, PageLayout, PageBody, PageHeader } from '@/components/ui';
 import AddIcon from '@mui/icons-material/Add';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import GridOnIcon from '@mui/icons-material/GridOn';
@@ -31,6 +33,7 @@ import { ShiftPatternTable } from '@/components/shifts/manage/ShiftPatternTable'
 import { ShiftMonthActions } from '@/components/shifts/manage/ShiftMonthActions';
 import { ShiftMonthClearDialog, ShiftMonthPreviewDialog } from '@/components/shifts/manage/ShiftMonthDialogs';
 import { ShiftManageFilters } from '@/components/shifts/manage/ShiftManageFilters';
+import { ShiftDetail } from '@/components/shifts/manage/ShiftDetail';
 import { ShiftSyncProgress } from '@/components/shifts/manage/ShiftSyncProgress';
 
 const ShiftCalendarViewer = dynamic(
@@ -52,7 +55,19 @@ const ShiftPatternModal = dynamic(
 );
 
 export default function ShiftManagePage() {
-    const { currentOrg, userId, loading: wsLoading } = useWorkspace();
+    const workspace = useWorkspace();
+    const { currentOrg, userId, workspaceSelectionPending, loading } = workspace;
+    if (loading || workspaceSelectionPending || !currentOrg || !userId) return <CalendarPageSkeleton />;
+    return <ShiftWorkspace workspace={workspace}
+        key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions])} />;
+}
+
+function monthOf(date: Date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspace> }) {
+    const { currentOrg, userId } = workspace;
     const { showToast } = useToast();
     const confirm = useConfirm();
     const router = useRouter();
@@ -64,18 +79,28 @@ export default function ShiftManagePage() {
     const [isPending, startTransition] = useTransition();
 
     const [restoredCalendarMonth] = useState(() => searchParams.has('shiftId') ? undefined : shiftMonth(searchParams, 'calendarMonth'));
+    const [calendarMonth, setCalendarMonth] = useState(restoredCalendarMonth);
     const [requestedTab, setActiveTab] = useState<TabId>(() =>
         searchParams.has('shiftId') ? 'fullCalendar' : shiftTab(searchParams) ?? 'fullCalendar');
     const activeTab = currentOrg?.effectivePermissions.shifts.view === 'all' ? requestedTab : 'fullCalendar';
-    const [selectedStaffId, setSelectedStaffId] = useState('all');
+    const byPerson = activeTab === 'byStaff' || activeTab === 'byClient';
+    const [linkedStaff] = useState(() => {
+        if (activeTab !== 'byStaff' || !searchParams.has('staff')) return null;
+        const ids = searchParams.getAll('staff');
+        return ids.length === 1 ? z.uuid().safeParse(ids[0]).data ?? '' : '';
+    });
+    const [selectedStaffId, setSelectedStaffId] = useState(linkedStaff ?? 'all');
     const [selectedClientId, setSelectedClientId] = useState('all');
+    const [search, setSearch] = useState('');
+    const [detailId, setDetailId] = useState('');
+    const origin = useRef<HTMLElement | null>(null);
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
         const monthParam = shiftMonth(searchParams, 'month');
         if (monthParam) return monthParam;
         const d = new Date();
         d.setMonth(d.getMonth() + 1, 1);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        return monthOf(d);
     });
 
     const [shiftModalOpen, setShiftModalOpen] = useState(false);
@@ -93,6 +118,18 @@ export default function ShiftManagePage() {
     } = useShiftData({ currentOrg, userId, showToast, calendarRef, activeTab, selectedStaffId, selectedClientId });
 
     const mastersReady = masterDataStatus === 'success';
+    const matchedStaff = mastersReady && activeTab === 'byStaff' ? staffs.find(s => s.id === selectedStaffId) : undefined;
+    // An explicit ID must resolve in the authorized, active roster. Never widen a stale link to all staff.
+    const awaitingStaff = activeTab === 'byStaff' && selectedStaffId !== 'all' && !matchedStaff;
+    const terms = byPerson ? search.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+    const visibleEvents = shiftListFailure || isFetching ? [] : !terms.length ? events : events.filter(event => {
+        const { clientName, staffNames } = event.extendedProps ?? {};
+        const names = [clientName, staffNames].join(' ').normalize('NFKC').toLowerCase();
+        return terms.every(term => names.includes(term));
+    });
+    const detail = byPerson && detailId && visibleEvents.some(event => event.id === detailId)
+        ? rawShifts.find(shift => shift.id === detailId) : undefined;
+    useEffect(() => { calendarRef.current?.getApi().updateSize?.(); }, [detail?.id]);
 
     useEffect(() => {
         const shiftIdParam = searchParams.get('shiftId');
@@ -134,21 +171,24 @@ export default function ShiftManagePage() {
     });
 
     useEffect(() => {
-        if (!wsLoading && currentOrg) {
-            queueMicrotask(() => void fetchMasterData());
-            if (currentOrg.effectivePermissions.shifts.view !== 'all') router.replace('/app/shifts/my');
-        }
-    }, [wsLoading, currentOrg, fetchMasterData, router]);
+        if (!currentOrg) return;
+        if (currentOrg.effectivePermissions.shifts.view !== 'all') router.replace('/app/shifts/my');
+        else queueMicrotask(() => void fetchMasterData());
+    }, [currentOrg, fetchMasterData, router]);
 
     useEffect(() => {
-        if (wsLoading || !currentOrg) return;
-        const canUseOrgWideTabs = currentOrg.effectivePermissions.shifts.view === 'all';
-        if (!canUseOrgWideTabs && (activeTab === 'fullCalendar' || activeTab === 'patterns')) return;
-        fetchData(!initialLoading);
-    }, [wsLoading, currentOrg, activeTab, selectedStaffId, selectedClientId, currentStaffId, masterDataStatus, fetchData, initialLoading]);
+        if (currentOrg?.effectivePermissions.shifts.view !== 'all' || awaitingStaff) return;
+        if (!calendarRef.current && restoredCalendarMonth && activeTab !== 'patterns') {
+            const [year, month] = restoredCalendarMonth.split('-').map(Number);
+            void fetchData(!initialLoading, { start: new Date(year, month - 1, 1), end: new Date(year, month, 1) });
+        } else void fetchData(!initialLoading);
+    }, [currentOrg, activeTab, selectedStaffId, selectedClientId, currentStaffId, masterDataStatus,
+        fetchData, initialLoading, awaitingStaff, restoredCalendarMonth]);
 
     const handleCalendarDatesSet = useCallback((info: DatesSetArg) => {
-        if (activeTab === 'patterns' || currentOrg?.effectivePermissions.shifts.view !== 'all') return;
+        if (activeTab === 'patterns' || currentOrg?.effectivePermissions.shifts.view !== 'all' || awaitingStaff) return;
+        if (info.view?.currentStart) setCalendarMonth(monthOf(info.view.currentStart));
+        setDetailId('');
         if (!calendarInitializedRef.current) {
             calendarInitializedRef.current = true;
             // The lazy calendar can mount after the first fetch used today's range.
@@ -156,7 +196,7 @@ export default function ShiftManagePage() {
         }
         const range: ShiftDateRange = { start: info.start, end: info.end };
         fetchData(true, range);
-    }, [activeTab, currentOrg, fetchData, restoredCalendarMonth]);
+    }, [activeTab, currentOrg, fetchData, restoredCalendarMonth, awaitingStaff]);
 
     const { handleSaveShift, handleToggleCancel, handleDeleteShift, handleEventChange, handleSavePattern, handleDeletePattern } = useShiftEditing({
         mastersReady, showToast, confirm, setSyncProgress, onRefresh: () => fetchData(true),
@@ -186,40 +226,42 @@ export default function ShiftManagePage() {
         if (value !== 'patterns' && activeTab === 'patterns') {
             calendarInitializedRef.current = false;
         }
-        startTransition(() => setActiveTab(value));
+        startTransition(() => { setActiveTab(value); setDetailId(''); });
     }, [activeTab, startTransition]);
 
-    if (wsLoading || !currentOrg) return <CalendarPageSkeleton />;
+    if (!currentOrg) return <CalendarPageSkeleton />;
 
     const canUseOrgWideTabs = currentOrg.effectivePermissions.shifts.view === 'all';
     // The calendar can still hold the previous range during a refresh or after a failed read.
     const pdfDisabled = pdfGenerating || resyncingCal || isFetching || Boolean(shiftListFailure);
-    const canCreateShift = checkShiftPermission(currentOrg.effectivePermissions, 'create', true);
-    const canEditShift = checkShiftPermission(currentOrg.effectivePermissions, 'edit', true);
-    const canDeleteShift = checkShiftPermission(currentOrg.effectivePermissions, 'delete', true);
+    const canCreateShift = canUseOrgWideTabs && checkShiftPermission(currentOrg.effectivePermissions, 'create', true);
+    const canEditShift = canUseOrgWideTabs && checkShiftPermission(currentOrg.effectivePermissions, 'edit', true);
+    const canDeleteShift = canUseOrgWideTabs && checkShiftPermission(currentOrg.effectivePermissions, 'delete', true);
+    const fixedStaff = matchedStaff?.id === linkedStaff && searchParams.get('from') === 'staff'
+        && checkManagementPermission(currentOrg.effectivePermissions, 'staffs') ? matchedStaff : undefined;
 
     return (
-        <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-            <Box sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', px: { xs: 2, sm: 3 }, pt: 2, flexShrink: 0 }}>
-                <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} flexDirection={{ xs: 'column', sm: 'row' }} gap={1} mb={1}>
-                    <Typography variant="h6" fontWeight="bold">全体シフト管理</Typography>
-                    {checkManagementPermission(currentOrg.effectivePermissions, 'organization') && <Button size="small" variant="text" startIcon={<SettingsIcon />} onClick={() => router.push(shiftRulesPath(activeTab, targetMonth, calendarRef.current?.getApi().getDate()))}>勤務・記録ルール</Button>}
+        <PageLayout>
+            <PageBody maxWidth={false} sx={{ position: 'relative' }}>
+                <PageHeader title="シフト管理" actions={<>
+                    {fixedStaff && <AppButton LinkComponent={Link} variant="text"
+                        href={`/app/staff?staff=${fixedStaff.id}&pane=work${restoredCalendarMonth ? '&month=' + restoredCalendarMonth : ''}`}>職員情報に戻る</AppButton>}
+                    {canUseOrgWideTabs && checkManagementPermission(currentOrg.effectivePermissions, 'organization') &&
+                        <AppButton variant="text" startIcon={<SettingsIcon />} onClick={() => router.push(shiftRulesPath(activeTab, targetMonth, calendarRef.current?.getApi().getDate()))}>勤務・記録ルール</AppButton>}
                     {canCreateShift && activeTab === 'fullCalendar' && (
-                        <Button disabled={!mastersReady} variant="contained" startIcon={<AddIcon />} onClick={() => { setSelectedShift(null); setShiftModalOpen(true); }} sx={{ boxShadow: 'none', alignSelf: { xs: 'stretch', sm: 'center' } }}>単発シフトを追加</Button>
+                        <AppButton disabled={!mastersReady} startIcon={<AddIcon />} onClick={() => { setSelectedShift(null); setShiftModalOpen(true); }}>単発シフトを追加</AppButton>
                     )}
                     {canCreateShift && activeTab === 'patterns' && (
-                        <Button disabled={!mastersReady} variant="contained" startIcon={<AddIcon />} onClick={() => { setSelectedPattern(null); setPatternModalOpen(true); }} sx={{ boxShadow: 'none', alignSelf: { xs: 'stretch', sm: 'center' } }}>ひな形を追加</Button>
+                        <AppButton disabled={!mastersReady} startIcon={<AddIcon />} onClick={() => { setSelectedPattern(null); setPatternModalOpen(true); }}>ひな形を追加</AppButton>
                     )}
-                </Box>
-                <Tabs value={activeTab} onChange={handleTabChange} variant="scrollable" allowScrollButtonsMobile>
-                    {canUseOrgWideTabs && <Tab label="基本パターン(ひな形)" value="patterns" />}
-                    {canUseOrgWideTabs && <Tab label="全体カレンダー" value="fullCalendar" />}
+                </>} />
+                {canUseOrgWideTabs && <Tabs value={activeTab} onChange={handleTabChange} variant="scrollable" allowScrollButtonsMobile
+                    aria-label="シフトの表示" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+                    <Tab label="全体カレンダー" value="fullCalendar" />
                     <Tab label="スタッフ別" value="byStaff" />
                     <Tab label="利用者別" value="byClient" />
-                </Tabs>
-            </Box>
-
-            <Box sx={{ position: 'relative', flexGrow: 1, p: { xs: 2, sm: 3 }, bgcolor: 'background.default', overflowY: 'auto' }}>
+                    <Tab label="基本パターン(ひな形)" value="patterns" />
+                </Tabs>}
                 {isPending && <LinearProgress sx={{ position: 'absolute', top: 0, left: 0, width: '100%', zIndex: 10 }} />}
                 {isFetching && !initialLoading && (
                     <Box sx={{ position: 'absolute', top: 16, right: 30, zIndex: 10 }}>
@@ -249,7 +291,11 @@ export default function ShiftManagePage() {
                     shiftListFailure={shiftListFailure}
                     onRetryShiftList={() => void retryShiftList()}
                 />
-                {initialLoading ? (
+                {awaitingStaff ? (
+                    mastersReady && <Alert severity="warning" action={
+                        <AppButton variant="text" onClick={() => setSelectedStaffId('all')}>全員を表示</AppButton>
+                    }>指定された職員は現在の事業所で確認できません。</Alert>
+                ) : initialLoading ? (
                     <Box display="flex" justifyContent="center" alignItems="center" height="100%"><CircularProgress /></Box>
                 ) : (
                     <>
@@ -257,17 +303,17 @@ export default function ShiftManagePage() {
                             <Alert
                                 severity="warning"
                                 action={
-                                    <Button
-                                        color="warning"
+                                    <AppButton
+                                        variant="text" intent="warning"
                                         size="small"
                                         onClick={handleRepairFromBanner}
                                         disabled={repairingFromBanner}
                                         startIcon={repairingFromBanner ? <CircularProgress size={14} color="inherit" /> : <BuildIcon />}
                                     >
                                         {repairingFromBanner ? '修復中...' : '同期を修復する'}
-                                    </Button>
+                                    </AppButton>
                                 }
-                                sx={{ mb: 2, borderRadius: 1, boxShadow: 'none', border: '1px solid', borderColor: 'warning.light' }}
+                                sx={{ mb: 2 }}
                             >
                                 Googleカレンダーと同期されていない予定が <strong>{unsyncedCount} 件</strong> あります。前回の自動展開が途中で中断された場合はこちらから同期を再開できます。
                             </Alert>
@@ -275,26 +321,28 @@ export default function ShiftManagePage() {
 
                         {activeTab !== 'patterns' && (
                             <ShiftManageFilters activeTab={activeTab} selectedStaffId={selectedStaffId} selectedClientId={selectedClientId}
-                                staffs={staffs} clients={clients} onStaffChange={setSelectedStaffId} onClientChange={setSelectedClientId}>
-                                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent={{ xs: 'stretch', sm: 'flex-end' }} sx={{ ml: { sm: 'auto' }, width: { xs: '100%', sm: 'auto' }, '& > *': { flex: { xs: '1 1 100%', sm: '0 0 auto' } } }}>
+                                month={calendarMonth ?? monthOf(new Date())} onMonthChange={value => calendarRef.current?.getApi().gotoDate(value + '-01')}
+                                search={search} onSearch={value => { setSearch(value); setDetailId(''); }}
+                                staffs={staffs} clients={clients} fixedStaff={fixedStaff}
+                                onStaffChange={id => { setDetailId(''); setSelectedStaffId(id); }}
+                                onClientChange={id => { setDetailId(''); setSelectedClientId(id); }}>
+                                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end" sx={{ ml: 'auto', minWidth: 0, '& > *': { flex: { xs: '1 1 100%', sm: '0 1 auto' } } }}>
                                     {canEditShift && currentOrg.effectivePermissions.shifts.edit === 'all' && (
-                                        <Button
-                                            variant="outlined"
-                                            color="primary"
+                                        <AppButton
+                                            variant="outlined" intent="secondary"
                                             startIcon={resyncingCal ? <CircularProgress size={16} color="inherit" /> : <SyncIcon />}
                                             onClick={handleForceResyncCalendar}
                                             disabled={resyncingCal || pdfGenerating}
-                                            sx={{ bgcolor: 'background.paper' }}
                                         >
                                             {resyncingCal ? '再同期中...' : 'Googleカレンダー全件再同期'}
-                                        </Button>
+                                        </AppButton>
                                     )}
                                     {activeTab === 'byStaff' && selectedStaffId === 'all' && (
-                                        <AppButton variant="outlined" intent="secondary" startIcon={<GridOnIcon />} onClick={handleDownloadMatrixPdf} disabled={pdfDisabled} sx={{ bgcolor: 'background.paper' }}>
+                                        <AppButton variant="outlined" intent="secondary" startIcon={<GridOnIcon />} onClick={handleDownloadMatrixPdf} disabled={pdfDisabled}>
                                             {pdfGenerating ? '作成中...' : '全体マトリックスPDF'}
                                         </AppButton>
                                     )}
-                                    <AppButton variant="outlined" intent="secondary" startIcon={<PictureAsPdfIcon />} onClick={handleDownloadPdf} disabled={pdfDisabled} sx={{ bgcolor: 'background.paper' }}>
+                                    <AppButton variant="outlined" intent="secondary" startIcon={<PictureAsPdfIcon />} onClick={handleDownloadPdf} disabled={pdfDisabled}>
                                         {pdfGenerating ? '作成中...' : '表示中の形式でPDF出力'}
                                     </AppButton>
                                 </Stack>
@@ -314,15 +362,23 @@ export default function ShiftManagePage() {
                         )}
 
                         {activeTab !== 'patterns' && (
-                            <Box sx={{ height: '100%' }}>
+                            <Box sx={{ containerType: 'inline-size' }}>
+                                {byPerson && <Typography variant="body2" color="text.secondary" role="status" mb={1}>
+                                    {isFetching ? 'シフトを確認中です' : shiftListFailure ? '予定件数は未確認です' : visibleEvents.length + '件の予定'}
+                                </Typography>}
+                                <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: 'minmax(0,1fr)',
+                                    '@container (min-width: 58rem)': { gridTemplateColumns: detail ? 'minmax(0,2fr) minmax(18rem,1fr)' : undefined } }}>
                                 <ShiftCalendarViewer
+                                    key={byPerson ? 'person' : 'calendar'}
                                     calendarRef={calendarRef}
-                                    events={events}
-                                    initialDate={restoredCalendarMonth ? `${restoredCalendarMonth}-01` : undefined}
-                                    initialView={activeTab === 'myShift' ? 'listMonth' : 'dayGridMonth'}
+                                    events={visibleEvents}
+                                    showEventAction={canUseOrgWideTabs}
+                                    selectedEventId={byPerson ? detail?.id ?? '' : undefined}
+                                    initialDate={calendarMonth ? `${calendarMonth}-01` : undefined}
+                                    initialView={byPerson ? 'listMonth' : 'dayGridMonth'}
                                     headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' }}
                                     buttonText={{ listMonth: 'リスト', dayGridMonth: '月間', timeGridWeek: '週間' }}
-                                    noEventsText={shiftListFailure ? '取得できませんでした' : isFetching ? '確認中です' : undefined}
+                                    noEventsText={shiftListFailure ? '取得できませんでした' : isFetching ? '確認中です' : '該当するシフトはありません'}
                                     selectable={mastersReady && activeTab === 'fullCalendar' && canCreateShift}
                                     editable={mastersReady && activeTab === 'fullCalendar' && canEditShift}
                                     onEventDrop={handleEventChange}
@@ -338,16 +394,25 @@ export default function ShiftManagePage() {
                                     }}
                                     onEventClick={(info) => {
                                         const { shiftData } = info.event.extendedProps;
-                                        if (!shiftData) return;
+                                        if (!shiftData || isFetching || shiftListFailure) return;
+                                        if (byPerson) {
+                                            origin.current = info.el.querySelector<HTMLElement>('button') ?? info.el;
+                                            setDetailId(shiftData.id);
+                                            return;
+                                        }
                                         setSelectedShift(shiftData);
                                         setShiftModalOpen(true);
                                     }}
                                 />
+                                {detail && <ShiftDetail key={detail.id} shift={detail}
+                                    onClose={() => { setDetailId(''); origin.current?.focus(); }}
+                                    onOpen={() => { setSelectedShift(detail); setShiftModalOpen(true); }} />}
+                                </Box>
                             </Box>
                         )}
                     </>
                 )}
-            </Box>
+            </PageBody>
 
             <ShiftSyncProgress syncProgress={month.syncProgress ?? syncProgress} />
 
@@ -380,6 +445,6 @@ export default function ShiftManagePage() {
                 onModeChange={month.setClearMode} onClose={month.closeClear} onConfirm={month.executeClearMonthShifts} />
             <ShiftMonthPreviewDialog open={month.previewDialogOpen} targetMonth={targetMonth} previewDetails={month.previewDetails} mastersReady={mastersReady}
                 onClose={month.closePreview} onConfirm={month.executeGenerate} />
-        </Box>
+        </PageLayout>
     );
 }

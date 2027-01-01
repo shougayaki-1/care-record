@@ -18,6 +18,8 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: mock.get }));
 vi.mock('@/app/actions/attendanceClosures', () => ({ getOwnClosureHistory: mock.history }));
+vi.mock('@/app/actions/attendanceWork', () => ({ readWork: async () => ({ ok: true, data: { staff: [], reviews: [], enabled: true } }) }));
+vi.mock('@/app/actions/normalPayroll', () => ({ getMyPayrollStatements: vi.fn() }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
 
 const none: AttendanceAccess = {

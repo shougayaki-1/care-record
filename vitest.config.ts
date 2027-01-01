@@ -28,7 +28,10 @@ export default defineConfig({
         extends: true,
         plugins: [storybookTest({ configDir: path.join(dirname, '.storybook') })],
         // シフト・メニューのstoryの初回読込中に依存再最適化でテストを再読込しない。
-        optimizeDeps: { include: ['next/link', '@mui/icons-material/Add', '@mui/icons-material/Delete', '@mui/icons-material/EditNote'] },
+        optimizeDeps: { include: [
+          'next/link', '@mui/icons-material/Add', '@mui/icons-material/Delete', '@mui/icons-material/EditNote',
+          '@fullcalendar/daygrid', '@fullcalendar/interaction', '@fullcalendar/list', '@fullcalendar/react', '@fullcalendar/timegrid',
+        ] },
         test: {
           name: 'storybook',
           browser: {
