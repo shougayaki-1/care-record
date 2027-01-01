@@ -6,11 +6,13 @@ import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 
-const { load, showToast } = vi.hoisted(() => ({ load: vi.fn(), showToast: vi.fn() }));
+const { load, showToast, access } = vi.hoisted(() => ({
+  load: vi.fn(), showToast: vi.fn(), access: { view: 'all', create: 'all' },
+}));
 vi.mock('@/app/actions/internalWork', () => ({ getInternalWorkPageData: load }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
-  currentOrg: { id: 'synthetic-org', effectivePermissions: FULL_PERMISSIONS }, loading: false,
+  currentOrg: { id: 'synthetic-org', effectivePermissions: { ...FULL_PERMISSIONS, internalWork: access } }, loading: false,
 }) }));
 vi.mock('@/utils/recordFeedUpdates', () => ({ subscribeRecordFeed: () => () => {} }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
@@ -27,6 +29,7 @@ const record = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  access.view = access.create = 'all';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
 });
@@ -41,7 +44,7 @@ type TestRecord = Omit<InternalWorkRecord, 'start_at' | 'end_at'> & {
 };
 
 function renderRecord(value: TestRecord = record) {
-  load.mockResolvedValue({ ok: true, data: { records: [value], staffOptions: [] } });
+  load.mockResolvedValue({ ok: true, data: { viewScope: 'all', records: [value], staffOptions: [] } });
   render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
 }
 
@@ -87,7 +90,7 @@ describe('内勤履歴の対象月', () => {
     // Mirror the existing read action's inclusive overlap filters with local synthetic rows.
     load.mockImplementation(async (_org, startAt: string, endAt: string) => ({
       ok: true, data: {
-        records: [previous, overnight, leapLastDay, march].filter(
+        viewScope: 'all', records: [previous, overnight, leapLastDay, march].filter(
           (item) => Date.parse(item.end_at) >= Date.parse(startAt) && Date.parse(item.start_at) <= Date.parse(endAt),
         ),
         staffOptions: [],
@@ -108,6 +111,43 @@ describe('内勤履歴の対象月', () => {
     expect(load).toHaveBeenLastCalledWith(
       'synthetic-org', '2028-01-31T15:00:00.000Z', '2028-02-29T14:59:59.999Z', null,
     );
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('内勤の登録と履歴の区別', () => {
+  it.each(['none', 'all'])('画面に残った権限 (%s) にかかわらず、作成のみの場合は履歴を表示しない', async view => {
+    access.view = view;
+    access.create = 'assigned';
+    load.mockResolvedValue({ ok: true, data: {
+      viewScope: 'none', records: [], staffOptions: [{ id: record.staff_id, name: record.staffs.name }],
+    } });
+    render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+    expect(await screen.findByText('内勤履歴の閲覧権限はありません。')).toBeTruthy();
+    expect(screen.queryByDisplayValue('2026-12')).toBeNull();
+    expect(screen.queryByText('この月の内勤実績はありません')).toBeNull();
+    expect(screen.getByRole('button', { name: '内勤を記録' }).hasAttribute('disabled')).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('本人紐付けがない場合は登録を無効にして案内を出す', async () => {
+    access.view = 'none';
+    access.create = 'assigned';
+    load.mockResolvedValue({ ok: true, data: { viewScope: 'none', records: [], staffOptions: [] } });
+    render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+    expect(await screen.findByText(/記録できるスタッフがいません/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '内勤を記録' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('閲覧権限の失効時は再取得中も以前の履歴を残さない', async () => {
+    load.mockResolvedValueOnce({ ok: true, data: { viewScope: 'all', records: [record], staffOptions: [] } })
+      .mockResolvedValueOnce({ ok: true, data: { viewScope: 'none', records: [], staffOptions: [] } });
+    const page = render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+    expect(await screen.findByText(record.title)).toBeTruthy();
+    access.view = 'none';
+    page.rerender(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+    expect(screen.queryByText(record.title)).toBeNull();
+    expect(await screen.findByText('内勤履歴の閲覧権限はありません。')).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
   });
 });

@@ -6,8 +6,11 @@ export const day = '2026-12-14';
 export const client = '合成 利用者';
 export const internalTitle = '合成 連絡会議';
 
-export async function inviteWorker(admin: Page, page: Page, employee: ReturnType<typeof generateUser>) {
-  await registerClient(admin, client);
+export async function inviteWorker(
+  admin: Page, page: Page, employee: ReturnType<typeof generateUser>, access: 'sources' | 'internal-create' = 'sources',
+) {
+  const createOnly = access === 'internal-create';
+  if (!createOnly) await registerClient(admin, client);
   await registerStaff(admin, employee.name);
   await clickMenu(admin, 'アカウント・権限管理');
   await admin.getByRole('tab', { name: 'ロール' }).click();
@@ -16,9 +19,14 @@ export async function inviteWorker(admin: Page, page: Page, employee: ReturnType
   await role.getByLabel('ロール名').fill('記録の提出');
   // Only ordinary source operations. No attendance, payroll, approval or
   // special setup privileges, prebuilt cases, receipts or salary records.
-  for (const scope of ['記録の閲覧', '記録の作成', '内勤の閲覧', '内勤の作成']) {
+  const permissions = createOnly ? ['内勤の作成'] : ['記録の閲覧', '記録の作成', '内勤の閲覧', '内勤の作成'];
+  for (const scope of permissions) {
     await role.getByRole('group', { name: scope, exact: true }).filter({ visible: true })
-      .getByRole('button', { name: '全体', exact: true }).click();
+      .getByRole('button', { name: createOnly ? '担当' : '全体', exact: true }).click();
+  }
+  if (createOnly) {
+    await expect(role.getByRole('group', { name: '内勤の閲覧', exact: true }).filter({ visible: true })
+      .getByRole('button', { name: '×', exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
   await role.getByRole('button', { name: '作成', exact: true }).click();
   await expect(admin.getByText('ロールを作成しました')).toBeVisible();

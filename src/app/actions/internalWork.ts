@@ -5,7 +5,7 @@ import { requireActionResult, withActionResult, sanitizeDbError, ExpectedActionE
 import { assertOrgRole, assertOrgPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { internalRows, type InternalReview } from '@/features/attendance/work/contract';
 import { asJsonRecord } from '@/types/json';
-import type { InternalWorkAction } from '@/utils/permissions';
+import type { InternalWorkAction, RecordScope } from '@/utils/permissions';
 import { normalizePermissions } from '@/utils/permissions';
 import type { InternalWorkRecordForAggregation } from '@/utils/statisticsAggregation';
 import { requireCompleteStatisticsRows } from '@/lib/statistics/requireCompleteStatisticsRows';
@@ -199,18 +199,24 @@ export async function getInternalWorkPageData(
   startAt: string,
   endAt: string,
   staffId?: string | null,
-): Promise<ActionResult<{ records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] }>> {
+): Promise<ActionResult<{ viewScope: RecordScope; records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] }>> {
   return withActionResult('getInternalWorkPageData', async () => {
     const user = await getAuthedUser();
     await assertOrgRole(organizationId);
 
+    const [view, create] = await Promise.all([
+      getInternalWorkPermission(organizationId, user.id, 'view'),
+      getInternalWorkPermission(organizationId, user.id, 'create'),
+    ]);
+    if (view.scope === 'none' && create.scope === 'none') {
+      throw new ExpectedActionError('FORBIDDEN', '内勤実績を閲覧する権限がありません');
+    }
+
+    const targetStaffId = view.scope === 'all' ? (staffId || null) : view.ownStaffId;
     const [records, staffOptions] = await Promise.all([
       (async (): Promise<InternalWorkRecord[]> => {
-        const permission = await getInternalWorkPermission(organizationId, user.id, 'view');
-        if (permission.scope === 'none') throw new ExpectedActionError('FORBIDDEN', '内勤実績を閲覧する権限がありません');
-
-        const targetStaffId = permission.scope === 'all' ? (staffId || null) : permission.ownStaffId;
-        if (permission.scope !== 'all' && !targetStaffId) return [];
+        // Recording can be granted independently of access to any source history.
+        if (view.scope === 'none' || (view.scope === 'assigned' && !targetStaffId)) return [];
         if (targetStaffId) await assertStaffInOrg(organizationId, targetStaffId);
 
         const sessionClient = await createSessionClient();
@@ -230,8 +236,7 @@ export async function getInternalWorkPageData(
         return (data ?? []) as unknown as InternalWorkRecord[];
       })(),
       (async (): Promise<InternalWorkStaffOption[]> => {
-        const permission = await getInternalWorkPermission(organizationId, user.id, 'create');
-        if (permission.scope === 'none') return [];
+        if (create.scope === 'none') return [];
 
         const sessionClient = await createSessionClient();
         let query = sessionClient
@@ -240,9 +245,9 @@ export async function getInternalWorkPageData(
           .eq('organization_id', organizationId)
           .is('deleted_at', null)
           .is('archived_at', null);
-        if (permission.scope !== 'all') {
-          if (!permission.ownStaffId) return [];
-          query = query.eq('id', permission.ownStaffId);
+        if (create.scope !== 'all') {
+          if (!create.ownStaffId) return [];
+          query = query.eq('id', create.ownStaffId);
         }
 
         const { data, error } = await query
@@ -260,7 +265,7 @@ export async function getInternalWorkPageData(
       const sessionClient = await createSessionClient();
       const {data, error} = await sessionClient.rpc('read_attendance_internal', {
         p_org: organizationId, p_start: jstDay(Date.parse(startAt)), p_end: jstDay(Date.parse(endAt) + 86_400_000),
-        ...(staffId ? {p_staff: staffId} : {}),
+        ...(targetStaffId ? {p_staff: targetStaffId} : {}),
       });
       if (error) throw sanitizeDbError(error, 'internalWork.review');
       const reviews = new Map(internalRows.parse(data).map(row => [row.id, row]));
@@ -271,7 +276,7 @@ export async function getInternalWorkPageData(
           && review.hours === Number(record.work_hours)) record.review = review;
       }
     }
-    return { records, staffOptions };
+    return { viewScope: view.scope, records, staffOptions };
   });
 }
 
