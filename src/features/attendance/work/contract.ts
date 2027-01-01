@@ -30,7 +30,10 @@ const decision = z.strictObject({
 const manual = z.strictObject({
   verb: z.enum(['submit', 'resubmit']), eventId: id.optional(),
   kind: z.enum(['work', 'break', 'subtract']), ...interval, reason, continuityId:id.optional(),
-}).refine(v => v.start < v.end && (v.verb === 'resubmit') === Boolean(v.eventId));
+  continuityPin:pin.optional(), separateDuty:z.literal(true).optional(),
+}).refine(v => v.start < v.end && (v.verb === 'resubmit') === Boolean(v.eventId)
+  && (!v.continuityPin && !v.continuityId && !v.separateDuty || v.kind==='work')
+  && !(v.separateDuty && (v.continuityPin || v.continuityId)));
 const leave = z.strictObject({
   verb: z.enum(['submit','resubmit']), eventId: id.optional(), kind: z.literal('leave'),
   leaveId: id, unit, start: interval.start.optional(), end: interval.end.optional(), reason: optionalReason,
@@ -124,7 +127,8 @@ const source = z.object({
 const event = z.object({
   id, previous: id.nullable(), kind: eventKind, state: z.enum(['pending','confirmed','remanded','cancelled']),
   actor: z.string().nullable(), at: instant, reason: z.string().nullable(), start: count.nullable(), end: count.nullable(),
-  external:z.array(externalInterval).nullable().optional(),continuityId:id.nullable().optional(),
+  external:z.array(externalInterval).nullable().optional(),continuityId:id.nullable().optional(),continued:z.boolean().optional(),
+  nonworkCorrection:z.boolean().optional(),
   seconds: count, mine: z.boolean(), active: z.boolean(), unit: unit.nullable(), leaveId: id.nullable(), minutes: count.nullable(),
 });
 const lot = z.object({
@@ -138,7 +142,8 @@ const workDay = z.object({
   workedSeconds: count.nullable(), plannedSeconds: count.optional(), nonwork: z.boolean().optional(),
   holidayKind:holidayKind.nullable().optional(),pairedDate:day.nullable().optional(),originalSide:z.boolean().nullable().optional(),
   holiday: z.boolean().nullable().optional(), paidLeaveSeconds: count.optional(), fullLeave: z.boolean().optional(),
-  previousDuty:id.nullable().optional(), pin: pin.optional(), pending: z.array(id).default([]), sources: z.array(source).default([]),
+  previousDuty:id.nullable().optional(), previousDutyPin:pin.nullable().optional(), continuationUntil:count.optional(),
+  pin: pin.optional(), pending: z.array(id).default([]), sources: z.array(source).default([]),
   history: z.array(event).default([]), lots: z.array(lot).default([]),
   visitSeconds: count.optional(), internalSeconds: count.optional(), supplementSeconds: count.optional(),
   intervals: z.array(pair).default([]), plans: z.array(pair).default([]),
