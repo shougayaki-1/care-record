@@ -3048,6 +3048,20 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_payroll_operation: {
+        Args: {
+          p_contract: string
+          p_end: string
+          p_org: string
+          p_pin: string
+          p_request: string
+          p_staff: string
+          p_stage: string
+          p_start: string
+          p_statement: string
+        }
+        Returns: Json
+      }
       approve_ai_import_candidate: {
         Args: {
           p_candidate_id: string
@@ -3589,6 +3603,17 @@ export type Database = {
       discard_report_autosave_authorized: {
         Args: { p_draft_key: string; p_organization_id: string }
         Returns: undefined
+      }
+      download_payroll_statement: {
+        Args: {
+          p_issue: boolean
+          p_org: string
+          p_prior: string
+          p_request: string
+          p_staff: string
+          p_statement: string
+        }
+        Returns: Json
       }
       enable_mcp_import: {
         Args: { p_conditions: Json; p_organization_id: string }
@@ -4406,6 +4431,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_access: {
+        Args: { p_org: string; p_staff?: string }
+        Returns: Json
+      }
       read_attendance_v2_additional_identity_case: {
         Args: { p_case_id: string; p_organization_id: string; p_stage: string }
         Returns: Json
@@ -4896,6 +4925,37 @@ export type Database = {
         }
         Returns: Json
       }
+      read_payroll_register: {
+        Args: {
+          p_month: string
+          p_org: string
+        }
+        Returns: Json
+      }
+      read_payroll_statements: {
+        Args: {
+          p_former: boolean
+          p_month: string
+          p_org: string
+        }
+        Returns: Json
+      }
+      read_payroll_target: {
+        Args: {
+          p_contract: string
+          p_end: string
+          p_org: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      read_payroll_terms: {
+        Args: {
+          p_org: string
+        }
+        Returns: Json
+      }
       read_report_image_machine_recovery_intent: { Args: never; Returns: Json }
       recompute_audit_v1_snapshot: {
         Args: {
@@ -5215,6 +5275,34 @@ export type Database = {
           p_title: string
           p_work_hours: number
           p_work_type: string
+        }
+        Returns: Json
+      }
+      save_payroll_materials: {
+        Args: {
+          p_basis: string
+          p_contract: string
+          p_end: string
+          p_facts: Json
+          p_org: string
+          p_previous: string
+          p_request: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      save_payroll_terms: {
+        Args: {
+          p_contract: string
+          p_from: string
+          p_org: string
+          p_policy: Json
+          p_previous: string
+          p_reason: string
+          p_request: string
+          p_staff: string
+          p_until: string
         }
         Returns: Json
       }

@@ -1,4 +1,6 @@
 import { notFound } from 'next/navigation';
+import { getFormerPayrollStatements } from '@/app/actions/normalPayroll';
+import { PublishedStatements } from '@/features/attendance/payroll/PublishedStatements';
 import { InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { readFormerDesks, submitFormerContact } from './desk';
@@ -8,14 +10,18 @@ export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' } as const;
 
 export default async function Page() {
-  const current = await readFormerDesks().catch(() => null);
-  if (!current) notFound();
-  const { desks, pin } = current;
+  const [current, published] = await Promise.all([
+    readFormerDesks().catch(() => null), getFormerPayrollStatements(),
+  ]);
+  const statements = published.ok ? published.data : [];
+  if (!current && statements.length === 0) notFound();
   return <PageLayout>
     <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。閲覧期間の終了後も、開示や訂正方法の案内を依頼できます。</Typography>
-      {desks.map(({ desk, statements, correctionOpen, readOnly }, index) => {
+      {statements.length > 0 && <PublishedStatements statements={statements} />}
+      {current?.desks.map(({ desk, statements, correctionOpen, readOnly }, index) => {
+        const pin = current.pin;
         async function send(form: FormData) {
           'use server';
           return submitFormerContact(pin, desk, form);

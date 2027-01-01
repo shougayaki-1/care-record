@@ -1,6 +1,5 @@
 import 'server-only';
 import { z } from 'zod';
-import { isAttendanceV2RuntimePermitted } from '@/features/attendance-v2/access/runtimeSwitch';
 import { createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { sanitizeDbError, withSafeError } from '@/utils/errors';
 
@@ -11,8 +10,8 @@ const admission = z.strictObject({
   readOnly: z.literal(true).optional(),
   statements: z.array(z.strictObject({
     from: z.iso.date(), through: z.iso.date(), lastDay: z.iso.date(),
-    gross: z.int().positive(), rate: z.int().positive(), seconds: z.int().positive(),
-  }).refine(r => r.from <= r.through && r.seconds * r.rate === r.gross * 3600)),
+    gross: z.int().nonnegative(), rate: z.int().positive(), seconds: z.int().nonnegative(),
+  }).refine(r => r.from <= r.through && BigInt(r.seconds) * BigInt(r.rate) === BigInt(r.gross) * BigInt(3600))),
 });
 const receipt = z.strictObject({ receipt: z.uuid() });
 const request = z.discriminatedUnion('purpose', [
@@ -21,14 +20,12 @@ const request = z.discriminatedUnion('purpose', [
 ]);
 
 async function current(pin: Session) {
-  if (!isAttendanceV2RuntimePermitted()) return false;
   const user = await getAuthedUser();
-  return pin.id === user.id && pin.sessionId === user.sessionId && isAttendanceV2RuntimePermitted();
+  return pin.id === user.id && pin.sessionId === user.sessionId;
 }
 
 async function call(action: string, desk?: string, day?: string) {
   const db = await createSessionClient();
-  if (!isAttendanceV2RuntimePermitted()) return null;
   const { data, error } = await db.rpc('attendance_v2_former_desk', {
     p_action: action, ...(desk ? { p_desk: desk } : {}), ...(day ? { p_day: day } : {}),
   });
@@ -40,7 +37,6 @@ async function call(action: string, desk?: string, day?: string) {
 // the former desk from the current office or restore any business rights.
 export async function readFormerDesks() {
   return withSafeError('readFormerDesks', async () => {
-    if (!isAttendanceV2RuntimePermitted()) return null;
     const pin = session.parse(await getAuthedUser());
     const list = z.array(z.uuid()).safeParse(await call('list'));
     if (!list.success || !list.data.length) return null;

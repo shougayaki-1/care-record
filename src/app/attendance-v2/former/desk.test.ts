@@ -1,24 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFormerDesks, submitFormerContact } from './desk';
 
-const f = vi.hoisted(() => ({ enabled: vi.fn(), auth: vi.fn(), rpc: vi.fn() }));
+const f = vi.hoisted(() => ({ auth: vi.fn(), rpc: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/features/attendance-v2/access/runtimeSwitch', () => ({ isAttendanceV2RuntimePermitted: f.enabled }));
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: f.auth, createSessionClient: async () => ({ rpc: f.rpc }) }));
 const pin = { id: crypto.randomUUID(), sessionId: crypto.randomUUID() };
 const desk = crypto.randomUUID();
 beforeEach(() => {
   vi.resetAllMocks();
-  f.enabled.mockReturnValue(true);
   f.auth.mockResolvedValue(pin);
 });
 
 describe('retired worker desk', () => {
-  it('makes no queries with the runtime disabled', async () => {
-    f.enabled.mockReturnValue(false);
-    expect(await readFormerDesks()).toBeNull();
-    expect(f.auth).not.toHaveBeenCalled();
-    expect(f.rpc).not.toHaveBeenCalled();
+  it('uses only a legitimate returned desk and accepts a confirmed zero', async () => {
+    const statements = [{ from: '2026-01-01', through: '2026-01-31', lastDay: '2026-04-30', gross: 0, rate: 1200, seconds: 0 }];
+    f.rpc.mockResolvedValueOnce({ data: [desk] }).mockResolvedValueOnce({ data: { statements, correctionOpen: false } });
+    expect(await readFormerDesks()).toEqual({ pin, desks: [{ desk, statements, correctionOpen: false }] });
   });
   it('rejects an unrelated column and does not publish a partial result', async () => {
     f.rpc.mockResolvedValueOnce({ data: [desk] }).mockResolvedValueOnce({

@@ -1,0 +1,196 @@
+import { useState, type FormEvent } from 'react';
+import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField } from '@/components/ui';
+import { Alert, Box, Divider, Stack, Typography } from '@/components/ui/mui';
+import type { PayrollSettings, PayrollTerm, Policy, TermsInput } from '@/features/attendance/payroll/schema';
+import { shiftDay } from '@/features/attendance/payroll/presentation';
+
+const cuts = [
+  { value: '0', label: '月末' },
+  ...Array.from({ length: 30 }, (_, i) => ({ value: String(i + 1), label: i + 1 + '日' })),
+];
+const pair = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) minmax(0,1fr)' }, gap: 2 };
+const premiumLabels = ['時間外', '月60時間超', '法定休日', '深夜'];
+const floors = [2500, 5000, 3500, 2500];
+const units = [
+  { value: 'fixed', label: '期間ごと' }, { value: 'hour', label: '実働時間' },
+  { value: 'day', label: '勤務日数' }, { value: 'visit', label: '訪問件数' },
+  { value: 'shift', label: '確認した回数' }, { value: 'km', label: '距離（km）' },
+] as const;
+type Item = Policy['items'][number];
+type Props = {
+  person: PayrollSettings['staff'][number]; term?: PayrollTerm; disabled: boolean; saving: boolean;
+  save: (input: TermsInput) => Promise<void>;
+};
+
+function Decimal({ name, label, initial, required, places = 18 }: {
+  name: string; label: string; initial?: string | null; required?: boolean; places?: number;
+}) {
+  return <AppTextField label={label} name={name} defaultValue={initial ?? ''} required={required}
+    slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 28,
+      pattern: '(0|[1-9][0-9]{0,8})(\\.[0-9]{1,' + places + '})?',
+      title: '半角数字で入力してください。小数点以下は' + places + '桁までです。' } }} />;
+}
+
+export function TermsForm({ person, term, disabled, saving, save }: Props) {
+  const old = term?.policy;
+  const [source, setSource] = useState<Policy['source'] | ''>(old?.source ?? '');
+  const [unit, setUnit] = useState<Policy['unit'] | ''>(old?.unit ?? '');
+  const [cut, setCut] = useState(old ? String(old.closingDay) : '');
+  const [short, setShort] = useState<Policy['shortMonth']>(old?.shortMonth ?? 'hold');
+  const [partial, setPartial] = useState<Policy['partial']>(old?.partial ?? 'hold');
+  const [rounding, setRounding] = useState<Policy['rounding']>(old?.rounding ?? 'none');
+  const [leave, setLeave] = useState<Policy['leave']>(old?.leave ?? 'hold');
+  const [items, setItems] = useState<Item[]>(old?.items ?? []);
+  const [error, setError] = useState('');
+  const split = unit === 'split';
+  const fixedPay = unit === 'month' || items.some(item => item.unit === 'fixed');
+  const laterTerm = term && person.terms.some(t => t.active && t.contractId === term.contractId && t.from > term.from);
+
+  function updateItem(index: number, update: Partial<Item>) {
+    setItems(items.map((item, i) => i === index ? { ...item, ...update } : item));
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled || !source || !unit || !cut) return;
+    setError('');
+    const form = new FormData(event.currentTarget);
+    const text = (key: string) => String(form.get(key) ?? '').trim();
+    const premiumBps: Policy['premiumBps'] = [null, null, null, null];
+    for (const [index, minimum] of floors.entries()) {
+      const value = text('premium' + index);
+      if (!value) continue;
+      const [whole, fraction = ''] = value.split('.');
+      const bps = Number(whole + fraction.padEnd(2, '0'));
+      if (!Number.isSafeInteger(bps) || bps < minimum || bps > 100000) {
+        setError(premiumLabels[index] + 'の割増率は' + minimum / 100 + '%以上で確認してください。');
+        return;
+      }
+      premiumBps[index] = bps;
+    }
+    if (split && !['visit', 'internal', 'supplement'].some(field => text(field))) {
+      setError('適用する区分の時給を入力してください。');
+      return;
+    }
+    if (fixedPay && partial === 'actual') {
+      setError('月給や固定額を含む場合は途中入退職の扱いを確認してください。');
+      return;
+    }
+    const from = text('from');
+    const until = text('last') ? shiftDay(text('last'), 1) : null;
+    if (until && until <= from) {
+      setError('最終適用日は適用開始日以降にしてください。');
+      return;
+    }
+    if (new Set(items.map(item => item.label.trim())).size !== items.length) {
+      setError('同じ項目名があります。名称を区別してください。');
+      return;
+    }
+    await save({
+      staffId: person.staffId, contractId: term?.contractId ?? null, previous: term?.id ?? null,
+      from, until, reason: text('reason'), request: crypto.randomUUID(),
+      policy: {
+        source, closingDay: Number(cut), shortMonth: short, unit, partial, rounding,
+        baseYen: split ? null : text('base'), visitYen: text('visit') || null,
+        internalYen: text('internal') || null, supplementYen: text('supplement') || null,
+        premiumBasisYen: text('premiumBasis') || null, premiumBps,
+        leave, leaveYen: text('leave') || null, items,
+      },
+    });
+  }
+
+  return <form onSubmit={submit}>
+    <Box component="fieldset" disabled={disabled} sx={{ m: 0, p: 0, border: 0, minWidth: 0 }}>
+      <Stack spacing={2}>
+        <SectionCard><Stack spacing={2}>
+          <Typography variant="h6" component="h2">{person.name}の給与条件</Typography>
+          {term && <Alert severity="info">同じ開始日で保存すると訂正になります。
+            {!laterTerm && '新しい単価は適用を始める日を指定してください。'}確定済みの明細は変更されません。</Alert>}
+          <Box sx={pair}>
+            <DateTimeField kind="date" label="適用開始日" name="from" defaultValue={term?.from ?? person.from ?? ''} required
+              slotProps={{ htmlInput: { min: term?.from, readOnly: !!laterTerm } }} />
+            <DateTimeField kind="date" label="最終適用日" name="last" helperText="期限がなければ空欄"
+              defaultValue={term?.until ? shiftDay(term.until, -1) : ''} />
+            <SelectField label="算定元" value={source} onChange={setSource} required disabled={disabled} options={[
+              { value: 'internal', label: 'CareRecordで算定' }, { value: 'external-confirmed', label: '外部の確定結果と照合' },
+            ]} />
+            <SelectField label="締日" value={cut} onChange={setCut} required disabled={disabled} options={cuts} />
+            {Number(cut) >= 29 && <SelectField label="締日が存在しない月" value={short} onChange={setShort} disabled={disabled} options={[
+              { value: 'hold', label: '該当期間を保留' }, { value: 'last', label: '月末に繰り上げる' },
+            ]} />}
+            <SelectField label="給与区分" value={unit} required disabled={disabled} onChange={value => {
+              setUnit(value);
+              if (value !== 'month' && leave === 'included-monthly') setLeave('hold');
+            }} options={[
+              { value: 'hour', label: '時給' }, { value: 'split', label: '区分別時給' },
+              { value: 'day', label: '日給' }, { value: 'month', label: '月給' },
+            ]} />
+            {unit && !split && <Decimal key={unit} name="base" required
+              label={({ hour: '時給', day: '日給', month: '月給' })[unit] + '（円）'} initial={old?.unit === unit ? old.baseYen : null} />}
+            {split && <>
+              <Decimal name="visit" label="訪問時給（円）" initial={old?.visitYen} />
+              <Decimal name="internal" label="内勤時給（円）" initial={old?.internalYen} />
+              <Decimal name="supplement" label="補完時給（円）" initial={old?.supplementYen} />
+            </>}
+            <SelectField label="途中入退職" value={partial} onChange={setPartial} disabled={disabled} options={[
+              { value: 'hold', label: '該当期間を保留' }, { value: 'actual', label: '在籍中の実績で計算', disabled: fixedPay },
+              { value: 'full', label: '固定額は満額、ほかは在籍中の実績' },
+            ]} />
+            <SelectField label="最終額の端数" value={rounding} disabled={disabled} onChange={setRounding} options={[
+              { value: 'none', label: '丸めない（端数は保留）' },
+              { value: 'confirmed-final-yen-ceiling', label: '規程に従い円未満を切り上げ' },
+            ]} />
+          </Box>
+          {source === 'external-confirmed' && <Alert severity="info">
+            給与管理で外部の控除前総額・実働秒と照合します。一致するまで確定できません。
+          </Alert>}
+        </Stack></SectionCard>
+
+        <SectionCard><Stack spacing={2}>
+          <Typography variant="h6" component="h2">割増・有給休暇</Typography>
+          <Typography variant="body2">未設定の項目は、その実績がある期間だけ保留します。割増率には通常分を含めず、追加分だけを入力してください。</Typography>
+          <Box sx={pair}>
+            {premiumLabels.map((label, i) => <Decimal key={label} name={'premium' + i} label={label + '（%）'} places={2}
+              initial={old?.premiumBps[i] == null ? null : String(old.premiumBps[i] / 100)} />)}
+            <Decimal name="premiumBasis" label="割増基礎時給（円）" initial={old?.premiumBasisYen} />
+            <SelectField label="有給休暇" value={leave} disabled={disabled} onChange={setLeave} options={[
+              { value: 'hold', label: '実績がある期間を保留' }, { value: 'hour', label: '有給の時間単価で加算' },
+              { value: 'included-monthly', label: '月給に含める', disabled: unit !== 'month' },
+            ]} />
+            {leave === 'hour' && <Decimal name="leave" required label="有給の時間単価（円）" initial={old?.leaveYen} />}
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            {unit === 'hour' ? '割増基礎時給が空欄の場合は、設定した時給を基礎にします。'
+              : '時間外・休日・深夜の勤務がある場合は、規程で確認した割増基礎時給が必要です。'}
+          </Typography>
+        </Stack></SectionCard>
+
+        <SectionCard><Stack spacing={2}>
+          <Typography variant="h6" component="h2">手当・経費</Typography>
+          {items.map((item, i) => <Stack key={i} spacing={1.5}>
+            <Divider />
+            <Box sx={pair}>
+              <AppTextField label="項目名" required value={item.label} onChange={e => updateItem(i, { label: e.target.value })}
+                slotProps={{ htmlInput: { maxLength: 80 } }} />
+              <SelectField label="種類" value={item.kind} disabled={disabled}
+                options={[{ value: 'allowance', label: '手当' }, { value: 'expense', label: '経費（別精算）' }]}
+                onChange={kind => updateItem(i, item.unit === 'actual' ? { kind, unit: 'fixed', rateYen: '' } : { kind })} />
+              <SelectField label="算定単位" value={item.unit} disabled={disabled}
+                options={[...units, { value: 'actual', label: '実費', disabled: item.kind !== 'expense' }]}
+                onChange={value => updateItem(i, { unit: value, rateYen: value === 'actual' ? '0' : item.unit === 'actual' ? '' : item.rateYen })} />
+              {item.unit !== 'actual' && <AppTextField label="単価（円）" required value={item.rateYen}
+                onChange={e => updateItem(i, { rateYen: e.target.value })}
+                slotProps={{ htmlInput: { inputMode: 'decimal', pattern: '(0|[1-9][0-9]{0,8})(\\.[0-9]{1,18})?', maxLength: 28 } }} />}
+            </Box>
+            <AppButton type="button" variant="text" onClick={() => setItems(items.filter((_, index) => index !== i))}>この項目を外す</AppButton>
+          </Stack>)}
+          <AppButton variant="outlined" type="button" disabled={disabled || items.length >= 32}
+            onClick={() => setItems([...items, { label: '', kind: 'allowance', unit: 'fixed', rateYen: '' }])}>手当・経費を追加</AppButton>
+          <Typography variant="body2">回数・距離・実費は給与管理で期間ごとに入力します。</Typography>
+        </Stack></SectionCard>
+        {term && <AppTextField label="変更理由" name="reason" required slotProps={{ htmlInput: { maxLength: 300 } }} />}
+        {error && <Alert severity="warning">{error}</Alert>}
+        <AppButton type="submit" disabled={disabled} loading={saving}>給与条件を保存</AppButton>
+      </Stack>
+    </Box>
+  </form>;
+}
