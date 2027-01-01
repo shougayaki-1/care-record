@@ -5,7 +5,7 @@ import { EmptyState } from '@/components/ui/Layout';
 import type { ReactNode } from 'react';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import {
-  Box, Checkbox, useMediaQuery, Divider, Stack, Table, TableBody, TableCell,
+  Box, Checkbox, useMediaQuery, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, TableSortLabel, Typography,
 } from '@/components/ui/mui';
 import type { ChipProps } from '@mui/material/Chip';
@@ -85,26 +85,30 @@ export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '�
     bgcolor: previewId === row.id ? 'background.tint' : row.dateWarning ? 'background.danger' : 'inherit',
   });
 
-  if (compact) return <Stack component="ul" aria-label="記録一覧" divider={<Divider component="li" role="presentation" />}
-    sx={{ listStyle: 'none', m: 0, p: 0, borderBottom: 1, borderColor: 'divider' }}>
-    {(selectable || sort) && <Box component="li" display="flex" gap={1} alignItems="center">
+  if (compact) return <>
+    {(all || sort) && <Box display="flex" gap={1} alignItems="center" sx={{ borderBottom: 1, borderColor: 'divider' }}>
       {all}{sort && sortLabel}
     </Box>}
-    {rows.map(row => <Box key={row.id} component="li" sx={{ py: 1, ...rowStyle(row) }}>
-      <Stack direction="row" gap={1} alignItems="center">
-        {selection(row)}
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          {client(row)}
-          <Typography variant="body2" color="text.secondary">{row.helper}</Typography>
-        </Box>
-        {status(row)}
-      </Stack>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
-        {date(row)}
-        {row.actions}
-      </Stack>
-    </Box>)}
-  </Stack>;
+    <Stack component="ul" aria-label="記録一覧" sx={{
+      listStyle: 'none', m: 0, p: 0, borderBottom: 1, borderColor: 'divider',
+      '& > li + li': { borderTop: 1, borderColor: 'divider' },
+    }}>
+      {rows.map(row => <Box key={row.id} component="li" sx={{ py: 1, ...rowStyle(row) }}>
+        <Stack direction="row" gap={1} alignItems="center">
+          {selection(row)}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            {client(row)}
+            <Typography variant="body2" color="text.secondary">{row.helper}</Typography>
+          </Box>
+          {status(row)}
+        </Stack>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
+          {date(row)}
+          {row.actions}
+        </Stack>
+      </Box>)}
+    </Stack>
+  </>;
 
   return <TableContainer sx={{ overflowX: 'auto' }}>
     <Table aria-label="記録一覧">
