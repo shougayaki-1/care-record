@@ -307,7 +307,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                         />
                     </Stack>
 
-                    <Box p={2.5} border="1px solid" borderColor="divider" borderRadius={2} bgcolor="background.subtle">
+                    <Box sx={{ minWidth: 0, pt: 2, borderTop: 1, borderColor: 'divider' }}>
                         <Stack direction="row" alignItems="center" justifyContent="space-between" mb={2}>
                             <Typography variant="subtitle2" fontWeight="bold">サービス区間 <Typography component="span" variant="caption" color="error">*</Typography></Typography>
                             <Button size="small" startIcon={<AddIcon />} onClick={addSegment}>
@@ -320,7 +320,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                                     「区間を追加」ボタンでサービス区間とスタッフを設定してください。
                                 </Typography>
                             ) : segments.map((seg, idx) => (
-                                <Box key={idx} p={2} border="1px solid" borderColor="divider" borderRadius={1.5} bgcolor="background.paper">
+                                <Box key={idx} sx={{ minWidth: 0, pt: 2, borderTop: 1, borderColor: 'divider' }}>
                                     <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1.5}>
                                         <Typography variant="caption" fontWeight="bold">区間 {idx + 1}</Typography>
                                         <Tooltip title="この区間を削除">
@@ -432,7 +432,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                         </Stack>
                     </Box>
 
-                    <Box p={2.5} border="1px solid" borderColor="divider" borderRadius={2} bgcolor="background.subtle">
+                    <Box sx={{ minWidth: 0, pt: 2, borderTop: 1, borderColor: 'divider' }}>
                         <Typography variant="subtitle2" fontWeight="bold" mb={2}>繰り返しのスケジュール設定</Typography>
                         <Stack spacing={2.5}>
                             <Stack direction="row" spacing={2}>

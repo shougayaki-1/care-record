@@ -51,8 +51,8 @@ function McpReportTransitionSettingsForOrg({ organizationId }: { organizationId:
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからの記録承認・差戻し</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからの記録承認・差戻し</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>AIアプリに提供記録の情報を提供します。本人が画面で対象と操作を確認した後に承認または差戻します。事業所ごとに提供条件を確認してから有効にしてください。確認結果と根拠には個人情報や秘密情報を入力しないでください。</Typography>
     {enabled === null ? (
       <McpControlReadStatus feature="AI記録承認・差戻し" loading={loading} retryLoad={retryLoad} />

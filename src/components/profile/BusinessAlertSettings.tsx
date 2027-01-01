@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useId, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
-import { AppButton, CheckboxGroupField, RadioGroupField, SwitchField } from '@/components/ui';
+import { AppButton, CheckboxGroupField, PageSection, RadioGroupField, SwitchField } from '@/components/ui';
 import { getBusinessAlertPreferences, setBusinessAlertPreferences } from '@/app/actions/mcpBusinessAlerts';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
@@ -65,8 +65,8 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     catch (err) { setSaveFailure({ message: getActionErrorMessage(err), needsRecovery: needsActionRecovery(err) }); }
     finally { setSaving(false); }
   }
-  return <Box component="section" aria-label="業務通知の設定" sx={{ p: 4, borderRadius: 1 }}><Stack spacing={2}>
-    <Typography variant="h6">業務通知の設定</Typography>
+  return <PageSection component="section" aria-label="業務通知の設定"><Stack spacing={2}>
+    <Typography component="h2" variant="h6">業務通知の設定</Typography>
     <Typography>事業所: {organizationName}。あなたのアプリ内通知に、権限のある確認待ちだけを届けます。個別の利用者名や記録本文は通知に含みません。</Typography>
     {saveFailure && (
       <Alert severity="error" action={saveFailure.needsRecovery ? <RecoveryLogoutButton /> : undefined}>
@@ -110,5 +110,5 @@ function Settings({ organizationId, organizationName }: { organizationId: string
         {!hasChanges && !success && !saveFailure && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>変更はありません。</Typography>}
       </Box>
     </>}
-  </Stack></Box>;
+  </Stack></PageSection>;
 }

@@ -4,7 +4,7 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-    Alert, Box, Typography, Paper, Stack, TextField, Tabs, Tab, Divider,
+    Alert, Box, Typography, Paper, Stack, Tabs, Tab, Divider,
     IconButton
 } from '@/components/ui/mui';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
@@ -14,7 +14,7 @@ import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { useRouter } from 'next/navigation';
 import { useWorkspace } from '@/context/WorkspaceContext';
-import { AppButton, CalendarPageSkeleton, InnerPageHeader, PageLayout } from '@/components/ui';
+import { AppButton, CalendarPageSkeleton, DateTimeField, InnerPageHeader, PageLayout } from '@/components/ui';
 import { getMyRecordFeed } from '@/app/actions/recordFeed';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
@@ -66,9 +66,10 @@ function History({ organizationId, userId }: { organizationId: string; userId: s
                 icon={<HistoryIcon />}
                 title="履歴" titleComponent="h1"
                 actions={(
-                <Tabs value={viewMode} onChange={(_, v) => setViewMode(v)} sx={{ minHeight: 0 }}>
-                    <Tab icon={<ListIcon />} label="リスト" sx={{ py: 1, minHeight: 0, px: 1, minWidth: 0 }} />
-                    <Tab icon={<CalendarMonthIcon />} label="カレンダー" sx={{ py: 1, minHeight: 0, px: 1, minWidth: 0 }} />
+                <Tabs value={viewMode} onChange={(_, v) => setViewMode(v)} aria-label="履歴の表示形式"
+                    variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ minWidth: 0, maxWidth: '100%' }}>
+                    <Tab icon={<ListIcon />} iconPosition="start" label="リスト" sx={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }} />
+                    <Tab icon={<CalendarMonthIcon />} iconPosition="start" label="カレンダー" sx={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }} />
                 </Tabs>
                 )}
             />
@@ -78,13 +79,11 @@ function History({ organizationId, userId }: { organizationId: string; userId: s
                 {loadError != null && <Alert severity="error" action={needsActionRecovery(loadError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={() => void refresh()}>再試行</AppButton>}>{getActionErrorMessage(loadError)}</Alert>}
                 {viewMode === 0 && !loading && loadError == null && (
                     <>
-                        <Paper sx={{ p: 2, mb: 2 }}>
-                            <TextField 
-                                type="date" label="日付絞り込み" size="small" fullWidth 
-                                slotProps={{ inputLabel: { shrink: true } }}
-                                value={filterDate} onChange={(e) => setFilterDate(e.target.value)} 
+                        <Box sx={{ width: '100%', maxWidth: '18rem', minWidth: 0, mb: 2 }}>
+                            <DateTimeField kind="date" label="日付絞り込み" size="small"
+                                value={filterDate} onChange={(e) => setFilterDate(e.target.value)}
                             />
-                        </Paper>
+                        </Box>
                         <Stack spacing={2}>
                             {records.map((item) => <RecordFeedCard key={`${item.kind}:${item.id}`} item={item} onSelect={handleEdit} />)}
                             {records.length === 0 && (

@@ -3,6 +3,7 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { AppButton, DataTable, type DataTableColumn } from '@/components/ui';
 import { Box, Stack, Typography } from '@/components/ui/mui';
+import { designTokens } from '@/theme';
 import type { DayPickerProps } from '@/app/app/attendance-v2/work/WorkExplorer';
 import type { WorkDay } from './contract';
 import { clock, dateShift, dayLabel, duration, hasPendingApproval, monthOf, monthRange, shortDate, weekLabels } from './format';
@@ -138,12 +139,12 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         whiteSpace: 'normal', overflowWrap: 'anywhere', borderRadius: 0, lineHeight: 1.35, boxShadow: 'none',
         borderRight: 1, borderBottom: 1, borderColor: 'divider',
         color: 'text.primary', bgcolor: 'background.paper',
-        '&:hover': { bgcolor: 'background.default' },
+        '&:hover': { bgcolor: 'action.hover' },
         '&[aria-pressed=true]': {
           bgcolor: 'action.selected', outline: '2px solid', outlineOffset: -2, outlineColor: 'primary.main',
         },
         '&:focus-visible': { outline: '3px solid', outlineOffset: -4, outlineColor: 'primary.dark' },
-        '&.Mui-disabled': { color: 'text.secondary', bgcolor: 'background.default' },
+        '&.Mui-disabled': { color: 'text.secondary', bgcolor: 'background.subtle' },
         [compact]: { minHeight: 48, p: 0.25 },
       }}>
       <Box component="time" dateTime={date} sx={{ fontWeight: 500, fontSize: '0.875rem', alignSelf: 'start',
@@ -151,7 +152,10 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         {index > 0 && date.endsWith('-01') ? Number(date.slice(5, 7)) + '/' : ''}{Number(date.slice(-2))}
       </Box>
       <span id={description} hidden>{describe(day)}</span>
-      <Box component="span" aria-hidden sx={{ fontSize: '0.75rem', display: 'flex', flexWrap: 'wrap', columnGap: 0.5 }}>
+      <Box component="span" aria-hidden sx={theme => ({
+        fontSize: theme.typography.caption.fontSize, display: 'flex', flexWrap: 'wrap', columnGap: 0.5,
+        [compact]: { fontSize: '0.75rem' },
+      })}>
         {hints.map(([key, text]) => <Box component="span" key={key} sx={{
           width: '100%', color: key === '予' && !selected ? 'text.secondary' : 'inherit',
           [compact]: { width: 'auto', '& > span': { display: 'none' }, '&::before': { content: '"' + key + '"' } },
@@ -164,7 +168,7 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
       <Box role="group" aria-label="勤務日の選択"
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setCursor(''); }} sx={{
         display: 'grid', gridTemplateColumns: 'repeat(7,minmax(44px,1fr))', minWidth: 309,
-        bgcolor: 'background.default', borderTop: 1, borderLeft: 1, borderColor: 'divider',
+        bgcolor: 'background.subtle', borderTop: 1, borderLeft: 1, borderColor: 'divider',
       }}>
         {weekLabels.map(name => <Typography key={name} aria-hidden variant="body2" align="center"
           sx={{ py: 0.5, borderBottom: 1, borderColor: 'divider', color: 'text.secondary' }}>{name}</Typography>)}
@@ -184,7 +188,7 @@ function DayList({ cells, focus, today, onDay }: DaysProps) {
     disabled={!day || day.status === 'excluded'} data-work-date={date} aria-pressed={focus === date}
     aria-current={date === today ? 'date' : undefined} aria-label={'勤務日 ' + date + ' ' + (day ? dayLabel(day) : '未取得')}
     aria-describedby={listId + date}
-    sx={{ minHeight: 44, borderLeft: 3, borderColor: date === focus ? 'primary.main' : 'transparent',
+    sx={{ minHeight: designTokens.touch.button, borderLeft: 3, borderColor: date === focus ? 'primary.main' : 'transparent',
       color: 'primary.dark', bgcolor: date === focus ? 'action.selected' : undefined }}>
     {shortDate(date)}<span id={listId + date} hidden>{describe(day)}</span>
   </AppButton>;

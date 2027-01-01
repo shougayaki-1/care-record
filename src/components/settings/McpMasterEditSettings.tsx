@@ -51,8 +51,8 @@ function McpMasterEditSettingsForOrg({ organizationId }: { organizationId: strin
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからのマスタ変更</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからのマスタ変更</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>利用者名とスタッフの氏名・雇用形態・勤務形態の変更案を作成します。本人が画面で確認するまでは変更されません。事業所ごとに提供条件を確認してから有効にしてください。確認結果と根拠には個人情報や秘密情報を入力しないでください。</Typography>
     {enabled === null ? (
       <McpControlReadStatus feature="AIマスタ変更" loading={loading} retryLoad={retryLoad} />

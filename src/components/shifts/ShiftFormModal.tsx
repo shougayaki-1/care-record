@@ -275,7 +275,7 @@ export const ShiftFormModal = ({
                         </Stack>
                     </Alert>}
                     {initialData?.status === 'cancelled' && (
-                        <Box p={2} bgcolor="error.light" borderRadius={2} border="1px solid" borderColor="error.light" display="flex" flexDirection="column" gap={0.5}>
+                        <Box p={2} bgcolor="error.light" borderRadius="8px" border="1px solid" borderColor="error.light" display="flex" flexDirection="column" gap={0.5}>
                             <Typography component="h3" color="error" fontWeight="bold" variant="subtitle2">
                                 ⚠ この予定はキャンセル（お休み）に設定されています
                             </Typography>
@@ -314,7 +314,7 @@ export const ShiftFormModal = ({
                         />
                     </Stack>
 
-                    <Box p={2.5} border="1px solid" borderColor="divider" borderRadius={2} bgcolor="background.subtle">
+                    <Box sx={{ minWidth: 0 }}>
                         <Typography component="h3" variant="subtitle2" fontWeight="bold" color="text.primary" gutterBottom>
                             サービス区間（必須）
                         </Typography>
@@ -352,7 +352,7 @@ export const ShiftFormModal = ({
                     {initialData && (
                         <>
                             <Divider sx={{ my: 1 }} />
-                            <Box p={2.5} border="1px solid" borderColor="divider" borderRadius={2} bgcolor="background.subtle">
+                            <Box sx={{ minWidth: 0 }}>
                                 <Typography component="h3" variant="subtitle2" fontWeight="bold" color="text.primary" gutterBottom>
                                     お休み（キャンセル）の管理
                                 </Typography>

@@ -12,7 +12,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const SearchEntry: Story = {};
+export const SearchEntry: Story = {
+  play: async ({ canvas }) => {
+    const heading = canvas.getByRole('heading', { level: 1, name: '操作ガイド' });
+    const style = getComputedStyle(heading);
+    const rootSize = parseFloat(getComputedStyle(heading.ownerDocument.documentElement).fontSize);
+    await expect(parseFloat(style.fontSize)).toBeCloseTo(rootSize * 1.125);
+    await expect(style.fontWeight).toBe('500');
+  },
+};
 export const DirectStep: Story = { args: { hash: '#past/2' } };
 export const UnknownGuide: Story = { args: { hash: '#unknown-guide/1' } };
 

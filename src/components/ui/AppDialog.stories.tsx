@@ -35,7 +35,7 @@ export const ThemeRadius: StoryObj<typeof meta> = {
   args: { fullScreen: false },
   play: async () => {
     const dialog = await within(document.body).findByRole('dialog');
-    await expect(dialog).toHaveStyle({ borderRadius: `${designTokens.radius.dialog}px` });
+    await expect(dialog).toHaveStyle({ borderRadius: designTokens.radius.dialog });
   },
 };
 

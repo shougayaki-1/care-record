@@ -71,8 +71,8 @@ function McpImportSettingsForOrg({ organizationId }: { organizationId: string })
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからの記録送信</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからの記録送信</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>事業所の管理者が外部AIの契約・データ取扱条件、保存・削除・二次利用、利用者への説明等を確認し、事業所の判断と責任で有効化します。CareRecordは認証・認可・事業所分離・停止・監査を提供しますが、外部AIの契約条件の個別審査は代行しません。確認結果と根拠には個人情報や秘密情報を入力しないでください。原本を外部AIへ添付する操作はこの設定では制御されません。</Typography>
     {loading ? <CircularProgress size={24} aria-label="AI記録送信の設定を読み込み中" /> : loadError || enabled === null ? <Alert severity="error" action={
       <AppButton intent="secondary" variant="text" size="small" onClick={retryLoad} aria-label="AI記録送信の設定取得を再試行">設定取得を再試行</AppButton>

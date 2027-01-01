@@ -19,7 +19,7 @@ export function RecordImagePicker({ disabled, hasSavedReport, onChange }: {
       color="primary"
       onClick={() => input.current?.click()}
       disabled={disabled}
-      sx={{ minWidth: 100, minHeight: 100, maxWidth: '100%', border: '1px dashed', borderColor: 'divider', borderRadius: 1, flexDirection: 'column' }}
+      sx={{ minWidth: 100, minHeight: 100, maxWidth: '100%', border: '1px dashed', borderColor: 'divider', borderRadius: '12px', flexDirection: 'column' }}
     >
       <PhotoCamera />
       {!hasSavedReport && <Typography id={stateId} variant="caption" color="text.secondary">記録未保存</Typography>}

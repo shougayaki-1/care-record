@@ -22,9 +22,9 @@ export const designTokens = {
   border: { divider: '#DFE3EB', row: '#E9ECF2', input: '#80868B' },
   status: { error: '#B3261E', warning: '#805500', dangerSurface: '#FFF5F5', warningSurface: '#FFF8E1', aiHighlight: '#FFFDE7' },
   // Capsule is a CSS length, not a MUI sx multiplier. Structural surfaces stay flat.
-  radius: { control: 0, field: 0, card: 0, dialog: 0, capsule: '999px' },
+  radius: { control: 0, field: 12, card: 0, independent: '16px', dialog: '20px', capsule: '999px' },
   spacing: 8,
-  type: { body: '0.9375rem', supporting: '0.875rem', section: '1.0625rem', page: '1.55rem' },
+  type: { body: '1rem', supporting: '0.875rem', section: '1.0625rem', page: '1.55rem' },
   desktop: { button: 40, input: 40, row: 52, doubleRow: 58 },
   touch: { button: 48, input: 48, row: 56, doubleRow: 64 },
   shadow: { floating: '0 8px 32px rgba(30, 42, 70, 0.12)' },
@@ -218,10 +218,10 @@ const theme = createTheme({
         rounded: { borderRadius: radius.card },
       },
     },
-    MuiPopover: { styleOverrides: { paper: { boxShadow: designTokens.shadow.floating, border: `1px solid ${border.divider}` } } },
+    MuiPopover: { styleOverrides: { paper: { borderRadius: radius.independent, boxShadow: designTokens.shadow.floating, border: `1px solid ${border.divider}` } } },
     MuiCard: {
       defaultProps: { variant: 'outlined' },
-      styleOverrides: { root: { borderColor: border.divider, borderRadius: radius.card, boxShadow: 'none' } },
+      styleOverrides: { root: { borderColor: border.divider, borderRadius: radius.independent, boxShadow: 'none' } },
     },
     MuiDialog: {
       defaultProps: { fullWidth: true },
@@ -265,7 +265,7 @@ const theme = createTheme({
     MuiTableContainer: { styleOverrides: { root: { backgroundColor: surface.paper, boxShadow: 'none', borderRadius: 0 } } },
     MuiAppBar: {
       defaultProps: { elevation: 0, color: 'inherit' },
-      styleOverrides: { root: { backgroundColor: surface.canvas, color: text.primary, borderBottom: `1px solid ${border.divider}` } },
+      styleOverrides: { root: { backgroundColor: surface.paper, color: text.primary, borderBottom: `1px solid ${border.divider}` } },
     },
   },
 });

@@ -81,7 +81,7 @@ function ReviewContent({ id }: { id: string }) {
         && content.actual_staffs.every(person => known(details.references.staffs, person.staff_id) && known(details.references.staff_roles, person.staff_role_id)));
   })();
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AI からの記録変更案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からの記録変更案を確認</Typography>
     {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : details ? <>
       <Typography>事業所: {details.references.organization.name}</Typography>

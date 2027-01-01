@@ -17,6 +17,7 @@ import { DynamicFormField, type DynamicFormValue } from '@/components/ui/Dynamic
 import {
   Box,
   Button,
+  Card,
   Collapse,
   Divider,
   FormControlLabel,
@@ -117,7 +118,7 @@ export function FormBuilderTab({
                       <MenuItem value="select">1つ選ぶ</MenuItem>
                       <MenuItem value="time">時刻を入れる</MenuItem>
                     </TextField>
-                    <TextField label={item.type === 'section' ? 'セクション名' : '質問内容'} size="small" fullWidth value={item.label} onChange={(event) => onUpdateField(index, 'label', event.target.value)} sx={{ '& .MuiInputBase-input': { fontWeight: item.type === 'section' ? 'bold' : 'normal', fontSize: item.type === 'section' ? '1.1rem' : '1rem' } }} />
+                    <TextField label={item.type === 'section' ? 'セクション名' : '質問内容'} size="small" fullWidth value={item.label} onChange={(event) => onUpdateField(index, 'label', event.target.value)} sx={{ '& .MuiInputBase-input': { fontWeight: item.type === 'section' ? 500 : 400 } }} />
                     {item.type !== 'section' && <FormControlLabel control={<Switch size="small" checked={item.required} onChange={(event) => onUpdateField(index, 'required', event.target.checked)} />} label="回答を必須にする" sx={{ minWidth: 150, alignSelf: { xs: 'flex-start', md: 'center' } }} />}
                   </Stack>
                   {(item.type === 'checkbox' || item.type === 'multicheckbox' || item.type === 'select' || item.type === 'number') && (
@@ -128,14 +129,17 @@ export function FormBuilderTab({
                     <Box sx={{ mt: 0.5 }}>
                       <Typography variant="caption" color="text.secondary" display="flex" alignItems="center" gap={0.5} sx={{ mb: 0.75 }}><CheckBoxIcon sx={{ fontSize: 16 }} />選択肢</Typography>
                       <Stack spacing={0.75}>
-                        {getOptions(item.options).map((option, optionIndex, options) => (
-                          <Stack key={optionIndex} direction="row" spacing={0.5} alignItems="center">
-                            <TextField size="small" fullWidth value={option} placeholder={`選択肢 ${optionIndex + 1}`} onChange={(event) => onUpdateOption(index, optionIndex, event.target.value)} />
-                            <IconButton size="small" onClick={() => onMoveOption(index, optionIndex, 'up')} disabled={optionIndex === 0}><ArrowUpwardIcon fontSize="small" /></IconButton>
-                            <IconButton size="small" onClick={() => onMoveOption(index, optionIndex, 'down')} disabled={optionIndex === options.length - 1}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                            <IconButton size="small" color="error" onClick={() => onRemoveOption(index, optionIndex)}><DeleteIcon fontSize="small" /></IconButton>
-                          </Stack>
-                        ))}
+                        {getOptions(item.options).map((option, optionIndex, options) => {
+                          const label = `選択肢 ${optionIndex + 1}「${option.trim() || '未入力'}」`;
+                          return (
+                            <Stack key={optionIndex} direction="row" spacing={0.5} alignItems="center">
+                              <TextField size="small" fullWidth value={option} placeholder={`選択肢 ${optionIndex + 1}`} onChange={(event) => onUpdateOption(index, optionIndex, event.target.value)} />
+                              <IconButton size="small" aria-label={`${label}を上へ`} onClick={() => onMoveOption(index, optionIndex, 'up')} disabled={optionIndex === 0}><ArrowUpwardIcon fontSize="small" /></IconButton>
+                              <IconButton size="small" aria-label={`${label}を下へ`} onClick={() => onMoveOption(index, optionIndex, 'down')} disabled={optionIndex === options.length - 1}><ArrowDownwardIcon fontSize="small" /></IconButton>
+                              <IconButton size="small" aria-label={`${label}を削除`} color="error" onClick={() => onRemoveOption(index, optionIndex)}><DeleteIcon fontSize="small" /></IconButton>
+                            </Stack>
+                          );
+                        })}
                         <Button size="small" startIcon={<AddCircleIcon />} onClick={() => onAddOption(index)} sx={{ alignSelf: 'flex-start' }}>選択肢を追加</Button>
                       </Stack>
                     </Box>
@@ -147,9 +151,9 @@ export function FormBuilderTab({
                   <Box sx={{ mt: 2 }}>
                     <Button size="small" onClick={() => setPreviewId(previewId === item.id ? null : item.id)}>入力画面の表示例</Button>
                     <Collapse in={previewId === item.id} unmountOnExit>
-                      <Box sx={{ p: 2, mt: 1, bgcolor: 'background.muted', borderRadius: 1 }}>
+                      <Card sx={{ p: 2, mt: 1 }}>
                         {item.type === 'section' ? <Typography variant="h6">{item.label || '見出し'}</Typography> : <DynamicFormField item={item} value={previewAnswers[item.id]} detailValue={previewDetails[item.id] ?? ''} onChange={(value) => setPreviewAnswers((previous) => ({ ...previous, [item.id]: value }))} onDetailChange={(value) => setPreviewDetails((previous) => ({ ...previous, [item.id]: value }))} />}
-                      </Box>
+                      </Card>
                     </Collapse>
                   </Box>
                 </Box>

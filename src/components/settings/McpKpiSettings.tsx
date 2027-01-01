@@ -51,8 +51,8 @@ function McpKpiSettingsForOrg({ organizationId }: { organizationId: string }) {
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからの集計参照</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからの集計参照</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>集計にはシフト・提供記録・内勤が含まれます。事業所ごとに提供条件を確認してから有効にします。直接 RPC による取得では氏名や記録本文を含まない個別の時刻・状態・時間も提供されるため、その取扱いも確認してください。確認結果と根拠には個人情報や秘密情報を入力しないでください。</Typography>
     {enabled === null ? (
       <McpControlReadStatus feature="AI集計参照" loading={loading} retryLoad={retryLoad} />

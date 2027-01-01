@@ -112,7 +112,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
       {!detail ? (
         <Stack spacing={2.5}>
           <Box>
-            <Typography component="h1" ref={headingRef} tabIndex={-1} variant="h4" fontWeight={800} sx={{ scrollMarginTop: '5rem' }}>
+            <Typography component="h1" ref={headingRef} tabIndex={-1} variant="h5" sx={{ scrollMarginTop: '5rem', fontSize: '1.125rem', fontWeight: 500 }}>
               操作ガイド
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 1 }}>
@@ -157,7 +157,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(11rem, 1fr) minmax(0, 3fr)' }, gap: 2 }}>
             <ManualGuideFilters value={facets} onChange={setFacets} />
             <Box>
-              <Typography component="h2" variant="h6" fontWeight={700}>
+              <Typography component="h2" variant="h6" fontWeight={500}>
                 {hasQuery || hasFacets ? '検索結果' : 'よく使う手順'}
               </Typography>
               {(hasQuery || hasFacets) && (
@@ -198,7 +198,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
               )}
               {articleHits.length > 0 && (
                 <Box component="section" aria-label="関連する資料" sx={{ mt: 2 }}>
-                  <Typography component="h3" variant="subtitle1" fontWeight={700}>関連する資料</Typography>
+                  <Typography component="h3" variant="subtitle1" fontWeight={500}>関連する資料</Typography>
                   <List component="ul" disablePadding>
                     {articleHits.map(article => {
                       const href = articleHash(article.id);
@@ -230,7 +230,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
             {hasQuery || hasFacets ? '検索結果に戻る' : 'ガイド一覧に戻る'}
           </AppButton>
           <Box>
-            <Typography component="h1" variant="h4" fontWeight={800}>{detail.guide.title}</Typography>
+            <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>{detail.guide.title}</Typography>
             <Typography color="text.secondary" sx={{ mt: 1 }}>{detail.guide.summary}</Typography>
             <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
               {detail.guide.audience}・{detail.guide.category}
@@ -243,7 +243,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
           ) : lesson}
           <Divider />
           <Box>
-            <Typography component="h2" variant="h6" fontWeight={700} sx={{ mb: 1.5 }}>全手順</Typography>
+            <Typography component="h2" variant="h6" fontWeight={500} sx={{ mb: 1.5 }}>全手順</Typography>
             <Stack spacing={1.5}>
               {detail.guide.steps.map(step => (
                 <ManualStep key={step.id} number={step.id} title={step.title} body={
@@ -258,7 +258,7 @@ export function ManualGuidePortal({ hash, hidden }: { hash: string; hidden: bool
             </Stack>
           </Box>
           <Box>
-            <Typography component="h2" variant="h6" fontWeight={700}>よくある質問</Typography>
+            <Typography component="h2" variant="h6" fontWeight={500}>よくある質問</Typography>
             {detail.guide.faq.map(({ question, answer }) => (
               <Box component="details" key={question} sx={{ mt: 1 }}>
                 <Typography component="summary" sx={{ cursor: 'pointer' }}>{question}</Typography>
@@ -294,7 +294,7 @@ function GuideDetail({ guide, stepId, headingRef }: {
   const canPractice = Boolean(readStep || practiceActions[guide.id]?.[stepId]);
   return (
     <Stack spacing={1.5}>
-      <Typography ref={headingRef} tabIndex={-1} component="h2" variant="h6" fontWeight={700} sx={{ scrollMarginTop: '5rem' }}>
+      <Typography ref={headingRef} tabIndex={-1} component="h2" variant="h6" fontWeight={500} sx={{ scrollMarginTop: '5rem' }}>
         {index + 1} / {guide.steps.length}　{step.title}
       </Typography>
       <Typography>{step.description}</Typography>

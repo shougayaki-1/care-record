@@ -65,7 +65,7 @@ export function PageHeader({ title, description, actions }: { title: ReactNode; 
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={2} mb={2}>
       <Box sx={{minWidth:0}}>
-        <Typography component="h1" variant="h5">{title}</Typography>
+        <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>{title}</Typography>
         {description && <Typography color="text.secondary" mt={0.5}>{description}</Typography>}
       </Box>
       {actions && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{minWidth:0}}>{actions}</Stack>}
@@ -110,7 +110,7 @@ export function InnerPageHeader({
           variant={titleComponent === 'h2' ? 'h6' : 'h5'}
           component={titleComponent}
           color="text.primary"
-          sx={{ flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.25 }}
+          sx={{ flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, fontSize: titleComponent === 'h2' ? '1.0625rem' : '1.125rem', fontWeight: 500 }}
         >
           {title}
         </Typography>

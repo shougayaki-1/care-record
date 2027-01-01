@@ -74,7 +74,7 @@ function Content({ id }: { id: string }) {
   const pending = state.phase === 'ready' || state.phase === 'saving' ? state.original : null;
   const saving = state.phase === 'saving';
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AIからの一括承認・差戻し案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIからの一括承認・差戻し案を確認</Typography>
     {state.phase === 'reading' && <Box role="status"><CircularProgress size={16} /> {state.original ? '処理結果を確認中です。' : '案を読み込み中です。'}</Box>}
     {state.phase === 'done' && <Alert ref={notice} tabIndex={-1} severity="success" role="status">
       {state.count}件{state.replayed ? 'は処理済みです。' : 'を処理しました。'}

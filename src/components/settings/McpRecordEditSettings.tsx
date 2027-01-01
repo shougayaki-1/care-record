@@ -51,8 +51,8 @@ function McpRecordEditSettingsForOrg({ organizationId }: { organizationId: strin
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからの記録変更</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからの記録変更</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>AIアプリに提供記録の情報を提供します。下書きは本人が画面で内容を確認した後に保存します。承認済みの記録は変更せず訂正案として保存します。事業所ごとに提供条件を確認してから有効にしてください。確認結果と根拠には個人情報や秘密情報を入力しないでください。</Typography>
     {enabled === null ? (
       <McpControlReadStatus feature="AI記録変更" loading={loading} retryLoad={retryLoad} />

@@ -15,7 +15,7 @@ export default async function Page() {
   ]);
   const statements = published.ok ? published.data : [];
   if (!current && !published.ok) notFound();
-  return <PageLayout>
+  return <PageLayout sx={{ height: '100dvh' }}>
     <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。{current

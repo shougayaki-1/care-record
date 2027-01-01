@@ -31,6 +31,7 @@ import { checkManagementPermission, checkRecordPermission } from '@/utils/permis
 import { rememberReportListReturn, takeReportListReturnPosition } from '@/utils/reportListRecordReturn';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
+import { designTokens } from '@/theme';
 import { useReportExport } from '@/hooks/useReportExport';
 import type { Report } from '@/utils/reportExportData';
 import { useReportFilters } from '@/hooks/useReportFilters';
@@ -644,11 +645,17 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              )}
 
            {gasProgress && (
-               <Box sx={{ position: 'fixed', bottom: 20, right: 20, bgcolor: 'background.paper', p: 2, borderRadius: 2, boxShadow: 3, zIndex: 9999 }}>
-                   <Typography variant="body2" fontWeight="bold">帳票作成中...</Typography>
-                   <Typography variant="caption" display="block" sx={{ mb: 1 }}>{gasProgress.currentName}</Typography>
-                   <LinearProgress variant="determinate" value={(gasProgress.current / gasProgress.total) * 100} sx={{ width: { xs: 'calc(100vw - 72px)', sm: 250 } }} />
-                   <Typography variant="caption" sx={{ mt: 0.5, display: 'block', textAlign: 'right' }}>{gasProgress.current} / {gasProgress.total}</Typography>
+               <Box role="status" sx={{
+                   position: 'fixed', bottom: { xs: 'max(16px, env(safe-area-inset-bottom))', sm: 20 }, right: { xs: 16, sm: 20 },
+                   width: '18rem', maxWidth: { xs: 'calc(100vw - 32px)', sm: 'calc(100vw - 40px)' }, minWidth: 0,
+                   boxSizing: 'border-box', bgcolor: 'background.paper', p: 2, border: '1px solid', borderColor: 'divider',
+                   borderRadius: designTokens.radius.independent, boxShadow: designTokens.shadow.floating, zIndex: 9999,
+                   overflowWrap: 'anywhere',
+               }}>
+                   <Typography variant="body2" fontWeight={500}>帳票作成中...</Typography>
+                   <Typography variant="body2" display="block" sx={{ mb: 1, maxHeight: '25vh', overflowY: 'auto', overflowWrap: 'anywhere' }}>{gasProgress.currentName}</Typography>
+                   <LinearProgress aria-label="帳票作成の進捗" variant="determinate" value={(gasProgress.current / gasProgress.total) * 100} sx={{ width: '100%' }} />
+                   <Typography variant="body2" sx={{ mt: 0.5, display: 'block', textAlign: 'right' }}>{gasProgress.current} / {gasProgress.total}</Typography>
                </Box>
            )}
 

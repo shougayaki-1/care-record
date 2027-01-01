@@ -33,7 +33,7 @@ function ReviewContent({ id }: { id: string }) {
   }
   const identitiesKnown = review?.status === 'confirmation_required' && Boolean(review.references.organization.name && review.references.client.name && review.references.staffs.every(person => person.name));
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AI からのシフト取消・削除案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からのシフト取消・削除案を確認</Typography>
     {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : review?.status === 'confirmation_required' ? <>
       <Typography>操作: {verb(review.operation)}</Typography>

@@ -78,9 +78,9 @@ describe('RecordSelectPage', () => {
     expect(container.querySelector('.MuiChip-root')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /合成シフト/ }));
     expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining('?shiftId=shift-1&draftKey='));
-    fireEvent.click(screen.getByRole('button', { name: /合成利用者/ }));
+    fireEvent.click(screen.getByRole('button', { name: /合成利用者.*新規作成/ }));
     expect(mocks.push).toHaveBeenLastCalledWith(expect.stringMatching(/^\/app\/record\/client-1\?draftKey=/));
-    fireEvent.click(screen.getByRole('button', { name: /再開する/ }));
+    fireEvent.click(screen.getByRole('button', { name: /合成利用者.*下書き.*再開する/ }));
     expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining('?reportId=draft-1&draftKey='));
   });
 

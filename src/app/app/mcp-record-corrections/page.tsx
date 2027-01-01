@@ -59,7 +59,7 @@ function CorrectionList({ organizationId }: { organizationId: string }) {
 export default function McpRecordCorrectionsPage() {
   const { currentOrg, loading } = useWorkspace();
   return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">保存した記録の訂正案</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>保存した記録の訂正案</Typography>
     <Typography>本人が確認して保存した訂正案です。承認済みの記録は変更されていません。</Typography>
     {loading ? <CircularProgress aria-label="読み込み中" /> : currentOrg ? <CorrectionList key={currentOrg.id} organizationId={currentOrg.id} /> : <Alert severity="warning">事業所を選択してください。</Alert>}
     <AppButton component={Link} href="/app" variant="outlined">ホームへ戻る</AppButton>

@@ -338,7 +338,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                     </IconButton>
                     <Box sx={{ minWidth: 0 }}>
                         <Typography variant="body2" color="text.secondary">利用者設定</Typography>
-                        <Typography component="h1" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
+                        <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500, overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
                     </Box>
                 </Stack>
                 <Tabs aria-label="利用者設定" value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }}
@@ -415,7 +415,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         value={copyTab} 
                         onChange={(_, v) => setCopyTab(v)} 
                         variant="fullWidth" 
-                        sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.muted' }}
+                        sx={{ borderBottom: 1, borderColor: 'divider' }}
                     >
                         <Tab icon={<LibraryBooksIcon />} label="標準テンプレート" />
                         <Tab icon={<PersonIcon />} label="他の利用者からコピー" />
@@ -428,11 +428,11 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                                     用途に合わせて標準的な記録項目セットを一括反映します。<br/>
                                     反映後、自由に項目の追加・削除が可能です。
                                 </Typography>
-                                <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+                                <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
                                     {STANDARD_TEMPLATES.map((tmpl, index) => (
                                         <div key={tmpl.key}>
                                             <ListItem disablePadding>
-                                                <ListItemButton onClick={() => handleCopy('standard', tmpl.key)}>
+                                                <ListItemButton sx={{ minHeight: 56, '&.Mui-focusVisible': { outlineOffset: -3 } }} onClick={() => handleCopy('standard', tmpl.key)}>
                                                     <ListItemIcon>
                                                         <ContentPasteIcon color="primary" />
                                                     </ListItemIcon>
@@ -457,11 +457,11 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                                 {otherClients.length === 0 ? (
                                     <Alert severity="info">他に登録されている利用者がいません</Alert>
                                 ) : (
-                                    <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+                                    <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
                                         {otherClients.map((client, index) => (
                                             <div key={client.id}>
                                                 <ListItem disablePadding>
-                                                    <ListItemButton onClick={() => handleCopy('client', client.id)}>
+                                                    <ListItemButton sx={{ minHeight: 56, '&.Mui-focusVisible': { outlineOffset: -3 } }} onClick={() => handleCopy('client', client.id)}>
                                                         <ListItemIcon>
                                                             <PersonIcon color="secondary" />
                                                         </ListItemIcon>

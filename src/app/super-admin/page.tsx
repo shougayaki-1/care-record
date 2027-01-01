@@ -66,14 +66,14 @@ export default function SuperAdminDashboard() {
                 <SectionCard sx={{ minWidth: 0, p: 0 }}>
                     <TableContainer role="region" aria-label="事業所一覧" tabIndex={0}>
                         <Table>
-                            <TableHead sx={{ bgcolor: 'background.muted' }}>
+                            <TableHead>
                                 <TableRow>
-                                    <TableCell sx={{ fontWeight: 'bold' }}>事業所名</TableCell>
-                                    <TableCell sx={{ fontWeight: 'bold' }}>登録日</TableCell>
-                                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>最終選択先のプロフィール数</TableCell>
-                                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>利用者数</TableCell>
-                                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>状態</TableCell>
-                                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>顧客データ</TableCell>
+                                    <TableCell>事業所名</TableCell>
+                                    <TableCell>登録日</TableCell>
+                                    <TableCell align="center">最終選択先のプロフィール数</TableCell>
+                                    <TableCell align="center">利用者数</TableCell>
+                                    <TableCell align="center">状態</TableCell>
+                                    <TableCell align="center">顧客データ</TableCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -86,7 +86,7 @@ export default function SuperAdminDashboard() {
                                 ) : !error && (
                                     orgs.map((org) => (
                                         <TableRow key={org.id} hover>
-                                            <TableCell sx={{ fontWeight: 'bold', fontSize: '1.1rem', overflowWrap: 'anywhere', minWidth: '8em' }}>{org.name}</TableCell>
+                                            <TableCell sx={{ overflowWrap: 'anywhere', minWidth: '8em' }}>{org.name}</TableCell>
                                             <TableCell>{new Date(org.createdAt).toLocaleDateString()}</TableCell>
                                             <TableCell align="center">
                                                 {org.staffCount === null ? '不明' : `${org.staffCount} 件`}

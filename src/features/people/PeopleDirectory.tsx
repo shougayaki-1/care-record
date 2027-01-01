@@ -83,7 +83,7 @@ export function PeopleDirectory({ list, selected, title, onClose, children }: {
           justifyContent: 'flex-start', textAlign: 'start', px: 1.5, color: 'text.primary', flex: 1, minWidth: 0,
           minHeight: 56, borderRadius: 0, borderLeft: 3, borderColor: 'transparent', whiteSpace: 'normal', overflowWrap: 'anywhere',
           '@media (any-pointer: coarse)': { minHeight: 64 },
-          '&:hover': { bgcolor: 'background.default' },
+          '&:hover': { bgcolor: 'action.hover' },
           '&[aria-pressed=true]': { bgcolor: 'background.tint', color: 'primary.main', borderColor: 'primary.main' },
         },
       }}>{list}</Box>

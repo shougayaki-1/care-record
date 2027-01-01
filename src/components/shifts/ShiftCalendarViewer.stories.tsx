@@ -78,6 +78,10 @@ export const NarrowMonth: Story = {
     await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
     await expect(event.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
     await expect(event.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(event).toHaveStyle({ borderRadius: '8px' });
+    const cell = event.closest('td');
+    if (!cell) throw new Error('勤務予定の日付セルが見つかりません');
+    await expect(cell).toHaveStyle({ borderRadius: '0px' });
     canvas.getByRole('button', { name: 'リスト' }).focus();
     await userEvent.tab();
     await expect(event).toHaveFocus();
@@ -94,6 +98,7 @@ export const NarrowMonth: Story = {
     await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
     await expect(weekly.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
     await expect(weekly.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(weekly).toHaveStyle({ borderRadius: '8px' });
   },
 };
 

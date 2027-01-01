@@ -25,26 +25,30 @@ export function generateBackupHtml(date: string, rows: BackupRow[]): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>提供記録バックアップ ${date}</title>
 <style>
+:root{color-scheme:light;--brand:#2255CC;--text:#202124;--secondary:#60646D;--line:#DFE3EB;--row:#E9ECF2}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;font-size:14px;color:#1a1a1a;background:#f5f5f5}
-header{background:#1976d2;color:#fff;padding:16px 24px}
-header h1{font-size:18px;font-weight:600}
-header p{font-size:12px;opacity:.85;margin-top:4px}
-.toolbar{background:#fff;padding:12px 24px;border-bottom:1px solid #e0e0e0;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-.toolbar input,.toolbar select{padding:6px 10px;border:1px solid #ccc;border-radius:6px;font-size:13px;min-width:160px}
-.count{font-size:13px;color:#555;margin-left:auto}
-.wrap{padding:16px 24px}
-table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-th{background:#f0f4f8;font-weight:600;font-size:12px;color:#555;text-align:left;padding:10px 12px;border-bottom:1px solid #e0e0e0}
-td{padding:10px 12px;border-bottom:1px solid #f0f0f0;vertical-align:top}
+body{font:1rem/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,system-ui,sans-serif;color:var(--text);background:#FFFFFF;overflow-wrap:anywhere}
+header{background:#FFFFFF;color:var(--text);padding:16px clamp(12px,3vw,24px);border-bottom:1px solid var(--line)}
+header h1{font-size:1.125rem;font-weight:500;line-height:1.42}
+header p{font-size:0.875rem;color:var(--secondary);margin-top:4px}
+.toolbar{background:#FFFFFF;padding:12px clamp(12px,3vw,24px);border-bottom:1px solid var(--line);display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center}
+.toolbar input,.toolbar select{font:inherit;color:var(--text);background:#FFFFFF;border:1px solid #80868B;border-radius:999px;padding:8px 16px;min-height:44px;min-width:0;max-width:100%;flex:0 1 auto}
+.toolbar input{width:min(24rem,100%);flex:1 1 16rem}
+.toolbar select{width:min(16rem,100%)}
+.toolbar input:focus-visible,.toolbar select:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.count{font-size:0.875rem;color:var(--secondary);margin-left:auto}
+.wrap{padding:16px clamp(12px,3vw,24px);overflow-x:auto}
+.wrap:focus-visible{outline:3px solid var(--brand);outline-offset:-3px}
+table{width:100%;min-width:38rem;border-collapse:collapse;background:#FFFFFF}
+th{background:#F9FAFC;font-weight:500;font-size:0.875rem;color:var(--secondary);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+td{padding:10px 12px;border-bottom:1px solid var(--row);vertical-align:top;height:52px}
 tr:last-child td{border-bottom:none}
-tr:hover td{background:#fafafa}
-.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600}
-.badge-approved{background:#e8f5e9;color:#2e7d32}
-.badge-pending{background:#fff3e0;color:#e65100}
-.badge-draft{background:#f5f5f5;color:#757575}
-.badge-remanded{background:#fce4ec;color:#c62828}
-.empty{text-align:center;padding:48px;color:#999}
+tr:hover td{background:#F4F7FC}
+.badge{font-size:0.875rem;color:var(--text);font-weight:400}
+.empty{text-align:center;padding:32px 12px;color:var(--secondary)}
+@media(max-width:600px){.toolbar input,.toolbar select{width:100%;flex:1 1 100%}.count{margin-left:0}}
+@media(any-pointer:coarse),(hover:none){.toolbar input,.toolbar select{min-height:48px}td{height:56px}}
+@media(forced-colors:active){.toolbar input:focus-visible,.toolbar select:focus-visible,.wrap:focus-visible{outline-color:Highlight}}
 </style>
 </head>
 <body>
@@ -63,7 +67,7 @@ tr:hover td{background:#fafafa}
   </select>
   <span class="count" id="count"></span>
 </div>
-<div class="wrap">
+<div class="wrap" role="region" aria-label="バックアップ記録一覧" tabindex="0">
   <table>
     <thead>
       <tr>

@@ -370,14 +370,14 @@ const TopAppBar = React.memo(function TopAppBar({
           onClose={() => setAccountAnchor(null)}
           anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
           transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-          slotProps={{ paper: { sx: { minWidth: 220 } } }}
+          slotProps={{ paper: { sx: { minWidth: 'min(260px, calc(100vw - 24px))', maxWidth: 'calc(100vw - 24px)', borderRadius: '20px', mt: 0.75, '& .MuiMenu-list': { px: 1, py: 1 }, '& .MuiMenuItem-root': { borderRadius: '999px', minHeight: 48 }, '& .MuiDivider-root': { mx: 1, my: 0.5 } } } }}
         >
           <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <Avatar src={avatarUrl} sx={{ width: 40, height: 40, bgcolor: 'primary.main' }}>
               {userName ? userName.slice(0, 1) : 'U'}
             </Avatar>
             <Box sx={{ overflow: 'hidden' }}>
-              <Typography fontWeight="bold" fontSize="0.9rem" noWrap>{userName || 'アカウント'}</Typography>
+              <Typography fontWeight={500} fontSize="1rem" noWrap>{userName || 'アカウント'}</Typography>
             </Box>
           </Box>
           <Divider />
@@ -572,16 +572,16 @@ const NavDrawer = React.memo(function NavDrawer({
     || pathname === '/app/settings/roles')) activeHref = peopleHref;
 
   const categoryStyle = {
-    px: 2.5, pt: sidebarOpen ? 1.25 : 1, pb: sidebarOpen ? 0.5 : 0,
-    fontSize: '0.8125rem', fontWeight: 500, color: 'text.secondary',
+    px: 2.5, pt: sidebarOpen ? 1.75 : 1, pb: sidebarOpen ? 0.75 : 0,
+    fontSize: '0.875rem', fontWeight: 500, color: 'text.secondary',
     opacity: sidebarOpen ? 1 : 0, height: sidebarOpen ? 'auto' : 8, overflow: 'hidden',
   };
 
   const itemStyle = (active: boolean) => ({
     mx: sidebarOpen ? 1.5 : 0.75, px: sidebarOpen ? 1.5 : 0, py: 0.5, minWidth: 0, borderRadius: designTokens.radius.capsule,
     justifyContent: sidebarOpen ? 'flex-start' : 'center',
-    minHeight: 41, '@media (any-pointer: coarse), (hover: none)': { minHeight: 48 },
-    color: active ? 'primary.dark' : 'text.secondary',
+    minHeight: 48, '@media (any-pointer: coarse), (hover: none)': { minHeight: 48 },
+    color: active ? 'primary.dark' : 'text.primary',
     bgcolor: active ? 'background.tint' : 'transparent',
     '@media (forced-colors: active)': active ? {
       '&::after': { content: '""', position: 'absolute', inset: 2,
@@ -590,9 +590,9 @@ const NavDrawer = React.memo(function NavDrawer({
     '&:hover': { bgcolor: active ? 'background.tint' : 'background.muted' },
     '& .MuiListItemIcon-root': {
       color: active ? 'primary.main' : 'text.secondary', minWidth: sidebarOpen ? 30 : 0,
-      '& svg': { fontSize: '1.125rem' },
+      '& svg': { fontSize: '1.25rem' },
     },
-    '& .MuiListItemText-primary': { fontSize: '0.875rem', fontWeight: active ? 600 : 400, overflowWrap: 'anywhere' },
+    '& .MuiListItemText-primary': { fontSize: '1rem', fontWeight: active ? 600 : 400, overflowWrap: 'anywhere' },
   });
 
   const textProps = { sx: { display: sidebarOpen ? 'block' : 'none', minWidth: 0 } };
@@ -614,7 +614,8 @@ const NavDrawer = React.memo(function NavDrawer({
   return (
     <Box component="nav" aria-label="業務メニュー" sx={{
       width: sidebarOpen ? SIDEBAR_WIDTH : SIDEBAR_COLLAPSED_WIDTH,
-      bgcolor: 'background.default',
+      bgcolor: 'background.paper',
+      borderRight: { xs: 0, md: '1px solid var(--mui-palette-divider)' },
       display: 'flex',
       flexDirection: 'column',
       height: '100%',
@@ -730,7 +731,7 @@ export default function AppLayout({
   return (
     <RecordMenuGuardContext.Provider value={recordGuard}>
     <FeatureFlagsProvider flags={{ aiImportEnabled, reportImageRecoveryEnabled }}>
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh', overflow: 'hidden', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh', overflow: 'hidden', bgcolor: 'background.paper' }}>
       <IdleTimeout />
       <TopAppBar
         key={userId ?? 'session-fallback'}
@@ -764,8 +765,8 @@ export default function AppLayout({
           sx={{
             flexGrow: 1, minWidth: 0, minHeight: 0,
             bgcolor: 'background.paper',
-            border: { xs: 0, md: '1px solid var(--mui-palette-divider)' },
-            mr: { xs: 0, md: 2 }, mb: { xs: 0, md: 2 },
+            border: 0,
+            mr: 0, mb: 0,
             alignSelf: 'stretch',
             display: 'flex',
             flexDirection: 'column',

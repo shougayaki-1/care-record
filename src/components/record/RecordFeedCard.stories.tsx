@@ -26,7 +26,10 @@ export const NarrowScreens: Story = {
     for (const width of [240, 320, 375, 1280]) {
       container.style.width = `${width}px`;
       for (const card of container.querySelectorAll('[data-record-key]')) {
-        await expect(card).toHaveStyle({ borderRadius: `${designTokens.radius.card}px` });
+        await expect(card).toHaveStyle({ borderRadius: designTokens.radius.independent });
+        const status = card.querySelector('.MuiChip-root');
+        if (!status) throw new Error('状態表示が見つかりません');
+        await expect(Number.parseFloat(getComputedStyle(status).fontSize)).toBeGreaterThanOrEqual(14);
       }
       await expect(container.scrollWidth).toBeLessThanOrEqual(width);
     }
