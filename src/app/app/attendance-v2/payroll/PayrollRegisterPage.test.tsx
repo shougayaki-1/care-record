@@ -299,6 +299,95 @@ describe('給与の一括選択と再読', () => {
     expect(submit()).toBeNull();
   });
 
+  const viewerRow = { ...row, canManage: false, pin: null };
+  const pay = { ...detail, lines: [{ kind: 'base-pay', label: '基本給', units: String(BigInt(2400) * yenScale),
+    unit: 'hour', day: null, supplied: false, quantity: 7200, rate: '1200' }] };
+  const viewerTarget = { ...target, detail: pay, canManage: false, canPublish: false, pin: null,
+    history: [{ ...target.history[0], detail: pay }] };
+  const version = () => screen.getByText('第1版の内訳').closest('details')!;
+  const originalLink = () => screen.findByRole('link', { name: /2027-01-05 内勤/ });
+
+  it('restores expanded lines, revision and visible work only after the same viewer target is verified', async () => {
+    go(payrollHref(locationForRow));
+    let finish!: () => void;
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [viewerRow] }));
+    mock.target.mockResolvedValueOnce(ok(viewerTarget))
+      .mockReturnValueOnce(new Promise(done => { finish = () => done(ok(viewerTarget)); }))
+      .mockResolvedValue(ok(viewerTarget));
+    render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByText('第1版の内訳'));
+    for (const line of screen.getAllByText(/基本給.*2,400円/)) fireEvent.click(line);
+    fireEvent.click(screen.getByRole('button', { name: '勤務原本を確認' }));
+    await originalLink();
+    const reload = screen.getByRole('button', { name: '一覧を再読' });
+    reload.focus();
+    refresh();
+    await waitFor(() => expect(mock.target).toHaveBeenCalledTimes(2));
+    const pane = within(screen.getByRole('region', { name: '合成職員の給与' }));
+    expect(pane.queryByText(/2,400円|第1版の内訳/)).toBeNull();
+    expect(pane.queryByRole('link')).toBeNull();
+    expect(mock.work).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    await screen.findByText('第1版の内訳');
+    expect(version().open).toBe(true);
+    for (const line of screen.getAllByText(/基本給.*2,400円/)) expect(line.closest('details')!.open).toBe(true);
+    await originalLink();
+    expect(mock.work).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(reload);
+    fireEvent.click(screen.getByRole('button', { name: '勤務原本を閉じる' }));
+    refresh();
+    await waitFor(() => expect(mock.target).toHaveBeenCalledTimes(3));
+    await screen.findByRole('button', { name: '勤務原本を確認' });
+    expect(mock.work).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks repeated activation without taking focus back from the next control on a day return', async () => {
+    go(payrollHref({ ...locationForRow, day: '2027-01-05' }));
+    const data = ok({ enabled: true, rows: [viewerRow] });
+    let finish!: () => void;
+    mock.register.mockResolvedValueOnce(data).mockReturnValueOnce(new Promise(done => { finish = () => done(data); }));
+    mock.target.mockResolvedValue(ok(viewerTarget));
+    render(<PayrollRegisterPage />);
+    const group = await screen.findByRole('group', { name: '2027-01-05の原本' });
+    await waitFor(() => expect(document.activeElement).toBe(group));
+    const reload = screen.getByRole('button', { name: '一覧を再読' });
+    reload.focus();
+    refresh();
+    expect(reload.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(reload);
+    refresh();
+    expect(mock.register).toHaveBeenCalledTimes(2);
+    const month = screen.getByLabelText('締め月');
+    month.focus();
+    await act(async () => finish());
+    await waitFor(() => expect(mock.work).toHaveBeenCalledTimes(2));
+    await originalLink();
+    expect(document.activeElement).toBe(month);
+  });
+
+  it.each([
+    ['lost work access', ok({ ...viewerTarget, canOpenWork: false }), /第1版の内訳/],
+    ['replaced statement', ok({ ...viewerTarget, history: [{ ...viewerTarget.history[0], id: recordId }] }), /一覧と確定版/],
+    ['failed read', { ok: false, error: { code: 'FORBIDDEN', message: '閲覧できません' } }, /閲覧できません/],
+  ] as const)('drops viewer disclosures after %s, even if the previous permissions and version return', async (_, response, result) => {
+    go(payrollHref({ ...locationForRow, day: '2027-01-05' }));
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [viewerRow] }));
+    mock.target.mockResolvedValueOnce(ok(viewerTarget)).mockResolvedValueOnce(response).mockResolvedValue(ok(viewerTarget));
+    render(<PayrollRegisterPage />);
+    await originalLink();
+    fireEvent.click(screen.getByText('第1版の内訳'));
+    expect(version().open).toBe(true);
+    refresh();
+    await waitFor(() => expect(mock.target).toHaveBeenCalledTimes(2));
+    await screen.findByText(result);
+    expect(screen.queryByRole('button', { name: /勤務原本/ })).toBeNull();
+    refresh();
+    await waitFor(() => expect(mock.target).toHaveBeenCalledTimes(3));
+    await screen.findByRole('button', { name: '勤務原本を確認' });
+    expect(version().open).toBe(false);
+    expect(mock.work).toHaveBeenCalledTimes(1);
+  });
+
   it('updates the unpinned viewer’s total and lines, discarding a late read of the same amount', async () => {
     const viewer: Row = { ...candidate, state: 'candidate', canManage: false, canOpenWork: false, pin: null };
     const read = (gross: number, label: string) => ok({
@@ -338,7 +427,7 @@ describe('給与の一括選択と再読', () => {
     const field = await screen.findByLabelText(/確認した根拠の参照番号/);
     fireEvent.change(field, { target: { value: '合成参照番号' } });
     refresh();
-    await waitFor(() => expect((screen.getByRole('button', { name: '一覧を再読' }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole('button', { name: '一覧を再読' }).getAttribute('aria-disabled')).toBe('false'));
     expect(screen.getByDisplayValue('合成参照番号')).toBe(field);
     expect(mock.register).toHaveBeenCalledTimes(2);
     expect(mock.target).toHaveBeenCalledTimes(1);

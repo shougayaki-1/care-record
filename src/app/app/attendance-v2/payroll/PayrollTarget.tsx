@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import { AppButton, AppTextField } from '@/components/ui';
 import { Alert, Divider, Stack, Typography } from '@/components/ui/mui';
 import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials } from '@/app/actions/normalPayroll';
@@ -58,6 +58,32 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   const justFinalized = latest && receipt && (latest.recordId === receipt || latest.id === receipt);
   const stale = query.data && (!sameVersion || (scope.statement !== latest?.id && !justFinalized));
   const target = stale ? null : query.data;
+  // The target is keyed by employee, contract and period. Keep only open
+  // disclosures while the amounts and sources are removed for verification.
+  const register = [row.statementId, row.revision, row.canManage, row.canOpenWork].join('/');
+  const [view, setView] = useState<{ register: string; verified: string; open: Record<string, boolean> }>({
+    register, verified: '', open: {},
+  });
+  const verified = target
+    ? [latest?.revision, target.canManage, target.canOpenWork, target.actualStart, target.actualEnd].join('/')
+    : query.loading && !stale && view.register === register ? view.verified : 'unavailable';
+  if (view.register !== register || view.verified !== verified) {
+    // Honor a return to an original only on entry, never after access was lost.
+    const day = !view.verified && view.register === register && scope.day;
+    const work = !!(day && target?.actualStart && target.actualEnd && target.actualStart <= day && day < target.actualEnd
+      && row.canOpenWork && target.canOpenWork);
+    setView({ register, verified, open: { work } });
+  }
+  function expand(key: string, open: boolean) {
+    setView(previous => previous.register !== register || previous.verified !== verified || !!previous.open[key] === open
+      ? previous : { ...previous, open: { ...previous.open, [key]: open } });
+  }
+  function disclosure(key: string) {
+    return {
+      open: !!view.open[key],
+      onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => expand(key, event.currentTarget.open),
+    };
+  }
   const location = { ...scope, statement: row.statementId ?? undefined };
   const confirmedHref = sameVersion && justFinalized ? payrollHref(location) : undefined;
   useEffect(() => {
@@ -156,12 +182,13 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           {latest && ['candidate', 'reviewed'].includes(target.state) && <Alert severity="info">
             訂正候補です。第{latest.revision}版との差額　{difference(target.detail.gross - latest.detail.gross)}
           </Alert>}
-          <StatementBreakdown detail={target.detail} />
+          <StatementBreakdown detail={target.detail} disclosure={disclosure} />
         </>}
         {canOpenWork && target.actualStart && target.actualEnd
           && period.periodStart <= target.actualStart && target.actualStart < target.actualEnd
           && target.actualEnd <= period.periodEnd && <PayrollSources
             key={target.actualStart + '/' + target.actualEnd} org={org} staffId={staffId}
+            expanded={!!view.open.work} setExpanded={open => expand('work', open)}
             start={target.actualStart} end={target.actualEnd} scope={location} disabled={locked} />}
         <Stack direction="row" gap={1} flexWrap="wrap">
           {canOpenWork && <AppButton disabled={locked} variant="outlined" href={workLink}>勤怠・締めを確認</AppButton>}
@@ -194,10 +221,10 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
             {doc.issueId && canManage && <AppButton disabled={locked} variant="outlined" onClick={() => download(doc, false)}>
               第{doc.revision}版のCSVを再取得
             </AppButton>}
-            <details>
+            <details {...disclosure(doc.id)}>
               <summary>第{doc.revision}版の内訳</summary>
               <Typography variant="body2">{dateRange(doc.detail.start, doc.detail.end)}</Typography>
-              <StatementBreakdown detail={doc.detail} summarized />
+              <StatementBreakdown detail={doc.detail} summarized disclosure={key => disclosure(doc.id + '/' + key)} />
             </details>
           </Stack>)}
         </>}

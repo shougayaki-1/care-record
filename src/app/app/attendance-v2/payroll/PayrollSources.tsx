@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { readWork } from '@/app/actions/attendanceWork';
 import { AppButton } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
@@ -15,9 +15,9 @@ type Props = {
 
 const states = { pending: '承認待ち', approved: '承認済み', remanded: '差戻し', conflict: '要訂正' };
 
-export function PayrollSources({ org, staffId, start, end, scope, disabled }: Props) {
-  const day = scope.day && start <= scope.day && scope.day < end ? scope.day : undefined;
-  const [expanded, setExpanded] = useState(Boolean(day));
+export function PayrollSources({ org, staffId, start, end, scope, disabled, expanded, setExpanded }: Props & {
+  expanded: boolean; setExpanded: (expanded: boolean) => void;
+}) {
   return <Stack spacing={1}>
     <AppButton variant="outlined" disabled={disabled} aria-expanded={expanded}
       onClick={() => {
@@ -44,7 +44,7 @@ function SourceList({ org, staffId, start, end, scope, disabled }: Props) {
   });
   const ready = Boolean(query.data);
   useEffect(() => {
-    if (ready && day) {
+    if (ready && day && document.activeElement?.matches('body, #payroll-detail h2')) {
       restored.current?.focus({ preventScroll: true });
       restored.current?.scrollIntoView?.({ block: 'nearest' });
     }
