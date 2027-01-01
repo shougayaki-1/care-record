@@ -98,6 +98,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
         return startTime === undefined ? undefined : monthOf(new Date(startTime));
     });
     const [calendarMonth, setCalendarMonth] = useState(restoredCalendarMonth);
+    const [showingWeek, setShowingWeek] = useState(false);
     const [requestedTab, setActiveTab] = useState<TabId>(() =>
         searchParams.has('shiftId') ? 'fullCalendar' : shiftTab(searchParams) ?? 'fullCalendar');
     const activeTab = currentOrg?.effectivePermissions.shifts.view === 'all' ? requestedTab : 'fullCalendar';
@@ -199,16 +200,21 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
 
     const handleCalendarDatesSet = useCallback((info: DatesSetArg) => {
         if (activeTab === 'patterns' || currentOrg?.effectivePermissions.shifts.view !== 'all' || awaitingStaff) return;
-        if (info.view?.currentStart) setCalendarMonth(monthOf(info.view.currentStart));
+        if (info.view?.currentStart) {
+            const weekly = info.view.type === 'timeGridWeek';
+            // The selected 1st can be in a week that starts in the preceding month.
+            setCalendarMonth(monthOf(weekly ? info.view.calendar.getDate() : info.view.currentStart));
+            setShowingWeek(weekly);
+        }
         setDetailId('');
         if (!calendarInitializedRef.current) {
             calendarInitializedRef.current = true;
             // The rendered grid can include days beyond the initially requested month.
-            if (!restoredCalendarMonth) return;
+            if (!calendarMonth) return;
         }
         const range: ShiftDateRange = { start: info.start, end: info.end };
         fetchData(true, range);
-    }, [activeTab, currentOrg, fetchData, restoredCalendarMonth, awaitingStaff]);
+    }, [activeTab, currentOrg, fetchData, calendarMonth, awaitingStaff]);
 
     const { handleSaveShift, handleToggleCancel, handleDeleteShift, handleEventChange, handleSavePattern, handleDeletePattern } = useShiftEditing({
         mastersReady, showToast, confirm, setSyncProgress, onRefresh: () => fetchData(true),
@@ -333,7 +339,12 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
 
                         {activeTab !== 'patterns' && (
                             <ShiftManageFilters activeTab={activeTab} selectedStaffId={selectedStaffId} selectedClientId={selectedClientId}
-                                month={calendarMonth ?? monthOf(new Date())} onMonthChange={value => calendarRef.current?.getApi().gotoDate(value + '-01')}
+                                month={calendarMonth ?? monthOf(new Date())} onMonthChange={value => {
+                                    // gotoDate within the same week does not change the range or emit datesSet.
+                                    setCalendarMonth(value);
+                                    setDetailId('');
+                                    calendarRef.current?.getApi().gotoDate(value + '-01');
+                                }}
                                 search={search} onSearch={value => { setSearch(value); setDetailId(''); }}
                                 staffs={staffs} clients={clients} fixedStaff={fixedStaff}
                                 onStaffChange={id => { setDetailId(''); setSelectedStaffId(id); }}
@@ -350,8 +361,8 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                                         </AppButton>
                                     )}
                                     {activeTab === 'byStaff' && selectedStaffId === 'all' && (
-                                        <AppButton variant="outlined" intent="secondary" startIcon={<GridOnIcon />} onClick={handleDownloadMatrixPdf} disabled={pdfDisabled}>
-                                            {pdfGenerating ? '作成中...' : '全体マトリックスPDF'}
+                                        <AppButton variant="outlined" intent="secondary" startIcon={<GridOnIcon />} onClick={handleDownloadMatrixPdf} disabled={pdfDisabled || showingWeek}>
+                                            {pdfGenerating ? '作成中...' : showingWeek ? '全体マトリックスPDF（月間・リストで出力）' : '全体マトリックスPDF'}
                                         </AppButton>
                                     )}
                                     <AppButton variant="outlined" intent="secondary" startIcon={<PictureAsPdfIcon />} onClick={handleDownloadPdf} disabled={pdfDisabled}>

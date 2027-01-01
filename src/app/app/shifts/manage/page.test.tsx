@@ -312,6 +312,37 @@ it('preserves calendar month range fetching and resets initialization after the 
   state.fetch.mockClear();
   await act(async () => { state.calendar!.onDatesSet!(range as never); }); expect(state.fetch).not.toHaveBeenCalled();
 });
+it.each(['byStaff', 'byClient'])('keeps the selected month across a boundary week in %s', async tab => {
+  cleanup();
+  state.params = new URLSearchParams('shiftTab=' + tab + '&calendarMonth=2027-01');
+  await act(async () => { render(<ShiftManagePage />); });
+  const month = screen.getByLabelText('表示月') as HTMLInputElement;
+  const week = (start: Date, anchor: Date) => {
+    const end = new Date(start);
+    end.setDate(end.getDate() + 7);
+    act(() => state.calendar!.onDatesSet!({
+      start, end, view: { type: 'timeGridWeek', currentStart: start, calendar: { getDate: () => anchor } },
+    } as never));
+    expect(state.fetch).toHaveBeenLastCalledWith(true, { start, end });
+  };
+  week(new Date(2026, 11, 27), new Date(2027, 0, 1));
+  expect(month.value).toBe('2027-01');
+  fireEvent.change(month, { target: { value: '2027-02' } });
+  expect(state.gotoDate).toHaveBeenCalledWith('2027-02-01');
+  week(new Date(2027, 0, 31), new Date(2027, 1, 1));
+  expect(month.value).toBe('2027-02');
+  week(new Date(2027, 1, 7), new Date(2027, 1, 7));
+  expect(month.value).toBe('2027-02');
+  week(new Date(2027, 0, 31), new Date(2027, 0, 31));
+  expect(month.value).toBe('2027-01');
+  // Moving to the 1st within the same visible week does not emit another datesSet.
+  fireEvent.change(month, { target: { value: '2027-02' } });
+  expect(month.value).toBe('2027-02');
+  fireEvent.click(screen.getByRole('tab', { name: '全体カレンダー' }));
+  await act(async () => {});
+  expect(state.calendar!.initialDate).toBe('2027-02-01');
+});
+
 it('connects staff and client filter selections to fetching and preserves PDF action visibility', async () => {
   fireEvent.click(screen.getByRole('tab', { name: 'スタッフ別' })); await act(async () => {});
   expect(state.dataOptions!.activeTab).toBe('byStaff');
@@ -326,6 +357,30 @@ it('connects staff and client filter selections to fetching and preserves PDF ac
   fireEvent.click(screen.getByRole('button', { name: '表示中の形式でPDF出力' })); await act(async () => {});
   expect(state.pdf).toHaveBeenCalledWith(expect.objectContaining({ activeTab: 'byClient', selectedClientId: 'all' }));
 });
+it.each(['dayGridMonth', 'listMonth'])('offers the full matrix again once %s has loaded after a week', async type => {
+  cleanup();
+  state.params = new URLSearchParams('shiftTab=byStaff&calendarMonth=2027-01');
+  const { rerender } = render(<ShiftManagePage />);
+  const anchor = new Date(2027, 0, 1);
+  const show = (type: string, start: Date, end: Date) => act(() => state.calendar!.onDatesSet!({
+    start, end, view: { type, currentStart: start, calendar: { getDate: () => anchor } },
+  } as never));
+  show('timeGridWeek', new Date(2026, 11, 27), new Date(2027, 0, 3));
+  const target = screen.getByRole('button', { name: '全体マトリックスPDF（月間・リストで出力）' });
+  expect(target.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(target);
+  expect(state.matrix).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '表示中の形式でPDF出力' })); });
+  expect(state.pdf).toHaveBeenCalledOnce();
+  state.shiftRead = 'loading';
+  show(type, anchor, new Date(2027, 1, 1));
+  expect(screen.getByRole('button', { name: '全体マトリックスPDF' }).hasAttribute('disabled')).toBe(true);
+  state.shiftRead = 'ready';
+  rerender(<ShiftManagePage />);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全体マトリックスPDF' })); });
+  expect(state.matrix).toHaveBeenCalledOnce();
+});
+
 it('blocks both PDFs until the restored staff calendar finishes a successful read', async () => {
   cleanup();
   state.params = new URLSearchParams('shiftTab=byStaff&calendarMonth=2026-10');
