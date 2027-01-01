@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { payrollHref, payrollLocation, periodKey } from '@/features/attendance/payroll/location';
 import { rowKey } from '@/features/attendance/payroll/presentation';
 import type { Row } from '@/features/attendance/payroll/schema';
@@ -8,7 +8,7 @@ import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { PayrollRegisterPage } from './PayrollRegisterPage';
 
 const mock = vi.hoisted(() => ({
-  org: 'one', role: 'owner', register: vi.fn(), target: vi.fn(), work: vi.fn(), apply: vi.fn(),
+  org: 'one', role: 'owner', register: vi.fn(), target: vi.fn(), work: vi.fn(), apply: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({
@@ -16,7 +16,7 @@ vi.mock('@/context/WorkspaceContext', () => ({
   }),
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
-vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => mock.confirm }));
 vi.mock('@/app/actions/normalPayroll', () => ({
   getPayrollRegister: mock.register, getPayrollTarget: mock.target, applyPayrollOperation: mock.apply,
 }));
@@ -28,11 +28,11 @@ const statementId = '40000000-0000-4000-8000-000000000003';
 const recordId = '40000000-0000-4000-8000-000000000004';
 const period = { staffId, contractId, periodStart: '2026-12-16', periodEnd: '2027-01-16' };
 const row: Row = {
-  ...period, statementId, state: 'finalized', confirmed: 2400, canManage: true, canOpenWork: true,
+  ...period, statementId, revision: 1, pin: 'a'.repeat(64), state: 'finalized', confirmed: 2400, canManage: true, canOpenWork: true,
   name: '合成職員', groupName: null, reason: null,
 };
 const other: Row = { ...row, contractId: '40000000-0000-4000-8000-000000000005', statementId: null,
-  state: 'reviewed', calculated: 0, confirmed: null };
+  state: 'reviewed', revision: null, calculated: 0, confirmed: null };
 const missing: Row = {
   staffId: '40000000-0000-4000-8000-000000000006', name: '条件なし', state: 'held', reason: 'terms',
   canManage: true, canOpenWork: false, groupName: null,
@@ -61,6 +61,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mock.org = 'one';
   mock.role = 'owner';
+  mock.confirm.mockResolvedValue(true);
   mock.register.mockResolvedValue(ok({ enabled: true, rows: [other, row, missing] }));
   mock.target.mockResolvedValue(ok(target));
   mock.work.mockResolvedValue(ok({ staff: [{ id: staffId, days: [
@@ -159,7 +160,7 @@ describe('給与台帳と勤務原本', () => {
   });
 
   it('keeps the verified non-public revision open after finalization with independent release and CSV actions', async () => {
-    const before = { ...row, state: 'reviewed', statementId: undefined, confirmed: null, calculated: 2400 };
+    const before = { ...row, state: 'reviewed', statementId: undefined, revision: null, confirmed: null, calculated: 2400 };
     go(payrollHref({ ...locationForRow, status: 'reviewed', statement: undefined }));
     mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [before] }));
     mock.target.mockResolvedValueOnce(ok({ ...target, state: 'reviewed', canPublish: false, history: [] }));
@@ -187,5 +188,131 @@ describe('給与台帳と勤務原本', () => {
     expect(await screen.findByText(/合成職員.*本人に公開しました/)).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByText(/対象を選び直し/)).toBeNull();
+  });
+});
+
+describe('給与の一括選択と再読', () => {
+  const revised = { ...row, statementId: recordId, revision: 2, confirmed: 2700, pin: 'b'.repeat(64) };
+  const candidate: Row = { ...row, statementId: null, revision: null, confirmed: null, calculated: 2400, state: 'reviewed' };
+  const reviewed = { ...target, state: 'reviewed', canPublish: false, history: [] };
+  const refresh = () => fireEvent.click(screen.getByRole('button', { name: '一覧を再読' }));
+  const submit = () => screen.queryByRole('button', { name: /^選択した/ });
+  async function select(rowToCheck: Row, action: '公開' | '確定') {
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [rowToCheck] }));
+    if (action === '確定') mock.target.mockResolvedValueOnce(ok(reviewed));
+    render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('checkbox'));
+    await screen.findByRole('button', { name: '選択した1件を' + action });
+  }
+
+  it.each([
+    ['訂正後の別版', revised], ['同額の別版', { ...row, statementId: recordId }],
+    ['版の変更', { ...row, revision: 2 }], ['根拠の欠落', { ...row, pin: null }],
+    ['確定額の変更', { ...row, confirmed: 2700 }], ['公開済み', { ...row, state: 'published' }],
+    ['権限の失効', { ...row, canManage: false }], ['対象の消失', null],
+  ])('discards a checked release on %s even if the original row later returns', async (_, changed) => {
+    await select(row, '公開');
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: changed ? [changed] : [] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [row] }));
+    refresh();
+    await screen.findByText(/必要な給与を選び直し/);
+    expect(submit()).toBeNull();
+    expect(screen.queryByText(/公開対象/)).toBeNull();
+    expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
+    refresh();
+    await waitFor(() => expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(false));
+    expect(submit()).toBeNull();
+    expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['同額の別根拠', { ...candidate, pin: 'b'.repeat(64) }],
+    ['確認待ちに戻る', { ...candidate, state: 'candidate' }],
+    ['新しい計算額', { ...candidate, calculated: 2700 }],
+  ])('discards a checked finalization on %s', async (_, changed) => {
+    await select(candidate, '確定');
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [changed] }));
+    refresh();
+    await screen.findByText(/必要な給与を選び直し/);
+    expect(screen.queryByText(/確定対象/)).toBeNull();
+    expect(submit()).toBeNull();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
+
+  it('uses the individual read for a pending row but needs a matching pin across a new register snapshot', async () => {
+    const pending: Row = { ...candidate, state: 'pending', pin: null, calculated: null };
+    await select(pending, '確定');
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [{ ...pending }] }));
+    refresh();
+    await screen.findByText(/必要な給与を選び直し/);
+    expect(submit()).toBeNull();
+  });
+
+  it('retains only an unchanged authorized row and clears its selection label on uncheck', async () => {
+    const alternate = { ...row, contractId: other.contractId, statementId: recordId };
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [row, alternate] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [{ ...row, canManage: false }, { ...alternate }] }));
+    mock.target.mockResolvedValueOnce(ok(target))
+      .mockResolvedValueOnce(ok({ ...target, history: [{ ...target.history[0], id: recordId }] }));
+    render(<PayrollRegisterPage />);
+    const boxes = await screen.findAllByRole('checkbox');
+    fireEvent.click(boxes[0]);
+    await screen.findByRole('button', { name: '選択した1件を公開' });
+    fireEvent.click(boxes[1]);
+    await screen.findByRole('button', { name: '選択した2件を公開' });
+    refresh();
+    await screen.findByText(/必要な給与を選び直し/);
+    expect(submit()?.textContent).toBe('選択した1件を公開');
+    expect(screen.getAllByText(/公開対象/)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('checkbox', { checked: true }));
+    expect(screen.queryByText(/公開対象/)).toBeNull();
+    expect(submit()).toBeNull();
+  });
+
+  it('refreshes the open detail when a new calculation replaces the reviewed candidate on the same row', async () => {
+    const pin = 'b'.repeat(64);
+    go(payrollHref({ ...scope, row: rowKey(candidate) }));
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [candidate] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [{ ...candidate, pin, state: 'candidate', calculated: 2700 }] }));
+    mock.target.mockResolvedValueOnce(ok(reviewed))
+      .mockResolvedValue(ok({ ...reviewed, pin, state: 'candidate', detail: { ...detail, gross: 2700 } }));
+    render(<PayrollRegisterPage />);
+    await screen.findByRole('button', { name: '給与を確定' });
+    refresh();
+    await screen.findByRole('heading', { name: /控除前の総支給額.*2,700円/ });
+    expect(screen.queryByRole('button', { name: '給与を確定' })).toBeNull();
+    expect(screen.getByRole('button', { name: '計算結果を確認' })).toBeTruthy();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed target after the right to select was lost and restored', async () => {
+    let finish!: () => void;
+    mock.target.mockReturnValueOnce(new Promise(done => { finish = () => done(ok(target)); }));
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [row] }))
+      .mockResolvedValueOnce(ok({ enabled: true, rows: [{ ...row, canManage: false }] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [{ ...row }] }));
+    render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull());
+    fireEvent.focus(window);
+    await screen.findByRole('checkbox');
+    await act(async () => finish());
+    expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
+    expect(submit()).toBeNull();
+  });
+
+  it('does not send a stale adoption if the register changes during confirmation', async () => {
+    let resolve!: (answer: boolean) => void;
+    mock.confirm.mockReturnValueOnce(new Promise<boolean>(done => { resolve = done; }));
+    await select(row, '公開');
+    fireEvent.click(submit()!);
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [revised] }));
+    fireEvent.focus(window);
+    await screen.findByText('確定 2,700円');
+    await act(async () => resolve(true));
+    expect(mock.apply).not.toHaveBeenCalled();
+    expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
   });
 });

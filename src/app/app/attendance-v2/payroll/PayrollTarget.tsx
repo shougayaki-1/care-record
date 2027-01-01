@@ -41,13 +41,15 @@ export function PayrollTarget({ org, row, label, contractLabel, scope, receipt, 
   }, []);
   const [notice, setNotice] = useState<Notice>();
   const { staffId, contractId, periodStart, periodEnd } = row;
-  // Keep the loader stable when the surrounding register is re-read.
+  // Preserve the open panel on ordinary reloads. A changed calculation or
+  // authorization must drop the old detail before its actions become usable.
   const load = useCallback(() => {
     if (!contractId || !periodStart || !periodEnd) throw new Error('Missing period');
     return readActionResult(getPayrollTarget(org, { staffId, contractId, periodStart, periodEnd }));
   }, [org, staffId, contractId, periodStart, periodEnd]);
   const query = useRecordQuery<Target | null>({
-    organizationId: org, queryKey: rowKey(row), empty: null, load, onError: renderQueryError,
+    organizationId: org, queryKey: [rowKey(row), row.pin, row.state, row.canManage, row.canOpenWork].join('/'),
+    empty: null, load, onError: renderQueryError,
   });
   const latest = query.data?.history[0];
   // An applied finalize returns the event ID. A replay returns the statement

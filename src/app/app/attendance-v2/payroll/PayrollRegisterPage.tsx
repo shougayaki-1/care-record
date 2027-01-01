@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   AppButton, CheckboxGroupField, DataTable, MonthField, PageBody, PageHeader, PageLayout, SelectField,
@@ -22,7 +22,21 @@ import type { Adoption, PayrollRegister, Row } from '@/features/attendance/payro
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
 import { PayrollTarget } from './PayrollTarget';
 
-type Choice = { adoption: Adoption; gross: number };
+type Choice = { adoption: Adoption; gross: number; revision: Row['revision']; unpinned?: Row };
+
+function matchesChoice(row: Row, choice: Choice) {
+  const { adoption, gross, revision } = choice;
+  if (!row.canManage || (row.statementId ?? null) !== adoption.statementId || row.revision !== revision) return false;
+  if (adoption.stage === 'release' && (!adoption.statementId || row.confirmed !== gross)) return false;
+  // The register may still be waiting for its calculation. A direct target read
+  // authorizes that selection only for the current snapshot. Never carry it
+  // across a re-read without the matching evidence and amount.
+  if (row.pin ? row.pin !== adoption.pin : choice.unpinned !== row) return false;
+  if (!row.pin && row.state === 'pending' && row.calculated == null) return true;
+  return adoption.stage === 'finalize' ? row.state === 'reviewed' && row.calculated === gross
+    : row.state === 'finalized' && (row.calculated == null || row.calculated === gross);
+}
+
 const pageSize = 12;
 const noStaff = 'all';
 const statuses = { missing: '給与条件未設定', ...stateLabel };
@@ -51,6 +65,7 @@ function Register({ org }: { org: string }) {
   const listPosition = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Record<string, Choice>>({});
+  const [selectionChanged, setSelectionChanged] = useState(false);
   const [results, setResults] = useState<Record<string, Notice>>({});
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
@@ -83,7 +98,21 @@ function Register({ org }: { org: string }) {
   useEffect(() => {
     if (missingKey) focusRow(missingKey);
   }, [missingKey]);
-  const chosen = visible.filter(row => row.canManage && selected[rowKey(row)]);
+  const chosen = visible.filter(row => {
+    const choice = selected[rowKey(row)];
+    return query.data?.enabled && choice && matchesChoice(row, choice);
+  });
+  if (chosen.length !== Object.keys(selected).length) {
+    setSelected(Object.fromEntries(chosen.map(row => [rowKey(row), selected[rowKey(row)]])));
+    setSelectionChanged(true);
+  }
+  // A visibility refresh can finish while a target read or confirmation is
+  // pending. A stale callback must not restore or submit its old selection.
+  const live = useRef<{ register: PayrollRegister; selected: typeof selected } | null>(null);
+  useLayoutEffect(() => {
+    live.current = query.data?.enabled && !query.loading ? { register: query.data, selected } : null;
+    return () => { live.current = null; };
+  }, [query.data, query.loading, selected]);
   const canEdit = rows.some(row => row.canManage);
   const locked = busy || query.loading;
 
@@ -91,6 +120,7 @@ function Register({ org }: { org: string }) {
     window.history.replaceState(null, '', payrollHref({ ...scope, page: 0, row: undefined, statement: undefined, day: undefined, ...changes }));
     setFinalized(undefined);
     setSelected({});
+    setSelectionChanged(false);
     setResults({});
   }
 
@@ -113,7 +143,8 @@ function Register({ org }: { org: string }) {
   async function check(row: Row) {
     const key = rowKey(row);
     const period = periodOf(row);
-    if (busy || !period) return;
+    if (locked || !period || !row.canManage || !query.data?.enabled) return;
+    setSelectionChanged(false);
     if (selected[key]) {
       const next = { ...selected };
       delete next[key];
@@ -127,8 +158,13 @@ function Register({ org }: { org: string }) {
       // batch. Never silently replace a stale choice with a newer calculation.
       const item = await readActionResult(getPayrollTarget(org, period));
       if (lifetime.aborted) return;
-      const stage = item.state === 'reviewed' ? 'finalize' : item.canPublish ? 'release' : null;
-      if (item.history[0]?.id !== (row.statementId ?? undefined)) {
+      if (live.current?.register !== query.data || live.current.selected !== selected) {
+        setSelectionChanged(true);
+        return;
+      }
+      const stage = item.state === 'reviewed' ? 'finalize' : item.state === 'finalized' && item.canPublish ? 'release' : null;
+      if (item.history[0]?.id !== (row.statementId ?? undefined)
+        || (row.revision != null && item.history[0]?.revision !== row.revision)) {
         setResults({ ...results, [key]: { severity: 'warning', text: heldMessage('stale') } });
         return;
       }
@@ -141,9 +177,16 @@ function Register({ org }: { org: string }) {
       }
       const adoption = { ...period, stage, pin: item.pin, statementId: item.history[0]?.id ?? null,
         request: crypto.randomUUID() } satisfies Adoption;
-      setSelected({ ...selected, [key]: { adoption, gross: item.detail.gross } });
-      setResults({ ...results, [key]: { severity: 'info',
-        text: (stage === 'finalize' ? '確定対象　' : '公開対象　') + yen(item.detail.gross) } });
+      const choice: Choice = { adoption, gross: item.detail.gross, revision: row.revision,
+        unpinned: row.pin ? undefined : row };
+      if (!matchesChoice(row, choice)) {
+        setSelectionChanged(true);
+        return;
+      }
+      setSelected({ ...selected, [key]: choice });
+      const next = { ...results };
+      delete next[key];
+      setResults(next);
     } catch {
       if (!lifetime.aborted) setResults({ ...results, [key]: { severity: 'warning', text: '対象を確認できません。再読してください。' } });
     } finally {
@@ -171,10 +214,14 @@ function Register({ org }: { org: string }) {
           yen(selected[rowKey(row)].gross)].filter(Boolean).join('　')).join('\n'),
       });
       if (!proceed || lifetime.aborted) return;
-      const next = { ...results };
-      const remaining = { ...selected };
+      const next: Record<string, Notice> = {};
       for (const row of targets) {
         if (lifetime.aborted) return;
+        if (live.current?.selected !== selected) {
+          if (!live.current) setSelected({});
+          setSelectionChanged(true);
+          break;
+        }
         const key = rowKey(row);
         try {
           const outcome = await readActionResult(applyPayrollOperation(org, selected[key].adoption));
@@ -182,11 +229,14 @@ function Register({ org }: { org: string }) {
         } catch {
           next[key] = unknownNotice;
         }
-        delete remaining[key];
       }
-      if (lifetime.aborted) return;
-      setResults(next);
-      setSelected(remaining);
+      if (lifetime.aborted || !Object.keys(next).length) return;
+      setResults(previous => ({ ...previous, ...next }));
+      setSelected(previous => {
+        const remaining = { ...previous };
+        for (const key of Object.keys(next)) delete remaining[key];
+        return remaining;
+      });
       await query.refresh();
     } finally {
       if (!lifetime.aborted) setBusy(false);
@@ -219,6 +269,7 @@ function Register({ org }: { org: string }) {
   }
   function controls(row: Row) {
     const key = rowKey(row);
+    const choice = selected[key];
     const notice = row.canManage && results[key];
     const id = 'payroll-row-' + key;
     const back = payrollReturnQuery(rowLocation({ ...scope, page }, row));
@@ -233,6 +284,7 @@ function Register({ org }: { org: string }) {
           row.canManage && <AppButton id={id} disabled={locked} variant="text"
             href={'/app/attendance-v2/settings/payroll?staff=' + row.staffId + '&month=' + month + '&' + back}>給与条件を設定</AppButton>}
       </Stack>
+      {choice && <Alert severity="info">{choice.adoption.stage === 'finalize' ? '確定対象　' : '公開対象　'}{yen(choice.gross)}</Alert>}
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
     </Stack>;
   }
@@ -279,6 +331,9 @@ function Register({ org }: { org: string }) {
           action={<AppButton variant="text" disabled={busy} onClick={close}>解除</AppButton>}>
           選択した契約・期間または確定版が変わりました。対象を選び直してください。
         </Alert>}
+        {selectionChanged && <Alert severity="warning" onClose={() => setSelectionChanged(false)}>
+          現在の給与情報と照合できない選択があります。対象と金額を確認し、必要な給与を選び直してください。
+        </Alert>}
         {statusFilter && scoped.filter(row => row.canManage && !matchesStatus(row) && results[rowKey(row)]
           && !selected[rowKey(row)]).map(row => {
           const result = results[rowKey(row)];
@@ -323,6 +378,7 @@ function Register({ org }: { org: string }) {
           onChanged={async id => {
             if (id) setFinalized({ row: rowKey(active), previous: scope.statement, receipt: id });
             setSelected({});
+            setSelectionChanged(false);
             setResults({});
             await query.refresh();
           }} />
