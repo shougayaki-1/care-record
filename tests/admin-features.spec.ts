@@ -40,8 +40,11 @@ test.describe('管理者機能', () => {
     const menuButton = page.getByRole('button', { name: 'メニューを開く' });
     if (await menuButton.isVisible()) await menuButton.click();
     await expect(page.getByRole('link', { name: '利用者管理', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'スタッフ(名簿)管理', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'アカウント・権限管理', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '未承認・差戻し', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: '職員・アカウント管理', exact: true }).click();
+    const people = page.getByRole('navigation', { name: '職員・アカウント管理' });
+    for (const name of ['職員', 'アカウント', 'ロール・権限']) {
+      await expect(people.getByRole('link', { name, exact: true })).toBeVisible();
+    }
   });
 });
