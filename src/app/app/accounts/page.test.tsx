@@ -129,6 +129,18 @@ function deferred<T>() {
 }
 
 describe('account operations', () => {
+  it('keeps invitation closed until the account and roster have loaded', async () => {
+    data = { ...data, currentUserId: '', accountList: [] };
+    const view = render(<AccountsPage />);
+    const invite = screen.getByRole('button', { name: '新しい人を招待' });
+    expect((invite as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(invite);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    data = structuredClone(initialData);
+    view.rerender(<AccountsPage />);
+    fireEvent.click(screen.getByRole('button', { name: '新しい人を招待' }));
+    expect(await screen.findByLabelText('スタッフ名簿との紐付け')).toBeTruthy();
+  });
   it('generates an invitation, prevents repeated submission and refreshes the list', async () => {
     const pending = deferred<{ ok: true; data: { code: string } }>();
     mocks.invite.mockReturnValue(pending.promise);
