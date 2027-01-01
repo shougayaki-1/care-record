@@ -20,12 +20,6 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/issue-281-normal-product": false,
-      "codex/issue-510-normal-staff-access": false,
-      "codex/issue-288-normal-work-sources": false,
-      "codex/issue-301-normal-payroll": false,
-      "codex/issue-455-normal-recalculation": false,
-      "codex/issue-285-normal-navigation": false,
       "dots/attendance-normal-update-revision-20261231": false,
       "codex/issue-281-stage-three-integration": false,
       "codex/issue-823-release-history-preflight": false,

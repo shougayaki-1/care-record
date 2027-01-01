@@ -9,8 +9,8 @@
 | 群 | 検証する操作と結果 | 主な証拠 |
 |---|---|---|
 | A 権限・名簿 | 通常の招待、個人と所属の担当、給与閲覧と管理、権限を外した後の再読、不正な自己付与の拒否。本人が正式な担当なら自分を処理。退職・同名・未連携、他事業所と過去の本人の分離 | `normal-access.spec.ts`、`normal_attendance_access`、`normal_departure_statements`、`attendance-staff-scenario.mjs` |
-| B 勤怠 | 内勤は通常承認で一度だけ反映。提供90分のうち請求60分・事業所負担30分と別の15分で実働105分。日跨ぎ、休憩、異動、非勤務と再申請、給与設定なしの60分の締めと75分への訂正 | `normal_attendance_sources`、`normal-product.spec.ts`、`normal-closure-history.spec.ts` |
-| C 給与 | 15日締めは12月16日から1月16日未満。日本時間の1月16日0時の直前・直後、暦月末、短月、契約欠落、単価、非公開確定→発行→本人公開→訂正。選択した2名のうち再確認の必要な1名だけを保留 | `normal_payroll`、`normal-payroll-batch.spec.ts`、`attendance-former.spec.ts` |
+| B 勤怠 | 内勤は通常承認で一度だけ反映。本人作成と代理入力の差戻しを区別し、原本の閲覧なしでも自分で再申請。提供90分のうち請求60分・事業所負担30分と別の15分で実働105分。日跨ぎ、休憩、異動、非勤務と再申請、給与設定なしの60分の締めと75分への訂正 | `normal_attendance_sources`、`normal-product.spec.ts`、`normal-closure-history.spec.ts`、`normal-internal-create.spec.ts`、`normal-internal-proxy.spec.ts`、`normal-interrupted-break.spec.ts`、`normal-week-boundary.spec.ts` |
+| C 給与 | 15日締めは12月16日から1月16日未満。日本時間の1月16日0時の直前・直後、暦月末、短月、契約欠落、期中の単価改定、入職日の訂正と再訂正、未確認の夜勤が当期の時間外に及ぼす影響、将来の終了日だけを変更した既確定分の発行・公開、非公開確定→発行→本人公開→訂正。選択した2名のうち再確認の必要な1名だけを保留 | `normal_payroll`、`normal_payroll_interim`、`normal_payroll_reversion`、`normal_prior_duty`、`normal_prior_assignment`、`normal-payroll-interim.spec.ts`、`normal-payroll-reversion.spec.ts`、`normal-payroll-batch.spec.ts`、`attendance-former.spec.ts` |
 | D 画面・設定 | メニューから設定、管理、本人へ移動。給与から該当期間の勤怠を確認し選択を保って戻る。提供・内勤・シフト・統計・CSV、本人同意を要するMCPの開示と停止 | `normal-statistics.spec.ts`、`record-feed.spec.ts`、`record-shift-retention-parity.spec.ts`、`normal_authorized_disclosures`、`attendance_v2_mcp_review` |
 | E 自動処理 | 承認・再計算と最新値の再読。連続変更、旧担当者からの除外、休止復帰、配送欠落、重複防止と自動確定の禁止 | [頻度、実ジョブと回復](attendance-normal-recalculation-455.md)、`period-recalculation-455.spec.ts`、`attendance_recalc_sources`、`attendance_recalc_transfers` |
 | F 更新と統合 | 原本・承認・給与明細と発行履歴の保持。旧クライアントの専用書込み停止、空DBと既存DBの両経路。PCと390pxの別セッションで職員が未公開分を取得できず、再公開後に旧版と差額を取得 | `normal-product.spec.ts`、`normal_attendance_cutover`、`scripts/db/attendance-transition-fixture.mjs`、CIのDB更新試験 |
@@ -51,3 +51,18 @@ PCの初回保存は許容増分50msを8ms超過。規定の再測定で基準�
 台帳の120件を `src/app` の実ファイルと突合した。維持する4件は通常入口、本人、公開明細、退職者。統合移設86件は集計・連携同意・設定の3件が同一URLで、残り83件は専用ページを撤去した。旧決裁・初回設定などの撤廃候補30件も専用ページを撤去。合計113件の旧URLに一律の転送先を設けない。過去のリンクは通常入口から職務と担当を再確認する。
 
 旧Web向けRPCの権限撤去と、履歴を参照する関数やテーブルの整理は分ける。前者は `20270101014449_normal_attendance_cutover.sql` で対象の署名を明示し、不明な旧実行許可があれば中断する。後者は更新後に依存関係と稼働実績を見て別リリースで行う。切替前のDBで実行する旧仕様の回帰は `supabase/transition-tests/previous/` に保管し、稼働中の実行権限を戻さない。
+
+## 配備中の互換性と復旧
+
+旧アプリと拡張後DBを組み合わせ、提供・内勤・AI承認後の本人履歴、承認待ち記録とシフトの再編集と論理削除を隔離環境で検証した。基準アプリは `a594bd2a`、DBは `20270101014449` まで。外部連携を無効にしたChromiumで3件が成功した。
+
+2027年1月1日、`8adffa91` の合成事業所をPostgreSQL 17.6の独立した隔離DBへ復元した。既存407版の時点で旧複数単価の明細を公開、発行、訂正、再公開して差額を発行し、417版まで更新した状態を使用した。クラウド保管先から本番データを復元する定期訓練はこの検証に含まない。
+
+**権限を省略した既存の論理バックアップだけで復元先を公開しない。** 所有者と実行権限を省略する既存の出力では、データ・RLS式・監査チェーンが一致しても、復元先で監査照会や関数の実行権限に差が生じた。復旧時には[バックアップ・復元手順](../compliance/backup-restore-bcp.md)に加えて次を確認する。
+
+1. 利用者接続と外部連携、定期実行を止めた隔離環境で、バックアップと同時点の認可済みのスキーマ、所有者・権限、ロール、拡張、migration履歴を特定し、版とチェックサムを照合する。欠けた権限を推測で再付与しない。
+2. データを取り出すための隔離DBに既存形式を復元する。データだけを取り出し、DDLが含まれないことを確認する。同一版の所有者・権限を含むスキーマ専用アーカイブに業務データが含まれないことも照合する。
+3. 別の空DBへ、スキーマ前半（pre-data）、データ、スキーマ後半（post-data）の順にエラー時停止・単一トランザクションで復元する。制約・トリガー、所有者・ロール・ACL、RLS、監査チェーンを照合する。正規の認証経路で明細とCSVの再読、別人拒否、停止・撤回後の拒否を確認する。不一致が残れば隔離を継続する。
+4. 合成試験では442表2,065行、関数1,444件、トリガー539件、外部キー816件、RLS 164件、ロール付与10件、監査245件が一致した。本人・権限を持つ担当の明細2版、明細イベント12件、初版と差額の発行済みCSVのバイト列が一致し、新たな発行はなかった。所有者・権限込みの比較用ダンプからの復元も同じ結果だった。
+
+通常のアプリケーション復旧で業務データを巻き戻さない。旧関数撤去後は更新済みスキーマと互換性のある版で復旧する。
