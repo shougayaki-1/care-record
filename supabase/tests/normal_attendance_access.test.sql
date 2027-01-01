@@ -111,13 +111,29 @@ savepoint late_assignment;
 select set_config('test.known_period',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),0,0,pg_temp.today()-60,null,
   null,false,false,false,false)::text,true);
 update public.staffs set user_id=pg_temp.who(4) where id=pg_temp.staff(4);
+savepoint before_retirement;
 select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),current_setting('test.known_period')::bigint,
   (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(4)),
   pg_temp.today()-60,pg_temp.today(),null,false,false,false,false);
-select is(private.attendance_payee(pg_temp.org(),pg_temp.staff(4),pg_temp.today()-60,pg_temp.today()),pg_temp.who(4),
-  'first verified binding after HR registration is preserved at retirement');
+select is((select recipient_id from private.attendance_employments(pg_temp.org(),pg_temp.staff(4))),null::uuid,
+  'the exclusive end must follow the first link, even for a previously open spell');
+select is(private.attendance_payee(pg_temp.org(),pg_temp.staff(4),pg_temp.today()-60,pg_temp.today()),null::uuid,
+  'a first link on the day after retirement cannot receive historical pay');
 select pg_temp.actor(4);
-select ok(private.attendance_former(pg_temp.org(),pg_temp.staff(4),pg_temp.who(4)),'first binding keeps ordinary former access');
+select is(private.attendance_former(pg_temp.org(),pg_temp.staff(4),pg_temp.who(4)),false,'no former access by late assignment');
+rollback to before_retirement;
+select set_config('test.known_period',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),current_setting('test.known_period')::bigint,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(4)),
+  pg_temp.today()-60,pg_temp.today()+1,null,false,false,false,false)::text,true);
+select is((select recipient_id from private.attendance_employments(pg_temp.org(),pg_temp.staff(4))),pg_temp.who(4),
+  'first verified link on the last day of work is preserved');
+select is(private.attendance_payee(pg_temp.org(),pg_temp.staff(4),pg_temp.today(),pg_temp.today()+1),pg_temp.who(4),
+  'the last day of employment is inclusive');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),current_setting('test.known_period')::bigint,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(4)),
+  pg_temp.today()-60,pg_temp.today(),null,false,false,false,false);
+select is((select recipient_id from private.attendance_employments(pg_temp.org(),pg_temp.staff(4))),null::uuid,
+  'retroactive shortening cannot retain an ineligible first link');
 rollback to late_assignment;
 update public.staffs set user_id=pg_temp.who(4) where id=pg_temp.staff(4);
 select pg_temp.actor(4);

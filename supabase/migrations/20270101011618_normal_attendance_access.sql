@@ -219,6 +219,12 @@ begin
     order by version desc limit 1;
   if e.version is null and exists(select from private.attendance_staff_settings
     where (organization_id,staff_id)=(p_org,p_staff)) then return null; end if;
+  -- A retroactive retirement may also shorten a previously open spell.
+  -- A later link never establishes a recipient for that closed spell.
+  if e.ends_before is not null and exists(select from private.attendance_account_bindings b
+    where (b.organization_id,b.staff_id,b.version)=(p_org,p_staff,e.binding_revision)
+      and (b.recorded_at at time zone 'Asia/Tokyo')::date>=e.ends_before)
+    then return null; end if;
   if s.user_id is null then
     -- A removal alone never opens a former employee's window.
     if e.ends_before<=today and link.user_id is null and link.previous_id=e.recipient_id
@@ -626,7 +632,8 @@ begin
       select from private.attendance_account_bindings b
       where (b.organization_id,b.staff_id,b.version,b.user_id)=(p_org,p_staff,binding,s.user_id)
         and b.initial_assignment and daterange(prior.starts_on,prior.ends_before,'[)')
-          @> (b.recorded_at at time zone 'Asia/Tokyo')::date));
+          @> (b.recorded_at at time zone 'Asia/Tokyo')::date
+        and daterange(p_starts_on,p_ends_before,'[)') @> (b.recorded_at at time zone 'Asia/Tokyo')::date));
   if keep_recipient and prior.ends_before<=today and (p_ends_before is null or p_ends_before>today)
     and prior.recipient_id is not null and s.user_id is not null then
     raise exception 'invalid_employment' using errcode='22023';
@@ -648,6 +655,12 @@ begin
     -- Payee checks still require an authorized binding before the unlink.
     recipient:=prior.recipient_id;
     saved_binding:=prior.binding_revision;
+  end if;
+  if recipient is not null and p_ends_before is not null and exists(
+    select from private.attendance_account_bindings b
+    where (b.organization_id,b.staff_id,b.version)=(p_org,p_staff,saved_binding)
+      and (b.recorded_at at time zone 'Asia/Tokyo')::date>=p_ends_before) then
+    recipient:=null;
   end if;
   if prior.version is not null and (prior.employment_id,prior.starts_on,prior.ends_before,prior.group_id,
     prior.excluded,prior.payroll_excluded,prior.binding_revision,prior.recipient_id)
