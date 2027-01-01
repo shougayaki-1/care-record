@@ -494,35 +494,61 @@ create trigger attendance_claim_changed after insert on private.attendance_work_
 -- not a worked interval and must never create work for unrelated staff.
 create function private.recalc_schedule_change()
 returns trigger language plpgsql volatile security definer set search_path='' as $$
-declare entry jsonb; sid uuid; item record;
+declare entry jsonb; sid uuid; item record; starts timestamptz; ends timestamptz;
 begin
   for entry in select distinct v from (values(to_jsonb(old)),(to_jsonb(new))) x(v) where v is not null loop
+    starts:=(entry->>'start_at')::timestamptz;
+    ends:=(entry->>'end_at')::timestamptz;
     if tg_table_name='shift_segment_staffs' then
-      select shift_id into sid from public.shift_segments where id=(entry->>'segment_id')::uuid;
-    elsif tg_table_name='shifts' then sid:=(entry->>'id')::uuid;
-    else sid:=(entry->>'shift_id')::uuid; end if;
+      select g.shift_id,g.start_at,g.end_at into sid,starts,ends from public.shift_segments g
+        where g.id=(entry->>'segment_id')::uuid;
+      if not found then continue; end if; -- old scope captured before the cascade
+    elsif tg_table_name='shifts' then
+      sid:=(entry->>'id')::uuid;
+    else
+      sid:=(entry->>'shift_id')::uuid;
+      if tg_table_name='shift_staffs' and exists(select from public.shift_segments where shift_id=sid)
+        then continue; end if;
+    end if;
     for item in
       with affected as (
         select (entry->>'staff_id')::uuid as id where entry->>'staff_id' is not null
-        union select staff_id from public.shift_staffs where shift_id=sid and entry->>'staff_id' is null
-        union select a.staff_id from public.shift_segments g join public.shift_segment_staffs a on a.segment_id=g.id
-          where g.shift_id=sid and entry->>'staff_id' is null
+        union
+        -- A first segment supersedes the entire unsegmented shift.
+        select staff_id from public.shift_staffs where shift_id=sid and entry->>'staff_id' is null
+          and not exists(select from public.shift_segments where shift_id=sid)
+        union
+        select a.staff_id from public.shift_segment_staffs a
+          where tg_table_name='shift_segments' and a.segment_id=(entry->>'id')::uuid
+        union
+        select a.staff_id from public.shift_segments g join public.shift_segment_staffs a on a.segment_id=g.id
+          where tg_table_name='shifts' and g.shift_id=sid
       )
       select distinct a.id staff,coalesce((entry->>'organization_id')::uuid,s.organization_id) org,
-        coalesce((entry->>'start_at')::timestamptz,s.start_at) starts,
-        coalesce((entry->>'end_at')::timestamptz,s.end_at) ends
-      from public.shifts s cross join affected a where s.id=sid order by 1
+        s.start_at,s.end_at from public.shifts s cross join affected a where s.id=sid order by 1
     loop
-      perform private.recalc_interval(item.org,item.staff,item.starts,item.ends,null,'schedule');
+      if tg_table_name='shift_segments' and tg_op='INSERT' then
+        perform private.recalc_interval(item.org,item.staff,item.start_at,item.end_at,null,'schedule');
+      else
+        perform private.recalc_interval(item.org,item.staff,coalesce(starts,item.start_at),coalesce(ends,item.end_at),
+          null,'schedule');
+      end if;
     end loop;
   end loop;
-  return null;
+  if tg_op='DELETE' then return old; end if;
+  return new;
 end $$;
 create trigger attendance_schedule_changed after update of organization_id,start_at,end_at,status,deleted_at
   on public.shifts for each row execute function private.recalc_schedule_change();
+-- refresh_shift_staffs_from_trigger rebuilds a redundant whole-shift mirror.
+-- Its nested writes must not enlarge a segment to the entire overnight shift.
 create trigger attendance_shift_staff_changed after insert or update or delete
-  on public.shift_staffs for each row execute function private.recalc_schedule_change();
-create trigger attendance_segment_changed after insert or update or delete
+  on public.shift_staffs for each row when (pg_trigger_depth()=0) execute function private.recalc_schedule_change();
+-- Observe the prior unsegmented shift on first insert, and every old
+-- segment's assignments while they are still visible before ON DELETE CASCADE.
+create trigger attendance_segment_changing before insert or delete
+  on public.shift_segments for each row execute function private.recalc_schedule_change();
+create trigger attendance_segment_changed after update of shift_id,start_at,end_at
   on public.shift_segments for each row execute function private.recalc_schedule_change();
 create trigger attendance_segment_staff_changed after insert or update or delete
   on public.shift_segment_staffs for each row execute function private.recalc_schedule_change();
