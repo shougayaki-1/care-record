@@ -3,7 +3,7 @@
 import { useId, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AppButton, MonthField, SectionCard } from '@/components/ui';
-import { Alert, Box, Stack, Tab, Tabs, Typography } from '@/components/ui/mui';
+import { Box, Stack, Tab, Tabs, Typography } from '@/components/ui/mui';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { AttendanceSettingsPanel } from '@/features/attendance/AttendanceSettingsPanel';
 import type { AttendanceAccess } from '@/features/attendance/settings';
@@ -82,7 +82,7 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
     <Tabs value={active} aria-label="職員詳細" variant="scrollable" allowScrollButtonsMobile
       onChange={(_, id: string) => changeTab(id)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
       {tabs.map(tab => <Tab key={tab.id} id={prefix + tab.id} aria-controls={prefix + 'panel-' + tab.id}
-        value={tab.id} label={tab.label} sx={{ px: 1, minWidth: 0 }} />)}
+        value={tab.id} label={tab.label} sx={{ px: 1, minWidth: 0, maxWidth: '100%', whiteSpace: 'normal' }} />)}
     </Tabs>
     {tabs.map(tab => <Box key={tab.id} hidden={active !== tab.id} role="tabpanel" id={prefix + 'panel-' + tab.id}
       aria-labelledby={prefix + tab.id} sx={{ minWidth: 0 }}>
@@ -118,6 +118,7 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
         {tab.id === 'employment' && owner && <Stack spacing={2}>
           <AttendanceSettingsPanel organizationId={org.id} section="staff" initialStaff={staff.id} embedded />
           <Typography component="h3" variant="subtitle1">休職・退職時の確認</Typography>
+          <Typography variant="body2">シフトの調整や休暇の申請、事業所のアカウント権限を個別に確認してください。</Typography>
           {links}
         </Stack>}
         {tab.id === 'work' && <Stack spacing={2}>

@@ -5,7 +5,7 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  Box, Stack, Chip, CircularProgress, Alert, Typography,
+  Box, Stack, CircularProgress, Alert, Typography,
   Table, TableBody, TableCell, TableHead, TableRow,
 } from '@/components/ui/mui';
 import { AppButton, AppDialog, AppTextField, NumberField, SelectField, SwitchField } from '@/components/ui';
@@ -321,16 +321,14 @@ export default function LaborPremiumSettings({
                   <TableCell sx={{ minWidth: 140 }}>{row.name}</TableCell>
                   <TableCell align="right">{formatRatePercent(row.rate)}%</TableCell>
                   <TableCell>
-                    <Chip size="small" label={calcMethodLabel(row.calc_method)} />
+                    {calcMethodLabel(row.calc_method)}
                   </TableCell>
                   <TableCell>
-                    {overtimeRuleLabel(row) ? (
-                      <Chip size="small" label={overtimeRuleLabel(row)} variant="outlined" />
-                    ) : null}
+                    {overtimeRuleLabel(row)}
                   </TableCell>
                   <TableCell>
                     <SwitchField
-                      checked={row.is_enabled}
+                      slotProps={{ input: { 'aria-label': row.name + 'を有効にする' } }} checked={row.is_enabled}
                       onChange={() => handleToggleEnabled(row)}
                       size="small"
                     />
@@ -353,25 +351,19 @@ export default function LaborPremiumSettings({
             <Box
               key={row.id}
               sx={{
-                p: 1.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 2,
-                bgcolor: 'background.paper',
+                py: 1.5, borderBottom: 1, borderColor: 'divider',
               }}
             >
               <Stack spacing={1.25}>
                 <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
                   <Box sx={{ minWidth: 0 }}>
-                    <Box sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{row.name}</Box>
-                    <Stack direction="row" spacing={1} alignItems="center" mt={0.75}>
-                      <Chip size="small" label={`${formatRatePercent(row.rate)}%`} color="primary" variant="outlined" />
-                      <Chip size="small" label={calcMethodLabel(row.calc_method)} />
-                      {overtimeRuleLabel(row) && <Chip size="small" label={overtimeRuleLabel(row)} variant="outlined" />}
-                    </Stack>
+                    <Typography sx={{ overflowWrap: 'anywhere' }}>{row.name}</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {formatRatePercent(row.rate)}%　{calcMethodLabel(row.calc_method)}　{overtimeRuleLabel(row)}
+                    </Typography>
                   </Box>
                   <SwitchField
-                    checked={row.is_enabled}
+                    slotProps={{ input: { 'aria-label': row.name + 'を有効にする' } }} checked={row.is_enabled}
                     onChange={() => handleToggleEnabled(row)}
                     size="small"
                   />

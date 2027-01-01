@@ -174,7 +174,10 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
           select(result.staffId);
         }
     } catch (e) {
-      if (!session.aborted) showToast(getActionErrorMessage(e, '保存結果を確認できません。名簿を再読してください。'), 'error');
+      if (!session.aborted) {
+        showToast(getActionErrorMessage(e, '保存結果を確認できません。再送せず最新の名簿を確認してください。'), 'error');
+        await fetchData();
+      }
     } finally {
       busy.current = false;
       if (!session.aborted) setSaving(false);
@@ -317,9 +320,10 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   return (
     <PageLayout>
       <InnerPageHeader title="職員・アカウント管理" titleComponent="h1" />
-      <PageBody maxWidth={false} data-directory-scroll>
+      <PageBody maxWidth={false} data-directory-scroll sx={{ container: 'staff / inline-size' }}>
         <Stack spacing={2}>
-          <Stack direction="row" gap={1} useFlexGap flexWrap="wrap" alignItems="center">
+          <Stack direction="row" gap={1} useFlexGap flexWrap="wrap" alignItems="center"
+            sx={{ '@container staff (max-width: 46rem)': { display: person ? 'none' : 'flex' } }}>
             <AppButton startIcon={<AddIcon />} disabled={isFetching || !!loadError || saving} onClick={handleOpenAdd}>スタッフを追加</AppButton>
             <AppButton variant="text" intent="secondary" aria-expanded={ordering} onClick={() => setOrdering(!ordering)}>名簿の管理</AppButton>
             {ordering && <AppButton variant="outlined" intent="secondary" onClick={() => setOpenPositionDialog(true)}>役職プリセット</AppButton>}

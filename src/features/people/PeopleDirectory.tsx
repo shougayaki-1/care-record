@@ -18,10 +18,13 @@ type View = typeof views[number]['id'];
 export function useDirectorySelection(view: View) {
   const params = useSearchParams();
   const { href, param } = views.find(v => v.id === view)!;
-  const [selected, setSelected] = useState(() => {
-    if (['action', 'stepup', 'reauthOrg'].some(key => params?.has(key))) return '';
-    return params?.get(param) ?? '';
-  });
+  const requested = ['action', 'stepup', 'reauthOrg'].some(key => params?.has(key)) ? '' : params?.get(param) ?? '';
+  const [selected, setSelected] = useState(requested);
+  const [previousRequest, setPreviousRequest] = useState(requested);
+  if (previousRequest !== requested) {
+    setPreviousRequest(requested);
+    setSelected(requested);
+  }
   useEffect(() => {
     const restore = () => {
       if (window.location.pathname === href) setSelected(new URLSearchParams(window.location.search).get(param) ?? '');
@@ -48,14 +51,13 @@ export function PeopleDirectory({ list, selected, title, onClose, children }: {
   const previous = useRef('');
   const scrollTop = useRef<number | null>(null);
   const directory = useRef<HTMLDivElement>(null);
-  const detail = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const page = directory.current?.closest<HTMLElement>('[data-directory-scroll]');
     if (selected) {
       if (page) page.scrollTop = 0;
       detail.current?.focus({ preventScroll: true });
-    }
-    else if (previous.current) {
+    } else if (previous.current) {
       const rows = directory.current?.querySelectorAll<HTMLButtonElement>('[data-person-row]');
       const target = Array.from(rows ?? []).find(row => row.dataset.personRow === previous.current);
       if (page && scrollTop.current !== null) page.scrollTop = scrollTop.current;
@@ -85,12 +87,12 @@ export function PeopleDirectory({ list, selected, title, onClose, children }: {
           '&[aria-pressed=true]': { bgcolor: 'background.tint', color: 'primary.main', borderColor: 'primary.main' },
         },
       }}>{list}</Box>
-      {selected && <Box component="section" ref={detail} tabIndex={-1} aria-label={title} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+      {selected && <Box component="section" aria-label={title} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
         onKeyDown={event => {
           if (event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) onClose();
         }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap gap={1} mb={1}>
-          <Typography variant="h6" component="h2">{title}</Typography>
+          <Typography variant="h6" component="h2" ref={detail} tabIndex={-1}>{title}</Typography>
           <AppButton intent="secondary" variant="text" onClick={onClose}>一覧へ戻る</AppButton>
         </Stack>
         {children}

@@ -15,8 +15,8 @@ vi.mock('@/context/WorkspaceContext', () => ({
 vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.read, savePayrollTerms: state.save }));
 const person = '60000000-0000-4000-8000-000000000001';
 const contract = '60000000-0000-4000-8000-000000000002';
-const rate = (id: string, contractId: string, baseYen: string) => ({
-  id, contractId, from: '2027-01-01', until: null, effectiveUntil: null, active: true, at: '2027-01-01T09:00:00Z',
+const rate = (id: string, contractId: string, baseYen: string, effectiveUntil: string | null = null) => ({
+  id, contractId, from: '2027-01-01', until: null, effectiveUntil, active: true, at: '2027-01-01T09:00:00Z',
   policy: {
     source: 'internal', unit: 'hour', closingDay: 0, shortMonth: 'hold', partial: 'hold', leave: 'hold',
     rounding: 'none', items: [], premiumBps: [null, null, null, null], baseYen,
@@ -81,4 +81,39 @@ it.each([true, false])('edits and reads back the same rate and previous version 
   await screen.findByText('給与条件を保存しました。');
   expect(state.read).toHaveBeenCalledTimes(2);
   expect(screen.getByDisplayValue('1700')).toBeTruthy();
+});
+
+it('matches the exact payroll period instead of a later rate on the same contract', async () => {
+  const future = { ...rate('future', contract, '1800'), from: '2027-02-01' };
+  const period = [person, contract, '2027-01-01', '2027-02-01'].join('/');
+  state.params = new URLSearchParams({ payrollRow: period, payrollMonth: '2027-01', payrollStaff: 'all', payrollPage: '4' });
+  state.read.mockResolvedValue(snapshot([future, rate('selected', contract, '1600', '2027-02-01')]));
+  render(page({ staff: person, month: '2027-01', contract }));
+  expect(await screen.findByDisplayValue('1600')).toBeTruthy();
+  expect(screen.queryByDisplayValue('1800')).toBeNull();
+  const back = new URL(screen.getByRole('link', { name: '給与一覧へ' }).getAttribute('href')!, 'https://example.invalid');
+  expect(back.searchParams.get('payrollRow')).toBe(period);
+  expect(back.searchParams.get('payrollPage')).toBe('4');
+});
+
+it.each(['invalid', '60000000-0000-4000-8000-000000000009'])('rejects a malformed or conflicting payroll target (%s)', async rowPerson => {
+  state.params = new URLSearchParams({ payrollRow: [rowPerson, contract, '2027-01-01', '2027-02-01'].join('/'), payrollMonth: '2027-01' });
+  render(page({ staff: person, month: '2027-01', contract }));
+  expect(await screen.findByText(/指定した契約と適用期間/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '給与条件を保存' })).toBeNull();
+});
+
+it('holds a lost response for a canonical read without retrying or opening another version', async () => {
+  state.read.mockResolvedValueOnce(snapshot([second])).mockResolvedValue(snapshot([rate('replacement', contract, '1700')]));
+  state.save.mockRejectedValue(new Error('synthetic private diagnostic'));
+  render(page({ staff: person, embedded: true }));
+  fireEvent.change(await screen.findByDisplayValue('1600'), { target: { value: '1700' } });
+  fireEvent.change(screen.getByLabelText(/変更理由/), { target: { value: '合成改定' } });
+  fireEvent.click(screen.getByRole('button', { name: '給与条件を保存' }));
+  expect(await screen.findByText(/操作の結果を確認できません/)).toBeTruthy();
+  expect(await screen.findByText(/指定した契約と適用期間/)).toBeTruthy();
+  expect(state.read).toHaveBeenCalledTimes(2);
+  expect(state.save).toHaveBeenCalledOnce();
+  expect(screen.queryByDisplayValue('1700')).toBeNull();
+  expect(screen.queryByText(/synthetic private diagnostic/)).toBeNull();
 });

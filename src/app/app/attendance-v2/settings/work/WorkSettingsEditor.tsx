@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState, useEffect, type ReactNode } from 'react';
 import {
   AppButton, AppTextField, DateTimeField, FormPageSkeleton, NumberField,
   SectionCard, SelectField,
@@ -168,10 +168,15 @@ function LeaveSettings({settings,save,busy,staffId}:{settings:WorkSettings;save:
   </SectionCard>;
 }
 
-export function WorkSettingsEditor({org, staffId}:{org:string; staffId?:string}) {
+export function WorkSettingsEditor({org, staffId, onStaffLoaded}:{
+  org:string; staffId?:string; onStaffLoaded?:(staff:{id:string; name:string}[] | null) => void;
+}) {
   const operations = useWorkOperations(org);
   const load = useCallback(() => readActionResult(readWorkSettings(org)), [org]);
   const {data, loading, error, refresh} = useRecordQuery({organizationId:org,queryKey:'work-settings',load,empty:null,onError:noOp});
+  useEffect(() => {
+    onStaffLoaded?.(error || !data ? null : data.staff.map(({id, name}) => ({id, name})));
+  }, [data, error, onStaffLoaded]);
   if (error) return <Alert severity="error" action={needsActionRecovery(error) ? <RecoveryLogoutButton/> :
     <AppButton variant="text" onClick={() => void refresh()}>再試行</AppButton>}>{getActionErrorMessage(error)}</Alert>;
   if (!data) return <FormPageSkeleton/>;

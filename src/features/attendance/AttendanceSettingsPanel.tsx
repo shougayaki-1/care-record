@@ -121,6 +121,8 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
       {member ? '本人のアカウント　' + distinctLabel(member, data.members) :
         '本人のアカウントが未連携です。管理者は勤務の確認や給与計算を行えます。'}
     </Typography>
+    {member && <Typography variant="body2">事業所のアカウント　{member.available ? '利用可能' : '利用不可'}</Typography>}
+    <Typography variant="body2">シフト・提供記録の担当候補　{staff.archived ? 'アーカイブ' : '名簿に表示'}</Typography>
     {retainRecipient && <Alert severity="info">
       この期間の給与の受取人は変更されません。再雇用の場合は在籍期間を追加してください。
     </Alert>}
@@ -165,7 +167,7 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
   </Stack>;
 }
 
-function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean }) {
+function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean; returnToWork?: string }) {
   const { data, saving, save, initialStaff, embedded } = props;
   const [selected, setSelected] = useState(initialStaff ?? '');
   const [name, setName] = useState('');
@@ -187,6 +189,8 @@ function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean 
             value: row.employmentId ?? '',
             label: (row.startsOn ?? '開始日未設定') + ' 〜 ' + (offsetDate(row.endsBefore, -1) || '退職日未設定'),
           }))} />}
+        {staff && staff.id === initialStaff && props.returnToWork &&
+          <AppButton variant="text" href={props.returnToWork} disabled={saving}>勤務実績に戻る</AppButton>}
         {staff && <StaffEditor key={[staff.id, staff.employmentId, staff.version, staff.bindingVersion, staff.periods.length].join('/')} staff={staff} {...props} />}
       </Stack>
     </SectionCard>
@@ -203,8 +207,9 @@ function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean 
   </Stack>;
 }
 
-export function AttendanceSettingsPanel({ organizationId, section, initialStaff, initialMember, embedded, onOfficeChanged }: {
+export function AttendanceSettingsPanel({ organizationId, section, initialStaff, initialMember, embedded, onOfficeChanged, returnToWork }: {
   organizationId: string; section: Section; initialStaff?: string; initialMember?: string; embedded?: boolean;
+  returnToWork?: string;
   onOfficeChanged?: (enabled: boolean, manualApproval: boolean) => void;
 }) {
   const { data, setData, error, loading, refetch } = useFetchData<AttendanceSettings | null>(
@@ -245,13 +250,13 @@ export function AttendanceSettingsPanel({ organizationId, section, initialStaff,
   return <Stack spacing={2}>
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
     {section === 'member' ? <MemberPanel key={initialMember} initialMember={initialMember} embedded={embedded} {...props} />
-      : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} embedded={embedded} {...props} />
+      : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} returnToWork={returnToWork} embedded={embedded} {...props} />
       : <OfficeEditor key={data.office.version} {...props} />}
   </Stack>;
 }
 
-export function AttendanceDirectory({ section, initialStaff, initialMember }: {
-  section: 'staff' | 'member'; initialStaff?: string; initialMember?: string;
+export function AttendanceDirectory({ section, initialStaff, initialMember, returnToWork }: {
+  section: 'staff' | 'member'; initialStaff?: string; initialMember?: string; returnToWork?: string;
 }) {
   const { currentOrg, loading } = useWorkspace();
   const isStaff = section === 'staff';
@@ -259,12 +264,13 @@ export function AttendanceDirectory({ section, initialStaff, initialMember }: {
     <PageBody maxWidth="md">
       <PageHeader title={isStaff ? '所属・在籍期間と勤怠の対象' : '勤怠・給与の権限'}
         description={currentOrg?.name}
-        actions={<AppButton variant="outlined" href={isStaff ? '/app/staff' : '/app/accounts'}>
+        actions={<AppButton variant="outlined" href={isStaff ? '/app/staff'
+          : initialMember ? '/app/accounts?member=' + encodeURIComponent(initialMember) : '/app/accounts'}>
           {isStaff ? 'スタッフ名簿へ' : 'アカウント管理へ'}
         </AppButton>} />
       {loading ? <LinearProgress /> : currentOrg?.role === 'owner'
         ? <AttendanceSettingsPanel key={currentOrg.id} organizationId={currentOrg.id} section={section}
-          initialStaff={initialStaff} initialMember={initialMember} />
+          initialStaff={initialStaff} initialMember={initialMember} returnToWork={returnToWork} />
         : <Alert severity="warning">この設定を変更できるのは事業所のオーナーです。</Alert>}
       <AppButton sx={{ mt: 2 }} variant="text" href="/app/attendance-v2/settings">勤怠・給与設定へ</AppButton>
     </PageBody>

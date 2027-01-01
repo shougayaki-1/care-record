@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AppButton, EmptyState, PageBody, PageHeader, PageLayout, SectionCard, SelectField } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { getPayrollTerms, savePayrollTerms } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
@@ -22,14 +22,14 @@ type Initial = { month?: string; staff?: string; contract?: string; embedded?: b
 export function PayrollSettingsPage(props: Initial) {
   const workspace = usePayrollWorkspace();
   if (!workspace) return null;
-  return <Settings key={workspace.key + JSON.stringify(props)} org={workspace.org} {...props} />;
+  return <Settings key={workspace.key + JSON.stringify(props.embedded ? [props.staff, props.contract] : props)} org={workspace.org} {...props} />;
 }
 
 function Settings({ org, staff, month, contract, embedded }: Initial & { org: string }) {
   const params = useSearchParams();
   const [selected, setSelected] = useState<string>();
   const [choice, setChoice] = useState<string>();
-  const [initialTerm, setInitialTerm] = useState<string>();
+  const [initialTerm, setInitialTerm] = useState<{ staffId: string; id: string }>();
   const [notice, setNotice] = useState<Notice>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -44,21 +44,27 @@ function Settings({ org, staff, month, contract, embedded }: Initial & { org: st
     : contract === undefined && people.length === 1 ? people[0] : undefined;
   const active = person?.terms.filter(t => t.active) ?? [];
   const origin = !embedded && params.has('payrollMonth') ? payrollLocation(params) : undefined;
-  const row = origin && 'row' in origin && typeof origin.row === 'string' ? origin.row.split('/') : undefined;
+  const row = origin?.row?.split('/');
   const [rowStaff, rowContract, start, end] = row ?? [];
   const fromLink = selected === undefined && choice === undefined;
-  const inconsistent = fromLink && row && (rowStaff !== staffId || rowContract !== (contract ?? '') || origin?.month !== month);
+  const inconsistent = fromLink && !embedded && params.has('payrollRow') &&
+    (!row || rowStaff !== staffId || rowContract !== (contract ?? '') || origin?.month !== month);
   // A contract can have several rates. The register's end is exclusive,
   // and its filter can differ from the selected staff and period.
   const matched = fromLink && contract !== undefined ? active.find(t => t.contractId === contract && (!start
     || (t.from < end && (!t.effectiveUntil || t.effectiveUntil > start)))) : undefined;
-  // Do not silently switch versions on a focus refresh, even within the
-  // same contract. Selecting another term or saving is an explicit choice.
-  if (matched && !initialTerm && !inconsistent) setInitialTerm(matched.id);
-  const chosen = choice !== undefined ? active.find(t => t.id === choice)
-    : fromLink && contract !== undefined ? matched?.id === initialTerm ? matched : undefined
-    : fromLink && rowContract === '' ? undefined : active[0];
-  const unavailable = inconsistent || (!chosen && ((fromLink && contract !== undefined) || (choice !== undefined && choice !== 'new')));
+  // Resolve the initial version once per person, including the ordinary list
+  // default. A focus refresh must not silently replace an unsaved contract.
+  const explicit = fromLink && contract !== undefined;
+  const suggested = explicit ? matched : fromLink && rowContract === '' ? undefined : active[0];
+  const pinned = person && initialTerm?.staffId === person.staffId ? initialTerm.id : undefined;
+  if (person && suggested && !pinned && !choice && !inconsistent) {
+    setInitialTerm({ staffId: person.staffId, id: suggested.id });
+  }
+  const version = choice ?? pinned;
+  const chosen = active.find(t => t.id === version);
+  const unavailable = inconsistent || (explicit && (!matched || matched.id !== pinned)) ||
+    (version !== undefined && version !== 'new' && !chosen);
   const disabled = saving || query.loading || !query.data?.enabled;
   const selectedMonth = month && validMonth(month) ? month : currentMonth();
   const known = !chosen && !person?.terms.length ? approvedForMonth(person?.known, selectedMonth) : undefined;
@@ -96,7 +102,7 @@ function Settings({ org, staff, month, contract, embedded }: Initial & { org: st
           {!embedded && <SelectField label="職員" value={person?.staffId ?? ''} disabled={saving}
             options={people.map(p => ({ value: p.staffId, label: personLabel(p, people)
               + (p.groupName ? ' ・ ' + p.groupName : '') + (p.archived ? '（名簿アーカイブ）' : '') }))}
-            onChange={v => { setSelected(v); setChoice(undefined); setNotice(undefined); }} />}
+            onChange={v => { setSelected(v); setInitialTerm(undefined); setChoice(undefined); setNotice(undefined); }} />}
           {!person && (staffId !== undefined || contract !== undefined) && <Alert severity="warning">
             指定した職員の給与条件を確認できません。対象と担当範囲を確認してください。
           </Alert>}
@@ -129,7 +135,9 @@ function Settings({ org, staff, month, contract, embedded }: Initial & { org: st
         {!unavailable && person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">設定の変更履歴</Typography>
           {person.terms.map(t => <details key={t.id}>
-            <summary>{timeLabel(t.at)}　{t.from} 適用開始　{t.active ? '' : '訂正前'}</summary>
+            <Box component="summary" sx={{ minHeight: 44, cursor: 'pointer', py: 1 }}>
+              {timeLabel(t.at)}　{t.from} 適用開始　{t.active ? '' : '訂正前'}
+            </Box>
             <Typography variant="body2">{t.policy.closingDay || '月末'}{t.policy.closingDay ? '日' : ''}締め
               {t.policy.unit === 'split' ? '　訪問・内勤・補完別' : '　基本給 ' + t.policy.baseYen + '円'}
               {t.reason && '　' + t.reason}</Typography>
