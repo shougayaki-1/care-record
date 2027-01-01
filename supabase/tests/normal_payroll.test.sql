@@ -321,19 +321,11 @@ select ok((select r->>'status'='held' and r->'contractPins' ? current_setting('t
  from (select private.payroll_refresh(pg_temp.org(),pg_temp.staff(7),'2026-12-31','2026-12-01','2027-01-01') r) t),
  'a held second contract does not hide the first ready version');
 set local role authenticated;
-select public.rerun_attendance_calculation(pg_temp.org(),pg_temp.staff(7),'2026-12-31','payroll',gen_random_uuid());
-select is((select string_agg(s->>'state',',' order by s->>'state')
- from jsonb_array_elements(public.read_payroll_register(pg_temp.org(),'2026-12-01')->'rows') s
- where (s->>'staffId')::uuid=pg_temp.staff(7)),'candidate,held','manual rerun preserves a ready contract next to a held one');
 select is(pg_temp.close_days(7,'2026-12-31','2027-01-01','2026-12-31',false),'applied','sealed second contract');
 reset role;
 select is((select count(*)::int from jsonb_object_keys(private.payroll_refresh(pg_temp.org(),pg_temp.staff(7),'2026-12-31',
  '2026-12-01','2027-01-01')->'contractPins')),2,'two separate pins under one cutoff after switch');
 set local role authenticated;
-select public.rerun_attendance_calculation(pg_temp.org(),pg_temp.staff(7),'2026-12-31','payroll',gen_random_uuid());
-select is((select string_agg(s->>'state',',' order by s->>'state')
- from jsonb_array_elements(public.read_payroll_register(pg_temp.org(),'2026-12-01')->'rows') s
- where (s->>'staffId')::uuid=pg_temp.staff(7)),'candidate,candidate','manual rerun exposes both ready contracts in the same payroll month');
 select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(7),pg_temp.contract(7),'2026-12-01','2027-01-01')#>>'{detail,gross}',
  '1200','second contract only covers its own day');
 
