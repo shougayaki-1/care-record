@@ -548,7 +548,17 @@ select is(pg_temp.add_time('2026-07-02',3600,21600)->>'reason','continuation_cho
 select set_config('work.tail',pg_temp.event('2026-07-02',jsonb_build_object('verb','submit','kind','work','start',3600,
   'end',21600,'reason','Extended night work','continuityPin',current_setting('work.anchor')))->>'id',true);
 select is(pg_temp.day('2026-07-02')#>>'{history,0,continued}','true','the manager sees the explicit continuation');
-select is(pg_temp.seal('2026-07-02','2026-07-03')->>'status','applied','seal the actual next-day portion alone');
+select is(pg_temp.event('2026-07-02','{"verb":"submit","kind":"break","start":3600,"end":21600,
+  "reason":"The entire supplement was a rest"}')->>'state','confirmed','a rest can cover the full supplement');
+select is(pg_temp.seal('2026-07-02','2026-07-03')->>'status','applied','seal the original with no paid extension');
+reset role;
+select ok(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-07-02','2026-07-03')#>'{days,0}'
+ @> '{"workedSeconds":3600,"nightSeconds":3600,"dutyStartDay":false,"dailySeconds":0}'::jsonb,
+ 'the overnight original alone is credited after a full rest');
+set local role authenticated;
+select is(pg_temp.event('2026-07-02',jsonb_build_object('verb','cancel','reason','The shift was worked',
+ 'eventId',pg_temp.day('2026-07-02')#>>'{history,0,id}'))->>'state','cancelled','the extension is restored');
+select is(pg_temp.seal('2026-07-02','2026-07-03',21,'Restore work')->>'status','applied','seal the actual next-day portion alone');
 reset role;
 select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-07-02','2026-07-03')->>'workedSeconds',
   '21600','next payroll period receives only six hours');
@@ -611,6 +621,13 @@ select is(pg_temp.event('2026-07-04',jsonb_build_object('verb','approve','eventI
 reset role;
 select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-07-04','2026-07-05')->>'dailySeconds',
   '7200','original ending at midnight and manual continuation carry daily overtime');
+set local role authenticated;
+select is(pg_temp.add_time('2026-07-03',32400,61200)->>'status','applied','independent daytime work before the original');
+select is(pg_temp.event('2026-07-03','{"verb":"submit","kind":"break","start":72000,"end":86400,
+  "reason":"No active work in this interval"}')->>'state','confirmed','the entire midnight original is now rest');
+select is(pg_temp.day('2026-07-03')->>'workedSeconds','28800','only the unrelated daytime duty remains before the original');
+select is(pg_temp.day('2026-07-04')->>'reason','continuation','an empty original cannot connect daytime work to the next shift');
+reset role;
 
 -- A confirmed change at the opening of the next week must not require
 -- two artificial payroll periods. Each week contains 44 worked hours.
@@ -841,6 +858,31 @@ reset role;
 select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-21','2026-09-23')->>'dailySeconds',
  '7200','explicitly split manual night shift has 2 daily overtime hours');
 set local role authenticated;
+select is(pg_temp.event('2026-09-21','{"verb":"submit","kind":"break","start":84600,"end":86400,
+  "reason":"Rest across midnight"}')->>'state','confirmed','a break may occupy the final half hour of the first day');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-09-21','2026-09-23')->>'dailySeconds',
+ '5400','a break ending at midnight reduces the continuing duty by 30 minutes');
+set local role authenticated;
+select set_config('work.midnight_rest',pg_temp.day('2026-09-21')#>>'{history,0,id}',true);
+select is(pg_temp.event('2026-09-21','{"verb":"submit","kind":"subtract","start":82800,"end":84600,
+  "reason":"Actual duty ended earlier"}')->>'state','confirmed','a shorter shift before the last rest can be recorded');
+select is(pg_temp.day('2026-09-22')->>'reason','continuation','correcting the last active interval before a rest loses the link');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Restore the original end',
+ 'eventId',pg_temp.day('2026-09-21')#>>'{history,0,id}'))->>'state','cancelled','restore the last active interval');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Remove rest before the next case',
+ 'eventId',current_setting('work.midnight_rest')))->>'state','cancelled','removing rest restores the working interval');
+select set_config('work.daytime',pg_temp.event('2026-09-21','{"verb":"submit","kind":"work","start":32400,"end":61200,
+ "reason":"Earlier shift"}')->>'id',true);
+select is(pg_temp.event('2026-09-21','{"verb":"submit","kind":"break","start":72000,"end":86400,
+  "reason":"No active work in this interval"}')->>'state','confirmed','the entire midnight supplement is now rest');
+select is(pg_temp.day('2026-09-21')->>'workedSeconds','28800','only the unrelated daytime duty remains before the supplement');
+select is(pg_temp.day('2026-09-22')->>'reason','continuation','an empty supplement cannot connect daytime work to the next shift');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Restore the last interval',
+ 'eventId',pg_temp.day('2026-09-21')#>>'{history,0,id}'))->>'state','cancelled','restore the midnight supplement');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Remove the independent daytime work',
+ 'eventId',current_setting('work.daytime')))->>'state','cancelled','remove the independent duty');
+select is(pg_temp.day('2026-09-21')->>'workedSeconds','14400','the restored time is visible before the outside work scenario');
 select is(pg_temp.settings(jsonb_build_object('kind','limit','staffId',pg_temp.w(21),'effectiveFrom','2026-09-21',
  'until','2026-09-23','target',28800,'general',false,'cap',3600))->>'status','applied',
  'an applicable work limit can be registered independently of pay');
@@ -919,6 +961,39 @@ reset role;
 select ok(private.attendance_period_basis(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13')
   #>'{days,0}' @> '{"dutyStartDay":false,"workedSeconds":21600,"dailySeconds":7200,"nightSeconds":18000}'::jsonb,
   'the protected salary basis credits one duty, two overtime hours and five local night hours');
+-- The break is part of the same duty, even though B has no payable
+-- second at midnight. A later withdrawal of A still invalidates B.
+set local role authenticated;
+select is(pg_temp.transfer_event('{"verb":"submit","kind":"subtract","start":0,"end":1800,
+ "reason":"Later start"}')->>'state','confirmed','B can correct an erroneously reported start');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13')->>'reason',
+ 'continuation','a genuine start correction cannot silently join an earlier duty');
+set local role authenticated;
+select is(pg_temp.transfer_event(jsonb_build_object('verb','cancel','reason','It was a break',
+ 'eventId',pg_temp.transfer_day()#>>'{history,0,id}'))->>'state','cancelled','B withdraws its mistaken correction');
+select is(pg_temp.transfer_event('{"verb":"submit","kind":"break","start":0,"end":1800,
+ "reason":"Unpaid rest at transfer"}')->>'state','confirmed','B records rest beginning at midnight');
+select is(pg_temp.transfer_event('{"verb":"submit","kind":"subtract","start":1800,"end":3600,
+ "reason":"Start corrected after rest"}')->>'state','confirmed','B shortens the first non-rest part of the duty');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13')->>'reason',
+ 'continuation','a later start next to an approved midnight break needs a new declaration');
+set local role authenticated;
+select is(pg_temp.transfer_event(jsonb_build_object('verb','cancel','reason','Restore the approved start',
+ 'eventId',pg_temp.transfer_day()#>>'{history,0,id}'))->>'state','cancelled','withdraw only the shortening after the break');
+select set_config('work.day',pg_temp.transfer_day()::text,true);
+select is(current_setting('work.day')::jsonb->>'workedSeconds','19800','B shows 5.5 local hours');
+select set_config('work.transfer',public.read_attendance_work(pg_temp.w(12),'2026-09-12','2026-09-13',false,
+ pg_temp.w(22)::text)::text,true);
+select is(public.close_attendance_period(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13',
+ current_setting('work.transfer')::jsonb#>>'{staff,0,period,pin}',gen_random_uuid(),
+ current_setting('work.transfer')::jsonb#>>'{staff,0,period,history,0,id}','Actual rest')->>'status',
+ 'applied','a midnight break permits resealing the transferred duty');
+reset role;
+select ok(private.attendance_period_basis(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13')
+  #>'{days,0}' @> '{"dutyStartDay":false,"workedSeconds":19800,"dailySeconds":5400,"nightSeconds":16200}'::jsonb,
+ 'rest reduces daily overtime and night time without introducing a second duty');
 set local role authenticated;
 select pg_temp.login(2);
 select is(pg_temp.event('2026-09-11',jsonb_build_object('verb','cancel','reason','old evidence withdrawn',

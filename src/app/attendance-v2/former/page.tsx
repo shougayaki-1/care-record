@@ -18,7 +18,9 @@ export default async function Page() {
   return <PageLayout>
     <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
-      <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。閲覧期間の終了後も、開示や訂正方法の案内を依頼できます。</Typography>
+      <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。{current
+        ? '閲覧期間の終了後も、開示や訂正方法の案内を依頼できます。'
+        : '開示や訂正方法については、勤務していた事業所へお問い合わせください。'}</Typography>
       {!published.ok && <Alert severity="warning">公開明細の確認ができませんでした。時間をおいてもう一度お試しください。</Alert>}
       {!current && published.ok && statements.length === 0 && <Alert severity="info">
         現在このアカウントで確認できる明細はありません。公開時期や閲覧期限は勤務していた事業所にご確認ください。

@@ -46,6 +46,7 @@ begin
       and exists(select from private.attendance_employments(d.organization_id,d.staff_id) e
         where e.version=p.grant_version and e.recorded_at<=p.recorded_at
         and daterange(e.starts_on,e.ends_before,'[)') @> (d.snapshot->>'actualStart')::date)
+      and private.payroll_statement_delivery(d)='own'
       and private.payroll_statement_intact(d) and jsonb_typeof(d.snapshot#>'{detail,gross}')='number'
     for share of s;
   return found;
