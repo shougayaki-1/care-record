@@ -39,7 +39,7 @@ test('承認後に休憩中の提供が判明し、内勤の訂正と締め直�
     await registerStaff(page, owner.name, owner.email);
     await setupWorkRules(page, work);
     await clickMenu(page, '内勤を記録');
-    await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
+    await page.getByRole('button', { name: '新規記録', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '内勤を記録', exact: true });
     await dialog.getByLabel('件名').fill('合成試験　研修');
     await dialog.getByLabel('開始日時').fill(day + 'T09:00');

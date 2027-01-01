@@ -13,7 +13,7 @@ const reason = '合成試験　終了時刻の確認';
 const otherReason = '合成試験　本人のみに差戻し';
 
 async function record(page: Page, name: string, label: string, hour: number) {
-  await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
+  await page.getByRole('button', { name: '新規記録', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '内勤を記録' });
   await dialog.getByRole('combobox', { name: /担当スタッフ/ }).click();
   await page.getByRole('option', { name, exact: true }).click();
@@ -28,6 +28,7 @@ async function record(page: Page, name: string, label: string, hour: number) {
 const row = (page: Page, label: string) => page.locator('[id^="internal-"]').filter({ hasText: label });
 async function remand(admin: Page, label: string, message: string) {
   const item = row(admin, label);
+  await item.getByLabel(label + 'の詳細', { exact: true }).click();
   await item.getByRole('button', { name: '内勤を差し戻す' }).click();
   await item.getByLabel(/^差戻し理由/).fill(message);
   await item.getByRole('button', { name: '差戻しを確定' }).click();
@@ -82,6 +83,7 @@ test('代理入力者は自分が作成した差戻しだけを再申請し、�
     await reread(admin);
     const revised = row(admin, title);
     await expect(revised).toContainText('1.25h');
+    await revised.getByLabel(title + 'の詳細', { exact: true }).click();
     await revised.getByRole('button', { name: '内勤を承認' }).click();
     await expect(revised.getByText('承認済み', { exact: true })).toBeVisible();
     await reread(admin);

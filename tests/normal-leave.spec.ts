@@ -43,6 +43,7 @@ async function inviteColleague(admin: Page, page: Page, colleague: User) {
 }
 
 async function grant(admin: Page, employee: User) {
+  await admin.getByRole('tab', { name: '休日・休暇・上限', exact: true }).click();
   await select(admin, admin.getByRole('combobox', { name: /^付与する職員/ }), new RegExp(employee.name));
   await select(admin, admin.getByRole('combobox', { name: /^休暇の種類/ }), '年次有給休暇');
   await admin.getByLabel(/^付与開始日/).fill(day);

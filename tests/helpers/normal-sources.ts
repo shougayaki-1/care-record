@@ -1,3 +1,4 @@
+import { openFullReportOriginal } from './report-original';
 import { expect, type Page } from '@playwright/test';
 import { e2eAppOrigin } from '../../scripts/e2e/rewrites.mjs';
 import { acceptTerms, clickMenu, type generateUser, registerClient, registerStaff, signUp } from '../helpers';
@@ -13,8 +14,7 @@ export async function inviteWorker(
   const createOnly = access !== 'sources';
   if (!createOnly) await registerClient(admin, client);
   await registerStaff(admin, employee.name);
-  await clickMenu(admin, 'アカウント・権限管理');
-  await admin.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'ロール・権限', exact: true }).click();
+  await clickMenu(admin, 'ロール・権限');
   await admin.getByRole('button', { name: 'ロールを作成' }).click();
   const role = admin.getByRole('dialog', { name: '新規ロール作成' });
   await role.getByLabel('ロール名').fill('記録の提出');
@@ -31,7 +31,7 @@ export async function inviteWorker(
   }
   await role.getByRole('button', { name: '作成', exact: true }).click();
   await expect(admin.getByText('ロールを作成しました')).toBeVisible();
-  await admin.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'アカウント', exact: true }).click();
+  await clickMenu(admin, 'アカウント・権限管理');
   await admin.getByRole('button', { name: '新しい人を招待', exact: true }).click();
   const invitation = admin.getByRole('dialog', { name: '新しいアカウントの招待' });
   await invitation.getByText('記録の提出', { exact: true }).click();
@@ -71,7 +71,7 @@ export async function submitSources(page: Page) {
   await page.getByRole('button', { name: '送信する', exact: true }).click();
   await expect(page.getByText('記録を送信しました')).toBeVisible({ timeout: 20_000 });
   await clickMenu(page, '内勤を記録');
-  await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
+  await page.getByRole('button', { name: '新規記録', exact: true }).click();
   const internal = page.getByRole('dialog', { name: '内勤を記録', exact: true });
   await internal.getByLabel('件名').fill(internalTitle);
   await internal.getByLabel('開始日時').fill(day + 'T13:00');
@@ -87,7 +87,7 @@ export async function approveVisit(admin: Page, name: string) {
   await clickMenu(admin, '未承認・差戻し');
   await expect(admin.getByText('承認待ち', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(admin.getByText(name, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await admin.getByRole('button', { name: '詳細' }).first().click();
+  await openFullReportOriginal(admin, admin.getByRole('button', { name: /の原本を確認$/ }).first());
   await expect(admin.getByText('記録の確認・承認')).toBeVisible();
   await admin.getByRole('button', { name: '承認', exact: true }).click();
   await admin.getByRole('button', { name: '承認する' }).click();

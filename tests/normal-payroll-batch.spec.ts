@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { acceptTerms, clickMenu, generateUser, login, logout, registerStaff, setupNewOrg, signUp } from './helpers';
 import { configurePayroll, exercisePayrollBatch, openPayroll } from './helpers/normal-payroll';
-import { openWork, setupWorkRules, sealWork } from './helpers/normal-work';
+import { openAttendanceSettings, openWork, setupWorkRules, sealWork } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -62,11 +62,11 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
       await login(page, employee.email, employee.password);
     });
     await test.step('両名の在籍期間と契約、実働1時間と非勤務日を登録し、各期間を締める', async () => {
-      await clickMenu(admin, '勤怠・給与設定');
+      await openAttendanceSettings(admin, '運用');
       await admin.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' }).check();
       await admin.getByRole('button', { name: '運用設定を保存' }).click();
       await expect(admin.getByText('保存後の内容を読み込みました。')).toBeVisible();
-      await admin.getByRole('link', { name: '所属・在籍期間と勤怠の対象' }).click();
+      await admin.getByRole('link', { name: '職員の所属・在籍を確認' }).click();
       for (const { name } of [first, second]) {
         await admin.getByRole('combobox', { name: '職員', exact: true }).click();
         await admin.getByRole('option', { name, exact: true }).click();
@@ -96,7 +96,7 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
       const range = admin.getByRole('combobox', { name: /^給与期間/ });
       await staff.click();
       await admin.getByRole('option', { name: '担当する全職員', exact: true }).click();
-      const open = admin.getByRole('button', { name: '計算・履歴', exact: true });
+      const open = admin.getByRole('button', { name: '詳細', exact: true });
       await expect(open).toHaveCount(2);
       await open.first().click();
       const selected = await admin.getByRole('heading', { name: /の給与$/ }).innerText();

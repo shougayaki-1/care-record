@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InternalWorkRecord } from '@/app/actions/internalWork';
 import { ThemeProvider } from '@/components/ui/mui';
@@ -197,7 +197,8 @@ describe('勤務から内勤原本への移動', () => {
       'synthetic-org', '2026-11-30T15:00:00.000Z', '2026-12-31T14:59:59.999Z',
       staff, { id: original, own: false },
     );
-    expect(document.activeElement?.id).toBe('internal-' + original);
+    // Focus is applied by the post-render effect after the original is loaded.
+    await waitFor(() => expect(document.activeElement?.id).toBe('internal-' + original));
     expect(screen.queryByRole('button', { name: '新規記録' })).toBeNull();
     expect(screen.queryByText(/記録できるスタッフがいません/)).toBeNull();
     expect(screen.getByText(/種別\s+会議/)).toBeTruthy();

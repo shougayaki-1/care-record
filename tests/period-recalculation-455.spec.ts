@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
+import { openDateRange } from './helpers/normal-work';
 import { localAttendanceFixture } from './localAttendanceFixture';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
@@ -32,7 +33,7 @@ test('通常の内勤承認を自動で反映し、再計算しても実働を�
   expect(job).toMatch(/^\d+$/);
   try {
     await clickMenu(page, '内勤を記録');
-    await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
+    await page.getByRole('button', { name: '新規記録', exact: true }).click();
     const entry = page.getByRole('dialog', { name: '内勤を記録', exact: true });
     await entry.getByLabel('件名').fill('合成研修');
     await entry.getByLabel('開始日時').fill(day + 'T10:00');
@@ -42,6 +43,7 @@ test('通常の内勤承認を自動で反映し、再計算しても実働を�
     await expect.poll(() => run(inspect), { timeout: 60_000 }).toBe('held|-|0|t');
 
     await clickMenu(page, '勤怠管理');
+    await openDateRange(page);
     await page.getByLabel('期間開始', { exact: true }).fill(day);
     await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);
     await page.getByRole('button', { name: 'この期間を表示', exact: true }).click();

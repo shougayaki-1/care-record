@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
-import { correctAndResealWork, openWork, sealWork, setupWorkRules } from './helpers/normal-work';
+import { openAttendanceSettings, correctAndResealWork, openWork, sealWork, setupWorkRules } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -13,7 +13,6 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
 
   const owner = generateUser();
   const period = { name: owner.name, start: '2026-12-14', day: '2026-12-14', end: '2026-12-16' };
-  const settings = page.getByRole('link', { name: '勤怠・給与設定', exact: true });
   const saved = page.getByText('保存後の内容を読み込みました。');
   const heading = page.getByRole('heading', { name: '自分の締め履歴', exact: true });
   const first = page.getByRole('listitem').filter({ hasText: '2026-12-14 〜 2026-12-15（第1版）' });
@@ -29,8 +28,8 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
   await test.step('名簿と勤務規則を設定し、勤務時間を締める', async () => {
     await setupNewOrg(page, owner);
     await registerStaff(page, owner.name, owner.email);
-    await clickMenu(page, '勤怠・給与設定');
-    await page.getByRole('link', { name: '所属・在籍期間と勤怠の対象' }).click();
+    await openAttendanceSettings(page, '運用');
+    await page.getByRole('link', { name: '職員の所属・在籍を確認' }).click();
     await page.getByRole('combobox', { name: '職員', exact: true }).click();
     await page.getByRole('option', { name: owner.name, exact: true }).click();
     await page.getByLabel('入職日').fill(period.start);
@@ -45,14 +44,14 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
     await page.getByRole('button', { name: '勤務を追加', exact: true }).click();
     await expect(page.getByTestId('day-worked')).toHaveText('実働 1時間');
     await sealWork(page, period);
-    await page.getByRole('link', { name: 'マイ勤怠', exact: true }).click();
+    await clickMenu(page, 'マイ勤怠');
     await expect(first).toBeVisible();
     await expect(second).toHaveCount(0);
   });
 
   await test.step('勤務を訂正して再度締め、通常停止後に記録画面から履歴を開く', async () => {
     await correctAndResealWork(page, period);
-    await settings.click();
+    await openAttendanceSettings(page, '運用');
     await page.getByRole('switch', { name: '勤怠・給与を利用する', exact: true }).uncheck();
     await page.getByRole('button', { name: '運用設定を保存' }).click();
     await expect(saved).toBeVisible();
@@ -65,7 +64,7 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
     await verify();
     await page.reload();
     await verify();
-    await page.getByRole('button', { name: '締め履歴を再読', exact: true }).click();
+    await page.getByRole('button', { name: '締め履歴を更新', exact: true }).click();
     await verify();
   });
 });

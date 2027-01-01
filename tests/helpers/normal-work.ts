@@ -5,17 +5,27 @@ import { dateShift, duration, shortDate } from '../../src/features/attendance/wo
 /** All dates are JST. end is the first day outside this employee's period. */
 export type WorkCase = {name: string; start: string; end: string; day: string};
 
-async function enter(page: Page, link: '勤怠管理'|'勤怠・給与設定') {
-  if (!new URL(page.url()).pathname.startsWith('/app/attendance-v2')) {
-    return clickMenu(page,link);
-  }
-  await page.getByRole('link',{name:link,exact:true}).click();
+// Desktop uses the global navigation; phones open the same menu via the
+// drawer. The secondary attendance menu is no longer present on desktop.
+export async function openAttendanceSettings(page: Page, tab: '運用'|'勤務規則'|'休日・休暇・上限'|'給与条件') {
+  await clickMenu(page, '勤怠・給与設定');
+  const choice = page.getByRole('tab', { name: tab, exact: true });
+  await expect(choice).toBeVisible();
+  if (await choice.getAttribute('aria-selected') !== 'true') await choice.click();
+  await expect(choice).toHaveAttribute('aria-selected', 'true');
+}
+
+export async function openDateRange(page: Page) {
+  // Explicit custom date ranges are tucked under a single disclosure.
+  const summary = page.locator('summary').filter({ hasText: /^期間を指定/ });
+  await expect(summary).toBeVisible();
+  if (await summary.locator('..').getAttribute('open') === null) await summary.click();
+  await expect(page.getByLabel('期間開始', { exact: true })).toBeVisible();
 }
 
 export async function setupWorkRules(page: Page, c: WorkCase) {
-  await enter(page,'勤怠・給与設定');
-  await page.getByRole('link',{name:'勤務規則・休日',exact:true}).click();
-  await page.getByLabel(/^適用開始日/).fill(c.start);
+  await openAttendanceSettings(page, '勤務規則');
+  await page.getByLabel(/^適用開始日/).filter({ visible: true }).fill(c.start);
   for (const [field, option] of [['週の起算日','月曜日'],['週の上限','40時間'],['法定休日','日曜日']]) {
     await page.getByRole('combobox',{name:new RegExp('^'+field)}).click();
     await page.getByRole('option',{name:option,exact:true}).click();
@@ -37,7 +47,7 @@ export async function chooseWorkDay(page: Page, day: string) {
 }
 
 export async function openWork(page: Page, c: WorkCase) {
-  await enter(page,'勤怠管理');
+  await clickMenu(page,'勤怠管理');
   await expect(page).toHaveURL(url=>url.pathname==='/app/attendance-v2/work');
   // The shared navigation intentionally preserves staff and period. Exercise
   // the list selection each time, including consecutive visits from payroll.
@@ -45,6 +55,7 @@ export async function openWork(page: Page, c: WorkCase) {
     await page.getByRole('button',{name:'職員一覧へ戻る',exact:true}).click();
     await expect(page).toHaveURL(url=>!url.searchParams.has('staff'));
   }
+  await openDateRange(page);
   await page.getByLabel('期間開始',{exact:true}).fill(c.start);
   await page.getByLabel('期間終了（当日を含む）',{exact:true}).fill(dateShift(c.end,-1));
   await page.getByRole('button',{name:'この期間を表示',exact:true}).click();
@@ -131,7 +142,8 @@ export async function exerciseNonworkCorrection(admin: Page, employee: Page, c: 
   await expect(day(admin,'非勤務')).toBeVisible(wait);
 
   await clickMenu(employee,'マイ勤怠');
-  await employee.getByRole('link',{name:'自分の勤務',exact:true}).click();
+  await expect(employee.getByRole('link',{name:'自分の勤務',exact:true})).toHaveAttribute('aria-current','page');
+  await openDateRange(employee);
   await employee.getByLabel('期間開始',{exact:true}).fill(c.start);
   await employee.getByLabel('期間終了（当日を含む）',{exact:true}).fill(dateShift(c.end,-1));
   await employee.getByRole('button',{name:'この期間を表示',exact:true}).click();

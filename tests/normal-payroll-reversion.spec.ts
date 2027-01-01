@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
-import { configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
-import { openWork, setupWorkRules } from './helpers/normal-work';
+import { selectPayrollStaff, configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
+import { openAttendanceSettings, openWork, setupWorkRules } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -20,7 +20,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   const single = { ...pay, effectiveFrom: second };
   const work = { name: owner.name, start: first, end: pay.end, day: first };
   async function setStart(date: string) {
-    await page.getByRole('link', { name: '所属・在籍期間と勤怠の対象' }).click();
+    await page.getByRole('link', { name: '職員の所属・在籍を確認' }).click();
     await page.getByRole('combobox', { name: '職員', exact: true }).click();
     await page.getByRole('option', { name: owner.name, exact: true }).click();
     await page.getByLabel('入職日').fill(date);
@@ -39,7 +39,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   await test.step('契約期間の2日とも通常の内勤を申請し承認', async () => {
     await setupNewOrg(page, owner);
     await registerStaff(page, owner.name, owner.email);
-    await clickMenu(page, '勤怠・給与設定');
+    await openAttendanceSettings(page, '運用');
     await page.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' }).check();
     await page.getByRole('button', { name: '運用設定を保存' }).click();
     await expect(page.getByText('保存後の内容を読み込みました。')).toBeVisible();
@@ -48,7 +48,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
     await configurePayroll(page, pay);
     await clickMenu(page, '内勤を記録');
     for (const day of [first, second]) {
-      await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
+      await page.getByRole('button', { name: '新規記録', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: '内勤を記録' });
       await dialog.getByLabel('件名').fill('合成試験　' + day + 'の研修');
       await dialog.getByLabel('開始日時').fill(day + 'T09:00');
@@ -69,12 +69,9 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   });
 
   await test.step('15日締めの翌日に同じ月の末日締めを重ねても、確定済みの明細の発行と公開を妨げない', async () => {
-    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
-    await page.getByRole('link', { name: '給与設定', exact: true }).click();
-    const staff = page.getByRole('combobox', { name: /^職員/ });
-    await staff.click();
-    await page.getByRole('option', { name: owner.name }).click();
-    const start = page.getByLabel('適用開始日');
+    await openAttendanceSettings(page, '給与条件');
+    await selectPayrollStaff(page, owner.name);
+    const start = page.getByLabel('適用開始日').filter({ visible: true });
     const closing = page.getByRole('combobox', { name: /^締日/ });
     await expect(start).toHaveValue(first);
     await start.fill(pay.end);
@@ -84,6 +81,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
     await page.getByRole('button', { name: '給与条件を保存' }).click();
     await expect(page.getByText('確定済みの給与期間と重なるため保存できません。適用開始日と締日・算定元を確認してください。')).toBeVisible();
     await page.reload();
+    await selectPayrollStaff(page, owner.name);
     await expect(start).toHaveValue(first);
     await expect(closing).toContainText('15日');
     await publishPayroll(page, pay, 1);
@@ -92,7 +90,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   expect(initial).toMatchObject({ amount: 2400, seconds: 7200 });
 
   await test.step('入職日を1日後に訂正して実績のみを計上し差額を発行', async () => {
-    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+    await openAttendanceSettings(page, '運用');
     await setStart(second);
     await seal(second);
     await confirmPayroll(page, single, 2, 1200);
@@ -107,7 +105,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   // version. Keep the same user, server clock and all issuance events.
   const nextBatchAt = Date.now() + 61_000;
   await test.step('元の締めが有効でも初版の確認を流用せず、本人が再公開前後の版を再読', async () => {
-    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+    await openAttendanceSettings(page, '運用');
     await setStart(first);
     await openWork(page, work);
     await expect(page.getByText('締め済み（第1版）')).toBeVisible();

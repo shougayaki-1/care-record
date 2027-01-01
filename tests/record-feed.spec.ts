@@ -19,7 +19,7 @@ test('通常・内勤・AI承認の保存結果が重複なく本人の履歴へ
   });
 
   await page.goto('/app/internal-work');
-  await page.getByRole('button', { name: '内勤を記録', exact: true }).click();
+  await page.getByRole('button', { name: '新規記録', exact: true }).click();
   const internal = page.getByRole('dialog', { name: '内勤を記録', exact: true });
   await internal.getByLabel('件名').fill('Feed内勤会議');
   await internal.getByLabel('開始日時').fill(`${today}T10:00`);
@@ -114,7 +114,7 @@ test('通常・内勤・AI承認の保存結果が重複なく本人の履歴へ
   await expect(page.locator('[data-record-key]').first()).toHaveAttribute('data-record-key', `ai_submission:${candidate!.id}`);
 
   await page.goto('/app/ai-candidates');
-  await page.getByRole('button', { name: '内容を確認・修正', exact: true }).first().click();
+  await page.getByRole('button', { name: '確認・修正', exact: true }).first().click();
   const review = page.getByRole('dialog', { name: '提供記録の確認・修正' });
   await review.getByRole('combobox', { name: '交通手段' }).click();
   await page.getByRole('option', { name: '交通費なし', exact: true }).click();

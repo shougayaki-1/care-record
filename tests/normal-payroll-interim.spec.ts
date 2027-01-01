@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
-import { configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
-import { openWork, setupWorkRules, sealWork } from './helpers/normal-work';
+import { generateUser, registerStaff, setupNewOrg } from './helpers';
+import { selectPayrollStaff, configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
+import { openAttendanceSettings, openWork, setupWorkRules, sealWork } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -17,13 +17,10 @@ test('次の単価を登録済みでも、同じ契約の期中単価を追加�
   const pay = { name: owner.name, month: '2026-12', start: '2026-11-16', end: '2026-12-16', effectiveFrom: firstDay, hourlyYen: 1200 };
   const work = { name: owner.name, start: firstDay, end: pay.end, day: firstDay };
   const rate = page.getByLabel(/^時給（円）/);
-  const first = page.getByLabel('適用開始日');
+  const first = page.getByLabel('適用開始日').filter({ visible: true });
   const last = page.getByLabel(/^最終適用日/);
   async function selectStaff() {
-    const staff = page.getByRole('combobox', { name: /^職員/ });
-    await staff.click();
-    await page.getByRole('option', { name: owner.name }).click();
-    await expect(staff).toContainText(owner.name);
+    await selectPayrollStaff(page, owner.name);
   }
   async function chooseTerm(from: string, until: string, hourlyYen: number) {
     await page.getByRole('combobox', { name: '契約と適用期間' }).click();
@@ -43,12 +40,13 @@ test('次の単価を登録済みでも、同じ契約の期中単価を追加�
   await test.step('通常の設定で自分の名簿と12月の単価、翌年の単価を登録', async () => {
     await setupNewOrg(page, owner);
     await registerStaff(page, owner.name, owner.email);
-    await clickMenu(page, '勤怠・給与設定');
+    await openAttendanceSettings(page, '運用');
     await page.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' }).check();
     await page.getByRole('button', { name: '運用設定を保存' }).click();
     await expect(page.getByText('保存後の内容を読み込みました。')).toBeVisible();
-    await page.getByRole('link', { name: '所属・在籍期間と勤怠の対象' }).click();
-    await selectStaff();
+    await page.getByRole('link', { name: '職員の所属・在籍を確認' }).click();
+    await page.getByRole('combobox', { name: '職員', exact: true }).click();
+    await page.getByRole('option', { name: owner.name, exact: true }).click();
     await page.getByLabel('入職日').fill(firstDay);
     await page.getByRole('button', { name: '職員の設定を保存' }).click();
     await expect(page.getByText('保存後の内容を読み込みました。')).toBeVisible();
@@ -77,8 +75,7 @@ test('次の単価を登録済みでも、同じ契約の期中単価を追加�
   expect(original).toMatchObject({ amount: 2400, seconds: 7200 });
 
   await test.step('12月14日からの単価を明示し前後の適用期間を再読', async () => {
-    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
-    await page.getByRole('link', { name: '給与設定', exact: true }).click();
+    await openAttendanceSettings(page, '給与条件');
     await selectStaff();
     await chooseTerm(firstDay, '2026-12-31', 1200);
     await first.fill(changedDay);

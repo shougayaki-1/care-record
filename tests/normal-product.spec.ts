@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { clickMenu, generateUser, login, logout, setupNewOrg } from './helpers';
 import { approveVisit, day, inviteWorker, submitSources } from './helpers/normal-sources';
-import { approveInternal, correctAndResealWork, exerciseNonworkCorrection, sealWork, setupWorkRules, verifyWorkSeconds } from './helpers/normal-work';
+import { openAttendanceSettings, approveInternal, correctAndResealWork, exerciseNonworkCorrection, sealWork, setupWorkRules, verifyWorkSeconds } from './helpers/normal-work';
 import { configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
@@ -19,7 +19,7 @@ async function enter(page: Page, user: User, section: 'work' | 'me') {
 }
 
 async function officeSettings(admin: Page, name: string) {
-  await admin.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+  await openAttendanceSettings(admin, '運用');
   const confirm = admin.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' });
   await expect(confirm).not.toBeChecked();
   await confirm.check();
@@ -27,7 +27,7 @@ async function officeSettings(admin: Page, name: string) {
   await expect(admin.getByText('保存後の内容を読み込みました。')).toBeVisible();
   await admin.reload();
   await expect(confirm).toBeChecked();
-  await admin.getByRole('link', { name: '所属・在籍期間と勤怠の対象' }).click();
+  await admin.getByRole('link', { name: '職員の所属・在籍を確認' }).click();
   await admin.getByRole('combobox', { name: '職員', exact: true }).click();
   await admin.getByRole('option', { name, exact: true }).click();
   await admin.getByLabel('入職日').fill(day);
@@ -57,7 +57,7 @@ test('通常ログインから提供・内勤・実給与期の締め、明細�
       await expect(page.getByRole('link', { name: /給与管理|勤怠管理|勤怠・給与設定/ })).toHaveCount(0);
       await page.getByRole('link', { name: '外部連携の確認・停止' }).click();
       await expect(page.getByText('現在、照会できる資料や確認待ちの許可はありません。')).toBeVisible();
-      await page.getByRole('link', { name: 'マイ勤怠', exact: true }).click();
+      await clickMenu(page, 'マイ勤怠');
       await expect(page.getByRole('link', { name: '自分の給与明細' })).toBeVisible();
     });
     await test.step('通常設定と期間を登録し、提供記録と内勤を勤務に一度ずつ反映', async () => {

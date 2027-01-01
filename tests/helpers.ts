@@ -60,7 +60,12 @@ export const setupNewOrg = async (page: Page, user: ReturnType<typeof generateUs
 // サイドバーのメニューをクリックするヘルパー（モバイル対応）
 export const clickMenu = async (page: Page, name: string) => {
   const menuButton = page.getByRole('button', { name: 'メニューを開く' });
-  const view = name === 'スタッフ(名簿)管理' ? '職員' : name === 'アカウント・権限管理' ? 'アカウント' : null;
+  const views: Record<string, string> = {
+    'スタッフ(名簿)管理': '職員',
+    'アカウント・権限管理': 'アカウント',
+    'ロール・権限': 'ロール・権限',
+  };
+  const view = views[name];
   const link = page.getByRole('navigation', { name: '業務メニュー' })
     .getByRole('link', { name: view ? '職員・アカウント管理' : name, exact: true });
   // The closing dialog can still hide both navigation variants from the
@@ -75,13 +80,16 @@ export const clickMenu = async (page: Page, name: string) => {
     await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === href, { timeout: 30_000 });
   }
   if (view) {
-    const target = page.getByRole('navigation', { name: '職員・アカウント管理' })
+    const target = page.getByRole('navigation', { name: '職員・アカウント管理', exact: true })
       .getByRole('link', { name: view, exact: true });
     await expect(target).toBeVisible();
+    const destination = await target.getAttribute('href');
+    expect(destination).toMatch(/^\/app\/(staff|accounts|settings\/roles)$/);
     if (await target.getAttribute('aria-current') !== 'page') {
       await target.click();
-      await expect(target).toHaveAttribute('aria-current', 'page');
     }
+    await expect(target).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(url => url.pathname === destination, { timeout: 30_000 });
   }
 };
 

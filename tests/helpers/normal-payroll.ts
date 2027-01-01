@@ -1,4 +1,5 @@
 import { clickMenu } from '../helpers';
+import { openAttendanceSettings } from './normal-work';
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 
@@ -23,28 +24,29 @@ function lastDay(c: PayrollCase) {
   return last.toISOString().slice(0, 10);
 }
 
-async function navigate(page: Page, ...labels: string[]) {
-  if (!new URL(page.url()).pathname.startsWith('/app/attendance-v2')) {
-    await clickMenu(page, labels.shift()!);
-  }
-  for (const label of labels) {
-    const link = page.getByRole('link', { name: label, exact: true });
-    await expect(link).toBeVisible(wait);
-    await link.click();
-  }
-}
-
 async function choose(page: Page, label: string, name: string, exact = true) {
   await page.getByRole('combobox', { name: new RegExp('^' + label) }).click();
   await page.getByRole('option', { name, exact }).click();
 }
 
+// Salary editors use the actual searchable authorized staff list. Even where
+// a single employee is auto-selected, exercise the same explicit selector.
+export async function selectPayrollStaff(page: Page, name: string) {
+  const change = page.getByRole('button', { name: '職員を変更', exact: true });
+  const search = page.getByRole('textbox', { name: '職員名で検索', exact: true });
+  await expect(change.or(search).first()).toBeVisible(wait);
+  if (await change.isVisible()) await change.click();
+  await search.fill(name);
+  await page.getByRole('list', { name: '給与条件を設定する職員' })
+    .getByRole('button', { name: new RegExp('^' + name + '(?:$| ・ |（)'), exact: false }).click();
+  await expect(page.getByRole('heading', { name: name + 'の給与条件', exact: true })).toBeVisible(wait);
+}
+
 export async function configurePayroll(page: Page, c: PayrollCase) {
-  await navigate(page, '勤怠・給与設定', '給与設定');
-  await expect(page.getByRole('heading', { name: '給与設定', exact: true })).toBeVisible(wait);
-  await choose(page, '職員', c.name, false);
-  await page.getByLabel('適用開始日').fill(c.effectiveFrom ?? c.start);
-  await choose(page, '算定元', 'CareRecordで算定');
+  await openAttendanceSettings(page, '給与条件');
+  await selectPayrollStaff(page, c.name);
+  await page.getByLabel('適用開始日').filter({ visible: true }).fill(c.effectiveFrom ?? c.start);
+  await choose(page, '給与の計算方法', 'CareRecordで算定');
   await choose(page, '締日', c.end.endsWith('-01') ? '月末' : Number(lastDay(c).slice(-2)) + '日');
   await choose(page, '給与区分', '時給');
   await page.getByLabel(/^時給（円）/).fill(String(c.hourlyYen));
@@ -53,20 +55,20 @@ export async function configurePayroll(page: Page, c: PayrollCase) {
   await expect(page.getByText('給与条件を保存しました。')).toBeVisible(wait);
   await expect(page.getByRole('heading', { name: '設定の変更履歴' })).toBeVisible(wait);
   await page.reload();
-  await choose(page, '職員', c.name, false);
+  await selectPayrollStaff(page, c.name);
   await expect(page.getByLabel(/^時給（円）/)).toHaveValue(String(c.hourlyYen), wait);
-  await expect(page.getByLabel('適用開始日')).toHaveValue(c.effectiveFrom ?? c.start);
+  await expect(page.getByLabel('適用開始日').filter({ visible: true })).toHaveValue(c.effectiveFrom ?? c.start);
 }
 
 export async function openPayroll(page: Page, c: PayrollCase) {
-  await navigate(page, '給与管理');
+  await clickMenu(page, '給与管理');
   await expect(page.getByRole('heading', { name: '給与管理', exact: true })).toBeVisible(wait);
   await page.getByLabel('締め月', { exact: true }).fill(c.month);
-  await page.getByRole('button', { name: '一覧を再読' }).click();
+  await page.getByRole('button', { name: '給与一覧を更新' }).click();
   await choose(page, '職員', c.name, false);
   const range = c.start + ' ～ ' + lastDay(c);
   await choose(page, '給与期間', range);
-  await page.getByRole('button', { name: '計算・履歴', exact: true }).click();
+  await page.getByRole('button', { name: '詳細', exact: true }).click();
   const dialog = page.getByRole('region', { name: c.name + 'の給与' });
   await expect(dialog.getByText('給与期間　' + range)).toBeVisible(wait);
   if (c.effectiveFrom && c.effectiveFrom !== c.start) {
@@ -110,7 +112,9 @@ export async function downloadPayroll(page: Page, c: PayrollCase, revision: numb
   if (adjustment) expect(cells[1]).toMatch(uuid);
   const recordId = cells[adjustment ? 2 : 1];
   expect(recordId).toMatch(uuid);
-  await expect(statement).toContainText(recordId, wait);
+  const breakdown = statement.locator('summary').filter({ hasText: '第' + revision + '版の内訳' });
+  if (await breakdown.locator('..').getAttribute('open') === null) await breakdown.click();
+  await expect(statement.getByText('文書ID：' + recordId, { exact: true })).toBeVisible(wait);
   await dialog.getByRole('button', { name: '一覧へ戻る' }).click();
   const result = { csv, recordId, amount: Number(cells.at(-1)), seconds: Number(cells[3]) };
   return adjustment ? { ...result, priorRecordId: cells[1] } : result;
@@ -127,10 +131,13 @@ export async function publishPayroll(page: Page, c: PayrollCase, revision: numbe
 }
 
 export async function readOwnPayroll(page: Page, c: PayrollCase, expected: Published[]) {
-  await navigate(page, 'マイ勤怠', '自分の給与明細');
-  await expect(page.getByRole('heading', { name: '自分の給与明細', exact: true })).toBeVisible(wait);
+  await clickMenu(page, 'マイ勤怠');
+  const tab = page.getByRole('link', { name: '自分の給与明細', exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/me/statements');
   await page.getByLabel('締め月で絞り込む', { exact: true }).fill(c.month);
-  await page.getByRole('button', { name: '公開明細を再読' }).click();
+  await page.getByRole('button', { name: '給与明細を更新' }).click();
   if (!expected.length) await expect(page.getByText('公開された給与明細はありません')).toBeVisible(wait);
   await expect(page.getByTestId(/^published-salary-/)).toHaveCount(expected.length, wait);
   for (const item of expected) {
@@ -181,8 +188,8 @@ export async function exercisePayrollBatch(admin: Page, manager: Page, first: Pa
   await selectBoth('確定対象');
   const revised = second.hourlyYen + 300;
   await manager.reload();
-  await navigate(manager, '勤怠・給与設定', '給与設定');
-  await choose(manager, '職員', second.name, false);
+  await openAttendanceSettings(manager, '給与条件');
+  await selectPayrollStaff(manager, second.name);
   await expect(manager.getByText(first.name, { exact: true })).toHaveCount(0);
   const wage = manager.getByLabel(/^時給（円）/);
   await expect(wage).toHaveValue(String(second.hourlyYen));
@@ -191,7 +198,7 @@ export async function exercisePayrollBatch(admin: Page, manager: Page, first: Pa
   await manager.getByRole('button', { name: '給与条件を保存' }).click();
   await expect(manager.getByText('給与条件を保存しました。')).toBeVisible(wait);
   await manager.reload();
-  await choose(manager, '職員', second.name, false);
+  await selectPayrollStaff(manager, second.name);
   await expect(wage).toHaveValue(String(revised));
 
   await submitBoth('確定', second.hourlyYen);
