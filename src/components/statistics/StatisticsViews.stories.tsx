@@ -119,6 +119,7 @@ export const ResponsiveOvertimeReferences: Story = {
       const frameCanvas = getFrameCanvas();
       const summary = frameCanvas.getByRole('region', { name: '時間外の参考集計' });
       const table = frameCanvas.getByRole('table');
+      await expect(frame.contentDocument!.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       await expect(within(summary).getByText(/足し合わせないでください/)).toBeVisible();
       for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
         const displayed = frameCanvas.getAllByText(value).filter(node => node.checkVisibility());

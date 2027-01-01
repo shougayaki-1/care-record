@@ -113,7 +113,7 @@ export const StaffReportView = React.memo(function StaffReportView({
           '& th': { minWidth: '4.75rem' }, '& th:first-of-type': { minWidth: '9rem' },
           '& th[data-wide]': { minWidth: '8rem' },
           '@container (max-width: 38rem)': {
-            display: 'block', '& thead': { position: 'absolute', width: 1, height: 1, clipPath: 'inset(50%)', overflow: 'hidden' },
+            display: 'block', '& thead': { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)', overflow: 'hidden' },
             '& tbody, & tr, & td': { display: 'block' },
             '& tr': { py: 1, borderBlockEnd: 1, borderColor: 'divider' },
             '& td': { minHeight: 'unset', height: 'auto', border: 0, px: 1, py: 0.5 },
