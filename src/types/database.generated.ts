@@ -4471,6 +4471,15 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_recalculation: {
+        Args: {
+          p_day?: string
+          p_effect?: string
+          p_org: string
+          p_staff?: string
+        }
+        Returns: Json
+      }
       read_attendance_settings: { Args: { p_org: string }; Returns: Json }
       read_attendance_v2_additional_identity_case: {
         Args: { p_case_id: string; p_organization_id: string; p_stage: string }
@@ -5150,6 +5159,16 @@ export type Database = {
       request_report_deletion: {
         Args: { p_org_id: string; p_reason: string; p_report_id: string }
         Returns: string
+      }
+      rerun_attendance_calculation: {
+        Args: {
+          p_day: string
+          p_effect: string
+          p_org: string
+          p_request: string
+          p_staff: string
+        }
+        Returns: Json
       }
       reserve_password_reset_request: {
         Args: { p_email_hash: string; p_ip_hash: string }
