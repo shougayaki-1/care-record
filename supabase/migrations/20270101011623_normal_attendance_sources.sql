@@ -471,6 +471,8 @@ declare
 begin
  -- The relevant boundary is the final non-rest second, which may be
  -- earlier than 23:59:59. A shortening next to a break changes that end.
+ -- An entirely resting interval has no end to link. Ordinary equality
+ -- excludes NULL on either side, even when both ranges are empty.
  select coalesce(range_agg(e.credited) filter(where e.kind='break'),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.kind='subtract'),'{}'::int4multirange)
    into rests,shortened from private.attendance_live_events(p_org,p_staff,p_day-1) e where e.state='confirmed';
@@ -633,11 +635,11 @@ begin
    worked:=worked-deductions;
  end if;
  elapsed:=private.attendance_duration(worked);
- -- Compare actual work to the first non-rest second of the approved
- -- continuation. An early correction is not a break, even if it follows
- -- one or more rests at midnight. Never infer the link from a later duty.
+ -- Compare the whole continuing duty, including an approved original,
+ -- to its first non-rest second. A supplement taken entirely as rest
+ -- leaves the original intact. Subtracting a boundary interval does not.
  if (continuity_pins is not null or (p_validate_transfer and transfer_pins is not null))
-    and (isempty(manual_carry-rests) or lower(manual_carry-rests) is distinct from lower(manual_carry*worked)) then
+    and lower(carried-rests) is distinct from lower(carried*worked) then
    continuity_conflict:=true;
  end if;
  if p_validate_transfer and transfer_pins is not null then
