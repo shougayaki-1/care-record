@@ -154,6 +154,7 @@ create table private.attendance_work_events (
  request_id uuid not null,
  request_pin text not null,
  prior_id uuid unique references private.attendance_work_events,
+ nonwork_id uuid references private.attendance_work_events,
  kind text not null check(kind in ('work','break','subtract','nonwork','clock-in','clock-out','leave','external')),
  state text not null check(state in ('pending','confirmed','remanded','cancelled')),
  continuity_id uuid references private.attendance_work_events,
@@ -176,6 +177,7 @@ create table private.attendance_work_events (
  check((kind='external')=(external_work is not null)),
  check(continuity_id is null or continuity_pin is not null),
  check(continuity_pin is null or kind='work'),
+ check(nonwork_id is null or kind='work'),
  check(kind not in ('work','break','subtract') or (start_second is not null and end_second is not null))
 );
 create index attendance_work_day_events on private.attendance_work_events
@@ -729,7 +731,6 @@ begin
  end if;
  for i in 0..(p_end-since_day-1) loop
    d:=since_day+i;
-   if extract(dow from d)::int=week_start then week_used:=0; week_max:=0; missing_week:=null; end if;
    if extract(day from d)::int=month_start then month_used:=0; month_max:=0; missing_month:=null; end if;
    if d<p_start and subject->>'assignmentVersion' is not null then
      x:=private.attendance_preceding_day((subject->>'employerId')::uuid,(subject->>'workerId')::uuid,d);
@@ -742,6 +743,14 @@ begin
    end if;
    day_rules:=x->'rule';
    holiday:=(day_rules->>'statutory')::boolean;
+   if extract(dow from d)::int=week_start then
+     week_used:=0; week_max:=0; missing_week:=null;
+     -- A new ordinary cap can take effect at a clear week boundary,
+     -- including a nonworking first day. Never reinterpret a partial week.
+     if (day_rules->>'weekStart')::int=week_start and (day_rules->>'premiumStart')::int=month_start then
+       week_limit:=(day_rules->>'weeklyHours')::int*3600;
+     end if;
+   end if;
    if d<p_start then
      preceding:=preceding||jsonb_build_array(jsonb_build_array(d,x->>'pin'));
      if x->>'status'='excluded' then
@@ -821,7 +830,7 @@ begin
       total_week:=total_week+weekly; total_excess:=total_excess+excess;
       total_holiday:=total_holiday+on_holiday; total_paid:=total_paid+(x->>'paidLeaveSeconds')::integer;
       days:=days||jsonb_build_array(jsonb_build_object('workDate',d,'pin',x->>'pin',
-        'workedSeconds',x->'workedSeconds','visitCount',x->'visitCount',
+        'workedSeconds',x->'workedSeconds','visitCount',x->'visitCount','dutyStartDay',not isempty(spans-carry),
         'visitSeconds',x->'visitSeconds','internalSeconds',x->'internalSeconds',
         'supplementSeconds',x->'supplementSeconds','paidLeaveSeconds',x->'paidLeaveSeconds',
         'plannedSeconds',x->'plannedSeconds','overtimeSeconds',daily+weekly-excess,'over60Seconds',excess,
@@ -1050,6 +1059,7 @@ declare
  lot uuid:=(p_command->>'leaveId')::uuid; unit text:=p_command->>'unit'; leave_proof jsonb;
  charge int; paid int;
  continuity uuid; continuity_pin text; previous_duty jsonb; payload jsonb; outside_rows jsonb;
+ nonwork_id uuid; nonwork private.attendance_work_events; cancellation uuid; cancel_request uuid;
 begin
  perform private.attendance_actor(p_org);
  if p_staff is null or p_as_employee is null or private.attendance_can(p_org,p_staff,permitted) is not true
@@ -1082,6 +1092,7 @@ begin
    if op<>'resubmit' then
      lo:=prev.start_second; hi:=prev.end_second; lot:=prev.leave_id; unit:=prev.leave_unit;
      continuity:=prev.continuity_id; continuity_pin:=prev.continuity_pin; outside_rows:=prev.external_work;
+     nonwork_id:=prev.nonwork_id;
      eligible:=prev.credited; basis:=prev.basis_pin; charge:=prev.charged_minutes; paid:=prev.leave_seconds;
    end if;
  end if;
@@ -1144,8 +1155,20 @@ begin
      if p_day::timestamp+hi*interval '1 second'>stamp then return '{"status":"held","reason":"future"}'::jsonb; end if;
      requested:=int4multirange(int4range(lo,hi,'[)'));
      if k='work' then
-       if d->'nonwork'='true'::jsonb or requested && (d->>'absence')::int4multirange then
+       if requested && (d->>'absence')::int4multirange then
           return '{"status":"held","reason":"nonwork_conflict"}'::jsonb; end if;
+       if d->'nonwork'='true'::jsonb then
+         select * into strict nonwork from private.attendance_live_events(p_org,p_staff,p_day)
+           where kind='nonwork' and state='confirmed';
+         if p_as_employee then
+           -- Correcting a manager's nonwork decision always needs review,
+           -- even when ordinary work supplements are self-confirming.
+           nonwork_id:=nonwork.event_id;
+           event_state:='pending';
+         elsif op<>'approve' or nonwork_id is distinct from nonwork.event_id then
+           return '{"status":"held","reason":"nonwork_conflict"}'::jsonb;
+         end if;
+       end if;
        eligible:=requested-((d->>'primary')::int4multirange+(d->>'additions')::int4multirange);
        if op='approve' then eligible:=eligible*prev.credited; end if;
        if isempty(eligible) then return '{"status":"held","reason":"duplicate"}'::jsonb; end if;
@@ -1176,11 +1199,24 @@ begin
      end if;
    end if;
  end if;
+ -- Retire the exact nonwork decision and approve the replacement in the
+ -- same transaction. Neither remand nor a failed/duplicate approval can
+ -- cancel it. Cancelling the new work later cannot resurrect nonwork.
+ if op='approve' and nonwork.event_id is not null then
+   cancel_request:=gen_random_uuid();
+   insert into private.attendance_work_events(organization_id,staff_id,work_date,actor_id,originator,request_id,
+     request_pin,prior_id,kind,state,basis_pin,reason)
+   values(p_org,p_staff,p_day,auth.uid(),nonwork.originator,cancel_request,
+     private.attendance_v2_month_close_hash(jsonb_build_array(p_request,target,nonwork.event_id)),
+     nonwork.event_id,'nonwork','cancelled',nonwork.basis_pin,prev.reason)
+   returning event_id into cancellation;
+   perform private.attendance_work_audit(p_org,'attendance.nonwork.cancel','attendance_work_event',cancellation,p_request);
+ end if;
  insert into private.attendance_work_events(organization_id,staff_id,work_date,actor_id,originator,request_id,request_pin,
     prior_id,kind,state,start_second,end_second,credited,basis_pin,reason,leave_id,leave_unit,charged_minutes,leave_seconds,
-    continuity_id,continuity_pin,external_work)
+    continuity_id,continuity_pin,external_work,nonwork_id)
  values(p_org,p_staff,p_day,auth.uid(),who,p_request,request_hash,target,k,event_state,
-    lo,hi,eligible,basis,note,lot,unit,charge,paid,continuity,continuity_pin,outside_rows)
+    lo,hi,eligible,basis,note,lot,unit,charge,paid,continuity,continuity_pin,outside_rows,nonwork_id)
  returning event_id into output_id;
  perform private.attendance_work_audit(p_org,'attendance.'||k||'.'||op,'attendance_work_event',output_id,p_request);
  return jsonb_build_object('status','applied','id',output_id,'state',event_state,
@@ -1493,6 +1529,7 @@ begin
     'actor',p.name,'at',e.recorded_at,'reason',e.reason,'start',e.start_second,'end',e.end_second,
     'seconds',private.attendance_duration(e.credited),'mine',e.originator=auth.uid(),
     'external',e.external_work,'continuityId',e.continuity_id,'continued',e.continuity_pin is not null,
+    'nonworkCorrection',e.nonwork_id is not null,
     'unit',e.leave_unit,'leaveId',e.leave_id,'minutes',e.charged_minutes,
     'active',not exists(select from private.attendance_work_events n where n.prior_id=e.event_id))
     order by e.revision desc),'[]') into history

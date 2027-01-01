@@ -106,3 +106,69 @@ export async function correctAndResealWork(page: Page,c: WorkCase) {
   await expect(page.getByText(/^過去の締め/)).toBeVisible();
   await expect(page.getByText(/^差分.*＋15分/)).toBeVisible();
 }
+
+/** Two independently authenticated users, one past day without a source or schedule. */
+export async function exerciseNonworkCorrection(admin: Page, employee: Page, c: WorkCase) {
+  const wait = {timeout:30_000};
+  const decision = (page:Page,state:string) => page.getByRole('group',{name:'非勤務の訂正 '+state,exact:true});
+  const day = (page:Page,state:string) => page.getByRole('button',{name:'勤務日 '+c.day+' '+state,exact:true});
+  const corrected = '合成試験　終了時刻を11時15分に訂正';
+  for (const page of [admin,employee]) {
+    if (new URL(page.url()).pathname!=='/app/record') await page.goto('/app/record');
+    await expect(page.getByRole('button',{name:'メニューを開く'}).or(
+      page.getByRole('link',{name:'勤怠・給与',exact:true})).first()).toBeVisible(wait);
+  }
+  await openWork(admin,c);
+  await expect(day(admin,'未確認')).toBeVisible(wait);
+  await admin.getByRole('button',{name:'この日を非勤務にする',exact:true}).click();
+  await expect(day(admin,'非勤務')).toBeVisible(wait);
+
+  await clickMenu(employee,'勤怠・給与');
+  await employee.getByRole('link',{name:'マイ勤怠',exact:true}).click();
+  await employee.getByRole('link',{name:'自分の勤務',exact:true}).click();
+  await employee.getByLabel('期間開始',{exact:true}).fill(c.start);
+  await employee.getByLabel('期間終了（当日を含む）',{exact:true}).fill(dateShift(c.end,-1));
+  await employee.getByRole('button',{name:'この期間を表示',exact:true}).click();
+  await expect(employee).toHaveURL(url=>url.searchParams.get('start')===c.start && url.searchParams.get('end')===c.end);
+  await day(employee,'非勤務').click();
+  await expect(employee.getByRole('heading',{level:1}).filter({hasText:c.name})).toBeVisible(wait);
+  await employee.getByLabel(/^開始時刻/).fill('10:00:00');
+  await employee.getByLabel(/^終了時刻/).fill('11:00:00');
+  await employee.getByLabel(/^補完・訂正の理由/).fill('合成試験　勤務の申告漏れ');
+  await employee.getByRole('button',{name:'非勤務の訂正を申請',exact:true}).click();
+  await expect(decision(employee,'承認待ち')).toContainText('10:00〜11:00',wait);
+  await expect(decision(employee,'承認待ち').getByRole('button',{name:'申請を承認'})).toHaveCount(0);
+
+  await admin.reload();
+  const pending = decision(admin,'承認待ち');
+  await expect(pending).toContainText('合成試験　勤務の申告漏れ',wait);
+  await pending.getByRole('button',{name:'差戻し',exact:true}).click();
+  await pending.getByLabel(/^差戻しの理由/).fill('合成試験　終了時刻を再確認');
+  await pending.getByRole('button',{name:'差し戻す',exact:true}).click();
+  await expect(day(admin,'非勤務')).toBeVisible(wait);
+
+  await employee.reload();
+  const returned = decision(employee,'差戻し');
+  await expect(returned).toContainText('合成試験　終了時刻を再確認',wait);
+  await expect(employee.getByTestId('day-worked')).toHaveText('実働 0分');
+  await returned.getByRole('button',{name:'申請を直す',exact:true}).click();
+  await returned.getByLabel(/^終了時刻/).fill('11:15:00');
+  await returned.getByLabel(/^補完・訂正の理由/).fill(corrected);
+  await returned.getByRole('button',{name:'訂正して再申請',exact:true}).click();
+  await expect(decision(employee,'承認待ち')).toContainText(corrected,wait);
+
+  await admin.reload();
+  await expect(pending).toContainText('10:00〜11:15',wait);
+  await expect(pending).toContainText(corrected);
+  await pending.getByRole('button',{name:'申請を承認',exact:true}).click();
+  await expect(day(admin,'確認済み')).toBeVisible(wait);
+  for (const page of [admin,employee]) {
+    await page.reload();
+    await expect(day(page,'確認済み')).toBeVisible(wait);
+    await expect(page.getByTestId('day-worked')).toHaveText('実働 1時間15分');
+    await expect(page.getByText(/提供\s*0分\s+内勤\s*0分\s+補完\s*1時間15分/)).toBeVisible();
+    await expect(decision(page,'確認済み')).toContainText('10:00〜11:15');
+    await expect(page.getByRole('group',{name:'非勤務 取消済み',exact:true})).toContainText(corrected);
+    await expect(decision(page,'承認待ち')).toHaveCount(0);
+  }
+}

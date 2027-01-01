@@ -128,6 +128,7 @@ const event = z.object({
   id, previous: id.nullable(), kind: eventKind, state: z.enum(['pending','confirmed','remanded','cancelled']),
   actor: z.string().nullable(), at: instant, reason: z.string().nullable(), start: count.nullable(), end: count.nullable(),
   external:z.array(externalInterval).nullable().optional(),continuityId:id.nullable().optional(),continued:z.boolean().optional(),
+  nonworkCorrection:z.boolean().optional(),
   seconds: count, mine: z.boolean(), active: z.boolean(), unit: unit.nullable(), leaveId: id.nullable(), minutes: count.nullable(),
 });
 const lot = z.object({
