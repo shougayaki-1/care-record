@@ -27,6 +27,8 @@ type RecordActionsOptions = {
   formVisible: boolean;
   shiftReturnPath?: string;
   onNewDraftSaved?: (reportId: string) => void;
+  reviewClose?: () => void;
+  reviewTransitionSuccess?: (reportId: string, action: 'approve' | 'remand') => void;
   currentOrg: Workspace | null;
   userId?: string | null;
   clientId: string;
@@ -52,16 +54,16 @@ type RecordActionsOptions = {
 
 function recordOrigin(scope: Parameters<typeof completeReportListReturn>[0], reports: boolean) {
   if (reports) {
-    const list = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope) ?? prepareHistoryReturn(scope)?.();
+    const list = completeStatisticsRecordReturn(scope) ?? completeReportListReturn(scope);
     if (list) return list;
   }
   // Self attendance is independent of the office-wide reports permission.
-  return reportSourceReturn(scope);
+  return prepareHistoryReturn(scope)?.() ?? reportSourceReturn(scope);
 }
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
-  recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved,
+  recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved, reviewClose, reviewTransitionSuccess,
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
@@ -286,14 +288,18 @@ export function useRecordActions({
     }
   }, [clientId, confirm, currentReportId, draftKey, router, saveReport, shiftReturnPath]);
   const handlePendingSave = useCallback(() => saveReport('pending', false, { message: '承認待ちのまま変更を保存しました' }), [saveReport]);
-  const returnAfterTransition = useCallback(() => {
+  const returnAfterTransition = useCallback((action: 'approve' | 'remand') => {
     if (sessionLifetime.current.aborted) return;
+    if (reviewTransitionSuccess && currentReportId) {
+      reviewTransitionSuccess(currentReportId, action);
+      return;
+    }
     const reports = currentReportsAllowed.current;
     const scope = userId && currentOrg && currentReportId
       ? { userId, organizationId: currentOrg.id, clientId, reportId: currentReportId, draftKey } : null;
     const returnPath = scope ? recordOrigin(scope, reports) : null;
     router.push(returnPath ?? (reports ? '/app/reports' : '/app/history'));
-  }, [clientId, currentOrg, currentReportId, draftKey, router, userId]);
+  }, [clientId, currentOrg, currentReportId, draftKey, router, userId, reviewTransitionSuccess]);
 
   const handleApprove = useCallback(async () => {
     if (externalPending.current || transitionBlocked || isDirty) return;
@@ -323,7 +329,7 @@ export function useRecordActions({
         ? '未確認の下書きがあるため承認しませんでした。入力内容を保全し、記録を開き直して確認してください。'
         : '操作を完了できませんでした。現在の記録を確認してください。',
     });
-    if (outcome.ok) returnAfterTransition();
+    if (outcome.ok) returnAfterTransition('approve');
   }, [hasHeldDraft, isDirty, confirm, currentOrg, currentReportId, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
   const handleRemand = useCallback(async () => {
     if (externalPending.current || transitionBlocked) return;
@@ -344,11 +350,11 @@ export function useRecordActions({
         throw failure;
       }
     }), {
-      confirm: () => confirm({ title: '承認取消の確認', message: '承認を取り消し、差し戻しますか？', confirmText: '差し戻す', confirmColor: 'warning' }),
+      confirm: () => confirm({ title: currentStatus === 'approved' ? '承認取消の確認' : '差戻しの確認', message: currentStatus === 'approved' ? '承認を取り消し、差し戻しますか？' : 'この記録を差し戻しますか？', confirmText: '差し戻す', confirmColor: 'warning' }),
       successMessage: '記録を差し戻しました', successSeverity: 'info', errorMessage: '操作を完了できませんでした。現在の記録を確認してください。',
     });
-    if (outcome.ok) returnAfterTransition();
-  }, [confirm, currentOrg, currentReportId, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
+    if (outcome.ok) returnAfterTransition('remand');
+  }, [confirm, currentOrg, currentReportId, currentStatus, returnAfterTransition, run, externalPending, transitionBlocked, onTransitionBegin, onTransitionSettled]);
 
   const menuGuard = useContext(RecordMenuGuardContext);
   useLayoutEffect(() => {
@@ -377,9 +383,10 @@ export function useRecordActions({
     menuTarget.current = null;
     if (typeof target === 'function') { target(); return; }
     if (target) { router.push(target); return; }
+    if (reviewClose) { reviewClose(); return; }
     if (shiftReturnPath && currentShiftPath.current === shiftReturnPath) router.replace(shiftReturnPath);
     else returnToRecords();
-  }, [router, shiftReturnPath, returnToRecords]);
+  }, [router, shiftReturnPath, returnToRecords, reviewClose]);
   const handleClose = useCallback(() => { if (isRunning() || externalPending.current || imageSubmitting) return; if (isDirty) applyUi({ openCloseDialog: true }); else leaveForm(); }, [imageSubmitting, isDirty, isRunning, leaveForm, applyUi, externalPending]);
   const handleDialogDiscard = useCallback(() => { if (isRunning()) return; applyUi({ openCloseDialog: false }); leaveForm(); }, [isRunning, leaveForm, applyUi]);
   const handleDialogSaveDraft = useCallback(async () => {

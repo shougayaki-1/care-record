@@ -132,7 +132,7 @@ describe('attendance entry and tabs', () => {
     mock.search = dates;
     view.rerender(body());
     expect((await screen.findByRole('link', { name: '自分の勤務' })).getAttribute('href')).toBe(destinations.personal + dates);
-    expect(screen.getByRole('link', { name: '勤務予定を確認' }).getAttribute('href')).toBe('/app/shifts/my');
+    expect(screen.getByRole('link', { name: '勤務予定を確認' }).getAttribute('href')).toBe('/app/shifts/my?month=2027-01');
   });
 
   it('retains an unsent personal correction after an unrelated payroll grant and clears it on revocation', async () => {

@@ -3,7 +3,7 @@ import { buildRecordPath } from '@/utils/recordNavigation';
 import type { RecordFeedItem } from '@/utils/recordFeed';
 
 type Scope = { userId: string; organizationId: string; clientId: string; reportId: string; draftKey: string };
-type Position = Scope & { day: string; key: string; session: AbortSignal; expires: number };
+type Position = Scope & { day: string; key: string; mode?: 'list' | 'calendar'; filterDate?: string; session: AbortSignal; expires: number };
 
 // Keep only a one-use position in this tab. Returning always reloads the feed.
 let position: Position | undefined;
@@ -12,7 +12,7 @@ export function clearHistoryPosition() {
   position = undefined;
 }
 
-export function openHistoryRecord(userId: string, organizationId: string, day: string, record: RecordFeedItem) {
+export function openHistoryRecord(userId: string, organizationId: string, day: string, record: RecordFeedItem, mode: 'list' | 'calendar' = 'calendar', filterDate = '') {
   clearHistoryPosition();
   const route = record.href?.match(/^\/app\/record\/([^/?#]+)\?reportId=([^&#]+)$/);
   if (record.kind !== 'report' || !route || route[2] !== record.id) return null;
@@ -21,7 +21,7 @@ export function openHistoryRecord(userId: string, organizationId: string, day: s
   const draftKey = new URLSearchParams(path.split('?')[1]).get('draftKey');
   if (!draftKey) return null;
   position = {
-    userId, organizationId, clientId, reportId: record.id, draftKey, day, key: 'report:' + record.id,
+    userId, organizationId, clientId, reportId: record.id, draftKey, day, key: 'report:' + record.id, mode, filterDate,
     session: captureWorkspaceSession(), expires: Date.now() + 30 * 60 * 1000,
   };
   return path;

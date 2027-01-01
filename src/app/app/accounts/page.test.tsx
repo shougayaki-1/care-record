@@ -10,7 +10,12 @@ vi.mock('@/hooks/useReauth', () => ({ useReauth: () => ({ requestReauth: mocks.r
 vi.mock('@/app/actions/authSecurity', () => ({ takeProviderReauthGrant: mocks.grant }));
 vi.mock('@/app/actions/organizationOwners', () => ({ addOrganizationOwner: mocks.add }));
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/app/accounts', useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock('@/features/attendance/AttendanceSettingsPanel', () => ({
+  AttendanceSettingsPanel: ({ organizationId, initialMember, section, embedded }: {
+    organizationId: string; initialMember: string; section: string; embedded: boolean;
+  }) => <div data-testid="individual-attendance-permissions">{organizationId}:{initialMember}:{section}:{String(embedded)}</div>,
+}));
 vi.mock('@mui/material/useMediaQuery', () => ({ default: () => false }));
 vi.mock('@/hooks/useFetchData', () => ({ useFetchData: () => ({ data, error: mocks.fetchError, loading: false, refetch: mocks.fetch }) }));
 vi.mock('@/app/actions/accounts', () => ({ createInvitation: mocks.invite, getAccountOverview: vi.fn(), getInviteStaffCandidates: vi.fn(), getOrgRoles: vi.fn(), updateMemberRoles: mocks.updateRoles, removeAccount: mocks.remove }));
@@ -223,10 +228,10 @@ describe('account operations', () => {
   });
   it('keeps removal reviewable after failure', async () => {
     mocks.remove.mockResolvedValue({ ok: false, error: { code: 'FORBIDDEN', message: '削除できません' } });
-    render(<AccountsPage />); await openMemberMenu('アカウントを削除');
-    fireEvent.click(await screen.findByRole('button', { name: '削除する' }));
+    render(<AccountsPage />); await openMemberMenu('事業所から外す');
+    fireEvent.click(await screen.findByRole('button', { name: '外す' }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('削除できません', 'error'));
-    expect(screen.getByRole('button', { name: '削除する' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '外す' })).toBeTruthy();
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
   it('does not add an owner if organization changes during reauthentication', async () => {
@@ -253,9 +258,9 @@ describe('account operations', () => {
 it('protects the last owner from self removal', async () => {
   render(<AccountsPage />);
   fireEvent.click(screen.getByRole('button', { name: '現在のオーナーの操作' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'アカウントを削除' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '事業所から外す' }));
   expect(mocks.toast).toHaveBeenCalledWith('あなたは最後のオーナーのため削除（脱退）できません。', 'error');
-  expect(screen.queryByRole('button', { name: '削除する' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '外す' })).toBeNull();
   expect(mocks.remove).not.toHaveBeenCalled();
 });
 
@@ -286,7 +291,10 @@ it('distinguishes an unlinked member from an invitation and only links matching 
   render(<AccountsPage />);
   fireEvent.click(screen.getByRole('button', { name: '追加対象のアカウント詳細' }));
   expect(screen.getByRole('link', { name: '合成職員の職員詳細' }).getAttribute('href')).toBe('/app/staff?staff=roster-id&pane=account');
-  expect(screen.getByRole('link', { name: '勤怠・給与の権限を設定' }).getAttribute('href')).toBe('/app/accounts/attendance?member=other-membership');
+  expect(screen.queryByTestId('individual-attendance-permissions')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '権限' }));
+  expect(screen.getByTestId('individual-attendance-permissions').textContent).toBe(org + ':other-membership:member:true');
+  expect(screen.getByRole('button', { name: 'ロールの割当を編集' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
   fireEvent.click(screen.getByRole('button', { name: '現在のオーナーのアカウント詳細' }));
   expect(screen.getByRole('link', { name: '紐付ける職員を選択' }).getAttribute('href')).toBe('/app/staff?link=owner-membership');
@@ -294,7 +302,7 @@ it('distinguishes an unlinked member from an invitation and only links matching 
   fireEvent.click(screen.getByRole('button', { name: '招待者のアカウント詳細' }));
   expect(screen.getByText('合成職員（参加後に連携）')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '権限を変更' })).toBeNull();
-  expect(screen.queryByRole('link', { name: '勤怠・給与の権限を設定' })).toBeNull();
+  expect(screen.queryByTestId('individual-attendance-permissions')).toBeNull();
 });
 
 it('uses a validated roster candidate to preselect the existing invitation form without sending', async () => {
@@ -318,5 +326,14 @@ it('does not restore an old membership by the matching authentication user after
   window.history.replaceState(null, '', '/app/accounts?member=' + target);
   render(<AccountsPage />);
   expect(screen.getByRole('alert').textContent).toContain('指定したアカウント');
-  expect(screen.queryByRole('link', { name: '勤怠・給与の権限を設定' })).toBeNull();
+  expect(screen.queryByTestId('individual-attendance-permissions')).toBeNull();
+});
+
+it('opens a direct permissions link for the exact authorized membership, but never exposes owner-only grants to a member', () => {
+  window.history.replaceState(null, '', '/app/accounts?member=other-membership&pane=permissions');
+  const view = render(<AccountsPage />);
+  expect(screen.getByTestId('individual-attendance-permissions').textContent).toBe(org + ':other-membership:member:true');
+  mocks.workspace.mockReturnValue({ currentOrg: { id: org, role: 'member', effectivePermissions: FULL_PERMISSIONS }, loading: false });
+  view.rerender(<AccountsPage />);
+  expect(screen.queryByTestId('individual-attendance-permissions')).toBeNull();
 });

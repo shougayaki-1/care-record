@@ -71,6 +71,14 @@ afterEach(() => {
 });
 
 const unlinked = { id: 'p1', name: '甲', positions: ['介護'], user_id: null, archived_at: null };
+it('opens the existing staff editor from the labelled basic-information icon', async () => {
+  state.read.mockResolvedValueOnce({ data: [unlinked], error: null });
+  render(view());
+  fireEvent.click(await screen.findByRole('button', { name: '甲の職員詳細' }));
+  fireEvent.click(screen.getByRole('button', { name: '基本情報を編集' }));
+  expect(await screen.findByRole('dialog', { name: 'スタッフの編集' })).toBeTruthy();
+  expect((screen.getByRole('textbox', { name: /スタッフ名/ }) as HTMLInputElement).value).toBe('甲');
+});
 it('loads the actual terms editor in two actions, without preloading other staff settings', async () => {
   state.owner = true;
   state.read.mockResolvedValueOnce({ data: [unlinked], error: null });
@@ -99,13 +107,56 @@ it('retains the filter and keyboard position without reading pay or owner-only f
   await waitFor(() => expect(state.readAccess).toHaveBeenCalledOnce());
   expect(screen.queryByRole('tab', { name: /給与|在籍/ })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'アカウント・権限' }));
-  expect(screen.getByText('名簿との紐付けなし')).toBeTruthy();
+  expect(screen.getByText('未連携')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'アカウントを招待' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
   expect(document.activeElement).toBe(row);
   expect((input as HTMLInputElement).value).toBe('介護');
   expect(state.payroll).not.toHaveBeenCalled();
   expect(state.settings).not.toHaveBeenCalled();
+});
+
+it('requests only the selected staff scope and does not carry a prior staff grant to another staff', async () => {
+  state.read.mockResolvedValueOnce({ data: [unlinked, { ...unlinked, id: 'p2', name: '乙' }], error: null });
+  let finishSecond!: (value: unknown) => void;
+  state.readAccess.mockImplementation((_org, staffId) => staffId === 'p1'
+    ? Promise.resolve({ ok: true, data: { payroll_manage: true, attendance: true, work_settings: true } })
+    : new Promise(resolve => { finishSecond = resolve; }));
+  render(view());
+  fireEvent.click(await screen.findByRole('button', { name: '甲の職員詳細' }));
+  await screen.findByRole('tab', { name: '雇用契約・給与条件' });
+  expect(state.readAccess).toHaveBeenLastCalledWith(state.organization.id, 'p1');
+  fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
+  fireEvent.click(screen.getByRole('button', { name: '乙の職員詳細' }));
+  expect(screen.queryByRole('tab', { name: '雇用契約・給与条件' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '勤務条件・休暇' })).toBeNull();
+  await waitFor(() => expect(state.readAccess).toHaveBeenLastCalledWith(state.organization.id, 'p2'));
+  await act(async () => finishSecond({ ok: true, data: { any_payroll_manage: true, any_attendance: true } }));
+  expect(screen.queryByRole('tab', { name: '雇用契約・給与条件' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '勤務条件・休暇' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '勤務実績を確認' })).toBeNull();
+  expect(state.payroll).not.toHaveBeenCalled();
+  expect(state.work).not.toHaveBeenCalled();
+});
+
+it('removes privileged tabs after a returning tab rechecks a revoked individual grant', async () => {
+  state.read.mockResolvedValueOnce({ data: [unlinked], error: null });
+  state.readAccess.mockResolvedValueOnce({ ok: true, data: { payroll_manage: true } })
+    .mockResolvedValueOnce({ ok: true, data: { payroll_manage: false } });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    render(view());
+    fireEvent.click(await screen.findByRole('button', { name: '甲の職員詳細' }));
+    await screen.findByRole('tab', { name: '雇用契約・給与条件' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screen.queryByRole('tab', { name: '雇用契約・給与条件' })).toBeNull());
+    expect(state.readAccess.mock.calls).toEqual([
+      [state.organization.id, 'p1'], [state.organization.id, 'p1'],
+    ]);
+    expect(state.payroll).not.toHaveBeenCalled();
+  } finally {
+    visibility.mockRestore();
+  }
 });
 
 it('does not mount the roster at all after permission loss', () => {

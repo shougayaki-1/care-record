@@ -95,7 +95,7 @@ const INTERNAL_WORK_ROWS: Array<{ label: string; action: InternalWorkAction; all
 ];
 
 const MGMT_ITEMS: Array<{ label: string; key: keyof RolePermissions['management']; description: string }> = [
-  { label: 'スタッフ管理', key: 'staffs', description: 'スタッフ名簿、役職、アカウント紐付けを編集できます。' },
+  { label: '職員名簿管理', key: 'staffs', description: '職員名簿、役職、アカウント連携を編集できます。' },
   { label: '利用者管理', key: 'clients', description: '利用者の追加、フォーム設定、担当スタッフ設定を編集できます。' },
   { label: 'アカウント管理', key: 'accounts', description: '招待、除名、メンバーの業務ロール割当を変更できます。' },
   { label: '事業所設定', key: 'organization', description: '事業所名、交通費、労働時間ルールなどを変更できます。' },
@@ -116,10 +116,17 @@ export function RolePermissionSummary({ value }: { value: RolePermissions }) {
     ['内勤', INTERNAL_WORK_ROWS.map(({ action, label }) => label + ' ' + SCOPE_LABELS[value.internalWork[action]])],
     ['管理機能', MGMT_ITEMS.filter(({ key }) => value.management[key]).map(({ label }) => label)],
   ] as const;
-  return <Stack component="dl" spacing={1.5}>
-    {sections.map(([name, permissions]) => <Box key={name}>
+  return <Stack component="dl" spacing={0} sx={{ m: 0 }}>
+    {sections.map(([name, permissions]) => <Box key={name} sx={{
+      display: 'grid', gridTemplateColumns: 'minmax(6em, 22%) minmax(0, 1fr)', gap: 1.5,
+      py: 1.5, borderTop: 1, borderColor: 'divider', overflowWrap: 'anywhere',
+    }}>
       <Typography component="dt" color="text.secondary" variant="body2">{name}</Typography>
-      <Typography component="dd" sx={{ m: 0 }}>{permissions.join('　') || 'なし'}</Typography>
+      <Box component="dd" sx={{ m: 0, minWidth: 0, display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))', gap: 0.75 }}>
+        {permissions.length ? permissions.map(permission =>
+          <Typography key={permission} variant="body2">{permission}</Typography>) : <Typography variant="body2">なし</Typography>}
+      </Box>
     </Box>)}
   </Stack>;
 }

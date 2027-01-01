@@ -100,9 +100,9 @@ function Content({ id }: { id: string }) {
       <Typography>確認期限: {dateTime(pending.expires_at)}（日本時間）</Typography>
       {pending.items.map(item => <Box key={item.references.report.id} component="section" sx={{ p: 2 }}>
         <Typography>事業所: {item.references.organization.name} ／ 利用者: {item.references.client.name}</Typography>
-        <Typography>記録ID: {item.references.report.id} ／ 記録日: {item.references.report.service_date ?? '未設定'} ／ 版: {item.expected_version}</Typography>
+        <Typography>記録日: {item.references.report.service_date ?? '未設定'}</Typography><details><summary>記録の識別情報</summary><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>記録ID: {item.references.report.id} ／ 版: {item.expected_version}</Typography></details>
         <Typography>開始: {item.references.report.start_at ? dateTime(item.references.report.start_at) : '未設定'} ／ 終了: {item.references.report.end_at ? dateTime(item.references.report.end_at) : '未設定'}（日本時間）</Typography>
-        <Typography>現在の状態: {item.references.report.status === 'approved' ? '承認済み' : item.references.report.status === 'pending' ? '未承認' : '差戻し'} ／ 操作: {item.transition === 'approve' ? '承認' : '差戻し'}</Typography>
+        <Typography>現在の状態: {item.references.report.status === 'approved' ? '承認済み' : item.references.report.status === 'pending' ? '承認待ち' : '差戻し'} ／ 操作: {item.transition === 'approve' ? '承認' : '差戻し'}</Typography>
         {item.reason && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>差戻し理由: {item.reason}</Typography>}
         <AppButton component={Link} href={`/app/record/${item.references.client.id}?reportId=${item.references.report.id}`} variant="outlined">対象記録を確認</AppButton>
       </Box>)}
@@ -110,7 +110,7 @@ function Content({ id }: { id: string }) {
         {saving ? '処理中です。' : `表示した${pending.count}件を確認して処理`}
       </AppButton>
     </>}
-    <AppButton component={Link} href="/app" variant="outlined">戻る</AppButton>
+    <AppButton component={Link} href="/app" variant="outlined">ホームへ戻る</AppButton>
   </Stack></PageBody></PageLayout>;
 }
 export default function Page({ params }: { params: Promise<{ id: string }> }) { const { id } = use(params); return <Content key={id} id={id} />; }

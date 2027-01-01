@@ -156,7 +156,10 @@ it('still renders the targeted empty state after a successful empty result', asy
 it('links an accessible request to its existing report detail', async () => {
   state.list.mockResolvedValue({ ok: true, data: [{ ...row, clientId: 'client', resource_id: 'report' }] });
   render(<DeletionRequestsClientPage />);
-  expect((await screen.findByRole('link', { name: '記録を確認' })).getAttribute('href')).toMatch(/^\/app\/record\/client\?reportId=report&draftKey=/);
+  const original = await screen.findByRole('link', { name: '記録を確認（別タブ）' });
+  expect(original.getAttribute('href')).toMatch(/^\/app\/record\/client\?reportId=report&draftKey=/);
+  expect(original.getAttribute('target')).toBe('_blank');
+  expect(original.getAttribute('rel')).toContain('noopener');
 });
 
 it('ignores a delayed management list after switching to an own notification', async () => {

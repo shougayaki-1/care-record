@@ -81,7 +81,7 @@ test.describe('実績一覧の絞り込み保存', () => {
     await expect(page.getByLabel('終了日', { exact: true })).toHaveValue('2026-10-20');
 
     await page.getByRole('combobox', { name: /^ステータス / }).click();
-    await page.getByRole('option', { name: '承認済', exact: true }).click();
+    await page.getByRole('option', { name: '承認済み', exact: true }).click();
     await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible();
     await page.getByRole('checkbox', { name: `${clientName}の記録を選択`, exact: true }).check();
     await page.getByRole('button', { name: '一括差戻し', exact: true }).click();
@@ -89,7 +89,7 @@ test.describe('実績一覧の絞り込み保存', () => {
     await expect(page.getByText('差し戻しました', { exact: true })).toBeVisible();
     await expect(page.getByText('検索結果: 0 件', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '一括差戻し', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: /^ステータス / })).toHaveText('承認済');
+    await expect(page.getByRole('combobox', { name: /^ステータス / })).toHaveText('承認済み');
 
     await page.getByRole('button', { name: '絞り込みをリセット' }).click();
     await expect(page.getByRole('combobox', { name: /^利用者 / })).toHaveText('全員');

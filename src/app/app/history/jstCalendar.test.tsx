@@ -93,7 +93,7 @@ it('shows all records of a selected date and restores only its actionable target
   fireEvent.click(await screen.findByRole('button', { name: '2027-01-02 0件' }));
   expect(screen.getByText('記録がありません')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '2027-01-01 3件' }));
-  expect(screen.getByText('承認済')).toBeTruthy();
+  expect(screen.getByText('承認済み')).toBeTruthy();
   expect(screen.getByText('承認待ち')).toBeTruthy();
   expect(screen.getByText('差戻し')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /会議/ })).toBeNull();

@@ -63,15 +63,15 @@ vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
 }) }));
 vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll }: {
-  rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void;
+vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll, onPreview }: {
+  rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void; onPreview?: (id: string) => void;
 }) => (<>
-  {state.renderActions && rows.map(row => <div key={row.id} data-testid={row.id}>{row.actions}</div>)}
+  {state.renderActions && rows.map(row => <div key={row.id} data-testid={row.id}>{row.actions ?? <button data-record-preview={row.id} onClick={() => onPreview?.(row.id)}>詳細</button>}</div>)}
   <button onClick={() => onSelectAll(true)}>select all</button>
   {rows.map(({ id, dateWarning, actions }) => <div key={id}>
     <button aria-pressed={selectedIds.includes(id)} onClick={() => onToggle(id)}>{id}</button>
     {dateWarning && <span>{dateWarning}</span>}
-    {dateWarning && actions}
+    {dateWarning && (actions ?? <button {...{ 'aria-description': dateWarning }} onClick={() => onPreview?.(id)}>確認・修正</button>)}
   </div>)}
 </>) }));
 
@@ -161,8 +161,8 @@ describe('report pagination integration', () => {
     expect(screen.queryByText('検索結果: 0 件')).toBeNull();
     expect(screen.queryByText('synthetic network details')).toBeNull();
     expect(screen.getByLabelText('開始日')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '検索' })).toBeTruthy();
-    for (const name of ['CSV', '交通費精算CSV', 'PDF', '全件帳票作成']) {
+    expect(screen.getByRole('button', { name: '一覧を更新' })).toBeTruthy();
+    for (const name of ['CSV', '交通費精算CSV', 'PDF', '検索結果の帳票を作成（Google Drive）']) {
       const button = screen.getByRole<HTMLButtonElement>('button', { name });
       expect(button.disabled).toBe(true);
       fireEvent.click(button);
@@ -179,7 +179,7 @@ describe('report pagination integration', () => {
     state.loadPage.mockRejectedValueOnce(new ActionResultError('SESSION_EXPIRED', '再ログインが必要です'));
     render(<ReportsClientPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('再ログインが必要です');
-    expect(screen.queryByRole('button', { name: '検索' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '一覧を更新' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
   });
 
@@ -190,7 +190,7 @@ describe('report pagination integration', () => {
     click('report-2');
     const next = mode === 'empty' ? [] : [reports[0], reports[2]];
     state.loadPage.mockResolvedValueOnce({ reports: next, total: next.length });
-    const search = screen.getByRole('button', { name: '検索' });
+    const search = screen.getByRole('button', { name: '一覧を更新' });
     state.transition.mockImplementationOnce(async () => {
       await Promise.all([...state.listeners].map(refresh => refresh()));
       if (mode === 'elsewhere') search.focus();
@@ -504,10 +504,10 @@ describe('bulk recovery handoff', () => {
     const read = await screen.findByRole('button', { name: '現在の状態を確認' });
     await waitFor(() => expect(document.activeElement === read.closest('[role="alert"]')).toBe(true));
     fireEvent.click(read);
-    const search = screen.getByRole('button', { name: '検索' });
+    const search = screen.getByRole('button', { name: '一覧を更新' });
     search.focus();
     await act(async () => finish());
-    await screen.findByText(/差し戻し 1 件/);
+    await screen.findByText(/差戻し 1 件/);
     expect(document.activeElement).toBe(search);
     expect(state.transition).toHaveBeenCalledOnce();
   });

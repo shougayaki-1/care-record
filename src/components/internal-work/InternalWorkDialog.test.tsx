@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
@@ -22,6 +23,8 @@ describe('InternalWorkDialog record UI', () => {
     const { onClose, onSaved, dialog } = open();
     const actions = within(dialog).getByRole('group', { name: '記録操作' });
     expect(within(actions).getByRole('button', { name: '保存' })).toBeTruthy();
+    expect(within(dialog).getByText('テスト担当')).toBeTruthy();
+    expect(within(dialog).queryByRole('combobox', { name: /担当スタッフ/ })).toBeNull();
     expect(within(dialog).getByLabelText('開始日時', { exact: false })).toBeTruthy();
     expect(within(dialog).getByLabelText('終了日時', { exact: false })).toBeTruthy();
     fireEvent.click(within(actions).getByRole('button', { name: '保存' }));
@@ -150,4 +153,19 @@ it.each(['FORBIDDEN', 'SESSION_EXPIRED'])('keeps internal-work input after a cla
   const recovery = within(dialog).queryByRole('button', { name: 'ログアウトしてやり直す' });
   if (code === 'SESSION_EXPIRED') expect(recovery?.closest('form')?.getAttribute('method')).toBe('post');
   else expect(recovery).toBeNull();
+});
+
+it('searches only available staff options for a proxy record and keeps the chosen ID in the payload', async () => {
+  const onClose = vi.fn();
+  render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId="org-1"
+    staffOptions={[{ id: 'staff-1', name: '合成担当A' }, { id: 'staff-2', name: '合成担当B' }]}
+    onClose={onClose} /></ThemeProvider>);
+  const select = screen.getByRole('combobox', { name: /担当スタッフ/ });
+  await userEvent.click(select);
+  await userEvent.clear(select);
+  await userEvent.type(select, '担当B');
+  await userEvent.click(await screen.findByRole('option', { name: '合成担当B' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-2' }));
 });

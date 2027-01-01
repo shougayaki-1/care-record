@@ -2,9 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ load: vi.fn(), toast: vi.fn(), push: vi.fn(), org: { id: 'org-1', effectivePermissions: { management: { reports: false } } } }));
+const mocks = vi.hoisted(() => ({ load: vi.fn(), toast: vi.fn(), push: vi.fn(), query: '', org: { id: 'org-1', effectivePermissions: { management: { reports: false } } } }));
 vi.mock('@/app/actions/shift', () => ({ getMyShiftsWithStatus: mocks.load }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }), useSearchParams: () => new URLSearchParams(mocks.query) }));
 vi.mock('next/dynamic', async () => {
   const { ShiftCalendarViewer } = await import('@/components/shifts/ShiftCalendarViewer');
   return { default: () => ShiftCalendarViewer };
@@ -15,8 +15,9 @@ vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 
 import MyShiftsPage from './page';
+import { rememberPersonalShift, clearPersonalShift } from '@/features/shifts/personalShiftReturn';
 
-beforeEach(() => { vi.clearAllMocks(); mocks.org.id = 'org-1'; mocks.org.effectivePermissions.management.reports = false; });
+beforeEach(() => { vi.clearAllMocks(); mocks.query = ''; mocks.org.id = 'org-1'; mocks.org.effectivePermissions.management.reports = false; });
 afterEach(cleanup);
 
 describe('MyShiftsPage action states', () => {
@@ -179,7 +180,7 @@ it.each([false, true])('opens a shift with a link and checks management access (
   expect(document.activeElement).not.toBe(screen.getByRole('link'));
 });
 
-it.each(['dayGridMonth', 'listMonth'])('restores the keyboard target within FullCalendar %s', async mode => {
+it('restores the keyboard target within the single calendar view', async () => {
   const date = new Date();
   date.setDate(15);
   date.setHours(10, 0, 0, 0);
@@ -189,20 +190,49 @@ it.each(['dayGridMonth', 'listMonth'])('restores the keyboard target within Full
   const initial = render(<MyShiftsPage />);
   await screen.findByRole('link', { name: /合成予定/ });
   fireEvent.click(screen.getByRole('button', { name: 'カレンダー表示' }));
-  if (mode === 'listMonth') fireEvent.click(screen.getByRole('button', { name: 'リスト' }));
+  expect(screen.queryByRole('button', { name: 'リスト' })).toBeNull();
   const keyboardTarget = async () => (await screen.findByText('合成予定 様')).closest('a')!;
   const item = await keyboardTarget();
   expect(item.tabIndex).toBe(0);
   expect(screen.getByRole('link', { name: /合成予定 様/ })).toBe(item);
   expect(screen.getByText('【休】合成予定 様').closest('a[href], [tabindex="0"], [role="link"], [role="button"]')).toBeNull();
-  if (mode === 'listMonth') {
-    expect(item.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=entry$/);
-    fireEvent.click(item);
-  } else fireEvent.keyDown(item, { key: 'Enter', keyCode: 13 });
+  fireEvent.keyDown(item, { key: 'Enter', keyCode: 13 });
   expect(mocks.push).toHaveBeenCalledTimes(1);
   initial.unmount();
   render(<MyShiftsPage />);
   const restored = await keyboardTarget();
   await waitFor(() => expect(document.activeElement).toBe(restored));
-  expect(Boolean(restored.getAttribute('href'))).toBe(mode === 'listMonth');
+  expect(Boolean(restored.getAttribute('href'))).toBe(false);
+});
+
+
+it('restores a legacy FullCalendar listMonth return to the primary list', async () => {
+  const date = new Date();
+  date.setDate(15);
+  date.setHours(10, 0, 0, 0);
+  const month = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+  rememberPersonalShift({ userId: 'staff', organizationId: 'org-1', month, mode: 'calendar', calendarView: 'listMonth',
+    shiftId: 'entry', clientId: 'client', dateLabel: '合成日', draftKey: 'synthetic' });
+  const shift = { id: 'entry', client_id: 'client', clients: { name: '合成予定' }, shift_staffs: [],
+    start_at: date.toISOString(), end_at: new Date(date.getTime() + 3600000).toISOString(), status: 'scheduled' };
+  mocks.load.mockResolvedValue({ ok: true, data: [shift] });
+  try {
+    render(<MyShiftsPage />);
+    const restored = await screen.findByRole('link', { name: /合成予定/ });
+    await waitFor(() => expect(document.activeElement).toBe(restored));
+    expect(screen.getByRole('button', { name: '一覧表示' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'リスト' })).toBeNull();
+    expect(restored.getAttribute('href')).toBe('/app/record/client?shiftId=entry');
+  } finally { clearPersonalShift(); }
+});
+
+
+it('opens the requested month from the personal attendance shortcut', async () => {
+  mocks.query = 'month=2026-10';
+  mocks.load.mockResolvedValue({ ok: true, data: [] });
+  render(<MyShiftsPage />);
+  await screen.findByText('2026年10月');
+  expect(await screen.findByText('この月のシフトはありません')).toBeTruthy();
+  expect(mocks.load).toHaveBeenCalledExactlyOnceWith('org-1',
+    new Date(2026, 9, 1).toISOString(), new Date(2026, 10, 1).toISOString());
 });

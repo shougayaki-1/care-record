@@ -4,6 +4,7 @@ import { Box, Card, CardActionArea, Stack, Typography } from '@/components/ui/mu
 import { StatusChip } from '@/components/ui';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import EditIcon from '@mui/icons-material/Edit';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { designTokens } from '@/theme';
 import type { RecordFeedItem } from '@/utils/recordFeed';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
@@ -21,7 +22,7 @@ export function RecordFeedCard({ item, onSelect }: { item: RecordFeedItem; onSel
       {item.kind === 'internal' && <Typography variant="body2" color="text.secondary">内勤記録</Typography>}
       {item.detail && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{item.detail}</Typography>}
     </Box>
-    {item.href && <EditIcon color="action" />}
+    {item.href && (item.status === 'approved' ? <VisibilityOutlinedIcon color="action" /> : <EditIcon color="action" />)}
   </Stack>;
   return <Card variant="outlined" sx={{ borderRadius: designTokens.radius.independent }} data-record-key={`${item.kind}:${item.id}`}>
     {item.href ? <CardActionArea onClick={() => onSelect(item)} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 'inherit', '&.Mui-focusVisible': { outlineOffset: -3 } }}>{content}</CardActionArea> : <Box sx={{ p: { xs: 1.5, sm: 2 } }}>{content}</Box>}

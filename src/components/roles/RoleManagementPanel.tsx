@@ -1,10 +1,11 @@
 'use client';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Box, Typography,
-  Stack, CircularProgress, Alert,
+  Stack, CircularProgress, Alert, Tab, Tabs, Divider,
 } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
@@ -17,7 +18,7 @@ import { distinctLabel } from '@/features/attendance/settings';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/components/ui/ToastProvider';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { AppButton, AppDialog, AppTextField, EmptyState } from '@/components/ui';
+import { AppButton, AppDialog, AppTextField, EmptyState, SectionCard } from '@/components/ui';
 import {
   getOrgRolesFull, createOrgRole, updateOrgRole, deleteOrgRole,
 } from '@/app/actions/roles';
@@ -60,9 +61,65 @@ function AssignedMembers({ orgId, roleId }: { orgId: string; roleId: string }) {
     割当先を確認できませんでした。
   </Alert>;
   if (data.length === 0) return <Typography>割り当てられたアカウントはありません。</Typography>;
-  return <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
-    {data.map(person => <AppButton key={person.id} variant="outlined"
-      href={'/app/accounts?member=' + encodeURIComponent(person.membershipId)}>{distinctLabel(person, data)}</AppButton>)}
+  return <Stack divider={<Divider />} spacing={0.5}>
+    {data.map(person => <Stack key={person.id} direction="row" useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1}>
+      <Typography sx={{ overflowWrap: 'anywhere' }}>{distinctLabel(person, data)}</Typography>
+      <AppButton variant="text" intent="secondary" aria-label={distinctLabel(person, data) + 'の権限を管理'}
+        href={'/app/accounts?member=' + encodeURIComponent(person.membershipId) + '&pane=permissions'}>権限を管理</AppButton>
+    </Stack>)}
+  </Stack>;
+}
+
+function RoleDetail({ role, orgId, restricted, canAccessAccounts, onEdit, onDelete }: {
+  role: OrgRole; orgId: string; restricted: boolean; canAccessAccounts: boolean;
+  onEdit: () => void; onDelete: () => void;
+}) {
+  const params = useSearchParams();
+  const prefix = useId();
+  const [pane, setPane] = useState(() => params?.get('role') === role.id && params.get('pane') === 'members' ? 'members' : 'permissions');
+  const active = canAccessAccounts && pane === 'members' ? 'members' : 'permissions';
+  const [visitedMembers, setVisitedMembers] = useState(pane === 'members');
+  function changeTab(value: string) {
+    setPane(value);
+    if (value === 'members') setVisitedMembers(true);
+    if (window.location.pathname === '/app/settings/roles') {
+      window.history.replaceState(null, '', '/app/settings/roles?' + new URLSearchParams({ role: role.id, pane: value }));
+    }
+  }
+  return <Stack spacing={2} sx={{ maxWidth: '58rem', minWidth: 0 }}>
+    {canAccessAccounts && <Tabs value={active} onChange={(_, value: string) => changeTab(value)}
+      aria-label="ロール詳細" variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider' }}>
+      {[['permissions', '権限'], ['members', '付与先']].map(([value, label]) =>
+        <Tab key={value} value={value} label={label} id={prefix + value} aria-controls={prefix + 'panel-' + value} />)}
+    </Tabs>}
+    <Box hidden={active !== 'permissions'} {...(canAccessAccounts && {
+      role: 'tabpanel', id: prefix + 'panel-permissions', 'aria-labelledby': prefix + 'permissions',
+    })}>
+      <Stack spacing={2}>
+        <SectionCard>
+          <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1} mb={2}>
+            <Typography component="h3" variant="subtitle1">業務別の権限</Typography>
+            {!restricted && <AppButton startIcon={<EditIcon />} onClick={onEdit}>ロールを編集</AppButton>}
+          </Stack>
+          {restricted && <Typography variant="body2" color="text.secondary" mb={1}>このロールを編集・削除できるのはオーナーだけです。</Typography>}
+          <RolePermissionSummary value={role.permissions} />
+          <Typography variant="body2" color="text.secondary" mt={2}>勤怠・給与の担当範囲はアカウントごとに設定します。</Typography>
+        </SectionCard>
+        {!restricted && !role.is_preset && <SectionCard>
+          <Stack alignItems="flex-start" spacing={1}>
+            <Typography component="h3" variant="subtitle1">ロールの削除</Typography>
+            <Typography variant="body2" color="text.secondary">このロールを付与している全員の権限に影響します。</Typography>
+            <AppButton startIcon={<DeleteIcon />} variant="text" intent="danger" onClick={onDelete}>ロールを削除</AppButton>
+          </Stack>
+        </SectionCard>}
+      </Stack>
+    </Box>
+    {canAccessAccounts && <Box hidden={active !== 'members'} role="tabpanel" id={prefix + 'panel-members'} aria-labelledby={prefix + 'members'}>
+      {(active === 'members' || visitedMembers) && <SectionCard><Stack spacing={1.5}>
+        <Typography component="h3" variant="subtitle1">付与先のアカウント</Typography>
+        <AssignedMembers key={role.id} orgId={orgId} roleId={role.id} />
+      </Stack></SectionCard>}
+    </Box>}
   </Stack>;
 }
 
@@ -142,7 +199,13 @@ export default function RoleManagementPanel({ currentOrg }: { currentOrg: Worksp
     }
   };
 
+  const toolbar = <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" gap={1}>
+    <Typography component="h2" variant="subtitle1">ロール管理</Typography>
+    <AppButton startIcon={<AddIcon />} onClick={openCreate} disabled={loading || !!loadError}>ロールを作成</AppButton>
+  </Stack>;
+
   const list = <Stack spacing={1.5}>
+    {toolbar}
     <AppTextField type="search" label="ロール名で検索" value={search} onChange={event => setSearch(event.target.value)}
       sx={{ maxWidth: '26rem' }} />
     {visible.length === 0 ? <EmptyState title={term ? '一致するロールがありません' : 'ロールがありません'} /> :
@@ -157,10 +220,7 @@ export default function RoleManagementPanel({ currentOrg }: { currentOrg: Worksp
 
   return (
     <Box>
-      <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" mb={2} gap={1}>
-        <Typography component="h2" variant="subtitle1">ロール管理</Typography>
-        <AppButton startIcon={<AddIcon />} onClick={openCreate} disabled={loading || !!loadError}>ロールを作成</AppButton>
-      </Stack>
+      {(loading || Boolean(loadError)) && toolbar}
 
       {Boolean(loadError) && <Alert severity="error" sx={{ mb: 2 }}>
         {getActionErrorMessage(loadError)}
@@ -172,20 +232,8 @@ export default function RoleManagementPanel({ currentOrg }: { currentOrg: Worksp
       {loading ? <CircularProgress size={24} aria-label="ロールを読み込み中" /> : loadError == null && <>
         {selected && !detail && <Alert severity="warning">指定したロールを確認できません。一覧から選び直してください。</Alert>}
         <PeopleDirectory list={list} title={detail ? distinctLabel(detail, roles) : ''} selected={detail?.id ?? ''} onClose={() => select('')}>
-          {detail && <Stack spacing={2} sx={{ maxWidth: '58rem' }}>
-            {restricted ? <Typography variant="body2">このロールを編集・削除できるのはオーナーだけです。</Typography> :
-              <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
-                <AppButton startIcon={<EditIcon />} onClick={() => openEdit(detail)}>ロールを編集</AppButton>
-                {!detail.is_preset && <AppButton startIcon={<DeleteIcon />} variant="text" intent="danger" onClick={() => setDeleteTarget(detail)}>ロールを削除</AppButton>}
-              </Stack>}
-            <Typography component="h3" variant="subtitle1">業務別の権限</Typography>
-            <RolePermissionSummary value={detail.permissions} />
-            <Typography variant="body2" color="text.secondary">勤怠管理・内勤承認・給与の権限はアカウントごとに設定します。</Typography>
-            {canAccessAccounts && <>
-              <Typography component="h3" variant="subtitle1">割当先のアカウント</Typography>
-              <AssignedMembers key={detail.id} orgId={currentOrg.id} roleId={detail.id} />
-            </>}
-          </Stack>}
+          {detail && <RoleDetail key={detail.id} role={detail} orgId={currentOrg.id} restricted={Boolean(restricted)}
+            canAccessAccounts={canAccessAccounts} onEdit={() => openEdit(detail)} onDelete={() => setDeleteTarget(detail)} />}
         </PeopleDirectory>
       </>}
 

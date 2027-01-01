@@ -8,7 +8,7 @@ import { approveInternal, verifyWorkSeconds } from './helpers/normal-work';
 test.use({ timezoneId: 'Asia/Tokyo' });
 const month = day.slice(0, 7);
 
-async function ownHistory(page: Page, status: '承認待ち' | '承認済') {
+async function ownHistory(page: Page, status: '承認待ち' | '承認済み') {
   await expect(page.getByRole('heading', { name: '履歴', level: 1 })).toBeVisible();
   await page.getByLabel('日付絞り込み').fill(day);
   const visit = page.locator('[data-record-key^="report:"]');
@@ -93,7 +93,7 @@ test('提供・内勤の承認前後に従来の統計、明細、稼働集計CS
       await approveInternal(admin, work);
       await verifyWorkSeconds(admin, work, 7200);
       await page.reload();
-      expect(await ownHistory(page, '承認済')).toEqual(original);
+      expect(await ownHistory(page, '承認済み')).toEqual(original);
     });
     await test.step('承認後の統計とCSVは同じ時間を一度だけ集計し、利用者別には内勤を含めない', async () => {
       await openStatistics(admin);

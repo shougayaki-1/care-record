@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@/components/ui/mui';
 import { AppButton, AppDialog, AppTextField, DataTable, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -216,19 +217,16 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
         ? <AppButton href="/app/reports" intent="secondary" variant="text">提供記録一覧に戻る</AppButton> : undefined
     } />
     <PageBody>
-      <Typography sx={{ mb: 2 }}>本人の申請と、権限のある事業所の申請を確認できます。</Typography>
+      <Typography sx={{ mb: 2 }}>本人の申請と、権限のある事業所の申請を確認できます。記録は別タブで開き、確認後にこの申請一覧へ戻れます。</Typography>
       {canDecide && !requestId && loadError == null && <Stack spacing={1} sx={{ mb: 2 }}>
-        <Stack role="group" aria-label="削除申請の表示対象" direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          {([false, true] as const).map(pending => (
-            <AppButton key={String(pending)} intent="secondary" variant={pendingOnly === pending ? 'outlined' : 'text'}
-              aria-pressed={pendingOnly === pending} disabled={listBusy}
-              onClick={() => { if (pendingOnly !== pending) readList(pending); }}>
-              {pending ? '確認待ちのみ' : 'すべての状態'}
-            </AppButton>
-          ))}
-          {pendingOnly && atLimit && <AppButton variant="text" intent="secondary"
+        <ToggleButtonGroup exclusive size="small" aria-label="削除申請の表示対象"
+          value={pendingOnly ? 'pending' : 'all'} disabled={listBusy}
+          onChange={(_, value: string | null) => { if (value !== null) readList(value === 'pending'); }}>
+          <ToggleButton value="all">すべての状態</ToggleButton>
+          <ToggleButton value="pending">確認待ちのみ</ToggleButton>
+        </ToggleButtonGroup>
+        {pendingOnly && atLimit && <AppButton variant="text" intent="secondary"
             disabled={listBusy} onClick={() => readList(true)}>確認待ちを再取得</AppButton>}
-        </Stack>
         {!loading && <Typography ref={summary} tabIndex={-1} role="status" variant="body2">
           {lastResult}{pendingOnly ? '確認待ち' : 'すべての状態'}の申請を{requests.length}件表示中です。
           {atLimit && (pendingOnly ? '取得上限は200件です。処理後は再取得して、以前の申請も確認してください。' : '最新の200件を表示しています。')}
@@ -242,7 +240,8 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
       {loadError == null && <DataTable rows={requests} loading={loading} getRowKey={row => row.id} emptyTitle={requestId ? 'この申請にアクセスできません'
         : pendingOnly ? '取得した一覧に確認待ちの申請はありません' : '削除申請はありません'} columns={[
         { key: 'date', header: '申請日時', render: row => new Date(row.requested_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) },
-        { key: 'target', header: '対象記録', render: row => row.hold ? null : row.clientId ? <AppButton intent="secondary" variant="text" href={buildRecordPath(row.clientId, { reportId: row.resource_id })}>記録を確認</AppButton> : '閲覧できる記録はありません' },
+        { key: 'target', header: '対象記録', render: row => row.hold ? null : row.clientId ? <AppButton intent="secondary" variant="text" href={buildRecordPath(row.clientId, { reportId: row.resource_id })}
+          target="_blank" rel="noopener noreferrer" endIcon={<OpenInNewIcon />} aria-label="記録を確認（別タブ）">記録を確認</AppButton> : '閲覧できる記録はありません' },
         { key: 'status', header: '状態', render: row => row.hold ?? (row.rejectOnly ? '承認権限なし・却下のみ可能' : statusLabels[row.status] ?? row.status) },
         { key: 'reason', header: '申請理由', render: row => row.hold ? null : <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.reason}</Typography> },
         { key: 'actions', header: '操作', render: row => row.hold
@@ -261,7 +260,7 @@ function RequestView({ orgId, userId, canDecide, canApprove, requestId }: {
           {decision.action === 'approve' ? '承認する' : '却下する'}
         </AppButton>
       </>}>
-        {decision.action === 'approve' ? <Typography>申請された記録を論理削除します。</Typography> :
+        {decision.action === 'approve' ? <Typography>申請された記録を一覧から削除します。既存の履歴は保持されます。</Typography> :
           <AppTextField label="却下理由" multiline minRows={3} fullWidth value={reason} onChange={event => setReason(event.target.value)} helperText="2〜500文字で入力してください" />}
       </AppDialog>}
     </PageBody>

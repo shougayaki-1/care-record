@@ -15,6 +15,7 @@ import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { checkManagementPermission } from '@/utils/permissions';
 import { StaffDetails, type StaffData } from './StaffDetails';
+import { PeopleViewNavigation } from '@/components/layout/PeopleViewNavigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace, type Workspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -70,6 +71,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   const [moving, setMoving] = useState(false);
 
   const [openModal, setModalOpen] = useState(false);
+  const [editFocus, setEditFocus] = useState<'basic' | 'account'>('basic');
   const [editId, setEditId] = useState<string | null>(null);
   const [staffName, setStaffName] = useState('');
   const [staffPositions, setStaffPositions] = useState<string[]>([]);
@@ -130,11 +132,27 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   } = useFetchData(fetchStaffData, initialStaffPageData, true, undefined, currentOrg.id);
   const needsSignIn = needsActionRecovery(loadError);
   const { staffList, accountList, positionPresets } = staffPageData;
+  const person = staffList.find(row => row.id === selected);
   const bindable = linkAccount && checkManagementPermission(currentOrg.effectivePermissions, 'accounts')
     ? accountList.find(member => member.membershipId === linkAccount &&
       !staffList.some(staff => staff.user_id === member.id)) : undefined;
-  const access = useFetchData(() => readActionResult(getAttendanceAccess(currentOrg.id)), null,
-    Boolean(selected) && currentOrg.role !== 'owner', undefined, currentOrg.id);
+  const access = useFetchData(async () => {
+    // The organization-wide "any" values are only navigation hints. Never
+    // expose a former selection's permissions when the selected staff changes.
+    const staffId = person?.id;
+    if (!staffId) return null;
+    return { staffId, permissions: await readActionResult(getAttendanceAccess(currentOrg.id, staffId)) };
+  }, null, Boolean(person) && currentOrg.role !== 'owner', undefined, currentOrg.id + '/' + (person?.id ?? ''));
+  const targetedAccess = !access.loading && !access.error && person && access.data?.staffId === person.id
+    ? access.data.permissions : null;
+  const targetRefetch = access.refetch;
+  useEffect(() => {
+    if (!person || currentOrg.role === 'owner') return;
+    // Attendance grants can change without changing the ordinary role.
+    const refresh = () => { if (document.visibilityState === 'visible') void targetRefetch(); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [person, currentOrg.role, targetRefetch]);
   const moveFocus = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (moving) return;
@@ -184,9 +202,10 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
     }
   };
 
-  const handleOpenAdd = () => { setEditId(null); setStaffName(''); setStaffPositions([]); setEmploymentType('常勤'); setWorkStyle('兼務'); setLinkedUserId(bindable?.id ?? 'none'); setModalOpen(true); };
-  const handleOpenEdit = (staff: StaffData) => {
+  const handleOpenAdd = () => { setEditId(null); setEditFocus('basic'); setStaffName(''); setStaffPositions([]); setEmploymentType('常勤'); setWorkStyle('兼務'); setLinkedUserId(bindable?.id ?? 'none'); setModalOpen(true); };
+  const handleOpenEdit = (staff: StaffData, section?: 'account') => {
     setEditId(staff.id);
+    setEditFocus(section ?? 'basic');
     setStaffName(staff.name);
     setStaffPositions(staff.positions || []);
     setEmploymentType(EMPLOYMENT_TYPE_OPTIONS.includes(staff.employment_type as EmploymentType) ? staff.employment_type as EmploymentType : '常勤');
@@ -202,20 +221,20 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   // 名簿のアーカイブは退職日やアカウントの所属を変更しない。
   const handleArchive = async (id: string, name: string) => {
       if (!(await confirm({
-        title: 'スタッフのアーカイブ',
+        title: '名簿から隠す',
         message: <>
           「{name}」さんをシフトと記録の担当者の候補から外します。過去の記録は残り、後から復元できます。
           <br />
           退職の場合は、アカウントの紐付けを解除する前に、最終在籍日と本人のアカウントを確認してください。
-          退職日が未登録のままアーカイブすると、勤怠の締めや退職後の明細閲覧を保留します。
+          退職日が未登録のまま非表示にすると、勤怠の締めや退職後の明細閲覧を保留します。
           <br />
           {currentOrg?.role === 'owner'
             ? <AppButton variant="text" href={'/app/staff/attendance?staff=' + encodeURIComponent(id)}>退職日と本人の連携を確認</AppButton>
             : '在籍期間は事業所のオーナーが設定できます。'}
         </>,
-        confirmText: 'アーカイブする',
+        confirmText: '非表示にする',
       }))) return;
-      try { await readActionResult(setStaffArchived(currentOrg.id, id, true)); showToast('アーカイブしました'); select(''); fetchData(); } catch (e) { showToast(getActionErrorMessage(e, 'アーカイブに失敗しました'), 'error'); }
+      try { await readActionResult(setStaffArchived(currentOrg.id, id, true)); showToast('名簿から隠しました'); select(''); fetchData(); } catch (e) { showToast(getActionErrorMessage(e, '名簿の非表示に失敗しました'), 'error'); }
   };
 
   const handleRestore = async (id: string) => {
@@ -251,7 +270,6 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   const visibleStaff = (showArchived ? staffList : activeStaff).filter(row =>
     !term || [row.name, row.employment_type, row.work_style, ...(row.positions ?? [])]
       .some(value => value?.normalize('NFKC').toLowerCase().includes(term)));
-  const person = staffList.find(row => row.id === selected);
   const label = person ? distinctLabel(person, staffList) : '';
 
   // 在職スタッフの並び順を入れ替える（PDF・シフト・記録の表示順に反映される）
@@ -281,7 +299,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" gap={1.5}>
       <AppTextField label="氏名・役職・勤務形態で検索" type="search" value={search} sx={{ maxWidth: '26rem' }}
         onChange={e => setSearch(e.target.value)} />
-      {!!archivedStaff.length && <SwitchField checked={showArchived} label="アーカイブを表示"
+      {!!archivedStaff.length && <SwitchField checked={showArchived} label="非表示の職員も表示"
         onChange={e => setShowArchived(e.target.checked)} />}
       <Typography role="status" variant="body2">{visibleStaff.length}名</Typography>
     </Stack>
@@ -299,8 +317,8 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
               <Box component="span" sx={{ textAlign: 'left', flex: 1 }}>
                 <Typography component="span" display="block">{name}</Typography>
                 <Typography component="span" variant="body2" color="text.secondary">
-                  {[staff.archived_at && 'アーカイブ', staff.positions?.join('・'), staff.employment_type,
-                    !staff.user_id && '名簿のみ'].filter(Boolean).join(' ・ ') || '勤務形態未設定'}
+                  {[staff.archived_at && '担当者候補に非表示', staff.positions?.join('・'), staff.employment_type,
+                    !staff.user_id && 'アカウント未連携'].filter(Boolean).join(' ・ ') || '勤務形態未設定'}
                 </Typography>
               </Box>
             </AppButton>
@@ -320,6 +338,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   return (
     <PageLayout>
       <InnerPageHeader title="職員・アカウント管理" titleComponent="h1" />
+      <PeopleViewNavigation />
       <PageBody maxWidth={false} data-directory-scroll sx={{ container: 'staff / inline-size' }}>
         <Stack spacing={2}>
           <Stack direction="row" gap={1} useFlexGap flexWrap="wrap" alignItems="center"
@@ -327,7 +346,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
             <AppButton startIcon={<AddIcon />} disabled={isFetching || !!loadError || saving} onClick={handleOpenAdd}>スタッフを追加</AppButton>
             <AppButton variant="text" intent="secondary" aria-expanded={ordering} onClick={() => setOrdering(!ordering)}>名簿の管理</AppButton>
             {ordering && <AppButton variant="outlined" intent="secondary" onClick={() => setOpenPositionDialog(true)}>役職プリセット</AppButton>}
-            {currentOrg.role === 'owner' && <AppButton variant="text" href="/app/staff/attendance">所属・在籍期間と勤怠の対象</AppButton>}
+            {currentOrg.role === 'owner' && !person && <AppButton variant="text" href="/app/staff/attendance">所属を管理</AppButton>}
           </Stack>
           {loadError != null ? <Alert severity="error" action={needsSignIn ? <RecoveryLogoutButton /> :
             <AppButton size="small" intent="secondary" onClick={() => void fetchData()}>名簿を再試行</AppButton>}>
@@ -341,9 +360,11 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
               {access.error != null && <Alert severity="warning" action={<AppButton variant="text" onClick={access.refetch}>再試行</AppButton>}>
                 勤怠と給与の担当範囲を確認できませんでした。
               </Alert>}
-              {person && <StaffDetails key={person.id} org={currentOrg} staff={person} access={access.data}
+              {person && currentOrg.role !== 'owner' && !targetedAccess && !access.error &&
+                <Typography role="status" color="text.secondary" variant="body2">この職員の勤怠・給与の担当範囲を確認中...</Typography>}
+              {person && <StaffDetails key={person.id} org={currentOrg} staff={person} access={targetedAccess}
                 membershipId={accountList.find(row => row.id === person.user_id)?.membershipId}
-                onEdit={() => handleOpenEdit(person)}
+                onEdit={section => handleOpenEdit(person, section)}
                 onArchive={() => person.archived_at ? handleRestore(person.id) : handleArchive(person.id, person.name)}
                 onDelete={() => handleDelete(person.id, person.name)} />}
             </PeopleDirectory>
@@ -353,7 +374,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
 
       <AppDialog loading={saving} open={openModal} onClose={() => setModalOpen(false)} maxWidth="xs" title={editId ? 'スタッフの編集' : 'スタッフの追加'} actions={<><AppButton disabled={saving} variant="text" intent="secondary" onClick={() => setModalOpen(false)}>キャンセル</AppButton><AppButton loading={saving} onClick={handleSave} disabled={!staffName.trim()}>保存</AppButton></>}>
               <Stack spacing={3} pt={1}>
-                <AppTextField autoFocus label="スタッフ名 (表示用)" value={staffName} onChange={e => setStaffName(e.target.value)} required />
+                <AppTextField autoFocus={editFocus === 'basic'} label="スタッフ名 (表示用)" value={staffName} onChange={e => setStaffName(e.target.value)} required />
                 <SelectField value={employmentType} onChange={(value) => setEmploymentType(value as EmploymentType)} label="雇用形態" options={EMPLOYMENT_TYPE_OPTIONS.map((value) => ({ value, label: value }))} />
                 <SelectField value={workStyle} onChange={(value) => setWorkStyle(value as WorkStyle)} label="専従・兼務" options={WORK_STYLE_OPTIONS.map((value) => ({ value, label: value }))} />
                 <CreatableMultiSelectField
@@ -365,7 +386,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
                     helperText="候補から選択、または入力してEnterで追加"
                     maxSelections={20}
                 />
-                <SelectField value={linkedUserId} onChange={setLinkedUserId} label="紐付けるアカウント (任意)" options={[{ value: 'none', label: '紐付けない (転記・代理入力用)' }, ...accountList.map((account) => ({ value: account.id, label: distinctLabel(account, accountList) }))]} />
+                <SelectField autoFocus={editFocus === 'account'} value={linkedUserId} onChange={setLinkedUserId} label="紐付けるアカウント (任意)" options={[{ value: 'none', label: '紐付けない (転記・代理入力用)' }, ...accountList.map((account) => ({ value: account.id, label: distinctLabel(account, accountList) }))]} />
                 <Typography variant="caption" color="text.secondary">
                     ※システムにログインして自分で記録をつけるヘルパーの場合は、その人の「アカウント」を紐付けてください。事務員が代わりに記録を打ち込むだけのスタッフの場合は「紐付けない」を選択してください。
                 </Typography>

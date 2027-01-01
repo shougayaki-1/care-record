@@ -5,7 +5,7 @@ import { needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
 import { useMemo, useRef, useState } from 'react';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Autocomplete, Stack, Typography } from '@/components/ui/mui';
 import SaveIcon from '@mui/icons-material/Save';
 import { AppButton, AppTextField, DateTimeField, NumberField, RecordFormDialog, SectionCard, SelectField, UnitAdornment } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -53,12 +53,13 @@ export default function InternalWorkDialog({
   const [workHours, setWorkHours] = useState('1');
   const [note, setNote] = useState('');
 
+  const selectedStaff = staffId ? staffOptions.find(staff => staff.id === staffId) : staffOptions[0];
   const validDates = Number.isFinite(new Date(startAt).getTime()) && Number.isFinite(new Date(endAt).getTime()) && new Date(endAt) > new Date(startAt);
   const errors = {
     title: !title.trim() || title.trim().length > 100 ? '件名を1〜100文字で入力してください' : '',
     dates: validDates ? '' : '終了日時は開始日時より後にしてください',
     hours: !workHours.trim() || !Number.isFinite(Number(workHours)) || Number(workHours) <= 0 || Number(workHours) > 24 ? '内勤時間を0より大きく24以下で入力してください' : '',
-    staff: staffOptions.length === 0 ? '対象スタッフを選択してください' : '',
+    staff: !selectedStaff ? '対象スタッフを選択してください' : '',
   };
   const changeInput = (setValue: (value: string) => void, value: string) => {
     finishAttempt(`internal-work:${organizationId}`);
@@ -92,7 +93,7 @@ export default function InternalWorkDialog({
     const result = await run(async (isCurrent) => {
       const payload = {
         organizationId,
-        staffId: staffId || staffOptions[0]?.id || null,
+        staffId: selectedStaff?.id ?? null,
         title,
         workType,
         startAt: new Date(startAt).toISOString(),
@@ -127,7 +128,21 @@ export default function InternalWorkDialog({
       <SectionCard>
         <Typography component="h3" variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom>基本情報</Typography>
         <Stack spacing={3}>
-          <SelectField required label="担当スタッフ" options={staffOptions.map((staff) => ({ value: staff.id, label: staff.name }))} value={staffId || staffOptions[0]?.id || ''} onChange={(value) => changeInput(setStaffId, value)} disabled={saving || staffOptions.length <= 1} error={attempted && Boolean(errors.staff)} helperText={attempted ? errors.staff : undefined} />
+          {staffOptions.length === 1 && selectedStaff ? (
+            <Stack spacing={0.5}>
+              <Typography variant="body2" color="text.secondary">担当スタッフ</Typography>
+              <Typography>{selectedStaff.name}</Typography>
+            </Stack>
+          ) : (
+            <Autocomplete disablePortal
+              options={staffOptions} value={selectedStaff ?? null} disabled={saving || !staffOptions.length}
+              disableClearable={Boolean(selectedStaff)} isOptionEqualToValue={(a, b) => a.id === b.id}
+              getOptionLabel={staff => staff.name}
+              onChange={(_, value) => changeInput(setStaffId, value?.id ?? '')}
+              renderInput={params => <AppTextField {...params} required label="担当スタッフ"
+                error={attempted && Boolean(errors.staff)} helperText={attempted ? errors.staff : undefined} />}
+            />
+          )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <AppTextField required label="件名" value={title} onChange={(event) => changeInput(setTitle, event.target.value)} disabled={saving} error={attempted && Boolean(errors.title)} helperText={attempted ? errors.title : undefined} />
             <SelectField label="種別" value={workType} onChange={(value) => changeInput(setWorkType, value)} options={internalWorkTypes} disabled={saving} />

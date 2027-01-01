@@ -151,7 +151,7 @@ test('通常・内勤・AI承認の保存結果が重複なく本人の履歴へ
   expect(reportError).toBeNull();
   expect(Date.parse(savedReport!.start_at!)).toBe(Date.parse(`${today}T11:00:00+09:00`));
   const approved = page.locator(`[data-record-key="report:${provenance!.report_id}"]`);
-  await expect(approved.getByText('承認済', { exact: true })).toBeVisible();
+  await expect(approved.getByText('承認済み', { exact: true })).toBeVisible();
   await expect(page.locator('[data-record-key]').first()).toHaveAttribute('data-record-key', `report:${provenance!.report_id}`);
   await page.getByLabel('日付絞り込み').fill('2000-01-01');
   await expect(page.locator('[data-record-key]')).toHaveCount(0);

@@ -52,7 +52,7 @@ test('内勤の作成のみを付与した本人が登録し、履歴を開か�
 
     await clickMenu(admin, '内勤を記録');
     await readAsManager(admin);
-    await expect(admin.getByText('未承認', { exact: true })).toBeVisible();
+    await expect(admin.getByText('承認待ち', { exact: true })).toBeVisible();
     await admin.getByRole('button', { name: '内勤を差し戻す' }).click();
     await admin.getByLabel(/^差戻し理由/).fill(returned);
     await admin.getByRole('button', { name: '差戻しを確定' }).click();
@@ -83,10 +83,10 @@ test('内勤の作成のみを付与した本人が登録し、履歴を開か�
     await admin.getByText(/内勤の承認・訂正履歴（2件）/).click();
     await expect(admin.getByText(correction, { exact: false })).toBeVisible();
     await admin.getByRole('button', { name: '内勤を承認' }).click();
-    await expect(admin.getByText('承認済', { exact: true })).toBeVisible();
+    await expect(admin.getByText('承認済み', { exact: true })).toBeVisible();
     await admin.reload();
     await readAsManager(admin);
-    await expect(admin.getByText('承認済', { exact: true })).toBeVisible();
+    await expect(admin.getByText('承認済み', { exact: true })).toBeVisible();
     await clickMenu(page, '内勤を記録');
     await checkCreateOnly(page);
   } finally {

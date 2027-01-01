@@ -58,7 +58,7 @@ describe('内勤履歴の保存済み日時', () => {
     expect(await screen.findByText('合成の内勤実績')).toBeTruthy();
     expect(screen.getByText('2026/12/31 23:55:00 〜 2027/1/1 00:05')).toBeTruthy();
     expect(screen.getByText('合成職員')).toBeTruthy();
-    expect(screen.getByText('承認済')).toBeTruthy();
+    expect(screen.getByText('承認済み')).toBeTruthy();
     expect(screen.getByText('0.25h')).toBeTruthy();
     expect(load).toHaveBeenCalledExactlyOnceWith(
       'synthetic-org', '2026-11-30T15:00:00.000Z', '2026-12-31T14:59:59.999Z', null,
@@ -156,7 +156,7 @@ describe('内勤の登録と履歴の区別', () => {
     expect(await screen.findByText('内勤履歴の閲覧権限はありません。')).toBeTruthy();
     expect(screen.queryByDisplayValue('2026-12')).toBeNull();
     expect(screen.queryByText('この月の内勤実績はありません')).toBeNull();
-    expect(screen.getByRole('button', { name: '内勤を記録' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: '新規記録' }).hasAttribute('disabled')).toBe(false);
     expect(showToast).not.toHaveBeenCalled();
   });
 
@@ -166,7 +166,7 @@ describe('内勤の登録と履歴の区別', () => {
     load.mockResolvedValue({ ok: true, data: { viewScope: 'none', records: [], staffOptions: [] } });
     render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
     expect(await screen.findByText(/記録できるスタッフがいません/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '内勤を記録' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: '新規記録' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('閲覧権限の失効時は再取得中も以前の履歴を残さない', async () => {
@@ -198,7 +198,7 @@ describe('勤務から内勤原本への移動', () => {
       staff, { id: original, own: false },
     );
     expect(document.activeElement?.id).toBe('internal-' + original);
-    expect(screen.queryByRole('button', { name: '内勤を記録' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '新規記録' })).toBeNull();
     expect(screen.queryByText(/記録できるスタッフがいません/)).toBeNull();
     expect(screen.getByText(/種別\s+会議/)).toBeTruthy();
     const back = new URL((screen.getByRole('link', { name: '元の勤務へ戻る' }) as HTMLAnchorElement).href);
@@ -222,4 +222,15 @@ describe('勤務から内勤原本への移動', () => {
     expect(screen.queryByText('別の職員')).toBeNull();
     expect(screen.queryByText(record.title)).toBeNull();
   });
+});
+
+it('opens the selected internal history details without immediately mounting each long form', async () => {
+  renderRecord({ ...record, note: '合成のメモ' });
+  expect(await screen.findByText(record.title)).toBeTruthy();
+  expect(screen.queryByText('合成のメモ')).toBeNull();
+  const details = screen.getByText('詳細・履歴').closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  expect(await screen.findByText('合成のメモ')).toBeTruthy();
+  expect(load).toHaveBeenCalledOnce();
 });

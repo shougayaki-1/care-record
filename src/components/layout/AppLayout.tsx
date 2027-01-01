@@ -48,7 +48,8 @@ import { checkManagementPermission, type ManagementArea } from '@/utils/permissi
 import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 
 import { AttendanceMenuScope, useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
-import { AppButton, AppTextField, revealCurrentLink } from '@/components/ui';
+import { AppTextField } from '@/components/ui';
+import { peopleViews } from './PeopleViewNavigation';
 import { destinations, home } from '@/features/attendance/navigation';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 
@@ -65,29 +66,6 @@ function sidebarPreference() {
 const SIDEBAR_WIDTH = 246;
 const SIDEBAR_COLLAPSED_WIDTH = 72;
 const REALTIME_JOIN_GRACE_MS = 1_000;
-
-const peopleViews = [
-  { area: 'staffs', href: '/app/staff', label: '職員' },
-  { area: 'accounts', href: '/app/accounts', label: 'アカウント' },
-  { area: 'roles', href: '/app/settings/roles', label: 'ロール・権限' },
-] as const;
-
-function PeopleNavigation({ workspace, path }: { workspace: Workspace; path: string }) {
-  if (!peopleViews.some(view => view.href === path)) return null;
-  return <Box component="nav" aria-label="職員・アカウント管理" sx={{
-    display: 'flex', flexShrink: 0, overflowX: 'auto', px: 1.5, py: 0.75, gap: 0.5, borderBottom: 1, borderColor: 'divider',
-  }}>
-    {peopleViews.filter(view => checkManagementPermission(workspace.effectivePermissions, view.area)).map(view => {
-      const active = path === view.href;
-      return <AppButton key={view.area} ref={active ? revealCurrentLink : undefined} LinkComponent={Link} href={view.href} variant="text"
-        intent={active ? 'primary' : 'secondary'} aria-current={active ? 'page' : undefined}
-        sx={{ px: 2, minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap',
-          ...(active && { bgcolor: 'background.tint', color: 'primary.dark' }) }}>
-        {view.label}
-      </AppButton>;
-    })}
-  </Box>;
-}
 
 const PROTECTED_MANAGEMENT_ROUTES: Array<{ prefix: string; area: ManagementArea }> = [
   { prefix: '/app/accounts', area: 'accounts' },
@@ -429,8 +407,8 @@ function authorizedMenu(currentOrg: Workspace, attendance: ReturnType<typeof use
   const hasPay = attendance?.paths.has(destinations.payroll);
   const hasSelf = attendance?.paths.has(destinations.self);
   const hasSettings = attendance?.paths.has(destinations.settings);
-  const showManagement = canManageOrganization || canManageClients || peopleHref
-    || canViewReports || canViewAuditLogs || canViewBackup || hasWork || hasPay || hasSettings;
+  const showOfficeManagement = canManageOrganization || canManageClients || peopleHref
+    || canViewReports || canViewAuditLogs || canViewBackup;
 
   const entry = (label: string, icon: React.ReactNode, path: string): MenuEntry => ({ label, icon, path });
   const groups: MenuGroup[] = [
@@ -458,14 +436,16 @@ function authorizedMenu(currentOrg: Workspace, attendance: ReturnType<typeof use
     ] },
     { title: '帳票', entries: [entry('帳票・出力', <ArticleIcon fontSize="small" />, '/app/reports?view=export')] },
   );
-  if (showManagement) groups.push({ title: '管理', entries: [
+  if (hasWork || hasPay || hasSettings) groups.push({ title: '勤怠・給与管理', entries: [
     ...(hasWork ? [entry('勤怠管理', <WorkHistoryIcon fontSize="small" />, destinations.work)] : []),
     ...(hasPay ? [entry('給与管理', <PaymentsOutlinedIcon fontSize="small" />, destinations.payroll)] : []),
+    ...(hasSettings ? [entry('勤怠・給与設定', <SettingsIcon fontSize="small" />, destinations.settings)] : []),
+  ] });
+  if (showOfficeManagement) groups.push({ title: '事業所管理', entries: [
     ...(peopleHref ? [entry('職員・アカウント管理', <BadgeIcon fontSize="small" />, peopleHref)] : []),
     ...(canManageClients ? [entry('利用者管理', <PeopleIcon fontSize="small" />, '/app/clients')] : []),
     ...(canViewReports ? [entry('統計・予実管理', <AssessmentIcon fontSize="small" />, '/app/statistics')] : []),
     ...(canManageOrganization ? [entry('事業所設定', <BusinessIcon fontSize="small" />, '/app/settings')] : []),
-    ...(hasSettings ? [entry('勤怠・給与設定', <SettingsIcon fontSize="small" />, destinations.settings)] : []),
     ...(canViewAuditLogs ? [entry('ログ', <ListAltIcon fontSize="small" />, '/app/logs')] : []),
     ...(canViewBackup ? [entry('バックアップ閲覧', <BackupIcon fontSize="small" />, '/app/backup')] : []),
   ] });
@@ -784,7 +764,6 @@ export default function AppLayout({
               </Alert>
             </Box>
           ) : <React.Fragment key={JSON.stringify([userId, currentOrg?.id])}>
-            {currentOrg && <PeopleNavigation workspace={currentOrg} path={pathname} />}
             {children}
           </React.Fragment>}
         </Box>

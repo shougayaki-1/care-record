@@ -194,25 +194,41 @@ function shiftReducer(state: ShiftState, action: ShiftAction): ShiftState {
   }
 }
 
-export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryEnabled?: boolean } = {}) {
+/** An explicitly selected existing record, shown inside the authorized reports workbench.
+ * Formal reads/writes continue through precisely the same form and action hooks.
+ */
+export type RecordReviewSurface = {
+  clientId: string;
+  reportId: string;
+  close: () => void;
+  onTransitionBegin: (reportId: string) => boolean;
+  onTransitionSettled: (reportId: string, error: ReportTransitionError | null) => void;
+  onTransitionSuccess: (reportId: string, action: 'approve' | 'remand') => void;
+  onReadbackComplete: () => void;
+};
+
+export function useRecordForm({ imageRecoveryEnabled = false, review }: {
+  imageRecoveryEnabled?: boolean; review?: RecordReviewSurface;
+} = {}) {
   const router = useRouter();
-  const { clientId } = useParams();
+  const { clientId: routeClientId } = useParams();
+  const clientId = review?.clientId ?? routeClientId;
   const searchParams = useSearchParams();
   const { showToast } = useToast();
   const confirm = useConfirm();
   const { currentOrg, loading: wsLoading, userId } = useWorkspace();
   
-  const paramReportId = searchParams.get('reportId');
-  const shiftId = searchParams.get('shiftId');
-  const segmentId = searchParams.get('segmentId');
+  const paramReportId = review?.reportId ?? searchParams.get('reportId');
+  const shiftId = review ? null : searchParams.get('shiftId');
+  const segmentId = review ? null : searchParams.get('segmentId');
   // Only a new shift entry may return to management. Existing reports retain
   // their independent approval/readback destinations. Never accept a return URL.
   const shiftQuery = shiftId && searchParams.getAll('shiftId').length === 1 && !searchParams.has('reportId')
     && currentOrg?.effectivePermissions.shifts?.view === 'all' ? shiftReturnQuery(searchParams) : undefined;
 
-  const parts = searchParams.getAll('part');
+  const parts = review ? [] : searchParams.getAll('part');
   const requestedPart = parts.length > 1 ? '' : parts[0] ?? null;
-  const incomingDraftKey = searchParams.get('draftKey');
+  const incomingDraftKey = review ? null : searchParams.get('draftKey');
   const recordIdentityKey = JSON.stringify([userId, currentOrg?.id, clientId, paramReportId, shiftId, segmentId, requestedPart]);
   const draftScope = useMemo(
     () => ({ identity: recordIdentityKey, key: incomingDraftKey || crypto.randomUUID() }),
@@ -320,11 +336,11 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     // this page goes through buildRecordPath() (src/utils/recordNavigation.ts),
     // which already includes draftKey, so this replace() never races a
     // pending router.push for those paths.
-    if (searchParams.get('draftKey')) return;
+    if (review || searchParams.get('draftKey')) return;
     const next = new URLSearchParams(searchParams.toString());
     next.set('draftKey', draftKey);
     router.replace(`/app/record/${clientId}?${next.toString()}`);
-  }, [clientId, draftKey, router, searchParams]);
+  }, [clientId, draftKey, router, searchParams, review]);
 
   const formatTimeForLabel = (dateStr?: string) => {
       if (!dateStr) return '';
@@ -403,13 +419,15 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   const [transitionEntry, setTransitionEntry] = useState<{ scope: string; reportId: string; shiftId: string | null; segmentId: string | null; error: ReportTransitionError | null } | null>(null);
   const [transitionRead, setTransitionRead] = useState<{ scope: string; generation: number; cause: unknown } | null>(null);
   const onTransitionBegin = useCallback((reportId: string) => {
+    if (review && !review.onTransitionBegin(reportId)) throw new Error('操作結果の確認待ちです');
     setTransitionEntry({ scope: transitionScope, reportId, shiftId, segmentId, error: null });
-  }, [transitionScope, shiftId, segmentId]);
+  }, [transitionScope, shiftId, segmentId, review]);
   const onTransitionSettled = useCallback((reportId: string, error: ReportTransitionError | null) => {
+    review?.onTransitionSettled(reportId, error);
     setTransitionEntry(previous => previous?.scope === transitionScope && previous.reportId === reportId
       ? error && (needsTransitionReadback(error) || transitionAccessBlocked(error)) ? { ...previous, error } : null
       : previous);
-  }, [transitionScope]);
+  }, [transitionScope, review]);
   const transition = transitionEntry?.scope === transitionScope ? transitionEntry : null;
   const transitionError = transition?.error ?? null;
   const transitionUnknown = needsTransitionReadback(transitionError);
@@ -436,7 +454,8 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
     if (!transitionReadComplete || !currentOrg || !currentReportId ||
         isDirty || submitting || isRunning() || externalPending.current) return;
     const scope = userId ? { userId, organizationId: currentOrg.id, clientId: clientId as string, reportId: currentReportId, draftKey } : null;
-    navigate(scope);
+    if (review) review.onReadbackComplete();
+    else navigate(scope);
   };
 
   const linkPreviewKey = !loading && currentReportId && readyLoad
@@ -576,7 +595,7 @@ export function useRecordForm({ imageRecoveryEnabled = false }: { imageRecoveryE
   } = useRecordActions({
     recordScopeKey, autosaveAcknowledged: autosaveState === 'saved', formVisible: !loading && loadError == null && !transitionBlocked,
     shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : personalReturn,
-    onNewDraftSaved,
+    onNewDraftSaved, reviewClose: review?.close, reviewTransitionSuccess: review?.onTransitionSuccess,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,

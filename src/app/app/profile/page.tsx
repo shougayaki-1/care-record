@@ -203,16 +203,6 @@ export default function ProfilePage() {
                     {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
 
                     <Stack spacing={3}>
-                        {currentOrg && (
-                            <AppButton variant="outlined" href="/app/attendance-v2" sx={{ alignSelf: 'flex-start' }}>勤怠・給与を開く</AppButton>
-                        )}
-                        <AppButton variant="text" href="/attendance-v2/former" sx={{ alignSelf: 'flex-start' }}>退職後の給与明細を確認</AppButton>
-                        <PageSection component="section">
-                            <Typography component="h2" variant="h6" gutterBottom>AIアプリとの接続</Typography>
-                            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>このアカウントで許可したAIアプリを確認・解除できます。</Typography>
-                            <Button component={Link} href="/app/ai-connections" variant="outlined" startIcon={<LinkIcon />}>接続を管理</Button>
-                            {currentOrg && <AppButton variant="text" href="/app/attendance-v2/me/connector">勤怠・給与の外部連携を確認・停止</AppButton>}
-                        </PageSection>
                         <PageSection component="section">
                             <Box sx={{ textAlign: 'center' }}>
                                 <Box position="relative" display="inline-block" mb={2}>
@@ -225,6 +215,7 @@ export default function ProfilePage() {
                                     <IconButton
                                         color="primary"
                                         component="label"
+                                        aria-label="プロフィール画像を変更"
                                         sx={{ position: 'absolute', bottom: 0, right: -10, bgcolor: 'background.paper', boxShadow: 2, '&:hover': { bgcolor: 'background.muted' } }}
                                     >
                                         <input hidden accept="image/*" type="file" onChange={handleAvatarUpload} />
@@ -240,7 +231,7 @@ export default function ProfilePage() {
                                 <Stack spacing={2} mt={1}>
                                     <TextField label="氏名" value={name} onChange={(e) => setName(e.target.value)} fullWidth required />
                                     {currentOrg && (
-                                        <TextField label="現在の事業所での権限" value={currentOrg.role} disabled fullWidth size="small" helperText={`事業所: ${currentOrg.name}`} />
+                                        <Typography variant="body2" color="text.secondary">所属事業所：{currentOrg.name}／アカウント：{currentOrg.role === 'owner' ? 'オーナー' : 'メンバー'}</Typography>
                                     )}
                                 </Stack>
                             </Box>
@@ -248,7 +239,7 @@ export default function ProfilePage() {
 
                         <PageSection component="section">
                             <Typography component="h2" variant="h6" gutterBottom display="flex" alignItems="center" gap={1}>
-                                <LockIcon color="primary" /> セキュリティ設定
+                                <LockIcon color="primary" /> ログインとセキュリティ
                             </Typography>
                             
                             <Stack spacing={3} mt={2}>
@@ -270,13 +261,18 @@ export default function ProfilePage() {
                                         <TextField label="確認" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} fullWidth size="small" />
                                     </Stack>
                                 </Box>
+                                <Box>
+                                    <Button variant="contained" startIcon={<SaveIcon />} onClick={handleUpdateProfile} disabled={saving}>
+                                        {saving ? '保存中...' : '基本情報・パスワードを保存'}
+                                    </Button>
+                                </Box>
                             </Stack>
                         </PageSection>
 
                         <PageSection component="section">
                             <Box>
                                 <Typography component="h2" variant="h6" gutterBottom display="flex" alignItems="center" gap={1}>
-                                    <LinkIcon color="primary" /> 外部アカウント連携
+                                    <LinkIcon color="primary" /> ログイン方法
                                 </Typography>
                                 <Stack divider={<Divider />} mt={1}>
                                     {['google', 'azure'].map(p => (
@@ -293,15 +289,28 @@ export default function ProfilePage() {
                             </Box>
                         </PageSection>
 
+                        <PageSection component="section">
+                            <Typography component="h2" variant="h6" gutterBottom>外部サービスへのアクセス許可</Typography>
+                            <Stack spacing={1} alignItems="flex-start">
+                                <Typography variant="body2" color="text.secondary">このアカウントで許可したAIアプリを確認・解除できます。</Typography>
+                                <Button component={Link} href="/app/ai-connections" variant="outlined" startIcon={<LinkIcon />}>接続済みAIアプリ</Button>
+                                {currentOrg && <AppButton variant="text" href="/app/attendance-v2/me/connector">勤怠・給与データの照会許可</AppButton>}
+                            </Stack>
+                        </PageSection>
+                        <PageSection component="section">
+                            <Typography component="h2" variant="h6" gutterBottom>勤怠・給与</Typography>
+                            <Stack spacing={1} alignItems="flex-start">
+                                {currentOrg && <AppButton variant="text" href="/app/attendance-v2">勤怠・給与を開く</AppButton>}
+                                <AppButton variant="text" href="/attendance-v2/former">退職後の給与明細を確認</AppButton>
+                            </Stack>
+                        </PageSection>
                         {currentOrg && <BusinessAlertSettings organizationId={currentOrg.id} organizationName={currentOrg.name} />}
 
-                        <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={handleUpdateProfile} disabled={saving} sx={{ py: 1.5 }}>
-                            {saving ? '保存中...' : '設定を保存'}
-                        </Button>
+
 
                         <PageSection component="section">
                             <Typography component="h2" variant="h6" color="error" gutterBottom display="flex" alignItems="center" gap={1}>
-                                <DeleteForeverIcon /> 退会エリア
+                                <DeleteForeverIcon /> アカウントの退会
                             </Typography>
                             <Typography variant="body2" mb={2}>
                                 {withdrawalNotice}

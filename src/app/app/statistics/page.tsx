@@ -4,8 +4,11 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import React, { useDeferredValue, useEffect, useState, useMemo, useCallback, useTransition } from 'react';
-import { Alert, Box, Typography, CircularProgress, LinearProgress, Tabs, Tab, Stack } from '@/components/ui/mui';
+import { Alert, Box, Typography, CircularProgress, LinearProgress, Tabs, Tab, Stack, IconButton, Tooltip } from '@/components/ui/mui';
 import DownloadIcon from '@mui/icons-material/Download';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import { monthRange } from '@/features/attendance/work/format';
 import { useRouter } from 'next/navigation';
 
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -31,7 +34,7 @@ import { PremiumHoursSummary } from '@/components/statistics/PremiumHours';
 import { StaffReportView } from '@/components/statistics/StaffReportView';
 import { ShiftVarianceView } from '@/components/statistics/ShiftVarianceView';
 import { buildRecordPath } from '@/utils/recordNavigation';
-import { isSelectableStatisticsMonth, rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
+import { isSelectableStatisticsMonth, rememberStatisticsRecordReturn, takeStatisticsRecordReturnLocation } from '@/utils/statisticsRecordReturn';
 
 
 
@@ -67,10 +70,10 @@ export default function StatisticsPage() {
         // The receipt exists only in this browser document. Delay consumption
         // until the mounted workspace is settled, including StrictMode remounts.
         const frame = requestAnimationFrame(() => {
-            const month = takeStatisticsRecordReturn({ userId, organizationId }, token);
-            if (month !== null) {
-                setTargetMonth(month);
-                setTabIndex(2);
+            const origin = takeStatisticsRecordReturnLocation({ userId, organizationId }, token);
+            if (origin !== null) {
+                setTargetMonth(origin.month);
+                setTabIndex(origin.tabIndex);
             }
         });
         return () => cancelAnimationFrame(frame);
@@ -190,16 +193,16 @@ export default function StatisticsPage() {
             : null
     );
 
-    const navigateVarianceRecord = (href: string) => {
+    const navigateStatisticsRecord = (href: string) => {
         const match = /^\/app\/record\/([^/?#]+)\?reportId=([^&#]+)$/.exec(href);
-        if (!match || !userId || !organizationId || tabIndex !== 2 || loading || selectedMonth === null) {
+        if (!match || !userId || !organizationId || (tabIndex !== 0 && tabIndex !== 1 && tabIndex !== 2) || loading || selectedMonth === null) {
             router.push(href);
             return;
         }
         const [, clientId, reportId] = match;
         const path = buildRecordPath(clientId, { reportId });
         const draftKey = new URL(path, 'https://care-record.invalid').searchParams.get('draftKey');
-        if (!draftKey || !rememberStatisticsRecordReturn({ userId, organizationId, clientId, reportId, draftKey }, selectedMonth)) {
+        if (!draftKey || !rememberStatisticsRecordReturn({ userId, organizationId, clientId, reportId, draftKey }, selectedMonth, tabIndex)) {
             router.push(href);
             return;
         }
@@ -232,6 +235,13 @@ export default function StatisticsPage() {
         startTransition(() => setTargetMonth(value));
     }, [startTransition]);
 
+    const adjacentMonth = (offset: number) => {
+        if (selectedMonth === null) return null;
+        const month = monthRange(selectedMonth, offset).start.slice(0, 7);
+        return isSelectableStatisticsMonth(month) ? month : null;
+    };
+    const previousMonth = adjacentMonth(-1);
+    const nextMonth = adjacentMonth(1);
     const handleExportCSV = () => {
         if (!canExport) return;
         const { rows: aggRows, premiumComparisonPerStaff } = visibleAggregatedData;
@@ -249,10 +259,13 @@ export default function StatisticsPage() {
                 <PageHeader title="統計・予実管理" />
                 <Tabs aria-label="集計の種類" value={tabIndex} onChange={handleTabChange} variant="scrollable"
                     allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-                    <Tab label="スタッフ別" />
-                    <Tab label="利用者別" />
-                    <Tab label="シフト差異" />
+                    <Tab label="スタッフ別" id="statistics-tab-0" aria-controls="statistics-panel-0" />
+                    <Tab label="利用者別" id="statistics-tab-1" aria-controls="statistics-panel-1" />
+                    <Tab label="シフト差異" id="statistics-tab-2" aria-controls="statistics-panel-2" />
                 </Tabs>
+                {[0, 1, 2].filter(tab => tab !== tabIndex).map(tab => <Box key={tab} role="tabpanel"
+                    id={'statistics-panel-' + tab} aria-labelledby={'statistics-tab-' + tab} hidden />)}
+                <Box role="tabpanel" id={'statistics-panel-' + tabIndex} aria-labelledby={'statistics-tab-' + tabIndex} sx={{ minWidth: 0 }}>
                 {(isPending || isAggregatedStale) && <LinearProgress sx={{ mb: 2 }} />}
                 <Stack
                     direction={{ xs: 'column', sm: 'row' }}
@@ -263,6 +276,9 @@ export default function StatisticsPage() {
                     sx={{ containerType: 'inline-size', '& > button': { flexShrink: 0 } }}
                 >
                     <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap">
+                        <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" gap={0.5} sx={{ maxWidth: '100%', minWidth: 0 }}>
+                        <Tooltip title="前月"><span><IconButton aria-label="前月" disabled={!previousMonth}
+                            onClick={() => { if (previousMonth) startTransition(() => setTargetMonth(previousMonth)); }}><ChevronLeftIcon /></IconButton></span></Tooltip>
                         <MonthField
                             label="対象月" size="small" value={targetMonth} onChange={handleTargetMonthChange}
                             // Native month names can obscure the year at large text sizes.
@@ -272,6 +288,9 @@ export default function StatisticsPage() {
                                 '& .MuiFormHelperText-root': { display: 'none', '@container (max-width: 13rem)': { display: 'block' } },
                             }}
                         />
+                        <Tooltip title="翌月"><span><IconButton aria-label="翌月" disabled={!nextMonth}
+                            onClick={() => { if (nextMonth) startTransition(() => setTargetMonth(nextMonth)); }}><ChevronRightIcon /></IconButton></span></Tooltip>
+                        </Stack>
                         {!loading && (
                             <Typography variant="body2" color="text.secondary">未登録の実績 {unregisteredCount}件</Typography>
                         )}
@@ -372,6 +391,7 @@ export default function StatisticsPage() {
                             setExpandedRows={setExpandedRows}
                             getDetailRecordHref={getDetailRecordHref}
                             getDetailShiftHref={getDetailShiftHref}
+                            onNavigateRecord={navigateStatisticsRecord}
                         />
                         ) : (
                         <ShiftVarianceView
@@ -379,12 +399,13 @@ export default function StatisticsPage() {
                             shiftVarianceTotals={shiftVarianceTotals}
                             getRecordHref={getRecordHref}
                             getShiftHref={getShiftHref}
-                            onNavigate={navigateVarianceRecord}
+                            onNavigate={navigateStatisticsRecord}
                         />
                         )
                     )}
                 </Box>
                 )}
+                </Box>
             </PageBody>
         </PageLayout>
     );

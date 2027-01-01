@@ -28,6 +28,8 @@ type Props = {
   rows: RecordListRow[];
   previewId?: string;
   onPreview?: (id: string) => void;
+  compactReview?: boolean;
+  previewDisabled?: boolean;
   emptyMessage?: string;
   selectedIds?: readonly string[];
   onToggle?: (id: string) => void;
@@ -37,10 +39,12 @@ type Props = {
   sort?: { order: 'asc' | 'desc'; active: boolean; onChange: () => void };
 };
 
-export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '該当する記録がありません', selectedIds = [], onToggle, onSelectAll, allSelected, selectionDisabled, sort }: Props) {
-  const compact = useMediaQuery('(max-width: 43.99rem)');
+export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '該当する記録がありません', selectedIds = [], onToggle, onSelectAll, allSelected, selectionDisabled, sort, compactReview = false, previewDisabled = false }: Props) {
+  const narrow = useMediaQuery('(max-width: 43.99rem)');
+  const compact = compactReview || narrow;
   if (rows.length === 0) return <EmptyState title={emptyMessage} />;
   const selectable = Boolean(onToggle);
+  const hasActions = rows.some(row => row.actions != null);
   const date = (row: RecordListRow) => (
     <Box>
       <Typography variant="body2" color={row.dateWarning ? 'error' : 'inherit'} fontWeight={row.dateWarning ? 'bold' : 'normal'}>{row.start}{row.end ? ' 〜' : ''}</Typography>
@@ -56,8 +60,8 @@ export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '�
   );
 
   const client = (row: RecordListRow) => onPreview ? (
-    <AppButton variant="text" onClick={() => onPreview(row.id)} data-record-preview={row.id}
-      aria-label={row.client + ' ' + row.start + 'の概要'} aria-pressed={previewId === row.id}
+    <AppButton variant="text" disabled={previewDisabled} onClick={() => onPreview(row.id)} data-record-preview={row.id}
+      aria-label={row.client + ' ' + row.start + 'の原本を確認'} aria-pressed={previewId === row.id}
       sx={{ textAlign: 'start', justifyContent: 'flex-start', fontSize: '0.875rem', fontWeight: 500, color: 'text.primary', px: 1,
         '&[aria-pressed=true]:not(.Mui-disabled)': { boxShadow: 'none', bgcolor: 'transparent', fontWeight: 600 } }}>
       {row.client}
@@ -119,7 +123,7 @@ export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '�
         <TableCell sortDirection={sort?.active ? sort.order : false}>{sortLabel}</TableCell>
         <TableCell>利用者</TableCell>
         <TableCell>担当</TableCell>
-        <TableCell>操作</TableCell>
+        {hasActions && <TableCell>操作</TableCell>}
       </TableRow></TableHead>
       <TableBody>
         {rows.map(row => <TableRow key={row.id} hover data-lines="2" selected={previewId === row.id} sx={rowStyle(row)}>
@@ -128,7 +132,7 @@ export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '�
           <TableCell sx={{ minWidth: '9.5rem' }}>{date(row)}</TableCell>
           <TableCell sx={{ minWidth: '5rem' }}>{client(row)}</TableCell>
           <TableCell sx={{ minWidth: '4rem' }}>{row.helper}</TableCell>
-          <TableCell sx={{ minWidth: '5rem' }}>{row.actions}</TableCell>
+          {hasActions && <TableCell sx={{ minWidth: '5rem' }}>{row.actions}</TableCell>}
         </TableRow>)}
       </TableBody>
     </Table>

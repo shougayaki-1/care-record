@@ -201,7 +201,7 @@ describe('submitted candidate list recovery', () => {
     expect(screen.queryByRole('button', { name: '再読み込み' })).toBeNull();
     expect(mocks.candidatePage).toHaveBeenCalledTimes(3);
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'AI取込候補一覧' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '確認する記録' }));
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.approve).not.toHaveBeenCalled();
   });
@@ -235,7 +235,7 @@ describe('submitted candidate list recovery', () => {
     try {
       await act(async () => resolveRetry(readSuccess('ai_import_candidates')));
       expect(screen.getByText('合成候補.pdf:pending')).toBeTruthy();
-      expect(document.activeElement).not.toBe(screen.queryByRole('heading', { name: 'AI取込候補一覧' }));
+      expect(document.activeElement).not.toBe(screen.queryByRole('heading', { name: '確認する記録' }));
     } finally {
       hasFocus.mockRestore();
     }

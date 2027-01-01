@@ -5,6 +5,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
 import { Alert, CircularProgress } from '@/components/ui/mui';
 import { checkManagementPermission } from '@/utils/permissions';
+import { PeopleViewNavigation } from '@/components/layout/PeopleViewNavigation';
 
 export default function RolesPage() {
   const { currentOrg, loading, workspaceSelectionPending, userId } = useWorkspace();
@@ -14,6 +15,7 @@ export default function RolesPage() {
   }
   return <PageLayout>
     <InnerPageHeader title="職員・アカウント管理" titleComponent="h1" />
+    <PeopleViewNavigation />
     <PageBody maxWidth={false} data-directory-scroll>
       <RoleManagementPanel key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions])} currentOrg={currentOrg} />
     </PageBody>

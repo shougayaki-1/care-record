@@ -14,7 +14,7 @@ export const Empty: Story = { play: async ({ canvasElement }) => {
 } };
 export const Selected: Story = { args: { fileEntries: entries, selectedFileIds: new Set(['a', 'b']) }, play: async ({ canvasElement, args }) => {
   const canvas = within(canvasElement);
-  await expect(canvas.getByText('2 ファイル選択中')).toBeVisible();
+  await expect(canvas.getByText('2 ファイル · 2 ファイル選択中')).toBeVisible();
   await userEvent.click(canvas.getByRole('button', { name: '1記録としてまとめる' }));
   await expect(args.mergeSelected).toHaveBeenCalledOnce();
   await userEvent.click(canvas.getByRole('button', { name: 'a.pngを削除' }));

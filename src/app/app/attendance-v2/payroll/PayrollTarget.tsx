@@ -1,6 +1,8 @@
+import RefreshIcon from '@mui/icons-material/Refresh';
+import EditIcon from '@mui/icons-material/Edit';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import { AppButton, AppTextField } from '@/components/ui';
-import { Alert, Divider, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Divider, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
@@ -172,7 +174,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           {latest && <Typography>第{latest.revision}版
             {!['finalized', 'published'].includes(target.state) && (latest.publishedAt ? ' 公開済み' : ' 非公開')}
           </Typography>}
-          <AppButton variant="text" disabled={locked} onClick={query.refresh}>再読</AppButton>
+          <Tooltip title="この給与を更新"><span><IconButton aria-label="この給与を更新" disabled={locked} onClick={query.refresh}><RefreshIcon /></IconButton></span></Tooltip>
         </Stack>
         {target.reason && <Alert severity={target.reason === 'archive' ? 'info' : 'warning'}>
           {heldMessage(target.reason)}
@@ -192,7 +194,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
             start={target.actualStart} end={target.actualEnd} scope={location} disabled={locked} />}
         <Stack direction="row" gap={1} flexWrap="wrap">
           {canOpenWork && <AppButton disabled={locked} variant="outlined" href={workLink}>勤怠・締めを確認</AppButton>}
-          {canManage && <AppButton disabled={locked} variant="outlined" href={conditions}>給与条件を確認</AppButton>}
+          {canManage && <AppButton disabled={locked} variant="outlined" href={conditions} startIcon={<EditIcon />}>給与条件</AppButton>}
           {canManage && <AppButton disabled={locked} variant="text" href={recalculate}>再計算・処理状況</AppButton>}
         </Stack>
         {canManage && <>
@@ -217,13 +219,14 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
             <Typography fontWeight={500}>第{doc.revision}版　{yen(doc.detail.gross)}
               {doc.difference !== null && '（前版比 ' + difference(doc.difference) + '）'}</Typography>
             <Typography variant="body2">確定　{timeLabel(doc.at)}　{doc.publishedAt ? '公開　' + timeLabel(doc.publishedAt) : '非公開'}</Typography>
-            {doc.issuedAt && <Typography variant="body2">CSV発行　{timeLabel(doc.issuedAt)}　文書ID　{doc.recordId}</Typography>}
+            {doc.issuedAt && <Typography variant="body2">CSV発行　{timeLabel(doc.issuedAt)}</Typography>}
             {doc.issueId && canManage && <AppButton disabled={locked} variant="outlined" onClick={() => download(doc, false)}>
               第{doc.revision}版のCSVを再取得
             </AppButton>}
             <details {...disclosure(doc.id)}>
               <summary>第{doc.revision}版の内訳</summary>
               <Typography variant="body2">{dateRange(doc.detail.start, doc.detail.end)}</Typography>
+              {doc.issuedAt && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>文書ID：{doc.recordId}</Typography>}
               <StatementBreakdown detail={doc.detail} summarized disclosure={key => disclosure(doc.id + '/' + key)} />
             </details>
           </Stack>)}

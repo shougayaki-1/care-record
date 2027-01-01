@@ -34,6 +34,10 @@ export const List: Story = {
     const schedule = canvas.getByTestId('schedule');
     const button = await canvas.findByRole('button', { name: '合成利用者 様' });
     await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
+    const previous = canvas.getByRole('button', { name: '前月' });
+    const next = canvas.getByRole('button', { name: '翌月' });
+    await expect(previous.querySelector('.fc-icon-chevron-left')).toBeTruthy();
+    await expect(next.querySelector('.fc-icon-chevron-right')).toBeTruthy();
     const calendarButtons = schedule.querySelectorAll<HTMLButtonElement>('.fc-button');
     for (const control of calendarButtons) {
       await expect(control).toHaveStyle({ borderRadius: designTokens.radius.capsule });
@@ -41,7 +45,7 @@ export const List: Story = {
     }
     await expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await expect(canvas.getByText(/担当.*合成職員/)).toBeVisible();
-    await expect(canvas.getByText('主記録 承認済')).toBeVisible();
+    await expect(canvas.getByText('主記録 承認済み')).toBeVisible();
     button.focus();
     await userEvent.keyboard('{Enter}');
     await expect(args.onEventClick).toHaveBeenCalledOnce();
@@ -95,6 +99,8 @@ export const NarrowMonth: Story = {
     await expect(event).toHaveFocus();
     await userEvent.click(canvas.getByRole('button', { name: '週間' }));
     const weekly = await canvas.findByRole('button', { name: /合成利用者 様/ });
+    await expect(canvas.getByRole('button', { name: '前週' })).toBeVisible();
+    await expect(canvas.getByRole('button', { name: '翌週' })).toBeVisible();
     await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
     await expect(weekly.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
     await expect(weekly.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);

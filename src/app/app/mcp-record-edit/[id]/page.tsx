@@ -44,17 +44,23 @@ function Changes({ review }: { review: Details }) {
     <Typography variant="h6">変更内容</Typography>
     {metadataChanged && <Box component="section" aria-label="日時・担当者の変更" sx={{ mt: 2 }}>
       <Typography fontWeight="bold">日時・サービス・担当者</Typography>
-      <Typography>変更前: {dateTime(review.before.start_at)} ～ {dateTime(review.before.end_at)}（日本時間）</Typography>
-      <Typography>サービス: {nameOf(review.references.service_types, review.before.actual_service_type_id)} ／ 担当: {staff(review.before.actual_staffs)}</Typography>
-      <Typography>変更後: {dateTime(review.proposal.start_at)} ～ {dateTime(review.proposal.end_at)}（日本時間）</Typography>
-      <Typography>サービス: {nameOf(review.references.service_types, review.proposal.actual_service_type_id)} ／ 担当: {staff(review.proposal.actual_staffs)}</Typography>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2,minmax(0,1fr))' } }}>
+        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}><Typography color="text.secondary" variant="body2">変更前</Typography>
+          <Typography>{dateTime(review.before.start_at)} ～ {dateTime(review.before.end_at)}（日本時間）</Typography>
+          <Typography>サービス: {nameOf(review.references.service_types, review.before.actual_service_type_id)} ／ 担当: {staff(review.before.actual_staffs)}</Typography></Box>
+        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}><Typography color="text.secondary" variant="body2">変更後</Typography>
+          <Typography>{dateTime(review.proposal.start_at)} ～ {dateTime(review.proposal.end_at)}（日本時間）</Typography>
+          <Typography>サービス: {nameOf(review.references.service_types, review.proposal.actual_service_type_id)} ／ 担当: {staff(review.proposal.actual_staffs)}</Typography></Box>
+      </Box>
     </Box>}
     {keys.length === 0 && !metadataChanged ? <Alert severity="warning">変更内容を確認できません。</Alert> : keys.map(key => <Box key={key} component="section" sx={{ mt: 2 }}>
       <Typography fontWeight="bold">{fieldLabel(review, key) ?? `不明な項目: ${key}`}</Typography>
-      <Typography>変更前</Typography>
-      <Typography component="div" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{showValue(before[key])}</Typography>
-      <Typography>変更後</Typography>
-      <Typography component="div" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{showValue(after[key])}</Typography>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2,minmax(0,1fr))' } }}>
+        <Box sx={{ minWidth: 0 }}><Typography color="text.secondary" variant="body2">変更前</Typography>
+          <Typography component="div" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{showValue(before[key])}</Typography></Box>
+        <Box sx={{ minWidth: 0 }}><Typography color="text.secondary" variant="body2">変更後</Typography>
+          <Typography component="div" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{showValue(after[key])}</Typography></Box>
+      </Box>
     </Box>)}
   </Box>;
 }
@@ -86,7 +92,7 @@ function ReviewContent({ id }: { id: string }) {
     {loading ? <CircularProgress aria-label="読み込み中" /> : details ? <>
       <Typography>事業所: {details.references.organization.name}</Typography>
       <Typography>利用者: {details.references.client.name}</Typography>
-      <Typography>記録日: {details.references.report.service_date ?? '未設定'} ／ 記録 ID: {details.references.report.id}</Typography>
+      <Typography>記録日: {details.references.report.service_date ?? '未設定'}</Typography><details><summary>記録の識別情報</summary><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>記録 ID: {details.references.report.id}</Typography></details>
       <Typography>開始: {details.references.report.start_at ? dateTime(details.references.report.start_at) : '未設定'} ／ 終了: {details.references.report.end_at ? dateTime(details.references.report.end_at) : '未設定'}（日本時間）</Typography>
       <Typography>対象の状態: {details.before.status === 'approved' ? '承認済み' : '下書き'}</Typography>
       <Typography>理由: {details.reason}</Typography>

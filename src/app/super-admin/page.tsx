@@ -5,11 +5,11 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useCallback, useEffect, useState } from 'react';
-import { AppButton, PageHeader, SectionCard } from '@/components/ui';
+import { AppButton, AppTextField, PageHeader, SectionCard } from '@/components/ui';
 import {
     Box, Table, TableBody, TableCell,
     TableContainer, TableHead, TableRow,
-    CircularProgress, Alert
+    CircularProgress, Alert, Stack, Typography
 } from '@/components/ui/mui';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { getAllOrganizations } from '@/app/actions/super-admin';
@@ -27,6 +27,9 @@ export default function SuperAdminDashboard() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [errorCause, setErrorCause] = useState<unknown>(null);
+    const [search, setSearch] = useState('');
+    const query = search.normalize('NFKC').trim().toLocaleLowerCase();
+    const visibleOrgs = orgs.filter(org => org.name.normalize('NFKC').toLocaleLowerCase().includes(query));
 
     const fetchData = useCallback(async () => {
         setLoading(true);
@@ -64,6 +67,10 @@ export default function SuperAdminDashboard() {
                 <Box display="flex" justifyContent="center" p={5}><CircularProgress /></Box>
             ) : !error && (
                 <SectionCard sx={{ minWidth: 0, p: 0 }}>
+                    {orgs.length > 0 && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { xs: 'stretch', sm: 'center' }, p: 2 }}>
+                        <AppTextField type="search" label="事業所名で検索" value={search} onChange={event => setSearch(event.target.value)} size="small" />
+                        <Typography variant="body2" color="text.secondary" role="status">{visibleOrgs.length}件 / {orgs.length}件</Typography>
+                    </Stack>}
                     <TableContainer role="region" aria-label="事業所一覧" tabIndex={0}>
                         <Table>
                             <TableHead>
@@ -77,14 +84,14 @@ export default function SuperAdminDashboard() {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {orgs.length === 0 ? (
+                                {visibleOrgs.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={6} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                                            登録されている事業所はありません
+                                            {orgs.length === 0 ? '登録されている事業所はありません' : '検索条件に一致する事業所がありません'}
                                         </TableCell>
                                     </TableRow>
                                 ) : !error && (
-                                    orgs.map((org) => (
+                                    visibleOrgs.map((org) => (
                                         <TableRow key={org.id} hover>
                                             <TableCell sx={{ overflowWrap: 'anywhere', minWidth: '8em' }}>{org.name}</TableCell>
                                             <TableCell>{new Date(org.createdAt).toLocaleDateString()}</TableCell>

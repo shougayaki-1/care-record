@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useId, useState, type Dispatch, type SetStateAction } from 'react';
-import { Box, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
+import { Box, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField } from '@/components/ui';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
@@ -22,13 +22,15 @@ type Props = {
   setExpandedRows: Dispatch<SetStateAction<Record<string, boolean>>>;
   getDetailRecordHref: (item: StaffDetailItem) => string | null;
   getDetailShiftHref: (item: StaffDetailItem) => string | null;
+  onNavigateRecord?: (href: string) => void;
 };
 
 function Comparison({ row, name, id }: { row: AggregatedRow; name: string; id: string }) {
   const planned = row.staffPlanHeld ? null : row.plannedHours;
   const max = Math.max(planned ?? 0, row.actualHours);
   return <Stack component="section" id={id} tabIndex={-1} aria-label="予実の内訳" aria-live="polite" spacing={1.5}
-    sx={{ minWidth: 0, overflowWrap: 'anywhere', pt: 1, '@container (min-width: 62rem)': { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
+    sx={{ minWidth: 0, overflowWrap: 'anywhere', pt: 1, borderTop: 1, borderColor: 'divider',
+      '@container (min-width: 62rem)': { pt: 0, pl: 2, borderTop: 0, borderLeft: 1, borderColor: 'divider' } }}>
     <Typography component="h3" variant="subtitle1">予実の内訳　{name}</Typography>
     {([['予定', planned], ['実績', row.actualHours]] as const).map(([label, value]) =>
       <Stack spacing={0.5} key={label}>
@@ -43,9 +45,9 @@ function Comparison({ row, name, id }: { row: AggregatedRow; name: string; id: s
   </Stack>;
 }
 
-function Details({ items, rowName, getDetailRecordHref, getDetailShiftHref }: {
+function Details({ items, rowName, getDetailRecordHref, getDetailShiftHref, onNavigateRecord }: {
   items: StaffDetailItem[]; rowName: string;
-} & Pick<Props, 'getDetailRecordHref' | 'getDetailShiftHref'>) {
+} & Pick<Props, 'getDetailRecordHref' | 'getDetailShiftHref' | 'onNavigateRecord'>) {
   return <Stack gap={1}>
     {items.map((item, index) => {
       const recordHref = getDetailRecordHref(item);
@@ -65,7 +67,13 @@ function Details({ items, rowName, getDetailRecordHref, getDetailShiftHref }: {
         </Box>
         <Typography variant="body2">{item.hours.toFixed(2)}h</Typography>
         {recordHref && <AppButton variant="outlined" aria-description={status}
-          aria-label={action + '：' + context} href={recordHref}>{action}</AppButton>}
+          aria-label={action + '：' + context} href={recordHref}
+          onClick={event => {
+            if (!item.reportId || !onNavigateRecord || event.defaultPrevented || event.button !== 0
+              || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigateRecord(recordHref);
+          }}>{action}</AppButton>}
         {shiftHref && <AppButton variant="text" aria-label={'シフト確認：' + context} href={shiftHref}>シフト確認</AppButton>}
       </Stack>;
     })}
@@ -73,7 +81,7 @@ function Details({ items, rowName, getDetailRecordHref, getDetailShiftHref }: {
 }
 
 export const StaffReportView = React.memo(function StaffReportView({
-  tabIndex, premiumTypes, visibleAggregatedData, overtimeReference, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref,
+  tabIndex, premiumTypes, visibleAggregatedData, overtimeReference, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref, onNavigateRecord,
 }: Props) {
   const headingId = useId();
   const comparisonId = useId();
@@ -141,14 +149,14 @@ export const StaffReportView = React.memo(function StaffReportView({
                 <TableRow hover selected={current?.key === key}>
                   <TableCell>
                     <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap">
-                      <IconButton size="small" disabled={!canExpand}
+                      <Tooltip title={detailLabel + (isExpanded ? 'を閉じる' : 'を開く')}><span><IconButton size="small" disabled={!canExpand}
                         onClick={() => {
                           setSelected(key);
                           setExpandedRows(previous => ({ ...previous, [key]: !previous[key] }));
                         }}
                         aria-label={detailLabel + (isExpanded ? 'を閉じる：' : 'を開く：') + rowName} aria-expanded={isExpanded}>
                         {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
-                      </IconButton>
+                      </IconButton></span></Tooltip>
                       <AppButton variant="text" sx={{ px: 0.5 }} aria-controls={comparisonId}
                         id={current?.key === key ? comparisonId + '-selected' : undefined}
                         onClick={event => {
@@ -190,7 +198,7 @@ export const StaffReportView = React.memo(function StaffReportView({
                 </TableRow>
                 {isExpanded && <TableRow><TableCell colSpan={columns} sx={{ bgcolor: 'background.tint', py: 1.5 }}>
                   <Typography variant="subtitle2" mb={1}>{detailLabel === '差異詳細' ? '差異対象シフト・実績' : detailLabel}</Typography>
-                  <Details items={items} rowName={rowName} getDetailRecordHref={getDetailRecordHref} getDetailShiftHref={getDetailShiftHref} />
+                  <Details items={items} rowName={rowName} getDetailRecordHref={getDetailRecordHref} getDetailShiftHref={getDetailShiftHref} onNavigateRecord={onNavigateRecord} />
                 </TableCell></TableRow>}
               </React.Fragment>
             ))}

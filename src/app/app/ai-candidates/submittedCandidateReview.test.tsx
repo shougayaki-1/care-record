@@ -42,7 +42,7 @@ afterEach(cleanup);
 it('opens the chosen client form for the current row only and restores that row’s edits', async () => {
   render(<Page />);
   const open = async (index: number) => {
-    const buttons = await screen.findAllByRole('button', { name: '内容を確認・修正' });
+    const buttons = await screen.findAllByRole('button', { name: '確認・修正' });
     fireEvent.click(buttons[index]);
     return within(await screen.findByRole('dialog'));
   };

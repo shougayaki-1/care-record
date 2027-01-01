@@ -60,3 +60,23 @@ export const Invitation: Story = {
     await expect(args.onCopyInvitation).toHaveBeenCalledWith('storybook-code');
   },
 };
+
+export const PermissionsDetail: Story = {
+  args: { canManageRoles: true, renderAttendancePermissions: fn((membershipId: string) =>
+    <div>合成の担当範囲：{membershipId}</div>) },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'メンバーのアカウント詳細' }));
+    await expect(canvas.queryByText('合成の担当範囲：member-membership')).toBeNull();
+    await userEvent.click(canvas.getByRole('tab', { name: '権限' }));
+    await expect(canvas.getByText('合成の担当範囲：member-membership')).toBeVisible();
+    await expect(canvas.getByRole('link', { name: '介護職員の権限を確認' })).toHaveAttribute('href', '/app/settings/roles?role=care');
+    await userEvent.click(canvas.getByRole('button', { name: 'ロールの割当を編集' }));
+    await expect(args.onEditRoles).toHaveBeenCalledWith(args.accountList[1]);
+    await userEvent.click(canvas.getByRole('button', { name: '一覧へ戻る' }));
+    await userEvent.click(canvas.getByRole('button', { name: '現在のオーナーのアカウント詳細' }));
+    await userEvent.click(canvas.getByRole('tab', { name: '権限' }));
+    await expect(canvas.queryByText('合成の担当範囲：member-membership')).toBeNull();
+    await expect(canvas.getByText('オーナーはこの事業所の全職員を管理できます。')).toBeVisible();
+  },
+};

@@ -83,7 +83,7 @@ test('代理入力者は自分が作成した差戻しだけを再申請し、�
     const revised = row(admin, title);
     await expect(revised).toContainText('1.25h');
     await revised.getByRole('button', { name: '内勤を承認' }).click();
-    await expect(revised.getByText('承認済', { exact: true })).toBeVisible();
+    await expect(revised.getByText('承認済み', { exact: true })).toBeVisible();
     await reread(admin);
     await expect(revised).toContainText('1.25h');
     await expect(row(admin, otherTitle).getByText('差戻し', { exact: true })).toBeVisible();

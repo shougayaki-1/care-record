@@ -47,9 +47,9 @@ afterEach(() => {
   operations = [];
 });
 
-test('all 19 public articles are searchable by exact title and use disjoint, fixed anchors', () => {
-  assert.equal(manualArticles.length, 19);
-  assert.equal(new Set(manualArticles.map(a => a.id)).size, 19);
+test('all 20 public articles are searchable by exact title and use disjoint, fixed anchors', () => {
+  assert.equal(manualArticles.length, 20);
+  assert.equal(new Set(manualArticles.map(a => a.id)).size, 20);
   for (const article of manualArticles) {
     assert.equal(searchManualArticles(article.title)[0].id, article.id);
     assert.equal(articleFromHash(articleHash(article.id)).id, article.id);
@@ -88,7 +88,7 @@ test('article-only search restores the original result, focus and query; hash co
   const pane = view.container.firstElementChild;
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '職種' } });
   const region = () => within(screen.getByRole('region', { name: '関連する資料' }));
-  const result = region().getByRole('link', { name: /スタッフ管理/ });
+  const result = region().getByRole('link', { name: /職員・アカウント管理：職員/ });
   assert.equal(result.getAttribute('href'), '#article-staff');
   assert.match(screen.getByRole('status').textContent, /手順 0件・資料 1件/);
   let rowTop = 120;
@@ -107,7 +107,7 @@ test('article-only search restores the original result, focus and query; hash co
     window.HTMLElement.prototype.getBoundingClientRect = bounds;
   }
   assert.equal(screen.getByRole('searchbox').value, '職種');
-  assert.equal(document.activeElement, region().getByRole('link', { name: /スタッフ管理/ }));
+  assert.equal(document.activeElement, region().getByRole('link', { name: /職員・アカウント管理：職員/ }));
 });
 
 test('explicit multi-term search opens its matched panel step, with one-step reading and layered Escape', () => {
@@ -140,7 +140,7 @@ test('panel offers existing articles even with no exercise, and resets search if
   fireEvent.click(screen.getByRole('button', { name: '操作ガイド' }));
   const panel = () => within(screen.getByRole('complementary', { name: '操作ガイド' }));
   fireEvent.change(panel().getByRole('textbox'), { target: { value: '職種' } });
-  assert.equal(panel().getByRole('link', { name: 'スタッフ管理を別タブで読む' }).getAttribute('href'), '/manual#article-staff');
+  assert.equal(panel().getByRole('link', { name: '職員・アカウント管理：職員を別タブで読む' }).getAttribute('href'), '/manual#article-staff');
   view.rerender(host('shifts.my'));
   assert.equal(panel().getByRole('textbox').value, '');
   assert.equal(panel().queryByRole('region', { name: '関連する資料' }), null);

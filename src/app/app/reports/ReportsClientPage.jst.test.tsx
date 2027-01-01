@@ -24,6 +24,9 @@ vi.mock('@/lib/supabase', () => {
   const clients = { select: () => clients, eq: () => clients, is: async () => ({ data: [], error: null }) };
   return { supabase: { from: () => clients } };
 });
+vi.mock('@/components/record/RecordEditor', () => ({ default: ({ review, onOpenFullRecord }: { review: { close: () => void }; onOpenFullRecord: () => void }) => <>
+  <button onClick={review.close}>閉じる</button><button onClick={onOpenFullRecord}>全画面で開く</button>
+</> }));
 vi.mock('@/utils/recordFeedUpdates', () => ({ subscribeRecordFeed: () => () => {}, commitRecordChange: vi.fn() }));
 vi.mock('@/utils/reportListData', async (original) => ({
   ...await original<typeof import('@/utils/reportListData')>(),
@@ -49,41 +52,47 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('provided-record list date labels in JST', () => {
-  it('returns from preview to the same row without a second read or a change to the bulk selection', async () => {
+  it.each([
+    ['削除申請を確認', '/app/reports/deletion-requests'],
+    ['保存した訂正案', '/app/mcp-record-corrections'],
+  ])('retains the low-frequency %s route in the other-actions menu', async (label, href) => {
     mocks.params = new URLSearchParams('recordStatus=approved');
     render(<ReportsClientPage />);
-    const row = await screen.findByRole('button', { name: /合成利用者.*の概要/ });
+    const more = await screen.findByRole('button', { name: 'その他の記録操作' });
+    await screen.findByRole('button', { name: /合成利用者.*の原本を確認/ });
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+    expect(mocks.push).toHaveBeenCalledWith(href);
+  });
+
+  it('opens the original directly on narrow widths without clearing the independent bulk selection', async () => {
+    mocks.params = new URLSearchParams('recordStatus=approved');
+    render(<ReportsClientPage />);
+    const row = await screen.findByRole('button', { name: /合成利用者.*の原本を確認/ });
     const selection = screen.getByRole('checkbox', { name: '合成利用者の記録を選択' }) as HTMLInputElement;
     fireEvent.click(selection);
     fireEvent.click(row);
-    const panel = screen.getByRole('region', { name: '提供記録の概要' });
-    expect(document.activeElement).toBe(panel);
-    expect(panel.textContent).toContain('承認済');
-    expect(panel.textContent).toContain('合成職員');
-    expect(screen.queryByRole('table')).toBeNull();
-    fireEvent.keyDown(panel, { key: 'Escape' });
-    expect(document.activeElement).toBe(row);
+    expect(screen.queryByRole('region', { name: '提供記録の原本' })).toBeNull();
     expect(selection.checked).toBe(true);
     expect(mocks.loadPage).toHaveBeenCalledTimes(1);
-    fireEvent.click(row);
-    fireEvent.click(screen.getByRole('button', { name: '原本を開く' }));
     expect(mocks.push.mock.calls[0][0]).toContain('reportId=synthetic-report');
   });
 
-  it('returns from an automatic preview to the current page when another row was open before paging', async () => {
+  it('returns from an original pane to its selected row, without changing the bulk selection', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('min-width: 80rem'), addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      matches: query.includes('min-width: 88rem'), addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
     mocks.params = new URLSearchParams('recordStatus=approved');
-    mocks.loadPage.mockResolvedValueOnce({ reports: [report], total: 51 }).mockResolvedValueOnce({
-      reports: [{ ...report, id: 'next', clients: { ...report.clients, name: '次ページ' } }], total: 51,
-    });
     render(<ReportsClientPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /合成利用者.*の概要/ }));
-    fireEvent.click(screen.getByRole('button', { name: '次へ' }));
-    const next = await screen.findByRole('button', { name: /次ページ.*の概要/ });
-    fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
-    expect(document.activeElement).toBe(next);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '合成利用者の記録を選択' }));
+    fireEvent.click(await screen.findByRole('button', { name: /合成利用者.*の原本を確認/ }));
+    const panel = screen.getByRole('region', { name: '提供記録の原本' });
+    expect(document.activeElement).toBe(panel);
+    fireEvent.click(await within(panel).findByRole('button', { name: '閉じる' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /合成利用者.*の原本を確認/ }));
+    expect((screen.getByRole('checkbox', { name: '合成利用者の記録を選択' }) as HTMLInputElement).checked).toBe(true);
+    expect(mocks.loadPage).toHaveBeenCalledTimes(1);
   });
 
   it.each(['list', 'export'] as const)('shows both sides of the JST year boundary in the %s view', async (view) => {
@@ -100,7 +109,7 @@ describe('provided-record list date labels in JST', () => {
     expect(mocks.loadPage).toHaveBeenCalledWith(expect.objectContaining({
       startDate: '2026-12-31', endDate: '2027-01-01', filterStatus: view === 'export' ? 'approved' : 'all',
     }), 0, expect.any(AbortSignal));
-    fireEvent.click(desktop.getByRole('button', { name: '詳細' }));
+    fireEvent.click(desktop.getByRole('button', { name: view === 'export' ? '詳細' : /合成利用者.*の原本を確認/ }));
     expect(mocks.push).toHaveBeenCalledOnce();
     const link = new URL(mocks.push.mock.calls[0][0], 'http://localhost');
     expect(link.pathname).toBe('/app/record/synthetic-client');

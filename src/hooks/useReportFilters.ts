@@ -60,6 +60,7 @@ function resolveFilters(params: URLSearchParams, saved: Preferences | undefined,
   if (params.has('status')) {
     filters.onlyPending = params.get('status') === 'unapproved' && !isExportView;
     if (filters.onlyPending && !params.has('recordStatus')) filters.filterStatus = 'all';
+    else if (filters.onlyPending && filters.filterStatus !== 'all') filters.onlyPending = false;
   }
   if (params.get('period') === 'current_month') {
     filters.isCurrentMonth = true;
@@ -74,7 +75,7 @@ function resolveFilters(params: URLSearchParams, saved: Preferences | undefined,
     if (params.has('from')) filters.startDate = date.safeParse(params.get('from')).data ?? defaults(isExportView).startDate;
     if (params.has('to')) filters.endDate = date.safeParse(params.get('to')).data ?? '';
   }
-  if (isExportView) filters.onlyPending = false;
+  if (isExportView || filters.filterStatus !== 'all') filters.onlyPending = false;
   if (params.has('order')) filters.order = preferencesSchema.shape.order.safeParse(params.get('order')).data ?? 'desc';
   if (params.has('orderBy')) filters.orderBy = preferencesSchema.shape.orderBy.safeParse(params.get('orderBy')).data ?? 'start_at';
   filters.filterShiftId = params.get('shiftId') || null;
@@ -145,6 +146,9 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
     reportReturnToken: synchronized && searchParams.getAll('reportReturn').length === 1 ? searchParams.get('reportReturn') : null,
     setFilterClientId: (filterClientId: string) => update({ filterClientId }),
     setFilterStatus: (filterStatus: string) => update({ filterStatus: preferencesSchema.shape.filterStatus.parse(filterStatus), ...pendingPatch(filterStatus === 'pending') }),
+    setReviewStatus: (value: string) => value === 'unapproved'
+      ? update({ filterStatus: 'all', onlyPending: true, ...pendingPatch(true) })
+      : update({ filterStatus: preferencesSchema.shape.filterStatus.parse(value), onlyPending: false, ...pendingPatch(value === 'pending') }),
     setStartDate: (startDate: string) => update({ startDate, isCurrentMonth: false }),
     setEndDate: (endDate: string) => update({ endDate, isCurrentMonth: false }),
     setOnlyPending: (onlyPending: boolean) => update({ onlyPending, ...pendingPatch(onlyPending) }),

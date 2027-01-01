@@ -1,5 +1,5 @@
 import type { FormItem, FormValue } from './templateHelper';
-import { getReportStatusLabel } from './reportStatus';
+import { getContractReportStatusLabel } from './reportStatus';
 
 export type ReportValuesData = Record<string, FormValue>;
 
@@ -152,7 +152,7 @@ export function buildReportsCsv(
 
     const row: unknown[] = [
       report.id,
-      getReportStatusLabel(report.status, report.status),
+      getContractReportStatusLabel(report.status, report.status),
       report.clients.id,
       report.clients.name,
       getReportHelperNames(report),

@@ -61,7 +61,7 @@ function SourceList({ org, staffId, start, end, scope, disabled }: Props) {
             const href = workSourceHref(source, d.workDate, payrollHref(scope));
             const label = (source.kind === 'visit' ? '提供記録' : '内勤') + '　' + clock(source.start) + '〜' + clock(source.end);
             return <Stack key={index} direction="row" gap={1} alignItems="center" justifyContent="space-between" flexWrap="wrap">
-              <Typography variant="body2">{label}　{states[source.state]}　根拠版 {source.revision}
+              <Typography variant="body2">{label}　{states[source.state]}　記録の版 {source.revision}
                 {source.continued && source.origin && '　' + source.origin + 'から継続'}</Typography>
               {href ? <AppButton variant="text" disabled={disabled || query.loading} href={href}
                 aria-label={d.workDate + ' ' + label + 'の原本を開く' + (d.sources.length > 1 ? '（' + (index + 1) + '件目）' : '')}

@@ -255,9 +255,9 @@ function CandidateList({ currentOrg, canReview }: {
         <Stack spacing={2}>
           {actionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
         <Alert severity="warning">
-          職員がAIから送信した記録です。原本とAIの読み取り結果を照合し、必要な修正と交通費の確認を行ってから承認してください。
+          原本と読み取り結果を照合し、必要な修正・交通費を確認してから承認してください。
         </Alert>
-        <Typography component="h2" variant="h6" tabIndex={-1} ref={listHeading}>AI取込候補一覧</Typography>
+        <Typography component="h2" variant="h6" tabIndex={-1} ref={listHeading}>確認する記録</Typography>
         {canReview && limitReached && !loading && !loadError && (
           <Alert severity="info">
             直近の読み込みは表示上限の{CANDIDATE_LIST_LIMIT}件に達しました。古い候補が表示されていない場合があります。

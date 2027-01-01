@@ -39,7 +39,7 @@ export const NonOwner: Story = {
       await userEvent.click(checkbox, { pointerEventsCheck: 0 });
     }
     await expect(args.onChange).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole('checkbox', { name: 'スタッフ管理' }));
+    await userEvent.click(canvas.getByRole('checkbox', { name: '職員名簿管理' }));
     await expect(args.onChange).toHaveBeenCalled();
   },
 };

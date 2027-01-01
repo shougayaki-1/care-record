@@ -27,6 +27,10 @@ export default function SetupPage() {
     const paramInviteCode = searchParams.get('inviteCode');
 
     const [loading, setLoading] = useState(true);
+    const [initializationError, setInitializationError] = useState<string | null>(null);
+    const [initializationAttempt, setInitializationAttempt] = useState(0);
+    const [loadingInviteCode, setLoadingInviteCode] = useState<string | null | undefined>();
+
     const [submitting, setSubmitting] = useState(false);
     const [step, setStep] = useState<Step>('profile');
     const [hasMembership, setHasMembership] = useState(false);
@@ -39,47 +43,33 @@ export default function SetupPage() {
 
     // 招待プレビュー（コードが URL から来た場合に取得）
     const [invitePreview, setInvitePreview] = useState<InvitationPreview | null>(null);
-    const [previewError, setPreviewError] = useState<string | null>(null);
-    const [previewAttempt, setPreviewAttempt] = useState(0);
-
-    useEffect(() => {
-        if (paramInviteCode) {
-            queueMicrotask(() => {
-                setInviteCode(paramInviteCode);
-                setPreviewError(null);
-                void readActionResult(getInvitationPreview(paramInviteCode)).then(setInvitePreview).catch(error => setPreviewError(getActionErrorMessage(error)));
-            });
-        }
-    }, [paramInviteCode, previewAttempt]);
-
     useEffect(() => {
         let mounted = true;
         let initializedUserId: string | null = null;
         let initializationTimer: ReturnType<typeof setTimeout> | undefined;
+        let generation = 0;
 
-        const processUser = async (user: User) => {
-            if (!mounted) return;
+        const processUser = async (user: User, attempt: number) => {
+            const current = () => mounted && generation === attempt;
+            if (!current()) return;
 
             try {
                 const { data: profile, error: profileError } = await supabase.from('profiles').select('name').eq('id', user.id).single();
+                // A missing profile is the normal first-use state; other read failures are not.
+                if (profileError && profileError.code !== 'PGRST116') throw profileError;
+                if (!current()) return;
 
-                if (profileError && profileError.code !== 'PGRST116') {
-                    console.error('[SetupPage] Profile fetch error:', profileError);
-                }
+                const { data: members, error: membersError } = await supabase.from('organization_members').select('id').eq('user_id', user.id);
+                if (membersError || !members) throw membersError ?? new Error('Membership unavailable');
+                if (!current()) return;
 
-                const { data: members } = await supabase.from('organization_members').select('id').eq('user_id', user.id);
-                const isMember = members && members.length > 0;
-                setHasMembership(isMember || false);
+                // Use one preview for both the initial name and the invited organization's details.
+                const preview = paramInviteCode ? await readActionResult(getInvitationPreview(paramInviteCode)) : null;
+                if (!current()) return;
 
-                let inviteName: string | undefined;
-                if (paramInviteCode) {
-                    const preview = await readActionResult(getInvitationPreview(paramInviteCode)).catch(error => { setPreviewError(getActionErrorMessage(error)); return null; });
-                    if (preview?.valid) {
-                        setInvitePreview(preview);
-                        inviteName = preview.targetName;
-                    }
-                }
-
+                setHasMembership(members.length > 0);
+                setInvitePreview(preview);
+                const inviteName = preview?.valid ? preview.targetName : undefined;
                 if (profile?.name) {
                     setUserName(profile.name);
                     setStep(paramInviteCode ? 'join' : 'choice');
@@ -87,34 +77,47 @@ export default function SetupPage() {
                     setUserName(inviteName);
                     setStep('join');
                 } else {
+                    setUserName('');
                     setStep('profile');
                 }
-
-                if (mounted) setLoading(false);
+                setLoading(false);
             } catch (err) {
+                if (!current()) return;
                 console.error('[SetupPage] Setup error:', err);
-                if (mounted) setLoading(false);
+                setInitializationError('セットアップ情報を取得できませんでした。もう一度お試しください。');
+                setLoading(false);
             }
         };
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-            if (mounted) setEmail(session?.user.email);
+            if (!mounted) return;
+            setEmail(session?.user.email);
             if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
                 if (session) {
-                    // SIGNED_IN can repeat for the same session. Reinitializing would
-                    // overwrite the wizard step and discard the user's progress.
+                    // Repeated auth notifications for the same user must not discard in-progress inputs.
                     if (initializedUserId === session.user.id) return;
                     initializedUserId = session.user.id;
                     clearTimeout(initializationTimer);
+                    const attempt = ++generation;
+                    setLoadingInviteCode(paramInviteCode);
+                    setLoading(true);
+                    setInitializationError(null);
+                    setInviteCode(paramInviteCode ?? '');
+                    setInvitePreview(null);
+                    setOrgName('');
                     // Keep Supabase queries outside the auth callback's execution.
-                    initializationTimer = setTimeout(() => { void processUser(session.user); }, 0);
+                    initializationTimer = setTimeout(() => { void processUser(session.user, attempt); }, 0);
                 } else if (event === 'INITIAL_SESSION') {
-                    console.warn('[SetupPage] INITIAL_SESSION received but no session found. Redirecting to login.');
-                    if (mounted) router.replace('/?error=session_missing');
+                    generation++;
+                    clearTimeout(initializationTimer);
+                    setLoading(true);
+                    router.replace('/?error=session_missing');
                 }
             } else if (event === 'SIGNED_OUT') {
+                generation++;
                 clearTimeout(initializationTimer);
-                if (mounted) router.replace('/');
+                setLoading(true);
+                router.replace('/');
             }
         });
 
@@ -123,7 +126,7 @@ export default function SetupPage() {
             clearTimeout(initializationTimer);
             subscription.unsubscribe();
         };
-    }, [router, paramInviteCode]);
+    }, [router, paramInviteCode, initializationAttempt]);
 
     const getErrorMessage = getActionErrorMessage;
 
@@ -153,7 +156,7 @@ export default function SetupPage() {
     };
 
     const handleJoinOrg = async () => {
-        if (!inviteCode.trim()) return;
+        if (!inviteCode.trim() || (paramInviteCode != null && !invitePreview?.valid)) return;
         setSubmitting(true);
         try {
             const res = await readActionResult(acceptInvitation(inviteCode.trim()));
@@ -167,12 +170,28 @@ export default function SetupPage() {
         }
     };
 
-    if (loading) {
+    if (loading || loadingInviteCode !== paramInviteCode) {
         return (
             <Box p={5} textAlign="center" sx={{ height: '100dvh', overflowY: 'auto', overflowWrap: 'anywhere' }}>
                 <CircularProgress />
                 <Typography mt={2}>セットアップ情報を取得中...</Typography>
                 <AccountSwitchRecovery email={email} />
+            </Box>
+        );
+    }
+
+    if (initializationError) {
+        return (
+            <Box p={{ xs: 2, sm: 4 }} sx={{ height: '100dvh', overflowY: 'auto' }}>
+                <Stack spacing={2} sx={{ mx: 'auto', my: 3, maxWidth: 480 }}>
+                    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>セットアップ情報の確認</Typography>
+                    <Alert severity="error">{initializationError}</Alert>
+                    <AppButton onClick={() => {
+                        setLoading(true);
+                        setInitializationAttempt(value => value + 1);
+                    }}>もう一度読み込む</AppButton>
+                    <AccountSwitchRecovery email={email} />
+                </Stack>
             </Box>
         );
     }
@@ -291,7 +310,7 @@ export default function SetupPage() {
                         </Box>
 
                         {/* 招待コードが URL から来た場合は事業所詳細を表示 */}
-                        {previewError ? <Alert severity="error" action={<AppButton variant="text" intent="secondary" onClick={() => setPreviewAttempt(value => value + 1)}>再試行</AppButton>}>{previewError}</Alert> : paramInviteCode && invitePreview?.valid ? (
+                        {paramInviteCode && invitePreview?.valid ? (
                             <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.tint', borderRadius: designTokens.radius.independent }}>
                                 <Stack spacing={1}>
                                     <Stack direction="row" spacing={1} alignItems="center">
@@ -364,7 +383,7 @@ export default function SetupPage() {
                                 fullWidth size="large"
                                 onClick={handleJoinOrg}
                                 loading={submitting}
-                                disabled={Boolean(previewError) || !inviteCode.trim() || (paramInviteCode != null && invitePreview != null && !invitePreview.valid)}
+                                disabled={!inviteCode.trim() || (paramInviteCode != null && !invitePreview?.valid)}
                             >
                                 {submitting ? '参加中...' : '参加する'}
                             </AppButton>

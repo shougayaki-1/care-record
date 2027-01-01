@@ -7,10 +7,8 @@ import { useFetchData } from '@/hooks/useFetchData';
 import { Alert, Box, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
-import SettingsIcon from '@mui/icons-material/Settings';
-import DeleteIcon from '@mui/icons-material/Delete';
-import ArchiveIcon from '@mui/icons-material/Archive';
-import UnarchiveIcon from '@mui/icons-material/Unarchive';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import { checkManagementPermission } from '@/utils/permissions';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -191,25 +189,25 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
   const clientName = (client: Client) => client.archived_at
     ? <Typography tabIndex={-1} data-client-row={client.id} sx={{ overflowWrap: 'anywhere' }}>{client.name}</Typography>
     : <AppButton variant="text" data-client-row={client.id} onClick={() => handleGoSettings(client.id)}
-        sx={{ textAlign: 'left', justifyContent: 'flex-start', minWidth: 0, px: 0.5, overflowWrap: 'anywhere' }}>
+        endIcon={<ChevronRightIcon />} aria-description="利用者詳細を開く" sx={{ textAlign: 'left', justifyContent: 'flex-start', minWidth: 0, px: 0.5, overflowWrap: 'anywhere' }}>
         {client.name}
       </AppButton>;
   const assignmentCount = (client: Client) => client.assignments.length > 0
     ? '担当者 ' + client.assignments.length + '名' : '担当未設定';
   const actions = (client: Client) => <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5} justifyContent="flex-end">
     {client.archived_at ? <>
-      <Tooltip title="通常の一覧に再表示する"><IconButton onClick={() => handleArchive(client.id, false)}><UnarchiveIcon fontSize="small" /></IconButton></Tooltip>
-      <Tooltip title="削除状態にする"><IconButton color="error" onClick={() => handleDelete(client.id)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+      <AppButton variant="text" intent="secondary" aria-label={client.name + 'を一覧に再表示する'} onClick={() => handleArchive(client.id, false)}>再表示</AppButton>
+      <AppButton variant="text" intent="danger" aria-label={client.name + 'を削除状態にする'} onClick={() => handleDelete(client.id)}>削除状態にする</AppButton>
     </> : <>
-      <Tooltip title="氏名を編集"><IconButton onClick={() => handleOpenEdit(client)}><EditIcon fontSize="small" /></IconButton></Tooltip>
-      <Tooltip title="詳細設定"><IconButton onClick={() => handleGoSettings(client.id)}><SettingsIcon fontSize="small" /></IconButton></Tooltip>
-      <Tooltip title="通常の一覧から非表示にする"><IconButton onClick={() => handleArchive(client.id, true)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="氏名を編集"><IconButton aria-label={client.name + 'の氏名を編集'} onClick={() => handleOpenEdit(client)}><EditIcon fontSize="small" /></IconButton></Tooltip>
+      <AppButton variant="text" intent="secondary" aria-label={client.name + 'を一覧から非表示にする'} onClick={() => handleArchive(client.id, true)}>一覧から非表示</AppButton>
     </>}
   </Stack>;
 
   return (
     <PageLayout>
-      <InnerPageHeader title="利用者管理" titleComponent="h1" />
+      <InnerPageHeader title="利用者管理" titleComponent="h1" actions={
+        <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>新規登録</AppButton>} />
       <PageBody maxWidth={false} data-client-scroll>
         <Stack direction="row" useFlexGap flexWrap="wrap" gap={1.5} alignItems="center" mb={2}>
           <AppTextField type="search" label="氏名で検索" value={search} sx={{ maxWidth: '26rem' }}
@@ -219,9 +217,7 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
             setPage(0);
             setOrigin(undefined);
             setShowArchived(e.target.checked);
-          }} label="アーカイブを表示" />
-          <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}
-            sx={{ ml: { sm: 'auto' } }}>新規登録</AppButton>
+          }} label="非表示の利用者も表示" />
         </Stack>
         {error != null ? (
           <Stack spacing={2} alignItems="flex-start">
@@ -234,8 +230,10 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" mb={1}>
             <Box role="status">{matches.length ? `全${matches.length}件中 ${start + 1}〜${start + visible.length}件` : '0件'}</Box>
             {last > 0 && <>
-              <AppButton intent="secondary" variant="outlined" disabled={!current} onClick={() => { setOrigin(undefined); setPage(current - 1); }}>前へ</AppButton>
-              <AppButton intent="secondary" variant="outlined" disabled={current === last} onClick={() => { setOrigin(undefined); setPage(current + 1); }}>次へ</AppButton>
+              <Tooltip title="前のページ"><span><IconButton aria-label="前のページ" disabled={!current}
+                onClick={() => { setOrigin(undefined); setPage(current - 1); }}><ChevronLeftIcon /></IconButton></span></Tooltip>
+              <Tooltip title="次のページ"><span><IconButton aria-label="次のページ" disabled={current === last}
+                onClick={() => { setOrigin(undefined); setPage(current + 1); }}><ChevronRightIcon /></IconButton></span></Tooltip>
             </>}
           </Stack>
           <DataTable aria-label="利用者一覧"
@@ -245,7 +243,7 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
             mobileCardRender={client => <Stack spacing={0.5}>
               <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} justifyContent="space-between" alignItems="center">
                 {clientName(client)}
-                <Typography variant="body2">{client.archived_at ? 'アーカイブ' : '有効'}</Typography>
+                <Typography variant="body2">{client.archived_at ? '非表示' : '表示中'}</Typography>
               </Stack>
               <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} justifyContent="space-between" alignItems="center">
                 <Typography variant="body2" color="text.secondary">{assignmentCount(client)}</Typography>
@@ -254,7 +252,7 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
             </Stack>}
             columns={[
               { key: 'name', header: '利用者氏名', render: clientName },
-              { key: 'status', header: '状態', render: client => client.archived_at ? 'アーカイブ' : '有効' },
+              { key: 'status', header: '状態', render: client => client.archived_at ? '非表示' : '表示中' },
               { key: 'assignments', header: '担当者数', render: assignmentCount },
               { key: 'actions', header: '操作', align: 'right', render: actions },
             ]}

@@ -207,3 +207,20 @@ it('holds a lost response for a canonical read without retrying or opening anoth
   expect(screen.queryByDisplayValue('1700')).toBeNull();
   expect(screen.queryByText(/synthetic private diagnostic/)).toBeNull();
 });
+
+it('selects an authorized staff from the settings workspace without an extra dropdown or register lookup', async () => {
+  const other = '60000000-0000-4000-8000-000000000099';
+  state.read.mockResolvedValue({ ok: true, data: { enabled: true, staff: [
+    { staffId: person, name: '合成職員甲', employerKnown: true, terms: [second] },
+    { staffId: other, name: '合成職員乙', employerKnown: true, terms: [first] },
+  ] } });
+  render(page({ inSettings: true }));
+  await screen.findByRole('button', { name: '合成職員甲' });
+  fireEvent.change(screen.getByLabelText('職員名で検索'), { target: { value: '乙' } });
+  expect(screen.queryByRole('button', { name: '合成職員甲' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '合成職員乙' }));
+  await screen.findByDisplayValue('1900');
+  expect(screen.queryByRole('combobox', { name: '職員' })).toBeNull();
+  expect(state.register).not.toHaveBeenCalled();
+  expect(state.save).not.toHaveBeenCalled();
+});

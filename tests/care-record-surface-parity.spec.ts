@@ -104,7 +104,7 @@ test('同じ合成記録の送信・承認を画面と認証済みREST/RPCで照
   await expect(pendingOnly).toBeChecked();
   await pendingOnly.uncheck();
   await page.getByRole('combobox', { name: /^ステータス / }).click();
-  await page.getByRole('option', { name: '承認済', exact: true }).click();
+  await page.getByRole('option', { name: '承認済み', exact: true }).click();
   await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(clientName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });

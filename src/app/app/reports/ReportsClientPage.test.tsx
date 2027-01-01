@@ -134,7 +134,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const formats = ['CSV', '交通費精算CSV', 'PDF', '全件帳票作成'];
+const formats = ['CSV', '交通費精算CSV', 'PDF', '検索結果の帳票を作成（Google Drive）'];
 const clickExport = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const expectNoOutput = () => {
   expect(state.download).not.toHaveBeenCalled(); expect(state.zip).not.toHaveBeenCalled();
@@ -244,20 +244,20 @@ describe('report export handlers', () => {
     expectNoOutput();
   });
 
-  it.each(['CSV', 'PDF', '全件帳票作成'])('%s stops on template fetch failure', async (format) => {
+  it.each(['CSV', 'PDF', '検索結果の帳票を作成（Google Drive）'])('%s stops on template fetch failure', async (format) => {
     state.failure = 'form_templates'; render(<ReportsClientPage />); clickExport(format);
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));
     expectNoOutput(); expect(JSON.stringify(state.toast.mock.calls)).not.toContain('private');
   });
 
   it.each(['clients', 'organizations'])('GAS stops before any external call on %s failure', async (table) => {
-    state.failure = table; render(<ReportsClientPage />); clickExport('全件帳票作成');
+    state.failure = table; render(<ReportsClientPage />); clickExport('検索結果の帳票を作成（Google Drive）');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));
     expectNoOutput();
   });
 
   it('rejects incomplete client results instead of silently skipping a selected client', async () => {
-    state.missingClient = true; render(<ReportsClientPage />); clickExport('全件帳票作成');
+    state.missingClient = true; render(<ReportsClientPage />); clickExport('検索結果の帳票を作成（Google Drive）');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error'));
     expectNoOutput();
   });
@@ -320,13 +320,13 @@ describe('report export handlers', () => {
   });
 
   it('keeps the existing GAS skip behavior for unset Google templates', async () => {
-    state.templates = false; render(<ReportsClientPage />); clickExport('全件帳票作成');
+    state.templates = false; render(<ReportsClientPage />); clickExport('検索結果の帳票を作成（Google Drive）');
     await waitFor(() => expect(state.toast).toHaveBeenCalled());
     expect(state.gas).not.toHaveBeenCalled();
   });
 
   it('keeps the existing warning for a successfully fetched unlinked organization', async () => {
-    state.linked = false; render(<ReportsClientPage />); clickExport('全件帳票作成');
+    state.linked = false; render(<ReportsClientPage />); clickExport('検索結果の帳票を作成（Google Drive）');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('連携が設定されていません'), 'warning'));
     expectNoOutput();
   });
@@ -339,7 +339,7 @@ describe('report export handlers', () => {
       return { ok: true, data: { folderId: 'folder' } };
     });
     render(<ReportsClientPage />);
-    clickExport('全件帳票作成');
+    clickExport('検索結果の帳票を作成（Google Drive）');
     try {
       const progress = await screen.findByRole('progressbar', { name: '帳票作成の進捗' });
       await waitFor(() => expect(state.gas).toHaveBeenCalled());
@@ -354,7 +354,7 @@ describe('report export handlers', () => {
   });
 
   it('prepares all bodies and audits before GAS folder or PDF calls', async () => {
-    render(<ReportsClientPage />); clickExport('全件帳票作成');
+    render(<ReportsClientPage />); clickExport('検索結果の帳票を作成（Google Drive）');
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('作成が完了')));
     expect(state.calls.indexOf('report_values')).toBeLessThan(state.calls.indexOf('gas'));
     expect(state.calls.indexOf('audit')).toBeLessThan(state.calls.indexOf('gas'));
@@ -467,7 +467,7 @@ describe('export manifest and scope races', () => {
   });
 
   it.each([
-    ['CSV', false], ['PDF', true], ['交通費精算CSV', false], ['全件帳票作成', false],
+    ['CSV', false], ['PDF', true], ['交通費精算CSV', false], ['検索結果の帳票を作成（Google Drive）', false],
   ] as const)('suppresses all %s output when a report changes during a deferred body fetch (selected=%s)', async (format, selectOne) => {
     state.shift = false;
     let releaseBody!: () => void;

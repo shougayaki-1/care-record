@@ -6,7 +6,7 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import {
-    Alert, Button, Typography, Box, FormControlLabel, Checkbox
+    Alert, Typography, Box, Stack, FormControlLabel, Checkbox
 } from '@/components/ui/mui';
 import { supabase } from '@/lib/supabase';
 import LaunchIcon from '@mui/icons-material/Launch';
@@ -50,10 +50,6 @@ export const TermsAgreementModal = () => {
         }
     };
 
-    // LPのURL（ここにアップロード先のURLを入れてください）
-    // まだなければ仮置きでOK
-    const TERMS_URL = "/terms.html";
-
     return (
         <AppDialog
             open={open && !pathname.startsWith('/auth/')}
@@ -70,16 +66,16 @@ export const TermsAgreementModal = () => {
                         利用規約とプライバシーポリシーへの同意が必要です。
                     </Typography>
 
-                    <Button
-                        variant="outlined"
-                        endIcon={<LaunchIcon />}
-                        href={TERMS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        sx={{ my: 2, borderRadius: 4 }}
-                    >
-                        規約・ポリシー全文を確認する
-                    </Button>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="center" my={2}>
+                        <AppButton variant="outlined" intent="secondary" endIcon={<LaunchIcon />}
+                            href="/terms.html" target="_blank" rel="noopener noreferrer">
+                            利用規約を確認
+                        </AppButton>
+                        <AppButton variant="outlined" intent="secondary" endIcon={<LaunchIcon />}
+                            href="/privacy.html" target="_blank" rel="noopener noreferrer">
+                            プライバシーポリシーを確認
+                        </AppButton>
+                    </Stack>
 
                     <Box mt={3} p={2} bgcolor="background.muted" borderRadius={2} textAlign="left">
                         <FormControlLabel

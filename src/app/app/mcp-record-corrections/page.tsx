@@ -44,7 +44,7 @@ function CorrectionList({ organizationId }: { organizationId: string }) {
     {error && <Alert severity="error" action={<AppButton size="small" variant="text" intent="secondary" onClick={retryRead}>再試行</AppButton>}>{error}</Alert>}
     {loading ? <CircularProgress aria-label="読み込み中" /> : page && (page.proposals.length ? page.proposals.map(item => <Stack key={item.id} spacing={1}>
       <Typography>利用者: {item.client_name} ／ 確認日時: {dateTime(item.confirmed_at)}（日本時間）</Typography>
-      <Typography>元の記録 ID: {item.report_id} ／ 元の版: {item.base_version}</Typography>
+      <details><summary>記録の識別情報</summary><Typography variant="body2">元の記録 ID: {item.report_id} ／ 元の版: {item.base_version}</Typography></details>
       <AppButton component={Link} href={`/app/mcp-record-edit/${item.id}`} variant="outlined">訂正案を確認</AppButton>
     </Stack>) : <Typography>{offset === 0
       ? '保存した訂正案はありません。'
