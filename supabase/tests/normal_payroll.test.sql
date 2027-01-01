@@ -4,19 +4,20 @@ SET search_path TO public, extensions;
 SELECT no_plan();
 INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
 SELECT ('36a00000-0000-4000-8000-00000000000'||i)::uuid,'00000000-0000-0000-0000-000000000000','authenticated','authenticated','payroll-cycles-fixture-'||i||'@example.invalid','x',now(),now(),now()
-FROM generate_series(1,4) i;
+FROM generate_series(1,5) i;
 INSERT INTO public.profiles(id,name)
-SELECT ('36a00000-0000-4000-8000-00000000000'||i)::uuid,'Fixture '||i FROM generate_series(1,4) i
+SELECT ('36a00000-0000-4000-8000-00000000000'||i)::uuid,'Fixture '||i FROM generate_series(1,5) i
 ON CONFLICT(id) DO UPDATE SET name=excluded.name;
 INSERT INTO public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
-SELECT 'payroll-cycle-hash-'||i,'payroll-cycle-session-'||i,('36a00000-0000-4000-8000-00000000000'||i)::uuid,now(),now()+interval '1 hour' FROM generate_series(1,4) i;
+SELECT 'payroll-cycle-hash-'||i,'payroll-cycle-session-'||i,('36a00000-0000-4000-8000-00000000000'||i)::uuid,now(),now()+interval '1 hour' FROM generate_series(1,5) i;
 INSERT INTO public.organizations(id,name) VALUES
   ('36b00000-0000-4000-8000-000000000001','Fixture A'),('36b00000-0000-4000-8000-000000000002','Fixture B');
 INSERT INTO public.organization_members(id,organization_id,user_id,role) VALUES
  ('36c00000-0000-4000-8000-000000000001','36b00000-0000-4000-8000-000000000001','36a00000-0000-4000-8000-000000000001','owner'),
  ('36c00000-0000-4000-8000-000000000002','36b00000-0000-4000-8000-000000000001','36a00000-0000-4000-8000-000000000002','member'),
  ('36c00000-0000-4000-8000-000000000003','36b00000-0000-4000-8000-000000000002','36a00000-0000-4000-8000-000000000003','owner'),
- ('36c00000-0000-4000-8000-000000000004','36b00000-0000-4000-8000-000000000001','36a00000-0000-4000-8000-000000000004','member');
+ ('36c00000-0000-4000-8000-000000000004','36b00000-0000-4000-8000-000000000001','36a00000-0000-4000-8000-000000000004','member'),
+ ('36c00000-0000-4000-8000-000000000005','36b00000-0000-4000-8000-000000000001','36a00000-0000-4000-8000-000000000005','member');
 INSERT INTO public.organization_roles(id,organization_id,name,permissions) VALUES
  ('36d00000-0000-4000-8000-000000000002','36b00000-0000-4000-8000-000000000001','Existing manager',
  '{"management":{"roles":true,"accounts":true,"reports":true}}');
@@ -45,6 +46,9 @@ grant execute on function pg_temp.actor(integer),pg_temp.org(),pg_temp.staff(int
 -- No imported grants, contracts, closes, candidates, or statements.
 select ok(not has_function_privilege('anon','public.read_payroll_register(uuid,date)','EXECUTE'),'anonymous registry denied');
 select ok(not has_function_privilege('authenticated','private.payroll_refresh(uuid,uuid,date,date,date)','EXECUTE'),'worker is private');
+select ok(not has_function_privilege('authenticated',
+ 'private.payroll_legacy_publication(private.attendance_v2_statements,private.attendance_v2_statement_terms,private.attendance_v2_statement_events,uuid)',
+ 'EXECUTE'),'legacy publication check is internal to the authenticated reader');
 select ok(not has_table_privilege('service_role','private.payroll_candidates','INSERT'),'cannot directly adopt a cache row');
 select ok(not has_table_privilege('authenticated','private.attendance_v2_statements','SELECT'),'statements private');
 select is((select period_start from private.payroll_cycle('2027-01-01',15,'last')),'2026-12-16','15th cutoff crosses year');
@@ -96,6 +100,8 @@ select is(pg_temp.sample(pg_temp.policy()||'{"unit":"split","baseYen":null,"visi
  'rate','missing only a used component holds');
 select is(pg_temp.sample(pg_temp.policy()||'{"unit":"split","baseYen":null,"visitYen":"1800","internalYen":"1500","supplementYen":"1200","premiumBasisYen":"1600"}')#>>'{detail,gross}',
  '33700','multiple source rates with separately confirmed premium basis');
+select is(pg_temp.sample(pg_temp.policy()||'{"unit":"day","premiumBasisYen":"1200"}')->>'reason',
+ 'attendance','no guessed day wages when the duty origin is missing');
 
 -- Two active hourly rates in a single statutory payroll period. One fixed
 -- allowance covers the whole period, even if the rate changes in the middle.
@@ -335,6 +341,9 @@ select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(1),pg_temp.contr
    where (s->>'staffId')::uuid=pg_temp.staff(1)),'2026-01-16',null,pg_temp.policy(),'次期',gen_random_uuid())->>'status',
  'recorded','future-only rate');
 select is(pg_temp.detail()->>'state','finalized','future rate no new approval');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(1),0,0,null,pg_temp.today()+30,
+ public.create_attendance_group(pg_temp.org(),'来月の退職予定'),false,false,false,false);
+select is(pg_temp.detail()->>'state','finalized','future termination and a first group assignment do not reopen an earlier payroll');
 select is(pg_temp.act('release'),'recorded','future period need not close');
 select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,detail,gross}','14700','only genuine current payee reads after publisher rights change');
 
@@ -345,7 +354,8 @@ insert into public.staffs(id,organization_id,name) values
   (pg_temp.staff(5),pg_temp.org(),'途中入職'),(pg_temp.staff(6),pg_temp.org(),'非勤務'),
   (pg_temp.staff(7),pg_temp.org(),'契約交代'),(pg_temp.staff(8),pg_temp.org(),'給与対象外');
 set local role authenticated;
-select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(5),0,0,'2026-12-14',null,null,false,false,false,false);
+select set_config('test.version5',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(5),0,0,
+ '2026-12-14',null,null,false,false,false,false)::text,true);
 select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(5),null,null,'2026-12-14',null,
  pg_temp.policy()||'{"baseYen":"1200"}',null,gen_random_uuid())->>'status','recorded','onboarding on the 14th');
 select is(pg_temp.close_days(5,'2026-12-14','2026-12-16','2026-12-14',false),'applied','only the active employment segment seals');
@@ -427,6 +437,10 @@ end $$;
 select is(public.apply_payroll_operation(pg_temp.org(),pg_temp.staff(5),pg_temp.contract(5),'2026-11-16','2026-12-16',
   'release',current_setting('test.pin5'),current_setting('test.second')::uuid,gen_random_uuid())->>'reason',
   'recipient','unlinked worker may be calculated but never published by name');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(5),current_setting('test.version5')::bigint,0,
+ '2026-12-14',null,public.create_attendance_group(pg_temp.org(),'所属変更'),false,false,false,false);
+select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(5),pg_temp.contract(5),
+ '2026-11-16','2026-12-16')->>'pin',current_setting('test.pin5'),'an administrative group edit preserves the final evidence');
 select public.set_attendance_permissions(pg_temp.org(),pg_temp.member(2),current_setting('test.revoked')::bigint,
  jsonb_build_array(jsonb_build_object('permission','payroll_manage','scope','staff','targetId',pg_temp.staff(5))));
 select pg_temp.actor(2);
@@ -440,6 +454,71 @@ select is(private.payroll_refresh(pg_temp.org(),pg_temp.staff(5),'2026-12-14','2
 select is((select count(*)::int from private.payroll_candidates where staff_id=pg_temp.staff(5)),2,'one candidate per version');
 set local role authenticated;
 select pg_temp.actor(1);
+
+-- The first verified account link does not transfer previously issued pay.
+-- Re-review and a separate release must be possible without editing wages.
+update public.staffs set user_id=pg_temp.who(5) where id=pg_temp.staff(5);
+select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(5),pg_temp.contract(5),
+ '2026-11-16','2026-12-16')->>'state','candidate','first binding makes a fresh candidate without changing the wage');
+select is(public.apply_payroll_operation(pg_temp.org(),pg_temp.staff(5),pg_temp.contract(5),'2026-11-16','2026-12-16',
+ 'release',current_setting('test.pin5'),current_setting('test.second')::uuid,gen_random_uuid())->>'reason','stale',
+ 'no automatic transfer of a previously finalized unlinked statement');
+select pg_temp.actor(5);
+select is(public.read_payroll_statements(pg_temp.org(),null,false),'[]'::jsonb,'nothing disclosed on first link');
+select pg_temp.actor(1);
+do $$
+declare
+  contract uuid:=pg_temp.contract(5); card jsonb; op text; reply jsonb;
+begin
+  foreach op in array array['review','finalize','release'] loop
+    card:=public.read_payroll_target(pg_temp.org(),pg_temp.staff(5),contract,'2026-11-16','2026-12-16');
+    reply:=public.apply_payroll_operation(pg_temp.org(),pg_temp.staff(5),contract,'2026-11-16','2026-12-16',
+      op,card->>'pin',(card#>>'{history,0,id}')::uuid,gen_random_uuid());
+    if reply->>'status' is distinct from 'recorded' then raise exception 'verified link failed at % (%)',op,reply->>'reason';end if;
+  end loop;
+end $$;
+select pg_temp.actor(5);
+select is(jsonb_array_length(public.read_payroll_statements(pg_temp.org(),null,false)),1,'only the explicitly published new revision');
+select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,detail,gross}','1400','linked recipient sees the corrected amount');
+select pg_temp.actor(1);
+
+-- One hour of actual work across two dates and two rates. The verified
+-- start belongs to day 1. Day 2 still earns its own night premium.
+reset role;
+insert into public.staffs(id,organization_id,name) values(pg_temp.staff(9),pg_temp.org(),'日給夜勤');
+create function pg_temp.night_card() returns jsonb language sql as $$
+  select public.read_payroll_target(pg_temp.org(),pg_temp.staff(9),pg_temp.contract(9),'2026-11-16','2026-12-16')
+$$;
+create function pg_temp.night_terms(a date,b date,prior uuid) returns jsonb language sql as $$
+  select public.save_payroll_terms(pg_temp.org(),pg_temp.staff(9),pg_temp.contract(9),prior,a,b,
+    pg_temp.policy()||jsonb_build_object('unit','day','baseYen',case when a='2026-12-14' then '10000' else '12000' end,
+      'premiumBasisYen','1200','items','[{"kind":"allowance","unit":"day","label":"勤務手当","rateYen":"500"}]'::jsonb),
+    '適用開始日を確認',gen_random_uuid())
+$$;
+grant execute on function pg_temp.night_card(),pg_temp.night_terms(date,date,uuid) to authenticated;
+set local role authenticated;
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(9),0,0,'2026-12-14',null,null,false,false,false,false);
+select set_config('test.first_term',pg_temp.night_terms('2026-12-15',null,null)->>'id',true);
+select is(pg_temp.night_card()->>'reason','gap','missing day before the first contractual rate is not presumed zero');
+select is(pg_temp.night_terms('2026-12-14',null,current_setting('test.first_term')::uuid)->>'reason','gap',
+ 'cannot silently override an existing rate while inserting a missing interval');
+select is(pg_temp.night_terms('2026-12-14','2026-12-15',current_setting('test.first_term')::uuid)->>'status','recorded',
+ 'entering the missing first day preserves this contract and the subsequent rate');
+select is(public.record_attendance_event(pg_temp.org(),pg_temp.staff(9),'2026-12-14',gen_random_uuid(),
+  public.read_attendance_work(pg_temp.org(),'2026-12-14','2026-12-15',false,pg_temp.staff(9)::text)#>>'{staff,0,days,0,pin}',false,
+  '{"verb":"submit","kind":"work","start":84600,"end":86400,"reason":"夜勤"}')->>'status','applied','duty starts at 23:30');
+select is(public.record_attendance_event(pg_temp.org(),pg_temp.staff(9),'2026-12-15',gen_random_uuid(),
+  public.read_attendance_work(pg_temp.org(),'2026-12-15','2026-12-16',false,pg_temp.staff(9)::text)#>>'{staff,0,days,0,pin}',false,
+  jsonb_build_object('verb','submit','kind','work','start',0,'end',1800,'reason','継続中の夜勤','continuityId',
+    public.read_attendance_work(pg_temp.org(),'2026-12-14','2026-12-15',false,pg_temp.staff(9)::text)#>>'{staff,0,days,0,history,0,id}'))
+  ->>'status','applied','same duty continues to 00:30');
+select is(public.close_attendance_period(pg_temp.org(),pg_temp.staff(9),'2026-12-14','2026-12-16',
+  public.read_attendance_work(pg_temp.org(),'2026-12-14','2026-12-16',false,pg_temp.staff(9)::text)#>>'{staff,0,period,pin}',
+  gen_random_uuid())->>'status','applied','close both calendar days');
+select is(pg_temp.night_card()#>>'{detail,worked}','3600','two calendar dates, one continuous hour');
+select is(pg_temp.night_card()#>>'{detail,gross}','10800','one 10000 day, one 500 allowance, both 150 night premiums');
+select is(pg_temp.night_card()#>>'{detail,lines,3,quantity}','0','no second base day at the later rate');
+select is(pg_temp.night_card()#>>'{detail,lines,5,quantity}','0','no second day allowance');
 
 -- Terminal period closes on yesterday in JST. Nothing on or after today
 -- is filled. A partial contract uses only the two days actually employed.
@@ -511,15 +590,15 @@ reset role;
 select is((select count(*)::int from private.attendance_v2_statement_events where stage='issue' and membership_id is not null),4,'issuance count stable');
 select ok((select bool_and(s.revision=1 and s.prior_id is null or s.revision>1 and s.prior_id is not null)
   from private.attendance_v2_statements s where s.staff_id=pg_temp.staff(1)),'immutable lineage');
-select is((select count(*)::int from public.audit_events where organization_id=pg_temp.org() and action_type='payroll.finalize'),6,'atomic finalization audit');
+select is((select count(*)::int from public.audit_events where organization_id=pg_temp.org() and action_type='payroll.finalize'),7,'atomic finalization audit');
 select throws_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(1)$$,
   'P0285','staff_history_requires_archive','a roster deletion cannot strand a closed period and its statements');
 select lives_ok($$update public.staffs set archived_at=clock_timestamp() where id=pg_temp.staff(4)$$,
  'a former worker with history can still be archived');
 select ok(not has_function_privilege('authenticated','private.preserve_staff_history()','EXECUTE'),
  'no direct access to the retention trigger');
-insert into public.staffs(id,organization_id,name) values(pg_temp.staff(9),pg_temp.org(),'登録取り消し');
-select lives_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(9)$$,
+insert into public.staffs(id,organization_id,name) values('36e00000-0000-4000-8000-000000000099',pg_temp.org(),'登録取り消し');
+select lives_ok($$update public.staffs set deleted_at=clock_timestamp() where id='36e00000-0000-4000-8000-000000000099'$$,
  'a roster entry without history can still be removed');
 select * from finish();
 rollback;

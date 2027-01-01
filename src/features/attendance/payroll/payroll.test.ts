@@ -4,6 +4,7 @@ import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candi
 import { decodePayrollFile } from './verifiedCsv';
 import { approvedForMonth, contractRange, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
 import { register, settings, target } from './schema';
+import { payrollHref, payrollLocation, payrollReturnQuery, periodKey, periodLabel } from './location';
 
 vi.mock('server-only', () => ({}));
 
@@ -26,6 +27,26 @@ const detail = {
 };
 
 describe('normal payroll readback', () => {
+  it('keeps the register filters distinct from the detail staff and the actual attendance dates', () => {
+    const scope = { month: '2027-01', staff: 'all', filter: periodKey(period), page: 2 };
+    const detail = new URLSearchParams('staff=' + staffId + '&month=2026-12&start=2026-12-30&' + payrollReturnQuery(scope));
+    expect(payrollLocation(detail)).toEqual(scope);
+    expect(periodLabel(scope.filter)).toBe('2026-12-16 ～ 2027-01-15');
+    const back = new URL(payrollHref(scope), 'https://example.invalid');
+    expect(payrollLocation(back.searchParams)).toEqual(scope);
+    expect(back.searchParams.has('staff')).toBe(false);
+    const missing = { ...scope, staff: staffId, filter: 'missing', page: 0 };
+    expect(payrollLocation(new URLSearchParams(payrollReturnQuery(missing)))).toEqual(missing);
+    expect(periodLabel('missing')).toBe('期間未設定');
+  });
+
+  it('keeps roster names and malformed dates out of the return URL', () => {
+    const params = new URLSearchParams('month=2027-01&staff=担当者&payrollPage=-5&payrollPeriod=2026-12-32_2027-01-16');
+    const scope = payrollLocation(params);
+    expect(scope).toEqual({ month: '2027-01', staff: 'all', filter: 'all', page: 0 });
+    expect(decodeURIComponent(payrollHref(scope))).not.toContain('担当者');
+  });
+
   it('checks the original integer units and keeps expense out of gross pay', () => {
     expect(statementDetail.parse(detail)).toEqual(detail);
     expect(statementDetail.safeParse({ ...detail, gross: 16830 }).success).toBe(false);
