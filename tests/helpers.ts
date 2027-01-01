@@ -60,10 +60,13 @@ export const setupNewOrg = async (page: Page, user: ReturnType<typeof generateUs
 // サイドバーのメニューをクリックするヘルパー（モバイル対応）
 export const clickMenu = async (page: Page, name: string) => {
   const menuButton = page.getByRole('button', { name: 'メニューを開く' });
+  const link = page.getByRole('link', { name, exact: true });
+  // The closing dialog can still hide both navigation variants from the
+  // accessibility tree. Wait for its exit before choosing the mobile path.
+  await expect(menuButton.or(link).first()).toBeVisible({ timeout: 30_000 });
   if (await menuButton.isVisible()) {
     await menuButton.click();
   }
-  const link = page.getByRole('link', { name, exact: true });
   const href = await link.getAttribute('href');
   await link.click();
   if (href === '/app/attendance-v2') {
