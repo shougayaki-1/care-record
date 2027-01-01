@@ -621,6 +621,13 @@ select is(pg_temp.event('2026-07-04',jsonb_build_object('verb','approve','eventI
 reset role;
 select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(21),'2026-07-04','2026-07-05')->>'dailySeconds',
   '7200','original ending at midnight and manual continuation carry daily overtime');
+set local role authenticated;
+select is(pg_temp.add_time('2026-07-03',32400,61200)->>'status','applied','independent daytime work before the original');
+select is(pg_temp.event('2026-07-03','{"verb":"submit","kind":"break","start":72000,"end":86400,
+  "reason":"No active work in this interval"}')->>'state','confirmed','the entire midnight original is now rest');
+select is(pg_temp.day('2026-07-03')->>'workedSeconds','28800','only the unrelated daytime duty remains before the original');
+select is(pg_temp.day('2026-07-04')->>'reason','continuation','an empty original cannot connect daytime work to the next shift');
+reset role;
 
 -- A confirmed change at the opening of the next week must not require
 -- two artificial payroll periods. Each week contains 44 worked hours.
@@ -859,6 +866,16 @@ select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason'
  'eventId',pg_temp.day('2026-09-21')#>>'{history,0,id}'))->>'state','cancelled','restore the last active interval');
 select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Remove rest before the next case',
  'eventId',current_setting('work.midnight_rest')))->>'state','cancelled','removing rest restores the working interval');
+select set_config('work.daytime',pg_temp.event('2026-09-21','{"verb":"submit","kind":"work","start":32400,"end":61200,
+ "reason":"Earlier shift"}')->>'id',true);
+select is(pg_temp.event('2026-09-21','{"verb":"submit","kind":"break","start":72000,"end":86400,
+  "reason":"No active work in this interval"}')->>'state','confirmed','the entire midnight supplement is now rest');
+select is(pg_temp.day('2026-09-21')->>'workedSeconds','28800','only the unrelated daytime duty remains before the supplement');
+select is(pg_temp.day('2026-09-22')->>'reason','continuation','an empty supplement cannot connect daytime work to the next shift');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Restore the last interval',
+ 'eventId',pg_temp.day('2026-09-21')#>>'{history,0,id}'))->>'state','cancelled','restore the midnight supplement');
+select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','cancel','reason','Remove the independent daytime work',
+ 'eventId',current_setting('work.daytime')))->>'state','cancelled','remove the independent duty');
 select is(pg_temp.day('2026-09-21')->>'workedSeconds','14400','the restored time is visible before the outside work scenario');
 select is(pg_temp.settings(jsonb_build_object('kind','limit','staffId',pg_temp.w(21),'effectiveFrom','2026-09-21',
  'until','2026-09-23','target',28800,'general',false,'cap',3600))->>'status','applied',

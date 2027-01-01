@@ -471,18 +471,20 @@ declare
 begin
  -- The relevant boundary is the final non-rest second, which may be
  -- earlier than 23:59:59. A shortening next to a break changes that end.
+ -- An entirely resting interval has no end to link. Ordinary equality
+ -- excludes NULL on either side, even when both ranges are empty.
  select coalesce(range_agg(e.credited) filter(where e.kind='break'),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.kind='subtract'),'{}'::int4multirange)
    into rests,shortened from private.attendance_live_events(p_org,p_staff,p_day-1) e where e.state='confirmed';
  select e.event_id into prior_event from private.attendance_live_events(p_org,p_staff,p_day-1) e
    where e.kind='work' and e.state='confirmed' and e.credited @> 86399
-     and upper(e.credited-rests) is not distinct from upper(e.credited-rests-shortened)
+     and upper(e.credited-rests)=upper(e.credited-rests-shortened)
    order by e.revision desc limit 1;
  select jsonb_agg(s.version_pin order by s.version_pin) into sources
    from private.attendance_source_rows(p_org,p_staff,p_day-1) s
    where s.state='approved' and s.ends=86400
      and case when s.finish then not p_transfer else
-       upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests) is not distinct from
+       upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests)=
        upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests-shortened) end;
  if prior_event is null and sources is null then return null; end if;
  prior_scope:=private.attendance_staff_scope(p_org,p_staff,p_day-1);
