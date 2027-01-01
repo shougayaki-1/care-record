@@ -4,12 +4,12 @@ SET search_path TO public, extensions;
 SELECT no_plan();
 INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
 SELECT ('36a00000-0000-4000-8000-00000000000'||i)::uuid,'00000000-0000-0000-0000-000000000000','authenticated','authenticated','payroll-cycles-fixture-'||i||'@example.invalid','x',now(),now(),now()
-FROM generate_series(1,5) i;
+FROM generate_series(1,7) i;
 INSERT INTO public.profiles(id,name)
-SELECT ('36a00000-0000-4000-8000-00000000000'||i)::uuid,'Fixture '||i FROM generate_series(1,5) i
+SELECT ('36a00000-0000-4000-8000-00000000000'||i)::uuid,'Fixture '||i FROM generate_series(1,7) i
 ON CONFLICT(id) DO UPDATE SET name=excluded.name;
 INSERT INTO public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
-SELECT 'payroll-cycle-hash-'||i,'payroll-cycle-session-'||i,('36a00000-0000-4000-8000-00000000000'||i)::uuid,now(),now()+interval '1 hour' FROM generate_series(1,5) i;
+SELECT 'payroll-cycle-hash-'||i,'payroll-cycle-session-'||i,('36a00000-0000-4000-8000-00000000000'||i)::uuid,now(),now()+interval '1 hour' FROM generate_series(1,7) i;
 INSERT INTO public.organizations(id,name) VALUES
   ('36b00000-0000-4000-8000-000000000001','Fixture A'),('36b00000-0000-4000-8000-000000000002','Fixture B');
 INSERT INTO public.organization_members(id,organization_id,user_id,role) VALUES
@@ -528,7 +528,21 @@ reset role;
 create function pg_temp.em(i int) returns uuid immutable strict language sql as $$
   select ('36f00000-0000-4000-8000-00000000000'||i)::uuid
 $$;
-insert into public.staffs(id,organization_id,name) values(pg_temp.staff(0),pg_temp.org(),'締日前の退職');
+-- Work on a Wednesday in the prior month, always inside the 90-day window
+-- and strictly before the 15th. The archived roster retains the original
+-- account only. The separate, approved employment is the sole terminal date.
+create function pg_temp.final_month() returns date language sql as $$
+ select (date_trunc('month',pg_temp.today()::timestamp)-interval '1 month')::date
+$$;
+create function pg_temp.final_start() returns date language sql as $$
+ select (pg_temp.final_month()-interval '1 month')::date+15
+$$;
+create function pg_temp.workday() returns date language sql as $$
+ select pg_temp.final_month()+7+(10-extract(isodow from pg_temp.final_month())::int)%7
+$$;
+grant execute on function pg_temp.final_month(),pg_temp.final_start(),pg_temp.workday() to authenticated;
+insert into public.staffs(id,organization_id,name,user_id,archived_at)
+ values(pg_temp.staff(0),pg_temp.org(),'締日前の退職',pg_temp.who(6),now());
 insert into private.attendance_v2_identity_employers values
   (pg_temp.em(1),now()-interval '8 days',now()-interval '7 days',pg_temp.who(1),gen_random_uuid());
 insert into private.attendance_v2_identity_people values
@@ -540,38 +554,153 @@ insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,
 select kind,pg_temp.em(id),pg_temp.em(1),pg_temp.em(person),case when id=5 then pg_temp.org() end,
   case when id=5 then pg_temp.staff(0) end,case when id=5 then pg_temp.em(4) end,
   'approved',lo::date,hi::date,now()-interval '7 days',now()-interval '6 days',pg_temp.who(1),gen_random_uuid()
-from (values ('employer',1,null::int,'2026-01-01',null),('staff',3,3,'2026-01-01',null),
-  ('employment',4,3,'2026-12-12','2026-12-14'),('assignment',5,3,'2026-12-12','2026-12-13')
+from (values ('employer',1,null::int,pg_temp.workday()-30,null::date),('staff',3,3,pg_temp.workday()-30,null::date),
+  ('employment',4,3,pg_temp.workday(),pg_temp.workday()+2),('assignment',5,3,pg_temp.workday(),pg_temp.workday()+1)
 ) x(kind,id,person,lo,hi);
 create function pg_temp.last_pay() returns jsonb language sql as $$
-  select public.read_payroll_target(pg_temp.org(),pg_temp.staff(0),pg_temp.contract(0),'2026-11-16','2026-12-16')
+  select public.read_payroll_target(pg_temp.org(),pg_temp.staff(0),pg_temp.contract(0),pg_temp.final_start(),pg_temp.final_month()+15)
 $$;
 create function pg_temp.last_op(verb text) returns text language sql as $$
-  select public.apply_payroll_operation(pg_temp.org(),pg_temp.staff(0),pg_temp.contract(0),'2026-11-16','2026-12-16',
+  select public.apply_payroll_operation(pg_temp.org(),pg_temp.staff(0),pg_temp.contract(0),pg_temp.final_start(),pg_temp.final_month()+15,
     verb,c->>'pin',(c#>>'{history,0,id}')::uuid,gen_random_uuid())->>'status' from pg_temp.last_pay() c
 $$;
 grant execute on function pg_temp.last_pay(),pg_temp.last_op(text) to authenticated;
 set local role authenticated;
-select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(0),null,null,'2026-12-12',null,pg_temp.policy(),null,
+select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(0),null,null,pg_temp.workday(),null,pg_temp.policy(),null,
   gen_random_uuid())->>'status','recorded','no artificial end date on pay terms');
 select is(pg_temp.last_pay()->>'reason','employer','lost assignment during continuing employment is ambiguous');
 reset role;
 insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,state,effective_from,effective_until,
   registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
-select kind,entity_id,employer_id,staff_id,state,effective_from,'2026-12-13',now()-interval '2 days',now()-interval '1 day',
+select kind,entity_id,employer_id,staff_id,state,effective_from,pg_temp.workday()+1,now()-interval '2 days',now()-interval '1 day',
   approved_by,gen_random_uuid(),version from private.attendance_v2_identity_revisions where entity_id=pg_temp.em(4);
 set local role authenticated;
-select is(pg_temp.close_days(0,'2026-12-12','2026-12-13','2026-12-12',false),'applied','only the confirmed employment is sealed');
+select is(pg_temp.close_days(0,pg_temp.workday(),pg_temp.workday()+1,pg_temp.workday(),false),'applied','only the confirmed employment is sealed');
 select is(pg_temp.last_pay()#>>'{detail,gross}','1600','unbounded terms with confirmed termination include only the last hour');
 select is(pg_temp.last_op('review'),'recorded','confirmed final employment can be reviewed');
 select is(pg_temp.last_op('finalize'),'recorded','confirmed final employment can be finalized');
 select is(pg_temp.last_pay()->>'state','finalized','the final pay can be reread');
 
+select is(pg_temp.last_pay()->>'canPublish','true','archived but an approved employment end and the signed payee are verified');
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'an unpublished final version is private');
+select pg_temp.actor(1);
+savepoint ambiguous;
+reset role;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,
+ registered_at,approved_at,approved_by,approval_basis_id)
+ values('account',pg_temp.em(6),pg_temp.em(1),pg_temp.em(3),pg_temp.who(7),'approved',
+  pg_temp.workday(),now(),now(),pg_temp.who(1),gen_random_uuid());
+set local role authenticated;
+select is(pg_temp.last_pay()->>'canPublish','false','a mismatched account blocks the publication button');
+select is(pg_temp.last_op('release'),'held','the release RPC also refuses a conflicting account');
+reset role;
+select is((select count(*) from private.attendance_v2_statement_events e join private.attendance_v2_statements d using(statement_id)
+ where d.staff_id=pg_temp.staff(0) and e.stage='release'),0::bigint,'a withheld release creates no publication event');
+rollback to ambiguous;
+select is(pg_temp.last_op('release'),'recorded','publish to the verified former worker');
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
+ 'the former page retrieves final pay without a duplicate roster end or membership');
+select is(public.read_payroll_statements(null,pg_temp.final_month(),true)#>>'{0,detail,worked}','3600',
+ 'the same published statement can be read again for its closing month');
+select is(public.payroll_former_desk(null,'list',null,null),'[]'::jsonb,
+ 'a statement does not create an inquiry, correction grant, or legacy desk');
+select pg_temp.actor(1);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'a manager receives no former employee amount');
+reset role;
+select ok(not has_function_privilege('authenticated',
+ 'private.payroll_statement_delivery(private.attendance_v2_statements)','EXECUTE'),'authorization proof is private');
+savepoint reassigned;
+update public.staffs set user_id=pg_temp.who(7) where id=pg_temp.staff(0);
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'the previous link is no longer current');
+select pg_temp.actor(7);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'the next roster user cannot inherit a signed final statement');
+rollback to reassigned;
+savepoint quarantine;
+insert into private.attendance_v2_identity_incidents(incident_id,employer_id,staff_id,impact_from,state,
+  registered_at,approved_at,approved_by,approval_basis_id)
+ values(gen_random_uuid(),pg_temp.em(1),pg_temp.em(3),pg_temp.today(),'blocked',now(),now(),pg_temp.who(1),gen_random_uuid());
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'identity quarantine blocks the affected contract');
+rollback to quarantine;
+savepoint other_person;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,
+  registered_at,approved_at,approved_by,approval_basis_id)
+ values('account',pg_temp.em(6),pg_temp.em(1),pg_temp.em(3),pg_temp.who(7),'approved',
+  pg_temp.workday(),now(),now(),pg_temp.who(1),gen_random_uuid());
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'a different approved identity cannot be ignored');
+select pg_temp.actor(7);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'matching the contract alone cannot transfer the signed recipient');
+rollback to other_person;
+savepoint grant_lifetime;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,actor_id,state,effective_from,
+ registered_at,approved_at,approved_by,approval_basis_id)
+ values('account',pg_temp.em(6),pg_temp.em(1),pg_temp.em(3),pg_temp.who(6),'approved',
+  pg_temp.workday(),now(),now(),pg_temp.who(1),gen_random_uuid()) returning version as account_pin \gset
+insert into private.attendance_v2_identity_former_grants(
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id)
+select pg_temp.em(8),pg_temp.org(),pg_temp.em(1),pg_temp.em(3),pg_temp.who(6),:'account_pin',version,
+ effective_until,pg_temp.today()-effective_until,now(),now(),pg_temp.who(1),gen_random_uuid()
+ from private.attendance_v2_identity_revisions where entity_id=pg_temp.em(4) and replaces_version is not null;
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'explicit viewer expiry is exclusive and cannot fall back to 90 days');
+reset role;
+insert into private.attendance_v2_identity_former_grants(
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,replaces_version,
+ extension_until,extension_approved_at,extension_basis_id)
+ select grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,now(),approved_by,gen_random_uuid(),version,
+ pg_temp.today()+1,now(),gen_random_uuid()
+ from private.attendance_v2_identity_former_grants where grant_id=pg_temp.em(8);
+set local role authenticated;
+select is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
+ 'an independently approved extension applies to this former payee');
+reset role;
+savepoint former_emergency;
+insert into private.attendance_v2_office_controls(organization_id,mode) values(pg_temp.org(),'emergency-stop');
+set local role authenticated;
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'an emergency stop suppresses disclosure under a prior grant');
+rollback to former_emergency;
+insert into private.attendance_v2_identity_former_grants(
+ grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,viewer_days,business_revoked_at,granted_at,approved_by,approval_basis_id,replaces_version,revoked_at)
+ select grant_id,organization_id,employer_id,staff_id,actor_id,account_version,ended_employment_version,
+ first_former_date,90,business_revoked_at,now(),approved_by,gen_random_uuid(),version,now()
+ from private.attendance_v2_identity_former_grants where grant_id=pg_temp.em(8) and replaces_version is not null;
+set local role authenticated;
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'revocation supersedes both the extension and the nominal window');
+rollback to grant_lifetime;
+savepoint rehire;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,state,effective_from,
+  registered_at,approved_at,approved_by,approval_basis_id)
+ values('employment',pg_temp.em(7),pg_temp.em(1),pg_temp.em(3),'approved',
+  pg_temp.today(),now(),now(),pg_temp.who(1),gen_random_uuid());
+set local role authenticated;
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'rehire does not reopen the previous former route');
+rollback to rehire;
+set local role authenticated;
+select pg_temp.actor(1);
 select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,false,false,true);
 select is(pg_temp.change_rate('1234'),'held','stop prevents edits');
 select is(pg_temp.detail()->>'reason','paused','paused register');
 select is(jsonb_array_length(public.read_payroll_statements(pg_temp.org(),null,false)),3,'published history remains during stop');
 
+select pg_temp.actor(6);
+select is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
+ 'normal stop preserves the authorized final statement without an active roster');
 select pg_temp.actor(4);
 select is(public.payroll_former_desk(current_setting('test.desk')::uuid,'view',null,null)->>'readOnly','true',
   'stopped office retains read-only desk');
