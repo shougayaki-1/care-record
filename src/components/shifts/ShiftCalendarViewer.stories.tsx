@@ -77,7 +77,7 @@ export const NarrowMonth: Story = {
     await expect(event).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await expect(args.onEventClick).toHaveBeenCalledOnce();
-    await expect(await screen.findByRole('dialog', { name: 'シフトの詳細' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'シフトの詳細' })).toBeVisible());
     await userEvent.tab();
     await expect(screen.getByRole('button', { name: '閉じる' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
