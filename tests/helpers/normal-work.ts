@@ -30,6 +30,13 @@ export async function setupWorkRules(page: Page, c: WorkCase) {
 
 export async function openWork(page: Page, c: WorkCase) {
   await enter(page,'勤怠管理');
+  await expect(page).toHaveURL(url=>url.pathname==='/app/attendance-v2/work');
+  // The shared navigation intentionally preserves staff and period. Exercise
+  // the list selection each time, including consecutive visits from payroll.
+  if (new URL(page.url()).searchParams.has('staff')) {
+    await page.getByRole('button',{name:'職員一覧へ戻る',exact:true}).click();
+    await expect(page).toHaveURL(url=>!url.searchParams.has('staff'));
+  }
   await page.getByLabel('期間開始',{exact:true}).fill(c.start);
   await page.getByLabel('期間終了（当日を含む）',{exact:true}).fill(dateShift(c.end,-1));
   await page.getByRole('button',{name:'この期間を表示',exact:true}).click();
@@ -38,7 +45,7 @@ export async function openWork(page: Page, c: WorkCase) {
   await page.getByRole('button',{name:'絞り込む',exact:true}).click();
   await expect(page).toHaveURL(url => !url.searchParams.has('filter'));
   await page.getByRole('button',{name:c.name,exact:true}).click();
-  await expect(page.getByRole('heading',{name:c.name,exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{level:1}).filter({hasText:c.name})).toBeVisible();
   await page.getByRole('button',{name:new RegExp('^勤務日 '+c.day+' ')}).click();
   await expect(page).toHaveURL(url => url.searchParams.get('day')===c.day);
 }
