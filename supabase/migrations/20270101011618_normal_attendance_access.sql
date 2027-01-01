@@ -619,7 +619,14 @@ begin
   -- if the caller submits a confirmation together with the amendment.
   keep_recipient:=not p_rehire and prior.version is not null
     and (coalesce(prior.ends_before<=today,false) or coalesce(p_ends_before<=today,false))
-    and (prior.recipient_id is distinct from s.user_id or s.user_id is null);
+    and (prior.recipient_id is distinct from s.user_id or s.user_id is null)
+    -- The first verified roster link may follow the HR entry. Preserve that
+    -- link on retirement only if it was established during this spell.
+    and not (prior.recipient_id is null and s.user_id is not null and exists(
+      select from private.attendance_account_bindings b
+      where (b.organization_id,b.staff_id,b.version,b.user_id)=(p_org,p_staff,binding,s.user_id)
+        and b.initial_assignment and daterange(prior.starts_on,prior.ends_before,'[)')
+          @> (b.recorded_at at time zone 'Asia/Tokyo')::date));
   if keep_recipient and prior.ends_before<=today and (p_ends_before is null or p_ends_before>today)
     and prior.recipient_id is not null and s.user_id is not null then
     raise exception 'invalid_employment' using errcode='22023';

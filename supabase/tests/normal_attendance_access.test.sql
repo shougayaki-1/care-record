@@ -107,6 +107,18 @@ update public.organization_members set role='owner' where id=pg_temp.member(4);
 update public.organization_members set role='member' where id=pg_temp.member(4);
 select is(private.attendance_can(pg_temp.org(),pg_temp.staff(2),'internal_approve'),false,'owner demotion never restores a former grant');
 select pg_temp.actor(1);
+savepoint late_assignment;
+select set_config('test.known_period',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),0,0,pg_temp.today()-60,null,
+  null,false,false,false,false)::text,true);
+update public.staffs set user_id=pg_temp.who(4) where id=pg_temp.staff(4);
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),current_setting('test.known_period')::bigint,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(4)),
+  pg_temp.today()-60,pg_temp.today(),null,false,false,false,false);
+select is(private.attendance_payee(pg_temp.org(),pg_temp.staff(4),pg_temp.today()-60,pg_temp.today()),pg_temp.who(4),
+  'first verified binding after HR registration is preserved at retirement');
+select pg_temp.actor(4);
+select ok(private.attendance_former(pg_temp.org(),pg_temp.staff(4),pg_temp.who(4)),'first binding keeps ordinary former access');
+rollback to late_assignment;
 update public.staffs set user_id=pg_temp.who(4) where id=pg_temp.staff(4);
 select pg_temp.actor(4);
 select ok(private.attendance_can(pg_temp.org(),pg_temp.staff(4),'own'),'owner first assignment uses ordinary roster');
