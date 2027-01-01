@@ -630,6 +630,19 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
                </Stack>
            </Box>
 
+           {!isExportView && !controlsDisabled && selected.length > 0 && selected.length <= REPORT_MUTATION_LIMIT &&
+             selectedRows.some(({ index }) => Math.floor(index / REPORT_PAGE_SIZE) !== page) && (
+               <Box component="details" sx={{ overflowWrap: 'anywhere' }}>
+                 <Box component="summary" sx={{ cursor: 'pointer', py: 1, minHeight: 44 }}>別ページを含む選択対象を確認</Box>
+                 <Box component="ol" tabIndex={0} aria-label="一括操作の対象" sx={{ maxHeight: '14rem', overflow: 'auto', m: 0, pl: 4 }}>
+                   {selectedReports.map(report => <li key={report.id}>
+                     {report.clients.name}　{formatReportDateTime(report.start_at)} 〜 {formatReportDateTime(report.end_at)}
+                     {'　'}{getHelperNames(report)}　{getReportStatusLabel(report.status)}　識別番号 {report.id.slice(-8)}
+                   </li>)}
+                 </Box>
+               </Box>
+             )}
+
            {gasProgress && (
                <Box sx={{ position: 'fixed', bottom: 20, right: 20, bgcolor: 'background.paper', p: 2, borderRadius: 2, boxShadow: 3, zIndex: 9999 }}>
                    <Typography variant="body2" fontWeight="bold">帳票作成中...</Typography>

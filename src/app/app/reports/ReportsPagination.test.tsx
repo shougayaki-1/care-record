@@ -267,6 +267,10 @@ describe('report pagination integration', () => {
     expect(screen.getByText('11 / 11 ページ')).toBeTruthy();
     click('report-501');
     expect(screen.getByText('2 件選択中')).toBeTruthy();
+    fireEvent.click(screen.getByText('別ページを含む選択対象を確認'));
+    const chosen = within(screen.getByRole('list', { name: '一括操作の対象' })).getAllByRole('listitem');
+    expect(chosen.map(item => item.textContent?.slice(-8))).toEqual(['report-1', 'report-501'.slice(-8)]);
+    expect(state.loadAll).not.toHaveBeenCalled();
     click('一括承認');
     await waitFor(() => expect(state.transition).toHaveBeenCalledWith('org', ['report-1', 'report-501'], 'approve'));
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith('一括承認しました'));
